@@ -703,6 +703,8 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
         const bounds = getTimelineBounds(options.pubkeyHex);
 
         return this.db.transaction("r", this.db.events, this.db.postHistory, async () => {
+            // matchesVisibleUntil requires createdAt >= visibleUntil, so no row
+            // can also satisfy createdAt <= targetCreatedAt; skip the reverse scan.
             const anchor = visibleUntil !== null && targetCreatedAt < visibleUntil
                 ? undefined
                 : await this.db.postHistory

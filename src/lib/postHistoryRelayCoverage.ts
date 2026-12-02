@@ -19,6 +19,17 @@ export interface PostHistoryRelayOutcome {
     saturated: boolean;
 }
 
+/** Order-sensitive structural equality, used to skip no-op reactive writes. */
+export function arePostHistoryCoverageRangesEqual(
+    left: readonly PostHistoryCoverageRange[],
+    right: readonly PostHistoryCoverageRange[],
+): boolean {
+    return left.length === right.length
+        && left.every((range, index) =>
+            range.since === right[index]?.since
+            && range.until === right[index]?.until);
+}
+
 export function mergePostHistoryCoverageRanges(ranges: PostHistoryCoverageRange[]): PostHistoryCoverageRange[] {
     const sorted = ranges.filter((range) => range &&
         Number.isSafeInteger(range.since) && Number.isSafeInteger(range.until)

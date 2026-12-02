@@ -1619,11 +1619,10 @@
             historyViewport.clearAllSessionScrollAnchorsForCurrentPubkey();
             const changed = await history.jumpToCreatedAt(createdAt);
             if (!owned() || requestId !== jumpToDateRequestId) return;
-            if (!changed) {
-                isExplicitNavigation = false;
-            }
+            // Set only on success: while the jump runs, isJumpingToDate already
+            // blocks newer auto-load without collapsing its reserved top slot.
+            isExplicitNavigation = changed;
             if (changed) {
-                isExplicitNavigation = true;
                 activeUtilityPanel = "none";
                 jumpDatePickerOpen = false;
                 historyViewport.resetHistoryScrollSoon();

@@ -356,11 +356,12 @@ export function createPostHistoryVisibleRangeRelationRepairCoordinator({
     async function repairJump(
         request: PostHistoryCurrentViewRelationRepairRequest,
     ): Promise<void> {
+        // A newer jump supersedes the previous one even when it shows nothing.
+        cancelJumpRepair();
         if (request.visiblePosts.length === 0) {
             return;
         }
 
-        cancelJumpRepair();
         const runId = jumpRepairRunId;
         const isActive = () => !disposed && runId === jumpRepairRunId && request.isActive();
 
@@ -502,6 +503,7 @@ export function createPostHistoryVisibleRangeRelationRepairCoordinator({
         jumpRelationRepairTask = null;
     }
 
+    /** The current view also owns the background repair a jump started for it. */
     function cancelCurrentViewRepair(): void {
         currentViewRepairRunId += 1;
         currentViewRelationRepairTask?.cancel();
@@ -519,7 +521,6 @@ export function createPostHistoryVisibleRangeRelationRepairCoordinator({
 
     function resetAllRepairs(): void {
         cancelCurrentViewRepair();
-        cancelJumpRepair();
         resetOlderRevealRepairContext();
     }
 

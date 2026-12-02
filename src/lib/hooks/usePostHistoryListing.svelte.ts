@@ -5,7 +5,7 @@ import { settingsStore } from "../../stores/settingsStore.svelte";
 import { isSignedNostrEvent } from "../postHistoryEventUtils";
 import { createPostHistoryAuthoredFetchScope, persistPostHistoryAuthoredFetch } from "../postHistoryAuthoredFetchPersistence";
 import { getPostHistoryAuthoredRelayScopeKey, resolvePostHistoryAuthoredRelayUrls } from "../postHistoryRelayResolver";
-import { getPostHistoryQuorumCoverage, getPostHistoryConnectedCoverageUntil, mergePostHistoryCoverageRanges, type PostHistoryCoverageRange } from "../postHistoryRelayCoverage";
+import { arePostHistoryCoverageRangesEqual, getPostHistoryQuorumCoverage, getPostHistoryConnectedCoverageUntil, mergePostHistoryCoverageRanges, type PostHistoryCoverageRange } from "../postHistoryRelayCoverage";
 import { postHistoryRelayCoverageRepository } from "../storage/postHistoryRelayCoverageRepository";
 import { postHistoryImportedRangesRepository } from "../storage/postHistoryImportedRangesRepository";
 import { postHistoryLocalBrowsingRangesRepository, type PostHistoryLocalBrowsingRanges } from "../storage/postHistoryLocalBrowsingRangesRepository";
@@ -661,7 +661,7 @@ export function usePostHistoryListing({
                 if (await postHistoryRelayCoverageRepository.getLocalRevision(owner) !== result.localRevision || !isActive()) return;
                 localBrowsingRevision = result.localRevision;
                 const merged = getPostHistoryBrowsingContinuity(localBrowsingRanges, result.browsingRanges);
-                browsingChanged = !areCoverageRangesEqual(merged, localBrowsingRanges);
+                browsingChanged = !arePostHistoryCoverageRangesEqual(merged, localBrowsingRanges);
                 if (browsingChanged) localBrowsingRanges = merged;
                 clearContiguousProgress();
                 if (coverageAnchorCreatedAt === null) {
@@ -1031,16 +1031,6 @@ export function usePostHistoryListing({
             ? normalizeLocalRelayUrl(settingsStore.localRelayUrl ?? "") : null;
     }
 
-    function areCoverageRangesEqual(
-        left: readonly PostHistoryCoverageRange[],
-        right: readonly PostHistoryCoverageRange[],
-    ): boolean {
-        return left.length === right.length
-            && left.every((range, index) =>
-                range.since === right[index]?.since
-                && range.until === right[index]?.until);
-    }
-
     function restoreLocalBrowsingRecord(record: PostHistoryLocalBrowsingRanges | null): void {
         if (!record || record.localRelayUrl !== getLocalBrowsingUrl() || record.localRevision !== observedLocalRevision) return;
         // A liveQuery callback can finish its revision read after a newer page
@@ -1050,7 +1040,7 @@ export function usePostHistoryListing({
             localBrowsingRevision === record.localRevision ? localBrowsingRanges : [],
             record.browsingRanges,
         );
-        if (!areCoverageRangesEqual(localBrowsingRanges, nextLocalRanges)) {
+        if (!arePostHistoryCoverageRangesEqual(localBrowsingRanges, nextLocalRanges)) {
             localBrowsingRanges = nextLocalRanges;
         }
         localBrowsingRevision = record.localRevision;
@@ -1068,8 +1058,8 @@ export function usePostHistoryListing({
         const revision = await postHistoryRelayCoverageRepository.getLocalRevision(pubkeyHex);
         if (revision !== beforeRevision || revision !== restored.localRevision) return [];
         if (isDestroyed || generation !== coverageGeneration || !getShow() || getPubkeyHex() !== pubkeyHex) return [];
-        if (!areCoverageRangesEqual(quorumCoverage, ranges)) quorumCoverage = ranges;
-        if (!areCoverageRangesEqual(restoredRanges, restored.ranges)) restoredRanges = restored.ranges;
+        if (!arePostHistoryCoverageRangesEqual(quorumCoverage, ranges)) quorumCoverage = ranges;
+        if (!arePostHistoryCoverageRangesEqual(restoredRanges, restored.ranges)) restoredRanges = restored.ranges;
         if (observedLocalRevision !== null && observedLocalRevision !== revision) resetLocalContinuity();
         observedLocalRevision = revision;
         if (url === getLocalBrowsingUrl()) restoreLocalBrowsingRecord(local);
@@ -3372,10 +3362,10 @@ export function usePostHistoryListing({
                 if (isDestroyed || generation !== coverageGeneration || !getShow() || getPubkeyHex() !== owner
                     || url !== localUrl || url !== getLocalBrowsingUrl()) return;
                 const nextQuorumCoverage = getPostHistoryQuorumCoverage(record.relays, relays);
-                if (!areCoverageRangesEqual(quorumCoverage, nextQuorumCoverage)) {
+                if (!arePostHistoryCoverageRangesEqual(quorumCoverage, nextQuorumCoverage)) {
                     quorumCoverage = nextQuorumCoverage;
                 }
-                if (!areCoverageRangesEqual(restoredRanges, restored.ranges)) {
+                if (!arePostHistoryCoverageRangesEqual(restoredRanges, restored.ranges)) {
                     restoredRanges = restored.ranges;
                 }
                 if (observedLocalRevision !== null && observedLocalRevision !== beforeRevision) resetLocalContinuity();

@@ -528,4 +528,38 @@ describe("postHistoryVisibleRangeRelationRepairCoordinator", () => {
         thirdDeferred.resolve(createRelationRepairResult({ savedParentEventIds: ["disposed"] }));
         await thirdRepair;
     });
+
+    it("cancels the previous jump repair even when the newer jump shows no posts", async () => {
+        const deferred = createDeferred<ReturnType<typeof createRelationRepairResult>>();
+        const task = createRepairTask(deferred.promise);
+        const relationRepairService = {
+            repairVisibleRangeRelations: vi.fn().mockReturnValueOnce(task),
+        };
+        const coordinator = createPostHistoryVisibleRangeRelationRepairCoordinator({
+            getShow: () => true,
+            getPubkeyHex: () => OWNER_PUBKEY,
+            getRxNostr: () => RX_NOSTR,
+            getRelayConfig: () => null,
+            getLoadedPosts: () => [createPost("current")],
+            onChildInteractionBadgeRefreshRequested: vi.fn(async () => undefined),
+            onQuoteVisibleRangeRefreshRequested: vi.fn(),
+            relationRepairService,
+            triggerDeletionLifecycle: vi.fn().mockResolvedValue({
+                source: "listing-current-view",
+                status: "completed",
+                checkedParentEventIds: [],
+                deletedReactionEventIds: [],
+                deletedReplyEventIds: [],
+                deletionConfirmationIncomplete: false,
+            }),
+        });
+
+        const firstRepair = coordinator.repairJump(currentViewRequest());
+        await coordinator.repairJump({ ...currentViewRequest(), visiblePosts: [] });
+
+        expect(task.cancel).toHaveBeenCalledTimes(1);
+        expect(relationRepairService.repairVisibleRangeRelations).toHaveBeenCalledOnce();
+        deferred.resolve(createRelationRepairResult());
+        await firstRepair;
+    });
 });
