@@ -2836,12 +2836,15 @@ test.describe('PostHistoryDialog Playwright', () => {
         await scrollPostIntoView(page, harness.scrollTargetContent);
         await expectCurrentMonthLabel(page, harness.scrollTargetMonthLabel);
 
+        // A new search keeps the scroll position; start at the top so only the first page is shown.
+        await scrollHistoryToTop(page);
         await page.getByRole('button', { name: '検索' }).click();
         await page.getByRole('searchbox', { name: '検索' }).fill('alpha');
         await expectSummary(page, harness.matchingPosts);
         await expectVisiblePostCount(page, 50);
 
-        await page.getByRole('button', { name: 'さらに古い検索結果を表示' }).click();
+        await expect(page.getByRole('button', { name: 'さらに古い検索結果を表示' })).toHaveCount(0);
+        await scrollHistoryToBottom(page);
         await expectSummary(page, harness.matchingPosts);
         await expectVisiblePostCount(page, harness.matchingPosts);
         await expect(page.getByRole('button', { name: '新しい検索結果を表示' })).toHaveCount(0);
@@ -2872,7 +2875,8 @@ test.describe('PostHistoryDialog Playwright', () => {
         await expectVisiblePostCount(page, 50);
         await expect(input).toHaveAttribute('aria-busy', 'false');
         expect(Math.abs(await offset() - before)).toBeLessThanOrEqual(1);
-        await page.getByRole('button', { name: 'さらに古い検索結果を表示' }).click();
+        await expect(page.getByRole('button', { name: 'さらに古い検索結果を表示' })).toHaveCount(0);
+        await scrollHistoryToBottom(page);
         await expectVisiblePostCount(page, 55);
     });
 
@@ -2920,7 +2924,8 @@ test.describe('PostHistoryDialog Playwright', () => {
         await expectSummary(page, harness.matchingPosts);
         await expectVisiblePostCount(page, 50);
 
-        await page.getByRole('button', { name: 'さらに古い検索結果を表示' }).click();
+        await expect(page.getByRole('button', { name: 'さらに古い検索結果を表示' })).toHaveCount(0);
+        await scrollHistoryToBottom(page);
         await expectSummary(page, harness.matchingPosts);
         await expectVisiblePostCount(page, harness.matchingPosts);
 
