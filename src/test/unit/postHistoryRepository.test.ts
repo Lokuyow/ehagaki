@@ -971,6 +971,106 @@ describe("DexiePostHistoryRepository", () => {
         db.close();
     });
 
+    describe("date chunk API の日付境界", () => {
+        async function seedPosts(repository: DexiePostHistoryRepository, pubkey: string, createdAts: number[]) {
+            for (const [index, createdAt] of createdAts.entries()) {
+                await repository.putPostedEvent({
+                    event: createSignedEvent({ id: `${index + 1}`.repeat(64), pubkey, created_at: createdAt }),
+                    postedAt: createdAt * 1000,
+                });
+            }
+        }
+
+        it("目標秒ちょうどの投稿はアンカーに含め、1 秒後の投稿は含めない", async () => {
+            const db = createTestDb();
+            const repository = new DexiePostHistoryRepository(db, () => 1000);
+            const pubkey = "b".repeat(64);
+            await seedPosts(repository, pubkey, [999, 1000, 1001]);
+
+            await expect(repository.getVisibleChunkFromCreatedAt({
+                pubkeyHex: pubkey,
+                visibleUntil: null,
+                createdAt: 1000,
+                limit: 3,
+            })).resolves.toMatchObject([
+                { createdAt: 1000 },
+                { createdAt: 999 },
+            ]);
+
+            db.close();
+        });
+
+        it("目標日に投稿が無ければ、それより前の直近の投稿をアンカーにする", async () => {
+            const db = createTestDb();
+            const repository = new DexiePostHistoryRepository(db, () => 1000);
+            const pubkey = "b".repeat(64);
+            const day = 24 * 60 * 60;
+            await seedPosts(repository, pubkey, [day * 10, day * 12 + 60]);
+
+            await expect(repository.getVisibleChunkFromCreatedAt({
+                pubkeyHex: pubkey,
+                visibleUntil: null,
+                createdAt: day * 12 - 1,
+                limit: 2,
+            })).resolves.toMatchObject([
+                { createdAt: day * 10 },
+            ]);
+
+            db.close();
+        });
+
+        it("未来の目標では最新の投稿からチャンクを返す", async () => {
+            const db = createTestDb();
+            const repository = new DexiePostHistoryRepository(db, () => 1000);
+            const pubkey = "b".repeat(64);
+            await seedPosts(repository, pubkey, [100, 200, 300]);
+
+            await expect(repository.getVisibleChunkFromCreatedAt({
+                pubkeyHex: pubkey,
+                visibleUntil: null,
+                createdAt: 4_102_444_800,
+                limit: 2,
+            })).resolves.toMatchObject([
+                { createdAt: 300 },
+                { createdAt: 200 },
+            ]);
+
+            db.close();
+        });
+
+        it("小数の目標秒は切り捨てて比較する", async () => {
+            const db = createTestDb();
+            const repository = new DexiePostHistoryRepository(db, () => 1000);
+            const pubkey = "b".repeat(64);
+            await seedPosts(repository, pubkey, [1000, 1001]);
+
+            await expect(repository.getVisibleChunkFromCreatedAt({
+                pubkeyHex: pubkey,
+                visibleUntil: null,
+                createdAt: 1000.999,
+                limit: 1,
+            })).resolves.toMatchObject([
+                { createdAt: 1000 },
+            ]);
+
+            db.close();
+        });
+
+        it("該当する投稿が 1 件も無ければ空配列を返す", async () => {
+            const db = createTestDb();
+            const repository = new DexiePostHistoryRepository(db, () => 1000);
+
+            await expect(repository.getVisibleChunkFromCreatedAt({
+                pubkeyHex: "b".repeat(64),
+                visibleUntil: null,
+                createdAt: 1000,
+                limit: 10,
+            })).resolves.toEqual([]);
+
+            db.close();
+        });
+    });
+
     it("relay 取得イベントを upsert しても既存 local record の主要フィールドを壊さない", async () => {
         const db = createTestDb();
         const repository = new DexiePostHistoryRepository(db, () => 7000);
