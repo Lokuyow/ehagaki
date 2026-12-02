@@ -199,6 +199,7 @@
         deleteRequestState = {};
         isAutoLoadingOlder = false; isAutoLoadingNewer = false;
         autoLoadOlderAwaitingExit = false; autoLoadNewerAwaitingExit = false;
+        isAutoFetchingOlderFromRelays = false; olderRelayAutoFetchSuspended = false;
     }
     export function invalidateSession() { suspend(); activationEpoch++; }
     export function isFullscreen() { return showImageFullscreen; }
@@ -563,6 +564,10 @@
     let historyContainer = $state<HTMLDivElement | null>(null);
     let autoLoadOlderSentinel = $state<HTMLDivElement | null>(null);
     let isAutoLoadingOlder = $state(false);
+    let isAutoFetchingOlderFromRelays = $state(false);
+    /** Set after an automatic relay fetch added nothing; the button takes over. */
+    let olderRelayAutoFetchSuspended = $state(false);
+    let isBrowserOnline = $state(typeof navigator === "undefined" || navigator.onLine !== false);
     let showOlderAutoLoadSpinner = $state(false);
     const OLDER_AUTO_LOAD_SPINNER_DELAY_MS = 150;
     let isAutoLoadingNewer = $state(false);
@@ -573,6 +578,33 @@
     let autoLoadOlderObserverContext: PostHistoryAutoLoadSentinelObserverContext | null = null;
     let autoLoadNewerObserverContext: PostHistoryAutoLoadSentinelObserverContext | null = null;
     const supportsAutoLoadOlder = typeof IntersectionObserver !== "undefined";
+    const isOlderRelayAutoFetchMode = $derived(
+        supportsAutoLoadOlder && isBrowserOnline && !olderRelayAutoFetchSuspended,
+    );
+
+    $effect(() => {
+        if (typeof window === "undefined") return;
+        const updateOnline = () => {
+            isBrowserOnline = navigator.onLine !== false;
+        };
+        updateOnline();
+        window.addEventListener("online", updateOnline);
+        window.addEventListener("offline", updateOnline);
+        return () => {
+            window.removeEventListener("online", updateOnline);
+            window.removeEventListener("offline", updateOnline);
+        };
+    });
+
+    $effect(() => {
+        // Leaving the local end (new posts, a jump, or returning to latest)
+        // gives the next approach to the end a fresh automatic attempt.
+        if (history.state.hasOlderLocal) {
+            untrack(() => {
+                olderRelayAutoFetchSuspended = false;
+            });
+        }
+    });
     let hasNewerAutoLoadTopReservation = $state(false);
     let pendingNewerAutoLoadTopReservationRestore: {
         anchor: ReturnType<typeof historyViewport.captureHistoryScrollAnchor>;
@@ -1070,7 +1102,7 @@
             && rootHeight > 0
             && !history.isSearchMode
             && history.state.listingMode === "contiguous"
-            && history.state.hasOlderLocal
+            && (history.state.hasOlderLocal || canAutoFetchOlderFromRelays())
             && !history.isFetchingOlderFromRelays
             && !history.isRefetchingAroundCurrentView;
         if (!enabled || !supportsAutoLoadOlder) {
@@ -1095,10 +1127,8 @@
             setSentinelIntersecting: (isIntersecting) => {
                 autoLoadOlderSentinelIsIntersecting = isIntersecting;
             },
-            canAutoLoad: canAutoLoadOlderPosts,
-            load: () => {
-                void handleAutoLoadOlder();
-            },
+            canAutoLoad: canAutoLoadOlderEdge,
+            load: handleAutoLoadOlderEdge,
         });
         autoLoadOlderObserverContext = observation.context;
 
@@ -1392,6 +1422,33 @@
             && !history.isRefetchingAroundCurrentView;
     }
 
+    /** Continue scrolling past the local end by fetching from relays. */
+    function canAutoFetchOlderFromRelays(): boolean {
+        return show
+            && isOlderRelayAutoFetchMode
+            && !history.isSearchMode
+            && history.state.listingMode === "contiguous"
+            && history.isOlderLocalAvailabilityKnown
+            && !history.state.hasOlderLocal
+            && !history.showSavedPostsBoundary
+            // Wait for the open refresh: its reads would leave this attempt
+            // without sources and suspend it as empty.
+            && !history.isFetchingFromRelays
+            && history.canFetchOlderFromRelays;
+    }
+
+    function canAutoLoadOlderEdge(): boolean {
+        return canAutoLoadOlderPosts() || canAutoFetchOlderFromRelays();
+    }
+
+    function handleAutoLoadOlderEdge(): void {
+        if (history.state.hasOlderLocal) {
+            void handleAutoLoadOlder();
+        } else {
+            void handleAutoFetchOlderFromRelays();
+        }
+    }
+
     function createAutoLoadViewportCommit() {
         let scrollAnchor: ReturnType<
             typeof historyViewport.captureHistoryScrollAnchor
@@ -1438,7 +1495,11 @@
 
         try {
             const changed = await history.loadOlder(createAutoLoadViewportCommit());
-            if (owned() && !changed) autoLoadOlderAwaitingExit = false;
+            // Reaching the local end lets the same arrival continue into one
+            // relay fetch instead of waiting for the edge to be left first.
+            if (owned() && (!changed || !history.state.hasOlderLocal)) {
+                autoLoadOlderAwaitingExit = false;
+            }
         } finally {
             if (!owned()) return;
             isAutoLoadingOlder = false;
@@ -1446,6 +1507,41 @@
                 autoLoadOlderAwaitingExit = false;
             }
             autoLoadOlderObserverContext?.resumeAfterLoad();
+        }
+    }
+
+    async function handleAutoFetchOlderFromRelays(): Promise<void> {
+        const owned = captureOperation();
+        if (
+            isAutoLoadingOlder
+            || autoLoadOlderAwaitingExit
+            || !canAutoFetchOlderFromRelays()
+        ) {
+            return;
+        }
+
+        isAutoLoadingOlder = true;
+        isAutoFetchingOlderFromRelays = true;
+        autoLoadOlderAwaitingExit = true;
+
+        try {
+            const changed = await runFetchOlderFromRelays();
+            if (!owned()) return;
+            // An empty, failed, or timed-out fetch hands control back to the
+            // button so a sentinel resting at the edge does not refetch.
+            if (!changed) olderRelayAutoFetchSuspended = true;
+            // Fetched rows may wait for a local reveal; let it follow while
+            // the edge stays near.
+            autoLoadOlderAwaitingExit = false;
+        } finally {
+            if (owned()) {
+                isAutoLoadingOlder = false;
+                isAutoFetchingOlderFromRelays = false;
+                if (!autoLoadOlderSentinelIsIntersecting) {
+                    autoLoadOlderAwaitingExit = false;
+                }
+                autoLoadOlderObserverContext?.resumeAfterLoad();
+            }
         }
     }
 
@@ -1494,9 +1590,9 @@
         }
     }
 
-    async function handleFetchOlderFromRelays(): Promise<void> {
+    async function runFetchOlderFromRelays(): Promise<boolean> {
         const owned = captureOperation();
-        if (!owned()) return;
+        if (!owned()) return false;
         let scrollAnchor = historyViewport.captureHistoryScrollAnchor();
         const previousScrollTop = historyContainer?.scrollTop ?? null;
         let scrollTopToRestore = previousScrollTop;
@@ -1535,10 +1631,10 @@
                 },
             },
         });
-        if (!owned()) return;
+        if (!owned()) return false;
         // Restore against the committed rows and completion status geometry.
         await tick();
-        if (!owned()) return;
+        if (!owned()) return false;
 
         const didFollowBottom = false;
         if (changed) {
@@ -1572,6 +1668,14 @@
                 maxVisiblePosts: olderBackfillUiResult?.maxVisiblePosts ?? null,
             });
         }
+        return changed;
+    }
+
+    async function handleFetchOlderFromRelays(): Promise<void> {
+        const owned = captureOperation();
+        const changed = await runFetchOlderFromRelays();
+        // A manual success shows the relays can continue; resume scrolling.
+        if (owned() && changed) olderRelayAutoFetchSuspended = false;
     }
 
     async function handleLoadNewer(): Promise<void> {
@@ -2782,12 +2886,12 @@
 
             {#if supportsAutoLoadOlder && !history.isSearchMode && history.state.listingMode === "contiguous" && !history.showSavedPostsBoundary}
                 <div class="post-history-auto-load-slot" aria-hidden="true">
-                    {#if history.state.hasOlderLocal}
+                    {#if history.state.hasOlderLocal || canAutoFetchOlderFromRelays() || isAutoFetchingOlderFromRelays}
                         <div
                             bind:this={autoLoadOlderSentinel}
                             class="post-history-auto-load-sentinel"
                         >
-                            {#if showOlderAutoLoadSpinner && isAutoLoadingOlder && history.syncStatus !== "syncing"}
+                            {#if showOlderAutoLoadSpinner && isAutoLoadingOlder && !isAutoFetchingOlderFromRelays && history.syncStatus !== "syncing"}
                                 <LoadingPlaceholder
                                     variant="spinner"
                                     showLoader={true}
@@ -2889,7 +2993,16 @@
                 </div>
             {:else if history.showLocalExhaustedState}
                 <div class="post-history-exhausted-state">
-                    {#if history.canFetchOlderFromRelays || history.isFetchingFromRelays || history.isRefetchingAroundCurrentView}
+                    {#if isAutoFetchingOlderFromRelays}
+                        <div class="post-history-auto-relay-fetch-status" role="status">
+                            <LoadingPlaceholder
+                                text={$_("postHistory.fetchOlderFromRelaysLoading")}
+                                showLoader={true}
+                                loaderSize={28}
+                                customClass="post-history-nav-loading-placeholder"
+                            />
+                        </div>
+                    {:else if !isOlderRelayAutoFetchMode && (history.canFetchOlderFromRelays || history.isFetchingFromRelays || history.isRefetchingAroundCurrentView)}
                         <Button
                             type="button"
                             variant="primary"
@@ -3363,6 +3476,15 @@
         gap: 10px;
         align-items: center;
         padding: 0 16px 8px 16px;
+    }
+
+    /* Match the button height so switching to manual fetch does not shift rows. */
+    .post-history-auto-relay-fetch-status {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 50px;
+        max-width: 100%;
     }
 
     .post-history-latest-row {
