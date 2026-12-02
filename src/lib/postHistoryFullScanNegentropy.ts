@@ -4,17 +4,33 @@ import { isPostHistoryRawEventConsistent } from "./postHistoryEventUtils";
 import { RAW_EVENT_VERIFICATION_RULE_VERSION } from "./rawEventVerificationState";
 import { RelayOperation } from "./relay/operation";
 import { RelayConfigUtils } from "./relayConfigUtils";
+import type { PostHistoryRelayFetchedEvent } from "./postHistoryRelayFetchService";
 import { postHistoryRepository, type PostHistoryTimelineCursor } from "./storage/postHistoryRepository";
+import type { PostHistoryRecord } from "./storage/ehagakiDb";
+import type { NostrEvent } from "./types";
 
 const EVENT_ID = /^[0-9a-f]{64}$/;
-const FIRST_RESPONSE_MS = 5_000;
-const MAX_INCOMING_HEX_LENGTH = 128 * 1024 * 2;
+// Relays build their first reply over the whole filter; large histories on strfry
+// relays were observed taking 5-9 seconds before the first NEG-MSG.
+const FIRST_RESPONSE_MS = 10_000;
+// The client frame size limit only bounds outgoing messages. Relays choose their own
+// frame size, and strfry was observed sending ~500 KiB (~1M hex chars) per NEG-MSG.
+const MAX_INCOMING_HEX_LENGTH = 2 * 1024 * 1024 * 2;
 const MAX_ROUNDS = 256;
 const MAX_MISSING_IDS = 100_000;
 
 interface IncludedEvent {
     id: string;
     created_at: number;
+}
+
+/**
+ * A verified local event offered to every relay, with the relays already known to hold it.
+ * Only the ID pair is kept: event bodies are re-read when a relay match must be recorded,
+ * so large histories do not stay in memory for the whole scan.
+ */
+export interface PostHistoryNegentropySeed extends IncludedEvent {
+    fetchedRelays: ReadonlySet<string>;
 }
 
 type HistoryFilter = {
@@ -25,37 +41,57 @@ type HistoryFilter = {
 };
 
 export async function readPostHistoryNegentropySeeds(
-    input: { owner: string; kinds: number[]; until: number; relayUrls: string[]; isActive: () => boolean },
+    input: { owner: string; kinds: number[]; until: number; isActive: () => boolean },
     repository: Pick<typeof postHistoryRepository, "getSearchScanChunk"> = postHistoryRepository,
-): Promise<Map<string, IncludedEvent[]>> {
-    const seeds = new Map(input.relayUrls.map((url) => [url, new Map<string, IncludedEvent>()]));
+): Promise<PostHistoryNegentropySeed[]> {
+    // Every verified local event is offered to every relay: an event already held
+    // locally never needs downloading again, whichever relay it originally came from.
+    const seeds = new Map<string, PostHistoryNegentropySeed>();
     let cursor: PostHistoryTimelineCursor | undefined;
     while (input.isActive()) {
         const chunk = await repository.getSearchScanChunk({ pubkeyHex: input.owner, cursor, limit: 500 });
         if (!input.isActive()) break;
         for (const record of chunk.items) {
+            if (!isUsableSeedRecord(record, input)) continue;
             const event = record.rawEvent;
-            const verification = record.rawEventVerification;
-            if (record.pubkeyHex !== input.owner || !input.kinds.includes(record.kind)
-                || !Number.isSafeInteger(record.createdAt) || record.createdAt < 0 || record.createdAt > input.until
-                || verification?.status !== "valid" || verification.ruleVersion !== RAW_EVENT_VERIFICATION_RULE_VERSION
-                || !isPostHistoryRawEventConsistent(event, record) || !EVENT_ID.test(event.id)) continue;
 
-            // ID lists can disclose individual event IDs during negotiation.
-            const pair = { id: event.id, created_at: event.created_at };
-            for (const url of record.fetchedRelays ?? []) {
-                const normalized = RelayConfigUtils.normalizeExternalRelayUrl(url);
-                if (normalized) seeds.get(normalized)?.set(event.id, pair);
-            }
+            const fetchedRelays = new Set((record.fetchedRelays ?? [])
+                .map((url) => RelayConfigUtils.normalizeExternalRelayUrl(url))
+                .filter((url): url is string => !!url));
+            seeds.set(event.id, { id: event.id, created_at: event.created_at, fetchedRelays });
         }
         if (!chunk.hasMore || !chunk.nextCursor) break;
         cursor = chunk.nextCursor;
     }
-    return new Map([...seeds].map(([url, events]) => [url, [...events.values()]]));
+    return [...seeds.values()];
+}
+
+function isUsableSeedRecord(
+    record: PostHistoryRecord, input: { owner: string; kinds: number[]; until: number },
+): record is PostHistoryRecord & { rawEvent: NostrEvent } {
+    const event = record.rawEvent;
+    const verification = record.rawEventVerification;
+    return record.pubkeyHex === input.owner && input.kinds.includes(record.kind)
+        && Number.isSafeInteger(record.createdAt) && record.createdAt >= 0 && record.createdAt <= input.until
+        && verification?.status === "valid" && verification.ruleVersion === RAW_EVENT_VERIFICATION_RULE_VERSION
+        && isPostHistoryRawEventConsistent(event, record) && EVENT_ID.test(event.id);
+}
+
+/** Re-reads matched seed events so the relay can be recorded without downloading them again. */
+export async function readPostHistoryNegentropyMatchedEvents(
+    input: { owner: string; kinds: number[]; until: number; relayUrl: string; ids: string[] },
+    repository: Pick<typeof postHistoryRepository, "getByEventIdsForPubkey"> = postHistoryRepository,
+): Promise<PostHistoryRelayFetchedEvent[]> {
+    const records = await repository.getByEventIdsForPubkey({ pubkeyHex: input.owner, eventIds: input.ids });
+    return records.filter((record) => isUsableSeedRecord(record, input))
+        .map((record) => ({ event: record.rawEvent, relayUrls: [input.relayUrl] }));
 }
 
 interface PostHistoryNegentropyResult {
+    /** Relay-only IDs that still have to be downloaded. */
     ids: string[];
+    /** Seed IDs whose events the relay also holds, proven by the completed reconciliation. */
+    matchedIds: string[];
     hasMatchedLocalEvents: boolean;
 }
 
@@ -147,7 +183,8 @@ export function reconcilePostHistoryRelay(input: {
                 error: () => operation.finish("error"),
                 complete: () => {
                     if (operation.reason) return;
-                    result = { ids: [...missing], hasMatchedLocalEvents: localOnly.size < seedIds.size };
+                    const matchedIds = [...seedIds].filter((id) => !localOnly.has(id));
+                    result = { ids: [...missing], matchedIds, hasMatchedLocalEvents: matchedIds.length > 0 };
                     operation.finish();
                 },
             });

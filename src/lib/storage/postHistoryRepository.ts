@@ -154,6 +154,7 @@ export interface PostHistorySearchScanChunk {
 export interface PostHistoryRepository {
     getByEventId(eventId: string): Promise<PostHistoryRecord | null>;
     findRepostTargetSnapshot(pubkeyHex: string, targetEventId: string): Promise<PostHistoryRepostTarget | null>;
+    getByEventIdsForPubkey(input: { pubkeyHex: string; eventIds: string[] }): Promise<PostHistoryRecord[]>;
     getExistingEventIdsForPubkey(input: {
         pubkeyHex: string | null | undefined;
         eventIds: string[];
@@ -492,6 +493,14 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
         if (!row) return null;
         const [record] = await eventRecords(this.db, "postHistory").hydrate([row]);
         return record.repostTarget ?? null;
+    }
+
+    async getByEventIdsForPubkey(input: { pubkeyHex: string; eventIds: string[] }): Promise<PostHistoryRecord[]> {
+        if (!input.pubkeyHex || input.eventIds.length === 0) return [];
+        const eventIds = Array.from(new Set(input.eventIds.filter((eventId) => !!eventId)));
+        const records = await eventRecords(this.db, "postHistory").bulkGet(eventIds);
+        return records.filter((record): record is PostHistoryRecord =>
+            !!record && isSupportedPost(record) && record.pubkeyHex === input.pubkeyHex);
     }
 
     async getExistingEventIdsForPubkey(input: {

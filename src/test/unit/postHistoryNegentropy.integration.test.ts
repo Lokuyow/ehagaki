@@ -4,7 +4,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type Filte
 import { createRxNostr, type RxNostr } from "rx-nostr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { persistPostHistoryAuthoredBatch } from "../../lib/postHistoryAuthoredFetchPersistence";
-import { readPostHistoryNegentropySeeds, reconcilePostHistoryRelay } from "../../lib/postHistoryFullScanNegentropy";
+import { readPostHistoryNegentropyMatchedEvents, readPostHistoryNegentropySeeds, reconcilePostHistoryRelay } from "../../lib/postHistoryFullScanNegentropy";
 import { PostHistoryRelayFullScanService } from "../../lib/postHistoryRelayFullScanService";
 import { EHagakiDB } from "../../lib/storage/ehagakiDb";
 import { DexiePostHistoryRelayCoverageRepository } from "../../lib/storage/postHistoryRelayCoverageRepository";
@@ -92,6 +92,7 @@ async function setup(relays = [relayA], existing: { event: NostrEvent; relayUrls
         loadNegentropy: async () => ({
             reconcilePostHistoryRelay,
             readPostHistoryNegentropySeeds: (input) => readPostHistoryNegentropySeeds(input, repository),
+            readPostHistoryNegentropyMatchedEvents: (input) => readPostHistoryNegentropyMatchedEvents(input, repository),
         }),
     });
     const relayConfig = Object.fromEntries(relays.map((url) => [url, { read: true, write: true }]));
@@ -112,9 +113,9 @@ function frames(verb: string, relayUrl?: string): unknown[][] {
 }
 
 describe("NIP-77 manual history full scan", () => {
-    it("downloads only relay differences in bounded batches and falls back per relay", async () => {
+    it("downloads only events missing locally, records matched relays, and falls back per relay", async () => {
         const common = historicalEvent("already fetched from A");
-        const otherRelay = historicalEvent("previously fetched from B");
+        const otherRelay = historicalEvent("previously fetched only from B");
         const future = historicalEvent("after upper bound", 101);
         const missing = [otherRelay, ...Array.from({ length: 100 }, (_, i) => historicalEvent(`new ${i}`))];
         const fixture = await setup([relayA, relayB], [
@@ -139,16 +140,19 @@ describe("NIP-77 manual history full scan", () => {
         const result = await fixture.start().promise;
         expect(result.status).toBe("completed");
         expect(result.insertedCount).toBe(100);
-        expect(result.receivedCount).toBe(101);
+        // The event already held locally from B is matched, not downloaded again.
+        expect(result.receivedCount).toBe(100);
+        expect(result.updatedCount).toBe(1);
         expect(result.relays[0].hasMatchedLocalEvents).toBe(true);
         const [, , filter, initial] = frames("NEG-OPEN", relayA)[0];
         expect(filter).toEqual({ authors: [owner], kinds: [1, 6, 16, 42, 1111], since: 0, until: 100 });
-        expect(initial).toBe(idList([common]));
+        expect(initial).toBe(idList([common, otherRelay].sort((a, b) => a.id.localeCompare(b.id))));
         expect(frames("NEG-MSG", relayA)).toHaveLength(1);
         expect(frames("NEG-CLOSE", relayA)).toHaveLength(1);
         const batches = frames("REQ", relayA).map(([, , req]) => req as Filter);
-        expect(batches.map(({ ids }) => ids?.length)).toEqual([100, 1]);
-        expect(new Set(batches.flatMap(({ ids }) => ids ?? []))).toEqual(new Set(missing.map(({ id }) => id)));
+        expect(batches.map(({ ids }) => ids?.length)).toEqual([100]);
+        expect(new Set(batches.flatMap(({ ids }) => ids ?? []))).toEqual(new Set(missing.slice(1).map(({ id }) => id)));
+        expect((await fixture.repository.getByEventId(common.id))?.fetchedRelays).toEqual([relayA]);
         expect(frames("REQ", relayB).map(([, , req]) => req)).toEqual([expect.not.objectContaining({ ids: expect.anything() })]);
         expect((await fixture.repository.getByEventId(otherRelay.id))?.fetchedRelays).toEqual(expect.arrayContaining([relayA, relayB]));
         expect((await fixture.coverage.get(owner, kindsKey)).relays).toEqual([
@@ -205,7 +209,23 @@ describe("NIP-77 manual history full scan", () => {
         expect(frames("REQ")).toHaveLength(1);
     });
 
-    it("falls back after five seconds without a matching first response", async () => {
+    it("accepts relay frames larger than the client's outgoing frame size limit", async () => {
+        vi.stubGlobal("WebSocket", HistorySocket);
+        const count = 5_000;
+        const ids = Array.from({ length: count }, (_, index) => index.toString(16).padStart(64, "0"));
+        // Varint count: base-128, most-significant group first, high bit on all but the last byte.
+        const varint = [(count >> 7) | 0x80, count & 0x7f].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+        HistorySocket.respond = (socket, [type, subId]) => {
+            if (type === "NEG-OPEN") socket.receive(["NEG-MSG", subId, `61000002${varint}${ids.join("")}`]);
+        };
+        const result = await reconcilePostHistoryRelay({
+            relayUrl: relayA, seed: [], filter: { authors: [owner], kinds: [1], since: 0, until: 100 },
+            timeoutMs: 35_000, signal: new AbortController().signal,
+        });
+        expect(result?.ids).toHaveLength(count);
+    });
+
+    it("falls back after ten seconds without a matching first response", async () => {
         vi.stubGlobal("WebSocket", HistorySocket);
         vi.useFakeTimers();
         HistorySocket.respond = () => {};
@@ -213,6 +233,10 @@ describe("NIP-77 manual history full scan", () => {
             relayUrl: relayA, seed: [], filter: { authors: [owner], kinds: [1], since: 0, until: 100 },
             timeoutMs: 35_000, signal: new AbortController().signal,
         });
+        let settled = false;
+        void pending.then(() => { settled = true; });
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(settled).toBe(false);
         await vi.advanceTimersByTimeAsync(5_000);
         await expect(pending).resolves.toBeNull();
         expect(frames("NEG-CLOSE")).toHaveLength(1);

@@ -17,11 +17,13 @@ the denominator. Each relay has a separate subscription ID when quorum collectio
 needs independent verification completion. All terminal sources can finish sooner.
 
 Manual authored-history full scans try [NIP-77](https://github.com/nostr-protocol/nips/blob/master/77.md)
-per external relay. The download-only negotiation uses IDs from verified local
-history previously fetched from that relay and a dedicated socket with a five-second
-first-response and 35-second total deadline, within the scan budget. The rx-nostr
-session fetches relay-only IDs and verifies their events in bounded batches.
-Coverage for the negotiated range is recorded after every batch reaches EOSE
+per external relay. The download-only negotiation offers the IDs of all verified
+local history, whichever relay supplied them, over a dedicated socket with a ten-second
+first-response and 35-second total deadline, within the scan budget. Relay frames of
+up to 2 MiB are accepted. The rx-nostr session fetches relay-only IDs and verifies
+their events in bounded batches. Local events that the completed negotiation proves
+the relay also holds are not downloaded again; that relay is added to their fetched
+relays instead. Coverage for the negotiated range is recorded after every batch reaches EOSE
 and supplies every requested, verified event. Unavailable negotiation, AUTH
 requests and incomplete ID retrieval switch that relay to the existing time-window
 scan, which continues to handle NIP-42 authentication.
