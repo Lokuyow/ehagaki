@@ -185,6 +185,8 @@
         localHistoryDeleteConfirmOpen = false;
         headingMenuOpen = false;
         jumpDatePickerOpen = false;
+        jumpToDateRequestId += 1;
+        isJumpingToDate = false;
         copyNeventUi.resetState();
         hideBroadcastFloatingMessage();
         jsonlExport.hideMessage();
@@ -480,6 +482,9 @@
         createTodayDateValue(),
     );
     let jumpDatePickerOpen = $state(false);
+    let isJumpingToDate = $state(false);
+    let jumpToDateRequestId = 0;
+    let showRefetchStatusLoader = $derived(history.showStatusLoader && !isJumpingToDate);
     let appliedLatestPostedReplyEventId: string | null = null;
     let headingMenuOpen = $state(false);
     let importDialogOpen = $state(false);
@@ -917,6 +922,8 @@
         jumpDateValue = createTodayDateValue();
         jumpDatePlaceholder = createTodayDateValue();
         jumpDatePickerOpen = false;
+        jumpToDateRequestId += 1;
+        isJumpingToDate = false;
         headingMenuOpen = false;
         deleteRequestState = {};
         broadcastRequestState = {};
@@ -932,6 +939,8 @@
         if (closing) return;
         closing = true;
         surroundingPostsNavigationRequestId += 1;
+        jumpToDateRequestId += 1;
+        isJumpingToDate = false;
         const wasSearchMode = history.isSearchMode;
         if (wasSearchMode) {
             historyViewport.clearCurrentSessionScrollAnchor();
@@ -1591,23 +1600,31 @@
 
     async function handleJumpToDateSubmit(): Promise<void> {
         const owned = captureOperation();
-        if (!owned()) return;
+        if (!owned() || isJumpingToDate) return;
         const createdAt = parseDateValueToCreatedAt(jumpDateValue);
         if (createdAt === null) {
             return;
         }
 
-        historyViewport.clearAllSessionScrollAnchorsForCurrentPubkey();
-        isExplicitNavigation = true;
-        const changed = await history.jumpToCreatedAt(createdAt);
-        if (!owned()) return;
-        if (!changed) {
-            isExplicitNavigation = false;
-        }
-        if (changed) {
-            activeUtilityPanel = "none";
-            jumpDatePickerOpen = false;
-            historyViewport.resetHistoryScrollSoon();
+        const requestId = ++jumpToDateRequestId;
+        isJumpingToDate = true;
+        try {
+            historyViewport.clearAllSessionScrollAnchorsForCurrentPubkey();
+            isExplicitNavigation = true;
+            const changed = await history.jumpToCreatedAt(createdAt);
+            if (!owned() || requestId !== jumpToDateRequestId) return;
+            if (!changed) {
+                isExplicitNavigation = false;
+            }
+            if (changed) {
+                activeUtilityPanel = "none";
+                jumpDatePickerOpen = false;
+                historyViewport.resetHistoryScrollSoon();
+            }
+        } finally {
+            if (requestId === jumpToDateRequestId) {
+                isJumpingToDate = false;
+            }
         }
     }
 
@@ -2124,6 +2141,7 @@
     }
 
     function handleRefetchAroundCurrentView(): void {
+        if (isJumpingToDate) return;
         headingMenuOpen = false;
         void history.refetchAroundCurrentView();
     }
@@ -2306,16 +2324,16 @@
                 />
             {/if}
             <Button
-                className={`post-history-heading-action-button post-history-heading-refetch-button ${history.showStatusLoader ? "loading" : ""}`}
+                className={`post-history-heading-action-button post-history-heading-refetch-button ${showRefetchStatusLoader ? "loading" : ""}`}
                 variant="default"
                 shape="square"
                 contentLayout="icon"
                 ariaLabel={$_("postHistory.repair")}
-                aria-busy={history.showStatusLoader}
-                disabled={!history.canRefetchAroundCurrentView}
+                aria-busy={showRefetchStatusLoader}
+                disabled={isJumpingToDate || !history.canRefetchAroundCurrentView}
                 onClick={handleRefetchAroundCurrentView}
             >
-                {#if history.showStatusLoader}
+                {#if showRefetchStatusLoader}
                     <LoadingPlaceholder
                         variant="spinner"
                         showLoader={true}
@@ -2497,6 +2515,7 @@
             bind:value={jumpDateValue}
             bind:placeholder={jumpDatePlaceholder}
             bind:open={jumpDatePickerOpen}
+            loading={isJumpingToDate}
             onSubmit={() => void handleJumpToDateSubmit()}
             onClose={hideJumpDate}
         />

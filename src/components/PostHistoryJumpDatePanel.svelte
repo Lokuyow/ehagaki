@@ -4,11 +4,13 @@
     import { _, locale } from "svelte-i18n";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
     import Button from "./Button.svelte";
+    import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
 
     interface Props {
         value: DateValue | undefined;
         placeholder: DateValue | undefined;
         open: boolean;
+        loading?: boolean;
         onSubmit: () => void;
         onClose: () => void;
     }
@@ -17,6 +19,7 @@
         value = $bindable(),
         placeholder = $bindable(),
         open = $bindable(),
+        loading = false,
         onSubmit,
         onClose,
     }: Props = $props();
@@ -176,10 +179,21 @@
             contentLayout="icon"
             shape="square"
             ariaLabel={$_("postHistory.jumpToDateSubmit")}
-            className="post-history-utility-button post-history-utility-submit-button"
+            aria-busy={loading}
+            disabled={loading}
+            className={`post-history-utility-button post-history-utility-submit-button${loading ? " loading" : ""}`}
             onClick={onSubmit}
         >
-            <div class="jump-icon svg-icon" aria-hidden="true"></div>
+            {#if loading}
+                <LoadingPlaceholder
+                    variant="spinner"
+                    showLoader={true}
+                    loaderSize={24}
+                    ariaHidden={true}
+                />
+            {:else}
+                <div class="jump-icon svg-icon" aria-hidden="true"></div>
+            {/if}
         </Button>
         <Button
             type="button"
