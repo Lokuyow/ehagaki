@@ -2025,6 +2025,16 @@ describe('PostHistoryDialog timeline search', () => {
                 expect(getSearchSentinel()).toBeNull();
             });
 
+            // Searching another term and then the same term again replaces the results and lifts the stall.
+            await fireEvent.input(searchInput, { target: { value: 'other' } });
+            await waitForSearchDebounce();
+            await fireEvent.input(searchInput, { target: { value: 'stall' } });
+            await waitForSearchDebounce();
+            await waitFor(() => expect(getSearchSentinel()).not.toBeNull());
+            expect(screen.queryByRole('button', { name: 'さらに古い検索結果を表示' })).toBeNull();
+            intersectSentinel(getSearchSentinel()!);
+            await waitFor(() => expect(screen.getByRole('button', { name: 'さらに古い検索結果を表示' })).toBeTruthy());
+
             await fireEvent.click(document.querySelector<HTMLButtonElement>('.post-history-search-close')!);
             searchInput = await openSearchBar();
             await fireEvent.input(searchInput, { target: { value: 'stall' } });

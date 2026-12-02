@@ -571,7 +571,8 @@
     let searchAutoLoadRequestId = 0;
     /** Bumped when an auto-load settles so the sentinel remounts and re-observes the viewport. */
     let searchAutoLoadGeneration = $state(0);
-    let stalledSearchAutoLoadKey = $state<string | null>(null);
+    /** A stall applies only while the same results are listed; any new search replaces them and lifts it. */
+    let stalledSearchAutoLoad = $state.raw<{ key: string; posts: readonly PostHistoryRecord[] } | null>(null);
     let autoLoadOlderAwaitingExit = false;
     let autoLoadNewerAwaitingExit = false;
     let autoLoadOlderSentinelIsIntersecting = false;
@@ -1414,7 +1415,7 @@
                     && history.posts === postsBefore
                     && !history.isSearchPageLoading
                 ) {
-                    stalledSearchAutoLoadKey = key;
+                    stalledSearchAutoLoad = { key, posts: postsBefore };
                 }
             })
             .finally(() => {
@@ -1429,10 +1430,16 @@
         return `${pubkeyHex ?? ""}\n${history.state.searchQuery}\n${history.state.searchPage}`;
     }
 
+    function isSearchAutoLoadStalled(): boolean {
+        return stalledSearchAutoLoad !== null
+            && stalledSearchAutoLoad.key === getSearchAutoLoadKey()
+            && stalledSearchAutoLoad.posts === history.posts;
+    }
+
     function resetSearchAutoLoad(): void {
         searchAutoLoadRequestId += 1;
         isAutoLoadingSearchOlder = false;
-        stalledSearchAutoLoadKey = null;
+        stalledSearchAutoLoad = null;
     }
 
     function canAutoLoadOlderPosts(): boolean {
@@ -2905,7 +2912,7 @@
                         </Button>
                     </div>
                 </div>
-            {:else if history.isSearchMode && supportsAutoLoadOlder && history.state.searchHasNext && stalledSearchAutoLoadKey !== getSearchAutoLoadKey() && (isAutoLoadingSearchOlder || (history.searchResultStatus === "ready" && history.canLoadOlder))}
+            {:else if history.isSearchMode && supportsAutoLoadOlder && history.state.searchHasNext && !isSearchAutoLoadStalled() && (isAutoLoadingSearchOlder || (history.searchResultStatus === "ready" && history.canLoadOlder))}
                 <!-- Unmount while another search load runs so the sentinel re-observes (and can load) once it settles. -->
                 <div class="post-history-auto-load-slot" aria-hidden="true">
                     {#key `${getSearchAutoLoadKey()}\n${searchAutoLoadGeneration}`}
