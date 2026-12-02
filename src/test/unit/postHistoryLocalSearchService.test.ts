@@ -642,4 +642,179 @@ describe("PostHistoryLocalSearchService", () => {
             pageSize: 50,
         })).resolves.toMatchObject({ total: 0, items: [] });
     });
+
+    describe("エッジケース", () => {
+        const pubkeyHex = "a".repeat(64);
+
+        function createService(posts: PostHistoryRecord[]) {
+            const getChunkItems = vi.fn().mockResolvedValue(posts);
+            const service = new PostHistoryLocalSearchService(
+                createSearchRepository(getChunkItems),
+                { getMany: vi.fn().mockResolvedValue([]) },
+            );
+            return { service, getChunkItems };
+        }
+
+        it.each([
+            [0, 1],
+            [-3, 1],
+            [Number.NaN, 1],
+            [Number.POSITIVE_INFINITY, 1],
+            [2.9, 2],
+        ])("page=%s は %s ページ目として扱う", async (inputPage, expectedPage) => {
+            const posts = Array.from({ length: 5 }, (_, index) => createRecord({ eventId: `event-${index}`, content: "alpha" }));
+            const { service } = createService(posts);
+
+            const result = await service.searchLocalPosts({ pubkeyHex, query: "alpha", page: inputPage, pageSize: 2 });
+
+            expect(result.items.map((post) => post.eventId))
+                .toEqual(posts.slice((expectedPage - 1) * 2, expectedPage * 2).map((post) => post.eventId));
+            expect(result.total).toBe(5);
+        });
+
+        it.each([
+            [0, 1],
+            [-1, 1],
+            [Number.NaN, 50],
+        ])("pageSize=%s は %s 件単位として扱う", async (pageSize, expectedPageSize) => {
+            const posts = Array.from({ length: 60 }, (_, index) => createRecord({ eventId: `event-${index}`, content: "alpha" }));
+            const { service } = createService(posts);
+
+            const result = await service.searchLocalPosts({ pubkeyHex, query: "alpha", page: 1, pageSize });
+
+            expect(result.items).toHaveLength(expectedPageSize);
+            expect(result.hasNext).toBe(true);
+        });
+
+        it("総数を超えるページは空の結果と正しい総数を返す", async () => {
+            const posts = Array.from({ length: 3 }, (_, index) => createRecord({ eventId: `event-${index}`, content: "alpha" }));
+            const { service } = createService(posts);
+
+            await expect(service.searchLocalPosts({ pubkeyHex, query: "alpha", page: 3, pageSize: 2 }))
+                .resolves.toEqual({ items: [], total: 3, hasNext: false });
+        });
+
+        it("2 ページ目以降の request には途中経過を通知しない", async () => {
+            const posts = Array.from({ length: 3 }, (_, index) => createRecord({ eventId: `event-${index}`, content: "alpha" }));
+            const { service } = createService(posts);
+            const onProgress = vi.fn();
+
+            await service.searchLocalPosts({ pubkeyHex, query: "alpha", page: 2, pageSize: 2, onProgress });
+
+            expect(onProgress).not.toHaveBeenCalled();
+        });
+
+        it("全角スペース区切りの日本語クエリも AND 条件で検索する", async () => {
+            const posts = [
+                createRecord({ eventId: "both", content: "今日は晴れ。散歩した" }),
+                createRecord({ eventId: "only-weather", content: "今日は晴れ" }),
+            ];
+            const { service } = createService(posts);
+
+            const result = await service.searchLocalPosts({ pubkeyHex, query: "晴れ　散歩", page: 1, pageSize: 50 });
+
+            expect(result.items.map((post) => post.eventId)).toEqual(["both"]);
+        });
+
+        it("正規表現の特殊文字を含むクエリは文字どおりに検索する", async () => {
+            const posts = [
+                createRecord({ eventId: "literal", content: "price is $1.50 (tax)" }),
+                createRecord({ eventId: "other", content: "price is $1550 tax" }),
+            ];
+            const { service } = createService(posts);
+
+            const result = await service.searchLocalPosts({ pubkeyHex, query: "$1.50 (tax)", page: 1, pageSize: 50 });
+
+            expect(result.items.map((post) => post.eventId)).toEqual(["literal"]);
+        });
+
+        it("一致しない場合は 0 件を返し、途中経過も通知しない", async () => {
+            const { service } = createService([createRecord({ content: "alpha" })]);
+            const onProgress = vi.fn();
+
+            await expect(service.searchLocalPosts({ pubkeyHex, query: "zzz", page: 1, pageSize: 50, onProgress }))
+                .resolves.toEqual({ items: [], total: 0, hasNext: false });
+            expect(onProgress).not.toHaveBeenCalled();
+        });
+
+        it("hasMore が true でも nextCursor がなければ走査を終える", async () => {
+            const getSearchScanChunk = vi.fn().mockResolvedValue({
+                items: [createRecord({ content: "alpha" })],
+                nextCursor: null,
+                hasMore: true,
+            });
+            const service = new PostHistoryLocalSearchService({ getSearchScanChunk }, { getMany: vi.fn() });
+
+            await expect(service.searchLocalPosts({ pubkeyHex, query: "alpha", page: 1, pageSize: 50 }))
+                .resolves.toMatchObject({ total: 1 });
+            expect(getSearchScanChunk).toHaveBeenCalledTimes(1);
+        });
+
+        it("空のチャンクが続いても次の cursor で走査を進めて後続の一致を返す", async () => {
+            const match = createRecord({ eventId: "later", content: "alpha" });
+            const getSearchScanChunk = vi.fn()
+                .mockResolvedValueOnce({ items: [], nextCursor: { postedAt: 1, createdAt: 1, eventId: "x" }, hasMore: true })
+                .mockResolvedValueOnce({ items: [match], nextCursor: null, hasMore: false });
+            const service = new PostHistoryLocalSearchService({ getSearchScanChunk }, { getMany: vi.fn() });
+
+            await expect(service.searchLocalPosts({ pubkeyHex, query: "alpha", page: 1, pageSize: 50 }))
+                .resolves.toEqual({ items: [match], total: 1, hasNext: false });
+            expect(getSearchScanChunk.mock.calls[1]?.[0]).toMatchObject({ cursor: { eventId: "x" } });
+        });
+
+        it("公開鍵を切り替えると、その公開鍵の投稿だけを検索し直す", async () => {
+            const otherPubkeyHex = "b".repeat(64);
+            const getChunkItems = vi.fn(async ({ pubkeyHex: owner }: { pubkeyHex?: string | null }) => [
+                createRecord({ eventId: `post-${owner?.[0]}`, pubkeyHex: owner ?? "", content: "alpha" }),
+            ]);
+            const service = new PostHistoryLocalSearchService(
+                createSearchRepository(getChunkItems),
+                { getMany: vi.fn().mockResolvedValue([]) },
+            );
+
+            const first = await service.searchLocalPosts({ pubkeyHex, query: "alpha", page: 1, pageSize: 50 });
+            const second = await service.searchLocalPosts({ pubkeyHex: otherPubkeyHex, query: "alpha", page: 1, pageSize: 50 });
+
+            expect(first.items.map((post) => post.eventId)).toEqual(["post-a"]);
+            expect(second.items.map((post) => post.eventId)).toEqual(["post-b"]);
+        });
+
+        it("別の公開鍵の revision 変更では現在の公開鍵の結果を作り直さない", async () => {
+            const { service, getChunkItems } = createService([createRecord({ content: "alpha" })]);
+            const options = { pubkeyHex, query: "alpha", page: 1, pageSize: 50 };
+
+            await service.searchLocalPosts(options);
+            bumpPostHistorySearchRevision("b".repeat(64));
+            await service.searchLocalPosts(options);
+
+            expect(getChunkItems).toHaveBeenCalledTimes(1);
+        });
+
+        it("走査が失敗した後の再検索では失敗結果を cache せずに走査し直す", async () => {
+            const getChunkItems = vi.fn()
+                .mockRejectedValueOnce(new Error("db failed"))
+                .mockResolvedValueOnce([createRecord({ content: "alpha" })]);
+            const service = new PostHistoryLocalSearchService(
+                createSearchRepository(getChunkItems),
+                { getMany: vi.fn().mockResolvedValue([]) },
+            );
+            const options = { pubkeyHex, query: "alpha", page: 1, pageSize: 50 };
+
+            await expect(service.searchLocalPosts(options)).rejects.toThrow("db failed");
+            await expect(service.searchLocalPosts(options)).resolves.toMatchObject({ total: 1 });
+            expect(getChunkItems).toHaveBeenCalledTimes(2);
+        });
+
+        it("途中経過の通知処理が失敗したら検索を失敗として返し、結果を cache しない", async () => {
+            const { service, getChunkItems } = createService([createRecord({ content: "alpha" })]);
+            const options = { pubkeyHex, query: "alpha", page: 1, pageSize: 50 };
+
+            await expect(service.searchLocalPosts({
+                ...options,
+                onProgress: () => { throw new Error("render failed"); },
+            })).rejects.toThrow("render failed");
+            await expect(service.searchLocalPosts(options)).resolves.toMatchObject({ total: 1 });
+            expect(getChunkItems).toHaveBeenCalledTimes(2);
+        });
+    });
 });

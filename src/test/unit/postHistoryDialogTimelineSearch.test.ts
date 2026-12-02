@@ -302,6 +302,8 @@ describe('PostHistoryDialog timeline search', () => {
         await vi.advanceTimersByTimeAsync(200);
         expect(document.querySelector('.post-history-list-loading')).toBeNull();
         expect(screen.getByRole('button', { name: 'さらに古い検索結果を表示' })).toBeTruthy();
+        // 範囲外ページで状態を維持するなら、件数表示も「確認中」に取り残さず確定済みの件数へ戻す。
+        await expectPostHistoryCountLabel('51件');
         view.unmount();
     });
 
