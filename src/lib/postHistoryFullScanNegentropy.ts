@@ -7,8 +7,12 @@ import { RelayConfigUtils } from "./relayConfigUtils";
 import { postHistoryRepository, type PostHistoryTimelineCursor } from "./storage/postHistoryRepository";
 
 const EVENT_ID = /^[0-9a-f]{64}$/;
-const FIRST_RESPONSE_MS = 5_000;
-const MAX_INCOMING_HEX_LENGTH = 128 * 1024 * 2;
+// Relays build their first reply over the whole filter; large histories on strfry
+// relays were observed taking 5-9 seconds before the first NEG-MSG.
+const FIRST_RESPONSE_MS = 10_000;
+// The client frame size limit only bounds outgoing messages. Relays choose their own
+// frame size, and strfry was observed sending ~500 KiB (~1M hex chars) per NEG-MSG.
+const MAX_INCOMING_HEX_LENGTH = 2 * 1024 * 1024 * 2;
 const MAX_ROUNDS = 256;
 const MAX_MISSING_IDS = 100_000;
 

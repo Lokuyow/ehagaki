@@ -18,7 +18,7 @@ needs independent verification completion. All terminal sources can finish soone
 
 Manual authored-history full scans try [NIP-77](https://github.com/nostr-protocol/nips/blob/master/77.md)
 per external relay. The download-only negotiation uses IDs from verified local
-history previously fetched from that relay and a dedicated socket with a five-second
+history previously fetched from that relay and a dedicated socket with a ten-second
 first-response and 35-second total deadline, within the scan budget. The rx-nostr
 session fetches relay-only IDs and verifies their events in bounded batches.
 Coverage for the negotiated range is recorded after every batch reaches EOSE
