@@ -1625,10 +1625,11 @@ describe('PostHistoryDialog timeline navigation', () => {
         });
 
         await vi.waitFor(() => expect(relayFetchServiceMock.fetchLatest).toHaveBeenCalled());
-        const refetchButton = screen.getByRole('button', { name: '表示中の投稿付近を再取得' });
+        const refetchButton = screen.getByRole('button', { name: '表示中の投稿付近を再取得' }) as HTMLButtonElement;
         await openJumpDatePanel();
+        const jumpSubmitButton = getJumpDateSubmitButton();
         await setJumpDateValue('2023-10-01');
-        await fireEvent.click(getJumpDateSubmitButton());
+        await fireEvent.click(jumpSubmitButton);
 
         await vi.waitFor(() => {
             expect(relayFetchServiceMock.fetchLatest).toHaveBeenCalledWith(
@@ -1638,19 +1639,46 @@ describe('PostHistoryDialog timeline navigation', () => {
                     pubkeyHex: PUBKEY_HEX,
                 }),
             );
-            expect(refetchButton.getAttribute('aria-busy')).toBe('true');
+            expect(jumpSubmitButton.disabled).toBe(true);
+            expect(jumpSubmitButton.getAttribute('aria-busy')).toBe('true');
+            expect(jumpSubmitButton.classList.contains('loading')).toBe(true);
+            expect(jumpSubmitButton.querySelector('.inline-spinner')).toBeTruthy();
+            expect(jumpSubmitButton.querySelector('.jump-icon')).toBeNull();
+            expect(refetchButton.disabled).toBe(true);
+            expect(refetchButton.getAttribute('aria-busy')).toBe('false');
+            expect(refetchButton.classList.contains('loading')).toBe(false);
+            expect(refetchButton.querySelector('.inline-spinner')).toBeNull();
+            expect(refetchButton.querySelector('.repair-icon')).toBeTruthy();
         });
         await vi.advanceTimersByTimeAsync(1500);
-        expect(refetchButton.getAttribute('aria-busy')).toBe('true');
+        expect(jumpSubmitButton.disabled).toBe(true);
+        expect(jumpSubmitButton.getAttribute('aria-busy')).toBe('true');
+        expect(jumpSubmitButton.querySelector('.inline-spinner')).toBeTruthy();
+        expect(refetchButton.disabled).toBe(true);
+        expect(refetchButton.getAttribute('aria-busy')).toBe('false');
+        expect(refetchButton.querySelector('.inline-spinner')).toBeNull();
+        expect(refetchButton.querySelector('.repair-icon')).toBeTruthy();
         relayDeferred.resolve(relayResult);
         await vi.waitFor(() => expect(repositoryMock.upsertFetchedEvents).toHaveBeenCalled());
         await vi.advanceTimersByTimeAsync(1500);
-        expect(refetchButton.getAttribute('aria-busy')).toBe('true');
+        expect(jumpSubmitButton.disabled).toBe(true);
+        expect(jumpSubmitButton.getAttribute('aria-busy')).toBe('true');
+        expect(jumpSubmitButton.querySelector('.inline-spinner')).toBeTruthy();
+        expect(refetchButton.disabled).toBe(true);
+        expect(refetchButton.getAttribute('aria-busy')).toBe('false');
+        expect(refetchButton.querySelector('.inline-spinner')).toBeNull();
+        expect(refetchButton.querySelector('.repair-icon')).toBeTruthy();
         saveDeferred.resolve({ insertedCount: 1, updatedCount: 0, unchangedCount: 0 });
 
         await vi.waitFor(() => expect(repositoryMock.getVisibleChunkFromCreatedAt).toHaveBeenCalledTimes(2));
         await vi.advanceTimersByTimeAsync(1500);
-        expect(refetchButton.getAttribute('aria-busy')).toBe('true');
+        expect(jumpSubmitButton.disabled).toBe(true);
+        expect(jumpSubmitButton.getAttribute('aria-busy')).toBe('true');
+        expect(jumpSubmitButton.querySelector('.inline-spinner')).toBeTruthy();
+        expect(refetchButton.disabled).toBe(true);
+        expect(refetchButton.getAttribute('aria-busy')).toBe('false');
+        expect(refetchButton.querySelector('.inline-spinner')).toBeNull();
+        expect(refetchButton.querySelector('.repair-icon')).toBeTruthy();
         datePostsDeferred.resolve([fetchedAroundTarget]);
 
         await vi.waitFor(() => {
@@ -1678,7 +1706,12 @@ describe('PostHistoryDialog timeline navigation', () => {
             );
         });
 
+        expect(document.querySelector('.post-history-utility-submit-button')).toBeNull();
+        expect(refetchButton.disabled).toBe(false);
         expect(refetchButton.getAttribute('aria-busy')).toBe('false');
+        expect(refetchButton.classList.contains('loading')).toBe(false);
+        expect(refetchButton.querySelector('.inline-spinner')).toBeNull();
+        expect(refetchButton.querySelector('.repair-icon')).toBeTruthy();
         view.unmount();
     });
 
@@ -1742,6 +1775,7 @@ describe('PostHistoryDialog timeline navigation', () => {
     });
 
     it('日付ジャンプの relay 取得が target miss のまま終了した場合は最古へフォールバックしない', async () => {
+        const relayDeferred = createDeferred<ReturnType<typeof createRelayFetchResult>>();
         const newest = createRecord({
             eventId: 'jump-miss-no-fallback-newest',
             content: '最新投稿',
@@ -1782,12 +1816,7 @@ describe('PostHistoryDialog timeline navigation', () => {
                 }
 
                 return {
-                    promise: Promise.resolve(createRelayFetchResult({
-                        status: 'timeout',
-                        fetchedAt: 2000,
-                        relayUrls: ['wss://relay.example.com/'],
-                        events: [],
-                    })),
+                    promise: relayDeferred.promise,
                     cancel: vi.fn(),
                 };
             },
@@ -1807,9 +1836,40 @@ describe('PostHistoryDialog timeline navigation', () => {
             expect(screen.getByText('今見えている最古投稿')).toBeTruthy();
         });
 
+        const refetchButton = screen.getByRole('button', { name: '表示中の投稿付近を再取得' }) as HTMLButtonElement;
+        await waitFor(() => expect(refetchButton.disabled).toBe(false));
+
         await openJumpDatePanel();
+        const jumpSubmitButton = getJumpDateSubmitButton();
         await setJumpDateValue('2023-10-01');
-        await fireEvent.click(getJumpDateSubmitButton());
+        await fireEvent.click(jumpSubmitButton);
+
+        await waitFor(() => {
+            expect(relayFetchServiceMock.fetchLatest).toHaveBeenCalledWith(
+                {} as any,
+                expect.objectContaining({
+                    reason: 'repair-visible-range',
+                    pubkeyHex: PUBKEY_HEX,
+                }),
+            );
+            expect(jumpSubmitButton.disabled).toBe(true);
+            expect(jumpSubmitButton.getAttribute('aria-busy')).toBe('true');
+            expect(jumpSubmitButton.classList.contains('loading')).toBe(true);
+            expect(jumpSubmitButton.querySelector('.inline-spinner')).toBeTruthy();
+            expect(jumpSubmitButton.querySelector('.jump-icon')).toBeNull();
+            expect(refetchButton.disabled).toBe(true);
+            expect(refetchButton.getAttribute('aria-busy')).toBe('false');
+            expect(refetchButton.classList.contains('loading')).toBe(false);
+            expect(refetchButton.querySelector('.inline-spinner')).toBeNull();
+            expect(refetchButton.querySelector('.repair-icon')).toBeTruthy();
+        });
+
+        relayDeferred.resolve(createRelayFetchResult({
+            status: 'timeout',
+            fetchedAt: 2000,
+            relayUrls: ['wss://relay.example.com/'],
+            events: [],
+        }));
 
         await waitFor(() => {
             expect(screen.getByText('最新投稿')).toBeTruthy();
@@ -1822,6 +1882,15 @@ describe('PostHistoryDialog timeline navigation', () => {
                     },
                 }),
             );
+            expect(document.querySelector('.post-history-utility-submit-button')).toBe(jumpSubmitButton);
+            expect(jumpSubmitButton.disabled).toBe(false);
+            expect(jumpSubmitButton.getAttribute('aria-busy')).toBe('false');
+            expect(jumpSubmitButton.classList.contains('loading')).toBe(false);
+            expect(jumpSubmitButton.querySelector('.inline-spinner')).toBeNull();
+            expect(jumpSubmitButton.querySelector('.jump-icon')).toBeTruthy();
+            expect(refetchButton.disabled).toBe(false);
+            expect(refetchButton.getAttribute('aria-busy')).toBe('false');
+            expect(refetchButton.querySelector('.repair-icon')).toBeTruthy();
         });
 
         view.unmount();
