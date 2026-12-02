@@ -70,8 +70,9 @@ export function usePostHistoryDialogViewport({
         container: HTMLElement;
         scrollTop: number | null;
     } | null = null;
+    let pendingScrollReset: "top" | "bottom" | null = null;
     const capture = () => { const epoch = generation; return () => getShow() && epoch === generation; };
-    function suspend() { generation++; threadToggle = null; cancelCurrentMonthLabelFrame(); }
+    function suspend() { generation++; threadToggle = null; pendingScrollReset = null; cancelCurrentMonthLabelFrame(); }
     onDestroy(suspend);
     let currentMonthLabel = $state<string | null>(null);
     let isHistoryScrolledToTop = $state(true);
@@ -140,6 +141,7 @@ export function usePostHistoryDialogViewport({
     }
 
     function resetHistoryScrollPosition(): void {
+        pendingScrollReset = null;
         const container = getContainer();
         if (!container) {
             return;
@@ -148,10 +150,12 @@ export function usePostHistoryDialogViewport({
         container.scrollTop = 0;
         updateHistoryScrolledToTop();
         updateHistoryScrolledToBottom();
-        scheduleCurrentMonthLabelUpdate();
+        cancelCurrentMonthLabelFrame();
+        updateCurrentMonthLabel();
     }
 
     function resetHistoryScrollToBottomPosition(): void {
+        pendingScrollReset = null;
         const container = getContainer();
         if (!container) {
             return;
@@ -160,7 +164,8 @@ export function usePostHistoryDialogViewport({
         container.scrollTop = container.scrollHeight;
         updateHistoryScrolledToTop();
         updateHistoryScrolledToBottom();
-        scheduleCurrentMonthLabelUpdate();
+        cancelCurrentMonthLabelFrame();
+        updateCurrentMonthLabel();
     }
 
     function updateHistoryScrolledToTop(): void {
@@ -308,9 +313,10 @@ export function usePostHistoryDialogViewport({
     }
 
     function resetHistoryScrollSoon(): void {
+        pendingScrollReset = "top";
         const owned = capture();
         void tick().then(() => {
-            if (!owned()) {
+            if (!owned() || pendingScrollReset !== "top") {
                 return;
             }
 
@@ -319,9 +325,10 @@ export function usePostHistoryDialogViewport({
     }
 
     function resetHistoryScrollToBottomSoon(): void {
+        pendingScrollReset = "bottom";
         const owned = capture();
         void tick().then(() => {
-            if (!owned()) {
+            if (!owned() || pendingScrollReset !== "bottom") {
                 return;
             }
 
@@ -330,6 +337,7 @@ export function usePostHistoryDialogViewport({
     }
 
     function scrollHistoryEventToTopSoon(eventId: string): void {
+        pendingScrollReset = null;
         const owned = capture();
         void tick().then(() => {
             if (!owned()) {
@@ -676,6 +684,15 @@ export function usePostHistoryDialogViewport({
         const owned = capture();
         void tick().then(() => {
             if (!owned()) {
+                return;
+            }
+
+            if (pendingScrollReset === "top") {
+                resetHistoryScrollPosition();
+                return;
+            }
+            if (pendingScrollReset === "bottom") {
+                resetHistoryScrollToBottomPosition();
                 return;
             }
 

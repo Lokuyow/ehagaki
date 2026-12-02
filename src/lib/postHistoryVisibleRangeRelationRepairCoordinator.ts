@@ -133,6 +133,8 @@ export function createPostHistoryVisibleRangeRelationRepairCoordinator({
 }: PostHistoryVisibleRangeRelationRepairCoordinatorDeps) {
     let currentViewRelationRepairTask: PostHistoryVisibleRangeRelationRepairTask | null = null;
     let currentViewRepairRunId = 0;
+    let jumpRelationRepairTask: PostHistoryVisibleRangeRelationRepairTask | null = null;
+    let jumpRepairRunId = 0;
     let olderRevealRepairScopeId = 0;
     let disposed = false;
     const olderRevealRelationRepairTasks = new Set<PostHistoryVisibleRangeRelationRepairTask>();
@@ -358,17 +360,26 @@ export function createPostHistoryVisibleRangeRelationRepairCoordinator({
             return;
         }
 
+        cancelJumpRepair();
+        const runId = jumpRepairRunId;
+        const isActive = () => !disposed && runId === jumpRepairRunId && request.isActive();
+
+        let relationRepairTask: PostHistoryVisibleRangeRelationRepairTask | null = null;
         try {
             scheduleChildInteractionDeletionRefresh(
                 "listing-current-view",
                 request.visiblePosts.map((post) => post.eventId),
                 request.rxNostr,
-                request.isActive,
+                isActive,
             );
 
-            const relationRepairTask = startRelationAwareVisibleRangeRepair(request);
+            relationRepairTask = startRelationAwareVisibleRangeRepair({
+                ...request,
+                isActive,
+            });
+            jumpRelationRepairTask = relationRepairTask;
             const result = await relationRepairTask.promise;
-            if (result.status === "cancelled" || !request.isActive()) {
+            if (result.status === "cancelled" || !isActive()) {
                 return;
             }
 
@@ -376,12 +387,16 @@ export function createPostHistoryVisibleRangeRelationRepairCoordinator({
                 source: "listing-current-view",
                 result,
                 quoteRefreshPosts: request.visiblePosts,
-                isActive: request.isActive,
+                isActive,
                 awaitBadgeRefresh: true,
             });
         } catch {
             // Jump repair is intentionally background-only. Keep failures out of
             // the fire-and-forget caller while leaving manual repair errors visible.
+        } finally {
+            if (relationRepairTask && jumpRelationRepairTask === relationRepairTask) {
+                jumpRelationRepairTask = null;
+            }
         }
     }
 
@@ -481,10 +496,17 @@ export function createPostHistoryVisibleRangeRelationRepairCoordinator({
             });
     }
 
+    function cancelJumpRepair(): void {
+        jumpRepairRunId += 1;
+        jumpRelationRepairTask?.cancel();
+        jumpRelationRepairTask = null;
+    }
+
     function cancelCurrentViewRepair(): void {
         currentViewRepairRunId += 1;
         currentViewRelationRepairTask?.cancel();
         currentViewRelationRepairTask = null;
+        cancelJumpRepair();
     }
 
     function resetOlderRevealRepairContext(): void {
@@ -497,6 +519,7 @@ export function createPostHistoryVisibleRangeRelationRepairCoordinator({
 
     function resetAllRepairs(): void {
         cancelCurrentViewRepair();
+        cancelJumpRepair();
         resetOlderRevealRepairContext();
     }
 

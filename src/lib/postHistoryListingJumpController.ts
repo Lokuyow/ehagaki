@@ -18,6 +18,7 @@ import type { RelayConfig } from "./types";
 
 const POST_HISTORY_JUMP_FETCH_RADIUS_SECONDS = 3 * 24 * 60 * 60;
 const POST_HISTORY_JUMP_FETCH_LIMIT = 100;
+const POST_HISTORY_JUMP_FETCH_TIMEOUT_MS = 6_000;
 
 type PostHistoryListingFetchTask =
     | PostHistoryRelayFetchTask
@@ -100,6 +101,30 @@ export function createPostHistoryListingJumpController(
 ) {
     const { state, pageSize, maxVisiblePosts, getShow, getPubkeyHex, getRxNostr, getRelayConfig } = deps;
 
+    function commitJumpPosts(options: {
+        pubkeyHex: string;
+        requestId: number;
+        posts: PostHistoryRecord[];
+        listingMode: "contiguous" | "sparse";
+        sparseSource: "jump" | null;
+        forceTotalCount?: boolean;
+    }): void {
+        if (options.forceTotalCount === undefined) {
+            deps.refreshTotalCount();
+        } else {
+            deps.refreshTotalCount({ force: options.forceTotalCount });
+        }
+        state.listingMode = options.listingMode;
+        state.sparseSource = options.sparseSource;
+        state.loadedPosts = options.posts;
+        deps.resetOlderBackfillSearchState();
+        void deps.refreshTimelineAvailability(
+            options.pubkeyHex,
+            options.posts,
+            options.requestId,
+        ).catch(() => undefined);
+    }
+
     async function jumpToCreatedAt(createdAt: number): Promise<boolean> {
         deps.clearContiguousProgress();
         const pubkeyHex = getPubkeyHex();
@@ -129,22 +154,24 @@ export function createPostHistoryListingJumpController(
         }
 
         if (!didDateChunkMissTarget(contiguousDatePosts, createdAt)) {
-            deps.refreshTotalCount();
-            state.listingMode = "contiguous";
-            state.sparseSource = null;
-            state.loadedPosts = contiguousDatePosts;
-            deps.resetOlderBackfillSearchState();
-            await deps.refreshTimelineAvailability(pubkeyHex, contiguousDatePosts, requestId);
+            commitJumpPosts({
+                pubkeyHex,
+                requestId,
+                posts: contiguousDatePosts,
+                listingMode: "contiguous",
+                sparseSource: null,
+            });
             return true;
         }
 
         if (createdAt <= 0) {
-            deps.refreshTotalCount();
-            state.listingMode = "contiguous";
-            state.sparseSource = null;
-            state.loadedPosts = contiguousDatePosts;
-            deps.resetOlderBackfillSearchState();
-            await deps.refreshTimelineAvailability(pubkeyHex, contiguousDatePosts, requestId);
+            commitJumpPosts({
+                pubkeyHex,
+                requestId,
+                posts: contiguousDatePosts,
+                listingMode: "contiguous",
+                sparseSource: null,
+            });
             return true;
         }
 
@@ -174,24 +201,26 @@ export function createPostHistoryListingJumpController(
             }
 
             if (!didDateChunkMissTarget(sparseDatePosts, createdAt)) {
-                deps.refreshTotalCount();
-                state.listingMode = "sparse";
-                state.sparseSource = "jump";
-                state.loadedPosts = sparseDatePosts;
-                deps.resetOlderBackfillSearchState();
-                await deps.refreshTimelineAvailability(pubkeyHex, sparseDatePosts, requestId);
+                commitJumpPosts({
+                    pubkeyHex,
+                    requestId,
+                    posts: sparseDatePosts,
+                    listingMode: "sparse",
+                    sparseSource: "jump",
+                });
                 return true;
             }
         }
 
         const rxNostr = getRxNostr();
         if (!rxNostr) {
-            deps.refreshTotalCount();
-            state.listingMode = "contiguous";
-            state.sparseSource = null;
-            state.loadedPosts = contiguousDatePosts;
-            deps.resetOlderBackfillSearchState();
-            await deps.refreshTimelineAvailability(pubkeyHex, contiguousDatePosts, requestId);
+            commitJumpPosts({
+                pubkeyHex,
+                requestId,
+                posts: contiguousDatePosts,
+                listingMode: "contiguous",
+                sparseSource: null,
+            });
             return true;
         }
 
@@ -205,7 +234,6 @@ export function createPostHistoryListingJumpController(
         );
         const repairUntil = createdAt;
 
-        const expectedJumpRevision = await getPostHistoryLocalRevision(ehagakiDb, pubkeyHex);
         // A newer fetch owns syncStatus once it supersedes this one; otherwise this jump must clear it.
         const abandonSync = () => {
             if (deps.isCurrentFetchRequest(syncRequestId)) state.syncStatus = "idle";
@@ -220,6 +248,8 @@ export function createPostHistoryListingJumpController(
             limit: POST_HISTORY_JUMP_FETCH_LIMIT,
             since: repairSince,
             until: repairUntil,
+            timeoutMs: POST_HISTORY_JUMP_FETCH_TIMEOUT_MS,
+            quorumEarlyStop: true,
         });
         deps.setCurrentFetchTask(task);
         const relayResult = await task.promise;
@@ -233,10 +263,16 @@ export function createPostHistoryListingJumpController(
             return false;
         }
 
+        let sparseDatePosts: PostHistoryRecord[];
         if (relayResult.events.length > 0 || relayResult.relayFetchCoverage?.length) {
             const saved = await persistPostHistoryAuthoredFetch(relayResult, authoredScope);
             if (saved.applied === false || !authoredScope.isActive()) return abandonSync();
-            await postHistoryJumpCacheAnchorRepository.addForPubkey({
+            const scopeRevision = (authoredScope as { expectedRevision?: number }).expectedRevision;
+            const expectedJumpRevision = typeof scopeRevision === "number" && Number.isFinite(scopeRevision)
+                ? scopeRevision
+                : await getPostHistoryLocalRevision(ehagakiDb, pubkeyHex);
+            if (!authoredScope.isActive()) return abandonSync();
+            const anchorWritePromise = postHistoryJumpCacheAnchorRepository.addForPubkey({
                 pubkeyHex,
                 centerCreatedAt: createdAt,
                 radiusSec: POST_HISTORY_JUMP_FETCH_RADIUS_SECONDS,
@@ -247,23 +283,41 @@ export function createPostHistoryListingJumpController(
                     isActive: () => authoredScope.isActive(),
                 },
             });
+            if (!getShow() || requestId !== deps.getLoadRequestId()) {
+                await anchorWritePromise;
+                state.syncStatus = "idle";
+                return false;
+            }
+
+            [sparseDatePosts] = await Promise.all([
+                postHistoryRepository.getVisibleChunkFromCreatedAt({
+                    pubkeyHex,
+                    visibleUntil,
+                    createdAt,
+                    limit: pageSize,
+                    query: {
+                        contiguous: false,
+                    },
+                }),
+                anchorWritePromise,
+            ]);
             state.hasJumpCacheAnchors = true;
-        }
+        } else {
+            if (!getShow() || requestId !== deps.getLoadRequestId()) {
+                state.syncStatus = "idle";
+                return false;
+            }
 
-        if (!getShow() || requestId !== deps.getLoadRequestId()) {
-            state.syncStatus = "idle";
-            return false;
+            sparseDatePosts = await postHistoryRepository.getVisibleChunkFromCreatedAt({
+                pubkeyHex,
+                visibleUntil,
+                createdAt,
+                limit: pageSize,
+                query: {
+                    contiguous: false,
+                },
+            });
         }
-
-        const sparseDatePosts = await postHistoryRepository.getVisibleChunkFromCreatedAt({
-            pubkeyHex,
-            visibleUntil,
-            createdAt,
-            limit: pageSize,
-            query: {
-                contiguous: false,
-            },
-        });
 
         if (!getShow() || requestId !== deps.getLoadRequestId()) {
             state.syncStatus = "idle";
@@ -275,12 +329,14 @@ export function createPostHistoryListingJumpController(
             return false;
         }
 
-        deps.refreshTotalCount({ force: relayResult.events.length > 0 });
-        state.listingMode = "sparse";
-        state.sparseSource = "jump";
-        state.loadedPosts = sparseDatePosts;
-        deps.resetOlderBackfillSearchState();
-        await deps.refreshTimelineAvailability(pubkeyHex, sparseDatePosts, requestId);
+        commitJumpPosts({
+            pubkeyHex,
+            requestId,
+            posts: sparseDatePosts,
+            listingMode: "sparse",
+            sparseSource: "jump",
+            forceTotalCount: relayResult.events.length > 0,
+        });
         void deps.repairJump({
             ownerPubkeyHex: pubkeyHex,
             rxNostr,

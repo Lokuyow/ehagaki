@@ -1320,11 +1320,14 @@
     }
 
     function buildVisibleCountLabel(): string | null {
+        const totalCountKnown = history.displayTotalCountKnown;
         return translateDialogMessage(
             resolvePostHistoryCountSummaryState({
                 totalCount: history.displayTotalCount,
-                totalCountKnown: history.displayTotalCountKnown,
-                totalCountStatus: history.displayTotalCountStatus,
+                totalCountKnown,
+                totalCountStatus: totalCountKnown
+                    ? "ready"
+                    : history.displayTotalCountStatus,
                 isSearchMode: history.isSearchMode,
             }),
         );
@@ -1452,6 +1455,7 @@
             && history.state.listingMode === "contiguous"
             && history.state.hasNewerLocal
             && !isExplicitNavigation
+            && !isJumpingToDate
             && !history.isRefetchingAroundCurrentView;
     }
 
@@ -1613,13 +1617,13 @@
         isJumpingToDate = true;
         try {
             historyViewport.clearAllSessionScrollAnchorsForCurrentPubkey();
-            isExplicitNavigation = true;
             const changed = await history.jumpToCreatedAt(createdAt);
             if (!owned() || requestId !== jumpToDateRequestId) return;
             if (!changed) {
                 isExplicitNavigation = false;
             }
             if (changed) {
+                isExplicitNavigation = true;
                 activeUtilityPanel = "none";
                 jumpDatePickerOpen = false;
                 historyViewport.resetHistoryScrollSoon();

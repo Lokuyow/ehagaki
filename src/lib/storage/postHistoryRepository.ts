@@ -643,14 +643,14 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
         const bounds = getTimelineBounds(options.pubkeyHex);
         const cursorKey = toTimelineKey(options.pubkeyHex, options.cursor);
 
-        const records = await this.db.postHistory
+        const rows = await this.db.postHistory
             .where(POST_HISTORY_TIMELINE_INDEX)
             .between(cursorKey, bounds.upper, false, true)
             .filter((record) => matchesVisibleUntil(record, visibleUntil))
             .limit(limit)
-            .toArray().then(rows => eventRecords(this.db, "postHistory").hydrate(rows));
+            .toArray();
 
-        return records.reverse();
+        return eventRecords(this.db, "postHistory").hydrate(rows.reverse());
     }
 
     async getOldestVisibleChunk(
@@ -665,27 +665,28 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
             : null;
         const bounds = getTimelineBounds(options.pubkeyHex);
         if (visibleUntil !== null) {
-            const visibleRecords = await this.db.postHistory
+            const selected = (await this.db.postHistory
                 .where("[pubkeyHex+createdAt]")
                 .between(
                     [options.pubkeyHex, visibleUntil],
                     [options.pubkeyHex, Dexie.maxKey],
                 )
-                .toArray().then(rows => eventRecords(this.db, "postHistory").hydrate(rows));
-
-            return visibleRecords.filter(isSupportedPost)
+                .toArray())
+                .filter(isSupportedPost)
                 .sort(comparePostHistoryTimelineOrder)
                 .slice(-limit);
+
+            return eventRecords(this.db, "postHistory").hydrate(selected);
         }
 
-        const oldestRecords = await this.db.postHistory
+        const oldestRows = await this.db.postHistory
             .where(POST_HISTORY_TIMELINE_INDEX)
             .between(bounds.lower, bounds.upper)
             .filter(isSupportedPost)
             .limit(limit)
-            .toArray().then(rows => eventRecords(this.db, "postHistory").hydrate(rows));
+            .toArray();
 
-        return oldestRecords.reverse();
+        return eventRecords(this.db, "postHistory").hydrate(oldestRows.reverse());
     }
 
     async getVisibleChunkFromCreatedAt(
@@ -702,40 +703,42 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
         const bounds = getTimelineBounds(options.pubkeyHex);
 
         return this.db.transaction("r", this.db.events, this.db.postHistory, async () => {
-            const anchor = await this.db.postHistory
-                .where(POST_HISTORY_TIMELINE_INDEX)
-                .between(bounds.lower, bounds.upper)
-                .reverse()
-                .filter((record) =>
-                    matchesVisibleUntil(record, visibleUntil)
-                    && record.createdAt <= targetCreatedAt
-                )
-                .first().then(async row => row ? (await eventRecords(this.db, "postHistory").hydrate([row]))[0] : undefined);
+            const anchor = visibleUntil !== null && targetCreatedAt < visibleUntil
+                ? undefined
+                : await this.db.postHistory
+                    .where(POST_HISTORY_TIMELINE_INDEX)
+                    .between(bounds.lower, bounds.upper)
+                    .reverse()
+                    .filter((record) =>
+                        matchesVisibleUntil(record, visibleUntil)
+                        && record.createdAt <= targetCreatedAt
+                    )
+                    .first();
 
             if (!anchor) {
-                const oldestRecords = await this.db.postHistory
+                const oldestRows = await this.db.postHistory
                     .where(POST_HISTORY_TIMELINE_INDEX)
                     .between(bounds.lower, bounds.upper)
                     .filter((record) => matchesVisibleUntil(record, visibleUntil))
                     .limit(limit)
-                    .toArray().then(rows => eventRecords(this.db, "postHistory").hydrate(rows));
+                    .toArray();
 
-                return oldestRecords.reverse();
+                return eventRecords(this.db, "postHistory").hydrate(oldestRows.reverse());
             }
 
             if (limit === 1) {
-                return [anchor];
+                return eventRecords(this.db, "postHistory").hydrate([anchor]);
             }
 
-            const olderRecords = await this.db.postHistory
+            const olderRows = await this.db.postHistory
                 .where(POST_HISTORY_TIMELINE_INDEX)
                 .between(bounds.lower, toTimelineKey(options.pubkeyHex!, anchor), true, false)
                 .reverse()
                 .filter((record) => matchesVisibleUntil(record, visibleUntil))
                 .limit(limit - 1)
-                .toArray().then(rows => eventRecords(this.db, "postHistory").hydrate(rows));
+                .toArray();
 
-            return [anchor, ...olderRecords];
+            return eventRecords(this.db, "postHistory").hydrate([anchor, ...olderRows]);
         });
     }
 

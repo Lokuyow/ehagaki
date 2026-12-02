@@ -151,47 +151,49 @@ export class DexiePostHistoryJumpCacheAnchorRepository implements PostHistoryJum
             ? Math.max(1, Math.trunc(input.radiusSec ?? 1))
             : 1;
 
-        const currentAnchors = await this.getForPubkey(input.pubkeyHex, {
-            ttlMs,
-            maxCount,
-        });
-        const nearAnchorIndex = resolveNearAnchorIndex(
-            currentAnchors,
-            centerCreatedAt,
-            radiusSec,
-        );
-        const nextAnchors = [...currentAnchors];
-
-        if (nearAnchorIndex >= 0) {
-            const previous = nextAnchors[nearAnchorIndex] as PostHistoryJumpCacheAnchor;
-            nextAnchors[nearAnchorIndex] = {
-                centerCreatedAt,
-                radiusSec: Math.max(previous.radiusSec, radiusSec),
-                fetchedAt: Math.max(previous.fetchedAt, fetchedAt),
-            };
-        } else {
-            nextAnchors.unshift({
-                centerCreatedAt,
-                radiusSec,
-                fetchedAt,
-            });
-        }
-
-        const sanitizedAnchors = sanitizeAnchors(
-            nextAnchors,
-            this.now(),
-            ttlMs,
-            maxCount,
-        );
+        let sanitizedAnchors: PostHistoryJumpCacheAnchor[] = [];
         await this.db.transaction("rw", this.db.postHistoryJumpAnchors, this.db.postHistoryWriteGeneration, async () => {
             await assertPostHistoryLocalWriteCurrent(this.db, input.localWriteScope);
+            const record = await this.db.postHistoryJumpAnchors.get(input.pubkeyHex);
+            const nowMs = this.now();
+            const currentAnchors = record && isValidAnchorsValue(record.value)
+                ? sanitizeAnchors(record.value.anchors, nowMs, ttlMs, maxCount)
+                : [];
+            const nearAnchorIndex = resolveNearAnchorIndex(
+                currentAnchors,
+                centerCreatedAt,
+                radiusSec,
+            );
+            const nextAnchors = [...currentAnchors];
+
+            if (nearAnchorIndex >= 0) {
+                const previous = nextAnchors[nearAnchorIndex] as PostHistoryJumpCacheAnchor;
+                nextAnchors[nearAnchorIndex] = {
+                    centerCreatedAt,
+                    radiusSec: Math.max(previous.radiusSec, radiusSec),
+                    fetchedAt: Math.max(previous.fetchedAt, fetchedAt),
+                };
+            } else {
+                nextAnchors.unshift({
+                    centerCreatedAt,
+                    radiusSec,
+                    fetchedAt,
+                });
+            }
+
+            sanitizedAnchors = sanitizeAnchors(
+                nextAnchors,
+                nowMs,
+                ttlMs,
+                maxCount,
+            );
             await this.db.postHistoryJumpAnchors.put({
                 id: input.pubkeyHex,
                 value: {
                     pubkeyHex: input.pubkeyHex,
                     anchors: sanitizedAnchors,
                 },
-                updatedAt: this.now(),
+                updatedAt: nowMs,
             });
         });
 

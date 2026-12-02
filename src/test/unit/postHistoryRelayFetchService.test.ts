@@ -205,4 +205,59 @@ describe("PostHistoryRelayFetchService", () => {
         expect((await task.promise).relayFetchCoverage).toEqual([]);
         expect(clear).toHaveBeenCalledOnce();
     });
+    it("repair-visible-range waits for all relays by default, and supports quorumEarlyStop with custom timeoutMs", async () => {
+        const timers: Array<{ callback: () => void; ms: number; cleared: boolean }> = [];
+        const createLocalHarness = (request: Record<string, unknown>) => {
+            const messages = new Subject<any>();
+            const streams = new Map<string, { stream: Subject<any>; subId: string }>();
+            const rxNostr = {
+                createAllMessageObservable: () => messages,
+                use: (_req: RxReq, options: any) => {
+                    const relayUrl = options.on.relays[0];
+                    const stream = new Subject<any>();
+                    streams.set(relayUrl, { stream, subId: `${_req.rxReqId}:0` });
+                    return stream;
+                },
+            } as unknown as RxNostr;
+            timers.length = 0;
+            const service = new PostHistoryRelayFetchService({
+                now: () => 1_000_000,
+                setTimeoutFn: (callback, ms) => {
+                    const entry = { callback, ms, cleared: false };
+                    timers.push(entry);
+                    return entry as any;
+                },
+                clearTimeoutFn: (timer: any) => {
+                    if (timer) timer.cleared = true;
+                },
+            });
+            const task = service.fetchLatest(rxNostr, { pubkeyHex: owner, relayConfig: config(5), since: 10, until: 200, ...request });
+            const eose = (index: number) => {
+                const entry = streams.get(urls[index])!;
+                messages.next({ type: "EOSE", from: urls[index], subId: entry.subId, message: ["EOSE", entry.subId] });
+                entry.stream.complete();
+            };
+            return { task, eose };
+        };
+
+        const defaultRepair = createLocalHarness({ reason: "repair-visible-range" });
+        expect(timers[0]?.ms).toBe(35_000);
+        for (let i = 0; i < 3; i++) defaultRepair.eose(i);
+        await Promise.resolve();
+        expect(timers.filter((t) => !t.cleared).map((t) => t.ms)).toEqual([35_000]);
+        timers[0]!.callback();
+        const defaultResult = await defaultRepair.task.promise;
+        expect(defaultResult.completionReason).toBe("timeout");
+
+        const jumpRepair = createLocalHarness({ reason: "repair-visible-range", timeoutMs: 6_000, quorumEarlyStop: true });
+        expect(timers[0]?.ms).toBe(6_000);
+        for (let i = 0; i < 3; i++) jumpRepair.eose(i);
+        await Promise.resolve();
+        const graceTimer = timers.find((t) => !t.cleared && t.ms === 300);
+        expect(graceTimer).toBeDefined();
+        graceTimer!.callback();
+        const jumpResult = await jumpRepair.task.promise;
+        expect(jumpResult.completionReason).toBe("quorum");
+        expect(jumpResult.status).toBe("success");
+    });
 });
