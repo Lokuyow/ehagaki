@@ -109,9 +109,7 @@ describe('PostHistoryDialog 日付指定移動のエッジケース', () => {
             view.unmount();
         });
 
-        // 現状は new Date(year, ...) が 0〜99 年を 1900 年代として扱い、1950-06-15 の日末を目標にする。
-        // 修正されるとこのテストが落ちるので、そのとき it.fails を外す。
-        it.fails('100 年未満の年 (0050-06-15) も 1900 年代に読み替えず、その年の日末を目標にする', async () => {
+        it('100 年未満の年 (0050-06-15) も 1900 年代に読み替えず、その年の日末を目標にする', async () => {
             const expected = expectedLocalDayEnd('0050-06-15');
             repositoryMock.getVisibleChunkFromCreatedAt.mockResolvedValue([createTarget(expected)]);
             const { view } = await renderWithNewest();
@@ -219,9 +217,7 @@ describe('PostHistoryDialog 日付指定移動のエッジケース', () => {
             view.unmount();
         });
 
-        // 現状は日付パネルへ切り替えても検索状態が残り、移動後は検索バーが閉じたまま検索結果が表示され続ける。
-        // 修正されるとこのテストが落ちるので、そのとき it.fails を外す。
-        it.fails('検索中に日付パネルへ切り替えて移動すると、検索結果ではなく移動先の投稿を表示する', async () => {
+        it('検索中に日付パネルへ切り替えると検索を解除し、移動後は移動先の投稿を表示する', async () => {
             const searchHit = createRecord({
                 eventId: 'jump-date-search-hit',
                 content: '日付移動テストの検索結果',
@@ -244,6 +240,12 @@ describe('PostHistoryDialog 日付指定移動のエッジケース', () => {
             });
 
             await openJumpDatePanel();
+            await waitFor(() => {
+                expect(screen.queryByRole('searchbox')).toBeNull();
+                expect(screen.queryByText('日付移動テストの検索結果')).toBeNull();
+                expect(screen.getByText('日付移動テストの最新投稿')).toBeTruthy();
+            });
+
             await setJumpDateValue('2024-01-01');
             await fireEvent.click(getJumpDateSubmitButton());
             await waitFor(() => {

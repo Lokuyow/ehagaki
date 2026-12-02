@@ -588,9 +588,7 @@ describe('jumpToCreatedAt の境界とリレー経路', () => {
             expect(deps.state.loadedPosts).toBe(CURRENT);
         });
 
-        // 現状は false を返したあとも syncStatus が "syncing" のまま残る。
-        // 修正されるとこのテストが落ちるので、そのとき it.fails を外す。
-        it.fails('ローカル更新と競合してリレー結果を保存できなくても、syncStatus は idle に戻る', async () => {
+        it('ローカル更新と競合してリレー結果を保存できなくても、syncStatus は idle に戻る', async () => {
             const { deps } = createRelayDeps();
             repositoryMocks.getVisibleChunkFromCreatedAt.mockResolvedValueOnce([post('a', 250)]);
             mockRelayFetch(relayResult({ events: [{ id: 'fetched' }] }));
@@ -601,6 +599,35 @@ describe('jumpToCreatedAt の境界とリレー経路', () => {
 
             await expect(controller.jumpToCreatedAt(200)).resolves.toBe(false);
 
+            expect(deps.state.syncStatus).toBe('idle');
+        });
+
+        it('保存の競合中に別のリレー取得が始まっていたら、syncStatus は新しい取得に任せて触らない', async () => {
+            const { deps } = createRelayDeps();
+            repositoryMocks.getVisibleChunkFromCreatedAt.mockResolvedValueOnce([post('a', 250)]);
+            mockRelayFetch(relayResult({ events: [{ id: 'fetched' }] }));
+            persistenceMocks.persistPostHistoryAuthoredFetch.mockImplementation(async () => {
+                deps.beginFetchRequest();
+                deps.state.syncStatus = 'older-syncing';
+                return { insertedCount: 0, updatedCount: 0, unchangedCount: 0, appliedDeletionCount: 0, applied: false };
+            });
+            const controller = createPostHistoryListingJumpController(deps);
+
+            await expect(controller.jumpToCreatedAt(200)).resolves.toBe(false);
+
+            expect(deps.state.syncStatus).toBe('older-syncing');
+        });
+
+        it('取得スコープが作成直後に無効でも、まだ自分の取得なら syncStatus を idle に戻す', async () => {
+            const { deps } = createRelayDeps({
+                createAuthoredScope: vi.fn(async () => ({ isActive: () => false })) as never,
+            });
+            repositoryMocks.getVisibleChunkFromCreatedAt.mockResolvedValueOnce([post('a', 250)]);
+            const controller = createPostHistoryListingJumpController(deps);
+
+            await expect(controller.jumpToCreatedAt(200)).resolves.toBe(false);
+
+            expect(relayFetchMocks.fetchLatest).not.toHaveBeenCalled();
             expect(deps.state.syncStatus).toBe('idle');
         });
     });
