@@ -534,22 +534,37 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
         const upper = options.cursor
             ? toTimelineKey(options.pubkeyHex, options.cursor)
             : bounds.upper;
-        // Apply kind filtering after the bounded read so Dexie can use getAll.
+        // Apply kind filtering after the bounded read so Dexie can use getAll,
+        // and hydrate only supported posts within the same read transaction.
         // The continuation belongs to the raw batch, including unsupported kinds.
-        const records = await this.db.postHistory
-            .where(POST_HISTORY_TIMELINE_INDEX)
-            .between(bounds.lower, upper, true, !options.cursor)
-            .reverse()
-            .limit(limit)
-            .toArray().then(rows => eventRecords(this.db, "postHistory").hydrate(rows));
-        const last = records.at(-1);
+        const { items, last, rowCount } = await this.db.transaction(
+            "r",
+            [this.db.postHistory, this.db.events],
+            async () => {
+                const rows = await this.db.postHistory
+                    .where(POST_HISTORY_TIMELINE_INDEX)
+                    .between(bounds.lower, upper, true, !options.cursor)
+                    .reverse()
+                    .limit(limit)
+                    .toArray();
+                const supportedRows = rows.filter(isSupportedPost);
+                const hydrated = supportedRows.length > 0
+                    ? await eventRecords(this.db, "postHistory").hydrate(supportedRows)
+                    : [];
+                return {
+                    items: hydrated,
+                    last: rows.at(-1),
+                    rowCount: rows.length,
+                };
+            },
+        );
 
         return {
-            items: records.filter(isSupportedPost),
+            items,
             nextCursor: last
                 ? { postedAt: last.postedAt, createdAt: last.createdAt, eventId: last.eventId }
                 : null,
-            hasMore: records.length === limit,
+            hasMore: rowCount === limit,
         };
     }
 

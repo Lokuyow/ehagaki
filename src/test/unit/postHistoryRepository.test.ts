@@ -2393,4 +2393,36 @@ describe("DexiePostHistoryRepository", () => {
 
         db.close();
     });
+
+    it("getSearchScanChunk はサポート外 kind を events.bulkGet でハイドレートせず、カーソル継続を維持する", async () => {
+        const db = createTestDb();
+        await db.open();
+        const repository = new DexiePostHistoryRepository(db);
+        const pubkeyHex = "c".repeat(64);
+        const supportedId = "1".repeat(64);
+        const unsupportedId = "2".repeat(64);
+
+        await db.postHistory.bulkPut([
+            { ...createPostHistoryRecord({ pubkeyHex, eventId: unsupportedId, postedAt: 300, createdAt: 300 }), kind: 7 },
+            createPostHistoryRecord({ pubkeyHex, eventId: supportedId, postedAt: 200, createdAt: 200 }),
+        ]);
+
+        const bulkGetSpy = vi.spyOn(db.events, "bulkGet");
+        const first = await repository.getSearchScanChunk({ pubkeyHex, limit: 1 });
+        expect(first.items).toEqual([]);
+        expect(first.hasMore).toBe(true);
+        expect(first.nextCursor?.eventId).toBe(unsupportedId);
+        expect(bulkGetSpy).not.toHaveBeenCalled();
+
+        const second = await repository.getSearchScanChunk({
+            pubkeyHex,
+            limit: 1,
+            cursor: first.nextCursor!,
+        });
+        expect(second.items.map((item) => item.eventId)).toEqual([supportedId]);
+        expect(bulkGetSpy).toHaveBeenCalledWith([supportedId]);
+
+        bulkGetSpy.mockRestore();
+        db.close();
+    });
 });
