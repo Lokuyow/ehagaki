@@ -271,8 +271,10 @@ test("full scan: keeps the current search page after saving", async ({ page }) =
     await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
     await page.getByRole("button", { name: "検索", exact: true }).click();
     await page.getByRole("searchbox", { name: "検索" }).fill("alpha");
+    await expect(page.locator(".post-history-search-active .post-history-search-input")).toHaveAttribute("aria-busy", "false");
     await expect(page.locator(".post-history-item")).toHaveCount(50);
-    await page.getByRole("button", { name: "さらに古い検索結果を表示" }).click();
+    await expect(page.getByRole("button", { name: "さらに古い検索結果を表示" })).toHaveCount(0);
+    await page.locator(".post-history-container").evaluate((element) => { element.scrollTop = element.scrollHeight; });
     await expect(page.locator(".post-history-item")).toHaveCount(55);
     const ids = await page.locator(".post-history-item").evaluateAll((items) => items.map((item) => item.getAttribute("data-post-history-event-id")));
     await openDialog(page); await dialog.getByRole("button", { name: "取得開始", exact: true }).click();

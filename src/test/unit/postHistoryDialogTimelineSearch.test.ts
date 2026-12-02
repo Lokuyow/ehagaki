@@ -1817,4 +1817,121 @@ describe('PostHistoryDialog timeline search', () => {
 
         view.unmount();
     });
+
+    describe('検索結果の自動読み込み', () => {
+        const sentinelObservers: Array<{
+            callback: IntersectionObserverCallback;
+            targets: Set<Element>;
+            observer: IntersectionObserver;
+        }> = [];
+
+        beforeEach(() => {
+            sentinelObservers.length = 0;
+            class TestIntersectionObserver {
+                private readonly entry: (typeof sentinelObservers)[number];
+                constructor(callback: IntersectionObserverCallback) {
+                    this.entry = { callback, targets: new Set(), observer: this as unknown as IntersectionObserver };
+                    sentinelObservers.push(this.entry);
+                }
+                observe(target: Element): void { this.entry.targets.add(target); }
+                unobserve(target: Element): void { this.entry.targets.delete(target); }
+                disconnect(): void { this.entry.targets.clear(); }
+                takeRecords(): IntersectionObserverEntry[] { return []; }
+            }
+            vi.stubGlobal('IntersectionObserver', TestIntersectionObserver);
+        });
+
+        afterEach(() => {
+            vi.unstubAllGlobals();
+        });
+
+        function getSearchSentinel(): HTMLElement | null {
+            return getHistoryContainer().querySelector<HTMLElement>('.post-history-auto-load-sentinel');
+        }
+
+        function intersectSentinel(sentinel: HTMLElement): void {
+            for (const { callback, targets, observer } of sentinelObservers) {
+                if (!targets.has(sentinel)) continue;
+                callback([{ target: sentinel, isIntersecting: true } as unknown as IntersectionObserverEntry], observer);
+            }
+        }
+
+        it('下端のsentinelに近づくと次の検索ページをボタンなしで読み込み、最後のページで止まる', async () => {
+            const secondPage = createDeferred<SearchLocalPostsResult>();
+            localSearchServiceMock.searchLocalPosts.mockImplementation(
+                async ({ page }: SearchLocalPostsOptions) => page === 2
+                    ? secondPage.promise
+                    : {
+                        items: [createRecord({ eventId: 'auto-search-1', content: 'auto-search-1' })],
+                        total: 51,
+                        hasNext: true,
+                    },
+            );
+
+            const view = render(PostHistoryDialog, {
+                props: { show: true, onClose: vi.fn(), pubkeyHex: PUBKEY_HEX },
+            });
+            const searchInput = await openSearchBar();
+            await fireEvent.input(searchInput, { target: { value: 'auto' } });
+            await waitForSearchDebounce();
+            await waitFor(() => expect(screen.getByText('auto-search-1')).toBeTruthy());
+            expect(screen.queryByRole('button', { name: 'さらに古い検索結果を表示' })).toBeNull();
+
+            const firstSentinel = getSearchSentinel();
+            expect(firstSentinel).not.toBeNull();
+            intersectSentinel(firstSentinel!);
+            intersectSentinel(firstSentinel!);
+            await waitFor(() => expect(localSearchServiceMock.searchLocalPosts).toHaveBeenCalledTimes(2));
+            expect(localSearchServiceMock.searchLocalPosts).toHaveBeenLastCalledWith({
+                pubkeyHex: PUBKEY_HEX,
+                query: 'auto',
+                page: 2,
+                pageSize: 50,
+            });
+
+            secondPage.resolve({
+                items: [createRecord({ eventId: 'auto-search-2', content: 'auto-search-2' })],
+                total: 51,
+                hasNext: false,
+            });
+            await waitFor(() => {
+                expect(screen.getByText('auto-search-1')).toBeTruthy();
+                expect(screen.getByText('auto-search-2')).toBeTruthy();
+                expect(getSearchSentinel()).toBeNull();
+            });
+            expect(screen.queryByRole('button', { name: 'さらに古い検索結果を表示' })).toBeNull();
+            expect(localSearchServiceMock.searchLocalPosts).toHaveBeenCalledTimes(2);
+            view.unmount();
+        });
+
+        it('次ページの読み込みに失敗したらボタンで再試行できる', async () => {
+            localSearchServiceMock.searchLocalPosts.mockImplementation(
+                async ({ page }: SearchLocalPostsOptions) => {
+                    if (page === 2) {
+                        throw new Error('search failed');
+                    }
+                    return {
+                        items: [createRecord({ eventId: 'auto-search-fail-1', content: 'auto-search-fail-1' })],
+                        total: 51,
+                        hasNext: true,
+                    };
+                },
+            );
+
+            const view = render(PostHistoryDialog, {
+                props: { show: true, onClose: vi.fn(), pubkeyHex: PUBKEY_HEX },
+            });
+            const searchInput = await openSearchBar();
+            await fireEvent.input(searchInput, { target: { value: 'fail' } });
+            await waitForSearchDebounce();
+            await waitFor(() => expect(getSearchSentinel()).not.toBeNull());
+
+            intersectSentinel(getSearchSentinel()!);
+            await waitFor(() => {
+                expect(screen.getByRole('button', { name: 'さらに古い検索結果を表示' })).toBeTruthy();
+                expect(getSearchSentinel()).toBeNull();
+            });
+            view.unmount();
+        });
+    });
 });

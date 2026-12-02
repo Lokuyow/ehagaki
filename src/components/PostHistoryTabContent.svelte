@@ -56,6 +56,7 @@
         observePostHistoryAutoLoadSentinel,
         type PostHistoryAutoLoadSentinelObserverContext,
     } from "../lib/postHistoryAutoLoadSentinelObserver";
+    import { observeListEnd } from "../lib/listEdgeObserver";
     import { usePostHistoryPreviewCollapse } from "../lib/hooks/usePostHistoryPreviewCollapse.svelte";
     import { usePostHistoryThreadGraph } from "../lib/hooks/usePostHistoryThreadGraph.svelte";
     import { usePostHistoryRelatedReactions, type PostHistoryRelatedReactionCardTarget } from "../lib/hooks/usePostHistoryRelatedReactions.svelte";
@@ -566,6 +567,9 @@
     let showOlderAutoLoadSpinner = $state(false);
     const OLDER_AUTO_LOAD_SPINNER_DELAY_MS = 150;
     let isAutoLoadingNewer = $state(false);
+    let isAutoLoadingSearchOlder = $state(false);
+    let searchAutoLoadRequestId = 0;
+    let stalledSearchAutoLoadKey = $state<string | null>(null);
     let autoLoadOlderAwaitingExit = false;
     let autoLoadNewerAwaitingExit = false;
     let autoLoadOlderSentinelIsIntersecting = false;
@@ -1382,6 +1386,31 @@
         if (changed && isSearchMode) {
             historyViewport.restoreHistoryScrollAnchor(scrollAnchor);
         }
+    }
+
+    /** Request the next search page from the bottom sentinel; each page mounts a new sentinel. */
+    function requestAutoLoadSearchOlder(): boolean {
+        if (!show || !history.isSearchMode || !history.canLoadOlder || isAutoLoadingSearchOlder) {
+            return false;
+        }
+        const key = getSearchAutoLoadKey();
+        const requestId = ++searchAutoLoadRequestId;
+        isAutoLoadingSearchOlder = true;
+        void handleLoadOlder()
+            .then(() => {
+                // A load that left the page unchanged would leave this sentinel spent; offer the button instead.
+                if (requestId === searchAutoLoadRequestId && getSearchAutoLoadKey() === key) {
+                    stalledSearchAutoLoadKey = key;
+                }
+            })
+            .finally(() => {
+                if (requestId === searchAutoLoadRequestId) isAutoLoadingSearchOlder = false;
+            });
+        return true;
+    }
+
+    function getSearchAutoLoadKey(): string {
+        return `${history.state.searchQuery}\n${history.state.searchPage}`;
     }
 
     function canAutoLoadOlderPosts(): boolean {
@@ -2853,6 +2882,25 @@
                         </Button>
                     </div>
                 </div>
+            {:else if history.isSearchMode && supportsAutoLoadOlder && history.state.searchHasNext && history.searchResultStatus !== "failed" && stalledSearchAutoLoadKey !== getSearchAutoLoadKey()}
+                <div class="post-history-auto-load-slot" aria-hidden="true">
+                    {#key getSearchAutoLoadKey()}
+                        <div
+                            class="post-history-auto-load-sentinel"
+                            {@attach (node) => observeListEnd(historyContainer, node, requestAutoLoadSearchOlder)}
+                        >
+                            {#if isAutoLoadingSearchOlder}
+                                <LoadingPlaceholder
+                                    variant="spinner"
+                                    showLoader={true}
+                                    loaderSize={24}
+                                    ariaHidden={true}
+                                />
+                            {/if}
+                        </div>
+                    {/key}
+                </div>
+                <div class="post-history-search-bottom-spacer" aria-hidden="true"></div>
             {:else if history.isSearchMode && history.canLoadOlder}
                 <div class="post-history-nav-row post-history-nav-row-bottom">
                     <Button

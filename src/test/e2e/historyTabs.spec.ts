@@ -212,8 +212,10 @@ test("tab roundtrip retains post search and page; close keeps existing search re
     );
     const search = dialog.getByRole("searchbox", { name: "検索", exact: true });
     await search.fill("alpha");
-    await expect(dialog.getByRole("button", { name: "さらに古い検索結果を表示" })).toBeVisible();
-    await dialog.getByRole("button", { name: "さらに古い検索結果を表示" }).click();
+    await expect(dialog.locator(".post-history-search-active .post-history-search-input")).toHaveAttribute("aria-busy", "false");
+    await expect(dialog.locator(".post-history-item")).toHaveCount(50);
+    await expect(dialog.getByRole("button", { name: "さらに古い検索結果を表示" })).toHaveCount(0);
+    await dialog.locator(".post-history-container").evaluate((element) => { element.scrollTop = element.scrollHeight; });
     await expect(dialog.locator(".post-history-item")).toHaveCount(55);
     await expect(dialog.locator(".post-history-item").first()).toBeVisible();
     const firstId = await dialog.locator(".post-history-item").first().getAttribute("data-post-history-event-id");
