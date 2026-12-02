@@ -947,6 +947,7 @@
         surroundingPostsNavigationRequestId += 1;
         jumpToDateRequestId += 1;
         isJumpingToDate = false;
+        resetSearchAutoLoad();
         const wasSearchMode = history.isSearchMode;
         if (wasSearchMode) {
             historyViewport.clearCurrentSessionScrollAnchor();
@@ -1398,13 +1399,17 @@
         const key = getSearchAutoLoadKey();
         const postsBefore = history.posts;
         const requestId = ++searchAutoLoadRequestId;
+        const owned = captureOperation();
         isAutoLoadingSearchOlder = true;
-        void handleLoadOlder()
+        // The next page is appended below the viewport, so keep the user's scroll as is:
+        // restoring an anchor captured at the start would undo scrolling done during the load.
+        void history.loadOlder()
             .then(() => {
                 // A load that left the results untouched would leave this sentinel spent; offer the button instead.
                 // A newer search (even for the same query) replaces the results or is still loading, so it is not a stall.
                 if (
-                    requestId === searchAutoLoadRequestId
+                    owned()
+                    && requestId === searchAutoLoadRequestId
                     && getSearchAutoLoadKey() === key
                     && history.posts === postsBefore
                     && !history.isSearchPageLoading
@@ -1421,7 +1426,13 @@
     }
 
     function getSearchAutoLoadKey(): string {
-        return `${history.state.searchQuery}\n${history.state.searchPage}`;
+        return `${pubkeyHex ?? ""}\n${history.state.searchQuery}\n${history.state.searchPage}`;
+    }
+
+    function resetSearchAutoLoad(): void {
+        searchAutoLoadRequestId += 1;
+        isAutoLoadingSearchOlder = false;
+        stalledSearchAutoLoadKey = null;
     }
 
     function canAutoLoadOlderPosts(): boolean {
@@ -2081,6 +2092,7 @@
         historyViewport.clearCurrentSessionScrollAnchor();
         activeUtilityPanel = "none";
         history.resetSearchState();
+        resetSearchAutoLoad();
     }
 
     async function handleShowSurroundingPosts(
@@ -2576,7 +2588,7 @@
         class={`post-history-container${supportsAutoLoadOlder && !history.isSearchMode && history.state.listingMode === "contiguous" ? " post-history-auto-load-enabled" : ""}`}
         bind:this={historyContainer}
         onscroll={historyViewport.handleHistoryScroll}
-        aria-busy={isHistoryListLoading || isAutoLoadingOlder ? "true" : "false"}
+        aria-busy={isHistoryListLoading || isAutoLoadingOlder || isAutoLoadingSearchOlder ? "true" : "false"}
     >
         {#if history.posts.length === 0 && showDelayedListLoading}
             <div class="post-history-list-loading" aria-hidden="true">
@@ -2896,8 +2908,7 @@
             {:else if history.isSearchMode && supportsAutoLoadOlder && history.state.searchHasNext && stalledSearchAutoLoadKey !== getSearchAutoLoadKey() && (isAutoLoadingSearchOlder || (history.searchResultStatus === "ready" && history.canLoadOlder))}
                 <!-- Unmount while another search load runs so the sentinel re-observes (and can load) once it settles. -->
                 <div class="post-history-auto-load-slot" aria-hidden="true">
-                    {#key `${getSearchAutoLoadKey()}
-${searchAutoLoadGeneration}`}
+                    {#key `${getSearchAutoLoadKey()}\n${searchAutoLoadGeneration}`}
                         <div
                             class="post-history-auto-load-sentinel"
                             {@attach (node) => observeListEnd(historyContainer, node, requestAutoLoadSearchOlder)}

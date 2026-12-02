@@ -2000,6 +2000,43 @@ describe('PostHistoryDialog timeline search', () => {
             view.unmount();
         });
 
+        it('ページが進まなかった自動読み込みはボタンに切り替え、検索を閉じて開き直すと自動読み込みに戻る', async () => {
+            localSearchServiceMock.searchLocalPosts.mockImplementation(
+                async ({ page }: SearchLocalPostsOptions) => page === 2
+                    // The total shrank, so page 2 no longer exists and the results stay as they are.
+                    ? { items: [], total: 1, hasNext: false }
+                    : {
+                        items: [createRecord({ eventId: 'stall-1', content: 'stall-1' })],
+                        total: 51,
+                        hasNext: true,
+                    },
+            );
+
+            const view = render(PostHistoryDialog, {
+                props: { show: true, onClose: vi.fn(), pubkeyHex: PUBKEY_HEX },
+            });
+            let searchInput = await openSearchBar();
+            await fireEvent.input(searchInput, { target: { value: 'stall' } });
+            await waitForSearchDebounce();
+            await waitFor(() => expect(getSearchSentinel()).not.toBeNull());
+            intersectSentinel(getSearchSentinel()!);
+            await waitFor(() => {
+                expect(screen.getByRole('button', { name: 'さらに古い検索結果を表示' })).toBeTruthy();
+                expect(getSearchSentinel()).toBeNull();
+            });
+
+            await fireEvent.click(document.querySelector<HTMLButtonElement>('.post-history-search-close')!);
+            searchInput = await openSearchBar();
+            await fireEvent.input(searchInput, { target: { value: 'stall' } });
+            await waitForSearchDebounce();
+            await waitFor(() => {
+                expect(screen.getByText('stall-1')).toBeTruthy();
+                expect(getSearchSentinel()).not.toBeNull();
+            });
+            expect(screen.queryByRole('button', { name: 'さらに古い検索結果を表示' })).toBeNull();
+            view.unmount();
+        });
+
         it('次ページの読み込みに失敗したらボタンで再試行できる', async () => {
             localSearchServiceMock.searchLocalPosts.mockImplementation(
                 async ({ page }: SearchLocalPostsOptions) => {
