@@ -75,6 +75,23 @@ describe("DexiePostHistoryJumpCacheAnchorRepository", () => {
         db.close();
     });
 
+    it("離れた日付への anchor 追加が同時に走っても、どちらの anchor も失わない", async () => {
+        const db = createTestDb();
+        const repository = new DexiePostHistoryJumpCacheAnchorRepository(
+            db,
+            () => 1_000,
+        );
+        const pubkeyHex = "a".repeat(64);
+
+        await Promise.all([
+            repository.addForPubkey({ pubkeyHex, centerCreatedAt: 1_600_000_000, radiusSec: 60 }),
+            repository.addForPubkey({ pubkeyHex, centerCreatedAt: 1_700_000_000, radiusSec: 60 }),
+        ]);
+
+        const anchors = await repository.getForPubkey(pubkeyHex);
+        expect(anchors.map((anchor) => anchor.centerCreatedAt).sort()).toEqual([1_600_000_000, 1_700_000_000]);
+    });
+
     it("別アカウントの anchor は近接判定に使わない", async () => {
         const db = createTestDb();
         const repository = new DexiePostHistoryJumpCacheAnchorRepository(

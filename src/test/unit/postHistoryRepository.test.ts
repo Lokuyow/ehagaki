@@ -1069,6 +1069,167 @@ describe("DexiePostHistoryRepository", () => {
 
             db.close();
         });
+
+        it("非単調な postedAt・非対応 kind・大量の非表示レコード下でも厳密一致し、hydrate と空 bulkGet を最小化する", async () => {
+            const db = createTestDb();
+            await db.open();
+            const repository = new DexiePostHistoryRepository(db, () => 1000);
+            const pubkeyHex = "b".repeat(64);
+            const idOf = (n: number) => n.toString(16).padStart(64, "0");
+
+            const hiddenRows = Array.from({ length: 12 }, (_, index) => ({
+                ...createPostHistoryRecord({
+                    pubkeyHex,
+                    eventId: idOf(index + 1),
+                    createdAt: 100 + index * 10,
+                    postedAt: (100 + index * 10) * 1000,
+                }),
+                rawEvent: createSignedEvent({ id: idOf(index + 1), pubkey: pubkeyHex, created_at: 100 + index * 10 }),
+            }));
+            const visibleRows = [
+                {
+                    ...createPostHistoryRecord({
+                        pubkeyHex,
+                        eventId: idOf(101),
+                        createdAt: 500,
+                        postedAt: 9_000_000, // 非単調: createdAt は最も古いが postedAt が大きい
+                    }),
+                    rawEvent: createSignedEvent({ id: idOf(101), pubkey: pubkeyHex, created_at: 500 }),
+                },
+                {
+                    ...createPostHistoryRecord({
+                        pubkeyHex,
+                        eventId: idOf(102),
+                        createdAt: 700,
+                        postedAt: 7_000_000,
+                    }),
+                    rawEvent: createSignedEvent({ id: idOf(102), pubkey: pubkeyHex, created_at: 700 }),
+                },
+                {
+                    ...createPostHistoryRecord({
+                        pubkeyHex,
+                        eventId: idOf(103),
+                        createdAt: 800,
+                        postedAt: 8_000_000,
+                    }),
+                    kind: 36, // 非対応 kind
+                    rawEvent: createSignedEvent({ id: idOf(103), pubkey: pubkeyHex, kind: 36, created_at: 800 }),
+                },
+                {
+                    ...createPostHistoryRecord({
+                        pubkeyHex,
+                        eventId: idOf(104),
+                        createdAt: 900,
+                        postedAt: 6_000_000,
+                    }),
+                    rawEvent: createSignedEvent({ id: idOf(104), pubkey: pubkeyHex, created_at: 900 }),
+                },
+            ];
+            await eventRecords(db, "postHistory").bulkPut([...hiddenRows, ...visibleRows]);
+
+            const bulkGetSpy = vi.spyOn(db.events, "bulkGet");
+
+            // 1) visibleUntil より古い targetCreatedAt (visibleCount < hiddenOlderCount)
+            const fallbackResult = await repository.getVisibleChunkFromCreatedAt({
+                pubkeyHex,
+                visibleUntil: 500,
+                createdAt: 300,
+                limit: 2,
+            });
+            expect(fallbackResult.map((r) => r.eventId)).toEqual([idOf(102), idOf(104)]);
+            expect(bulkGetSpy).toHaveBeenCalledTimes(1);
+
+            // 2) visibleCount <= hiddenOlderCount で targetCreatedAt >= visibleUntil
+            bulkGetSpy.mockClear();
+            const visibleTargetResult = await repository.getVisibleChunkFromCreatedAt({
+                pubkeyHex,
+                visibleUntil: 500,
+                createdAt: 800,
+                limit: 2,
+            });
+            expect(visibleTargetResult.map((r) => r.eventId)).toEqual([idOf(101), idOf(102)]);
+            expect(bulkGetSpy).toHaveBeenCalledTimes(1);
+
+            // 3) visibleUntil = null (matchingCount <= newerCount) でも 1 回だけ hydrate
+            bulkGetSpy.mockClear();
+            const oldDateResult = await repository.getVisibleChunkFromCreatedAt({
+                pubkeyHex,
+                visibleUntil: null,
+                createdAt: 130,
+                limit: 3,
+            });
+            expect(oldDateResult.map((r) => r.eventId)).toEqual([idOf(4), idOf(3), idOf(2)]);
+            expect(bulkGetSpy).toHaveBeenCalledTimes(1);
+
+            // 4) getOlderVisibleChunk / getNewerVisibleChunk / getOldestVisibleChunk の境界と 0 件時 bulkGet 回避
+            bulkGetSpy.mockClear();
+            const oldestVisible = await repository.getOldestVisibleChunk({
+                pubkeyHex,
+                visibleUntil: 500,
+                limit: 2,
+            });
+            expect(oldestVisible.map((r) => r.eventId)).toEqual([idOf(102), idOf(104)]);
+            expect(bulkGetSpy).toHaveBeenCalledTimes(1);
+
+            bulkGetSpy.mockClear();
+            const noOlder = await repository.getOlderVisibleChunk({
+                pubkeyHex,
+                visibleUntil: 500,
+                cursor: { eventId: idOf(104), postedAt: 6_000_000, createdAt: 900 },
+                limit: 1,
+            });
+            expect(noOlder).toEqual([]);
+            expect(bulkGetSpy).not.toHaveBeenCalled();
+
+            bulkGetSpy.mockClear();
+            const newerFromOldestVisible = await repository.getNewerVisibleChunk({
+                pubkeyHex,
+                visibleUntil: 500,
+                cursor: { eventId: idOf(104), postedAt: 6_000_000, createdAt: 900 },
+                limit: 1,
+            });
+            expect(newerFromOldestVisible.map((r) => r.eventId)).toEqual([idOf(102)]);
+            expect(bulkGetSpy).toHaveBeenCalledTimes(1);
+
+            bulkGetSpy.mockClear();
+            const noVisible = await repository.getVisibleChunkFromCreatedAt({
+                pubkeyHex,
+                visibleUntil: 10_000,
+                createdAt: 10_000,
+                limit: 5,
+            });
+            expect(noVisible).toEqual([]);
+            expect(bulkGetSpy).not.toHaveBeenCalled();
+
+            bulkGetSpy.mockRestore();
+            db.close();
+        });
+
+        it("visibleUntil より古い targetCreatedAt では anchor 探索の逆順全件スキャンをスキップする", async () => {
+            const pubkeyHex = "b".repeat(64);
+            const visiblePosts = Array.from({ length: 10 }, (_, index) =>
+                createPostHistoryRecord({
+                    pubkeyHex,
+                    eventId: `visible-${index}`,
+                    postedAt: 2_000 + index,
+                    createdAt: 1_000 + index,
+                }),
+            );
+            const { db, filterEvaluatedCounts, queriedIndexes } = createInstrumentedTimelineDb(visiblePosts);
+            const repository = new DexiePostHistoryRepository(db as any, () => 1000);
+
+            const result = await repository.getVisibleChunkFromCreatedAt({
+                pubkeyHex,
+                visibleUntil: 1_000,
+                createdAt: 500,
+                limit: 3,
+            });
+
+            expect(result.map((r) => r.eventId)).toEqual(["visible-2", "visible-1", "visible-0"]);
+            expect(queriedIndexes).toEqual([POST_HISTORY_TIMELINE_INDEX]);
+            expect(filterEvaluatedCounts).toHaveLength(1);
+            expect(filterEvaluatedCounts[0]).toBe(3);
+        });
     });
 
     it("relay 取得イベントを upsert しても既存 local record の主要フィールドを壊さない", async () => {

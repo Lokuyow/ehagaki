@@ -50,6 +50,7 @@ export interface PostHistoryRelayFetchRequest {
     since?: number;
     until?: number;
     timeoutMs?: number;
+    quorumEarlyStop?: boolean;
     operation?: RelayOperation;
 }
 
@@ -356,7 +357,8 @@ export class PostHistoryRelayFetchService {
             operation = params.operation ?? new RelayOperation(timeoutMs, end,
                 { now: this.now, setTimeoutFn: this.setTimeoutFn, clearTimeoutFn: this.clearTimeoutFn });
             detachOperation = operation.add(() => end(operation.reason ?? "cancelled"));
-            tryFinish = createRelayQueryCompletion(operation, states, !pageRelayUrl && params.reason !== "repair-visible-range", end);
+            const allowQuorumEarlyStop = !pageRelayUrl && (params.quorumEarlyStop ?? params.reason !== "repair-visible-range");
+            tryFinish = createRelayQueryCompletion(operation, states, allowQuorumEarlyStop, end);
             if (resolved) return;
             if (!states.length || requestedIds && !requestedIds.size) {
                 finish("error");

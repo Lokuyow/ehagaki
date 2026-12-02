@@ -5,7 +5,7 @@ import { settingsStore } from "../../stores/settingsStore.svelte";
 import { isSignedNostrEvent } from "../postHistoryEventUtils";
 import { createPostHistoryAuthoredFetchScope, persistPostHistoryAuthoredFetch } from "../postHistoryAuthoredFetchPersistence";
 import { getPostHistoryAuthoredRelayScopeKey, resolvePostHistoryAuthoredRelayUrls } from "../postHistoryRelayResolver";
-import { getPostHistoryQuorumCoverage, getPostHistoryConnectedCoverageUntil, mergePostHistoryCoverageRanges, type PostHistoryCoverageRange } from "../postHistoryRelayCoverage";
+import { arePostHistoryCoverageRangesEqual, getPostHistoryQuorumCoverage, getPostHistoryConnectedCoverageUntil, mergePostHistoryCoverageRanges, type PostHistoryCoverageRange } from "../postHistoryRelayCoverage";
 import { postHistoryRelayCoverageRepository } from "../storage/postHistoryRelayCoverageRepository";
 import { postHistoryImportedRangesRepository } from "../storage/postHistoryImportedRangesRepository";
 import { postHistoryLocalBrowsingRangesRepository, type PostHistoryLocalBrowsingRanges } from "../storage/postHistoryLocalBrowsingRangesRepository";
@@ -250,6 +250,7 @@ export function usePostHistoryListing({
         hasSavedPostsOutsideVisibleRange: false,
         latestOlderBackfillUiResult: null as OlderBackfillUiResult | null,
     });
+    const totalCountFailed = $derived(state.totalCountStatus === "failed");
 
     let coverageAnchorCreatedAt = $state<number | null>(persistedListingSnapshot.coverageAnchorCreatedAt ?? null);
     let quorumCoverage = $state<PostHistoryCoverageRange[]>([]);
@@ -660,8 +661,8 @@ export function usePostHistoryListing({
                 if (await postHistoryRelayCoverageRepository.getLocalRevision(owner) !== result.localRevision || !isActive()) return;
                 localBrowsingRevision = result.localRevision;
                 const merged = getPostHistoryBrowsingContinuity(localBrowsingRanges, result.browsingRanges);
-                browsingChanged = JSON.stringify(merged) !== JSON.stringify(localBrowsingRanges);
-                localBrowsingRanges = merged;
+                browsingChanged = !arePostHistoryCoverageRangesEqual(merged, localBrowsingRanges);
+                if (browsingChanged) localBrowsingRanges = merged;
                 clearContiguousProgress();
                 if (coverageAnchorCreatedAt === null) {
                     const entry = await postHistoryRepository.getLatestVisibleChunk({ pubkeyHex: owner, visibleUntil: null, limit: pageSize });
@@ -849,7 +850,7 @@ export function usePostHistoryListing({
             searchQuery: state.searchQuery,
             totalCount: state.totalCount,
             totalCountKnown: state.totalCountKnown,
-            totalCountFailed: state.totalCountStatus === "failed",
+            totalCountFailed,
             searchTotalCount: state.searchTotalCount,
             searchTotalCountKnown: state.searchTotalCountKnown,
             searchHasNext: state.searchHasNext,
@@ -1013,10 +1014,14 @@ export function usePostHistoryListing({
         // One snapshot also keeps every source observable by liveQuery.
         const url = getLocalBrowsingUrl();
         return ehagakiDb.transaction("r", postHistoryContinuityTables(ehagakiDb), async () => {
-            const revision = await getPostHistoryLocalRevision(ehagakiDb, pubkeyHex);
-            const coverage = await postHistoryRelayCoverageRepository.get(pubkeyHex, POST_HISTORY_VISIBLE_KINDS_KEY);
-            const restored = await postHistoryImportedRangesRepository.get(pubkeyHex, POST_HISTORY_VISIBLE_KINDS_KEY);
-            const local = url ? await postHistoryLocalBrowsingRangesRepository.get(pubkeyHex, POST_HISTORY_VISIBLE_KINDS_KEY, url) : null;
+            const [revision, coverage, restored, local] = await Promise.all([
+                getPostHistoryLocalRevision(ehagakiDb, pubkeyHex),
+                postHistoryRelayCoverageRepository.get(pubkeyHex, POST_HISTORY_VISIBLE_KINDS_KEY),
+                postHistoryImportedRangesRepository.get(pubkeyHex, POST_HISTORY_VISIBLE_KINDS_KEY),
+                url
+                    ? postHistoryLocalBrowsingRangesRepository.get(pubkeyHex, POST_HISTORY_VISIBLE_KINDS_KEY, url)
+                    : Promise.resolve(null),
+            ]);
             return [coverage, restored, revision, local, url] as const;
         });
     }
@@ -1031,10 +1036,13 @@ export function usePostHistoryListing({
         // A liveQuery callback can finish its revision read after a newer page
         // commits. Evidence only grows within this URL/revision; an older
         // snapshot must not retract continuity already adopted by the listing.
-        localBrowsingRanges = getPostHistoryBrowsingContinuity(
+        const nextLocalRanges = getPostHistoryBrowsingContinuity(
             localBrowsingRevision === record.localRevision ? localBrowsingRanges : [],
             record.browsingRanges,
         );
+        if (!arePostHistoryCoverageRangesEqual(localBrowsingRanges, nextLocalRanges)) {
+            localBrowsingRanges = nextLocalRanges;
+        }
         localBrowsingRevision = record.localRevision;
         // Never restore a hasMore/exhausted decision. A new session can recheck the relay.
         if (record.resumeHint) localNextUntil = localNextUntil === null ? record.resumeHint.nextUntil
@@ -1050,8 +1058,8 @@ export function usePostHistoryListing({
         const revision = await postHistoryRelayCoverageRepository.getLocalRevision(pubkeyHex);
         if (revision !== beforeRevision || revision !== restored.localRevision) return [];
         if (isDestroyed || generation !== coverageGeneration || !getShow() || getPubkeyHex() !== pubkeyHex) return [];
-        quorumCoverage = ranges;
-        restoredRanges = restored.ranges;
+        if (!arePostHistoryCoverageRangesEqual(quorumCoverage, ranges)) quorumCoverage = ranges;
+        if (!arePostHistoryCoverageRangesEqual(restoredRanges, restored.ranges)) restoredRanges = restored.ranges;
         if (observedLocalRevision !== null && observedLocalRevision !== revision) resetLocalContinuity();
         observedLocalRevision = revision;
         if (url === getLocalBrowsingUrl()) restoreLocalBrowsingRecord(local);
@@ -3353,8 +3361,13 @@ export function usePostHistoryListing({
                 } catch { return; }
                 if (isDestroyed || generation !== coverageGeneration || !getShow() || getPubkeyHex() !== owner
                     || url !== localUrl || url !== getLocalBrowsingUrl()) return;
-                quorumCoverage = getPostHistoryQuorumCoverage(record.relays, relays);
-                restoredRanges = restored.ranges;
+                const nextQuorumCoverage = getPostHistoryQuorumCoverage(record.relays, relays);
+                if (!arePostHistoryCoverageRangesEqual(quorumCoverage, nextQuorumCoverage)) {
+                    quorumCoverage = nextQuorumCoverage;
+                }
+                if (!arePostHistoryCoverageRangesEqual(restoredRanges, restored.ranges)) {
+                    restoredRanges = restored.ranges;
+                }
                 if (observedLocalRevision !== null && observedLocalRevision !== beforeRevision) resetLocalContinuity();
                 observedLocalRevision = beforeRevision;
                 restoreLocalBrowsingRecord(local);

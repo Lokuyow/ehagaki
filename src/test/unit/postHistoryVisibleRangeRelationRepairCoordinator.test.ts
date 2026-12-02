@@ -473,4 +473,93 @@ describe("postHistoryVisibleRangeRelationRepairCoordinator", () => {
                 failureErrorClass: "Error",
             });
     });
+
+    it("cancels in-flight jump repair when a newer repairJump starts, cancelCurrentViewRepair runs, or coordinator is disposed", async () => {
+        const firstDeferred = createDeferred<ReturnType<typeof createRelationRepairResult>>();
+        const secondDeferred = createDeferred<ReturnType<typeof createRelationRepairResult>>();
+        const thirdDeferred = createDeferred<ReturnType<typeof createRelationRepairResult>>();
+        const firstTask = createRepairTask(firstDeferred.promise);
+        const secondTask = createRepairTask(secondDeferred.promise);
+        const thirdTask = createRepairTask(thirdDeferred.promise);
+        const relationRepairService = {
+            repairVisibleRangeRelations: vi.fn()
+                .mockReturnValueOnce(firstTask)
+                .mockReturnValueOnce(secondTask)
+                .mockReturnValueOnce(thirdTask),
+        };
+        const badgeRefresh = vi.fn(async () => undefined);
+        const coordinator = createPostHistoryVisibleRangeRelationRepairCoordinator({
+            getShow: () => true,
+            getPubkeyHex: () => OWNER_PUBKEY,
+            getRxNostr: () => RX_NOSTR,
+            getRelayConfig: () => null,
+            getLoadedPosts: () => [createPost("current")],
+            onChildInteractionBadgeRefreshRequested: badgeRefresh,
+            onQuoteVisibleRangeRefreshRequested: vi.fn(),
+            relationRepairService,
+            triggerDeletionLifecycle: vi.fn().mockResolvedValue({
+                source: "listing-current-view",
+                status: "completed",
+                checkedParentEventIds: [],
+                deletedReactionEventIds: [],
+                deletedReplyEventIds: [],
+                deletionConfirmationIncomplete: false,
+            }),
+        });
+
+        const firstRepair = coordinator.repairJump(currentViewRequest());
+        const secondRepair = coordinator.repairJump(currentViewRequest());
+
+        expect(firstTask.cancel).toHaveBeenCalledTimes(1);
+        expect(secondTask.cancel).not.toHaveBeenCalled();
+
+        coordinator.cancelCurrentViewRepair();
+        expect(secondTask.cancel).toHaveBeenCalledTimes(1);
+
+        firstDeferred.resolve(createRelationRepairResult({ savedParentEventIds: ["stale"] }));
+        secondDeferred.resolve(createRelationRepairResult({ savedParentEventIds: ["cancelled"] }));
+        await Promise.all([firstRepair, secondRepair]);
+
+        expect(badgeRefresh).not.toHaveBeenCalled();
+
+        const thirdRepair = coordinator.repairJump(currentViewRequest());
+        coordinator.dispose();
+        expect(thirdTask.cancel).toHaveBeenCalledTimes(1);
+        thirdDeferred.resolve(createRelationRepairResult({ savedParentEventIds: ["disposed"] }));
+        await thirdRepair;
+    });
+
+    it("cancels the previous jump repair even when the newer jump shows no posts", async () => {
+        const deferred = createDeferred<ReturnType<typeof createRelationRepairResult>>();
+        const task = createRepairTask(deferred.promise);
+        const relationRepairService = {
+            repairVisibleRangeRelations: vi.fn().mockReturnValueOnce(task),
+        };
+        const coordinator = createPostHistoryVisibleRangeRelationRepairCoordinator({
+            getShow: () => true,
+            getPubkeyHex: () => OWNER_PUBKEY,
+            getRxNostr: () => RX_NOSTR,
+            getRelayConfig: () => null,
+            getLoadedPosts: () => [createPost("current")],
+            onChildInteractionBadgeRefreshRequested: vi.fn(async () => undefined),
+            onQuoteVisibleRangeRefreshRequested: vi.fn(),
+            relationRepairService,
+            triggerDeletionLifecycle: vi.fn().mockResolvedValue({
+                source: "listing-current-view",
+                status: "completed",
+                checkedParentEventIds: [],
+                deletedReactionEventIds: [],
+                deletedReplyEventIds: [],
+                deletionConfirmationIncomplete: false,
+            }),
+        });
+
+        const firstRepair = coordinator.repairJump(currentViewRequest());
+        await coordinator.repairJump({ ...currentViewRequest(), visiblePosts: [] });
+
+        expect(task.cancel).toHaveBeenCalledTimes(1);
+        expect(relationRepairService.repairVisibleRangeRelations).toHaveBeenCalledOnce();
+        deferred.resolve(createRelationRepairResult());
+        await firstRepair;
+    });
 });

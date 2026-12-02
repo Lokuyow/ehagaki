@@ -26,9 +26,6 @@ vi.mock('../../lib/postHistoryRelayFetchService', () => ({
     postHistoryRelayFetchService: relayFetchMocks,
 }));
 vi.mock('../../lib/postHistoryAuthoredFetchPersistence', () => persistenceMocks);
-vi.mock('../../lib/storage/postHistoryLocalWriteScope', () => ({
-    getPostHistoryLocalRevision: vi.fn(async () => 7),
-}));
 
 import {
     createPostHistoryListingJumpController,
@@ -89,7 +86,7 @@ function createRelayDeps(overrides: Partial<PostHistoryListingJumpControllerDeps
         setCurrentFetchTask: vi.fn((task) => {
             currentFetchTask = task;
         }),
-        createAuthoredScope: vi.fn(async () => ({ isActive: () => true })) as never,
+        createAuthoredScope: vi.fn(async () => ({ expectedRevision: 7, isActive: () => true })) as never,
         ...overrides,
     });
 }
@@ -305,6 +302,8 @@ describe('jumpToCreatedAt の境界とリレー経路', () => {
                 since: 0,
                 until: 53_999,
                 limit: 100,
+                timeoutMs: 6_000,
+                quorumEarlyStop: true,
             }));
         });
 
@@ -628,6 +627,93 @@ describe('jumpToCreatedAt の境界とリレー経路', () => {
             await expect(controller.jumpToCreatedAt(200)).resolves.toBe(false);
 
             expect(relayFetchMocks.fetchLatest).not.toHaveBeenCalled();
+            expect(deps.state.syncStatus).toBe('idle');
+        });
+    });
+
+    describe('パフォーマンス最適化（並列化）と完了順序', () => {
+        it('authoredScope.expectedRevision を anchor 保存に使い、anchor 保存と sparse 読み込みを並列開始する', async () => {
+            let resolveAnchorWrite!: () => void;
+            const anchorWrite = new Promise<never[]>((resolve) => {
+                resolveAnchorWrite = () => resolve([]);
+            });
+            jumpCacheAnchorMocks.addForPubkey.mockReturnValueOnce(anchorWrite);
+
+            const events: string[] = [];
+            repositoryMocks.getVisibleChunkFromCreatedAt
+                .mockResolvedValueOnce([post('a', 250)])
+                .mockImplementationOnce(async () => {
+                    events.push('sparse-read-started');
+                    expect(jumpCacheAnchorMocks.addForPubkey).toHaveBeenCalledOnce();
+                    resolveAnchorWrite();
+                    return [post('target', 150)];
+                });
+            mockRelayFetch(relayResult({ events: [{ id: 'fetched' }] }));
+
+            const { deps } = createRelayDeps({
+                createAuthoredScope: vi.fn(async () => ({
+                    expectedRevision: 42,
+                    isActive: () => true,
+                })) as never,
+            });
+            const controller = createPostHistoryListingJumpController(deps);
+
+            await expect(controller.jumpToCreatedAt(200)).resolves.toBe(true);
+
+            expect(jumpCacheAnchorMocks.addForPubkey).toHaveBeenCalledWith(expect.objectContaining({
+                localWriteScope: expect.objectContaining({ expectedRevision: 42 }),
+            }));
+            expect(events).toEqual(['sparse-read-started']);
+        });
+
+        it('新しい投稿の前後可用性が確定してから jumpToCreatedAt を完了させ、直前の表示の値を残さない', async () => {
+            const posts = [post('b', 300), post('a', 100)];
+            repositoryMocks.getVisibleChunkFromCreatedAt.mockResolvedValue(posts);
+            let resolveAvailability!: () => void;
+            const { deps } = createDeps({
+                refreshTimelineAvailability: vi.fn(() => new Promise<void>((resolve) => {
+                    resolveAvailability = () => {
+                        deps.state.hasNewerLocal = false;
+                        resolve();
+                    };
+                })),
+            });
+            const controller = createPostHistoryListingJumpController(deps);
+
+            let settled = false;
+            const jumpPromise = controller.jumpToCreatedAt(200).finally(() => {
+                settled = true;
+            });
+            await vi.waitFor(() => expect(deps.refreshTimelineAvailability).toHaveBeenCalledOnce());
+
+            expect(deps.state.loadedPosts).toBe(posts);
+            expect(settled).toBe(false);
+            resolveAvailability();
+            await expect(jumpPromise).resolves.toBe(true);
+            expect(deps.state.hasNewerLocal).toBe(false);
+        });
+
+        it('anchor 保存中に別の読み込みへ置き換わっても、保存済み anchor のフラグは立て、古い sparse 結果は採用しない', async () => {
+            let resolveAnchorWrite!: () => void;
+            jumpCacheAnchorMocks.addForPubkey.mockReturnValueOnce(new Promise<never[]>((resolve) => {
+                resolveAnchorWrite = () => resolve([]);
+            }));
+            repositoryMocks.getVisibleChunkFromCreatedAt
+                .mockResolvedValueOnce([post('a', 250)])
+                .mockResolvedValueOnce([post('target', 150)]);
+            mockRelayFetch(relayResult({ events: [{ id: 'fetched' }] }));
+            const { deps, bumpLoadRequest } = createRelayDeps();
+            const controller = createPostHistoryListingJumpController(deps);
+
+            const jumpPromise = controller.jumpToCreatedAt(200);
+            await vi.waitFor(() => expect(jumpCacheAnchorMocks.addForPubkey).toHaveBeenCalledOnce());
+            bumpLoadRequest();
+            resolveAnchorWrite();
+
+            await expect(jumpPromise).resolves.toBe(false);
+            expect(deps.state.loadedPosts).toEqual([]);
+            expect(deps.refreshTotalCount).not.toHaveBeenCalled();
+            expect(deps.state.hasJumpCacheAnchors).toBe(true);
             expect(deps.state.syncStatus).toBe('idle');
         });
     });

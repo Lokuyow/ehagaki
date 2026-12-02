@@ -35,8 +35,10 @@ async function storeVerifiedEvents(db: EHagakiDB, items: VerifiedEventInput[]) {
 }
 
 export async function hydrateEventRecords<T>(db: EHagakiDB, records: T[], name: EventRecordTableName): Promise<T[]> {
+    if (records.length === 0) return [];
     const rows = records as RecordValue[];
     const ids = rows.flatMap(row => [eventId(row, name), row.repostTarget?.eventId].filter(Boolean));
+    if (ids.length === 0) return records;
     const events = new Map((await db.events.bulkGet([...new Set(ids)])).flatMap(event => event ? [[event.id, event] as const] : []));
     return rows.map(row => {
         const saved = events.get(eventId(row, name));

@@ -107,6 +107,17 @@ function resolveNearAnchorIndex(
     );
 }
 
+function readStoredAnchors(
+    record: { value: unknown } | undefined,
+    nowMs: number,
+    ttlMs: number,
+    maxCount: number,
+): PostHistoryJumpCacheAnchor[] {
+    return record && isValidAnchorsValue(record.value)
+        ? sanitizeAnchors(record.value.anchors, nowMs, ttlMs, maxCount)
+        : [];
+}
+
 export class DexiePostHistoryJumpCacheAnchorRepository implements PostHistoryJumpCacheAnchorRepository {
     constructor(
         private db: EHagakiDB = ehagakiDb,
@@ -123,11 +134,7 @@ export class DexiePostHistoryJumpCacheAnchorRepository implements PostHistoryJum
         const ttlMs = options.ttlMs ?? POST_HISTORY_JUMP_CACHE_ANCHORS_DEFAULT_TTL_MS;
         const maxCount = options.maxCount ?? POST_HISTORY_JUMP_CACHE_ANCHORS_DEFAULT_MAX_COUNT;
         const record = await this.db.postHistoryJumpAnchors.get(pubkeyHex);
-        if (!record || !isValidAnchorsValue(record.value)) {
-            return [];
-        }
-
-        return sanitizeAnchors(record.value.anchors, this.now(), ttlMs, maxCount);
+        return readStoredAnchors(record, this.now(), ttlMs, maxCount);
     }
 
     async addForPubkey(input: {
@@ -151,51 +158,51 @@ export class DexiePostHistoryJumpCacheAnchorRepository implements PostHistoryJum
             ? Math.max(1, Math.trunc(input.radiusSec ?? 1))
             : 1;
 
-        const currentAnchors = await this.getForPubkey(input.pubkeyHex, {
-            ttlMs,
-            maxCount,
-        });
-        const nearAnchorIndex = resolveNearAnchorIndex(
-            currentAnchors,
-            centerCreatedAt,
-            radiusSec,
-        );
-        const nextAnchors = [...currentAnchors];
-
-        if (nearAnchorIndex >= 0) {
-            const previous = nextAnchors[nearAnchorIndex] as PostHistoryJumpCacheAnchor;
-            nextAnchors[nearAnchorIndex] = {
-                centerCreatedAt,
-                radiusSec: Math.max(previous.radiusSec, radiusSec),
-                fetchedAt: Math.max(previous.fetchedAt, fetchedAt),
-            };
-        } else {
-            nextAnchors.unshift({
+        // Read-modify-write in one transaction so concurrent jumps cannot drop
+        // each other's anchors.
+        return this.db.transaction("rw", this.db.postHistoryJumpAnchors, this.db.postHistoryWriteGeneration, async () => {
+            await assertPostHistoryLocalWriteCurrent(this.db, input.localWriteScope);
+            const record = await this.db.postHistoryJumpAnchors.get(input.pubkeyHex);
+            const nowMs = this.now();
+            const currentAnchors = readStoredAnchors(record, nowMs, ttlMs, maxCount);
+            const nearAnchorIndex = resolveNearAnchorIndex(
+                currentAnchors,
                 centerCreatedAt,
                 radiusSec,
-                fetchedAt,
-            });
-        }
+            );
+            const nextAnchors = [...currentAnchors];
 
-        const sanitizedAnchors = sanitizeAnchors(
-            nextAnchors,
-            this.now(),
-            ttlMs,
-            maxCount,
-        );
-        await this.db.transaction("rw", this.db.postHistoryJumpAnchors, this.db.postHistoryWriteGeneration, async () => {
-            await assertPostHistoryLocalWriteCurrent(this.db, input.localWriteScope);
+            if (nearAnchorIndex >= 0) {
+                const previous = nextAnchors[nearAnchorIndex] as PostHistoryJumpCacheAnchor;
+                nextAnchors[nearAnchorIndex] = {
+                    centerCreatedAt,
+                    radiusSec: Math.max(previous.radiusSec, radiusSec),
+                    fetchedAt: Math.max(previous.fetchedAt, fetchedAt),
+                };
+            } else {
+                nextAnchors.unshift({
+                    centerCreatedAt,
+                    radiusSec,
+                    fetchedAt,
+                });
+            }
+
+            const sanitizedAnchors = sanitizeAnchors(
+                nextAnchors,
+                nowMs,
+                ttlMs,
+                maxCount,
+            );
             await this.db.postHistoryJumpAnchors.put({
                 id: input.pubkeyHex,
                 value: {
                     pubkeyHex: input.pubkeyHex,
                     anchors: sanitizedAnchors,
                 },
-                updatedAt: this.now(),
+                updatedAt: nowMs,
             });
+            return sanitizedAnchors;
         });
-
-        return sanitizedAnchors;
     }
 
     async hasNearbyAnchorForPubkey(input: {

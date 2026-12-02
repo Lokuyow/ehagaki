@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergePostHistoryCoverageRanges, getPostHistoryQuorumCoverage, getPostHistoryConnectedCoverageUntil,
+import { arePostHistoryCoverageRangesEqual, mergePostHistoryCoverageRanges, getPostHistoryQuorumCoverage, getPostHistoryConnectedCoverageUntil,
     derivePostHistoryRelayFetchCoverage, type PostHistoryRelayOutcome } from "../../lib/postHistoryRelayCoverage";
 
 const urls = Array.from({ length: 6 }, (_, i) => `wss://relay-${i}.example.com/`);
@@ -10,6 +10,17 @@ const outcome = (overrides: Partial<PostHistoryRelayOutcome> = {}): PostHistoryR
 });
 
 describe("post history relay query coverage", () => {
+    it("compares coverage ranges by order, since and until", () => {
+        expect(arePostHistoryCoverageRangesEqual([], [])).toBe(true);
+        expect(arePostHistoryCoverageRangesEqual([{ since: 1, until: 2 }], [{ since: 1, until: 2 }])).toBe(true);
+        expect(arePostHistoryCoverageRangesEqual([{ since: 1, until: 2 }], [{ since: 1, until: 3 }])).toBe(false);
+        expect(arePostHistoryCoverageRangesEqual([{ since: 1, until: 2 }], [])).toBe(false);
+        expect(arePostHistoryCoverageRangesEqual(
+            [{ since: 1, until: 2 }, { since: 5, until: 6 }],
+            [{ since: 5, until: 6 }, { since: 1, until: 2 }],
+        )).toBe(false);
+    });
+
     it.each([[1, 1], [2, 1], [3, 2], [4, 2], [5, 3], [6, 3]])("requires ceil(%i / 2) distinct relay votes", (total, required) => {
         const relays = urls.slice(0, required).map((relayUrl) => ({ relayUrl, ranges: [range] }));
         expect(getPostHistoryQuorumCoverage(relays, urls.slice(0, total))).toEqual([range]);

@@ -1320,11 +1320,14 @@
     }
 
     function buildVisibleCountLabel(): string | null {
+        const totalCountKnown = history.displayTotalCountKnown;
         return translateDialogMessage(
             resolvePostHistoryCountSummaryState({
                 totalCount: history.displayTotalCount,
-                totalCountKnown: history.displayTotalCountKnown,
-                totalCountStatus: history.displayTotalCountStatus,
+                totalCountKnown,
+                totalCountStatus: totalCountKnown
+                    ? "ready"
+                    : history.displayTotalCountStatus,
                 isSearchMode: history.isSearchMode,
             }),
         );
@@ -1452,6 +1455,7 @@
             && history.state.listingMode === "contiguous"
             && history.state.hasNewerLocal
             && !isExplicitNavigation
+            && !isJumpingToDate
             && !history.isRefetchingAroundCurrentView;
     }
 
@@ -1613,12 +1617,11 @@
         isJumpingToDate = true;
         try {
             historyViewport.clearAllSessionScrollAnchorsForCurrentPubkey();
-            isExplicitNavigation = true;
             const changed = await history.jumpToCreatedAt(createdAt);
             if (!owned() || requestId !== jumpToDateRequestId) return;
-            if (!changed) {
-                isExplicitNavigation = false;
-            }
+            // Set only on success: while the jump runs, isJumpingToDate already
+            // blocks newer auto-load without collapsing its reserved top slot.
+            isExplicitNavigation = changed;
             if (changed) {
                 activeUtilityPanel = "none";
                 jumpDatePickerOpen = false;
