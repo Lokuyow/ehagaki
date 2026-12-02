@@ -133,6 +133,7 @@ export function createPostHistoryListingSearchController(
 
         const requestId = deps.beginSearchLoadRequest();
         const normalizedPage = Math.max(1, Math.trunc(page));
+        const previousTotalCountKnown = state.searchTotalCountKnown;
         deps.setSearchPageLoading(true);
         deps.setSearchResultStatus("loading");
         state.searchTotalCountKnown = false;
@@ -157,6 +158,8 @@ export function createPostHistoryListingSearchController(
                     requestId === deps.getSearchLoadRequestId()
                     && isCurrentSearchLoad(requestId, query, pubkeyHex)
                 ) {
+                    // The visible results are kept, so keep their count state too.
+                    state.searchTotalCountKnown = previousTotalCountKnown;
                     deps.setSearchResultStatus("ready");
                 }
                 return false;
