@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import {
     PUBKEY_HEX,
     PostHistoryDialog,
@@ -18,13 +19,50 @@ import {
 
 type PostRecord = ReturnType<typeof createRecord>;
 
-/** End of the selected local day, in seconds: the next local midnight minus one second. */
-function expectedLocalDayEnd(date: string): number {
+/**
+ * Checks that createdAt is the last second of the selected local day by reading it back
+ * through the local calendar getters, independent of how the component built the value.
+ * Old local mean time offsets carry seconds that getTimezoneOffset cannot express, so an
+ * offset-based expectation would disagree with the platform for early years.
+ */
+function expectLocalDayEnd(createdAt: number, date: string): void {
     const [year, month, day] = date.split('-').map(Number);
-    const nextMidnight = new Date(0);
-    nextMidnight.setFullYear(year, month - 1, day + 1);
-    nextMidnight.setHours(0, 0, 0, 0);
-    return nextMidnight.getTime() / 1000 - 1;
+    expect(Number.isInteger(createdAt)).toBe(true);
+    const last = new Date(createdAt * 1000);
+    expect([
+        last.getFullYear(), last.getMonth() + 1, last.getDate(),
+        last.getHours(), last.getMinutes(), last.getSeconds(),
+    ]).toEqual([year, month, day, 23, 59, 59]);
+    const next = new Date((createdAt + 1) * 1000);
+    expect([next.getDate() === day, next.getHours(), next.getMinutes(), next.getSeconds()])
+        .toEqual([false, 0, 0, 0]);
+}
+
+function getRequestedCreatedAt(): number {
+    const options = repositoryMock.getVisibleChunkFromCreatedAt.mock.calls[0]?.[0] as
+        { createdAt?: number } | undefined;
+    if (typeof options?.createdAt !== 'number') {
+        throw new Error('日付チャンクの読み込みが呼ばれていません');
+    }
+    return options.createdAt;
+}
+
+/** Answers a date chunk request with a target post at the requested second. */
+function answerDateChunkWithTarget(): void {
+    repositoryMock.getVisibleChunkFromCreatedAt.mockImplementation(
+        async ({ createdAt }: { createdAt: number }) => [createTarget(createdAt)],
+    );
+}
+
+/**
+ * Lets queued promise continuations, Svelte updates and zero-delay timers run.
+ * The mocked jump flow has no real timers, so it settles within these turns.
+ */
+async function flushPendingWork(): Promise<void> {
+    for (let turn = 0; turn < 10; turn += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await tick();
+    }
 }
 
 function createNewest(): PostRecord {
@@ -91,8 +129,7 @@ describe('PostHistoryDialog 日付指定移動のエッジケース', () => {
             ['米国の夏時間開始日', '2024-03-10'],
             ['米国の夏時間終了日', '2024-11-03'],
         ])('%s (%s) はローカル時刻の翌日 0:00 の 1 秒前を目標にする', async (_label, date) => {
-            const expected = expectedLocalDayEnd(date);
-            repositoryMock.getVisibleChunkFromCreatedAt.mockResolvedValue([createTarget(expected)]);
+            answerDateChunkWithTarget();
             const { view } = await renderWithNewest();
 
             await openJumpDatePanel();
@@ -103,15 +140,15 @@ describe('PostHistoryDialog 日付指定移動のエッジケース', () => {
                 expect(screen.getByText('日付移動テストの移動先投稿')).toBeTruthy();
             });
             expect(repositoryMock.getVisibleChunkFromCreatedAt).toHaveBeenCalledWith(
-                expect.objectContaining({ pubkeyHex: PUBKEY_HEX, createdAt: expected }),
+                expect.objectContaining({ pubkeyHex: PUBKEY_HEX }),
             );
+            expectLocalDayEnd(getRequestedCreatedAt(), date);
 
             view.unmount();
         });
 
         it('100 年未満の年 (0050-06-15) も 1900 年代に読み替えず、その年の日末を目標にする', async () => {
-            const expected = expectedLocalDayEnd('0050-06-15');
-            repositoryMock.getVisibleChunkFromCreatedAt.mockResolvedValue([createTarget(expected)]);
+            answerDateChunkWithTarget();
             const { view } = await renderWithNewest();
 
             await openJumpDatePanel();
@@ -121,9 +158,7 @@ describe('PostHistoryDialog 日付指定移動のエッジケース', () => {
             await waitFor(() => {
                 expect(repositoryMock.getVisibleChunkFromCreatedAt).toHaveBeenCalled();
             });
-            expect(repositoryMock.getVisibleChunkFromCreatedAt).toHaveBeenCalledWith(
-                expect.objectContaining({ createdAt: expected }),
-            );
+            expectLocalDayEnd(getRequestedCreatedAt(), '0050-06-15');
 
             view.unmount();
         });
@@ -187,7 +222,9 @@ describe('PostHistoryDialog 日付指定移動のエッジケース', () => {
             view.unmount();
         });
 
-        it('読み込み中にダイアログを閉じて開き直すと操作でき、遅れて届いた結果は反映しない', async () => {
+        // Closing the dialog destroys the tab content, so this covers the reopened session
+        // rather than the stale-result guard; the next test covers the guard in one instance.
+        it('読み込み中にダイアログを閉じて開き直すと操作でき、開き直した一覧は遅れて届いた結果の影響を受けない', async () => {
             const staleChunk = createDeferred<PostRecord[]>();
             repositoryMock.getVisibleChunkFromCreatedAt.mockReturnValueOnce(staleChunk.promise);
             const { view, props } = await renderWithNewest();
@@ -206,13 +243,62 @@ describe('PostHistoryDialog 日付指定移動のエッジケース', () => {
             await openJumpDatePanel();
             await waitFor(() => expectSubmitBusy(getJumpDateSubmitButton(), false));
 
-            staleChunk.resolve([createTarget()]);
+            const staleTarget = createTarget();
+            // Let the reopened listing finish its own loads before taking the baseline.
+            await flushPendingWork();
+            const countCallsBeforeResolve = repositoryMock.countForPubkey.mock.calls.length;
+            staleChunk.resolve([staleTarget]);
             await staleChunk.promise;
-            await new Promise((resolve) => setTimeout(resolve, 0));
+            await flushPendingWork();
 
+            // Applying the result would list it, refresh the count, and page around it.
             expect(screen.queryByText('日付移動テストの移動先投稿')).toBeNull();
             expect(screen.getByText('日付移動テストの最新投稿')).toBeTruthy();
+            expect(repositoryMock.countForPubkey).toHaveBeenCalledTimes(countCallsBeforeResolve);
+            for (const pager of [repositoryMock.getNewerVisibleChunk, repositoryMock.getOlderVisibleChunk]) {
+                expect(pager.mock.calls.some(([options]) =>
+                    (options as { cursor?: { eventId?: string } }).cursor?.eventId === staleTarget.eventId,
+                )).toBe(false);
+            }
             expectSubmitBusy(getJumpDateSubmitButton(), false);
+
+            view.unmount();
+        });
+
+        it('日付の読み込み中に自分の投稿が保存されて最新へ戻ったら、遅れて届いた日付の結果は反映しない', async () => {
+            const staleChunk = createDeferred<PostRecord[]>();
+            repositoryMock.getVisibleChunkFromCreatedAt.mockReturnValueOnce(staleChunk.promise);
+            const newest = createNewest();
+            const ownPost = createRecord({
+                eventId: 'jump-date-own-new-post',
+                content: '日付移動テストの自分の新しい投稿',
+                createdAt: newest.createdAt + 60,
+                postedAt: newest.postedAt + 60_000,
+            });
+            const { view, props } = await renderWithNewest(newest);
+
+            await openJumpDatePanel();
+            await setJumpDateValue('2024-01-01');
+            await fireEvent.click(getJumpDateSubmitButton());
+            await waitFor(() => expectSubmitBusy(getJumpDateSubmitButton(), true));
+
+            repositoryMock.getLatestVisibleChunk.mockResolvedValue([ownPost, newest]);
+            await view.rerender({
+                ...props,
+                authoredSelfPostSave: { revision: 1, eventIds: [ownPost.eventId] },
+            });
+            await waitFor(() => {
+                expect(screen.getByText('日付移動テストの自分の新しい投稿')).toBeTruthy();
+            });
+
+            staleChunk.resolve([createTarget()]);
+            // The submit button frees up only once the superseded jump has returned.
+            await waitFor(() => expectSubmitBusy(getJumpDateSubmitButton(), false));
+            await flushPendingWork();
+
+            expect(screen.queryByText('日付移動テストの移動先投稿')).toBeNull();
+            expect(screen.getByText('日付移動テストの自分の新しい投稿')).toBeTruthy();
+            expect(screen.getByText('日付移動テストの最新投稿')).toBeTruthy();
 
             view.unmount();
         });
