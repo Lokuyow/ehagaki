@@ -45,11 +45,20 @@ type SearchRevisionSnapshot = {
     channelMetadata: number;
 };
 
+type CachedChannelMetadataText = {
+    name: string | null;
+    about: string | null;
+    nameLower: string;
+    aboutLower: string;
+};
+
 type ResolvedSearchCacheEntry = {
     pubkeyHex: string;
     normalizedQueryKey: string;
+    queryTokens: readonly string[];
     revision: SearchRevisionSnapshot;
     filteredPosts: PostHistoryRecord[];
+    searchTexts: string[] | null;
 };
 
 type InFlightSearchEntry = {
@@ -57,9 +66,11 @@ type InFlightSearchEntry = {
     runtimeCacheToken: number;
     pubkeyHex: string;
     normalizedQueryKey: string;
+    queryTokens: readonly string[];
     revision: SearchRevisionSnapshot;
     promise: Promise<PostHistoryRecord[]>;
     filteredPosts: PostHistoryRecord[];
+    searchTexts: string[] | null;
     listeners: Set<SearchProgressListener>;
 };
 
@@ -69,7 +80,12 @@ type SearchProgressListener = {
     onProgress: NonNullable<SearchLocalPostsOptions["onProgress"]>;
 };
 
+const INITIAL_PROGRESS_SCAN_CHUNK_SIZE = 250;
 const SEARCH_SCAN_CHUNK_SIZE = 2_000;
+const MAX_RESOLVED_CACHE_ENTRIES = 8;
+const MAX_CACHED_SEARCH_TEXT_POSTS = 5_000;
+const MAX_TOTAL_CACHED_SEARCH_TEXTS = 10_000;
+const MAX_RELAY_LOWER_CACHE_ENTRIES = 512;
 
 function normalizePageNumber(page: number): number {
     return Number.isFinite(page) ? Math.max(1, Math.trunc(page)) : 1;
@@ -106,9 +122,24 @@ function areRevisionSnapshotsEqual(
         && left.channelMetadata === right.channelMetadata;
 }
 
+function isNarrowingQuery(
+    parentTokens: readonly string[],
+    childTokens: readonly string[],
+): boolean {
+    if (parentTokens.length === 0) return false;
+    return parentTokens.every((parentToken) =>
+        childTokens.some((childToken) => childToken.includes(parentToken)),
+    );
+}
+
+function sortTokensBySelectivity(tokens: readonly string[]): string[] {
+    return Array.from(new Set(tokens)).sort((left, right) => right.length - left.length);
+}
+
 function getSearchTarget(post: PostHistoryRecord) {
-    const reference = isRepostOuterKind(post.kind) && getRepostReference(post);
-    return reference && post.repostTarget ? verifySupportedRepostTarget(post.repostTarget.rawEvent, reference)?.event : null;
+    if (!isRepostOuterKind(post.kind) || !post.repostTarget) return null;
+    const reference = getRepostReference(post);
+    return reference ? verifySupportedRepostTarget(post.repostTarget.rawEvent, reference)?.event : null;
 }
 
 function getSearchChannelId(post: PostHistoryRecord, target: NostrEvent | null | undefined) {
@@ -116,9 +147,155 @@ function getSearchChannelId(post: PostHistoryRecord, target: NostrEvent | null |
     return target ? extractPostHistoryChannelReference(target).channelEventId : undefined;
 }
 
+function toCachedChannelMetadata(record: ChannelMetadataCache): CachedChannelMetadataText {
+    return {
+        name: record.name,
+        about: record.about,
+        nameLower: (record.name ?? "").toLowerCase(),
+        aboutLower: (record.about ?? "").toLowerCase(),
+    };
+}
+
+function includesLower(value: string, token: string): boolean {
+    return value.length > 0 && value.toLowerCase().includes(token);
+}
+
+function includesTagList(tags: string[][], token: string): boolean {
+    for (let i = 0; i < tags.length; i += 1) {
+        const tag = tags[i];
+        for (let j = 0; j < tag.length; j += 1) {
+            const value = tag[j];
+            if (value.length > 0 && value.toLowerCase().includes(token)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+function includesRelayList(
+    relays: string[] | undefined,
+    token: string,
+    relayLowerCache: Map<string, string>,
+): boolean {
+    if (!relays || relays.length === 0) return false;
+    for (let i = 0; i < relays.length; i += 1) {
+        const relay = relays[i];
+        if (relay.length === 0) continue;
+        let lower = relayLowerCache.get(relay);
+        if (lower === undefined) {
+            lower = relay.toLowerCase();
+            if (relayLowerCache.size < MAX_RELAY_LOWER_CACHE_ENTRIES) {
+                relayLowerCache.set(relay, lower);
+            }
+        }
+        if (lower.includes(token)) return true;
+    }
+    return false;
+}
+
+function matchesPost(
+    post: PostHistoryRecord,
+    searchTokens: readonly string[],
+    channelId: string | undefined,
+    channelMetadata: CachedChannelMetadataText | null,
+    sensitiveBody: string,
+    target: NostrEvent | null | undefined,
+    relayLowerCache: Map<string, string>,
+): boolean {
+    const repost = isRepostOuterKind(post.kind);
+    const kindText = String(post.kind);
+    let contentLower: string | undefined;
+    let sensitiveBodyLower: string | undefined;
+    let targetContentLower: string | undefined;
+    let targetMedia: ReturnType<typeof extractPostHistoryMedia> | undefined;
+
+    for (let t = 0; t < searchTokens.length; t += 1) {
+        const token = searchTokens[t];
+        let matched = false;
+
+        if (!repost && post.content.length > 0) {
+            if (contentLower === undefined) contentLower = post.content.toLowerCase();
+            if (contentLower.includes(token)) matched = true;
+        }
+        if (!matched && sensitiveBody.length > 0) {
+            if (sensitiveBodyLower === undefined) sensitiveBodyLower = sensitiveBody.toLowerCase();
+            if (sensitiveBodyLower.includes(token)) matched = true;
+        }
+        if (!matched && target) {
+            if (target.content.length > 0) {
+                if (targetContentLower === undefined) targetContentLower = target.content.toLowerCase();
+                if (targetContentLower.includes(token)) matched = true;
+            }
+            if (!matched && (
+                includesLower(target.id, token)
+                || includesLower(target.pubkey, token)
+                || includesTagList(target.tags, token)
+            )) {
+                matched = true;
+            }
+        }
+        if (!matched && (
+            includesLower(post.eventId, token)
+            || kindText.includes(token)
+            || includesTagList(post.tags, token)
+        )) {
+            matched = true;
+        }
+        if (!matched && post.media.length > 0) {
+            for (let i = 0; i < post.media.length; i += 1) {
+                const media = post.media[i];
+                if (
+                    includesLower(media.url, token)
+                    || (media.alt ? includesLower(media.alt, token) : false)
+                ) {
+                    matched = true;
+                    break;
+                }
+            }
+        }
+        if (!matched && channelId && includesLower(channelId, token)) {
+            matched = true;
+        }
+        if (!matched && channelMetadata && (
+            channelMetadata.nameLower.includes(token)
+            || channelMetadata.aboutLower.includes(token)
+        )) {
+            matched = true;
+        }
+        if (!matched && (
+            includesRelayList(post.relayHints, token, relayLowerCache)
+            || includesRelayList(post.acceptedRelays, token, relayLowerCache)
+            || includesRelayList(post.fetchedRelays, token, relayLowerCache)
+        )) {
+            matched = true;
+        }
+        if (!matched && target && (
+            target.content.includes("://")
+            || target.tags.some((tag) => tag[0] === "imeta")
+        )) {
+            if (targetMedia === undefined) targetMedia = extractPostHistoryMedia(target);
+            for (let i = 0; i < targetMedia.length; i += 1) {
+                const media = targetMedia[i];
+                if (
+                    includesLower(media.url, token)
+                    || (media.alt ? includesLower(media.alt, token) : false)
+                ) {
+                    matched = true;
+                    break;
+                }
+            }
+        }
+
+        if (!matched) return false;
+    }
+
+    return true;
+}
+
 function buildSearchText(
     post: PostHistoryRecord,
-    channelMetadata: ChannelMetadataCache | null,
+    channelMetadata: Pick<ChannelMetadataCache, "name" | "about"> | null,
     sensitiveBody = "",
     target: NostrEvent | null | undefined = null,
 ): string {
@@ -142,22 +319,13 @@ function buildSearchText(
         .toLowerCase();
 }
 
-function extractChannelEventIds(posts: PostHistoryRecord[], targets: Map<string, NostrEvent | null | undefined>): string[] {
-    return Array.from(
-        new Set(
-            posts
-                .map((post) => getSearchChannelId(post, targets.get(post.eventId)))
-                .filter(
-                    (channelEventId): channelEventId is string =>
-                        typeof channelEventId === "string" &&
-                        channelEventId.length > 0,
-                ),
-        ),
-    );
-}
-
 export class PostHistoryLocalSearchService {
-    private resolvedCacheEntry: ResolvedSearchCacheEntry | null = null;
+    private resolvedCacheEntries: ResolvedSearchCacheEntry[] = [];
+    private cachedChannelMetadataScope: {
+        pubkeyHex: string;
+        revision: SearchRevisionSnapshot;
+        byId: Map<string, CachedChannelMetadataText | null>;
+    } | null = null;
     private inFlightEntry: InFlightSearchEntry | null = null;
     private runtimeCacheToken = 0;
 
@@ -173,20 +341,117 @@ export class PostHistoryLocalSearchService {
     ) { }
 
     clearCache(): void {
-        this.resolvedCacheEntry = null;
+        this.resolvedCacheEntries = [];
+        this.cachedChannelMetadataScope = null;
         this.inFlightEntry = null;
         this.runtimeCacheToken += 1;
     }
 
-    private isResolvedCacheEntryCurrent(
-        entry: ResolvedSearchCacheEntry,
+    private pruneResolvedCache(pubkeyHex: string, revision: SearchRevisionSnapshot): void {
+        this.resolvedCacheEntries = this.resolvedCacheEntries.filter(
+            (entry) =>
+                entry.pubkeyHex === pubkeyHex
+                && areRevisionSnapshotsEqual(entry.revision, revision),
+        );
+        if (
+            this.cachedChannelMetadataScope
+            && (
+                this.cachedChannelMetadataScope.pubkeyHex !== pubkeyHex
+                || !areRevisionSnapshotsEqual(this.cachedChannelMetadataScope.revision, revision)
+            )
+        ) {
+            this.cachedChannelMetadataScope = null;
+        }
+    }
+
+    private findExactCacheEntry(
         pubkeyHex: string,
         normalizedQueryKey: string,
         revision: SearchRevisionSnapshot,
-    ): boolean {
-        return entry.pubkeyHex === pubkeyHex
-            && entry.normalizedQueryKey === normalizedQueryKey
-            && areRevisionSnapshotsEqual(entry.revision, revision);
+    ): ResolvedSearchCacheEntry | null {
+        const index = this.resolvedCacheEntries.findIndex(
+            (entry) =>
+                entry.pubkeyHex === pubkeyHex
+                && entry.normalizedQueryKey === normalizedQueryKey
+                && areRevisionSnapshotsEqual(entry.revision, revision),
+        );
+        if (index < 0) return null;
+        const entry = this.resolvedCacheEntries[index];
+        if (index < this.resolvedCacheEntries.length - 1) {
+            this.resolvedCacheEntries.splice(index, 1);
+            this.resolvedCacheEntries.push(entry);
+        }
+        return entry;
+    }
+
+    private findBestSupersetCacheEntry(
+        pubkeyHex: string,
+        queryTokens: readonly string[],
+        revision: SearchRevisionSnapshot,
+    ): ResolvedSearchCacheEntry | null {
+        let best: ResolvedSearchCacheEntry | null = null;
+        for (const entry of this.resolvedCacheEntries) {
+            if (
+                entry.pubkeyHex !== pubkeyHex
+                || !areRevisionSnapshotsEqual(entry.revision, revision)
+                || !isNarrowingQuery(entry.queryTokens, queryTokens)
+            ) {
+                continue;
+            }
+            if (!best || entry.filteredPosts.length < best.filteredPosts.length) {
+                best = entry;
+            }
+        }
+        return best;
+    }
+
+    private storeResolvedCacheEntry(entry: ResolvedSearchCacheEntry): void {
+        const nextEntries = this.resolvedCacheEntries.filter(
+            (cached) =>
+                cached.pubkeyHex === entry.pubkeyHex
+                && areRevisionSnapshotsEqual(cached.revision, entry.revision)
+                && cached.normalizedQueryKey !== entry.normalizedQueryKey,
+        );
+        nextEntries.push(entry);
+        while (nextEntries.length > MAX_RESOLVED_CACHE_ENTRIES) {
+            nextEntries.shift();
+        }
+        let totalSearchTexts = 0;
+        for (const cached of nextEntries) {
+            totalSearchTexts += cached.searchTexts?.length ?? 0;
+        }
+        for (
+            let i = 0;
+            i < nextEntries.length - 1 && totalSearchTexts > MAX_TOTAL_CACHED_SEARCH_TEXTS;
+            i += 1
+        ) {
+            const cached = nextEntries[i];
+            if (cached.searchTexts) {
+                totalSearchTexts -= cached.searchTexts.length;
+                cached.searchTexts = null;
+            }
+        }
+        this.resolvedCacheEntries = nextEntries;
+    }
+
+    private getChannelMetadataMap(
+        pubkeyHex: string,
+        revision: SearchRevisionSnapshot,
+    ): Map<string, CachedChannelMetadataText | null> {
+        if (
+            this.cachedChannelMetadataScope
+            && this.cachedChannelMetadataScope.pubkeyHex === pubkeyHex
+            && areRevisionSnapshotsEqual(this.cachedChannelMetadataScope.revision, revision)
+        ) {
+            return this.cachedChannelMetadataScope.byId;
+        }
+        const byId = new Map<string, CachedChannelMetadataText | null>();
+        this.cachedChannelMetadataScope = {
+            pubkeyHex,
+            revision,
+            byId,
+        };
+        return byId;
     }
 
     private assertBuildActive(entry: InFlightSearchEntry): void {
@@ -195,109 +460,275 @@ export class PostHistoryLocalSearchService {
         }
     }
 
+    private dispatchListenerProgress(
+        entry: InFlightSearchEntry,
+        listener: SearchProgressListener,
+        phase: SearchLocalPostsProgress["phase"] = "partial",
+    ): Promise<void> | null {
+        this.assertBuildActive(entry);
+        const count = Math.min(listener.pageSize, entry.filteredPosts.length);
+        if (phase === "partial" && count <= listener.publishedCount) return null;
+        listener.publishedCount = count;
+        const result = listener.onProgress({ phase, items: entry.filteredPosts.slice(0, count) });
+        if (result && typeof (result as PromiseLike<void>).then === "function") {
+            return Promise.resolve(result);
+        }
+        return null;
+    }
+
     private async notifyListener(
         entry: InFlightSearchEntry,
         listener: SearchProgressListener,
         phase: SearchLocalPostsProgress["phase"] = "partial",
     ): Promise<void> {
-        this.assertBuildActive(entry);
-        const count = Math.min(listener.pageSize, entry.filteredPosts.length);
-        if (phase === "partial" && count <= listener.publishedCount) return;
-        listener.publishedCount = count;
-        await listener.onProgress({ phase, items: entry.filteredPosts.slice(0, count) });
+        const pending = this.dispatchListenerProgress(entry, listener, phase);
+        if (pending) {
+            await pending;
+        }
     }
 
     private async filterBatch(
         entry: InFlightSearchEntry,
         posts: PostHistoryRecord[],
-        queryTokens: string[],
-        channelMetadataById: Map<string, ChannelMetadataCache | null>,
-    ): Promise<PostHistoryRecord[]> {
-        const targets = new Map(posts.map(post => [post.eventId, getSearchTarget(post)]));
-        const structures = posts.flatMap((post) => {
-            if (!isPostHistoryRawEventConsistent(post.rawEvent, post)) return [];
-            const structure = isRepostOuterKind(post.kind)
-                ? targets.get(post.eventId)
-                : post.rawEvent as NostrEvent;
-            if (!structure) return [];
-            const reference = getSensitivePayloadReference(structure);
-            return reference ? [{ structure, payloadId: reference.eventId, historyEventId: post.eventId }] : [];
-        });
-        const payloadRecords = structures.length > 0
-            ? await this.sensitivePayloadRepositoryImpl.getByIds(
-                structures.map(({ payloadId }) => payloadId),
-            )
-            : [];
-        this.assertBuildActive(entry);
-        const payloadById = new Map(payloadRecords.map((record) => [record.id, record]));
-        const bodyByStructureId = new Map<string, string>();
-        for (const { structure, payloadId, historyEventId } of structures) {
-            const record = payloadById.get(payloadId);
-            if (!record || record.deletedAt !== undefined) continue;
-            const payload = record.rawEvent as NostrEvent;
-            if (verifySensitivePayloadLink(structure, payload, payloadId)) {
-                bodyByStructureId.set(historyEventId, payload.content);
+        searchTokens: readonly string[],
+        channelMetadataById: Map<string, CachedChannelMetadataText | null>,
+        relayLowerCache: Map<string, string>,
+    ): Promise<{ matches: PostHistoryRecord[]; matchSearchTexts: string[] | null }> {
+        let targets: Map<string, NostrEvent | null | undefined> | null = null;
+        const structures: Array<{
+            structure: NostrEvent;
+            payloadId: string;
+            historyEventId: string;
+        }> = [];
+        const uncachedChannelIds = new Set<string>();
+
+        for (let i = 0; i < posts.length; i += 1) {
+            const post = posts[i];
+            const repost = isRepostOuterKind(post.kind);
+            const target = repost ? getSearchTarget(post) : undefined;
+            if (target) {
+                if (!targets) targets = new Map();
+                targets.set(post.eventId, target);
+            }
+
+            const candidateStructure = repost ? target : post;
+            if (candidateStructure) {
+                const reference = getSensitivePayloadReference(candidateStructure);
+                if (reference && isPostHistoryRawEventConsistent(post.rawEvent, post)) {
+                    const structure = repost ? target! : (post.rawEvent as NostrEvent);
+                    structures.push({
+                        structure,
+                        payloadId: reference.eventId,
+                        historyEventId: post.eventId,
+                    });
+                }
+            }
+
+            const channelId = repost
+                ? (target ? extractPostHistoryChannelReference(target).channelEventId : undefined)
+                : post.channelEventId;
+            if (channelId && !channelMetadataById.has(channelId)) {
+                uncachedChannelIds.add(channelId);
             }
         }
-        const channelEventIds = extractChannelEventIds(posts, targets)
-            .filter((id) => !channelMetadataById.has(id));
 
-        if (channelEventIds.length > 0) {
-            const records = await this.channelMetadataRepositoryImpl.getMany(
-                channelEventIds,
-            );
+        const channelEventIds = uncachedChannelIds.size > 0
+            ? Array.from(uncachedChannelIds)
+            : [];
+
+        if (structures.length > 0 || channelEventIds.length > 0) {
+            const [payloadRecords, channelRecords] = await Promise.all([
+                structures.length > 0
+                    ? this.sensitivePayloadRepositoryImpl.getByIds(
+                        structures.map(({ payloadId }) => payloadId),
+                    )
+                    : Promise.resolve(null),
+                channelEventIds.length > 0
+                    ? this.channelMetadataRepositoryImpl.getMany(channelEventIds)
+                    : Promise.resolve(null),
+            ]);
             this.assertBuildActive(entry);
-            channelEventIds.forEach((id) => channelMetadataById.set(id, null));
-            records.forEach((record) => {
-                channelMetadataById.set(record.channelEventId, record);
-            });
+
+            if (channelRecords !== null) {
+                for (let i = 0; i < channelEventIds.length; i += 1) {
+                    channelMetadataById.set(channelEventIds[i], null);
+                }
+                for (let i = 0; i < channelRecords.length; i += 1) {
+                    const record = channelRecords[i];
+                    channelMetadataById.set(record.channelEventId, toCachedChannelMetadata(record));
+                }
+            }
+
+            if (payloadRecords !== null && payloadRecords.length > 0) {
+                const payloadById = new Map(payloadRecords.map((record) => [record.id, record]));
+                const bodyByStructureId = new Map<string, string>();
+                for (const { structure, payloadId, historyEventId } of structures) {
+                    const record = payloadById.get(payloadId);
+                    if (!record || record.deletedAt !== undefined) continue;
+                    const payload = record.rawEvent as NostrEvent;
+                    if (verifySensitivePayloadLink(structure, payload, payloadId)) {
+                        bodyByStructureId.set(historyEventId, payload.content);
+                    }
+                }
+                return this.collectMatches(
+                    entry,
+                    posts,
+                    searchTokens,
+                    channelMetadataById,
+                    targets,
+                    bodyByStructureId,
+                    relayLowerCache,
+                );
+            }
         }
 
-        return posts.filter((post) => {
-            const target = targets.get(post.eventId);
-            const channelId = getSearchChannelId(post, target);
-            const searchText = buildSearchText(
-                post,
-                channelId
-                    ? channelMetadataById.get(channelId) ?? null
-                    : null,
-                bodyByStructureId.get(post.eventId) ?? "",
-                target,
-            );
+        return this.collectMatches(
+            entry,
+            posts,
+            searchTokens,
+            channelMetadataById,
+            targets,
+            null,
+            relayLowerCache,
+        );
+    }
 
-            return queryTokens.every((token) => searchText.includes(token));
-        });
+    private collectMatches(
+        entry: InFlightSearchEntry,
+        posts: PostHistoryRecord[],
+        searchTokens: readonly string[],
+        channelMetadataById: Map<string, CachedChannelMetadataText | null>,
+        targets: Map<string, NostrEvent | null | undefined> | null,
+        bodyByStructureId: Map<string, string> | null,
+        relayLowerCache: Map<string, string>,
+    ): { matches: PostHistoryRecord[]; matchSearchTexts: string[] | null } {
+        const matches: PostHistoryRecord[] = [];
+        let matchSearchTexts: string[] | null = entry.searchTexts !== null ? [] : null;
+        for (let i = 0; i < posts.length; i += 1) {
+            const post = posts[i];
+            const target = targets ? targets.get(post.eventId) : undefined;
+            const channelId = getSearchChannelId(post, target);
+            const channelMetadata = channelId
+                ? channelMetadataById.get(channelId) ?? null
+                : null;
+            const sensitiveBody = bodyByStructureId?.get(post.eventId) ?? "";
+
+            if (!matchesPost(
+                post,
+                searchTokens,
+                channelId,
+                channelMetadata,
+                sensitiveBody,
+                target,
+                relayLowerCache,
+            )) {
+                continue;
+            }
+
+            matches.push(post);
+            if (matchSearchTexts !== null) {
+                if (entry.filteredPosts.length + matches.length <= MAX_CACHED_SEARCH_TEXT_POSTS) {
+                    matchSearchTexts.push(
+                        buildSearchText(post, channelMetadata, sensitiveBody, target),
+                    );
+                } else {
+                    matchSearchTexts = null;
+                }
+            }
+        }
+        return { matches, matchSearchTexts };
     }
 
     private async buildFilteredPosts(
         entry: InFlightSearchEntry,
         queryTokens: string[],
         retryOnRevisionChange: boolean,
+        preferFastFirstChunk: boolean,
+        candidatePosts?: readonly PostHistoryRecord[],
     ): Promise<PostHistoryRecord[]> {
-        const channelMetadataById = new Map<string, ChannelMetadataCache | null>();
+        const channelMetadataById = this.getChannelMetadataMap(entry.pubkeyHex, entry.revision);
+        const searchTokens = sortTokensBySelectivity(queryTokens);
+        const relayLowerCache = new Map<string, string>();
         let cursor: PostHistoryTimelineCursor | undefined;
+        let candidateOffset = 0;
+        const pendingNotifications: Promise<void>[] = [];
+        let hasNotificationError = false;
+        let notificationError: unknown = null;
 
         while (true) {
+            if (hasNotificationError) {
+                throw notificationError;
+            }
             this.assertBuildActive(entry);
-            const chunk = await this.postHistoryRepositoryImpl.getSearchScanChunk({
-                pubkeyHex: entry.pubkeyHex,
-                cursor,
-                limit: SEARCH_SCAN_CHUNK_SIZE,
-            });
+
+            let items: PostHistoryRecord[];
+            let nextCursor: PostHistoryTimelineCursor | null = null;
+            let hasMore = false;
+
+            if (candidatePosts) {
+                const sliceEnd = Math.min(candidatePosts.length, candidateOffset + SEARCH_SCAN_CHUNK_SIZE);
+                items = candidatePosts.slice(candidateOffset, sliceEnd);
+                candidateOffset = sliceEnd;
+                hasMore = candidateOffset < candidatePosts.length;
+            } else {
+                const limit = cursor === undefined && preferFastFirstChunk
+                    ? INITIAL_PROGRESS_SCAN_CHUNK_SIZE
+                    : SEARCH_SCAN_CHUNK_SIZE;
+                const chunk = await this.postHistoryRepositoryImpl.getSearchScanChunk({
+                    pubkeyHex: entry.pubkeyHex,
+                    cursor,
+                    limit,
+                });
+                items = chunk.items;
+                nextCursor = chunk.nextCursor;
+                hasMore = chunk.hasMore;
+            }
+
             this.assertBuildActive(entry);
-            const matches = await this.filterBatch(entry, chunk.items, queryTokens, channelMetadataById);
-            const isStable = areRevisionSnapshotsEqual(entry.revision, getRevisionSnapshot(entry.pubkeyHex));
+            const { matches, matchSearchTexts } = await this.filterBatch(
+                entry,
+                items,
+                searchTokens,
+                channelMetadataById,
+                relayLowerCache,
+            );
+            const isStable = areRevisionSnapshotsEqual(
+                entry.revision,
+                getRevisionSnapshot(entry.pubkeyHex),
+            );
             if (!isStable && retryOnRevisionChange) break;
 
             entry.filteredPosts.push(...matches);
+            if (matchSearchTexts === null) {
+                entry.searchTexts = null;
+            } else if (entry.searchTexts !== null) {
+                entry.searchTexts.push(...matchSearchTexts);
+            }
             if (isStable) {
                 for (const listener of entry.listeners) {
-                    await this.notifyListener(entry, listener);
+                    const pending = this.dispatchListenerProgress(entry, listener);
+                    if (pending) {
+                        pendingNotifications.push(
+                            pending.catch((error) => {
+                                if (!hasNotificationError) {
+                                    hasNotificationError = true;
+                                    notificationError = error;
+                                }
+                            }),
+                        );
+                    }
                 }
             }
             this.assertBuildActive(entry);
-            if (!chunk.hasMore || !chunk.nextCursor) break;
-            cursor = chunk.nextCursor;
+            if (!hasMore || (!candidatePosts && !nextCursor)) break;
+            cursor = nextCursor ?? undefined;
+        }
+
+        if (pendingNotifications.length > 0) {
+            await Promise.all(pendingNotifications);
+        }
+        if (hasNotificationError) {
+            throw notificationError;
         }
 
         return entry.filteredPosts;
@@ -308,6 +739,8 @@ export class PostHistoryLocalSearchService {
         normalizedQueryKey: string,
         queryTokens: string[],
         revision: SearchRevisionSnapshot,
+        preferFastFirstChunk: boolean,
+        candidatePosts?: readonly PostHistoryRecord[],
     ): InFlightSearchEntry {
         const identity = Symbol("post-history-local-search");
         const runtimeCacheToken = this.runtimeCacheToken;
@@ -316,9 +749,11 @@ export class PostHistoryLocalSearchService {
             runtimeCacheToken,
             pubkeyHex,
             normalizedQueryKey,
+            queryTokens,
             revision,
             promise: Promise.resolve([] as PostHistoryRecord[]),
             filteredPosts: [],
+            searchTexts: [],
             listeners: new Set(),
         };
         this.inFlightEntry = entry;
@@ -327,7 +762,13 @@ export class PostHistoryLocalSearchService {
             let attemptRevision = revision;
 
             for (let attempt = 0; attempt < 2; attempt += 1) {
-                const filteredPosts = await this.buildFilteredPosts(entry, queryTokens, attempt === 0);
+                const filteredPosts = await this.buildFilteredPosts(
+                    entry,
+                    queryTokens,
+                    attempt === 0,
+                    preferFastFirstChunk,
+                    attempt === 0 ? candidatePosts : undefined,
+                );
                 this.assertBuildActive(entry);
                 const completedRevision = getRevisionSnapshot(pubkeyHex);
                 const isStable = areRevisionSnapshotsEqual(
@@ -340,12 +781,14 @@ export class PostHistoryLocalSearchService {
                     && this.inFlightEntry?.identity === identity
                     && this.runtimeCacheToken === runtimeCacheToken
                 ) {
-                    this.resolvedCacheEntry = {
+                    this.storeResolvedCacheEntry({
                         pubkeyHex,
                         normalizedQueryKey,
+                        queryTokens,
                         revision: attemptRevision,
                         filteredPosts,
-                    };
+                        searchTexts: entry.searchTexts,
+                    });
                 }
 
                 if (isStable || attempt === 1) {
@@ -360,6 +803,7 @@ export class PostHistoryLocalSearchService {
                     entry.revision = attemptRevision;
                 }
                 entry.filteredPosts = [];
+                entry.searchTexts = [];
                 for (const listener of entry.listeners) {
                     await this.notifyListener(entry, listener, "reset");
                 }
@@ -371,6 +815,9 @@ export class PostHistoryLocalSearchService {
                 this.inFlightEntry = null;
             }
         });
+        // Prevent unhandled rejection warnings when a synchronous listener error
+        // unwinds searchLocalPosts before entry.promise settles.
+        entry.promise.catch(() => undefined);
         this.inFlightEntry = entry;
         return entry;
     }
@@ -399,16 +846,66 @@ export class PostHistoryLocalSearchService {
         )) {
             this.inFlightEntry = null;
         }
-        const resolvedCacheEntry = this.resolvedCacheEntry;
-        const filteredPosts = resolvedCacheEntry
-            && this.isResolvedCacheEntryCurrent(
-                resolvedCacheEntry,
+        this.pruneResolvedCache(pubkeyHex, revision);
+
+        let filteredPosts: PostHistoryRecord[];
+        const exactCacheEntry = this.findExactCacheEntry(
+            pubkeyHex,
+            normalizedQueryKey,
+            revision,
+        );
+        if (exactCacheEntry) {
+            filteredPosts = exactCacheEntry.filteredPosts;
+        } else {
+            const supersetEntry = this.findBestSupersetCacheEntry(
                 pubkeyHex,
-                normalizedQueryKey,
+                queryTokens,
                 revision,
-            )
-            ? resolvedCacheEntry.filteredPosts
-            : await (async () => {
+            );
+            if (supersetEntry && supersetEntry.filteredPosts.length === 0) {
+                this.storeResolvedCacheEntry({
+                    pubkeyHex,
+                    normalizedQueryKey,
+                    queryTokens,
+                    revision,
+                    filteredPosts: [],
+                    searchTexts: [],
+                });
+                filteredPosts = [];
+            } else if (supersetEntry && supersetEntry.searchTexts !== null) {
+                const parentTokenSet = new Set(supersetEntry.queryTokens);
+                const remainingTokens = sortTokensBySelectivity(
+                    queryTokens.filter((token) => !parentTokenSet.has(token)),
+                );
+                const nextPosts: PostHistoryRecord[] = [];
+                const nextSearchTexts: string[] = [];
+                for (let i = 0; i < supersetEntry.filteredPosts.length; i += 1) {
+                    const searchText = supersetEntry.searchTexts[i];
+                    let matched = true;
+                    for (let t = 0; t < remainingTokens.length; t += 1) {
+                        if (!searchText.includes(remainingTokens[t])) {
+                            matched = false;
+                            break;
+                        }
+                    }
+                    if (matched) {
+                        nextPosts.push(supersetEntry.filteredPosts[i]);
+                        nextSearchTexts.push(searchText);
+                    }
+                }
+                if (areRevisionSnapshotsEqual(revision, getRevisionSnapshot(pubkeyHex))) {
+                    this.storeResolvedCacheEntry({
+                        pubkeyHex,
+                        normalizedQueryKey,
+                        queryTokens,
+                        revision,
+                        filteredPosts: nextPosts,
+                        searchTexts: nextSearchTexts,
+                    });
+                }
+                filteredPosts = nextPosts;
+            } else {
+                const preferFastFirstChunk = page === 1 && typeof options.onProgress === "function";
                 const inFlightEntry = this.inFlightEntry;
                 const entry = inFlightEntry
                     && inFlightEntry.runtimeCacheToken === this.runtimeCacheToken
@@ -421,21 +918,27 @@ export class PostHistoryLocalSearchService {
                         normalizedQueryKey,
                         queryTokens,
                         revision,
+                        preferFastFirstChunk,
+                        supersetEntry?.filteredPosts,
                     );
                 const listener: SearchProgressListener | null = page === 1 && options.onProgress
                     ? { pageSize, publishedCount: 0, onProgress: options.onProgress }
                     : null;
                 if (listener) entry.listeners.add(listener);
                 try {
+                    const initialNotification = listener
+                        ? this.dispatchListenerProgress(entry, listener)
+                        : null;
                     const [posts] = await Promise.all([
                         entry.promise,
-                        listener ? this.notifyListener(entry, listener) : Promise.resolve(),
+                        initialNotification ?? Promise.resolve(),
                     ]);
-                    return posts;
+                    filteredPosts = posts;
                 } finally {
                     if (listener) entry.listeners.delete(listener);
                 }
-            })();
+            }
+        }
 
         const startIndex = (page - 1) * pageSize;
         const endIndex = startIndex + pageSize;

@@ -817,4 +817,319 @@ describe("PostHistoryLocalSearchService", () => {
             expect(getChunkItems).toHaveBeenCalledTimes(2);
         });
     });
+
+    describe("最適化の回帰テスト", () => {
+        const pubkeyHex = "a".repeat(64);
+
+        it("絞り込みクエリと直近履歴の再検索は再走査や外部参照取得を行わずにキャッシュから返す", async () => {
+            const posts = [
+                createRecord({ eventId: "both", content: "alpha beta" }),
+                createRecord({ eventId: "alpha-only", content: "alpha gamma" }),
+                createRecord({ eventId: "other", content: "delta" }),
+            ];
+            const getChunkItems = vi.fn().mockResolvedValue(posts);
+            const getMany = vi.fn().mockResolvedValue([]);
+            const service = new PostHistoryLocalSearchService(
+                createSearchRepository(getChunkItems),
+                { getMany },
+            );
+
+            await expect(service.searchLocalPosts({ pubkeyHex, query: "alp", page: 1, pageSize: 50 }))
+                .resolves.toMatchObject({ total: 2 });
+            expect(getChunkItems).toHaveBeenCalledTimes(1);
+
+            const narrowed = await service.searchLocalPosts({ pubkeyHex, query: "alpha", page: 1, pageSize: 50 });
+            expect(narrowed.items.map((post) => post.eventId)).toEqual(["both", "alpha-only"]);
+
+            const narrowedMore = await service.searchLocalPosts({ pubkeyHex, query: "alpha beta", page: 1, pageSize: 50 });
+            expect(narrowedMore.items.map((post) => post.eventId)).toEqual(["both"]);
+
+            const recalled = await service.searchLocalPosts({ pubkeyHex, query: "alp", page: 1, pageSize: 50 });
+            expect(recalled.items.map((post) => post.eventId)).toEqual(["both", "alpha-only"]);
+
+            expect(getChunkItems).toHaveBeenCalledTimes(1);
+            expect(getMany).not.toHaveBeenCalled();
+        });
+
+        it("0件結果からの絞り込みは走査せずに 0 件を返す", async () => {
+            const getChunkItems = vi.fn().mockResolvedValue([createRecord({ content: "alpha" })]);
+            const service = new PostHistoryLocalSearchService(
+                createSearchRepository(getChunkItems),
+                { getMany: vi.fn().mockResolvedValue([]) },
+            );
+
+            await expect(service.searchLocalPosts({ pubkeyHex, query: "zzz", page: 1, pageSize: 50 }))
+                .resolves.toEqual({ items: [], total: 0, hasNext: false });
+            await expect(service.searchLocalPosts({ pubkeyHex, query: "zzzx", page: 1, pageSize: 50 }))
+                .resolves.toEqual({ items: [], total: 0, hasNext: false });
+
+            expect(getChunkItems).toHaveBeenCalledTimes(1);
+        });
+
+        it("revision 変更または clearCache 後は絞り込みキャッシュを使わず再走査する", async () => {
+            const getChunkItems = vi.fn().mockResolvedValue([
+                createRecord({ eventId: "1", content: "alpha beta" }),
+            ]);
+            const service = new PostHistoryLocalSearchService(
+                createSearchRepository(getChunkItems),
+                { getMany: vi.fn().mockResolvedValue([]) },
+            );
+
+            await service.searchLocalPosts({ pubkeyHex, query: "alpha", page: 1, pageSize: 50 });
+            bumpPostHistorySearchRevision(pubkeyHex);
+            await service.searchLocalPosts({ pubkeyHex, query: "alpha beta", page: 1, pageSize: 50 });
+            expect(getChunkItems).toHaveBeenCalledTimes(2);
+
+            bumpChannelMetadataSearchRevision();
+            await service.searchLocalPosts({ pubkeyHex, query: "alpha beta gamma", page: 1, pageSize: 50 });
+            expect(getChunkItems).toHaveBeenCalledTimes(3);
+
+            service.clearCache();
+            await service.searchLocalPosts({ pubkeyHex, query: "alpha beta gamma delta", page: 1, pageSize: 50 });
+            expect(getChunkItems).toHaveBeenCalledTimes(4);
+        });
+
+        it("sensitive payload の絞り込み結果でも本文をレコードへ露出しない", async () => {
+            const secretKey = generateSecretKey();
+            const payload = finalizeEvent({
+                kind: 36,
+                content: "secret phrase narrowing",
+                created_at: 100,
+                tags: [["k", "1"]],
+            }, secretKey) as NostrEvent;
+            const structure = finalizeEvent({
+                kind: 1,
+                content: "",
+                created_at: 100,
+                tags: [["content-warning", "Sensitive"], ["c", payload.id]],
+            }, secretKey) as NostrEvent;
+            const post = createRecord({
+                eventId: structure.id,
+                kind: 1,
+                content: "",
+                tags: structure.tags,
+                pubkeyHex: structure.pubkey,
+                createdAt: structure.created_at,
+                rawEvent: structure,
+            });
+            const payloadRecord: SensitivePayloadRecord = {
+                id: payload.id,
+                pubkeyHex: payload.pubkey,
+                structureKind: 1,
+                rawEvent: payload,
+                acceptedRelays: [],
+                fetchedRelays: [],
+                relayHints: [],
+                createdAt: 100,
+                updatedAt: 100,
+                schemaVersion: 1,
+            };
+            const getByIds = vi.fn().mockResolvedValue([payloadRecord]);
+            const getChunkItems = vi.fn().mockResolvedValue([post]);
+            const service = new PostHistoryLocalSearchService(
+                createSearchRepository(getChunkItems),
+                { getMany: vi.fn().mockResolvedValue([]) },
+                { getByIds },
+            );
+
+            await expect(service.searchLocalPosts({
+                pubkeyHex: structure.pubkey,
+                query: "secret phrase",
+                page: 1,
+                pageSize: 50,
+            })).resolves.toMatchObject({ total: 1 });
+
+            const narrowed = await service.searchLocalPosts({
+                pubkeyHex: structure.pubkey,
+                query: "secret phrase narrowing",
+                page: 1,
+                pageSize: 50,
+            });
+
+            expect(narrowed.total).toBe(1);
+            expect(getChunkItems).toHaveBeenCalledTimes(1);
+            expect(getByIds).toHaveBeenCalledTimes(1);
+            expect(JSON.stringify(narrowed.items[0])).not.toContain("secret phrase");
+        });
+
+        it("1 ページ目の onProgress あり初回チャンクだけ小さい limit を使い、後続と通常検索は 2000 を使う", async () => {
+            const getSearchScanChunk = vi.fn()
+                .mockResolvedValueOnce({
+                    items: [createRecord({ eventId: "1", content: "alpha" })],
+                    nextCursor: { postedAt: 200, createdAt: 100, eventId: "1" },
+                    hasMore: true,
+                })
+                .mockResolvedValueOnce({
+                    items: [createRecord({ eventId: "2", content: "alpha" })],
+                    nextCursor: null,
+                    hasMore: false,
+                })
+                .mockResolvedValueOnce({
+                    items: [createRecord({ eventId: "3", content: "beta" })],
+                    nextCursor: null,
+                    hasMore: false,
+                });
+            const service = new PostHistoryLocalSearchService(
+                { getSearchScanChunk },
+                { getMany: vi.fn().mockResolvedValue([]) },
+            );
+
+            await service.searchLocalPosts({
+                pubkeyHex,
+                query: "alpha",
+                page: 1,
+                pageSize: 50,
+                onProgress: vi.fn(),
+            });
+            await service.searchLocalPosts({
+                pubkeyHex,
+                query: "beta",
+                page: 1,
+                pageSize: 50,
+            });
+
+            expect(getSearchScanChunk.mock.calls.map(([opts]) => opts.limit)).toEqual([250, 2000, 2000]);
+        });
+
+        it("非同期 onProgress の完了を待たずに次チャンクの走査を開始し、完了前に失敗を検証する", async () => {
+            let resolveProgress!: () => void;
+            let resolveSecondChunk!: (chunk: { items: PostHistoryRecord[]; nextCursor: null; hasMore: boolean }) => void;
+            let rejectProgress!: (error: Error) => void;
+            const post1 = createRecord({ eventId: "1", content: "alpha" });
+            const post2 = createRecord({ eventId: "2", content: "alpha" });
+            const getSearchScanChunk = vi.fn()
+                .mockResolvedValueOnce({
+                    items: [post1],
+                    nextCursor: { postedAt: 200, createdAt: 100, eventId: "1" },
+                    hasMore: true,
+                })
+                .mockImplementationOnce(() => new Promise((resolve) => {
+                    resolveSecondChunk = resolve;
+                }));
+            const service = new PostHistoryLocalSearchService(
+                { getSearchScanChunk },
+                { getMany: vi.fn().mockResolvedValue([]) },
+            );
+
+            const onProgress = vi.fn()
+                .mockImplementationOnce(() => new Promise<void>((resolve) => {
+                    resolveProgress = resolve;
+                }))
+                .mockResolvedValue(undefined);
+            const pending = service.searchLocalPosts({
+                pubkeyHex,
+                query: "alpha",
+                page: 1,
+                pageSize: 50,
+                onProgress,
+            });
+
+            await vi.waitFor(() => expect(getSearchScanChunk).toHaveBeenCalledTimes(2));
+            expect(onProgress).toHaveBeenCalledTimes(1);
+            resolveProgress();
+            resolveSecondChunk({
+                items: [post2],
+                nextCursor: null,
+                hasMore: false,
+            });
+            await expect(pending).resolves.toMatchObject({ total: 2 });
+
+            service.clearCache();
+            const getSearchScanChunkFail = vi.fn().mockResolvedValue({
+                items: [post1],
+                nextCursor: null,
+                hasMore: false,
+            });
+            const failService = new PostHistoryLocalSearchService(
+                { getSearchScanChunk: getSearchScanChunkFail },
+                { getMany: vi.fn().mockResolvedValue([]) },
+            );
+            const failingProgress = vi.fn(() => new Promise<void>((_resolve, reject) => {
+                rejectProgress = reject;
+            }));
+            const failingSearch = failService.searchLocalPosts({
+                pubkeyHex,
+                query: "alpha",
+                page: 1,
+                pageSize: 50,
+                onProgress: failingProgress,
+            });
+            await vi.waitFor(() => expect(failingProgress).toHaveBeenCalledTimes(1));
+            rejectProgress(new Error("async render failed"));
+            await expect(failingSearch).rejects.toThrow("async render failed");
+            await expect(failService.searchLocalPosts({
+                pubkeyHex,
+                query: "alpha",
+                page: 1,
+                pageSize: 50,
+            })).resolves.toMatchObject({ total: 1 });
+            expect(getSearchScanChunkFail).toHaveBeenCalledTimes(2);
+        });
+
+        it("複数フィールドにまたがる AND 検索と channel/sensitive 並列取得で一致判定が崩れない", async () => {
+            const secretKey = generateSecretKey();
+            const channelId = "c".repeat(64);
+            const payload = finalizeEvent({
+                kind: 36,
+                content: "hidden-token",
+                created_at: 100,
+                tags: [["k", "42"]],
+            }, secretKey) as NostrEvent;
+            const structure = finalizeEvent({
+                kind: 42,
+                content: "",
+                created_at: 100,
+                tags: [["content-warning", "cw"], ["c", payload.id], ["e", channelId, "wss://ch.example/", "root"], ["t", "TagVal"]],
+            }, secretKey) as NostrEvent;
+            const post = createRecord({
+                eventId: structure.id,
+                kind: 42,
+                content: "",
+                tags: structure.tags,
+                pubkeyHex: structure.pubkey,
+                createdAt: structure.created_at,
+                channelEventId: channelId,
+                media: [{ url: "https://cdn.example.com/pic.png", alt: "AltDesc" }],
+                relayHints: ["wss://Hint.Example.com/"],
+                rawEvent: structure,
+            });
+            let getByIdsStarted = false;
+            let getManyStarted = false;
+            const getByIds = vi.fn(async () => {
+                getByIdsStarted = true;
+                return [{
+                    id: payload.id,
+                    pubkeyHex: payload.pubkey,
+                    structureKind: 42,
+                    rawEvent: payload,
+                    acceptedRelays: [],
+                    fetchedRelays: [],
+                    relayHints: [],
+                    createdAt: 100,
+                    updatedAt: 100,
+                    schemaVersion: 1,
+                } satisfies SensitivePayloadRecord];
+            });
+            const getMany = vi.fn(async () => {
+                getManyStarted = true;
+                expect(getByIdsStarted).toBe(true);
+                return [createChannelMetadata({ channelEventId: channelId, name: "RoomName", about: "RoomAbout" })];
+            });
+            const service = new PostHistoryLocalSearchService(
+                createSearchRepository(vi.fn().mockResolvedValue([post])),
+                { getMany },
+                { getByIds },
+            );
+
+            const result = await service.searchLocalPosts({
+                pubkeyHex: structure.pubkey,
+                query: "hidden-token roomname tagval altdesc hint.example.com 42",
+                page: 1,
+                pageSize: 50,
+            });
+
+            expect(getByIdsStarted && getManyStarted).toBe(true);
+            expect(result.items.map((item) => item.eventId)).toEqual([structure.id]);
+        });
+    });
 });

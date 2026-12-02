@@ -320,4 +320,75 @@ describe('createPostHistoryListingSearchController', () => {
         expect(controller.isCurrentSearchLoad(1, 'other', OWNER)).toBe(false);
         expect(controller.isCurrentSearchLoad(1, 'hello', 'b'.repeat(64))).toBe(false);
     });
+
+    it('onProgress は waitForFirstPostPaint をブロックせず 1 回だけ開始し、確定後に同じ描画待ちを完了する', async () => {
+        let firstPaintDone = false;
+        let resolvePaint!: (value: boolean) => void;
+        let knownAtPaintAwait: boolean | null = null;
+        const waitForFirstPostPaint = vi.fn(
+            () => new Promise<boolean>((resolve) => {
+                resolvePaint = (value) => {
+                    firstPaintDone = value;
+                    resolve(value);
+                };
+            }),
+        );
+        const { state, controller } = createHarness({
+            hasCompletedFirstPostPaint: () => firstPaintDone,
+            waitForFirstPostPaint,
+        });
+        let progressFinishedWhilePaintPending = false;
+
+        searchMocks.searchLocalPosts.mockImplementation(async (input) => {
+            await input.onProgress?.({ phase: 'partial', items: [post('a')] });
+            await input.onProgress?.({ phase: 'partial', items: [post('a'), post('b')] });
+            progressFinishedWhilePaintPending = waitForFirstPostPaint.mock.calls.length === 1;
+            return page([post('a'), post('b')], 2, false);
+        });
+
+        const loadPromise = controller.loadSearchPage(1, 'hello');
+        await vi.waitFor(() => {
+            knownAtPaintAwait = state.searchTotalCountKnown;
+            expect(knownAtPaintAwait).toBe(true);
+        });
+        expect(progressFinishedWhilePaintPending).toBe(true);
+        expect(waitForFirstPostPaint).toHaveBeenCalledTimes(1);
+
+        resolvePaint(true);
+        await expect(loadPromise).resolves.toBe(true);
+        expect(waitForFirstPostPaint).toHaveBeenCalledTimes(1);
+    });
+
+    it('次ページが空または重複のみの場合は searchPosts の参照を維持する', async () => {
+        const { state, controller } = createHarness();
+        const firstPost = post('a');
+        const secondPost = post('b');
+        searchMocks.searchLocalPosts
+            .mockResolvedValueOnce(page([firstPost, secondPost], 4, true))
+            .mockResolvedValueOnce(page([firstPost, secondPost], 4, false));
+
+        await controller.loadSearchPage(1, 'hello');
+        const initialRef = state.searchPosts;
+        await expect(controller.loadSearchPage(2, 'hello')).resolves.toBe(true);
+
+        expect(state.searchPosts).toBe(initialRef);
+        expect(state.searchPage).toBe(2);
+    });
+
+    it('rebuildSearchResultsThroughPage は同一参照の結果なら配列を置き換えない', async () => {
+        const { state, controller } = createHarness();
+        const a = post('a');
+        const b = post('b');
+        const c = post('c');
+        state.searchPosts = [a, b, c];
+        const initialRef = state.searchPosts;
+        searchMocks.searchLocalPosts
+            .mockResolvedValueOnce(page([a, b], 3, true))
+            .mockResolvedValueOnce(page([b, c], 3, false));
+
+        await expect(controller.rebuildSearchResultsThroughPage(2, 'hello')).resolves.toBe(true);
+
+        expect(state.searchPosts).toBe(initialRef);
+        expect(state.searchTotalCount).toBe(3);
+    });
 });

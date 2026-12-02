@@ -1,3 +1,4 @@
+import { tick } from "svelte";
 import type { PostHistoryLocalLoadStatus } from "./hooks/usePostHistoryListing.svelte";
 import { resolveSafePage } from "./postHistoryDialogUtils";
 import {
@@ -45,12 +46,24 @@ export function createPostHistoryListingSearchController(
 ) {
     const { state, pageSize } = deps;
 
+    function areSamePostReferences(
+        left: readonly PostHistoryRecord[],
+        right: readonly PostHistoryRecord[],
+    ): boolean {
+        return left === right
+            || (left.length === right.length && left.every((post, index) => post === right[index]));
+    }
+
     function mergeSearchPageResults(
         currentPosts: PostHistoryRecord[],
         nextPosts: PostHistoryRecord[],
     ): PostHistoryRecord[] {
-        const mergedPosts = [...currentPosts];
+        if (nextPosts.length === 0) {
+            return currentPosts;
+        }
+
         const knownEventIds = new Set(currentPosts.map((post) => post.eventId));
+        let mergedPosts: PostHistoryRecord[] | null = null;
 
         for (const post of nextPosts) {
             if (knownEventIds.has(post.eventId)) {
@@ -58,10 +71,13 @@ export function createPostHistoryListingSearchController(
             }
 
             knownEventIds.add(post.eventId);
+            if (!mergedPosts) {
+                mergedPosts = [...currentPosts];
+            }
             mergedPosts.push(post);
         }
 
-        return mergedPosts;
+        return mergedPosts ?? currentPosts;
     }
 
     function isCurrentSearchLoad(
@@ -80,6 +96,7 @@ export function createPostHistoryListingSearchController(
         query: string,
         requestId: number,
         showProgress = false,
+        onFirstPaintStarted?: (promise: Promise<boolean>) => void,
     ): Promise<SearchLocalPostsResult | null> {
         const pubkeyHex = deps.getPubkeyHex();
         if (!pubkeyHex || !query) {
@@ -87,6 +104,7 @@ export function createPostHistoryListingSearchController(
         }
 
         const firstPageProgress: { items: PostHistoryRecord[] | null } = { items: null };
+        let startedFirstPaint = false;
         const result = await postHistoryLocalSearchService.searchLocalPosts({
             pubkeyHex,
             query,
@@ -96,16 +114,22 @@ export function createPostHistoryListingSearchController(
                 ? async (progress) => {
                     if (!isCurrentSearchLoad(requestId, query, pubkeyHex)) return;
                     firstPageProgress.items = progress.items;
-                    state.searchPosts = progress.items;
+                    if (!areSamePostReferences(state.searchPosts, progress.items)) {
+                        state.searchPosts = progress.items;
+                    }
                     state.searchTotalCountKnown = false;
                     state.searchHasNext = false;
-                    if (progress.phase === "partial" && !deps.hasCompletedFirstPostPaint()) {
-                        await deps.waitForFirstPostPaint(
+                    if (progress.phase === "partial" && !deps.hasCompletedFirstPostPaint() && !startedFirstPaint) {
+                        startedFirstPaint = true;
+                        const paintPromise = deps.waitForFirstPostPaint(
                             pubkeyHex,
                             () => isCurrentSearchLoad(requestId, query, pubkeyHex),
                             () => state.searchPosts.length > 0,
                         );
+                        paintPromise.catch(() => false);
+                        onFirstPaintStarted?.(paintPromise);
                     }
+                    await tick();
                 }
                 : undefined,
         });
@@ -134,6 +158,7 @@ export function createPostHistoryListingSearchController(
         const requestId = deps.beginSearchLoadRequest();
         const normalizedPage = Math.max(1, Math.trunc(page));
         const previousTotalCountKnown = state.searchTotalCountKnown;
+        let firstPaintPromise: Promise<boolean> | null = null;
         deps.setSearchPageLoading(true);
         deps.setSearchResultStatus("loading");
         state.searchTotalCountKnown = false;
@@ -143,6 +168,9 @@ export function createPostHistoryListingSearchController(
                 query,
                 requestId,
                 normalizedPage === 1,
+                (paintPromise) => {
+                    firstPaintPromise = paintPromise;
+                },
             );
             if (!result) {
                 return false;
@@ -167,18 +195,21 @@ export function createPostHistoryListingSearchController(
 
             state.searchTotalCount = result.total;
             state.searchTotalCountKnown = true;
-            state.searchPosts = normalizedPage === 1
+            const nextPosts = normalizedPage === 1
                 ? result.items
                 : mergeSearchPageResults(state.searchPosts, result.items);
+            if (!areSamePostReferences(state.searchPosts, nextPosts)) {
+                state.searchPosts = nextPosts;
+            }
             state.searchPage = safePage;
             state.searchHasNext = result.hasNext;
             deps.setSearchResultStatus("ready");
             if (!deps.hasCompletedFirstPostPaint()) {
-                if (!await deps.waitForFirstPostPaint(
+                if (!await (firstPaintPromise ?? deps.waitForFirstPostPaint(
                     pubkeyHex,
                     () => isCurrentSearchLoad(requestId, query, pubkeyHex),
                     () => state.searchPosts.length > 0,
-                )) {
+                ))) {
                     return false;
                 }
             }
@@ -205,12 +236,21 @@ export function createPostHistoryListingSearchController(
             return false;
         }
         const normalizedPage = Math.max(1, Math.trunc(page));
+        let firstPaintPromise: Promise<boolean> | null = null;
         deps.setSearchPageLoading(true);
         deps.setSearchResultStatus("loading");
         state.searchTotalCountKnown = false;
 
         try {
-            const firstPage = await fetchSearchPage(1, query, requestId, normalizedPage === 1);
+            const firstPage = await fetchSearchPage(
+                1,
+                query,
+                requestId,
+                normalizedPage === 1,
+                (paintPromise) => {
+                    firstPaintPromise = paintPromise;
+                },
+            );
             if (!firstPage) {
                 return false;
             }
@@ -223,32 +263,48 @@ export function createPostHistoryListingSearchController(
             let rebuiltPosts = firstPage.items;
             let lastResult = firstPage;
 
-            for (let currentPage = 2; currentPage <= lastPage; currentPage += 1) {
-                const result = await fetchSearchPage(
-                    currentPage,
-                    query,
-                    requestId,
-                );
-                if (!result) {
-                    return false;
+            if (lastPage > 1) {
+                const mergedPosts = [...firstPage.items];
+                const knownEventIds = new Set(firstPage.items.map((post) => post.eventId));
+
+                for (let currentPage = 2; currentPage <= lastPage; currentPage += 1) {
+                    const result = await fetchSearchPage(
+                        currentPage,
+                        query,
+                        requestId,
+                    );
+                    if (!result) {
+                        return false;
+                    }
+
+                    for (let i = 0; i < result.items.length; i += 1) {
+                        const post = result.items[i];
+                        if (knownEventIds.has(post.eventId)) {
+                            continue;
+                        }
+                        knownEventIds.add(post.eventId);
+                        mergedPosts.push(post);
+                    }
+                    lastResult = result;
                 }
 
-                rebuiltPosts = mergeSearchPageResults(rebuiltPosts, result.items);
-                lastResult = result;
+                rebuiltPosts = mergedPosts;
             }
 
-            state.searchPosts = rebuiltPosts;
+            if (!areSamePostReferences(state.searchPosts, rebuiltPosts)) {
+                state.searchPosts = rebuiltPosts;
+            }
             state.searchTotalCount = firstPage.total;
             state.searchTotalCountKnown = true;
             state.searchPage = lastPage;
             state.searchHasNext = lastResult.hasNext;
             deps.setSearchResultStatus("ready");
             if (!deps.hasCompletedFirstPostPaint()) {
-                if (!await deps.waitForFirstPostPaint(
+                if (!await (firstPaintPromise ?? deps.waitForFirstPostPaint(
                     pubkeyHex,
                     () => isCurrentSearchLoad(requestId, query, pubkeyHex),
                     () => state.searchPosts.length > 0,
-                )) {
+                ))) {
                     return false;
                 }
             }
