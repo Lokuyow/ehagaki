@@ -3,7 +3,7 @@ import {
     type ChannelMetadataCache,
     type ChannelMetadataRepository,
 } from "./storage/channelMetadataRepository";
-import type { PostHistoryRecord } from "./storage/ehagakiDb";
+import type { PostHistoryRecord, SensitivePayloadRecord } from "./storage/ehagakiDb";
 import {
     postHistoryRepository,
     type PostHistoryRepository,
@@ -194,6 +194,11 @@ function includesRelayList(
     return false;
 }
 
+/**
+ * Whether every token appears in at least one searchable field of the post.
+ * Fields are checked one by one so most posts are rejected without building
+ * the joined text. Keep the field list in sync with buildSearchText.
+ */
 function matchesPost(
     post: PostHistoryRecord,
     searchTokens: readonly string[],
@@ -293,6 +298,12 @@ function matchesPost(
     return true;
 }
 
+/**
+ * Lower-cased text of every searchable field, used to narrow cached results by
+ * plain substring checks. It must cover the same fields as matchesPost: the
+ * full scan uses matchesPost and narrowing uses this text, so a mismatch would
+ * make results depend on which path served the query.
+ */
 function buildSearchText(
     post: PostHistoryRecord,
     channelMetadata: Pick<ChannelMetadataCache, "name" | "about"> | null,
@@ -317,6 +328,66 @@ function buildSearchText(
     ]
         .join("\n")
         .toLowerCase();
+}
+
+type SensitivePayloadCandidate = {
+    structure: NostrEvent;
+    payloadId: string;
+    historyEventId: string;
+};
+
+type BatchMatchResult = {
+    matches: PostHistoryRecord[];
+    /** Search texts aligned with matches, or null once the cache limit is exceeded. */
+    matchSearchTexts: string[] | null;
+};
+
+/** Map history event ids to the verified sensitive payload bodies of their structures. */
+function resolveSensitiveBodies(
+    candidates: readonly SensitivePayloadCandidate[],
+    payloadRecords: readonly SensitivePayloadRecord[],
+): Map<string, string> {
+    const payloadById = new Map(payloadRecords.map((record) => [record.id, record]));
+    const bodyByStructureId = new Map<string, string>();
+    for (const { structure, payloadId, historyEventId } of candidates) {
+        const record = payloadById.get(payloadId);
+        if (!record || record.deletedAt !== undefined) continue;
+        const payload = record.rawEvent as NostrEvent;
+        if (verifySensitivePayloadLink(structure, payload, payloadId)) {
+            bodyByStructureId.set(historyEventId, payload.content);
+        }
+    }
+    return bodyByStructureId;
+}
+
+/**
+ * Narrow a cached parent result to the posts whose search text contains every
+ * token the parent query did not already guarantee. Order is preserved.
+ */
+function narrowBySearchTexts(
+    parent: ResolvedSearchCacheEntry & { searchTexts: string[] },
+    queryTokens: readonly string[],
+): { filteredPosts: PostHistoryRecord[]; searchTexts: string[] } {
+    const parentTokenSet = new Set(parent.queryTokens);
+    const remainingTokens = sortTokensBySelectivity(
+        queryTokens.filter((token) => !parentTokenSet.has(token)),
+    );
+    const filteredPosts: PostHistoryRecord[] = [];
+    const searchTexts: string[] = [];
+    for (let i = 0; i < parent.filteredPosts.length; i += 1) {
+        const searchText = parent.searchTexts[i];
+        if (remainingTokens.every((token) => searchText.includes(token))) {
+            filteredPosts.push(parent.filteredPosts[i]);
+            searchTexts.push(searchText);
+        }
+    }
+    return { filteredPosts, searchTexts };
+}
+
+function hasSearchTexts(
+    entry: ResolvedSearchCacheEntry,
+): entry is ResolvedSearchCacheEntry & { searchTexts: string[] } {
+    return entry.searchTexts !== null;
 }
 
 export class PostHistoryLocalSearchService {
@@ -493,13 +564,9 @@ export class PostHistoryLocalSearchService {
         searchTokens: readonly string[],
         channelMetadataById: Map<string, CachedChannelMetadataText | null>,
         relayLowerCache: Map<string, string>,
-    ): Promise<{ matches: PostHistoryRecord[]; matchSearchTexts: string[] | null }> {
+    ): Promise<BatchMatchResult> {
         let targets: Map<string, NostrEvent | null | undefined> | null = null;
-        const structures: Array<{
-            structure: NostrEvent;
-            payloadId: string;
-            historyEventId: string;
-        }> = [];
+        const structures: SensitivePayloadCandidate[] = [];
         const uncachedChannelIds = new Set<string>();
 
         for (let i = 0; i < posts.length; i += 1) {
@@ -532,9 +599,8 @@ export class PostHistoryLocalSearchService {
             }
         }
 
-        const channelEventIds = uncachedChannelIds.size > 0
-            ? Array.from(uncachedChannelIds)
-            : [];
+        const channelEventIds = Array.from(uncachedChannelIds);
+        let bodyByStructureId: Map<string, string> | null = null;
 
         if (structures.length > 0 || channelEventIds.length > 0) {
             const [payloadRecords, channelRecords] = await Promise.all([
@@ -560,25 +626,7 @@ export class PostHistoryLocalSearchService {
             }
 
             if (payloadRecords !== null && payloadRecords.length > 0) {
-                const payloadById = new Map(payloadRecords.map((record) => [record.id, record]));
-                const bodyByStructureId = new Map<string, string>();
-                for (const { structure, payloadId, historyEventId } of structures) {
-                    const record = payloadById.get(payloadId);
-                    if (!record || record.deletedAt !== undefined) continue;
-                    const payload = record.rawEvent as NostrEvent;
-                    if (verifySensitivePayloadLink(structure, payload, payloadId)) {
-                        bodyByStructureId.set(historyEventId, payload.content);
-                    }
-                }
-                return this.collectMatches(
-                    entry,
-                    posts,
-                    searchTokens,
-                    channelMetadataById,
-                    targets,
-                    bodyByStructureId,
-                    relayLowerCache,
-                );
+                bodyByStructureId = resolveSensitiveBodies(structures, payloadRecords);
             }
         }
 
@@ -588,7 +636,7 @@ export class PostHistoryLocalSearchService {
             searchTokens,
             channelMetadataById,
             targets,
-            null,
+            bodyByStructureId,
             relayLowerCache,
         );
     }
@@ -601,7 +649,7 @@ export class PostHistoryLocalSearchService {
         targets: Map<string, NostrEvent | null | undefined> | null,
         bodyByStructureId: Map<string, string> | null,
         relayLowerCache: Map<string, string>,
-    ): { matches: PostHistoryRecord[]; matchSearchTexts: string[] | null } {
+    ): BatchMatchResult {
         const matches: PostHistoryRecord[] = [];
         let matchSearchTexts: string[] | null = entry.searchTexts !== null ? [] : null;
         for (let i = 0; i < posts.length; i += 1) {
@@ -862,48 +910,23 @@ export class PostHistoryLocalSearchService {
                 queryTokens,
                 revision,
             );
-            if (supersetEntry && supersetEntry.filteredPosts.length === 0) {
+            // A narrowing query can only match a subset of a cached parent
+            // result at the same revision. This branch runs synchronously, so
+            // the revision cannot change before the derived entry is stored.
+            const narrowed = supersetEntry && supersetEntry.filteredPosts.length === 0
+                ? { filteredPosts: [], searchTexts: [] }
+                : supersetEntry && hasSearchTexts(supersetEntry)
+                    ? narrowBySearchTexts(supersetEntry, queryTokens)
+                    : null;
+            if (narrowed) {
                 this.storeResolvedCacheEntry({
                     pubkeyHex,
                     normalizedQueryKey,
                     queryTokens,
                     revision,
-                    filteredPosts: [],
-                    searchTexts: [],
+                    ...narrowed,
                 });
-                filteredPosts = [];
-            } else if (supersetEntry && supersetEntry.searchTexts !== null) {
-                const parentTokenSet = new Set(supersetEntry.queryTokens);
-                const remainingTokens = sortTokensBySelectivity(
-                    queryTokens.filter((token) => !parentTokenSet.has(token)),
-                );
-                const nextPosts: PostHistoryRecord[] = [];
-                const nextSearchTexts: string[] = [];
-                for (let i = 0; i < supersetEntry.filteredPosts.length; i += 1) {
-                    const searchText = supersetEntry.searchTexts[i];
-                    let matched = true;
-                    for (let t = 0; t < remainingTokens.length; t += 1) {
-                        if (!searchText.includes(remainingTokens[t])) {
-                            matched = false;
-                            break;
-                        }
-                    }
-                    if (matched) {
-                        nextPosts.push(supersetEntry.filteredPosts[i]);
-                        nextSearchTexts.push(searchText);
-                    }
-                }
-                if (areRevisionSnapshotsEqual(revision, getRevisionSnapshot(pubkeyHex))) {
-                    this.storeResolvedCacheEntry({
-                        pubkeyHex,
-                        normalizedQueryKey,
-                        queryTokens,
-                        revision,
-                        filteredPosts: nextPosts,
-                        searchTexts: nextSearchTexts,
-                    });
-                }
-                filteredPosts = nextPosts;
+                filteredPosts = narrowed.filteredPosts;
             } else {
                 const preferFastFirstChunk = page === 1 && typeof options.onProgress === "function";
                 const inFlightEntry = this.inFlightEntry;
@@ -913,6 +936,7 @@ export class PostHistoryLocalSearchService {
                     && inFlightEntry.normalizedQueryKey === normalizedQueryKey
                     && areRevisionSnapshotsEqual(inFlightEntry.revision, revision)
                     ? inFlightEntry
+                    // Without cached search texts, rescan only the parent's posts.
                     : this.startFilteredPostsBuild(
                         pubkeyHex,
                         normalizedQueryKey,
