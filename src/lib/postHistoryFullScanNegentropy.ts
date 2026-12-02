@@ -4,7 +4,9 @@ import { isPostHistoryRawEventConsistent } from "./postHistoryEventUtils";
 import { RAW_EVENT_VERIFICATION_RULE_VERSION } from "./rawEventVerificationState";
 import { RelayOperation } from "./relay/operation";
 import { RelayConfigUtils } from "./relayConfigUtils";
+import type { PostHistoryRelayFetchedEvent } from "./postHistoryRelayFetchService";
 import { postHistoryRepository, type PostHistoryTimelineCursor } from "./storage/postHistoryRepository";
+import type { PostHistoryRecord } from "./storage/ehagakiDb";
 import type { NostrEvent } from "./types";
 
 const EVENT_ID = /^[0-9a-f]{64}$/;
@@ -22,9 +24,12 @@ interface IncludedEvent {
     created_at: number;
 }
 
-/** A verified local event offered to every relay, with the relays already known to hold it. */
+/**
+ * A verified local event offered to every relay, with the relays already known to hold it.
+ * Only the ID pair is kept: event bodies are re-read when a relay match must be recorded,
+ * so large histories do not stay in memory for the whole scan.
+ */
 export interface PostHistoryNegentropySeed extends IncludedEvent {
-    event: NostrEvent;
     fetchedRelays: ReadonlySet<string>;
 }
 
@@ -47,22 +52,39 @@ export async function readPostHistoryNegentropySeeds(
         const chunk = await repository.getSearchScanChunk({ pubkeyHex: input.owner, cursor, limit: 500 });
         if (!input.isActive()) break;
         for (const record of chunk.items) {
+            if (!isUsableSeedRecord(record, input)) continue;
             const event = record.rawEvent;
-            const verification = record.rawEventVerification;
-            if (record.pubkeyHex !== input.owner || !input.kinds.includes(record.kind)
-                || !Number.isSafeInteger(record.createdAt) || record.createdAt < 0 || record.createdAt > input.until
-                || verification?.status !== "valid" || verification.ruleVersion !== RAW_EVENT_VERIFICATION_RULE_VERSION
-                || !isPostHistoryRawEventConsistent(event, record) || !EVENT_ID.test(event.id)) continue;
 
             const fetchedRelays = new Set((record.fetchedRelays ?? [])
                 .map((url) => RelayConfigUtils.normalizeExternalRelayUrl(url))
                 .filter((url): url is string => !!url));
-            seeds.set(event.id, { id: event.id, created_at: event.created_at, event, fetchedRelays });
+            seeds.set(event.id, { id: event.id, created_at: event.created_at, fetchedRelays });
         }
         if (!chunk.hasMore || !chunk.nextCursor) break;
         cursor = chunk.nextCursor;
     }
     return [...seeds.values()];
+}
+
+function isUsableSeedRecord(
+    record: PostHistoryRecord, input: { owner: string; kinds: number[]; until: number },
+): record is PostHistoryRecord & { rawEvent: NostrEvent } {
+    const event = record.rawEvent;
+    const verification = record.rawEventVerification;
+    return record.pubkeyHex === input.owner && input.kinds.includes(record.kind)
+        && Number.isSafeInteger(record.createdAt) && record.createdAt >= 0 && record.createdAt <= input.until
+        && verification?.status === "valid" && verification.ruleVersion === RAW_EVENT_VERIFICATION_RULE_VERSION
+        && isPostHistoryRawEventConsistent(event, record) && EVENT_ID.test(event.id);
+}
+
+/** Re-reads matched seed events so the relay can be recorded without downloading them again. */
+export async function readPostHistoryNegentropyMatchedEvents(
+    input: { owner: string; kinds: number[]; until: number; relayUrl: string; ids: string[] },
+    repository: Pick<typeof postHistoryRepository, "getByEventIdsForPubkey"> = postHistoryRepository,
+): Promise<PostHistoryRelayFetchedEvent[]> {
+    const records = await repository.getByEventIdsForPubkey({ pubkeyHex: input.owner, eventIds: input.ids });
+    return records.filter((record) => isUsableSeedRecord(record, input))
+        .map((record) => ({ event: record.rawEvent, relayUrls: [input.relayUrl] }));
 }
 
 interface PostHistoryNegentropyResult {

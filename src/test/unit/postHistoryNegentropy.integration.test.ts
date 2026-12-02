@@ -4,7 +4,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type Filte
 import { createRxNostr, type RxNostr } from "rx-nostr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { persistPostHistoryAuthoredBatch } from "../../lib/postHistoryAuthoredFetchPersistence";
-import { readPostHistoryNegentropySeeds, reconcilePostHistoryRelay } from "../../lib/postHistoryFullScanNegentropy";
+import { readPostHistoryNegentropyMatchedEvents, readPostHistoryNegentropySeeds, reconcilePostHistoryRelay } from "../../lib/postHistoryFullScanNegentropy";
 import { PostHistoryRelayFullScanService } from "../../lib/postHistoryRelayFullScanService";
 import { EHagakiDB } from "../../lib/storage/ehagakiDb";
 import { DexiePostHistoryRelayCoverageRepository } from "../../lib/storage/postHistoryRelayCoverageRepository";
@@ -92,6 +92,7 @@ async function setup(relays = [relayA], existing: { event: NostrEvent; relayUrls
         loadNegentropy: async () => ({
             reconcilePostHistoryRelay,
             readPostHistoryNegentropySeeds: (input) => readPostHistoryNegentropySeeds(input, repository),
+            readPostHistoryNegentropyMatchedEvents: (input) => readPostHistoryNegentropyMatchedEvents(input, repository),
         }),
     });
     const relayConfig = Object.fromEntries(relays.map((url) => [url, { read: true, write: true }]));
