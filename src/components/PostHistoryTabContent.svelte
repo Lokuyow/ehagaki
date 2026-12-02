@@ -597,6 +597,19 @@
     });
 
     $effect(() => {
+        // An owner or runtime change strands any in-flight automatic load:
+        // its finally no longer owns these flags.
+        void pubkeyHex;
+        void rxNostr;
+        untrack(() => {
+            isAutoLoadingOlder = false;
+            isAutoFetchingOlderFromRelays = false;
+            autoLoadOlderAwaitingExit = false;
+            olderRelayAutoFetchSuspended = false;
+        });
+    });
+
+    $effect(() => {
         // Leaving the local end (new posts, a jump, or returning to latest)
         // gives the next approach to the end a fresh automatic attempt.
         if (history.state.hasOlderLocal) {
@@ -1431,6 +1444,8 @@
             && history.isOlderLocalAvailabilityKnown
             && !history.state.hasOlderLocal
             && !history.showSavedPostsBoundary
+            && !isExplicitNavigation
+            && !isJumpingToDate
             // Wait for the open refresh: its reads would leave this attempt
             // without sources and suspend it as empty.
             && !history.isFetchingFromRelays
@@ -1523,6 +1538,8 @@
         isAutoLoadingOlder = true;
         isAutoFetchingOlderFromRelays = true;
         autoLoadOlderAwaitingExit = true;
+        const oldestBefore = history.state.loadedPosts.at(-1)?.eventId ?? null;
+        let revealedRows = false;
 
         try {
             const changed = await runFetchOlderFromRelays();
@@ -1530,14 +1547,20 @@
             // An empty, failed, or timed-out fetch hands control back to the
             // button so a sentinel resting at the edge does not refetch.
             if (!changed) olderRelayAutoFetchSuspended = true;
-            // Fetched rows may wait for a local reveal; let it follow while
-            // the edge stays near.
-            autoLoadOlderAwaitingExit = false;
+            // Rows shown by this fetch count as this arrival's load, like a
+            // local chunk. Rows saved for a later local reveal let that
+            // reveal follow while the edge stays near.
+            revealedRows = changed
+                && (history.state.loadedPosts.at(-1)?.eventId ?? null) !== oldestBefore;
+            autoLoadOlderAwaitingExit = revealedRows;
         } finally {
             if (owned()) {
                 isAutoLoadingOlder = false;
                 isAutoFetchingOlderFromRelays = false;
-                if (!autoLoadOlderSentinelIsIntersecting) {
+                // The observer was rebuilt during the fetch, so its exit
+                // record is unreliable here; the rebuilt observer clears a
+                // revealed arrival once the edge is out of range.
+                if (!revealedRows && !autoLoadOlderSentinelIsIntersecting) {
                     autoLoadOlderAwaitingExit = false;
                 }
                 autoLoadOlderObserverContext?.resumeAfterLoad();

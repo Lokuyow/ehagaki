@@ -172,22 +172,16 @@ async function readLocalBrowsingRanges(page: Page, pubkey: string, localUrl: str
 }
 
 const relayOlder = (page: Page) => page.getByRole("button", { name: "リレーから続きを取得", exact: true });
-/** Reaching the local end fetches automatically; the button remains the fallback after an empty attempt. */
+/** Reaching the local end continues from relays automatically; this never presses the fallback button. */
 async function continueOlderFromRelays(page: Page, expectedContent: string) {
     // Attached, not visible: approaching the bottom can leave the first fetched row off-screen.
     const target = page.getByText(expectedContent, { exact: true });
-    const button = relayOlder(page);
     await expect.poll(async () => {
         if (await target.count() > 0) return true;
-        // Short timeouts: the button may detach while the edge check settles.
-        if (await button.isVisible() && await button.isEnabled({ timeout: 500 }).catch(() => false)) {
-            await button.click({ timeout: 2_000 }).catch(() => undefined);
-        } else {
-            // Approach the bottom edge as a reader would; this starts the automatic fetch.
-            await page.locator(".post-history-container").evaluate(el => {
-                el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event("scroll", { bubbles: true }));
-            });
-        }
+        // Approach the bottom edge as a reader would; this starts the automatic fetch.
+        await page.locator(".post-history-container").evaluate(el => {
+            el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event("scroll", { bubbles: true }));
+        });
         return await target.count() > 0;
     }, { timeout: 30_000 }).toBe(true);
 }

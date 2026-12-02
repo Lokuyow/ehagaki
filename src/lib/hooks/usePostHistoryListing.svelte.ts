@@ -1818,8 +1818,10 @@ export function usePostHistoryListing({
             void progressReady.catch(() => { clearContiguousProgress(); });
         }
 
+        // Skip the query only when the snapshot can answer it; otherwise the
+        // older-local value would stay unmeasured.
         const canSkipOlderAvailability =
-            skipOlderAvailabilityCheck && progressEstablished;
+            skipOlderAvailabilityCheck && progressEstablished && contiguousProgress !== null;
         if (skipOlderAvailabilityCheck && !canSkipOlderAvailability) {
             // A failed/stale rebase must not leave the previous window's
             // availability value visible while the safe query recomputes it.
@@ -1861,6 +1863,10 @@ export function usePostHistoryListing({
             .catch(() => {
                 // Preserve the existing behavior: no relay refresh follows a
                 // failed timeline availability check.
+                if (getPubkeyHex() !== pubkeyHex || requestId !== loadRequestId) return;
+                // Without a measurement, keep the current value usable so the
+                // local end still offers relay continuation.
+                isOlderLocalAvailabilityKnown = true;
             });
         latestWindowAvailabilityTail = timelineAvailability;
         if (awaitAvailability) await Promise.all([savedAvailability, timelineAvailability]);

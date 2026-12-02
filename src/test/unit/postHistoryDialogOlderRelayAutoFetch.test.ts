@@ -6,16 +6,21 @@ vi.mock("svelte/transition", async (importOriginal) => ({
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import {
     PUBKEY_HEX,
     PostHistoryDialog,
     cleanupPostHistoryDialogHarness,
+    createDeferred,
     createRecord,
     createRelayFetchResult,
     relayFetchServiceMock,
     repositoryMock,
     resetPostHistoryDialogHarness,
+    seedPostHistoryCoverage,
 } from './postHistoryDialogTestHarness';
+import { postHistoryLocalRelayService, type LocalRelayHistoryReadResult } from '../../lib/postHistoryLocalRelayService';
+import { settingsStore } from '../../stores/settingsStore.svelte';
 
 const RELAY_BUTTON_NAME = 'リレーから続きを取得';
 const OLDER_SENTINEL_SELECTOR =
@@ -173,6 +178,68 @@ describe('PostHistoryDialog older relay auto fetch', () => {
         });
 
         view.unmount();
+    });
+
+    it('TTL 内に開き直したときのローカルリレー同期中は、取得可能でも自動取得しない', async () => {
+        stubAutoLoadEnvironment();
+        const latest = setupLocalEndAtLatest();
+        // Saved external coverage keeps the latest row covered, so the reopen
+        // stays within the open-refresh TTL path.
+        seedPostHistoryCoverage(latest.createdAt - 10);
+        settingsStore.setLocalRelayUrl('ws://127.0.0.1:4869/');
+        postHistoryLocalRelayService.configureSession({
+            ownerPubkeyHex: PUBKEY_HEX,
+            url: settingsStore.localRelayUrl,
+            isActive: () => true,
+        });
+        const emptyLocalPage = (): LocalRelayHistoryReadResult => ({
+            ownerPubkeyHex: PUBKEY_HEX,
+            sessionGeneration: postHistoryLocalRelayService.getSessionGeneration(),
+            localRevision: 0,
+            changed: false,
+            eventIds: [],
+            nextUntil: null,
+            hasMore: false,
+            browsingRanges: [],
+        });
+        const pendingReopenRead = createDeferred<LocalRelayHistoryReadResult | null>();
+        const read = vi.spyOn(postHistoryLocalRelayService, 'read')
+            .mockImplementationOnce(() => ({ cancel: vi.fn(), promise: Promise.resolve(emptyLocalPage()) }))
+            .mockImplementation(() => ({ cancel: vi.fn(), promise: pendingReopenRead.promise }));
+        relayFetchServiceMock.fetchLatest.mockImplementation(() => emptyRelayFetch(1000));
+        const props = { show: true, onClose: vi.fn(), pubkeyHex: PUBKEY_HEX, rxNostr: {} as any };
+
+        try {
+            const first = render(PostHistoryDialog, { props });
+            await screen.findByText('現在の投稿');
+            await waitFor(() => expect(relayFetchServiceMock.fetchLatest).toHaveBeenCalledTimes(1));
+            await waitFor(() => expect(findOlderSentinel()).toBeInstanceOf(HTMLElement));
+            first.unmount();
+
+            // Within the open-refresh TTL only the local relay is re-read. That
+            // sync leaves the external older fetch available, so the edge must
+            // wait for the sync instead of racing it.
+            const reopened = render(PostHistoryDialog, { props });
+            await screen.findByText('現在の投稿');
+            await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+            expect(read.mock.calls[1][0].reason).toBe('dialog-open-refresh');
+            await tick();
+            await tick();
+            expect(findOlderSentinel()).toBeNull();
+            expect(screen.queryByRole('button', { name: RELAY_BUTTON_NAME })).toBeNull();
+            expect(relayFetchServiceMock.fetchLatest).toHaveBeenCalledTimes(1);
+
+            pendingReopenRead.resolve(emptyLocalPage());
+            await approachOlderEdge();
+            await waitFor(() => {
+                expect(relayFetchServiceMock.fetchLatest.mock.calls.length).toBeGreaterThan(1);
+            });
+
+            reopened.unmount();
+        } finally {
+            postHistoryLocalRelayService.cancelSession();
+            settingsStore.setLocalRelayUrl('');
+        }
     });
 
     it('自動取得中は取得中の状態表示を出し、ボタンは出さない', async () => {
