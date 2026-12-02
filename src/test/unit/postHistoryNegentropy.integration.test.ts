@@ -112,9 +112,9 @@ function frames(verb: string, relayUrl?: string): unknown[][] {
 }
 
 describe("NIP-77 manual history full scan", () => {
-    it("downloads only relay differences in bounded batches and falls back per relay", async () => {
+    it("downloads only events missing locally, records matched relays, and falls back per relay", async () => {
         const common = historicalEvent("already fetched from A");
-        const otherRelay = historicalEvent("previously fetched from B");
+        const otherRelay = historicalEvent("previously fetched only from B");
         const future = historicalEvent("after upper bound", 101);
         const missing = [otherRelay, ...Array.from({ length: 100 }, (_, i) => historicalEvent(`new ${i}`))];
         const fixture = await setup([relayA, relayB], [
@@ -139,16 +139,19 @@ describe("NIP-77 manual history full scan", () => {
         const result = await fixture.start().promise;
         expect(result.status).toBe("completed");
         expect(result.insertedCount).toBe(100);
-        expect(result.receivedCount).toBe(101);
+        // The event already held locally from B is matched, not downloaded again.
+        expect(result.receivedCount).toBe(100);
+        expect(result.updatedCount).toBe(1);
         expect(result.relays[0].hasMatchedLocalEvents).toBe(true);
         const [, , filter, initial] = frames("NEG-OPEN", relayA)[0];
         expect(filter).toEqual({ authors: [owner], kinds: [1, 6, 16, 42, 1111], since: 0, until: 100 });
-        expect(initial).toBe(idList([common]));
+        expect(initial).toBe(idList([common, otherRelay].sort((a, b) => a.id.localeCompare(b.id))));
         expect(frames("NEG-MSG", relayA)).toHaveLength(1);
         expect(frames("NEG-CLOSE", relayA)).toHaveLength(1);
         const batches = frames("REQ", relayA).map(([, , req]) => req as Filter);
-        expect(batches.map(({ ids }) => ids?.length)).toEqual([100, 1]);
-        expect(new Set(batches.flatMap(({ ids }) => ids ?? []))).toEqual(new Set(missing.map(({ id }) => id)));
+        expect(batches.map(({ ids }) => ids?.length)).toEqual([100]);
+        expect(new Set(batches.flatMap(({ ids }) => ids ?? []))).toEqual(new Set(missing.slice(1).map(({ id }) => id)));
+        expect((await fixture.repository.getByEventId(common.id))?.fetchedRelays).toEqual([relayA]);
         expect(frames("REQ", relayB).map(([, , req]) => req)).toEqual([expect.not.objectContaining({ ids: expect.anything() })]);
         expect((await fixture.repository.getByEventId(otherRelay.id))?.fetchedRelays).toEqual(expect.arrayContaining([relayA, relayB]));
         expect((await fixture.coverage.get(owner, kindsKey)).relays).toEqual([

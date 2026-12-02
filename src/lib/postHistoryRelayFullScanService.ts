@@ -69,6 +69,7 @@ export interface PostHistoryFullScanDeps {
 }
 type RangeWork = PostHistoryCoverageRange & { authRetried: boolean };
 const EXACT_ID_BATCH_SIZE = 100;
+const MATCHED_RELAY_BATCH_SIZE = 500;
 
 function isCleanRelayPage(page: PostHistoryRelayFetchResult): boolean {
     const outcome = page.relayOutcomes?.[0];
@@ -162,9 +163,9 @@ export class PostHistoryRelayFullScanService {
                         const transport = await this.deps.loadNegentropy?.();
                         if (!transport || !isCurrent()) return null;
                         const seeds = await transport.readPostHistoryNegentropySeeds({
-                            owner: input.ownerPubkeyHex, kinds, until: upperBound, relayUrls, isActive: isCurrent,
+                            owner: input.ownerPubkeyHex, kinds, until: upperBound, isActive: isCurrent,
                         });
-                        return { transport, seeds };
+                        return { transport, seeds, seedsById: new Map(seeds.map((seed) => [seed.id, seed])) };
                     } catch {
                         // A failed optional preparation leaves the regular scan available.
                         return null;
@@ -202,7 +203,7 @@ export class PostHistoryRelayFullScanService {
                         const result = await prepared.transport.reconcilePostHistoryRelay({
                             relayUrl: relay.relayUrl,
                             filter: { authors: [input.ownerPubkeyHex], kinds, ...range },
-                            seed: prepared.seeds.get(relay.relayUrl) ?? [],
+                            seed: prepared.seeds,
                             timeoutMs: Math.min(options.pageTimeoutMs, remainingMs()),
                             signal: controller.signal,
                         });
@@ -223,6 +224,16 @@ export class PostHistoryRelayFullScanService {
                                 || relay.requestCount > options.maxRequests) return false;
                             const verifiedIds = new Set(page.events.map(({ event }) => event.id));
                             if (!ids.every((id) => verifiedIds.has(id))) return false;
+                        }
+                        // Record that the relay holds matched local events without downloading them again.
+                        const matched = result.matchedIds.flatMap((id) => {
+                            const seed = prepared.seedsById.get(id);
+                            return seed && !seed.fetchedRelays.has(relay.relayUrl)
+                                ? [{ event: seed.event, relayUrls: [relay.relayUrl] }] : [];
+                        });
+                        for (let offset = 0; offset < matched.length; offset += MATCHED_RELAY_BATCH_SIZE) {
+                            if (!isCurrent() || remainingMs() <= 0) return false;
+                            await save(matched.slice(offset, offset + MATCHED_RELAY_BATCH_SIZE), now(), []);
                         }
                         if (!isCurrent() || remainingMs() <= 0) return false;
                         await save([], now(), [{ relayUrl: relay.relayUrl, ranges: [range] }]);
