@@ -48,6 +48,54 @@ describe("DexiePostHistoryJumpCacheAnchorRepository", () => {
         db.close();
     });
 
+    it("目標と中心の差が半径ちょうどなら近接とみなし、1 秒超えたら近接とみなさない", async () => {
+        const db = createTestDb();
+        const repository = new DexiePostHistoryJumpCacheAnchorRepository(
+            db,
+            () => 1_000,
+        );
+        const pubkeyHex = "a".repeat(64);
+        const centerCreatedAt = 1_700_000_000;
+        const radiusSec = 3 * 24 * 60 * 60;
+
+        await repository.addForPubkey({ pubkeyHex, centerCreatedAt, radiusSec });
+
+        for (const [targetCreatedAt, expected] of [
+            [centerCreatedAt - radiusSec, true],
+            [centerCreatedAt + radiusSec, true],
+            [centerCreatedAt - radiusSec - 1, false],
+            [centerCreatedAt + radiusSec + 1, false],
+        ] as const) {
+            await expect(repository.hasNearbyAnchorForPubkey({
+                pubkeyHex,
+                targetCreatedAt,
+            })).resolves.toBe(expected);
+        }
+
+        db.close();
+    });
+
+    it("別アカウントの anchor は近接判定に使わない", async () => {
+        const db = createTestDb();
+        const repository = new DexiePostHistoryJumpCacheAnchorRepository(
+            db,
+            () => 1_000,
+        );
+
+        await repository.addForPubkey({
+            pubkeyHex: "a".repeat(64),
+            centerCreatedAt: 1_700_000_000,
+            radiusSec: 3 * 24 * 60 * 60,
+        });
+
+        await expect(repository.hasNearbyAnchorForPubkey({
+            pubkeyHex: "b".repeat(64),
+            targetCreatedAt: 1_700_000_000,
+        })).resolves.toBe(false);
+
+        db.close();
+    });
+
     it("近接anchor追加時は統合し、frontier接続で削除とfrontier前進を返す", async () => {
         const db = createTestDb();
         let nowMs = 10_000;

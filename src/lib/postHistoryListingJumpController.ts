@@ -206,8 +206,13 @@ export function createPostHistoryListingJumpController(
         const repairUntil = createdAt;
 
         const expectedJumpRevision = await getPostHistoryLocalRevision(ehagakiDb, pubkeyHex);
+        // A newer fetch owns syncStatus once it supersedes this one; otherwise this jump must clear it.
+        const abandonSync = () => {
+            if (deps.isCurrentFetchRequest(syncRequestId)) state.syncStatus = "idle";
+            return false;
+        };
         const authoredScope = await deps.createAuthoredScope(pubkeyHex, rxNostr, syncRequestId);
-        if (!authoredScope.isActive()) return false;
+        if (!authoredScope.isActive()) return abandonSync();
         const task = postHistoryRelayFetchService.fetchLatest(rxNostr, {
             pubkeyHex,
             relayConfig: getRelayConfig(),
@@ -230,7 +235,7 @@ export function createPostHistoryListingJumpController(
 
         if (relayResult.events.length > 0 || relayResult.relayFetchCoverage?.length) {
             const saved = await persistPostHistoryAuthoredFetch(relayResult, authoredScope);
-            if (saved.applied === false || !authoredScope.isActive()) return false;
+            if (saved.applied === false || !authoredScope.isActive()) return abandonSync();
             await postHistoryJumpCacheAnchorRepository.addForPubkey({
                 pubkeyHex,
                 centerCreatedAt: createdAt,

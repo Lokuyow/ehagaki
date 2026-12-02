@@ -1340,7 +1340,10 @@
         const year = Number(value.year);
         const month = Number(value.month);
         const day = Number(value.day);
-        const date = new Date(year, month - 1, day, 23, 59, 59, 999);
+        // The Date constructor reads years 0-99 as 1900-1999; setFullYear keeps them as written.
+        const date = new Date(0);
+        date.setFullYear(year, month - 1, day);
+        date.setHours(23, 59, 59, 999);
         const time = date.getTime();
         return Number.isFinite(time) ? Math.floor(time / 1000) : null;
     }
@@ -2059,6 +2062,11 @@
 
     function toggleJumpDate(): void {
         const willOpen = activeUtilityPanel !== "jump-date";
+        if (willOpen && (activeUtilityPanel === "search" || history.isSearchMode)) {
+            // The panels are exclusive; leaving search must not keep its results listed without the search bar.
+            // A search restored on remount is active while no panel is open, so check the mode as well.
+            hideSearch();
+        }
         activeUtilityPanel = willOpen ? "jump-date" : "none";
         if (!willOpen) {
             jumpDatePickerOpen = false;

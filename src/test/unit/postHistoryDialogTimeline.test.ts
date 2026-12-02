@@ -15,6 +15,7 @@ import {
     createDeferred,
     createRecord,
     getHistoryContainer,
+    getJumpDateSubmitButton,
     jumpCacheAnchorRepositoryMock,
     openJumpDatePanel,
     localSearchServiceMock,
@@ -25,6 +26,7 @@ import {
     replyRepairServiceMock,
     repositoryMock,
     resetPostHistoryDialogHarness,
+    setJumpDateValue,
     usePostHistoryDialogFakeTimers,
     relayFetchServiceMock,
     visibleRangeRepositoryMock,
@@ -139,43 +141,6 @@ function mockHistoryItemLayout(container: HTMLDivElement): void {
             configurable: true,
             value: () => createMockRect(index * 84 - container.scrollTop, 72),
         });
-    }
-}
-
-function getJumpDateSubmitButton(): HTMLButtonElement {
-    const button = document.querySelector('.post-history-utility-submit-button');
-    if (!(button instanceof HTMLButtonElement)) {
-        throw new Error('日付ジャンプの送信ボタンが見つかりません');
-    }
-
-    return button;
-}
-
-async function setJumpDateValue(date: string): Promise<void> {
-    const [year, month, day] = date.split('-');
-    const yearSegment = document.querySelector('.post-history-date-picker-segment[data-segment="year"]');
-    const monthSegment = document.querySelector('.post-history-date-picker-segment[data-segment="month"]');
-    const daySegment = document.querySelector('.post-history-date-picker-segment[data-segment="day"]');
-
-    if (!(yearSegment instanceof HTMLElement)
-        || !(monthSegment instanceof HTMLElement)
-        || !(daySegment instanceof HTMLElement)) {
-        throw new Error('日付ピッカーの入力セグメントが見つかりません');
-    }
-
-    await fireEvent.click(yearSegment);
-    for (const digit of year) {
-        await fireEvent.keyDown(yearSegment, { key: digit });
-    }
-
-    await fireEvent.click(monthSegment);
-    for (const digit of String(Number(month))) {
-        await fireEvent.keyDown(monthSegment, { key: digit });
-    }
-
-    await fireEvent.click(daySegment);
-    for (const digit of String(Number(day))) {
-        await fireEvent.keyDown(daySegment, { key: digit });
     }
 }
 
