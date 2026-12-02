@@ -2062,8 +2062,9 @@
 
     function toggleJumpDate(): void {
         const willOpen = activeUtilityPanel !== "jump-date";
-        if (willOpen && activeUtilityPanel === "search") {
+        if (willOpen && (activeUtilityPanel === "search" || history.isSearchMode)) {
             // The panels are exclusive; leaving search must not keep its results listed without the search bar.
+            // A search restored on remount is active while no panel is open, so check the mode as well.
             hideSearch();
         }
         activeUtilityPanel = willOpen ? "jump-date" : "none";

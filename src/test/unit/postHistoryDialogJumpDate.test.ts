@@ -259,5 +259,51 @@ describe('PostHistoryDialog 日付指定移動のエッジケース', () => {
 
             view.unmount();
         });
+
+        it('検索パネルを開かずに検索状態が復元されていても、日付パネルを開くと検索を解除して移動できる', async () => {
+            const searchHit = createRecord({
+                eventId: 'jump-date-restored-search-hit',
+                content: '日付移動テストの復元された検索結果',
+                createdAt: 1_720_000_000,
+                postedAt: 1_720_000_000_000,
+            });
+            localSearchServiceMock.searchLocalPosts.mockResolvedValue({
+                items: [searchHit],
+                total: 1,
+                hasNext: false,
+            });
+            repositoryMock.getVisibleChunkFromCreatedAt.mockResolvedValue([createTarget()]);
+            const { view: firstView, props } = await renderWithNewest();
+
+            const searchInput = await openSearchBar();
+            await fireEvent.input(searchInput, { target: { value: 'alpha' } });
+            await waitForSearchDebounce();
+            await waitFor(() => {
+                expect(screen.getByText('日付移動テストの復元された検索結果')).toBeTruthy();
+            });
+            // Unmounting without closing keeps the persisted search, which the next mount restores.
+            firstView.unmount();
+
+            const secondView = render(PostHistoryDialog, { props });
+            await waitFor(() => {
+                expect(screen.getByText('日付移動テストの復元された検索結果')).toBeTruthy();
+            });
+            expect(screen.queryByRole('searchbox')).toBeNull();
+
+            await openJumpDatePanel();
+            await waitFor(() => {
+                expect(screen.queryByText('日付移動テストの復元された検索結果')).toBeNull();
+                expect(screen.getByText('日付移動テストの最新投稿')).toBeTruthy();
+            });
+
+            await setJumpDateValue('2024-01-01');
+            await fireEvent.click(getJumpDateSubmitButton());
+            await waitFor(() => {
+                expect(screen.getByText('日付移動テストの移動先投稿')).toBeTruthy();
+                expect(screen.queryByText('日付移動テストの復元された検索結果')).toBeNull();
+            });
+
+            secondView.unmount();
+        });
     });
 });
