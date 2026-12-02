@@ -2836,11 +2836,13 @@ test.describe('PostHistoryDialog Playwright', () => {
         await scrollPostIntoView(page, harness.scrollTargetContent);
         await expectCurrentMonthLabel(page, harness.scrollTargetMonthLabel);
 
+        // A new search keeps the scroll position; start at the top so only the first page is shown.
+        await scrollHistoryToTop(page);
         await page.getByRole('button', { name: '検索' }).click();
         await page.getByRole('searchbox', { name: '検索' }).fill('alpha');
         await expectSummary(page, harness.matchingPosts);
+        await expectVisiblePostCount(page, 50);
 
-        // The scroll position stays at the bottom, so the next search page loads without a button.
         await expect(page.getByRole('button', { name: 'さらに古い検索結果を表示' })).toHaveCount(0);
         await scrollHistoryToBottom(page);
         await expectSummary(page, harness.matchingPosts);

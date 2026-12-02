@@ -1904,6 +1904,102 @@ describe('PostHistoryDialog timeline search', () => {
             view.unmount();
         });
 
+        it('検索の読み込み中はsentinelを外し、完了後の新しいsentinelから次ページを読み込む', async () => {
+            const betaFirstPage = createDeferred<SearchLocalPostsResult>();
+            localSearchServiceMock.searchLocalPosts.mockImplementation(
+                async ({ page, query }: SearchLocalPostsOptions) => {
+                    if (query === 'beta' && page === 1) {
+                        return betaFirstPage.promise;
+                    }
+                    return {
+                        items: [createRecord({ eventId: `${query}-${page}`, content: `${query}-${page}` })],
+                        total: 51,
+                        hasNext: page === 1,
+                    };
+                },
+            );
+
+            const view = render(PostHistoryDialog, {
+                props: { show: true, onClose: vi.fn(), pubkeyHex: PUBKEY_HEX },
+            });
+            const searchInput = await openSearchBar();
+            await fireEvent.input(searchInput, { target: { value: 'alpha' } });
+            await waitForSearchDebounce();
+            await waitFor(() => expect(getSearchSentinel()).not.toBeNull());
+
+            await fireEvent.input(searchInput, { target: { value: 'beta' } });
+            await waitForSearchDebounce();
+            await waitFor(() => expect(getSearchSentinel()).toBeNull());
+
+            betaFirstPage.resolve({
+                items: [createRecord({ eventId: 'beta-1', content: 'beta-1' })],
+                total: 51,
+                hasNext: true,
+            });
+            await waitFor(() => {
+                expect(screen.getByText('beta-1')).toBeTruthy();
+                expect(getSearchSentinel()).not.toBeNull();
+            });
+            intersectSentinel(getSearchSentinel()!);
+            await waitFor(() => expect(screen.getByText('beta-2')).toBeTruthy());
+            expect(localSearchServiceMock.searchLocalPosts).toHaveBeenLastCalledWith({
+                pubkeyHex: PUBKEY_HEX,
+                query: 'beta',
+                page: 2,
+                pageSize: 50,
+            });
+            view.unmount();
+        });
+
+        it('同じ検索語で再検索されて置き換わった自動読み込みはボタン表示に切り替えない', async () => {
+            const staleSecondPage = createDeferred<SearchLocalPostsResult>();
+            let secondPageCalls = 0;
+            localSearchServiceMock.searchLocalPosts.mockImplementation(
+                async ({ page }: SearchLocalPostsOptions) => {
+                    if (page === 2 && ++secondPageCalls === 1) {
+                        return staleSecondPage.promise;
+                    }
+                    return {
+                        items: [createRecord({ eventId: `same-${page}`, content: `same-${page}` })],
+                        total: 51,
+                        hasNext: page === 1,
+                    };
+                },
+            );
+
+            const view = render(PostHistoryDialog, {
+                props: { show: true, onClose: vi.fn(), pubkeyHex: PUBKEY_HEX },
+            });
+            const searchInput = await openSearchBar();
+            await fireEvent.input(searchInput, { target: { value: 'same' } });
+            await waitForSearchDebounce();
+            await waitFor(() => expect(getSearchSentinel()).not.toBeNull());
+            intersectSentinel(getSearchSentinel()!);
+            await waitFor(() => expect(secondPageCalls).toBe(1));
+
+            await fireEvent.input(searchInput, { target: { value: 'other' } });
+            await waitForSearchDebounce();
+            await waitFor(() => expect(screen.getByText('same-1')).toBeTruthy());
+            await fireEvent.input(searchInput, { target: { value: 'same' } });
+            await waitForSearchDebounce();
+            staleSecondPage.resolve({
+                items: [createRecord({ eventId: 'same-stale-2', content: 'same-stale-2' })],
+                total: 51,
+                hasNext: false,
+            });
+            // The stale load settles and a fresh sentinel (without the spinner) takes over.
+            await waitFor(() => {
+                expect(screen.getByText('same-1')).toBeTruthy();
+                expect(getSearchSentinel()?.childElementCount).toBe(0);
+            });
+            expect(screen.queryByText('same-stale-2')).toBeNull();
+            expect(screen.queryByRole('button', { name: 'さらに古い検索結果を表示' })).toBeNull();
+
+            intersectSentinel(getSearchSentinel()!);
+            await waitFor(() => expect(screen.getByText('same-2')).toBeTruthy());
+            view.unmount();
+        });
+
         it('次ページの読み込みに失敗したらボタンで再試行できる', async () => {
             localSearchServiceMock.searchLocalPosts.mockImplementation(
                 async ({ page }: SearchLocalPostsOptions) => {
