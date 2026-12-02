@@ -282,6 +282,11 @@ export function usePostHistoryListing({
     let searchResultStatus = $state<PostHistoryLocalLoadStatus>("idle");
     let hasStartedInitialSync = false;
     let forceDialogOpenRefreshAfterLocalPost = false;
+    // Shows the sync loader from dialog open while the local window loads and
+    // the open-time relay sync waits for its start decision.
+    let pendingOpenSync = $state(false);
+    // The latest window starts the relay sync after this unawaited check.
+    let latestWindowAvailabilityTail: Promise<unknown> = Promise.resolve();
     let hasAttemptedInitialLocalLoad = false;
     let initialLocalLoadKey: string | null = null;
     let initialLocalLoadStatus = $state<PostHistoryLocalLoadStatus>("idle");
@@ -539,6 +544,7 @@ export function usePostHistoryListing({
         !isSearchMode &&
         state.loadedPosts.length > 0 &&
         !isRefetchingAroundCurrentView &&
+        !pendingOpenSync &&
         state.syncStatus !== "syncing" &&
         state.syncStatus !== "older-syncing",
     );
@@ -549,7 +555,8 @@ export function usePostHistoryListing({
     );
     const showSyncLoader = $derived(
         !isSearchMode &&
-        (state.syncStatus === "syncing" ||
+        (pendingOpenSync ||
+            state.syncStatus === "syncing" ||
             state.syncStatus === "older-syncing"),
     );
     const showStatusLoader = $derived(
@@ -562,6 +569,7 @@ export function usePostHistoryListing({
     );
 
     function cancelCurrentSync(): void {
+        pendingOpenSync = false;
         dialogOpenSync = false;
         foregroundFeedback?.resolve(false);
         foregroundFeedback = null;
@@ -1847,6 +1855,7 @@ export function usePostHistoryListing({
                 // Preserve the existing behavior: no relay refresh follows a
                 // failed timeline availability check.
             });
+        latestWindowAvailabilityTail = timelineAvailability;
         if (awaitAvailability) await Promise.all([savedAvailability, timelineAvailability]);
     }
 
@@ -2841,6 +2850,7 @@ export function usePostHistoryListing({
         pubkeyHex: string,
         localPosts: PostHistoryRecord[],
     ): void {
+        pendingOpenSync = false;
         if (
             hasStartedInitialSync ||
             !getShow() ||
@@ -3311,6 +3321,14 @@ export function usePostHistoryListing({
 
         const generation = ++initialLocalLoadGeneration;
         initialLocalLoadStatus = "loading";
+        latestWindowAvailabilityTail = Promise.resolve();
+        // Predict only cases that are known to sync before the local window
+        // loads; coverage-gap refreshes still start their loader on decision.
+        pendingOpenSync = untrack(() => !hasStartedInitialSync
+            && !!getRxNostr()
+            && (forceDialogOpenRefreshAfterLocalPost
+                || shouldRunDialogOpenRefresh()
+                || postHistoryLocalRelayService.isConfigured(pubkeyHex)));
         void load()
             .then(() => {
                 if (
@@ -3331,6 +3349,12 @@ export function usePostHistoryListing({
                 ) {
                     initialLocalLoadStatus = "failed";
                 }
+            })
+            .then(() => latestWindowAvailabilityTail)
+            .then(() => {
+                // Superseded or failed loads never reach the relay start
+                // decision; the loader must not outlive the initial load.
+                if (generation === initialLocalLoadGeneration) pendingOpenSync = false;
             });
     }
 

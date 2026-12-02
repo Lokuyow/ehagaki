@@ -542,6 +542,56 @@ describe('PostHistoryDialog', () => {
         expect(document.querySelector('.post-history-container')).toBeNull();
     });
 
+    it('[open-sync-loader] 開いた直後から同期スピナーを表示し、ローカル読込を待ってから同期を始める', async () => {
+        const deferredPosts = createDeferred<any[]>();
+        repositoryMock.getLatestVisibleChunk.mockReturnValue(deferredPosts.promise);
+        relayFetchServiceMock.fetchLatest.mockReturnValueOnce({
+            promise: new Promise(() => undefined),
+            cancel: vi.fn(),
+        });
+
+        render(PostHistoryDialog, {
+            props: {
+                show: true,
+                onClose: vi.fn(),
+                pubkeyHex: 'a'.repeat(64),
+                rxNostr: {} as any,
+            },
+        });
+
+        await waitFor(() => {
+            expect(repositoryMock.getLatestVisibleChunk).toHaveBeenCalled();
+        });
+        const refetchButton = document.querySelector('.post-history-heading-refetch-button') as HTMLElement;
+        expect(refetchButton.getAttribute('aria-busy')).toBe('true');
+        expect(relayFetchServiceMock.fetchLatest).not.toHaveBeenCalled();
+
+        deferredPosts.resolve([]);
+        await waitFor(() => {
+            expect(relayFetchServiceMock.fetchLatest).toHaveBeenCalled();
+        });
+        expect(refetchButton.getAttribute('aria-busy')).toBe('true');
+    });
+
+    it('[open-sync-loader] ローカル読込が失敗して同期しない場合は同期スピナーを止める', async () => {
+        repositoryMock.getLatestVisibleChunk.mockRejectedValue(new Error('IndexedDB read failed'));
+
+        render(PostHistoryDialog, {
+            props: {
+                show: true,
+                onClose: vi.fn(),
+                pubkeyHex: 'a'.repeat(64),
+                rxNostr: {} as any,
+            },
+        });
+
+        const refetchButton = await findRepairButton();
+        await waitFor(() => {
+            expect(refetchButton.getAttribute('aria-busy')).toBe('false');
+        });
+        expect(relayFetchServiceMock.fetchLatest).not.toHaveBeenCalled();
+    });
+
     it('[search-empty] 現在の検索 request が完了するまで空状態を表示しない', async () => {
         const post = createRecord({ content: '検索前に表示する投稿' });
         const deferredSearch = createDeferred<{
