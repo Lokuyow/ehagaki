@@ -14,10 +14,13 @@ import {
     createDeferred,
     createRecord,
     createRelayFetchResult,
+    getJumpDateSubmitButton,
+    openJumpDatePanel,
     relayFetchServiceMock,
     repositoryMock,
     resetPostHistoryDialogHarness,
     seedPostHistoryCoverage,
+    setJumpDateValue,
 } from './postHistoryDialogTestHarness';
 import { postHistoryLocalRelayService, type LocalRelayHistoryReadResult } from '../../lib/postHistoryLocalRelayService';
 import { settingsStore } from '../../stores/settingsStore.svelte';
@@ -240,6 +243,45 @@ describe('PostHistoryDialog older relay auto fetch', () => {
             postHistoryLocalRelayService.cancelSession();
             settingsStore.setLocalRelayUrl('');
         }
+    });
+
+    it('日付へ移動した先でローカルを読み切っても、下端でリレーから取得する', async () => {
+        stubAutoLoadEnvironment();
+        const latest = setupLocalEndAtLatest();
+        const target = createRecord({
+            eventId: 'auto-relay-jump-target',
+            content: '日付移動先の投稿',
+            createdAt: 1_704_067_200,
+            postedAt: 1_704_067_200_000,
+        });
+        repositoryMock.countForPubkey.mockResolvedValue(2);
+        repositoryMock.countVisibleForPubkey.mockResolvedValue(2);
+        repositoryMock.getVisibleChunkFromCreatedAt.mockResolvedValue([target]);
+        repositoryMock.getNewerVisibleChunk.mockImplementation(async (options: {
+            cursor?: { eventId: string };
+        }) => options.cursor?.eventId === target.eventId ? [latest] : []);
+        relayFetchServiceMock.fetchLatest.mockImplementation(() => emptyRelayFetch(1000));
+
+        const view = render(PostHistoryDialog, {
+            props: { show: true, onClose: vi.fn(), pubkeyHex: PUBKEY_HEX, rxNostr: {} as any },
+        });
+
+        await screen.findByText('現在の投稿');
+        await waitFor(() => expect(relayFetchServiceMock.fetchLatest).toHaveBeenCalledTimes(1));
+        await openJumpDatePanel();
+        await setJumpDateValue('2024-01-01');
+        await fireEvent.click(getJumpDateSubmitButton());
+        await screen.findByText('日付移動先の投稿');
+        const callsAfterJump = relayFetchServiceMock.fetchLatest.mock.calls.length;
+
+        // The jump keeps explicit-navigation mode; the local end must still
+        // continue from relays instead of offering neither path.
+        await approachOlderEdge();
+        await waitFor(() => {
+            expect(relayFetchServiceMock.fetchLatest.mock.calls.length).toBeGreaterThan(callsAfterJump);
+        });
+
+        view.unmount();
     });
 
     it('自動取得中は取得中の状態表示を出し、ボタンは出さない', async () => {

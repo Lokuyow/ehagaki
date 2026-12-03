@@ -1444,7 +1444,8 @@
             && history.isOlderLocalAvailabilityKnown
             && !history.state.hasOlderLocal
             && !history.showSavedPostsBoundary
-            && !isExplicitNavigation
+            // Only the in-flight jump is excluded. isExplicitNavigation stays
+            // set after a jump, while older auto-load continues as usual.
             && !isJumpingToDate
             // Wait for the open refresh: its reads would leave this attempt
             // without sources and suspend it as empty.
