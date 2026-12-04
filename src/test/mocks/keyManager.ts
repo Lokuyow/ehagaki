@@ -50,6 +50,10 @@ const mockKeyManager = {
                     _currentHex = '';
                 }
             }),
+            setDerivedNsec: vi.fn((nsec, derived) => {
+                _currentIsValid = !!nsec && !!derived?.hex;
+                _currentHex = _currentIsValid ? derived.hex : '';
+            }),
             clear: vi.fn(() => {
                 _currentIsValid = false;
                 _currentHex = '';

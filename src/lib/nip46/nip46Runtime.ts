@@ -37,7 +37,7 @@ import {
 } from './identity';
 import { Nip46SignerAdapter } from './signerAdapter';
 import { writeNip46Session } from './sessionStorage';
-import type { Nip46PendingNostrConnectSession, Nip46RuntimeOptions } from './types';
+import type { Nip46PendingNostrConnectSession, Nip46ServiceOptions } from './types';
 
 const NIP46_FINAL_LOCAL_RELAY_UNREACHABLE_MESSAGE = NIP46_ERROR_MESSAGES.finalLocalRelayUnreachable;
 const NIP46_FINAL_RELAY_VERIFICATION_FAILED_MESSAGE = NIP46_ERROR_MESSAGES.finalRelayVerificationFailed;
@@ -66,7 +66,6 @@ type Nip46SessionIdentity = Pick<
  */
 export class Nip46Runtime {
     private readonly clientMetadata: Nip46ClientMetadata;
-    private readonly ensureConnectionDelegate: (() => Promise<boolean>) | null;
     private bunkerSigner: BunkerSigner | null = null;
     private signerAdapter: Nip46SignerAdapter | null = null;
     private userPubkey: string | null = null;
@@ -86,9 +85,8 @@ export class Nip46Runtime {
      */
     private sessionEpoch = 0;
 
-    constructor(options: Nip46RuntimeOptions) {
+    constructor(options: Nip46ServiceOptions) {
         this.clientMetadata = options.clientMetadata;
-        this.ensureConnectionDelegate = options.ensureConnection ?? null;
     }
 
     /** Installs a verified runtime and publishes its session in one step. */
@@ -1399,6 +1397,10 @@ export class Nip46Runtime {
      * is not blocked on a round trip through it. The connection and the live
      * identity check run as the current operation: getSignerForSession() waits
      * for it and never returns a signer that has not passed that check.
+     *
+     * @param persistence Where the verified session is written back. It has to
+     * be bound before the operation starts, because the operation rejects a
+     * candidate whose binding changed while it was being verified.
      */
     async restoreSessionInBackground(
         session: Nip46SessionData,
@@ -1439,6 +1441,15 @@ export class Nip46Runtime {
         return this.bunkerSigner !== null && this.userPubkey !== null;
     }
 
+    /**
+     * バックグラウンド復帰時や signer 取得時に、保存済み session から接続を再構築する。
+     * 同時要求は進行中の復旧を共有し、live identity 検証に成功した候補だけを採用する。
+     *
+     * バックグラウンド移行時にWebSocketが切断されると、SimplePool内のリレーオブジェクトが
+     * 削除され（enableReconnect=false時）、BunkerSignerの内部サブスクリプションも失われる。
+     * pool.ensureRelay()で再接続してもゾンビ接続（readyState=OPENだが実際は切断済み）の
+     * 可能性があるため、常にpool + BunkerSignerを完全に再構築する。
+     */
     async ensureConnection(): Promise<boolean> {
         if (this.operationPromise) {
             return await this.operationPromise;
@@ -1489,9 +1500,7 @@ export class Nip46Runtime {
 
         let recovered: boolean;
         try {
-            recovered = await (this.ensureConnectionDelegate
-                ? this.ensureConnectionDelegate()
-                : this.ensureConnection());
+            recovered = await this.ensureConnection();
         } catch {
             console.error('[NIP-46] signer request: reconnect threw unexpectedly', {
                 reason: 'unexpected' satisfies Nip46LogFailureReason,

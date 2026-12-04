@@ -20,17 +20,12 @@ interface RelayListUpdatedStoreLike {
     set: (value: number) => void;
 }
 
+type CachedAccountProfile = { name: string; displayName: string; picture: string };
+
 interface AccountProfileCacheStoreLike {
-    setProfile: (pubkeyHex: string, profile: {
-        name: string;
-        displayName: string;
-        picture: string;
-    }) => void;
-    setProfiles?: (entries: ReadonlyArray<readonly [string, {
-        name: string;
-        displayName: string;
-        picture: string;
-    }]>) => void;
+    setProfile: (pubkeyHex: string, profile: CachedAccountProfile) => void;
+    /** Applies several profiles in one update. */
+    setProfiles?: (entries: ReadonlyArray<readonly [string, CachedAccountProfile]>) => void;
 }
 
 interface AccountListStoreLike {
@@ -162,6 +157,18 @@ export async function runInitializeNostrSession({
     await onSession(session);
 }
 
+function toCachedAccountProfile(
+    name: string | undefined,
+    displayName: string | undefined,
+    picture: unknown,
+): CachedAccountProfile {
+    return {
+        name: name || "",
+        displayName: displayName || "",
+        picture: typeof picture === "string" ? ProfileUrlUtils.ensureProfileMarker(picture) : "",
+    };
+}
+
 export async function syncAccountStores({
     accountManager,
     accountListStore,
@@ -173,66 +180,37 @@ export async function syncAccountStores({
     accountListStore.set(accounts);
     if (accounts.length === 0) return;
 
+    // One query for the saved profiles. A failed query falls back to reading
+    // every account one by one.
     const pubkeys = accounts.map((account) => account.pubkeyHex);
-    let bulkRecords: Array<{ name: string; displayName: string; pictureUrl: string } | null> | null = null;
-    if (typeof profilesRepository.bulkGetRecords === "function") {
-        try {
-            bulkRecords = await profilesRepository.bulkGetRecords(pubkeys);
-        } catch {
-            bulkRecords = null;
-        }
-    }
+    const records = await profilesRepository.bulkGetRecords(pubkeys).catch(() => null);
     if (!isCurrent()) return;
 
-    const entries: Array<[string, { name: string; displayName: string; picture: string }]> = [];
-    const fallbackIndexes: number[] = [];
-
-    for (let i = 0; i < pubkeys.length; i++) {
-        const record = bulkRecords?.[i];
+    const entries: Array<[string, CachedAccountProfile]> = [];
+    const missing: string[] = [];
+    pubkeys.forEach((pubkeyHex, index) => {
+        const record = records?.[index];
         if (record) {
-            const picture =
-                typeof record.pictureUrl === "string"
-                    ? ProfileUrlUtils.ensureProfileMarker(record.pictureUrl)
-                    : "";
-            entries.push([
-                pubkeys[i],
-                {
-                    name: record.name || "",
-                    displayName: record.displayName || "",
-                    picture,
-                },
-            ]);
+            entries.push([pubkeyHex, toCachedAccountProfile(record.name, record.displayName, record.pictureUrl)]);
         } else {
-            fallbackIndexes.push(i);
+            missing.push(pubkeyHex);
         }
-    }
+    });
 
-    if (fallbackIndexes.length > 0) {
-        const fallbackProfiles = await Promise.all(
-            fallbackIndexes.map((index) => profilesRepository.get(pubkeys[index])),
-        );
+    // get() also imports a profile still saved in the legacy localStorage
+    // format, so accounts without a record are read through it.
+    if (missing.length > 0) {
+        const profiles = await Promise.all(missing.map((pubkeyHex) => profilesRepository.get(pubkeyHex)));
         if (!isCurrent()) return;
-        for (let j = 0; j < fallbackIndexes.length; j++) {
-            const profile = fallbackProfiles[j];
-            if (!profile) continue;
-            const picture =
-                typeof profile.picture === "string"
-                    ? ProfileUrlUtils.ensureProfileMarker(profile.picture)
-                    : "";
-            entries.push([
-                pubkeys[fallbackIndexes[j]],
-                {
-                    name: profile.name || "",
-                    displayName: profile.displayName || "",
-                    picture,
-                },
-            ]);
-        }
+        profiles.forEach((profile, index) => {
+            if (profile) {
+                entries.push([missing[index], toCachedAccountProfile(profile.name, profile.displayName, profile.picture)]);
+            }
+        });
     }
 
     if (entries.length === 0 || !isCurrent()) return;
-
-    if (typeof accountProfileCacheStore.setProfiles === "function") {
+    if (accountProfileCacheStore.setProfiles) {
         accountProfileCacheStore.setProfiles(entries);
     } else {
         for (const [pubkeyHex, profile] of entries) {

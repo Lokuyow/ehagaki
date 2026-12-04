@@ -1144,11 +1144,7 @@
     setTimeout(() => loginDialog.open(), 50);
   }
 
-  function getSecretKeyStorage(pubkeyHex: string): ReturnType<typeof authService.getSecretKeyStorageMode> {
-    return typeof authService.getSecretKeyStorageMode === "function"
-      ? authService.getSecretKeyStorageMode(pubkeyHex)
-      : authService.getSecretKeyStatus(pubkeyHex)?.storage ?? null;
-  }
+  const getSecretKeyStorage = (pubkeyHex: string) => authService.getSecretKeyStorageMode(pubkeyHex);
 
   // Saved accounts the unlock dialog offers instead of the locked one. Nosskey
   // accounts need their own approval flow, so they are switched to from the

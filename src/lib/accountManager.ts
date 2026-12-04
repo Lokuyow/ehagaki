@@ -29,6 +29,17 @@ export interface AccountManagerDeps {
 /** Tab pointer value for a tab that chose to use no account. */
 const TAB_WITHOUT_ACCOUNT = '';
 
+/** The saved account list, or an empty list when it is missing or unreadable. */
+function parseAccountList(raw: string | null | undefined): StoredAccount[] {
+    if (!raw) return [];
+    try {
+        const accounts = JSON.parse(raw) as StoredAccount[];
+        return Array.isArray(accounts) ? accounts : [];
+    } catch {
+        return [];
+    }
+}
+
 export class AccountManager {
     private localStorage: Storage;
     private tabStorage: Storage | null;
@@ -77,10 +88,7 @@ export class AccountManager {
 
     getAccounts(): StoredAccount[] {
         try {
-            const data = this.localStorage.getItem(STORAGE_KEYS.NOSTR_ACCOUNTS);
-            if (!data) return [];
-            const accounts = JSON.parse(data) as StoredAccount[];
-            return Array.isArray(accounts) ? accounts : [];
+            return parseAccountList(this.localStorage.getItem(STORAGE_KEYS.NOSTR_ACCOUNTS));
         } catch {
             return [];
         }
@@ -133,7 +141,12 @@ export class AccountManager {
         return this.resolveActiveAccountPubkey();
     }
 
-    /** Strict startup snapshot; unlike UI reads, storage failures are preserved. */
+    /**
+     * Strict startup snapshot; unlike UI reads, storage failures are preserved.
+     * @param existingSnapshot A snapshot taken earlier in this startup, reused
+     * to skip a second read. Pass it only when nothing has written the account
+     * list or the active pointer since.
+     */
     getAuthRestoreSnapshot(
         existingSnapshot?: LegacyNsecMigrationSnapshotResult,
     ): LegacyNsecMigrationSnapshotResult {
@@ -282,17 +295,8 @@ export class AccountManager {
         } catch {
             previousAccountsRaw = undefined;
         }
-        let accounts: StoredAccount[] = [];
-        if (previousAccountsRaw) {
-            try {
-                const parsed = JSON.parse(previousAccountsRaw) as StoredAccount[];
-                if (Array.isArray(parsed)) {
-                    accounts = parsed;
-                }
-            } catch {
-                accounts = [];
-            }
-        }
+        // Parse the value read above instead of reading the list a second time.
+        const accounts = parseAccountList(previousAccountsRaw);
         const existing = accounts.find(a => a.pubkeyHex === pubkeyHex);
         if (existing) {
             // 認証タイプが変わった場合は更新

@@ -30,7 +30,12 @@ type SessionPersistenceBinding = {
     pubkeyHex?: string;
 };
 
-// --- NIP-46サービス（遅延ロードファサード） ---
+/**
+ * The NIP-46 entry point the app holds from startup. The protocol code
+ * (`nip46/nip46Runtime.ts`, nostr-tools' NIP-46 and pool) loads on the first
+ * connect, nostrconnect or restore. Until then nothing can hold a session, so
+ * the read methods answer "no session" without loading it.
+ */
 export class Nip46Service {
     private readonly options: Nip46ServiceOptions;
     private runtime: Nip46Runtime | null = null;
@@ -46,28 +51,6 @@ export class Nip46Service {
         this.options = options;
     }
 
-    private get currentSession(): Nip46SessionData | null {
-        return this.runtime
-            ? (this.runtime as unknown as { currentSession: Nip46SessionData | null }).currentSession
-            : null;
-    }
-
-    private get persistenceBinding(): SessionPersistenceBinding | null {
-        return this.runtime
-            ? (this.runtime as unknown as { persistenceBinding: SessionPersistenceBinding | null }).persistenceBinding
-            : this.pendingPersistenceBinding;
-    }
-
-    private get signerAdapter(): Nip46SignerAdapter | null {
-        return this.runtime?.getSigner() ?? null;
-    }
-
-    private set signerAdapter(value: Nip46SignerAdapter | null) {
-        if (this.runtime) {
-            (this.runtime as unknown as { signerAdapter: Nip46SignerAdapter | null }).signerAdapter = value;
-        }
-    }
-
     private async getOrCreateRuntime(): Promise<Nip46Runtime> {
         if (this.runtime) {
             return this.runtime;
@@ -75,10 +58,7 @@ export class Nip46Service {
         if (!this.runtimePromise) {
             this.runtimePromise = import('./nip46/nip46Runtime')
                 .then(({ Nip46Runtime }) => {
-                    const runtime = new Nip46Runtime({
-                        ...this.options,
-                        ensureConnection: () => this.ensureConnection(),
-                    });
+                    const runtime = new Nip46Runtime(this.options);
                     if (this.identityMismatchHandler !== undefined) {
                         runtime.setIdentityMismatchHandler(this.identityMismatchHandler);
                     }
@@ -97,6 +77,19 @@ export class Nip46Service {
                 });
         }
         return await this.runtimePromise;
+    }
+
+    /**
+     * Loads the runtime for a connect, nostrconnect or restore. A disconnect
+     * while it loads cancels the operation, as it would on a loaded runtime.
+     */
+    private async loadRuntimeForOperation(): Promise<Nip46Runtime> {
+        const epoch = this.disconnectEpoch;
+        const runtime = await this.getOrCreateRuntime();
+        if (epoch !== this.disconnectEpoch) {
+            throw new Error(NIP46_ERROR_MESSAGES.nostrConnectCancelled);
+        }
+        return runtime;
     }
 
     setIdentityMismatchHandler(
@@ -124,11 +117,7 @@ export class Nip46Service {
     }
 
     async connect(bunkerUrl: string, timeoutMs: number = 30000): Promise<string> {
-        const epoch = this.disconnectEpoch;
-        const runtime = await this.getOrCreateRuntime();
-        if (epoch !== this.disconnectEpoch) {
-            throw new Error(NIP46_ERROR_MESSAGES.nostrConnectCancelled);
-        }
+        const runtime = await this.loadRuntimeForOperation();
         return await runtime.connect(bunkerUrl, timeoutMs);
     }
 
@@ -136,20 +125,12 @@ export class Nip46Service {
         relays: string[],
         timeoutMs: number = NIP46_NOSTRCONNECT_TIMEOUT_MS,
     ): Promise<Nip46PendingNostrConnectSession> {
-        const epoch = this.disconnectEpoch;
-        const runtime = await this.getOrCreateRuntime();
-        if (epoch !== this.disconnectEpoch) {
-            throw new Error(NIP46_ERROR_MESSAGES.nostrConnectCancelled);
-        }
+        const runtime = await this.loadRuntimeForOperation();
         return await runtime.startNostrConnect(relays, timeoutMs);
     }
 
     async reconnect(session: Nip46SessionData): Promise<string> {
-        const epoch = this.disconnectEpoch;
-        const runtime = await this.getOrCreateRuntime();
-        if (epoch !== this.disconnectEpoch) {
-            throw new Error(NIP46_ERROR_MESSAGES.nostrConnectCancelled);
-        }
+        const runtime = await this.loadRuntimeForOperation();
         return await runtime.reconnect(session);
     }
 
@@ -157,11 +138,7 @@ export class Nip46Service {
         session: Nip46SessionData,
         persistence?: { storage: Storage; pubkeyHex?: string },
     ): Promise<string> {
-        const epoch = this.disconnectEpoch;
-        const runtime = await this.getOrCreateRuntime();
-        if (epoch !== this.disconnectEpoch) {
-            throw new Error(NIP46_ERROR_MESSAGES.nostrConnectCancelled);
-        }
+        const runtime = await this.loadRuntimeForOperation();
         return await runtime.restoreSessionInBackground(session, persistence);
     }
 

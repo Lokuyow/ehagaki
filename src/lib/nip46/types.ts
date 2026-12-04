@@ -12,7 +12,3 @@ export interface Nip46ServiceOptions {
     /** Sent to the remote signer in `connect` and the nostrconnect:// URI. */
     clientMetadata: Nip46ClientMetadata;
 }
-
-export interface Nip46RuntimeOptions extends Nip46ServiceOptions {
-    ensureConnection?: () => Promise<boolean>;
-}
