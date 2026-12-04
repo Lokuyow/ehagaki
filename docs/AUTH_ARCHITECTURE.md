@@ -43,6 +43,7 @@ eHagaki のログイン処理を、将来ほかの Nostr クライアントで�
 - NIP-46 だけはリモートの署名者を待つため、結果が Promise になります。取得後には、同じ NIP-46 セッションがまだ有効かを確かめます。それ以外の方式は同期で結果を返します。
 - provider の例外は加工せずに投げます。エラーの扱いは各呼び出し側が決めます。
 - セッションの生存確認（`src/lib/sessionLiveness.ts`）と、署名結果の検証（`src/lib/signedEventResultValidator.ts`）は呼び出し側の責務です。
+- nsec の `getSecretKey` には、`src/lib/auth/sessionSecretKey.ts` の `readSessionSecretKey` を使います。メモリ上の鍵がセッションのアカウントのものならそれを、違えば保存済みの鍵を返し、導出した公開鍵がセッションと一致しない鍵は返しません。すべての呼び出し側がこれを通ることは `src/test/unit/sessionSecretKey.test.ts` で確かめています。
 
 nip44（暗号化・復号）は今は署名者の型に含めていません。必要になった時点で、NIP-07 と同じ `nip44.encrypt` / `nip44.decrypt` の形で追加します。
 
@@ -61,7 +62,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 - `NostrAuthContext` は、今のセッション（`authState`）と、方式ごとの署名者の取得処理（`signerProviders`。`resolveSessionSigner` に渡すもの）からなります。
 - eHagaki では `src/lib/appNostrAuth.ts` が `authStore`、`keyManager`、`nip46Service`、`parentClientAuthService`、Nosskey をつないだ `appNostrAuthContext` を作り、`createAppNostrAuthService` / `createAppNip42Authenticator` を提供します。アプリ内では `new NostrAuthService` を直接呼ばず、これらを使います。
-- nsec の `getSecretKey` は、取り出した鍵から導出した公開鍵がセッションと一致するかを、ここで確かめています。
+- nsec の `getSecretKey` は、ほかの呼び出し側と同じく `readSessionSecretKey` を使います（[署名者を選ぶ境界](#署名者を選ぶ境界)）。
 
 `src/test/unit/authModuleBoundary.test.ts` で、`AuthService`、その runtime、`KeyManager`、`NostrAuthService`、`src/lib/auth/` が stores、アプリのサービスのインスタンス、アプリの設定（`appRuntimeEnvironment`、`appStorage`、アプリ名）を import していないことを確かめています。
 
@@ -117,7 +118,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - ~~`LoginDialog.svelte` を方式ごとのコンポーネントに分ける。~~ `src/components/login/` に分けた。親クライアント、NIP-07、Nosskey、リモート署名（nostrconnect / bunker）、鍵の入力がそれぞれ入力とエラーを持ち、`LoginDialog.svelte` はダイアログの開閉と並び順を受け持つ。
 2. **監査と改善**
    - 秘密鍵と NIP-46 のクライアント鍵の保存方式を見直す（NIP-49 の暗号化を選べるようにする、など）。
-   - nsec の秘密鍵の照合をそろえる。今は `nostrAuthService.ts` だけが、導出した公開鍵がセッションと一致するかを確かめている。
+   - ~~nsec の秘密鍵の照合をそろえる。~~ 投稿、削除要求、リアクション、リポスト、アップロード認証、NIP-42 AUTH のすべてで `readSessionSecretKey` を使うようにした。
    - NIP-46 と Nosskey の処理を、使うときに読み込むようにする。
 3. **パッケージ化**：npm workspaces を導入し、同じリポジトリの `packages/` に共通部品を移す。npm への公開は API が固まってから。
 4. **検証**：eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。

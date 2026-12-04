@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Fixtures here sign with placeholder keys that derive to no account.
+vi.mock('../../lib/auth/sessionSecretKey', () => import('../sessionSecretKeyPlaceholder'));
 import { Subject } from "rxjs";
 import type { OkPacketAgainstEvent } from "rx-nostr";
 import { finalizeEvent, getPublicKey } from "nostr-tools";

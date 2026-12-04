@@ -1,6 +1,7 @@
 import { seckeySigner } from "@rx-nostr/crypto";
 import type { Authenticator } from "rx-nostr";
 import { keyManager } from "./appAuthSession";
+import { readSessionSecretKey } from "./auth/sessionSecretKey";
 import { nip46Service } from "./appNip46Service";
 import { nosskeySignerForSession } from "./nosskeyService.svelte";
 import {
@@ -20,15 +21,7 @@ export const appNostrAuthContext: NostrAuthContext = {
         nip46: (pubkey) => nip46Service.getSignerForSession(pubkey),
         parentClient: () => parentClientAuthService.getSigner(),
         nosskey: (snapshot, isActive) => nosskeySignerForSession(authState, snapshot, isActive),
-        // Each candidate key is verified against the session exactly once.
-        getSecretKey: (pubkey) => {
-            const matchesSession = (key: string | null): key is string =>
-                !!key && keyManager.derivePublicKey(key).hex === pubkey;
-            const storedKey = keyManager.getFromStore();
-            if (matchesSession(storedKey)) return storedKey;
-            const savedKey = keyManager.loadFromStorage(pubkey);
-            return matchesSession(savedKey) ? savedKey : null;
-        },
+        getSecretKey: (pubkey) => readSessionSecretKey(keyManager, pubkey),
         createSecretKeySigner: seckeySigner,
     },
 };

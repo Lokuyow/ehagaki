@@ -1,5 +1,8 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Fixtures here sign with placeholder keys that derive to no account.
+vi.mock('../../lib/auth/sessionSecretKey', () => import('../sessionSecretKeyPlaceholder'));
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
 import { buildRepostEvent, classifyRepostTargetKind, createRepostTargetSnapshot, getRepostReference, parseRepostReference, repostTargetToPost, verifyRepostTarget, verifySupportedRepostTarget } from "../../lib/postRepostUtils";
 import { PostRepostService, type PrepareRepostTarget } from "../../lib/postRepostService";
