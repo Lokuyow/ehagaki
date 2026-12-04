@@ -13,6 +13,7 @@ const LOGIN_CORE_MODULES = [
     "src/lib/keyManager.svelte.ts",
     "src/lib/nostrAuthService.ts",
     ...readdirSync("src/lib/auth").map((file) => `src/lib/auth/${file}`),
+    ...readdirSync("src/lib/nip46").map((file) => `src/lib/nip46/${file}`),
 ];
 
 const STORE_IMPORT = /from\s+["'][^"']*\/stores\//;
