@@ -8,7 +8,7 @@ vi.mock('../../lib/accountDataReset', () => ({
 
 import { AuthService } from '../../lib/authService';
 import { resetManagedAccountData } from '../../lib/accountDataReset';
-import { nip46Service } from '../../lib/nip46Service';
+import { nip46Service } from '../../lib/appNip46Service';
 import {
     parentClientAuthService,
     ParentClientAuthService,
@@ -65,7 +65,7 @@ describe('AuthService.logoutAccount', () => {
     });
 
     it('nip46アカウントのログアウト → nip46Service.disconnect呼出', async () => {
-        const { nip46Service } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
         mockAccountManager.getAccountType.mockReturnValue('nip46');
 
         await authService.logoutAccount('pubkey1');
@@ -168,7 +168,7 @@ describe('AuthService.logoutAccount', () => {
     );
 
     it('NIP-46 disconnect errorでもlogoutを完了する', async () => {
-        const { nip46Service } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
         mockAccountManager.getAccountType.mockReturnValue('nip46');
         vi.mocked(nip46Service.disconnect).mockRejectedValue(new Error('disconnect failed'));
 
@@ -240,7 +240,7 @@ describe('AuthService.logoutAccount', () => {
     });
 
     it('最後の nip46 アカウントログアウトでは切断を await してから全体リセットする', async () => {
-        const { nip46Service } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
         const { parentClientAuthService } = await import('../../lib/parentClientAuthService');
         mockAccountManager.getAccountType.mockReturnValue('nip46');
         vi.mocked(parentClientAuthService.isConnected).mockReturnValue(false);

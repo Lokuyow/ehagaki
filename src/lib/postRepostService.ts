@@ -8,7 +8,7 @@ import { authState } from "../stores/authStore.svelte";
 import { writeRelaysStore } from "../stores/relayStore.svelte";
 import { settingsStore } from "../stores/settingsStore.svelte";
 import { keyManager } from "./appAuthSession";
-import { nip46Service } from "./nip46Service";
+import { nip46Service } from "./appNip46Service";
 import { parentClientAuthService } from "./parentClientAuthService";
 import { PostEventSender } from "./postEventBuilder";
 import { postHistoryLocalRelayService } from "./postHistoryLocalRelayService";

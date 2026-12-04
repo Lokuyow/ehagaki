@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nip44, type Event, type EventTemplate } from 'nostr-tools';
 import { finalizeEvent, getPublicKey } from 'nostr-tools/pure';
 import { SimplePool } from 'nostr-tools/pool';
-import { EHAGAKI_NIP46_CLIENT_METADATA, Nip46Service, NIP46_RETIRED_RUNTIME_TIMEOUT_MS } from '../../lib/nip46Service';
+import { Nip46Service, NIP46_RETIRED_RUNTIME_TIMEOUT_MS } from '../../lib/nip46Service';
+import { EHAGAKI_NIP46_CLIENT_METADATA } from '../../lib/appNip46Service';
 import {
     NIP46_BACKGROUND_RECOVERY_THRESHOLD_MS,
     registerNip46VisibilityHandler,

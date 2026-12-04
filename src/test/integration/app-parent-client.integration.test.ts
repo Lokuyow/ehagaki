@@ -367,7 +367,7 @@ vi.mock('../../lib/bootstrap/authBootstrap', () => ({
     syncAccountStores: mockState.syncAccountStores,
 }));
 
-vi.mock('../../lib/nip46Service', () => ({
+vi.mock('../../lib/appNip46Service', () => ({
     nip46Service: {
         disconnect: vi.fn().mockResolvedValue(undefined),
         getSignerForSession: vi.fn().mockResolvedValue(null),
@@ -376,6 +376,9 @@ vi.mock('../../lib/nip46Service', () => ({
         ensureConnection: vi.fn().mockResolvedValue(true),
         setIdentityMismatchHandler: vi.fn(),
     },
+}));
+
+vi.mock('../../lib/nip46Service', () => ({
     BUNKER_REGEX: /^bunker:\/\/.+$/,
 }));
 

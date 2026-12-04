@@ -12,7 +12,7 @@ const signatureValidationMock = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/upload/resolveCurrentUploadDestination", () => ({
     resolveCurrentUploadDestination: destinationResolverMock,
 }));
-vi.mock("../../lib/nip46Service", () => ({ nip46Service: { getSignerForSession: vi.fn() } }));
+vi.mock("../../lib/appNip46Service", () => ({ nip46Service: { getSignerForSession: vi.fn() } }));
 vi.mock("../../lib/parentClientAuthService", () => ({ parentClientAuthService: { getSigner: vi.fn() } }));
 vi.mock("nostr-tools/nip98", () => ({ getToken: authTokenMock.getToken }));
 vi.mock("../../lib/signedEventResultValidator", async (importOriginal) => {

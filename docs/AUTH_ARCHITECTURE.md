@@ -22,7 +22,7 @@ eHagaki のログイン処理を、将来ほかの Nostr クライアントで�
 | --- | --- | --- |
 | nsec（秘密鍵） | `src/lib/keyManager.svelte.ts`, `src/lib/legacyNsecMigration.ts` | Web Component では使えない（`localNsecAuthEnabled`） |
 | NIP-07（拡張機能） | `src/lib/nip07AuthService.ts`, `src/lib/delayedNip07Recovery.ts`, `src/lib/bootstrap/nip07AutoLoginBootstrap.ts` | `nip07-awaiter` で注入を待つ |
-| NIP-46（bunker / nostrconnect） | `src/lib/nip46Service.ts`, `src/lib/nip46/`, `src/lib/nip46AuthFlowCoordinator.ts` | 通信は nostr-tools の `BunkerSigner`。再接続、復元、権限の扱いは eHagaki 側の処理。`src/lib/nip46/` の内訳は[NIP-46 の構成](#nip-46-の構成) |
+| NIP-46（bunker / nostrconnect） | `src/lib/nip46Service.ts`, `src/lib/nip46/`, `src/lib/appNip46Service.ts`, `src/lib/nip46AuthFlowCoordinator.ts` | 通信は nostr-tools の `BunkerSigner`。再接続、復元、権限の扱いは eHagaki 側の処理。`src/lib/nip46/` の内訳は[NIP-46 の構成](#nip-46-の構成) |
 | Nosskey（パスキー） | `src/lib/nosskeyService.svelte.ts`, `src/lib/nosskeyErrors.ts` | 単体版と PWA のみ |
 | npub（読み取り専用） | `src/lib/authService.ts`, `src/lib/utils/nostrUtils.ts` の `parsePublicKeyLogin` | 署名者を持たない |
 | parentClient | `src/lib/parentClientAuthService.ts`, `src/lib/parentClientAuthCoordinator.ts` | iframe 埋め込み専用。[親クライアント連携ログイン](IFRAME_EMBEDDING.md#3-親クライアント連携ログイン) |
@@ -79,9 +79,9 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 | `signerAdapter.ts` | `BunkerSigner` をアプリの署名者の形に合わせ、入れ替え前の接続が送信済みの要求を終えられるようにする |
 | `logging.ts` | タイムアウトと、フェーズごとの所要時間のログ（鍵や要求の本文は出さない） |
 
-`nip46Service.ts` は、これまでの公開 API（`NIP46_REQUESTED_PERMISSIONS`、`Nip46SignerAdapter`、`sanitizeNip46NostrConnectRelays` など）を再エクスポートしています。`src/lib/nip46/` は stores、アプリのサービスのインスタンス、アプリの設定を import しません（`src/test/unit/authModuleBoundary.test.ts`）。
+`nip46Service.ts` は、これまでの公開 API（`NIP46_REQUESTED_PERMISSIONS`、`Nip46SignerAdapter`、`sanitizeNip46NostrConnectRelays` など）を再エクスポートしています。`nip46Service.ts` と `src/lib/nip46/` は stores、アプリのサービスのインスタンス、アプリの設定を import しません（`src/test/unit/authModuleBoundary.test.ts`）。
 
-リモートサイナーに名乗るアプリ名、URL、アイコン（`connect` 要求と nostrconnect:// URI に入るもの）は、`new Nip46Service({ clientMetadata })` で渡します。eHagaki の値は `nip46Service.ts` の `EHAGAKI_NIP46_CLIENT_METADATA` です。
+リモートサイナーに名乗るアプリ名、URL、アイコン（`connect` 要求と nostrconnect:// URI に入るもの）は、`new Nip46Service({ clientMetadata })` で渡します。eHagaki のインスタンス（`nip46Service`）と、そのときに渡す値（`EHAGAKI_NIP46_CLIENT_METADATA`）は `src/lib/appNip46Service.ts` にあります。
 
 リレー URL の検証（`RelayConfigUtils.normalizeExternalRelayUrl` など）は外から渡す形にしていません。差し替えられるようにすると、呼び出し側が検証を弱められるためです。`relayConfigUtils.ts` は副作用のないモジュールなので、パッケージにするときに検証の部分を一緒に移します。サービス終了した relay の一覧（`relayLists.ts` の `DECOMMISSIONED_RELAYS`）も、そのときにアプリ側の設定にするかを決めます。
 
@@ -111,7 +111,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 1. **eHagaki 内の整理（挙動は変えない）**
    - ~~ログイン関係のサービスから `authStore` の import をなくし、状態の変化はコールバックで知らせる。~~ `AuthService`、その runtime、`KeyManager`、`NostrAuthService` は対応済み（[書き込む境界](#認証状態を書き込む境界)、[読み出す境界](#認証状態を読み出す境界)）。
-   - `keyManager`、`nip46Service`、`authService` などのシングルトンをファクトリに変え、アプリの起動時に1つずつ作る。ログイン系のモジュールはインスタンスを受け取る形になった。インスタンスはまだモジュールの読み込み時に作っていて、`nip46Service` と `parentClientAuthService` のインスタンスは元のモジュールにある。パッケージに移すときに、インスタンスは eHagaki 側に残す。
+   - ~~`keyManager`、`nip46Service`、`authService` などのシングルトンをファクトリに変え、アプリの起動時に1つずつ作る。~~ ログイン系のモジュールはインスタンスを受け取る形になり、インスタンスは eHagaki 側のモジュール（`appAuthSession.ts`、`appAuthService.ts`、`appNip46Service.ts`）で作るようにした。作るタイミングは今もモジュールの読み込み時。`parentClientAuthService` は共通部品にしないので、インスタンスは元のモジュールに置いたまま。
    - ~~`RelayConfigUtils`、アプリ名、実行環境の設定を外から渡す形にする。~~ アプリ名（NIP-46 のクライアントのメタデータ）、保存先、方式ごとの許可は外から渡す形にした。`RelayConfigUtils` は検証なので渡さない（[NIP-46 の構成](#nip-46-の構成)）。
    - ~~`nip46Service.ts` を、プロトコル、セッション保存、再接続、権限に分ける。~~ モジュールレベルの処理を `src/lib/nip46/` に分けた（[NIP-46 の構成](#nip-46-の構成)）。接続と再接続を管理する `Nip46Service` クラスは `nip46Service.ts` に残っている。
    - ~~`LoginDialog.svelte` を方式ごとのコンポーネントに分ける。~~ `src/components/login/` に分けた。親クライアント、NIP-07、Nosskey、リモート署名（nostrconnect / bunker）、鍵の入力がそれぞれ入力とエラーを持ち、`LoginDialog.svelte` はダイアログの開閉と並び順を受け持つ。
