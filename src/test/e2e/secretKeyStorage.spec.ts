@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { generateSecretKey, getPublicKey, nip19 } from 'nostr-tools';
+import { finalizeEvent, generateSecretKey, getPublicKey, nip19, type NostrEvent } from 'nostr-tools';
 import { openSettingsCategory } from './settingsNavigation';
 
 // Generate disposable credentials per test. Never include login fields or
@@ -10,7 +10,7 @@ const PASSWORD = 'correct horse battery';
 
 function createAccount() {
     const key = generateSecretKey();
-    return { nsec: nip19.nsecEncode(key), pubkey: getPublicKey(key) };
+    return { key, nsec: nip19.nsecEncode(key), pubkey: getPublicKey(key) };
 }
 
 /** Sets a field through evaluate so credentials stay out of action diagnostics. */
@@ -24,7 +24,15 @@ async function setValue(input: Locator, value: string) {
 const account = (page: Page) => page.locator('.footer-bar .profile-display:not(.loading)');
 const unlockDialog = (page: Page) => page.locator('.unlock-dialog');
 
-async function setup(page: Page, host?: string) {
+/** Signs a kind 0 profile that the mocked relays return for the account. */
+function createProfile(user: ReturnType<typeof createAccount>, displayName: string) {
+    return finalizeEvent({
+        kind: 0, tags: [], created_at: Math.floor(Date.now() / 1000),
+        content: JSON.stringify({ name: displayName, display_name: displayName }),
+    }, user.key);
+}
+
+async function setup(page: Page, host?: string, profiles: NostrEvent[] = []) {
     await page.addInitScript(() => {
         localStorage.setItem('firstVisit', '1');
         localStorage.setItem('locale', 'ja');
@@ -33,7 +41,15 @@ async function setup(page: Page, host?: string) {
         socket.onMessage(raw => {
             const message = JSON.parse(raw.toString());
             try {
-                if (message[0] === 'REQ') socket.send(JSON.stringify(['EOSE', message[1]]));
+                if (message[0] === 'REQ') {
+                    const filters = message.slice(2) as { kinds?: number[]; authors?: string[] }[];
+                    for (const profile of profiles) {
+                        if (filters.some(filter => filter.kinds?.includes(0) && filter.authors?.includes(profile.pubkey))) {
+                            socket.send(JSON.stringify(['EVENT', message[1], profile]));
+                        }
+                    }
+                    socket.send(JSON.stringify(['EOSE', message[1]]));
+                }
                 if (message[0] === 'EVENT') socket.send(JSON.stringify(['OK', message[1].id, true, '']));
             } catch { /* The previous runtime may already have closed this socket. */ }
         });
@@ -266,7 +282,9 @@ test('the unlock dialog switches to another saved account instead', async ({ pag
     const plain = createAccount();
     const encrypted = createAccount();
     const unsaved = createAccount();
-    await setup(page);
+    // A long name without spaces must not widen the dialog.
+    const longName = `${'寿限無🦄𠮷'.repeat(8)}${'Rhoshandiatellyneshiaunneveshenkescianne'.repeat(6)}`;
+    await setup(page, undefined, [createProfile(plain, longName)]);
     await page.locator('.login-btn').click();
     await login(page, plain.nsec, 'plain');
     for (const [user, storage] of [[encrypted, 'encrypted'], [unsaved, 'none']] as const) {
@@ -282,7 +300,18 @@ test('the unlock dialog switches to another saved account instead', async ({ pag
     await expect(dialog.locator('#unlockInput')).toHaveAttribute('autocomplete', 'off');
     const others = dialog.getByRole('region', { name: 'ほかのアカウントでログイン' });
     await expect(others.getByRole('button')).toHaveCount(2);
+    const longNameButton = others.getByRole('button').filter({ hasText: '寿限無' });
+    await expect(longNameButton).toBeVisible({ timeout: 15000 });
     await expectNoHorizontalOverflow(dialog);
+    await expectNoHorizontalOverflow(dialog.locator('.dialog-content'));
+    const [buttonWidth, listWidth] = await Promise.all([
+        longNameButton.evaluate(element => element.getBoundingClientRect().width),
+        others.evaluate(element => element.getBoundingClientRect().width),
+    ]);
+    expect(buttonWidth).toBeLessThanOrEqual(listWidth);
+    // The name is cut off with an ellipsis instead.
+    await expect.poll(() => longNameButton.locator('.other-account-name')
+        .evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
 
     // Another locked account asks for its own password.
     await others.getByRole('button').filter({ hasText: '暗号化して保存' }).click();

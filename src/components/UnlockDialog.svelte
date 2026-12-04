@@ -353,6 +353,8 @@
         display: flex;
         flex-direction: column;
         gap: 12px;
+        /* Fill the dialog instead of growing to a long account name. */
+        align-self: stretch;
         min-width: 0;
     }
 
@@ -564,6 +566,7 @@
     .other-account-method {
         font-size: 0.75rem;
         color: var(--text-light);
+        overflow-wrap: anywhere;
     }
 
     :global(.unlock-dialog .passkey-unlock-btn) {
