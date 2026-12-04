@@ -72,8 +72,8 @@ nsec でログインしたときの秘密鍵の保存方式を見直す設計メ
 
 - `secretKeyStore` と、署名のときに読む鍵は、常に平文の `nsec1…` にする。ncryptsec をメモリの鍵として扱わない。
 - `KeyStorage.loadFromStorage` は、値が ncryptsec のとき `null` を返し、`secretKeyStore` にも入れない。これで、ロック中は `readSessionSecretKey` が `null` を返す。
-- `readStoredKey` の戻り値に `{ status: 'encrypted'; ncryptsec: string }` を足す。平文は今の `found` を `plain` に改める。
-- ロックを解除した鍵は、タブのメモリにアカウントごとに持つ（`unlockedSecretKeys: Map<pubkey, nsec>`）。同じタブでアカウントを切り替えて戻るときは、パスワードを聞き直さない。ログアウト、アカウントの削除、保存方式の変更のときに、そのアカウントの分を消す。再読み込みしたらパスワードが必要になる。
+- `readStoredKey` の戻り値に `{ status: 'encrypted'; ncryptsec: string }` を足す。平文は今の `found` のまま（共通の型は `src/lib/auth/storedSecretKey.ts` の `StoredSecretKeyReadResult`）。
+- ロックを解除した鍵は、タブのメモリにアカウントごとに持つ（`KeyManager` の `rememberUnlockedKey` / `getUnlockedKey` / `forgetUnlockedKey`）。同じタブでアカウントを切り替えて戻るときは、パスワードを聞き直さない。ログアウト、アカウントの削除、保存方式の変更のときに、そのアカウントの分を消す。再読み込みしたらパスワードが必要になる。
 
 ### 暗号化のパラメータ
 
@@ -95,7 +95,7 @@ NIP-49 の値を次のように使います。
 nostr-tools の `nip49.encrypt` / `decrypt` は同期の scrypt を使うので、`LOG_N` 16 では UI が止まります。Worker で nostr-tools の `nip49` を呼ぶ形にします。
 
 - 共通部品は `Nip49Codec` という型だけを持ち、実装は外から受け取る。Worker を作る処理は Vite に依存するので、eHagaki 側のモジュール（`src/lib/appNip49Codec.ts`）に置く。
-- Worker が作れない環境では、`@noble/hashes` の `scryptAsync` を使う同じ処理に切り替える。`scryptAsync` は途中でイベントループに処理を返すので、UI は止まりにくい。
+- Worker が作れない、または読み込めない環境では、同じ nostr-tools の処理を呼び出し元のスレッドで実行する。UI は1秒前後止まるが、`@noble/hashes` は直接の依存ではないので、`scryptAsync` で暗号の処理を書き直すことはしない。
 - Worker のファイルが Service Worker のプリキャッシュに入り、オフラインでもロックを解除できることを確かめる。
 - Web Component は nsec ログインを無効にしているので、`appNip49Codec` は Host-owned Composer Lite の依存に入れない。`scripts/hostOwnedLiteGraphGate.mjs` の禁止リストに足す。
 
@@ -119,7 +119,7 @@ NIP-46 のクライアント鍵は、リモート署名者が許可した範囲�
 
 ### 起動時の復元
 
-1. `restoreManagedNsecAccount` で `readStoredKey` が `encrypted` を返したら、解除済みの鍵（`unlockedSecretKeys`）を探す。あればそれで復元する。
+1. `restoreManagedNsecAccount` で `readStoredKey` が `encrypted`（または `missing`）を返したら、このタブで解除した鍵（`getUnlockedKey`）を探す。あればそれで復元する。
 2. なければ、新しい理由 `credential-locked` を返す。`isValidNsec` の前に判定する。
 3. アクティブなアカウントがロック中なら、ほかのアカウントには切り替えない。選択を保持したまま未ログインになり（`activeSelectionPreserved`）、ロック解除のダイアログを開く。NIP-07 の自動ログインも、今の仕組みのまま動かない。
 4. アクティブなアカウントが選ばれていないときは、ロック中のアカウントを飛ばしてほかを試す。どれも復元できず、ロック中のアカウントがあったときは、最初のロック中のアカウントについてダイアログを開く。
@@ -129,7 +129,7 @@ NIP-46 のクライアント鍵は、リモート署名者が許可した範囲�
 
 1. パスワードを Worker で復号する。
 2. 鍵から導いた pubkey がアカウントと一致するか確かめる。
-3. `unlockedSecretKeys` と `secretKeyStore` に入れ、今の nsec の復元と同じ処理（`recordAccount`、`setNsecAuthFn` など）でセッションを作る。
+3. 鍵をこのタブに覚え（`rememberUnlockedKey`）、今の nsec の復元と同じ処理（`restoreAccount` か `switchAccount`）でセッションを作る。復元の処理が `secretKeyStore` に鍵を入れる。
 4. 失敗したら理由ごとに表示を分ける：パスワードの誤り、ncryptsec の破損、`LOG_N` が大きすぎる、別のアカウントの鍵、Worker の失敗。
 
 パスワードは保存せず、使い終わったら参照を捨てます。ログ、エラー、トーストにパスワード、nsec、ncryptsec を出しません。
@@ -143,7 +143,7 @@ NIP-46 のクライアント鍵は、リモート署名者が許可した範囲�
 
 ### 「この端末に保存しない」
 
-- 鍵を storage に書かず、`unlockedSecretKeys` と `secretKeyStore` にだけ置く。
+- 鍵を storage に書かず、このタブで覚えた鍵（`rememberUnlockedKey`）と `secretKeyStore` にだけ置く。
 - アカウントの記録は残し、一覧に「鍵を保存していません」と表示する。再読み込みすると、復元は `credential-missing` になり、選択を保持したまま未ログインになる。そのとき、ロック解除と同じダイアログで鍵の入力を求める。
 - 平文や暗号化から「保存しない」に変えたときは、保存していた鍵を消す。
 
@@ -196,8 +196,8 @@ interface Nip49Codec {
 /** scrypt を走らせずに ncryptsec の見出しを読む。壊れていたら null。 */
 function readNcryptsecParams(ncryptsec: string): { logN: number; keySecurityByte: number } | null;
 
-type StoredSecretKey =
-    | { status: 'plain'; nsec: string }
+type StoredSecretKeyReadResult =
+    | { status: 'found'; secretKey: string }
     | { status: 'encrypted'; ncryptsec: string }
     | { status: 'missing' }
     | { status: 'error' };
@@ -205,20 +205,20 @@ type StoredSecretKey =
 type SecretKeyStorageMode = 'encrypted' | 'plain' | 'none';
 ```
 
-`AuthService` に次を足します。`Nip49Codec` と `LOG_N` の上限は `AuthServiceDependencies` で受け取ります。
+`AuthService` に次を足します。`Nip49Codec` は `AuthServiceDependencies.nip49Codec` で受け取り、ないときは暗号化と ncryptsec を使う操作を `nip49_unavailable` で断ります。`LOG_N` の上限は定数 `NIP49_MAX_LOG_N`（18）です。
 
 - `authenticateWithNsec(nsec, { storage: SecretKeyStorageMode; password?: string })`：今の引数1つの呼び出しは `storage: 'plain'` と同じにする。
 - `authenticateWithNcryptsec(ncryptsec, password, { storage: 'encrypted' | 'none' })`
-- `unlockAccount(pubkey, password)`
+- `unlockAccount(pubkey, password)`：復号した鍵をこのタブに覚えるだけで、セッションは変えない。そのあと復元か切り替えをすると、その鍵でログインする。
 - `changeSecretKeyStorage(pubkey, { storage, password?, currentPassword? })`：保護する、変更する、外す、保存しないをまとめる。
 
-失敗の理由は `wrong-password`、`invalid-ncryptsec`、`cost-too-high`、`identity-mismatch`、`codec-failed`、`storage-failed` にします。
+失敗の理由（`AuthResult.error`）は、`wrong_password`、`invalid_ncryptsec`、`ncryptsec_cost_too_high`、`identity_mismatch`、`nip49_failed`、`nip49_unavailable`、`password_too_short`、`secret_key_unavailable`、`not_locked`、`error_saving` です。
 
 ## 段階
 
 | PR | 内容 |
 | --- | --- |
-| 1 | 保存形式、`Nip49Codec` と Worker、`readStoredKey` / `loadFromStorage` の変更、`credential-locked` と復元の流れ、`AuthService` の API、単体テスト。画面はまだ出さないので、利用者から見た挙動は変わらない |
+| 1（実装済み） | 保存形式、`Nip49Codec` と Worker、`readStoredKey` / `loadFromStorage` の変更、`credential-locked` と復元の流れ、`AuthService` の API、単体テスト。画面はまだ出さないので、利用者から見た挙動は変わらない |
 | 2 | ログインダイアログの保存方式と ncryptsec の入力、ロック解除のダイアログ、「保存しない」、アカウント一覧の表示、切り替えの前のロック解除、i18n |
 | 3 | 設定画面の操作（保護する、変更する、外す、保存しない） |
 | 4 | パスキー（WebAuthn の PRF 拡張）でのロック解除。PRF の出力から鍵を包む鍵を作り、ncryptsec とは別に包んだ鍵を保存する。パスワードでの解除も残す。対応するブラウザ（特に Firefox）を実装の前に確かめ、対応しない環境ではパスキーの選択肢を出さない |

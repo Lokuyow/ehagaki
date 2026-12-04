@@ -4,16 +4,15 @@ import type { AuthServiceDependencies, PublicKeyData } from './types';
 import { Nip07AuthService } from './nip07AuthService';
 import type { Nip46Service } from './nip46Service';
 import type { ParentClientAuthService } from './parentClientAuthService';
+import type { Nip49Codec } from './auth/nip49';
+import type { StoredSecretKeyReadResult } from './auth/storedSecretKey';
 
 interface AuthServiceKeyManager {
     isValidNsec(secretKey: string): boolean;
     derivePublicKey(secretKey: string): PublicKeyData;
     saveToStorage(secretKey: string, pubkeyHex?: string): unknown;
     loadFromStorage(pubkeyHex?: string): string | null;
-    readStoredKey(pubkeyHex?: string):
-        | { status: 'found'; secretKey: string }
-        | { status: 'missing' }
-        | { status: 'error' };
+    readStoredKey(pubkeyHex?: string): StoredSecretKeyReadResult;
     writeStoredKeyForMigration(pubkeyHex: string, secretKey: string):
         | { status: 'saved' }
         | { status: 'error' };
@@ -21,6 +20,10 @@ interface AuthServiceKeyManager {
         | { status: 'removed' }
         | { status: 'error' };
     setCurrentSecretKey(secretKey: string | null): void;
+    getFromStore(): string | null;
+    rememberUnlockedKey(pubkeyHex: string, secretKey: string): void;
+    getUnlockedKey(pubkeyHex: string): string | null;
+    forgetUnlockedKey(pubkeyHex?: string): void;
 }
 
 function isAuthServiceKeyManager(
@@ -51,6 +54,8 @@ export interface AuthServiceRuntime {
     localNsecAuthEnabled: boolean;
     publicKeyAuthEnabled: boolean;
     console: Console;
+    /** Encrypts and decrypts ncryptsec keys; without it, NIP-49 logins are refused. */
+    nip49Codec?: Nip49Codec;
     nip46Svc: Nip46Service;
     parentClientSvc: ParentClientAuthService;
     setPublicKeyAuthFn: AuthSessionSetter;
@@ -102,6 +107,7 @@ export function createAuthServiceRuntime(dependencies: AuthServiceDependencies):
         publicKeyAuthEnabled,
         console: consoleObj,
         keyManager,
+        nip49Codec: dependencies.nip49Codec,
         nip46Svc: dependencies.nip46Service,
         parentClientSvc: dependencies.parentClientAuthService,
         setPublicKeyAuthFn: dependencies.setPublicKeyAuth ?? session.setPublicKeyAuth,

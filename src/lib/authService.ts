@@ -27,10 +27,45 @@ import {
 import { getNsecStorageKey } from './authStorageKeys';
 import { AUTH_SUPERSEDED_ERROR } from './constants';
 import type { PublicKeyData, StoredAccount } from './types';
+import { nip19 } from 'nostr-tools';
+import {
+    decryptNcryptsec,
+    NIP49_ENCRYPT_LOG_N,
+    NIP49_KEY_SECURITY_BYTE_INSECURE,
+    NIP49_MIN_PASSWORD_LENGTH,
+    readNcryptsecParams,
+    type Nip49ErrorCode,
+    type Nip49KeySecurityByte,
+} from './auth/nip49';
+import type { SecretKeyStorageMode } from './auth/storedSecretKey';
 
 import { canUseNosskey } from './nosskeyService.svelte';
 
 type ParentClientAuthOptions = Pick<ParentClientConnectOptions, 'silent' | 'timeoutMs'>;
+
+/** What an nsec login keeps on this device. */
+type PersistedSecretKey =
+    | { kind: 'plain' }
+    | { kind: 'encrypted'; ncryptsec: string }
+    | { kind: 'none' };
+
+type Nip49Outcome<T> = ({ ok: true } & T) | { ok: false; error: string };
+
+const NIP49_AUTH_ERRORS: Record<Nip49ErrorCode, string> = {
+    'wrong-password': 'wrong_password',
+    'invalid-ncryptsec': 'invalid_ncryptsec',
+    'cost-too-high': 'ncryptsec_cost_too_high',
+    'codec-failed': 'nip49_failed',
+};
+
+function toNip49AuthError(error: unknown): string {
+    const code = (error as { code?: Nip49ErrorCode } | null)?.code;
+    return (code && NIP49_AUTH_ERRORS[code]) || 'nip49_failed';
+}
+
+function isKeySecurityByte(value: number | undefined): value is Nip49KeySecurityByte {
+    return value === 0x00 || value === 0x01 || value === 0x02;
+}
 
 export interface PendingNip46AuthSession {
     connectionUri: string;
@@ -115,7 +150,15 @@ export class AuthService {
 
     // --- nsec認証 ---
 
-    async authenticateWithNsec(secretKey: string): Promise<AuthResult> {
+    /**
+     * Signs in with an nsec. `storage` chooses what stays on this device:
+     * the plain nsec (default), an ncryptsec encrypted with `password`, or
+     * nothing (the key lives in this tab's memory only).
+     */
+    async authenticateWithNsec(
+        secretKey: string,
+        options: { storage?: SecretKeyStorageMode; password?: string } = {},
+    ): Promise<AuthResult> {
         if (!this.runtime.localNsecAuthEnabled) {
             return { success: false, error: 'local-nsec-auth-disabled' };
         }
@@ -130,41 +173,19 @@ export class AuthService {
                 return { success: false, error: 'derivation_failed' };
             }
 
-            // Persist the credential first without touching the runtime key or
-            // auth state, so a later failure cannot leave another account's
-            // session signing with this key.
-            const existingKey = this.runtime.keyManager.readStoredKey(derived.hex);
-            if (existingKey.status === 'error') {
-                return { success: false, error: 'error_saving' };
-            }
-            const keyAlreadyStored = existingKey.status === 'found'
-                && existingKey.secretKey === secretKey;
-            if (
-                !keyAlreadyStored
-                && this.runtime.keyManager.writeStoredKeyForMigration(derived.hex, secretKey).status !== 'saved'
-            ) {
-                return { success: false, error: 'error_saving' };
+            const storage = options.storage ?? 'plain';
+            let persisted: PersistedSecretKey = { kind: storage === 'none' ? 'none' : 'plain' };
+            if (storage === 'encrypted') {
+                const encrypted = await this.encryptSecretKey(
+                    secretKey,
+                    options.password,
+                    NIP49_KEY_SECURITY_BYTE_INSECURE,
+                );
+                if (!encrypted.ok) return { success: false, error: encrypted.error };
+                persisted = { kind: 'encrypted', ncryptsec: encrypted.ncryptsec };
             }
 
-            let previousType: StoredAccount['type'] | null;
-            try {
-                previousType = this.recordAccount(derived.hex, 'nsec');
-            } catch {
-                // Never leave a secret key in storage without an account record.
-                if (existingKey.status === 'missing') {
-                    this.runtime.keyManager.removeStoredKeyForMigration(derived.hex);
-                }
-                this.runtime.console.error('nsec認証処理中にエラー', {
-                    stage: 'account-record',
-                    reason: 'unexpected',
-                });
-                return { success: false, error: 'error_saving' };
-            }
-
-            this.runtime.keyManager.setCurrentSecretKey(secretKey);
-            this.runtime.setNsecAuthFn(derived.hex, derived.npub, derived.nprofile);
-            await this.cleanupReplacedAuthData(derived.hex, previousType, 'nsec');
-            return { success: true, pubkeyHex: derived.hex };
+            return await this.commitNsecLogin(secretKey, derived, persisted);
         } catch {
             this.runtime.console.error('nsec認証処理中にエラー', {
                 stage: 'nsec-authentication',
@@ -172,6 +193,281 @@ export class AuthService {
             });
             return { success: false, error: 'authentication_error' };
         }
+    }
+
+    /**
+     * Signs in with a NIP-49 ncryptsec. It is saved as given (keeping its cost
+     * and key security byte) unless `storage` is `none`.
+     */
+    async authenticateWithNcryptsec(
+        ncryptsec: string,
+        password: string,
+        options: { storage?: Exclude<SecretKeyStorageMode, 'plain'> } = {},
+    ): Promise<AuthResult> {
+        if (!this.runtime.localNsecAuthEnabled) {
+            return { success: false, error: 'local-nsec-auth-disabled' };
+        }
+
+        try {
+            const decrypted = await this.decryptToNsec(ncryptsec, password);
+            if (!decrypted.ok) return { success: false, error: decrypted.error };
+
+            const derived = this.runtime.keyManager.derivePublicKey(decrypted.secretKey);
+            if (!derived.hex) {
+                return { success: false, error: 'derivation_failed' };
+            }
+
+            return await this.commitNsecLogin(
+                decrypted.secretKey,
+                derived,
+                options.storage === 'none'
+                    ? { kind: 'none' }
+                    : { kind: 'encrypted', ncryptsec: ncryptsec.trim() },
+            );
+        } catch {
+            this.runtime.console.error('nsec認証処理中にエラー', {
+                stage: 'ncryptsec-authentication',
+                reason: 'unexpected',
+            });
+            return { success: false, error: 'authentication_error' };
+        }
+    }
+
+    /**
+     * Decrypts the saved ncryptsec of an nsec account and keeps the key in this
+     * tab's memory. It does not change the session: restore or switch to the
+     * account afterwards to sign in with the unlocked key.
+     */
+    async unlockAccount(pubkeyHex: string, password: string): Promise<AuthResult> {
+        if (!this.runtime.localNsecAuthEnabled) {
+            return { success: false, error: 'local-nsec-auth-disabled' };
+        }
+        if (this.accountManager?.getAccountType(pubkeyHex) !== 'nsec') {
+            return { success: false, error: 'account_not_found' };
+        }
+
+        try {
+            const stored = this.runtime.keyManager.readStoredKey(pubkeyHex);
+            if (stored.status === 'error') return { success: false, error: 'credential_read_failed' };
+            if (stored.status !== 'encrypted') return { success: false, error: 'not_locked' };
+
+            const decrypted = await this.decryptForAccount(pubkeyHex, stored.ncryptsec, password);
+            if (!decrypted.ok) return { success: false, error: decrypted.error };
+
+            this.runtime.keyManager.rememberUnlockedKey(pubkeyHex, decrypted.secretKey);
+            return { success: true, pubkeyHex };
+        } catch {
+            this.runtime.console.error('ロック解除中にエラー', {
+                stage: 'unlock',
+                reason: 'unexpected',
+            });
+            return { success: false, error: 'authentication_error' };
+        }
+    }
+
+    /**
+     * Changes how an nsec account keeps its key on this device. The key must be
+     * in this tab's memory (signed in or unlocked). Replacing or removing an
+     * encryption needs `currentPassword`; encrypting needs `password`.
+     */
+    async changeSecretKeyStorage(
+        pubkeyHex: string,
+        options: { storage: SecretKeyStorageMode; password?: string; currentPassword?: string },
+    ): Promise<AuthResult> {
+        if (!this.runtime.localNsecAuthEnabled) {
+            return { success: false, error: 'local-nsec-auth-disabled' };
+        }
+        if (this.accountManager?.getAccountType(pubkeyHex) !== 'nsec') {
+            return { success: false, error: 'account_not_found' };
+        }
+
+        const { keyManager } = this.runtime;
+        try {
+            const secretKey = this.readKeyInMemory(pubkeyHex);
+            if (!secretKey) return { success: false, error: 'secret_key_unavailable' };
+
+            const stored = keyManager.readStoredKey(pubkeyHex);
+            if (stored.status === 'error') return { success: false, error: 'credential_read_failed' };
+
+            if (stored.status === 'encrypted' && options.storage !== 'none') {
+                const confirmed = await this.decryptForAccount(
+                    pubkeyHex,
+                    stored.ncryptsec,
+                    options.currentPassword ?? '',
+                );
+                if (!confirmed.ok) return { success: false, error: confirmed.error };
+            }
+
+            if (options.storage === 'none') {
+                if (stored.status !== 'missing'
+                    && keyManager.removeStoredKeyForMigration(pubkeyHex).status !== 'removed') {
+                    return { success: false, error: 'error_saving' };
+                }
+                keyManager.rememberUnlockedKey(pubkeyHex, secretKey);
+                return { success: true, pubkeyHex };
+            }
+
+            let valueToStore = secretKey;
+            if (options.storage === 'encrypted') {
+                const previousKeySecurityByte = stored.status === 'encrypted'
+                    ? readNcryptsecParams(stored.ncryptsec)?.keySecurityByte
+                    : undefined;
+                const encrypted = await this.encryptSecretKey(
+                    secretKey,
+                    options.password,
+                    isKeySecurityByte(previousKeySecurityByte)
+                        ? previousKeySecurityByte
+                        : NIP49_KEY_SECURITY_BYTE_INSECURE,
+                );
+                if (!encrypted.ok) return { success: false, error: encrypted.error };
+                valueToStore = encrypted.ncryptsec;
+            }
+
+            if (keyManager.writeStoredKeyForMigration(pubkeyHex, valueToStore).status !== 'saved') {
+                return { success: false, error: 'error_saving' };
+            }
+            if (options.storage === 'plain') {
+                keyManager.forgetUnlockedKey(pubkeyHex);
+            } else {
+                keyManager.rememberUnlockedKey(pubkeyHex, secretKey);
+            }
+            return { success: true, pubkeyHex };
+        } catch {
+            this.runtime.console.error('鍵の保存方式の変更中にエラー', {
+                stage: 'change-secret-key-storage',
+                reason: 'unexpected',
+            });
+            return { success: false, error: 'error_saving' };
+        }
+    }
+
+    /**
+     * Saves the key as `persisted` says, records the account, and only then
+     * gives the key to the session, so a failure cannot leave another
+     * account's session signing with this key.
+     */
+    private async commitNsecLogin(
+        secretKey: string,
+        derived: PublicKeyData,
+        persisted: PersistedSecretKey,
+    ): Promise<AuthResult> {
+        const { keyManager } = this.runtime;
+        const existingKey = keyManager.readStoredKey(derived.hex);
+        if (existingKey.status === 'error') {
+            return { success: false, error: 'error_saving' };
+        }
+
+        const valueToStore = persisted.kind === 'plain'
+            ? secretKey
+            : persisted.kind === 'encrypted' ? persisted.ncryptsec : null;
+        let wroteKey = false;
+        if (valueToStore !== null) {
+            const keyAlreadyStored = (existingKey.status === 'found' && existingKey.secretKey === valueToStore)
+                || (existingKey.status === 'encrypted' && existingKey.ncryptsec === valueToStore);
+            if (!keyAlreadyStored) {
+                if (keyManager.writeStoredKeyForMigration(derived.hex, valueToStore).status !== 'saved') {
+                    return { success: false, error: 'error_saving' };
+                }
+                wroteKey = true;
+            }
+        } else if (
+            existingKey.status !== 'missing'
+            && keyManager.removeStoredKeyForMigration(derived.hex).status !== 'removed'
+        ) {
+            return { success: false, error: 'error_saving' };
+        }
+
+        let previousType: StoredAccount['type'] | null;
+        try {
+            previousType = this.recordAccount(derived.hex, 'nsec');
+        } catch {
+            // Never leave a secret key in storage without an account record.
+            if (existingKey.status === 'missing' && wroteKey) {
+                keyManager.removeStoredKeyForMigration(derived.hex);
+            }
+            this.runtime.console.error('nsec認証処理中にエラー', {
+                stage: 'account-record',
+                reason: 'unexpected',
+            });
+            return { success: false, error: 'error_saving' };
+        }
+
+        if (persisted.kind === 'plain') {
+            keyManager.forgetUnlockedKey(derived.hex);
+        } else {
+            keyManager.rememberUnlockedKey(derived.hex, secretKey);
+        }
+        keyManager.setCurrentSecretKey(secretKey);
+        this.runtime.setNsecAuthFn(derived.hex, derived.npub, derived.nprofile);
+        await this.cleanupReplacedAuthData(derived.hex, previousType, 'nsec');
+        return { success: true, pubkeyHex: derived.hex };
+    }
+
+    /** The account's nsec held in this tab: the session key, an unlocked key, or a plain saved key. */
+    private readKeyInMemory(pubkeyHex: string): string | null {
+        const { keyManager } = this.runtime;
+        const belongsToAccount = (key: string | null): key is string =>
+            !!key && keyManager.isValidNsec(key) && keyManager.derivePublicKey(key).hex === pubkeyHex;
+
+        const currentKey = keyManager.getFromStore();
+        if (belongsToAccount(currentKey)) return currentKey;
+        const unlockedKey = keyManager.getUnlockedKey(pubkeyHex);
+        if (belongsToAccount(unlockedKey)) return unlockedKey;
+        const stored = keyManager.readStoredKey(pubkeyHex);
+        return stored.status === 'found' && belongsToAccount(stored.secretKey) ? stored.secretKey : null;
+    }
+
+    private async encryptSecretKey(
+        secretKey: string,
+        password: string | undefined,
+        keySecurityByte: Nip49KeySecurityByte,
+    ): Promise<Nip49Outcome<{ ncryptsec: string }>> {
+        const codec = this.runtime.nip49Codec;
+        if (!codec) return { ok: false, error: 'nip49_unavailable' };
+        if (!password || [...password.normalize('NFKC')].length < NIP49_MIN_PASSWORD_LENGTH) {
+            return { ok: false, error: 'password_too_short' };
+        }
+
+        const decoded = nip19.decode(secretKey);
+        if (decoded.type !== 'nsec') return { ok: false, error: 'invalid_secret' };
+        try {
+            const ncryptsec = await codec.encrypt(decoded.data, password, {
+                logN: NIP49_ENCRYPT_LOG_N,
+                keySecurityByte,
+            });
+            return { ok: true, ncryptsec };
+        } catch (error) {
+            return { ok: false, error: toNip49AuthError(error) };
+        }
+    }
+
+    private async decryptToNsec(
+        ncryptsec: string,
+        password: string,
+    ): Promise<Nip49Outcome<{ secretKey: string }>> {
+        const codec = this.runtime.nip49Codec;
+        if (!codec) return { ok: false, error: 'nip49_unavailable' };
+        try {
+            const bytes = await decryptNcryptsec(codec, ncryptsec, password);
+            const secretKey = nip19.nsecEncode(bytes);
+            bytes.fill(0);
+            return { ok: true, secretKey };
+        } catch (error) {
+            return { ok: false, error: toNip49AuthError(error) };
+        }
+    }
+
+    /** Decrypts an account's ncryptsec and checks that the key is that account's. */
+    private async decryptForAccount(
+        pubkeyHex: string,
+        ncryptsec: string,
+        password: string,
+    ): Promise<Nip49Outcome<{ secretKey: string }>> {
+        const decrypted = await this.decryptToNsec(ncryptsec, password);
+        if (!decrypted.ok) return decrypted;
+        return this.runtime.keyManager.derivePublicKey(decrypted.secretKey).hex === pubkeyHex
+            ? decrypted
+            : { ok: false, error: 'identity_mismatch' };
     }
 
     // --- NIP-07認証 ---
@@ -367,6 +663,8 @@ export class AuthService {
                 }
             }
 
+            this.runtime.keyManager.forgetUnlockedKey(pubkeyHex);
+
             // per-accountデータを削除
             await this.accountManager?.cleanupAccountData(pubkeyHex);
 
@@ -401,6 +699,7 @@ export class AuthService {
             await this.runtime.nip46Svc.disconnect();
         }
 
+        this.runtime.keyManager.forgetUnlockedKey();
         await resetManagedAccountData({
             localStorage: this.runtime.localStorage,
             indexedDB: this.runtime.indexedDB,
@@ -590,7 +889,10 @@ export class AuthService {
         if (previousType === 'nsec') {
             cleanupActions.push({
                 target: 'nsec-credential',
-                run: () => this.runtime.localStorage.removeItem(getNsecStorageKey(pubkeyHex)),
+                run: () => {
+                    this.runtime.keyManager.forgetUnlockedKey(pubkeyHex);
+                    this.runtime.localStorage.removeItem(getNsecStorageKey(pubkeyHex));
+                },
             });
         } else if (previousType === 'nip46') {
             cleanupActions.push(
