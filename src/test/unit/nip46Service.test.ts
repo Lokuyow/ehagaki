@@ -27,6 +27,13 @@ const EXPECTED_NIP46_CLIENT_METADATA = {
     image: 'https://lokuyow.github.io/ehagaki/ehagaki_icon.webp',
 };
 
+/** The loaded protocol runtime behind the facade, for checks on its internal state. */
+function runtimeOf(service: Nip46Service): any {
+    const runtime = (service as any).runtime;
+    if (!runtime) throw new Error('The NIP-46 runtime has not been loaded');
+    return runtime;
+}
+
 describe('NIP46_REQUESTED_PERMISSIONS', () => {
     it('requests both upload preference kinds without wildcard signing permission', () => {
         expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:10063');
@@ -2970,6 +2977,18 @@ describe('Nip46Service', () => {
             expect(Nip46Service.loadSession(mockStorage, session.userPubkey)).toEqual(session);
         });
 
+        it('検証中のsessionも、そのアカウントのsessionとして扱い、disconnect後は扱わない', async () => {
+            const identity = createDeferred<string>();
+            await restoreWithSigner(createMockNostrConnectSigner({ getPublicKeyPromise: identity.promise }));
+
+            expect(service.isConnected()).toBe(false);
+            expect(service.hasSessionFor(session.userPubkey)).toBe(true);
+            expect(service.hasSessionFor(TEST_USER_PUBKEY)).toBe(false);
+
+            await service.disconnect();
+            expect(service.hasSessionFor(session.userPubkey)).toBe(false);
+        });
+
         it('利用可能なrelayがないsessionは復元せず失敗する', async () => {
             const { BunkerSigner } = await import('nostr-tools/nip46');
 
@@ -3343,7 +3362,7 @@ describe('Nip46Service', () => {
             expect(mockSigner.close).toHaveBeenCalledOnce();
             expect(service.getSigner()).toBeNull();
             expect(service.getUserPubkey()).toBeNull();
-            expect((service as any).currentSession).toEqual(sessionData);
+            expect(runtimeOf(service).currentSession).toEqual(sessionData);
             expect(Nip46Service.loadSession(mockStorage, sessionData.userPubkey)).toEqual(sessionData);
         });
 
@@ -3373,7 +3392,7 @@ describe('Nip46Service', () => {
             expect(candidate.close).toHaveBeenCalledOnce();
             expect(mockSigner.close).toHaveBeenCalledOnce();
             expect(service.getSigner()).toBeNull();
-            expect((service as any).currentSession).toEqual(sessionData);
+            expect(runtimeOf(service).currentSession).toEqual(sessionData);
         });
 
         it('bindingのみ変更されたrebuild candidateは保存もcommitもせず旧runtimeを無効化する', async () => {
@@ -3412,18 +3431,18 @@ describe('Nip46Service', () => {
             expect(candidate.close).toHaveBeenCalledOnce();
             expect(candidatePool.destroy).toHaveBeenCalledOnce();
             expect(mockSigner.close).toHaveBeenCalledOnce();
-            expect((service as any).currentSession).toEqual(sessionData);
-            expect((service as any).persistenceBinding.storage).toBe(bindingB);
+            expect(runtimeOf(service).currentSession).toEqual(sessionData);
+            expect(runtimeOf(service).persistenceBinding.storage).toBe(bindingB);
         });
     });
 
     describe('getSignerForSession', () => {
         it('runtime signerがない場合は1回だけ再構築する', async () => {
             const { BunkerSigner, pubkey } = await connectService();
-            (service as any).signerAdapter = null;
+            runtimeOf(service).signerAdapter = null;
             const candidate = createMockNostrConnectSigner({ getPublicKeyResult: pubkey });
             vi.mocked(BunkerSigner.fromBunker).mockReturnValue(candidate as any);
-            const ensureSpy = vi.spyOn(service, 'ensureConnection');
+            const ensureSpy = vi.spyOn(runtimeOf(service), 'ensureConnection');
 
             const signer = await service.getSignerForSession(pubkey);
             expect(signer).toBe(service.getSigner());
@@ -3463,7 +3482,7 @@ describe('Nip46Service', () => {
 
         it('operationなしでは同一sessionのruntime signerを即時返す', async () => {
             const { pubkey } = await connectService();
-            const ensureSpy = vi.spyOn(service, 'ensureConnection');
+            const ensureSpy = vi.spyOn(runtimeOf(service), 'ensureConnection');
 
             const signer = await service.getSignerForSession(pubkey);
 
@@ -3473,7 +3492,7 @@ describe('Nip46Service', () => {
 
         it('expectedPubkey不一致またはcurrentSessionなしでは再接続しない', async () => {
             await connectService();
-            const ensureSpy = vi.spyOn(service, 'ensureConnection');
+            const ensureSpy = vi.spyOn(runtimeOf(service), 'ensureConnection');
 
             expect(await service.getSignerForSession('different-pubkey')).toBeNull();
             await service.disconnect();
@@ -3496,7 +3515,7 @@ describe('Nip46Service', () => {
                 close: vi.fn().mockResolvedValue(undefined),
             };
             (BunkerSigner.fromBunker as any).mockReturnValue(rebuiltSigner);
-            const ensureSpy = vi.spyOn(service, 'ensureConnection');
+            const ensureSpy = vi.spyOn(runtimeOf(service), 'ensureConnection');
 
             const visibilityRecovery = service.ensureConnection();
             const signerPromise = service.getSignerForSession(pubkey);

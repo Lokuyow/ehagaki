@@ -19,10 +19,12 @@ type PostHistoryDialogComponent = typeof import("../components/PostHistoryDialog
 type ComposerTargetDialogComponent = typeof import("../components/ComposerTargetDialog.svelte").default;
 type CustomEmojiPickerComponent = typeof import("../components/CustomEmojiPicker.svelte").default;
 type ChannelContextPreviewComponent = typeof import("../components/ChannelContextPreview.svelte").default;
+type UnlockDialogComponent = typeof import("../components/UnlockDialog.svelte").default;
 
 export type AppComponentKey =
     | "post"
     | "login"
+    | "unlock"
     | "profile"
     | "settings"
     | "welcome"
@@ -45,6 +47,7 @@ export interface AppComponentLoadFailure {
 export interface AppComponentLoaders {
     loadPostComponent(): Promise<void>;
     loadLoginDialog(): Promise<void>;
+    loadUnlockDialog(): Promise<void>;
     loadProfileDialog(): Promise<void>;
     loadSettingsDialog(): Promise<void>;
     loadWelcomeDialog(): Promise<void>;
@@ -62,7 +65,9 @@ export interface AppComponentLoaderTargets {
     isStaleAssetReloadRequired(): boolean;
     onLoadFailure(failure: AppComponentLoadFailure): void;
     setPostComponent(component: PostComponent): void;
+    prepareLoginDialog?(): Promise<void>;
     setLoginDialogComponent(component: LoginDialogComponent): void;
+    setUnlockDialogComponent?(component: UnlockDialogComponent): void;
     setProfileComponent(component: ProfileComponent): void;
     setSettingsDialogComponent(component: SettingsDialogComponent): void;
     setWelcomeDialogComponent(component: WelcomeDialogComponent): void;
@@ -99,7 +104,18 @@ export function createAppComponentLoaders(
     );
     const loadLoginDialogModule = createComponentLoader(
         "login",
-        () => import("../components/LoginDialog.svelte"),
+        async () => {
+            const [dialogModule] = await Promise.all([
+                import("../components/LoginDialog.svelte"),
+                targets.prepareLoginDialog?.() ?? Promise.resolve(),
+            ]);
+            return dialogModule;
+        },
+        commonOptions,
+    );
+    const loadUnlockDialogModule = createComponentLoader(
+        "unlock",
+        () => import("../components/UnlockDialog.svelte"),
         commonOptions,
     );
     const loadProfileComponentModule = createComponentLoader(
@@ -167,6 +183,13 @@ export function createAppComponentLoaders(
             applyLoadResult(
                 await loadLoginDialogModule(),
                 targets.setLoginDialogComponent,
+                targets.onLoadFailure,
+            );
+        },
+        async loadUnlockDialog() {
+            applyLoadResult(
+                await loadUnlockDialogModule(),
+                (component) => targets.setUnlockDialogComponent?.(component),
                 targets.onLoadFailure,
             );
         },

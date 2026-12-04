@@ -1,7 +1,7 @@
 <script lang="ts">
     import { _ } from "svelte-i18n";
     import Button from "./Button.svelte";
-    import { nosskey } from "../lib/nosskeyService.svelte";
+    import { clearNosskeyNotice, nosskeyUiState } from "../lib/nosskeyBridge.svelte";
 
     interface Props {
         onReconnect?: () => void;
@@ -13,22 +13,22 @@
     const accountHelpNotices = ["no_key", "identity_mismatch", "signing_failed", "passkey_failed", "passkey_prf_unavailable"];
 </script>
 
-{#if nosskey.state.notice && !nosskey.state.visible}
+{#if nosskeyUiState.notice && !nosskeyUiState.visible}
     <div class="nosskey-notice-box" role="alert">
-        <p class="nosskey-notice-message">{$_(`nosskey.${nosskey.state.notice}`)}</p>
+        <p class="nosskey-notice-message">{$_(`nosskey.${nosskeyUiState.notice}`)}</p>
         <div class="nosskey-notice-actions">
-            {#if accountHelpNotices.includes(nosskey.state.notice)}
+            {#if accountHelpNotices.includes(nosskeyUiState.notice)}
                 <a class="nosskey-notice-link" href="https://nosskey.app/" target="_blank" rel="noopener noreferrer">
                     <span>{$_("nosskey.open_site")}</span>
                     <span class="open-icon svg-icon" aria-hidden="true"></span>
                 </a>
             {/if}
-            {#if nosskey.state.notice === "identity_mismatch" && onReconnect}
+            {#if nosskeyUiState.notice === "identity_mismatch" && onReconnect}
                 <Button variant="primary" shape="rounded" className="nosskey-notice-button"
                     disabled={reconnecting} onClick={onReconnect}>{$_("nosskey.reconnect")}</Button>
             {/if}
             <Button variant="secondary" shape="rounded" className="nosskey-notice-button"
-                onClick={nosskey.clearNotice}>{$_("global.close")}</Button>
+                onClick={clearNosskeyNotice}>{$_("global.close")}</Button>
         </div>
     </div>
 {/if}

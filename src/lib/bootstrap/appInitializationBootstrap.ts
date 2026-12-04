@@ -77,11 +77,21 @@ export async function runAppInitializationBootstrap({
 
     reloadSettings();
     clearSharedMediaError();
+    const authInitPromise = Promise.resolve()
+        .then(() => initializeAuth())
+        .then(
+            (value) => ({ ok: true as const, value }),
+            (error: unknown) => ({ ok: false as const, error }),
+        );
     await waitForLocale();
     markLocaleInitialized();
 
     try {
-        let authResult = await initializeAuth();
+        const authInitOutcome = await authInitPromise;
+        if (!authInitOutcome.ok) {
+            throw authInitOutcome.error;
+        }
+        let authResult = authInitOutcome.value;
 
         if (resolveAuthenticatedSession) {
             try {

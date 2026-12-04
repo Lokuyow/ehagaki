@@ -3,7 +3,7 @@ import type { Authenticator } from "rx-nostr";
 import { keyManager } from "./appAuthSession";
 import { readSessionSecretKey } from "./auth/sessionSecretKey";
 import { nip46Service } from "./appNip46Service";
-import { nosskeySignerForSession } from "./nosskeyService.svelte";
+import { nosskeySignerForSession } from "./nosskeyBridge.svelte";
 import {
     createNip42Authenticator,
     NostrAuthService,

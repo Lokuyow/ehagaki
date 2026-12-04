@@ -104,8 +104,20 @@ export const secretKeyStore = {
 };
 
 // --- マルチアカウント管理 ---
+export type CachedAccountProfile = { name: string; displayName: string; picture: string };
+
 let accountList = $state<StoredAccount[]>([]);
-let accountProfileCache = $state<Map<string, { name: string; displayName: string; picture: string }>>(new Map());
+let accountProfileCache = $state<Map<string, CachedAccountProfile>>(new Map());
+
+function areCachedProfilesEqual(
+    a: CachedAccountProfile | undefined,
+    b: CachedAccountProfile,
+): boolean {
+    return a !== undefined
+        && a.name === b.name
+        && a.displayName === b.displayName
+        && a.picture === b.picture;
+}
 
 export const accountListStore = {
     get value() { return accountList; },
@@ -114,9 +126,30 @@ export const accountListStore = {
 
 export const accountProfileCacheStore = {
     get value() { return accountProfileCache; },
-    set: (cache: Map<string, { name: string; displayName: string; picture: string }>) => { accountProfileCache = cache; },
-    setProfile: (pubkeyHex: string, profile: { name: string; displayName: string; picture: string }) => {
-        accountProfileCache = new Map(accountProfileCache);
-        accountProfileCache.set(pubkeyHex, profile);
+    set: (cache: Map<string, CachedAccountProfile>) => { accountProfileCache = cache; },
+    setProfile: (pubkeyHex: string, profile: CachedAccountProfile) => {
+        if (areCachedProfilesEqual(accountProfileCache.get(pubkeyHex), profile)) {
+            return;
+        }
+        const next = new Map(accountProfileCache);
+        next.set(pubkeyHex, profile);
+        accountProfileCache = next;
+    },
+    setProfiles: (entries: ReadonlyArray<readonly [string, CachedAccountProfile]>) => {
+        if (entries.length === 0) {
+            return;
+        }
+        let next: Map<string, CachedAccountProfile> | null = null;
+        for (const [pubkeyHex, profile] of entries) {
+            const current = (next ?? accountProfileCache).get(pubkeyHex);
+            if (areCachedProfilesEqual(current, profile)) {
+                continue;
+            }
+            next ??= new Map(accountProfileCache);
+            next.set(pubkeyHex, profile);
+        }
+        if (next) {
+            accountProfileCache = next;
+        }
     }
 };

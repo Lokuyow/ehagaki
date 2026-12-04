@@ -1,5 +1,3 @@
-import { decrypt, encrypt } from 'nostr-tools/nip49';
-
 /** Cost (scrypt N = 2^LOG_N) used when eHagaki encrypts a key: 64 MiB of memory. */
 export const NIP49_ENCRYPT_LOG_N = 16;
 
@@ -164,8 +162,13 @@ export async function decryptNcryptsec(
  * inside a worker and uses it directly only where workers are unavailable.
  */
 export function createInlineNip49Codec(): Nip49Codec {
+    // scrypt is large, so it loads only when a key is encrypted or decrypted.
+    const loadNip49 = () => import('nostr-tools/nip49').catch(() => {
+        throw new Nip49Error('codec-failed');
+    });
     return {
         async encrypt(secretKey, password, options) {
+            const { encrypt } = await loadNip49();
             try {
                 return encrypt(secretKey, password, options.logN, options.keySecurityByte);
             } catch {
@@ -174,6 +177,8 @@ export function createInlineNip49Codec(): Nip49Codec {
         },
         async decrypt(ncryptsec, password) {
             if (!readNcryptsecParams(ncryptsec)) throw new Nip49Error('invalid-ncryptsec');
+            // A failed load is not a wrong password, so it is outside the try.
+            const { decrypt } = await loadNip49();
             try {
                 return decrypt(ncryptsec.trim(), password);
             } catch {
