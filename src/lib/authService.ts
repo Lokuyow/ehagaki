@@ -839,7 +839,8 @@ export class AuthService {
                         reason: 'unexpected',
                     });
                 }
-            } else if (accountType === 'nip46') {
+            } else if (accountType === 'nip46' && this.runtime.nip46Svc.hasSessionFor(pubkeyHex)) {
+                // Another NIP-46 account may own the live session; keep it.
                 try {
                     await this.runtime.nip46Svc.disconnect();
                 } catch {

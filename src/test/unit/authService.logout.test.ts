@@ -22,6 +22,7 @@ describe('AuthService.logoutAccount', () => {
 
     beforeEach(() => {
         vi.mocked(nip46Service.disconnect).mockReset().mockResolvedValue(undefined);
+        vi.mocked(nip46Service.hasSessionFor).mockReset().mockImplementation((pubkey) => pubkey === 'pubkey1');
         vi.mocked(parentClientAuthService.disconnect).mockReset();
         vi.mocked(parentClientAuthService.isConnected).mockReset().mockReturnValue(false);
         vi.mocked(parentClientAuthService.getUserPubkey).mockReset().mockReturnValue(null);
@@ -71,6 +72,20 @@ describe('AuthService.logoutAccount', () => {
         await authService.logoutAccount('pubkey1');
 
         expect(nip46Service.disconnect).toHaveBeenCalled();
+        expect(nip46Service.hasSessionFor).toHaveBeenCalledWith('pubkey1');
+    });
+
+    it('別のNIP-46アカウントが接続中なら、非アクティブなnip46アカウントのログアウトで切断しない', async () => {
+        // The active account's session must outlive another account's logout.
+        vi.mocked(nip46Service.hasSessionFor).mockImplementation((pubkey) => pubkey === 'active-nip46');
+        mockAccountManager.getAccountType.mockReturnValue('nip46');
+        mockAccountManager.removeAccount.mockReturnValue(undefined);
+
+        await expect(authService.logoutAccount('pubkey1')).resolves.toBeUndefined();
+
+        expect(nip46Service.disconnect).not.toHaveBeenCalled();
+        expect(mockAccountManager.cleanupAccountData).toHaveBeenCalledWith('pubkey1');
+        expect(mockAccountManager.removeAccount).toHaveBeenCalledWith('pubkey1');
     });
 
     it('parentClientアカウントのログアウト → parentClientAuthService.disconnect(true)呼出', async () => {

@@ -2970,6 +2970,18 @@ describe('Nip46Service', () => {
             expect(Nip46Service.loadSession(mockStorage, session.userPubkey)).toEqual(session);
         });
 
+        it('検証中のsessionも、そのアカウントのsessionとして扱い、disconnect後は扱わない', async () => {
+            const identity = createDeferred<string>();
+            await restoreWithSigner(createMockNostrConnectSigner({ getPublicKeyPromise: identity.promise }));
+
+            expect(service.isConnected()).toBe(false);
+            expect(service.hasSessionFor(session.userPubkey)).toBe(true);
+            expect(service.hasSessionFor(TEST_USER_PUBKEY)).toBe(false);
+
+            await service.disconnect();
+            expect(service.hasSessionFor(session.userPubkey)).toBe(false);
+        });
+
         it('利用可能なrelayがないsessionは復元せず失敗する', async () => {
             const { BunkerSigner } = await import('nostr-tools/nip46');
 

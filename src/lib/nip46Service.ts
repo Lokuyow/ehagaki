@@ -482,6 +482,11 @@ export class Nip46Service {
         return this.currentSession !== null;
     }
 
+    /** Whether the session this service holds (saved or live) belongs to the account. */
+    hasSessionFor(pubkeyHex: string): boolean {
+        return this.currentSession?.userPubkey === pubkeyHex || this.userPubkey === pubkeyHex;
+    }
+
     async connect(bunkerUrl: string, timeoutMs: number = 30000): Promise<string> {
         console.debug('[NIP-46] bunker connect parsing', {
             stage: 'start',

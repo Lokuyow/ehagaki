@@ -376,6 +376,7 @@ vi.mock('../../lib/appNip46Service', () => ({
         getSignerForSession: vi.fn().mockResolvedValue(null),
         getSigner: vi.fn().mockReturnValue(null),
         hasRecoverableSession: vi.fn().mockReturnValue(false),
+        hasSessionFor: vi.fn().mockReturnValue(false),
         ensureConnection: vi.fn().mockResolvedValue(true),
         setIdentityMismatchHandler: vi.fn(),
     },
