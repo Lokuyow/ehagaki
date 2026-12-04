@@ -282,13 +282,10 @@ test('a passkey unlocks an encrypted key after a reload until the protection is 
     expect(record).not.toContain(user.nsec);
     expect(await storedKey(page, user.pubkey)).toMatch(/^ncryptsec1/);
 
+    // After a reload the passkey is asked for without a click.
     await page.reload();
-    const dialog = unlockDialog(page);
-    await expect(dialog).toBeVisible({ timeout: 15000 });
-    await expectNoHorizontalOverflow(dialog);
-    await dialog.getByRole('button', { name: 'パスキーで解除' }).click();
-    await expect(dialog).toBeHidden({ timeout: 15000 });
-    await expect(account(page)).toBeVisible();
+    await expect(account(page)).toBeVisible({ timeout: 15000 });
+    await expect(unlockDialog(page)).toBeHidden();
 
     // Removing the protection also drops the passkey record.
     section = await openSecretKeySettings(page);
@@ -316,19 +313,22 @@ test('a key protected only by a passkey unlocks with it, or with the nsec, after
     await expect(section).toContainText('この端末にパスキーで保護して保存しています');
     await page.keyboard.press('Escape');
 
+    // After a reload the passkey is asked for without a click.
     await page.reload();
-    let dialog = unlockDialog(page);
+    await expect(account(page)).toBeVisible({ timeout: 15000 });
+    await expect(unlockDialog(page)).toBeHidden();
+
+    // When this browser cannot use the passkey, the nsec signs in and the passkey stays.
+    await page.addInitScript(() => {
+        PublicKeyCredential.getClientCapabilities = async () => ({ 'extension:prf': false });
+    });
+    await page.reload();
+    const dialog = unlockDialog(page);
     await expect(dialog).toBeVisible({ timeout: 15000 });
     await expectNoHorizontalOverflow(dialog);
+    await expect(dialog).toContainText('このブラウザではパスキーを使えません');
+    await expect(dialog.getByRole('button', { name: 'パスキーで解除' })).toBeHidden();
     await expect(dialog.locator('#unlockInput')).toHaveAttribute('autocomplete', 'off');
-    await dialog.getByRole('button', { name: 'パスキーで解除' }).click();
-    await expect(dialog).toBeHidden({ timeout: 15000 });
-    await expect(account(page)).toBeVisible();
-
-    // When the passkey cannot be used, the nsec signs in and the passkey stays.
-    await page.reload();
-    dialog = unlockDialog(page);
-    await expect(dialog).toBeVisible({ timeout: 15000 });
     await setValue(dialog.locator('#unlockInput'), user.nsec);
     await dialog.locator('.unlock-btn').click();
     await expect(dialog).toBeHidden({ timeout: 15000 });
