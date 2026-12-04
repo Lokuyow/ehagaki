@@ -770,6 +770,21 @@ export function usePostHistoryListing({
             && requestId === loadRequestId;
     }
 
+    /**
+     * A sparse page read for `windowPosts` may join only that window. Paths
+     * such as patchDeletedPost replace loadedPosts without a new load
+     * request; joining the stale window would drop their change, and
+     * availability measured for it would not describe the current one.
+     */
+    function isCurrentSparsePageLoad(
+        pubkeyHex: string,
+        requestId: number,
+        windowPosts: PostHistoryRecord[],
+    ): boolean {
+        return isCurrentPostHistoryLoad(pubkeyHex, requestId)
+            && state.loadedPosts === windowPosts;
+    }
+
     function resetFirstPostPaintState(): void {
         hasCompletedFirstPostPaint = false;
         mediaPrefetchReady = false;
@@ -2505,7 +2520,7 @@ export function usePostHistoryListing({
             limit: pageSize,
         });
 
-        if (!getShow() || requestId !== loadRequestId) {
+        if (!isCurrentSparsePageLoad(pubkeyHex, requestId, currentLoadedPosts)) {
             return false;
         }
 
@@ -2559,7 +2574,7 @@ export function usePostHistoryListing({
             limit: pageSize,
         });
 
-        if (!getShow() || requestId !== loadRequestId) {
+        if (!isCurrentSparsePageLoad(pubkeyHex, requestId, currentLoadedPosts)) {
             return false;
         }
 
@@ -3339,7 +3354,8 @@ export function usePostHistoryListing({
     async function loadNewerSparsePosts(): Promise<boolean> {
         clearContiguousProgress();
         const pubkeyHex = getPubkeyHex();
-        const newestCursor = toTimelineCursor(state.loadedPosts[0]);
+        const currentLoadedPosts = state.loadedPosts;
+        const newestCursor = toTimelineCursor(currentLoadedPosts[0]);
         if (!pubkeyHex || !newestCursor || typeof state.visibleUntil !== "number") {
             return false;
         }
@@ -3352,7 +3368,7 @@ export function usePostHistoryListing({
             direction: "newer",
             limit: pageSize,
         });
-        if (!getShow() || requestId !== loadRequestId) {
+        if (!isCurrentSparsePageLoad(pubkeyHex, requestId, currentLoadedPosts)) {
             return false;
         }
 
@@ -3362,7 +3378,7 @@ export function usePostHistoryListing({
         }
 
         const nextPosts = trimVisiblePosts(
-            [...newerPosts, ...state.loadedPosts],
+            [...newerPosts, ...currentLoadedPosts],
             "newer",
         );
         state.loadedPosts = nextPosts;
