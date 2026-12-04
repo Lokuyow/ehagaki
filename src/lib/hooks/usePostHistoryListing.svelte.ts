@@ -2352,22 +2352,23 @@ export function usePostHistoryListing({
     ): Promise<boolean> {
         clearContiguousProgress();
         const currentLoadedPosts = state.loadedPosts;
-        const oldestCreatedAt =
-            currentLoadedPosts.length > 0
-                ? currentLoadedPosts[currentLoadedPosts.length - 1]?.createdAt ?? null
-                : null;
-        if (typeof oldestCreatedAt !== "number") {
+        const oldestCursor = toTimelineCursor(
+            currentLoadedPosts[currentLoadedPosts.length - 1],
+        );
+        if (!oldestCursor) {
             return false;
         }
 
-        const olderPosts = await postHistoryRepository.getVisibleChunkFromCreatedAt({
+        // Continue from the timeline cursor, the same query that
+        // refreshTimelineAvailability uses for jump sparse. A created_at
+        // bound skips posts sharing the oldest post's second, and with no
+        // older post it falls back to the oldest chunk, duplicating posts
+        // that are already shown.
+        const olderPosts = await postHistoryRepository.getOlderVisibleChunk({
             pubkeyHex,
-            visibleUntil: state.visibleUntil,
-            createdAt: Math.max(0, oldestCreatedAt - 1),
+            visibleUntil: null,
+            cursor: oldestCursor,
             limit: pageSize,
-            query: {
-                contiguous: false,
-            },
         });
 
         if (!getShow() || requestId !== loadRequestId) {

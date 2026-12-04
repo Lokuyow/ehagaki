@@ -1038,11 +1038,12 @@ describe('PostHistoryDialog timeline navigation', () => {
 
         await waitFor(() => {
             expect(screen.getByText('jump route 古い投稿')).toBeTruthy();
-            expect(repositoryMock.getVisibleChunkFromCreatedAt).toHaveBeenLastCalledWith(
+            expect(repositoryMock.getOlderVisibleChunk).toHaveBeenCalledWith(
                 expect.objectContaining({
                     pubkeyHex: PUBKEY_HEX,
-                    createdAt: jumpTarget.createdAt - 1,
-                    query: { contiguous: false },
+                    visibleUntil: null,
+                    cursor: expect.objectContaining({ eventId: jumpTarget.eventId }),
+                    limit: 50,
                 }),
             );
             expect(screen.getByRole('button', { name: '新しい投稿を表示' })).toBeTruthy();
@@ -1343,15 +1344,102 @@ describe('PostHistoryDialog timeline navigation', () => {
         await fireEvent.click(screen.getByRole('button', { name: 'さらに古い投稿を表示' }));
 
         await waitFor(() => expect(screen.getByText('null frontier 古い投稿')).toBeTruthy());
-        expect(repositoryMock.getVisibleChunkFromCreatedAt).toHaveBeenLastCalledWith(
+        expect(repositoryMock.getOlderVisibleChunk).toHaveBeenCalledWith(
             expect.objectContaining({
                 pubkeyHex: PUBKEY_HEX,
-                createdAt: jumpTarget.createdAt - 1,
-                visibleUntil: 0,
-                query: { contiguous: false },
+                visibleUntil: null,
+                cursor: expect.objectContaining({ eventId: jumpTarget.eventId }),
+                limit: 50,
             }),
         );
         expect(repositoryMock.getSparseChunk).not.toHaveBeenCalled();
+
+        view.unmount();
+    });
+
+    it('jump sparse で同じ秒の古い投稿も 1 回ずつ読み込み、表示済みの投稿を重複させない', async () => {
+        const newest = createRecord({
+            eventId: 'f'.repeat(64),
+            content: 'same second 最新',
+            createdAt: 1_700_000_000,
+            postedAt: 1_700_000_000_000,
+        });
+        // Same created_at second. The timeline order breaks the tie by
+        // eventId, so the target is newer and the tie is the next older post.
+        const jumpTarget = createRecord({
+            eventId: 'b'.repeat(64),
+            content: 'same second 対象',
+            createdAt: 1_600_000_000,
+            postedAt: 1_600_000_000_000,
+        });
+        const sameSecondOlder = createRecord({
+            eventId: 'a'.repeat(64),
+            content: 'same second 同時刻の古い投稿',
+            createdAt: 1_600_000_000,
+            postedAt: 1_600_000_000_000,
+        });
+        const timeline = [newest, jumpTarget, sameSecondOlder];
+        const indexOfCursor = (cursor: { eventId: string }) =>
+            timeline.findIndex((post) => post.eventId === cursor.eventId);
+
+        repositoryMock.countForPubkey.mockResolvedValue(timeline.length);
+        repositoryMock.getLatestVisibleChunk.mockResolvedValue([newest]);
+        repositoryMock.getNewerVisibleChunk.mockImplementation(
+            async ({ cursor, limit }: { cursor: { eventId: string }; limit: number }) =>
+                timeline.slice(0, indexOfCursor(cursor)).slice(-limit),
+        );
+        repositoryMock.getOlderVisibleChunk.mockImplementation(
+            async ({ cursor, limit }: { cursor: { eventId: string }; limit: number }) =>
+                timeline.slice(indexOfCursor(cursor) + 1, indexOfCursor(cursor) + 1 + limit),
+        );
+        // Follows DexiePostHistoryRepository: the newest post at or before
+        // createdAt and older posts after it, or the oldest posts when none
+        // matches.
+        // The first two reads are the date jump: a contiguous miss, then a
+        // sparse page that ends exactly at the target, leaving the tie unloaded.
+        repositoryMock.getVisibleChunkFromCreatedAt
+            .mockResolvedValueOnce([newest])
+            .mockResolvedValueOnce([jumpTarget])
+            .mockImplementation(async ({ createdAt, limit }: { createdAt: number; limit: number }) => {
+                const anchorIndex = timeline.findIndex((post) => post.createdAt <= createdAt);
+                return anchorIndex < 0
+                    ? timeline.slice(-limit)
+                    : timeline.slice(anchorIndex, anchorIndex + limit);
+            });
+        jumpCacheAnchorRepositoryMock.hasNearbyAnchorForPubkey.mockResolvedValue(true);
+
+        const view = render(PostHistoryDialog, {
+            props: {
+                show: true,
+                onClose: vi.fn(),
+                pubkeyHex: PUBKEY_HEX,
+            },
+        });
+
+        await waitFor(() => expect(screen.getByText('same second 最新')).toBeTruthy());
+        await openJumpDatePanel();
+        await setJumpDateValue('2020-09-13');
+        await fireEvent.click(getJumpDateSubmitButton());
+
+        await waitFor(() => {
+            expect(screen.getByText('same second 対象')).toBeTruthy();
+            expect(screen.queryByText('same second 最新')).toBeNull();
+            expect(screen.getByRole('button', { name: 'さらに古い投稿を表示' })).toBeTruthy();
+        });
+        expect(screen.queryByText('same second 同時刻の古い投稿')).toBeNull();
+
+        await fireEvent.click(screen.getByRole('button', { name: 'さらに古い投稿を表示' }));
+
+        await waitFor(() => {
+            expect(screen.getByText('same second 同時刻の古い投稿')).toBeTruthy();
+        });
+        const renderedContents = Array.from(
+            getHistoryContainer().querySelectorAll<HTMLElement>('.post-history-item'),
+        ).map((item) => item.textContent ?? '');
+        expect(renderedContents).toHaveLength(2);
+        expect(renderedContents[0]).toContain('same second 対象');
+        expect(renderedContents[1]).toContain('same second 同時刻の古い投稿');
+        expect(screen.queryByText('same second 最新')).toBeNull();
 
         view.unmount();
     });
