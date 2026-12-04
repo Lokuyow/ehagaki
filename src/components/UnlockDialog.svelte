@@ -1,3 +1,16 @@
+<script lang="ts" module>
+    import type { AccountAuthType } from "../lib/types";
+
+    export interface UnlockDialogOtherAccount {
+        pubkeyHex: string;
+        type: AccountAuthType;
+        displayName: string;
+        picture: string;
+        /** How an nsec account keeps its key, for its label. */
+        keyStorage: string | null;
+    }
+</script>
+
 <script lang="ts">
     import { _ } from "svelte-i18n";
     import { Dialog } from "bits-ui";
@@ -5,6 +18,8 @@
     import Button from "./Button.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
+    import ProfileAvatar from "./ProfileAvatar.svelte";
+    import { getAccountLoginMethodLabelKeys } from "../lib/accountLoginMethodLabel";
     import { useDialogHistory } from "../lib/hooks/useDialogHistory.svelte";
     import { useOnDialogOpen } from "../lib/hooks/useOnDialogOpen.svelte";
     import { derivePublicKeyFromNsec, formatShortNpub, isValidNsec } from "../lib/utils/nostrUtils";
@@ -24,6 +39,9 @@
         passkeyAvailable?: boolean;
         /** Resolves with an error code, or undefined once the account is unlocked. */
         onUnlockWithPasskey?: () => Promise<string | undefined>;
+        /** Saved accounts the user can sign in with instead of this one. */
+        otherAccounts?: UnlockDialogOtherAccount[];
+        onSwitchAccount?: (pubkeyHex: string) => void;
     }
 
     let {
@@ -36,6 +54,8 @@
         onUseAnotherMethod,
         passkeyAvailable = false,
         onUnlockWithPasskey,
+        otherAccounts = [],
+        onSwitchAccount,
     }: Props = $props();
 
     let value = $state("");
@@ -229,7 +249,7 @@
             />
             <label class="show-value">
                 <input type="checkbox" bind:checked={showValue} />
-                {$_("loginDialog.show_password")}
+                {$_(mode === "password" ? "loginDialog.show_password" : "unlockDialog.show_secret_key")}
             </label>
 
             {#if errorMessage}
@@ -265,6 +285,50 @@
         >
             {$_("unlockDialog.use_another_method")}
         </Button>
+
+        {#if otherAccounts.length > 0 && onSwitchAccount}
+            <section class="other-accounts" aria-labelledby="unlock-other-accounts-label">
+                <h3 id="unlock-other-accounts-label" class="other-accounts-label">
+                    {$_("unlockDialog.other_accounts")}
+                </h3>
+                <ul class="other-account-list">
+                    {#each otherAccounts as account (account.pubkeyHex)}
+                        <li>
+                            <button
+                                type="button"
+                                class="other-account-button"
+                                disabled={isUnlocking}
+                                onclick={() => onSwitchAccount(account.pubkeyHex)}
+                            >
+                                <ProfileAvatar
+                                    pubkeyHex={account.pubkeyHex}
+                                    displayName={account.displayName}
+                                    src={account.picture}
+                                    alt={account.displayName || $_("profileDialog.profile_image_alt")}
+                                    rootClassName="other-account-avatar"
+                                    imageClassName="other-account-avatar-img"
+                                    fallbackClassName="other-account-avatar-placeholder"
+                                    fallbackAriaLabel={$_("profileDialog.profile_image_fallback")}
+                                />
+                                <span class="other-account-details">
+                                    <span class="other-account-name-row">
+                                        <span class="other-account-name">
+                                            {account.displayName || $_("profileDialog.anonymous")}
+                                        </span>
+                                        <span class="other-account-npub">{formatShortNpub(account.pubkeyHex)}</span>
+                                    </span>
+                                    <span class="other-account-method">
+                                        {getAccountLoginMethodLabelKeys(account.type, { keyStorage: account.keyStorage })
+                                            .map((key) => $_(key))
+                                            .join(" · ")}
+                                    </span>
+                                </span>
+                            </button>
+                        </li>
+                    {/each}
+                </ul>
+            </section>
+        {/if}
     </div>
 
     {#snippet footer()}
@@ -289,6 +353,8 @@
         display: flex;
         flex-direction: column;
         gap: 12px;
+        /* Fill the dialog instead of growing to a long account name. */
+        align-self: stretch;
         min-width: 0;
     }
 
@@ -404,6 +470,103 @@
         content: "";
         flex: 1;
         border-top: 1px solid var(--border-hr);
+    }
+
+    .other-accounts {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border-hr);
+    }
+
+    .other-accounts-label {
+        margin: 0;
+        font-size: 0.875rem;
+        font-weight: 600;
+    }
+
+    .other-account-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .other-account-button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        min-width: 0;
+        min-height: 50px;
+        padding: 6px 8px;
+        border: none;
+        border-radius: 8px;
+        background-color: var(--btn-bg);
+        color: inherit;
+        font: inherit;
+        text-align: start;
+        cursor: pointer;
+
+        &:disabled {
+            cursor: default;
+            opacity: 0.6;
+        }
+    }
+
+    :global(.other-account-avatar) {
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        overflow: hidden;
+        flex-shrink: 0;
+    }
+
+    :global(.other-account-avatar-img),
+    :global(.other-account-avatar-placeholder) {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .other-account-details {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        flex: 1;
+    }
+
+    .other-account-name-row {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        min-width: 0;
+    }
+
+    .other-account-name {
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+    }
+
+    .other-account-npub {
+        font-family: monospace;
+        font-size: 0.7rem;
+        color: var(--text-light);
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+
+    .other-account-method {
+        font-size: 0.75rem;
+        color: var(--text-light);
+        overflow-wrap: anywhere;
     }
 
     :global(.unlock-dialog .passkey-unlock-btn) {

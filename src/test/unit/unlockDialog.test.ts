@@ -101,4 +101,39 @@ describe('UnlockDialog', () => {
         renderDialog('password', createAccount().pubkey);
         expect(screen.queryByRole('button', { name: 'パスキーで解除' })).toBeNull();
     });
+
+    it('lists the other saved accounts and switches to the chosen one', async () => {
+        const locked = createAccount();
+        const plain = createAccount();
+        const extension = createAccount();
+        const onSwitchAccount = vi.fn();
+        render(UnlockDialog, {
+            props: {
+                show: true,
+                pubkeyHex: locked.pubkey,
+                mode: 'secret-key',
+                onClose: vi.fn(),
+                onUnlock: vi.fn(),
+                onUseAnotherMethod: vi.fn(),
+                otherAccounts: [
+                    { pubkeyHex: plain.pubkey, type: 'nsec', displayName: 'Bob', picture: '', keyStorage: 'encrypted' },
+                    { pubkeyHex: extension.pubkey, type: 'nip07', displayName: '', picture: '', keyStorage: null },
+                ],
+                onSwitchAccount,
+            },
+        });
+
+        expect(screen.getByRole('heading', { name: 'ほかのアカウントでログイン' })).toBeTruthy();
+        expect(screen.getByText('秘密鍵を表示')).toBeTruthy();
+        const bob = screen.getByRole('button', { name: /Bob/ });
+        expect(bob.textContent).toContain('暗号化して保存');
+        await fireEvent.click(bob);
+        expect(onSwitchAccount).toHaveBeenCalledWith(plain.pubkey);
+    });
+
+    it('shows no account list without other accounts', () => {
+        renderDialog('password', createAccount().pubkey);
+        expect(screen.queryByRole('heading', { name: 'ほかのアカウントでログイン' })).toBeNull();
+        expect(screen.getByText('パスワードを表示')).toBeTruthy();
+    });
 });

@@ -262,6 +262,8 @@
     "unlock": "Unlock",
     "forgot_password": "If you forgot the password, enter your nsec again with another method, or remove this account from this device in your profile.",
     "use_another_method": "Log in another way",
+    "other_accounts": "Sign in with another account",
+    "show_secret_key": "Show secret key",
     "identity_mismatch": "This is not this account's secret key",
     "secret_key_label": "Secret key (nsec1...)",
     "unlock_with_passkey": "Unlock with passkey",
