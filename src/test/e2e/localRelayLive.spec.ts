@@ -172,6 +172,19 @@ async function readLocalBrowsingRanges(page: Page, pubkey: string, localUrl: str
 }
 
 const relayOlder = (page: Page) => page.getByRole("button", { name: "リレーから続きを取得", exact: true });
+/** Reaching the local end continues from relays automatically; this never presses the fallback button. */
+async function continueOlderFromRelays(page: Page, expectedContent: string) {
+    // Attached, not visible: approaching the bottom can leave the first fetched row off-screen.
+    const target = page.getByText(expectedContent, { exact: true });
+    await expect.poll(async () => {
+        if (await target.count() > 0) return true;
+        // Approach the bottom edge as a reader would; this starts the automatic fetch.
+        await page.locator(".post-history-container").evaluate(el => {
+            el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event("scroll", { bubbles: true }));
+        });
+        return await target.count() > 0;
+    }, { timeout: 30_000 }).toBe(true);
+}
 async function returnToLatest(page: Page, firstContent: string) {
     await page.locator(".post-history-latest-button").click();
     await expect(page.getByText(firstContent, { exact: true })).toBeVisible();
@@ -361,8 +374,8 @@ for (const restart of ["reopen", "reload"] as const) {
             if (restart === "reload") await page.reload(); else await page.keyboard.press("Escape");
             f.localCorpus.push(...Array.from({ length: 25 }, (_, i) => f.sign({ kind: 1, created_at: f.now - 60 - i, tags: [], content: `Later older ${i}` })));
             await page.locator(".post-history-btn").click(); await expect(page.getByText("Local pagination 49", { exact: true })).toBeVisible();
-            await browseSavedThrough(page, f.localCorpus, 59); await expect(relayOlder(page)).toBeEnabled(); await relayOlder(page).click();
-            await expect(page.getByText("Later older 0", { exact: true })).toBeVisible(); await browseSavedThrough(page, f.localCorpus, 84);
+            await browseSavedThrough(page, f.localCorpus, 59); await continueOlderFromRelays(page, "Later older 0");
+            await browseSavedThrough(page, f.localCorpus, 84);
             expect(await posts(page)).toHaveLength(85);
             const after = await readLocalBrowsingRanges(page, f.pubkey, f.localUrl);
             expect(after.browsingRanges[0].since).toBeLessThan(record.browsingRanges[0].since);
@@ -795,12 +808,12 @@ test("external pagination continues when the configured local relay rejects read
             oldest = Math.max(...texts.flatMap(text => [...text.matchAll(/Local pagination (\d+)/g)].map(match => Number(match[1]))));
             await page.locator(".post-history-container").evaluate(element => { element.scrollTop = element.scrollHeight; });
             const next = page.getByText(`Local pagination ${oldest + 1}`, { exact: true });
-            await expect.poll(async () => (await next.count()) || (await button.count())).toBeGreaterThan(0);
+            const autoFetch = page.locator(".post-history-auto-relay-fetch-status");
+            await expect.poll(async () => (await next.count()) || (await button.count()) || (await autoFetch.count())).toBeGreaterThan(0);
             if (!await next.count()) break;
         }
-        await expect(button).toBeEnabled(); await button.click();
+        await continueOlderFromRelays(page, `Local pagination ${oldest + 1}`);
         await expect.poll(async () => (await posts(page)).length).toBeGreaterThan(150);
-        await expect(page.getByText(`Local pagination ${oldest + 1}`, { exact: true })).toBeVisible();
         expect(f.externalRequests.some(filter => filter.kinds?.includes(1) && filter.since !== undefined)).toBe(true);
     } finally { await f.stop(); }
 });

@@ -1612,7 +1612,9 @@ test.describe('PostHistoryDialog Playwright', () => {
             await page.getByRole('button', { name: '閉じる', exact: true }).click();
             await page.getByTestId('post-history-reopen').click();
             await expect.poll(async () => (await rows()).at(-1)).toBe(ids[309]);
-            await expect(fetchButton).toBeVisible();
+            // Reopening retries the automatic fetch at the local end when the
+            // edge is in view; otherwise the manual button stays available.
+            await expect(fetchButton.or(page.locator('.post-history-auto-relay-fetch-status'))).toBeVisible();
 
             await page.reload();
             await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));

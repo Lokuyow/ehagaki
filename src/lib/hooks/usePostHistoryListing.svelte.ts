@@ -250,6 +250,9 @@ export function usePostHistoryListing({
         hasSavedPostsOutsideVisibleRange: false,
         latestOlderBackfillUiResult: null as OlderBackfillUiResult | null,
     });
+    // False while the latest window's older-local value is a stale snapshot
+    // or a placeholder awaiting its IndexedDB check.
+    let isOlderLocalAvailabilityKnown = $state(false);
     const totalCountFailed = $derived(state.totalCountStatus === "failed");
 
     let coverageAnchorCreatedAt = $state<number | null>(persistedListingSnapshot.coverageAnchorCreatedAt ?? null);
@@ -826,6 +829,7 @@ export function usePostHistoryListing({
         state.sparseSource = null;
         state.hasSavedPostsOutsideVisibleRange = false;
         state.latestOlderBackfillUiResult = null;
+        isOlderLocalAvailabilityKnown = false;
         resetSearchState();
     }
 
@@ -1722,6 +1726,7 @@ export function usePostHistoryListing({
         state.hasNewerLocal = newerPosts.length > 0;
         if (!options.skipOlderCheck) {
             state.hasOlderLocal = olderPosts.length > 0;
+            isOlderLocalAvailabilityKnown = true;
         }
     }
 
@@ -1770,6 +1775,7 @@ export function usePostHistoryListing({
         publishPreviews?.();
         state.loadedPosts = latestPosts;
         state.hasNewerLocal = false;
+        isOlderLocalAvailabilityKnown = false;
         const nextCoverageAnchor = latestPosts.length > 0
             ? Math.min(...latestPosts.map((post) => post.createdAt)) : null;
         const needsCoverageProjection = coverageAnchorCreatedAt !== nextCoverageAnchor;
@@ -1812,8 +1818,10 @@ export function usePostHistoryListing({
             void progressReady.catch(() => { clearContiguousProgress(); });
         }
 
+        // Skip the query only when the snapshot can answer it; otherwise the
+        // older-local value would stay unmeasured.
         const canSkipOlderAvailability =
-            skipOlderAvailabilityCheck && progressEstablished;
+            skipOlderAvailabilityCheck && progressEstablished && contiguousProgress !== null;
         if (skipOlderAvailabilityCheck && !canSkipOlderAvailability) {
             // A failed/stale rebase must not leave the previous window's
             // availability value visible while the safe query recomputes it.
@@ -1824,6 +1832,7 @@ export function usePostHistoryListing({
             state.hasOlderLocal =
                 contiguousProgress.totalVisibleCount
                 > contiguousProgress.reachedVisibleCount;
+            isOlderLocalAvailabilityKnown = true;
         }
 
         const savedAvailability = refreshSavedPostsOutsideVisibleRange(
@@ -1854,6 +1863,10 @@ export function usePostHistoryListing({
             .catch(() => {
                 // Preserve the existing behavior: no relay refresh follows a
                 // failed timeline availability check.
+                if (getPubkeyHex() !== pubkeyHex || requestId !== loadRequestId) return;
+                // Without a measurement, keep the current value usable so the
+                // local end still offers relay continuation.
+                isOlderLocalAvailabilityKnown = true;
             });
         latestWindowAvailabilityTail = timelineAvailability;
         if (awaitAvailability) await Promise.all([savedAvailability, timelineAvailability]);
@@ -3783,6 +3796,10 @@ export function usePostHistoryListing({
         },
         get showLocalExhaustedState() {
             return showLocalExhaustedState;
+        },
+        /** Whether `hasOlderLocal` was measured since the latest window was replaced. */
+        get isOlderLocalAvailabilityKnown() {
+            return isOlderLocalAvailabilityKnown;
         },
         get showSavedPostsBoundary() {
             return showSavedPostsBoundary;

@@ -2,7 +2,7 @@
 
 通常版とPWAの設定で「ローカルリレーURL」を設定します。`ws://` または `wss://` のURLを保存・解除できます。例は `ws://127.0.0.1:4869/` です。実際のURLはCitrine側の設定に合わせてください。設定はこの端末・originの既存localStorageに保存され、アカウント間で共通です。kind 10002や新しいNostr kindには保存しません。iframe、Full Web Component、Host-owned Composer Liteでは利用しません。
 
-履歴は既存IndexedDBを先に表示し、履歴を開く・表示範囲を再取得する・リレーから続きを取得する既存操作に有限のlocal readを並走させます。対象はログイン中のauthorのkind 1 / 6 / 16 / 42 / 1111と、その範囲に必要なkind 5、リンクを検証したkind 36 payloadです。取得済みeventはevent IDで重複なくmergeします。既存の取得上限とpaginationを利用するため、極端な同一秒密度を完全取得する専用algorithmはありません。
+履歴は既存IndexedDBを先に表示し、履歴を開く・表示範囲を再取得する・リレーから続きを取得する既存操作（保存済み履歴の末尾までscrollしたときの自動取得を含む）に有限のlocal readを並走させます。対象はログイン中のauthorのkind 1 / 6 / 16 / 42 / 1111と、その範囲に必要なkind 5、リンクを検証したkind 36 payloadです。取得済みeventはevent IDで重複なくmergeします。既存の取得上限とpaginationを利用するため、極端な同一秒密度を完全取得する専用algorithmはありません。
 
 external refreshは引き続き動作します。local取得はexternal relay query coverageや`citrine-backup` imported rangeを作りません。既存JSONL import/exportと復元範囲の閲覧は継続できます。local URLをexternal relay集合、publish結果、relay hints、取得provenanceへ追加しません。
 
@@ -42,7 +42,7 @@ CodexからAndroid実機が利用できない場合は「実機未確認」と�
 5. Citrineを停止して履歴を開き直す／再取得する。IndexedDBの既存履歴とexternal取得が継続することを確認する。
 6. Citrine停止中に投稿。external delivery成功で投稿成功になることを確認する。Citrine再起動だけで未保存eventの自動再送やexternalへのrebroadcastが発生しないことを確認する。
 7. テストaccountのexternal write先をすべて接続不能にし、Citrineを起動した状態で投稿。投稿失敗となり、Citrineへその新規eventがコピーされないことを確認してexternal設定を戻す。
-8. Aggregator OFFのCitrineに複数ページ（目安360件以上）のauthored履歴を用意し、localhost通信を保ったままexternal通信を使えなくする。eHagakiの履歴をclearして開き直し、scrollと「リレーから続きを取得」でlatest→older→olderと最古まで進める。external timeoutを待たされず、重複・巻き戻りがないことを確認する。
+8. Aggregator OFFのCitrineに複数ページ（目安360件以上）のauthored履歴を用意し、localhost通信を保ったままexternal通信を使えなくする。eHagakiの履歴をclearして開き直し、scroll（保存済み履歴の末尾では自動取得、追加がなかったときは「リレーから続きを取得」）でlatest→older→olderと最古まで進める。external timeoutを待たされず、重複・巻き戻りがないことを確認する。
 9. Citrine停止・external復旧でもolder取得が継続することを確認する。再度clearした場合、URL変更・account switch後にも古いlocal cursor/範囲が残らないことを確認する。同一秒にlimitを超える履歴がある場合は、その境界を完全取得済みとせずlocal older取得が停止し、external継続が残っていれば操作可能なことを確認する。
 10. local先行・external未完了でolderを取得し、最新へ戻る→再スクロール、close/reopen、reloadをそれぞれ試す。Citrineを停止しても、保存済みlocal range内では取得ボタンを挟まず以前のfrontierまで閲覧できることを確認する。local URL未設定の場合も保存済みexternal coverage内で同じことを確認する。
 11. 一度local older取得が終了した後にclose/reloadし、Citrineへさらに古いeventを追加する。再度older取得でき、以前の閲覧範囲も維持されることを確認する。同一秒の進行不能境界では、同sessionで同boundsを無限再送せず、新sessionの有限再確認後も非進行なら停止することを確認する。
