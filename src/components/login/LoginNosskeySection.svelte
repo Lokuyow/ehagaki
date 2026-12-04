@@ -40,7 +40,7 @@
     {#if nosskeyBusy && onCancelNosskeyLogin}
         <Button
             variant="secondary"
-            shape="rounded"
+            shape="square"
             className="nosskey-cancel-button"
             onClick={onCancelNosskeyLogin}
         >

@@ -276,7 +276,6 @@
         justify-content: flex-start;
         gap: 12px;
         padding-inline: 16px;
-        border-radius: 10px;
         text-align: start;
     }
 

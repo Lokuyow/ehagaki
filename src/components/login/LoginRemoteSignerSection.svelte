@@ -778,7 +778,6 @@
     .remote-signer-details {
         width: 100%;
         background: var(--dialog-bg2);
-        border-radius: 8px;
     }
 
     .remote-signer-details summary {
@@ -821,16 +820,6 @@
         font-size: 0.95rem;
         font-weight: 600;
         cursor: pointer;
-
-        &[data-value="qr"] {
-            border-start-start-radius: 10px;
-            border-end-start-radius: 10px;
-        }
-
-        &[data-value="bunker"] {
-            border-start-end-radius: 10px;
-            border-end-end-radius: 10px;
-        }
     }
 
     .nostrconnect-qr-shell,
@@ -940,7 +929,6 @@
         :global(.nostrconnect-remove-relay-btn) {
             width: auto;
             height: auto;
-            border-radius: 0 12px 12px 0;
             --btn-bg: var(--btn-bg3);
             opacity: 1;
             aspect-ratio: 1;
@@ -960,7 +948,6 @@
         padding: 0 0.75rem;
         background: var(--btn-bg3);
         border: none;
-        border-radius: 12px 0 0 12px;
         font-family: monospace;
         font-size: 0.95rem;
     }
