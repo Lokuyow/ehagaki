@@ -392,6 +392,9 @@
         relatedTargetResolver,
         profileSyncCoordinator,
     });
+    let postByEventId = $derived(
+        new Map(history.posts.map((post) => [post.eventId, post])),
+    );
     // One pass over the thread graph per change, shared by every reader below and in the list.
     let threadAnchorStateByEventId = $derived(
         new Map(history.posts.map((post) => [
@@ -1916,7 +1919,7 @@
     }
 
     function getRelatedReactionReadModel(eventId: string) {
-        const ownerPost = history.posts.find((post) => post.eventId === eventId);
+        const ownerPost = postByEventId.get(eventId);
         if (ownerPost && ![6, 16].includes(ownerPost.kind)) {
             return getThreadAnchorState(ownerPost).reactionReadModel;
         }

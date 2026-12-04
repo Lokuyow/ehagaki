@@ -2,7 +2,8 @@ import { liveQuery } from "dexie";
 import { postHistoryLocalRelayService, type LocalRelayHistoryReadResult } from "../postHistoryLocalRelayService";
 import type { LocalRelayTask } from "../localRelayTransport";
 import { settingsStore } from "../../stores/settingsStore.svelte";
-import { isSignedNostrEvent } from "../postHistoryEventUtils";
+import { isSameSignedNostrEvent, isSignedNostrEvent } from "../postHistoryEventUtils";
+import { areStringArraysEqual } from "../utils/arrayEqualityUtils";
 import { createPostHistoryAuthoredFetchScope, persistPostHistoryAuthoredFetch } from "../postHistoryAuthoredFetchPersistence";
 import { getPostHistoryAuthoredRelayScopeKey, resolvePostHistoryAuthoredRelayUrls } from "../postHistoryRelayResolver";
 import { arePostHistoryCoverageRangesEqual, getPostHistoryQuorumCoverage, getPostHistoryConnectedCoverageUntil, mergePostHistoryCoverageRanges, type PostHistoryCoverageRange } from "../postHistoryRelayCoverage";
@@ -182,6 +183,120 @@ interface ContiguousProgressSnapshot {
 const POST_HISTORY_VISIBLE_KINDS_KEY = buildPostHistoryVisibleKindsKey([
     ...POST_HISTORY_FETCH_KINDS,
 ]);
+
+function isSameRawEvent(left: unknown, right: unknown): boolean {
+    if (isSignedNostrEvent(left) && isSignedNostrEvent(right)) {
+        return isSameSignedNostrEvent(left, right);
+    }
+    if (!left || !right || typeof left !== "object" || typeof right !== "object") {
+        return left === right;
+    }
+    const leftKeys = Object.keys(left as Record<string, unknown>);
+    const rightKeys = Object.keys(right as Record<string, unknown>);
+    return leftKeys.length === 0 && rightKeys.length === 0;
+}
+
+function isSameMediaList(
+    left: PostHistoryRecord["media"],
+    right: PostHistoryRecord["media"],
+): boolean {
+    if (left.length !== right.length) {
+        return false;
+    }
+    return left.every((item, index) => {
+        const target = right[index];
+        return item.url === target.url
+            && item.mimeType === target.mimeType
+            && item.alt === target.alt
+            && item.blurhash === target.blurhash
+            && item.dim === target.dim
+            && item.size === target.size
+            && item.uploadProtocol === target.uploadProtocol;
+    });
+}
+
+function isSameTagMatrix(left: string[][], right: string[][]): boolean {
+    if (left.length !== right.length) {
+        return false;
+    }
+    return left.every((tag, index) => areStringArraysEqual(tag, right[index]));
+}
+
+function isSameRepostTarget(
+    left: PostHistoryRecord["repostTarget"],
+    right: PostHistoryRecord["repostTarget"],
+): boolean {
+    if (!left && !right) {
+        return true;
+    }
+    if (!left || !right) {
+        return false;
+    }
+    return left.rawEventVerification.status === right.rawEventVerification.status
+        && left.rawEventVerification.ruleVersion === right.rawEventVerification.ruleVersion
+        && areStringArraysEqual(left.relayHints, right.relayHints)
+        && isSameSignedNostrEvent(left.rawEvent, right.rawEvent);
+}
+
+function isSamePostHistoryRecord(
+    left: PostHistoryRecord,
+    right: PostHistoryRecord,
+): boolean {
+    return left.id === right.id
+        && left.eventId === right.eventId
+        && left.pubkeyHex === right.pubkeyHex
+        && left.kind === right.kind
+        && left.createdAt === right.createdAt
+        && left.postedAt === right.postedAt
+        && left.updatedAt === right.updatedAt
+        && left.fetchedAt === right.fetchedAt
+        && left.lastSeenAt === right.lastSeenAt
+        && left.deletedAt === right.deletedAt
+        && left.deletionEventId === right.deletionEventId
+        && left.channelEventId === right.channelEventId
+        && left.schemaVersion === right.schemaVersion
+        && left.content === right.content
+        && left.rawEventVerification?.status === right.rawEventVerification?.status
+        && left.rawEventVerification?.ruleVersion === right.rawEventVerification?.ruleVersion
+        && areStringArraysEqual(left.relayHints, right.relayHints)
+        && areStringArraysEqual(left.acceptedRelays, right.acceptedRelays)
+        && areStringArraysEqual(left.fetchedRelays, right.fetchedRelays)
+        && areStringArraysEqual(left.channelRelayHints, right.channelRelayHints)
+        && isSameMediaList(left.media, right.media)
+        && isSameTagMatrix(left.tags, right.tags)
+        && isSameRepostTarget(left.repostTarget, right.repostTarget)
+        && isSameRawEvent(left.rawEvent, right.rawEvent);
+}
+
+function reconcileLoadedPosts(
+    previousPosts: PostHistoryRecord[],
+    nextPosts: PostHistoryRecord[],
+): PostHistoryRecord[] {
+    if (previousPosts.length === 0) {
+        return nextPosts;
+    }
+    const previousByEventId = new Map<string, { index: number; record: PostHistoryRecord }>();
+    for (let index = 0; index < previousPosts.length; index += 1) {
+        const post = previousPosts[index];
+        previousByEventId.set(post.eventId, { index, record: post });
+    }
+    let allUnchanged = nextPosts.length === previousPosts.length;
+    const reconciled: PostHistoryRecord[] = new Array(nextPosts.length);
+    for (let index = 0; index < nextPosts.length; index += 1) {
+        const nextPost = nextPosts[index];
+        const previousEntry = previousByEventId.get(nextPost.eventId);
+        if (previousEntry && isSamePostHistoryRecord(previousEntry.record, nextPost)) {
+            reconciled[index] = previousEntry.record;
+            if (previousEntry.index !== index) {
+                allUnchanged = false;
+            }
+        } else {
+            reconciled[index] = nextPost;
+            allUnchanged = false;
+        }
+    }
+    return allUnchanged ? previousPosts : reconciled;
+}
 export function usePostHistoryListing({
     getShow,
     getSessionOpen = getShow,
@@ -689,9 +804,9 @@ export function usePostHistoryListing({
                     && !state.hasNewerLocal && state.sparseSource === null)) {
                     await loadLatestVisiblePosts({ forceTotalCount: true });
                 } else {
-                    const records = await Promise.all(state.loadedPosts.map((post) => postHistoryRepository.getByEventId(post.eventId)));
+                    const records = await reloadLoadedPostsByIds(owner, state.loadedPosts);
                     if (!isActive()) return;
-                    state.loadedPosts = records.flatMap((record) => record?.pubkeyHex === owner ? [record] : []);
+                    setLoadedPosts(records);
                 }
                 if (!isActive()) return;
                 refreshTotalCountFromRepository({ force: true });
@@ -707,6 +822,37 @@ export function usePostHistoryListing({
         }) };
         currentLocalFetchTask = committedTask;
         return committedTask;
+    }
+
+    function setLoadedPosts(nextPosts: PostHistoryRecord[]): void {
+        const reconciled = reconcileLoadedPosts(state.loadedPosts, nextPosts);
+        if (reconciled !== state.loadedPosts) {
+            state.loadedPosts = reconciled;
+        }
+    }
+
+    async function reloadLoadedPostsByIds(
+        pubkeyHex: string,
+        currentPosts: PostHistoryRecord[],
+    ): Promise<PostHistoryRecord[]> {
+        if (currentPosts.length === 0) {
+            return [];
+        }
+        if (typeof postHistoryRepository.getByEventIdsForPubkey === "function") {
+            const records = await postHistoryRepository.getByEventIdsForPubkey({
+                pubkeyHex,
+                eventIds: currentPosts.map((post) => post.eventId),
+            });
+            const byId = new Map(records.map((record) => [record.eventId, record]));
+            return currentPosts.flatMap((post) => {
+                const record = byId.get(post.eventId);
+                return record?.pubkeyHex === pubkeyHex ? [record] : [];
+            });
+        }
+        const records = await Promise.all(
+            currentPosts.map((post) => postHistoryRepository.getByEventId(post.eventId)),
+        );
+        return records.flatMap((record) => record?.pubkeyHex === pubkeyHex ? [record] : []);
     }
 
     function clearContiguousProgress(): void {
@@ -1061,21 +1207,56 @@ export function usePostHistoryListing({
             : Math.min(localNextUntil, record.resumeHint.nextUntil);
     }
 
-    async function readExternalContinuity(pubkeyHex: string): Promise<PostHistoryCoverageRange[]> {
-        if (isDestroyed) return [];
+    async function applyContinuitySnapshot(pubkeyHex: string): Promise<{
+        expectedLocalRevision: number;
+        externalContinuity: PostHistoryCoverageRange[];
+        browsingContinuity: PostHistoryCoverageRange[];
+        restoredRanges: PostHistoryCoverageRange[];
+    } | null> {
+        if (isDestroyed) return null;
         const generation = coverageGeneration;
         const relays = resolvePostHistoryAuthoredRelayUrls(getRelayConfig());
-        const [record, restored, beforeRevision, local, url] = await readContinuityRecords(pubkeyHex);
+        const [record, restored, revision, local, url] = await readContinuityRecords(pubkeyHex);
+        if (revision !== restored.localRevision) return null;
+        if (isDestroyed || generation !== coverageGeneration || !getShow() || getPubkeyHex() !== pubkeyHex) return null;
         const ranges = getPostHistoryQuorumCoverage(record.relays, relays);
-        const revision = await postHistoryRelayCoverageRepository.getLocalRevision(pubkeyHex);
-        if (revision !== beforeRevision || revision !== restored.localRevision) return [];
-        if (isDestroyed || generation !== coverageGeneration || !getShow() || getPubkeyHex() !== pubkeyHex) return [];
         if (!arePostHistoryCoverageRangesEqual(quorumCoverage, ranges)) quorumCoverage = ranges;
         if (!arePostHistoryCoverageRangesEqual(restoredRanges, restored.ranges)) restoredRanges = restored.ranges;
         if (observedLocalRevision !== null && observedLocalRevision !== revision) resetLocalContinuity();
         observedLocalRevision = revision;
         if (url === getLocalBrowsingUrl()) restoreLocalBrowsingRecord(local);
-        return getPostHistoryBrowsingContinuity(ranges, restored.ranges);
+        const external = getPostHistoryBrowsingContinuity(ranges, restored.ranges);
+        const localRanges = localBrowsingRevision === observedLocalRevision && getLocalBrowsingUrl()
+            ? localBrowsingRanges : [];
+        return {
+            expectedLocalRevision: revision,
+            externalContinuity: external,
+            browsingContinuity: getPostHistoryBrowsingContinuity(external, localRanges),
+            restoredRanges: [...restored.ranges],
+        };
+    }
+
+    async function readExternalContinuity(pubkeyHex: string): Promise<PostHistoryCoverageRange[]> {
+        return (await applyContinuitySnapshot(pubkeyHex))?.externalContinuity ?? [];
+    }
+
+    async function readContinuitySnapshot(pubkeyHex: string): Promise<{
+        expectedLocalRevision: number;
+        externalContinuity: PostHistoryCoverageRange[];
+        browsingContinuity: PostHistoryCoverageRange[];
+        restoredRanges: PostHistoryCoverageRange[];
+        visibleUntil: number | null;
+    } | null> {
+        const generation = coverageGeneration;
+        const snapshot = await applyContinuitySnapshot(pubkeyHex);
+        if (!snapshot) return null;
+        const visibleUntil = coverageAnchorCreatedAt === null
+            ? await readCertifiedVisibleUntil(pubkeyHex)
+            : getPostHistoryConnectedCoverageUntil(snapshot.browsingContinuity, coverageAnchorCreatedAt);
+        if (!isDestroyed && generation === coverageGeneration && getShow() && getPubkeyHex() === pubkeyHex) {
+            state.visibleUntil = visibleUntil;
+        }
+        return { ...snapshot, visibleUntil };
     }
 
     async function readBrowsingContinuity(pubkeyHex: string): Promise<PostHistoryCoverageRange[]> {
@@ -1245,12 +1426,26 @@ export function usePostHistoryListing({
         return sameTimelineCursor(oldestCursor, snapshot.oldestCursor);
     }
 
+    function isContiguousProgressStillCurrent(
+        pubkeyHex: string,
+        snapshot: ContiguousProgressSnapshot,
+    ): boolean {
+        return contiguousProgress === snapshot
+            && isContiguousProgressShapeValid(pubkeyHex, snapshot)
+            && getPostHistorySearchRevision(pubkeyHex) === snapshot.revision;
+    }
+
     async function validateContiguousProgress(
         pubkeyHex: string,
         expectedRequestId: number,
     ): Promise<ContiguousProgressSnapshot | null> {
         const snapshot = contiguousProgress;
-        if (!snapshot || snapshot.pubkeyHex !== pubkeyHex) {
+        if (
+            !snapshot
+            || snapshot.pubkeyHex !== pubkeyHex
+            || !isContiguousProgressShapeValid(pubkeyHex, snapshot)
+            || getPostHistorySearchRevision(pubkeyHex) !== snapshot.revision
+        ) {
             return null;
         }
 
@@ -1400,7 +1595,7 @@ export function usePostHistoryListing({
 
     async function rebaseContiguousProgress(): Promise<void> {
         clearContiguousProgress();
-        await loadLatestVisiblePosts();
+        await loadLatestVisiblePosts({ forceWindowReplacement: true });
     }
 
     function isSparseListingContext(
@@ -1737,12 +1932,14 @@ export function usePostHistoryListing({
             skipOlderAvailabilityCheck = false,
             awaitProgress = false,
             awaitAvailability = false,
+            forceWindowReplacement = false,
         }: {
             forceTotalCount?: boolean;
             skipTotalCountRefresh?: boolean;
             skipOlderAvailabilityCheck?: boolean;
             awaitProgress?: boolean;
             awaitAvailability?: boolean;
+            forceWindowReplacement?: boolean;
         } = {},
     ): Promise<void> {
         clearContiguousProgress();
@@ -1773,7 +1970,11 @@ export function usePostHistoryListing({
         state.listingMode = "contiguous";
         state.sparseSource = null;
         publishPreviews?.();
-        state.loadedPosts = latestPosts;
+        if (forceWindowReplacement) {
+            state.loadedPosts = [...reconcileLoadedPosts(state.loadedPosts, latestPosts)];
+        } else {
+            setLoadedPosts(latestPosts);
+        }
         state.hasNewerLocal = false;
         isOlderLocalAvailabilityKnown = false;
         const nextCoverageAnchor = latestPosts.length > 0
@@ -1782,6 +1983,10 @@ export function usePostHistoryListing({
         // A rebuilt latest window must not inherit an older window's continuity
         // across an uncovered gap, even when that older coverage remains valid.
         coverageAnchorCreatedAt = nextCoverageAnchor;
+        const projectionGeneration = coverageGeneration;
+        const projectedVisibleUntilPromise = needsCoverageProjection
+            ? readVisibleUntil(pubkeyHex).catch(() => undefined)
+            : null;
         if (!await waitForFirstPostPaint(
             pubkeyHex,
             () => isCurrentPostHistoryLoad(pubkeyHex, requestId),
@@ -1790,8 +1995,17 @@ export function usePostHistoryListing({
             return;
         }
         if (needsCoverageProjection) {
-            visibleUntil = await refreshVisibleUntil(pubkeyHex, requestId);
+            const projectedVisibleUntil = coverageGeneration === projectionGeneration && projectedVisibleUntilPromise
+                ? await projectedVisibleUntilPromise
+                : undefined;
             if (!isCurrentPostHistoryLoad(pubkeyHex, requestId)) return;
+            if (projectedVisibleUntil !== undefined && coverageGeneration === projectionGeneration && !isDestroyed) {
+                visibleUntil = projectedVisibleUntil;
+                state.visibleUntil = projectedVisibleUntil;
+            } else {
+                visibleUntil = await refreshVisibleUntil(pubkeyHex, requestId);
+                if (!isCurrentPostHistoryLoad(pubkeyHex, requestId)) return;
+            }
         }
         if (!skipTotalCountRefresh) {
             refreshTotalCountFromRepository({ force: forceTotalCount });
@@ -1918,7 +2132,7 @@ export function usePostHistoryListing({
             return;
         }
 
-        state.loadedPosts = nextPosts;
+        setLoadedPosts(nextPosts);
         if (!await waitForFirstPostPaint(
             pubkeyHex,
             () => isCurrentPostHistoryLoad(pubkeyHex, requestId),
@@ -1945,6 +2159,12 @@ export function usePostHistoryListing({
         pendingLatestRequest: PendingPostHistoryLatestRequest | null,
     ): Promise<void> {
         clearContiguousProgress();
+        if (shouldApplyPendingLatestRequest(pendingLatestRequest, scrollState)) {
+            onSessionScrollStateInvalidated();
+            await loadLatestVisiblePosts();
+            return;
+        }
+
         const pubkeyHex = getPubkeyHex();
         const currentPosts = state.loadedPosts;
         const newestCursor = toTimelineCursor(currentPosts[0]);
@@ -1979,14 +2199,9 @@ export function usePostHistoryListing({
             return;
         }
 
-        if (shouldApplyPendingLatestRequest(pendingLatestRequest, scrollState)) {
-            onSessionScrollStateInvalidated();
-            await loadLatestVisiblePosts();
-            return;
-        }
-
         state.hasNewerLocal = newerPosts.length > 0;
         state.hasOlderLocal = olderPosts.length > 0;
+        isOlderLocalAvailabilityKnown = true;
         if (!await waitForFirstPostPaint(
             pubkeyHex,
             () => isCurrentPostHistoryLoad(pubkeyHex, requestId),
@@ -2065,7 +2280,7 @@ export function usePostHistoryListing({
         const publishPreviews = preparation && await preparation.catch(() => undefined);
         if (!isCurrent()) return false;
         publishPreviews?.();
-        state.loadedPosts = restoredPosts;
+        setLoadedPosts(restoredPosts);
         if (!await waitForFirstPostPaint(
             pubkeyHex,
             () => isCurrentPostHistoryLoad(pubkeyHex, requestId),
@@ -2187,7 +2402,7 @@ export function usePostHistoryListing({
         }
 
         const progressAfterQuery = progress
-            ? await validateContiguousProgress(pubkeyHex, requestId)
+            ? (isContiguousProgressStillCurrent(pubkeyHex, progress) ? progress : null)
             : null;
         if (progress && !progressAfterQuery) {
             await rebaseContiguousProgress();
@@ -2327,12 +2542,20 @@ export function usePostHistoryListing({
         options.autoLoadViewportCommit?.onCommitted();
         options.relayFetchViewportCommit?.onCommitted();
         if (canDeriveOlderAvailability) {
-            void refreshTimelineAvailability(
-                pubkeyHex,
-                mergedResult.posts,
-                requestId,
-                { skipOlderCheck: true },
-            ).catch(() => undefined);
+            const hasProvenNewerAvailability =
+                mergedResult.didTrimForOlderAppend
+                || (
+                    !state.hasNewerLocal
+                    && mergedResult.posts[0]?.eventId === contiguousProgress?.latestEventId
+                );
+            if (!hasProvenNewerAvailability) {
+                void refreshTimelineAvailability(
+                    pubkeyHex,
+                    mergedResult.posts,
+                    requestId,
+                    { skipOlderCheck: true },
+                ).catch(() => undefined);
+            }
             return true;
         }
 
@@ -2495,11 +2718,7 @@ export function usePostHistoryListing({
         }
 
         if (progress) {
-            const progressAfterQuery = await validateContiguousProgress(
-                pubkeyHex,
-                requestId,
-            );
-            if (!progressAfterQuery) {
+            if (!isContiguousProgressStillCurrent(pubkeyHex, progress)) {
                 await rebaseContiguousProgress();
                 return false;
             }
@@ -2550,11 +2769,24 @@ export function usePostHistoryListing({
                 ) ?? progress.oldestCursor,
             };
         }
-        if (autoLoadViewportCommit && removedOlderCount > 0) {
+        if (removedOlderCount > 0) {
             state.hasOlderLocal = true;
+        } else if (progress && contiguousProgress) {
+            state.hasOlderLocal =
+                contiguousProgress.totalVisibleCount
+                > contiguousProgress.reachedVisibleCount;
         }
         autoLoadViewportCommit?.onCommitted();
-        await refreshTimelineAvailability(pubkeyHex, nextPosts, requestId);
+        if (progress && nextPosts[0]?.eventId === progress.latestEventId) {
+            state.hasNewerLocal = false;
+        } else {
+            await refreshTimelineAvailability(
+                pubkeyHex,
+                nextPosts,
+                requestId,
+                { skipOlderCheck: removedOlderCount > 0 || progress !== null },
+            );
+        }
         if (!getShow() || requestId !== loadRequestId) {
             return false;
         }
@@ -2710,10 +2942,12 @@ export function usePostHistoryListing({
             const isActive = () => !isDestroyed && generation === coverageGeneration
                 && isCurrentFetchRequest(requestId) && getShow()
                 && getPubkeyHex() === pubkeyHex && getRxNostr() === rxNostr;
-            const expectedLocalRevision = await postHistoryRelayCoverageRepository.getLocalRevision(pubkeyHex);
-            const previousVisibleUntil = await refreshVisibleUntil(pubkeyHex);
-            const previousCoverage = await readExternalContinuity(pubkeyHex);
-            const restoredBeforeRefresh = [...restoredRanges];
+            const continuitySnapshot = await readContinuitySnapshot(pubkeyHex);
+            if (!isActive() || !continuitySnapshot) return;
+            const expectedLocalRevision = continuitySnapshot.expectedLocalRevision;
+            const previousVisibleUntil = continuitySnapshot.visibleUntil;
+            const previousCoverage = continuitySnapshot.externalContinuity;
+            const restoredBeforeRefresh = continuitySnapshot.restoredRanges;
             const anchor = coverageAnchorCreatedAt;
             // A partial recent query can leave a separate head above the entry
             // window. Reconnect to its saved component, not to that detached head.
@@ -3017,7 +3251,7 @@ export function usePostHistoryListing({
 
         state.listingMode = "sparse";
         state.sparseSource = "saved";
-        state.loadedPosts = posts;
+        setLoadedPosts(posts);
         refreshTotalCountFromRepository();
         await refreshTimelineAvailability(pubkeyHex, posts, requestId);
         await refreshSavedPostsOutsideVisibleRange(pubkeyHex, visibleUntil, requestId);
@@ -3240,9 +3474,9 @@ export function usePostHistoryListing({
             return;
         }
         const posts = state.loadedPosts;
-        const records = await Promise.all(posts.map((post) => postHistoryRepository.getByEventId(post.eventId)));
+        const records = await reloadLoadedPostsByIds(owner, posts);
         if (!current() || state.loadedPosts !== posts) return;
-        state.loadedPosts = records.flatMap((record) => record?.pubkeyHex === owner ? [record] : []);
+        setLoadedPosts(records);
         if (!posts.length) { await loadLatestVisiblePosts({ forceTotalCount: true }); return; }
         const visibleUntil = await refreshVisibleUntil(owner);
         if (!current()) return;
@@ -3322,8 +3556,14 @@ export function usePostHistoryListing({
                 deletionEventId,
             );
 
-        state.loadedPosts = applyDeletedState(state.loadedPosts);
-        state.searchPosts = applyDeletedState(state.searchPosts);
+        const nextLoadedPosts = applyDeletedState(state.loadedPosts);
+        if (nextLoadedPosts !== state.loadedPosts) {
+            state.loadedPosts = nextLoadedPosts;
+        }
+        const nextSearchPosts = applyDeletedState(state.searchPosts);
+        if (nextSearchPosts !== state.searchPosts) {
+            state.searchPosts = nextSearchPosts;
+        }
     }
 
     function startInitialLocalLoad(load: () => Promise<unknown>): void {
@@ -3393,10 +3633,8 @@ export function usePostHistoryListing({
         // Dexie must retain its observation context across both async reads.
         const subscription = liveQuery(async () => await readContinuityRecords(owner))
             .subscribe({ next: async ([record, restored, beforeRevision, local, url]) => {
-                try {
-                    const revision = await postHistoryRelayCoverageRepository.getLocalRevision(owner);
-                    if (revision !== beforeRevision || revision !== restored.localRevision) return;
-                } catch { return; }
+                if (beforeRevision !== restored.localRevision) return;
+                if (observedLocalRevision !== null && beforeRevision < observedLocalRevision) return;
                 if (isDestroyed || generation !== coverageGeneration || !getShow() || getPubkeyHex() !== owner
                     || url !== localUrl || url !== getLocalBrowsingUrl()) return;
                 const nextQuorumCoverage = getPostHistoryQuorumCoverage(record.relays, relays);

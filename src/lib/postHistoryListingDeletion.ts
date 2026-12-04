@@ -15,6 +15,19 @@ export function applyDeletedStateToPostHistoryRecords(
     deletedAt: number,
     deletionEventId: string,
 ): PostHistoryRecord[] {
+    if (items.length === 0) {
+        return items;
+    }
+
+    const hasChange = items.some(
+        (post) =>
+            post.eventId === eventId
+            && (post.deletedAt !== deletedAt || post.deletionEventId !== deletionEventId),
+    );
+    if (!hasChange) {
+        return items;
+    }
+
     return items.map((post) =>
         post.eventId === eventId
             ? {

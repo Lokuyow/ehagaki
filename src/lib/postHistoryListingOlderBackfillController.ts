@@ -383,6 +383,8 @@ export function createPostHistoryListingOlderBackfillController(
         let batchChanged = false;
         let autoRetryCount = 0;
         let autoRetryReason: string | null = null;
+        let lastAttemptVisibleUntil: number | null | undefined;
+        let lastAttemptNextCount: number | null = null;
 
         while (true) {
             attemptIndex += 1;
@@ -425,7 +427,11 @@ export function createPostHistoryListingOlderBackfillController(
                 windowSeconds,
             };
 
-            const previousCount = await countVisiblePosts(pubkeyHex, previousVisibleUntil);
+            const previousCount = attemptIndex > 1
+                && lastAttemptNextCount !== null
+                && previousVisibleUntil === lastAttemptVisibleUntil
+                ? lastAttemptNextCount
+                : await countVisiblePosts(pubkeyHex, previousVisibleUntil);
             if (!isActive()) {
                 return batchChanged;
             }
@@ -501,6 +507,8 @@ export function createPostHistoryListingOlderBackfillController(
             if (!isActive()) {
                 return batchChanged;
             }
+            lastAttemptVisibleUntil = effectiveVisibleUntil;
+            lastAttemptNextCount = nextCount;
 
             let canPreserveContiguousProgress = false;
             if (!isSparseBackfillContext) {
@@ -512,17 +520,22 @@ export function createPostHistoryListingOlderBackfillController(
                     );
             }
 
-            await deps.reveal.refreshSavedPostsOutsideVisibleRange(
-                pubkeyHex,
-                effectiveVisibleUntil,
-                null,
-                requestId,
-            );
-            if (!isActive()) {
-                return batchChanged;
-            }
-
             const didVisibleCountIncrease = nextCount > previousCount;
+            const skipRedundantNoOpRefresh = attemptIndex > 1
+                && !didVisibleCountIncrease
+                && !didMateriallyChange
+                && effectiveVisibleUntil === previousVisibleUntil;
+            if (!skipRedundantNoOpRefresh) {
+                await deps.reveal.refreshSavedPostsOutsideVisibleRange(
+                    pubkeyHex,
+                    effectiveVisibleUntil,
+                    null,
+                    requestId,
+                );
+                if (!isActive()) {
+                    return batchChanged;
+                }
+            }
             const continuation = resolveOlderBackfillContinuation(
                 result,
                 fetchRange,
@@ -599,7 +612,7 @@ export function createPostHistoryListingOlderBackfillController(
                                     preserveContiguousProgressAfterDatabaseChange:
                                         canPreserveContiguousProgress,
                                 });
-                    } else {
+                    } else if (!skipRedundantNoOpRefresh) {
                         await deps.reveal.refreshTimelineAvailability(pubkeyHex);
                     }
                 }
