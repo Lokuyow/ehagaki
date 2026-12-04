@@ -199,3 +199,130 @@ describe('AuthService: passkey unlock', () => {
             .resolves.toEqual({ success: false, error: 'passkey_unsupported' });
     });
 });
+
+describe('AuthService: passkey-only storage', () => {
+    it('saves only the passkey record at login and asks for the passkey after a reload', async () => {
+        const passkeys = createFakePasskeys();
+        const first = createTab(undefined, passkeys);
+        const account = createAccount();
+
+        await expect(first.service.authenticateWithNsec(account.nsec, { storage: 'passkey' }))
+            .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
+        expect(passkeys.register).toHaveBeenCalledWith(expect.objectContaining({
+            pubkeyHex: account.pubkey,
+            userName: nip19.npubEncode(account.pubkey),
+        }));
+        expect(first.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+        expect(first.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))).not.toContain(account.nsec);
+        expect(first.service.getSecretKeyStatus(account.pubkey)).toEqual({ storage: 'passkey', available: true });
+        expect(first.service.hasPasskeyUnlock(account.pubkey)).toBe(true);
+        expect(first.deps.setNsecAuth).toHaveBeenCalled();
+
+        const tab = createTab(first.localStorage, passkeys);
+        await tab.service.initializeAuth();
+        expect(tab.deps.setNsecAuth).not.toHaveBeenCalled();
+        expect(tab.service.getSecretKeyStatus(account.pubkey)).toEqual({ storage: 'passkey', available: false });
+        expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
+
+        await expect(tab.service.unlockAccountWithPasskey(account.pubkey))
+            .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
+        await expect(tab.service.restoreAccount(account.pubkey, 'nsec'))
+            .resolves.toEqual({ hasAuth: true, pubkeyHex: account.pubkey });
+        expect(tab.secretKeyStore.value).toBe(account.nsec);
+        expectConsoleCallsNotToContain(consoleSpies(tab.deps.console!), [account.nsec]);
+    });
+
+    it('takes the typed nsec instead of the passkey without changing the storage', async () => {
+        const passkeys = createFakePasskeys();
+        const first = createTab(undefined, passkeys);
+        const account = createAccount();
+        const other = createAccount();
+        await first.service.authenticateWithNsec(account.nsec, { storage: 'passkey' });
+
+        const tab = createTab(first.localStorage, passkeys);
+        await tab.service.initializeAuth();
+        expect(tab.service.unlockAccountWithSecretKey(account.pubkey, other.nsec))
+            .toEqual({ success: false, error: 'identity_mismatch' });
+        expect(tab.service.unlockAccountWithSecretKey(account.pubkey, 'nsec1invalid'))
+            .toEqual({ success: false, error: 'invalid_secret' });
+        expect(tab.service.unlockAccountWithSecretKey(account.pubkey, account.nsec))
+            .toEqual({ success: true, pubkeyHex: account.pubkey });
+        expect(tab.keyManager.getUnlockedKey(account.pubkey)).toBe(account.nsec);
+        expect(tab.service.getSecretKeyStatus(account.pubkey)).toEqual({ storage: 'passkey', available: true });
+        expect(tab.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))).not.toBeNull();
+    });
+
+    it('saves nothing when the passkey cannot be created', async () => {
+        const passkeys = createFakePasskeys();
+        passkeys.register.mockResolvedValueOnce({ ok: false, error: 'passkey_prf_unavailable' } as never);
+        const tab = createTab(undefined, passkeys);
+        const account = createAccount();
+
+        await expect(tab.service.authenticateWithNsec(account.nsec, { storage: 'passkey' }))
+            .resolves.toEqual({ success: false, error: 'passkey_create_prf_unavailable' });
+        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+        expect(tab.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))).toBeNull();
+        expect(tab.service.getSecretKeyStatus(account.pubkey)).toBeNull();
+        expect(tab.deps.setNsecAuth).not.toHaveBeenCalled();
+    });
+
+    it('replaces the passkey of an earlier login and forgets the old one', async () => {
+        const passkeys = createFakePasskeys();
+        const tab = createTab(undefined, passkeys);
+        const account = createAccount();
+        await tab.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD });
+        await tab.service.enablePasskeyUnlock(account.pubkey, { currentPassword: PASSWORD });
+        const previous = JSON.parse(tab.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))!);
+
+        await tab.service.authenticateWithNsec(account.nsec, { storage: 'passkey' });
+        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+        expect(passkeys.forget).toHaveBeenCalledWith(expect.objectContaining({ credentialId: previous.credentialId }));
+        expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
+    });
+
+    it('moves between passkey-only and the other storages, asking for the passkey or password', async () => {
+        const passkeys = createFakePasskeys();
+        const tab = createTab(undefined, passkeys);
+        const account = createAccount();
+        await tab.service.authenticateWithNsec(account.nsec);
+
+        // Plain to passkey-only creates a passkey and removes the plain key.
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'passkey', displayName: 'Alice' }))
+            .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
+        expect(passkeys.register).toHaveBeenLastCalledWith(expect.objectContaining({ displayName: 'Alice' }));
+        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+        expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
+        expect(tab.service.disablePasskeyUnlock(account.pubkey)).toEqual({ success: false, error: 'passkey_only' });
+
+        // Leaving it for a saved key needs the passkey.
+        passkeys.unlock.mockResolvedValueOnce({ ok: false, error: 'passkey_cancelled' } as never);
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'plain' }))
+            .resolves.toEqual({ success: false, error: 'passkey_cancelled' });
+        expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
+
+        // Adding a password keeps the passkey as a second way to unlock.
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'encrypted', password: PASSWORD }))
+            .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
+        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toMatch(/^ncryptsec1/);
+        expect(tab.service.hasPasskeyUnlock(account.pubkey)).toBe(true);
+
+        // Dropping the password reuses that passkey after checking both.
+        const registrations = passkeys.register.mock.calls.length;
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'passkey', currentPassword: 'wrong password' }))
+            .resolves.toEqual({ success: false, error: 'wrong_password' });
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'passkey', currentPassword: PASSWORD }))
+            .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
+        expect(passkeys.register).toHaveBeenCalledTimes(registrations);
+        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+        expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
+
+        // Not saving the key drops the passkey record without asking for it.
+        const unlocks = passkeys.unlock.mock.calls.length;
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'none' }))
+            .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
+        expect(passkeys.unlock).toHaveBeenCalledTimes(unlocks);
+        expect(tab.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))).toBeNull();
+        expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('none');
+        expectConsoleCallsNotToContain(consoleSpies(tab.deps.console!), [account.nsec, PASSWORD]);
+    });
+});

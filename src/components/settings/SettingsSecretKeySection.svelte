@@ -27,6 +27,10 @@
         | "decrypt"
         | "forget"
         | "save-plain"
+        | "protect-passkey"
+        | "passkey-only"
+        | "add-password"
+        | "passkey-decrypt"
         | "passkey-enable"
         | "passkey-disable";
 
@@ -73,6 +77,34 @@
             needsNewPassword: false,
             hintKey: "settingsDialog.secret_key_save_plain_hint",
         },
+        "protect-passkey": {
+            labelKey: "settingsDialog.secret_key_protect_passkey",
+            storage: "passkey",
+            needsCurrentPassword: false,
+            needsNewPassword: false,
+            hintKey: "settingsDialog.secret_key_protect_passkey_hint",
+        },
+        "passkey-only": {
+            labelKey: "settingsDialog.secret_key_passkey_only",
+            storage: "passkey",
+            needsCurrentPassword: true,
+            needsNewPassword: false,
+            hintKey: "settingsDialog.secret_key_passkey_only_hint",
+        },
+        "add-password": {
+            labelKey: "settingsDialog.secret_key_add_password",
+            storage: "encrypted",
+            needsCurrentPassword: false,
+            needsNewPassword: true,
+            hintKey: "settingsDialog.secret_key_add_password_hint",
+        },
+        "passkey-decrypt": {
+            labelKey: "settingsDialog.secret_key_decrypt",
+            storage: "plain",
+            needsCurrentPassword: false,
+            needsNewPassword: false,
+            hintKey: "settingsDialog.secret_key_passkey_decrypt_hint",
+        },
         "passkey-enable": {
             labelKey: "settingsDialog.secret_key_passkey_enable",
             needsCurrentPassword: true,
@@ -90,14 +122,22 @@
     const ACTIONS_BY_STORAGE: Record<string, Action[]> = {
         plain: ["encrypt", "forget"],
         encrypted: ["change-password", "decrypt", "forget"],
+        passkey: ["add-password", "passkey-decrypt", "forget"],
         none: ["encrypt", "save-plain"],
     };
 
-    const PASSKEY_ERROR_CODES = new Set([
-        "passkey_cancelled",
+    const PASSKEY_CREATE_ERROR_CODES = new Set([
+        "passkey_create_cancelled",
+        "passkey_create_prf_unavailable",
+        "passkey_create_failed",
+    ]);
+
+    /** Errors of asking for an existing passkey to confirm a change. */
+    const PASSKEY_CONFIRM_ERROR_CODES = new Set([
         "passkey_prf_unavailable",
         "passkey_failed",
-        "passkey_unsupported",
+        "passkey_not_registered",
+        "identity_mismatch",
     ]);
 
     const NIP49_ERROR_CODES = new Set([
@@ -121,9 +161,12 @@
     let passkeySupported = $state(false);
     let actions = $derived.by((): Action[] => {
         const base = status ? (ACTIONS_BY_STORAGE[status.storage] ?? []) : [];
+        if (status?.storage === "plain" || status?.storage === "none") {
+            return passkeySupported ? [...base, "protect-passkey"] : base;
+        }
         if (status?.storage !== "encrypted") return base;
-        if (hasPasskey) return [...base, "passkey-disable"];
-        return passkeySupported ? [...base, "passkey-enable"] : base;
+        if (hasPasskey) return [...base, "passkey-only", "passkey-disable"];
+        return passkeySupported ? [...base, "passkey-enable", "passkey-only"] : base;
     });
 
     onMount(() => {
@@ -187,7 +230,10 @@
 
     function resolveErrorMessage(code: string): string {
         if (NIP49_ERROR_CODES.has(code)) return $_(`loginDialog.${code}`);
-        if (PASSKEY_ERROR_CODES.has(code)) return $_(`unlockDialog.${code}`);
+        if (PASSKEY_CREATE_ERROR_CODES.has(code)) return $_(`passkeyCreate.${code}`);
+        if (code === "passkey_unsupported") return $_("passkeyCreate.passkey_unsupported");
+        if (code === "passkey_cancelled") return $_("unlockDialog.passkey_cancelled");
+        if (PASSKEY_CONFIRM_ERROR_CODES.has(code)) return $_("settingsDialog.secret_key_passkey_confirm_failed");
         if (code === "password_too_short") {
             return $_("loginDialog.password_too_short", { values: { min: NIP49_MIN_PASSWORD_LENGTH } });
         }
@@ -260,7 +306,7 @@
                 </span>
                 {#if hasPasskey}
                     <span class="setting-description secret-key-passkey-status">
-                        {$_("settingsDialog.secret_key_status_passkey")}
+                        {$_("settingsDialog.secret_key_status_passkey_also")}
                     </span>
                 {/if}
             </div>

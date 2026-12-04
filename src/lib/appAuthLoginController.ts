@@ -60,7 +60,7 @@ export interface AppAuthLoginControllerDependencies {
     authenticateWithNcryptsec(
         ncryptsec: string,
         password: string,
-        options: { storage?: Exclude<SecretKeyStorageMode, 'plain'> },
+        options: { storage?: 'encrypted' | 'none' },
     ): Promise<AuthResult>;
     nosskey?: {
         beginTransition(): number;

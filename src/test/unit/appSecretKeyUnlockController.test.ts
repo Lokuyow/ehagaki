@@ -12,6 +12,7 @@ function createDeps(overrides: Partial<AppSecretKeyUnlockControllerDependencies>
         getSecretKeyStatus: vi.fn(() => ({ storage: 'encrypted' as const, available: false })),
         unlockAccount: vi.fn(async () => ({ success: true, pubkeyHex: PUBKEY })),
         unlockAccountWithPasskey: vi.fn(async () => ({ success: true, pubkeyHex: PUBKEY })),
+        unlockAccountWithSecretKey: vi.fn(() => ({ success: true, pubkeyHex: PUBKEY })),
         switchAccount: vi.fn(async () => true),
         loginWithUnsavedSecretKey: vi.fn(async () => undefined),
         openDialog: vi.fn(),
@@ -22,6 +23,8 @@ function createDeps(overrides: Partial<AppSecretKeyUnlockControllerDependencies>
 describe('resolveSecretKeyUnlockMode', () => {
     it('asks for what the account is missing', () => {
         expect(resolveSecretKeyUnlockMode({ storage: 'encrypted', available: false })).toBe('password');
+        expect(resolveSecretKeyUnlockMode({ storage: 'passkey', available: false })).toBe('passkey');
+        expect(resolveSecretKeyUnlockMode({ storage: 'passkey', available: true })).toBeNull();
         expect(resolveSecretKeyUnlockMode({ storage: 'none', available: false })).toBe('secret-key');
         expect(resolveSecretKeyUnlockMode({ storage: 'encrypted', available: true })).toBeNull();
         expect(resolveSecretKeyUnlockMode({ storage: 'plain', available: true })).toBeNull();
@@ -93,5 +96,26 @@ describe('createAppSecretKeyUnlockController', () => {
         expect(cancelled.switchAccount).not.toHaveBeenCalled();
 
         await expect(controller.unlockWithPasskey({ pubkeyHex: PUBKEY, mode: 'secret-key' })).resolves.toBe('not_locked');
+    });
+
+    it('unlocks a passkey-only account with its passkey, or with the typed key without saving it', async () => {
+        const deps = createDeps();
+        const controller = createAppSecretKeyUnlockController(deps);
+        const target = { pubkeyHex: PUBKEY, mode: 'passkey' as const };
+
+        await expect(controller.unlockWithPasskey(target)).resolves.toBeUndefined();
+        expect(deps.unlockAccountWithPasskey).toHaveBeenCalledWith(PUBKEY);
+
+        await expect(controller.unlock(target, 'nsec1typed')).resolves.toBeUndefined();
+        expect(deps.unlockAccountWithSecretKey).toHaveBeenCalledWith(PUBKEY, 'nsec1typed');
+        expect(deps.loginWithUnsavedSecretKey).not.toHaveBeenCalled();
+        expect(deps.switchAccount).toHaveBeenCalledTimes(2);
+
+        const mismatch = createDeps({
+            unlockAccountWithSecretKey: vi.fn(() => ({ success: false, error: 'identity_mismatch' })),
+        });
+        await expect(createAppSecretKeyUnlockController(mismatch).unlock(target, 'nsec1other'))
+            .resolves.toBe('identity_mismatch');
+        expect(mismatch.switchAccount).not.toHaveBeenCalled();
     });
 });

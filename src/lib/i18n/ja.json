@@ -240,6 +240,8 @@
     "storage_encrypted": "パスワードで暗号化して保存",
     "storage_keep_encrypted": "暗号化したまま保存",
     "storage_none": "この端末に保存しない",
+    "storage_passkey": "パスキーで保護して保存",
+    "storage_passkey_hint": "この端末でパスキーを作り、秘密鍵をパスキーで保護して保存します。再読み込みの後はパスキーで解除します。パスキーが使えなくなったときは nsec の入力が必要なため、nsec を別に控えておいてください。",
     "storage_encrypted_hint": "再読み込みのたびにパスワードが必要です。パスワードを忘れると取り戻せないため、nsec を別に控えておいてください。",
     "storage_none_hint": "再読み込みのたびに秘密鍵の入力が必要です。",
     "password": "パスワード",
@@ -259,6 +261,8 @@
     "description_password": "このアカウントの秘密鍵はパスワードで暗号化されています。パスワードを入力してください。",
     "description_passkey": "このアカウントの秘密鍵はパスワードで暗号化されています。パスキーかパスワードで解除してください。",
     "description_secret_key": "このアカウントの秘密鍵はこの端末に保存していません。秘密鍵を入力してください。",
+    "description_passkey_only": "このアカウントの秘密鍵はパスキーで保護されています。パスキーで解除するか、秘密鍵を入力してください。",
+    "description_passkey_only_unavailable": "このアカウントの秘密鍵はパスキーで保護されていますが、このブラウザではパスキーを使えません。秘密鍵を入力してください。",
     "unlock": "解除",
     "forgot_password": "パスワードを忘れた場合は、別の方法で nsec を入力し直すか、プロフィールからこのアカウントをこの端末から削除してください。",
     "use_another_method": "別の方法でログイン",
@@ -271,7 +275,15 @@
     "passkey_cancelled": "パスキーの確認が取り消されました",
     "passkey_prf_unavailable": "このパスキーでは解除できません。パスワードで解除してください",
     "passkey_failed": "パスキーで解除できませんでした。パスワードで解除してください",
-    "passkey_unsupported": "このブラウザではパスキーで解除できません"
+    "passkey_unsupported": "このブラウザではパスキーで解除できません",
+    "passkey_prf_unavailable_secret_key": "このパスキーでは解除できません。秘密鍵を入力してください",
+    "passkey_failed_secret_key": "パスキーで解除できませんでした。秘密鍵を入力してください"
+  },
+  "passkeyCreate": {
+    "passkey_create_cancelled": "パスキーの作成が取り消されました",
+    "passkey_create_prf_unavailable": "このパスキーの保存先は、秘密鍵の保護に必要な機能（PRF）に対応していないか、正しく動きませんでした。別の保存先を選んでください",
+    "passkey_create_failed": "パスキーを作成できませんでした。別の保存先を選ぶか、もう一度お試しください",
+    "passkey_unsupported": "このブラウザではパスキーで保護できません"
   },
   "logoutDialog": {
     "last_account_reset_confirmation": "全てのアカウントをログアウト",
@@ -303,7 +315,8 @@
     "profile_image_alt": "プロフィール",
     "profile_image_fallback": "プロフィール画像",
     "key_encrypted": "暗号化して保存",
-    "key_not_saved": "鍵を保存していません"
+    "key_not_saved": "鍵を保存していません",
+    "key_passkey": "パスキーで保護"
   },
   "postContent": {
     "contentWarningTitle": "コンテンツ警告",
@@ -540,6 +553,7 @@
     "secret_key_storage": "秘密鍵の保存",
     "secret_key_status_plain": "この端末に暗号化せずに保存しています",
     "secret_key_status_encrypted": "この端末にパスワードで暗号化して保存しています",
+    "secret_key_status_passkey": "この端末にパスキーで保護して保存しています",
     "secret_key_status_none": "この端末に保存していません。再読み込みすると nsec の入力が必要です",
     "secret_key_status_unavailable": "保存した秘密鍵を読み込めませんでした",
     "secret_key_encrypt": "パスワードで保護する",
@@ -557,7 +571,15 @@
     "secret_key_changed": "保存方式を変更しました",
     "secret_key_unavailable": "秘密鍵のロックを解除してから変更してください",
     "secret_key_change_failed": "保存方式を変更できませんでした",
-    "secret_key_status_passkey": "パスキーでも解除できます",
+    "secret_key_status_passkey_also": "パスキーでも解除できます",
+    "secret_key_protect_passkey": "パスキーで保護する",
+    "secret_key_protect_passkey_hint": "この端末でパスキーを作り、秘密鍵をパスキーで保護して保存します。再読み込みの後はパスキーで解除します。パスキーが使えなくなったときは nsec の入力が必要です。",
+    "secret_key_passkey_only": "パスワードをやめてパスキーだけにする",
+    "secret_key_passkey_only_hint": "パスワードでの解除をやめ、パスキーだけで解除します。今のパスワードとパスキーで確かめます。パスキーが使えなくなったときは nsec の入力が必要です。",
+    "secret_key_add_password": "パスワードでも解除できるようにする",
+    "secret_key_add_password_hint": "秘密鍵をパスワードでも暗号化し、パスキーとパスワードのどちらでも解除できるようにします。先にパスキーで確かめます。",
+    "secret_key_passkey_decrypt_hint": "秘密鍵を暗号化せずにこの端末に保存し、パスキーでの保護をやめます。先にパスキーで確かめます。",
+    "secret_key_passkey_confirm_failed": "パスキーで確かめられませんでした。もう一度お試しください",
     "secret_key_passkey_enable": "パスキーで解除できるようにする",
     "secret_key_passkey_disable": "パスキーでの解除をやめる",
     "secret_key_passkey_enable_hint": "この端末でパスキーを作り、再読み込みの後にパスキーで解除できるようにします。パスワードでの解除も残ります。",

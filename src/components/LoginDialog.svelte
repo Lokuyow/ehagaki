@@ -43,6 +43,8 @@
         localNsecAuthEnabled?: boolean;
         /** Read-only npub / nprofile sign-in; available without local nsec. */
         publicKeyAuthEnabled?: boolean;
+        /** Whether an nsec can be saved protected by a new passkey here. */
+        passkeyStorageAvailable?: boolean;
     }
 
     let {
@@ -72,6 +74,7 @@
         isAddAccountMode = false,
         localNsecAuthEnabled = true,
         publicKeyAuthEnabled = true,
+        passkeyStorageAvailable = false,
     }: Props = $props();
 
     // Where local nsec sign-in is disabled (Full Web Component), the key input
@@ -229,6 +232,7 @@
             {publicKeyOnly}
             {onSave}
             onBeforeSubmit={cleanupNostrConnectDirectOpenState}
+            {passkeyStorageAvailable}
         />
     {/if}
 

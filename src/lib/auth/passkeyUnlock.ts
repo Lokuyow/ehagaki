@@ -1,9 +1,9 @@
 /**
- * Unlocks an encrypted (NIP-49) secret key with a passkey, through the WebAuthn
- * PRF extension. The PRF output of the passkey is stretched with HKDF into an
- * AES-GCM key that wraps the raw secret key. The ncryptsec stays as it is, so
- * the password still unlocks the key when the passkey is lost or its PRF
- * output changes.
+ * Protects a secret key with a passkey, through the WebAuthn PRF extension.
+ * The PRF output of the passkey is stretched with HKDF into an AES-GCM key
+ * that wraps the raw secret key. Next to an ncryptsec it is a second way to
+ * unlock the key; without one it is the only protection, and the nsec itself
+ * is the way back when the passkey is lost or its PRF output changes.
  */
 
 export const PASSKEY_UNLOCK_RECORD_VERSION = 1;
@@ -40,7 +40,11 @@ export interface PasskeyUnlockRegistration {
 export interface PasskeyUnlock {
     /** False when this browser clearly cannot use PRF; true when it may. */
     isSupported(): Promise<boolean>;
-    /** Creates a passkey and wraps the key with its PRF output. */
+    /**
+     * Creates a passkey and wraps the key with its PRF output. The PRF output
+     * is always read back with a get, so a passkey manager that answers
+     * differently on create and get is refused here rather than at unlock.
+     */
     register(input: PasskeyUnlockRegistration): Promise<PasskeyUnlockOutcome<{ record: PasskeyUnlockRecord }>>;
     /** Asks for the passkey and unwraps the key. */
     unlock(record: PasskeyUnlockRecord, pubkeyHex: string): Promise<PasskeyUnlockOutcome<{ secretKey: Uint8Array }>>;
@@ -130,6 +134,10 @@ function readPrfOutput(credential: Credential | null): Uint8Array<ArrayBuffer> |
     return prf?.enabled === false ? 'disabled' : null;
 }
 
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+    return a.length === b.length && a.every((byte, index) => byte === b[index]);
+}
+
 function toErrorCode(error: unknown): PasskeyUnlockErrorCode {
     const name = (error as { name?: unknown } | null)?.name;
     if (name === 'NotAllowedError' || name === 'AbortError') return 'passkey_cancelled';
@@ -193,7 +201,7 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
 
             const prfSalt = env.crypto.getRandomValues(new Uint8Array(PRF_SALT_LENGTH));
             let credentialId: Uint8Array<ArrayBuffer>;
-            let prfOutput: Uint8Array<ArrayBuffer> | null | 'disabled';
+            let createdPrfOutput: Uint8Array<ArrayBuffer> | null | 'disabled';
             try {
                 const credential = await env.credentials!.create({
                     publicKey: {
@@ -212,7 +220,7 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
                 }) as PublicKeyCredential | null;
                 if (!credential) return { ok: false, error: 'passkey_failed' };
                 credentialId = new Uint8Array(credential.rawId);
-                prfOutput = readPrfOutput(credential);
+                createdPrfOutput = readPrfOutput(credential);
             } catch (error) {
                 return { ok: false, error: toErrorCode(error) };
             }
@@ -223,16 +231,22 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
                 prfSalt: toBase64Url(prfSalt),
             } as const;
 
-            // Many authenticators only answer PRF on get, not on create.
-            if (prfOutput === null) {
-                try {
-                    prfOutput = await evaluatePrf(credentialId, prfSalt);
-                } catch (error) {
-                    forget({ ...record, iv: '', ciphertext: '' });
-                    return { ok: false, error: toErrorCode(error) };
-                }
+            if (createdPrfOutput === 'disabled') {
+                forget({ ...record, iv: '', ciphertext: '' });
+                return { ok: false, error: 'passkey_prf_unavailable' };
             }
-            if (!prfOutput || prfOutput === 'disabled') {
+            // Unlocking asks with get, so the key is wrapped with what get
+            // answers. Many authenticators only answer PRF on get; one that
+            // also answers on create must give the same output both times.
+            let prfOutput: Uint8Array<ArrayBuffer> | null | 'disabled';
+            try {
+                prfOutput = await evaluatePrf(credentialId, prfSalt);
+            } catch (error) {
+                forget({ ...record, iv: '', ciphertext: '' });
+                return { ok: false, error: toErrorCode(error) };
+            }
+            if (!prfOutput || prfOutput === 'disabled'
+                || (createdPrfOutput && !sameBytes(createdPrfOutput, prfOutput))) {
                 forget({ ...record, iv: '', ciphertext: '' });
                 return { ok: false, error: 'passkey_prf_unavailable' };
             }

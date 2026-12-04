@@ -28,7 +28,7 @@ describe('UnlockDialog', () => {
 
     afterEach(() => cleanup());
 
-    function renderDialog(mode: 'password' | 'secret-key', pubkeyHex: string, onUnlock = vi.fn().mockResolvedValue(undefined)) {
+    function renderDialog(mode: 'password' | 'passkey' | 'secret-key', pubkeyHex: string, onUnlock = vi.fn().mockResolvedValue(undefined)) {
         const onUseAnotherMethod = vi.fn();
         render(UnlockDialog, {
             props: { show: true, pubkeyHex, displayName: 'Alice', mode, onClose: vi.fn(), onUnlock, onUseAnotherMethod },
@@ -95,6 +95,45 @@ describe('UnlockDialog', () => {
 
         await fireEvent.click(screen.getByRole('button', { name: 'パスキーで解除' }));
         expect(onUnlockWithPasskey).toHaveBeenCalledTimes(2);
+    });
+
+    it('falls back to the secret key for a key only a passkey protects', async () => {
+        const account = createAccount();
+        const onUnlock = vi.fn().mockResolvedValue(undefined);
+        const onUnlockWithPasskey = vi.fn().mockResolvedValue('passkey_failed');
+        render(UnlockDialog, {
+            props: {
+                show: true,
+                pubkeyHex: account.pubkey,
+                mode: 'passkey',
+                onClose: vi.fn(),
+                onUnlock,
+                onUseAnotherMethod: vi.fn(),
+                passkeyAvailable: true,
+                onUnlockWithPasskey,
+            },
+        });
+        expect(screen.getAllByText(/パスキーで保護されています。パスキーで解除するか/).length).toBeGreaterThan(0);
+
+        await fireEvent.click(screen.getByRole('button', { name: 'パスキーで解除' }));
+        expect(await screen.findByText('パスキーで解除できませんでした。秘密鍵を入力してください')).toBeTruthy();
+
+        const input = screen.getByLabelText('秘密鍵（nsec1...）') as HTMLInputElement;
+        expect(input.autocomplete).toBe('off');
+        setInputValue(input, createAccount().nsec);
+        await fireEvent.submit(input.closest('form')!);
+        expect(await screen.findByText('このアカウントの秘密鍵ではありません')).toBeTruthy();
+        expect(onUnlock).not.toHaveBeenCalled();
+
+        setInputValue(input, account.nsec);
+        await fireEvent.submit(input.closest('form')!);
+        expect(onUnlock).toHaveBeenCalledWith(account.nsec);
+    });
+
+    it('asks only for the secret key when a passkey-only key cannot use the passkey here', () => {
+        renderDialog('passkey', createAccount().pubkey);
+        expect(screen.queryByRole('button', { name: 'パスキーで解除' })).toBeNull();
+        expect(screen.getAllByText(/このブラウザではパスキーを使えません/).length).toBeGreaterThan(0);
     });
 
     it('hides the passkey button when the account has no passkey', () => {

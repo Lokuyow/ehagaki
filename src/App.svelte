@@ -1086,10 +1086,24 @@
   // --- 秘密鍵のロック解除（NIP-49 / この端末に保存しない） ---
   let unlockTarget = $state<SecretKeyUnlockTarget | null>(null);
   let unlockPasskeyAvailable = $state(false);
+  // Whether the login dialog offers to protect an nsec with a new passkey.
+  let passkeyStorageAvailable = $state(false);
+  $effect(() => {
+    if (!showLoginDialogStore.value && !showAddAccountDialogStore.value) return;
+    let active = true;
+    void authService.isPasskeyUnlockSupported().then((supported) => {
+      if (active) passkeyStorageAvailable = supported;
+    });
+    return () => {
+      active = false;
+    };
+  });
   const secretKeyUnlockController = createAppSecretKeyUnlockController({
     getSecretKeyStatus: (pubkeyHex) => authService.getSecretKeyStatus(pubkeyHex),
     unlockAccount: (pubkeyHex, password) => authService.unlockAccount(pubkeyHex, password),
     unlockAccountWithPasskey: (pubkeyHex) => authService.unlockAccountWithPasskey(pubkeyHex),
+    unlockAccountWithSecretKey: (pubkeyHex, targetSecretKey) =>
+      authService.unlockAccountWithSecretKey(pubkeyHex, targetSecretKey),
     switchAccount: (pubkeyHex) => switchAccount(pubkeyHex),
     loginWithUnsavedSecretKey: (targetSecretKey) => {
       beginAuthTransition();
@@ -1098,7 +1112,7 @@
     openDialog: (target) => {
       unlockTarget = target;
       unlockPasskeyAvailable = false;
-      if (target.mode === "password" && authService.hasPasskeyUnlock(target.pubkeyHex)) {
+      if (target.mode !== "secret-key" && authService.hasPasskeyUnlock(target.pubkeyHex)) {
         void authService.isPasskeyUnlockSupported().then((supported) => {
           // $state proxies the target, so compare by account rather than identity.
           if (unlockTarget?.pubkeyHex === target.pubkeyHex && unlockTarget.mode === target.mode) {
@@ -1114,7 +1128,11 @@
   const secretKeyStorage: SettingsSecretKeyStorage = {
     getStatus: (pubkeyHex) => authService.getSecretKeyStatus(pubkeyHex),
     change: async (pubkeyHex, options) => {
-      const result = await authService.changeSecretKeyStorage(pubkeyHex, options);
+      const profile = accountProfileCacheStore.value.get(pubkeyHex);
+      const result = await authService.changeSecretKeyStorage(pubkeyHex, {
+        ...options,
+        displayName: profile?.displayName || profile?.name || "",
+      });
       return result.success ? undefined : (result.error ?? "error_saving");
     },
     passkey: {
@@ -2654,6 +2672,7 @@
           initialNostrConnectRelayCandidates={getInitialNip46ConnectRelayCandidates()}
           localNsecAuthEnabled={appRuntimeEnvironment.localNsecAuthEnabled}
           publicKeyAuthEnabled={appRuntimeEnvironment.publicKeyAuthEnabled}
+          {passkeyStorageAvailable}
         />
       {/if}
       <RelayDeliveryToasts rows={deliveryFeedback.bars} onDismiss={deliveryFeedback.dismiss} />
@@ -2691,6 +2710,7 @@
           isAddAccountMode={true}
           localNsecAuthEnabled={appRuntimeEnvironment.localNsecAuthEnabled}
           publicKeyAuthEnabled={appRuntimeEnvironment.publicKeyAuthEnabled}
+          {passkeyStorageAvailable}
         />
       {/if}
       {#if showLogoutDialogStore.value && ProfileComponent}

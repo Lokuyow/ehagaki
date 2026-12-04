@@ -29,8 +29,11 @@
         /** The account to unlock. */
         pubkeyHex: string;
         displayName?: string;
-        /** `password`: the saved key is an ncryptsec. `secret-key`: no key is saved. */
-        mode: "password" | "secret-key";
+        /**
+         * `password`: the saved key is an ncryptsec. `passkey`: only a passkey
+         * protects it, and the nsec is the way back. `secret-key`: no key is saved.
+         */
+        mode: "password" | "passkey" | "secret-key";
         onClose: () => void;
         /** Resolves with an error code, or undefined once the account is unlocked. */
         onUnlock: (input: string) => Promise<string | undefined>;
@@ -64,12 +67,17 @@
     let errorMessage = $state("");
     let inputEl: HTMLInputElement | null = $state(null);
 
+    let canUsePasskey = $derived(mode !== "secret-key" && passkeyAvailable && !!onUnlockWithPasskey);
     let description = $derived(
-        mode !== "password"
+        mode === "secret-key"
             ? $_("unlockDialog.description_secret_key")
-            : passkeyAvailable && onUnlockWithPasskey
-              ? $_("unlockDialog.description_passkey")
-              : $_("unlockDialog.description_password"),
+            : mode === "passkey"
+              ? $_(canUsePasskey
+                  ? "unlockDialog.description_passkey_only"
+                  : "unlockDialog.description_passkey_only_unavailable")
+              : canUsePasskey
+                ? $_("unlockDialog.description_passkey")
+                : $_("unlockDialog.description_password"),
     );
 
     let npub = $derived.by(() => {
@@ -116,7 +124,12 @@
 
     function resolveErrorMessage(code: string): string {
         if (code === "identity_mismatch") return $_("unlockDialog.identity_mismatch");
-        if (PASSKEY_ERROR_MESSAGES.has(code)) return $_(`unlockDialog.${code}`);
+        if (PASSKEY_ERROR_MESSAGES.has(code)) {
+            // Without a password, the nsec is the way back.
+            return mode === "passkey" && (code === "passkey_failed" || code === "passkey_prf_unavailable")
+                ? $_(`unlockDialog.${code}_secret_key`)
+                : $_(`unlockDialog.${code}`);
+        }
         if (LOGIN_ERROR_MESSAGES.has(code)) return $_(`loginDialog.${code}`);
         return $_("loginDialog.secret_login_failed");
     }
@@ -154,7 +167,7 @@
             inputEl.reportValidity();
             return;
         }
-        if (mode === "secret-key") {
+        if (mode !== "password") {
             if (!isValidNsec(input)) {
                 errorMessage = $_("loginDialog.invalid_secret");
                 return;
@@ -206,7 +219,7 @@
             {description}
         </p>
 
-        {#if mode === "password" && passkeyAvailable && onUnlockWithPasskey}
+        {#if canUsePasskey}
             <Button
                 variant="primary"
                 shape="square"
