@@ -67,7 +67,7 @@
     <Button
         variant="primary"
         shape="square"
-        className="parent-client-login-button u-control {isLoadingParentClient
+        className="parent-client-login-button login-method-card u-control {isLoadingParentClient
             ? 'loading'
             : ''}"
         onClick={handleParentClientLogin}

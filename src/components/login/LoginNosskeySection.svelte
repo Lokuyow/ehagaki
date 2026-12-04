@@ -25,7 +25,7 @@
     <Button
         variant="primary"
         shape="square"
-        className="nosskey-login-button u-control {nosskeyBusy ? 'loading' : ''}"
+        className="nosskey-login-button login-method-card u-control {nosskeyBusy ? 'loading' : ''}"
         onClick={() => void onNosskeyLogin?.()}
         {disabled}
     >

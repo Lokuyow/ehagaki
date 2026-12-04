@@ -199,7 +199,7 @@ describe('LoginDialog', () => {
         });
 
         const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
-        const saveButton = screen.getByRole('button', { name: '保存' });
+        const saveButton = screen.getByRole('button', { name: 'ログイン' });
 
         setInputValue(secretInput, validSecret);
         await waitFor(() => expect(secretInput.value).toBe(validSecret));
@@ -222,7 +222,7 @@ describe('LoginDialog', () => {
         const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
         setInputValue(secretInput, validSecret);
         await screen.findByText(/npub1/);
-        await fireEvent.click(screen.getByRole('button', { name: '保存' }));
+        await fireEvent.click(screen.getByRole('button', { name: 'ログイン' }));
 
         expect((await screen.findByText('秘密鍵でのログインに失敗しました')).getAttribute('role')).toBe('alert');
 
@@ -722,9 +722,9 @@ describe('LoginDialog', () => {
         const secretInput = screen.getByPlaceholderText(
             'nsec1... / ncryptsec1...',
         ) as HTMLInputElement;
-        const saveButton = screen
-            .getByText('保存')
-            .closest('button') as HTMLButtonElement;
+        const saveButton = screen.getByRole('button', {
+            name: 'ログイン',
+        }) as HTMLButtonElement;
 
         expect(parentButton.disabled).toBe(false);
         expect(extensionButton.disabled).toBe(false);

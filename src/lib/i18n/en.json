@@ -173,7 +173,7 @@
     "input_public_key": "Log in with a public key",
     "hint_input_public_key": "Enter a public key starting with npub1 or nprofile1. This is a read-only login; it cannot post or sign.",
     "public_key_only": "Only a public key (npub1 / nprofile1) can be entered here. Do not enter a secret key.",
-    "save": "Save",
+    "submit_login": "Log in",
     "login_with_parent_client": "Parent Client",
     "parent_client_hint": "Allow login on the parent page to continue",
     "parent_client_not_available": "Parent client login is not available in this embed",

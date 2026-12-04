@@ -360,7 +360,7 @@
                 {#if isSavingSecretKey}
                     <LoadingPlaceholder showLoader={true} />
                 {:else}
-                    {$_("loginDialog.save")}
+                    {$_("loginDialog.submit_login")}
                 {/if}
             </Button>
         </div>

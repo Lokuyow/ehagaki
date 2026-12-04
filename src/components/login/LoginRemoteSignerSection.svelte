@@ -414,7 +414,7 @@
             !nip46NostrConnectUri ||
             isNostrConnectOpeningSigner ||
             isNostrConnectHandshakeStarted}
-        className="nostrconnect-open-btn u-control {(isNostrConnectPreparing &&
+        className="nostrconnect-open-btn login-method-card u-control {(isNostrConnectPreparing &&
             !nip46NostrConnectUri) ||
         isNostrConnectOpeningSigner ||
         isNostrConnectHandshakeStarted

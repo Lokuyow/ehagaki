@@ -58,9 +58,9 @@
     <Button
         variant="primary"
         shape="square"
-        className="nip07-login-button u-control {isLoadingNip07
+        className="nip07-login-button login-method-card u-control {isLoadingNip07
             ? 'loading'
-            : ''}"
+            : ''} {!isNip07Available && !isLoadingNip07 ? 'unavailable' : ''}"
         onClick={handleNip07Login}
         disabled={isLoadingNip07 || !isNip07Available}
     >
@@ -71,16 +71,17 @@
             <span class="btn-text"
                 >{$_("loginDialog.login_with_extension")}</span
             >
+            {#if !isNip07Available}
+                <span class="btn-subtext"
+                    >{$_("loginDialog.extension_not_found")}</span
+                >
+            {/if}
         {/if}
     </Button>
 
-    {#if nip07ErrorMessage || !isNip07Available}
-        <div
-            class="section-feedback {nip07ErrorMessage ? 'error' : 'info'}"
-            aria-live="polite"
-            role={nip07ErrorMessage ? "alert" : "status"}
-        >
-            {nip07ErrorMessage || $_("loginDialog.extension_not_found")}
+    {#if nip07ErrorMessage}
+        <div class="section-feedback error" aria-live="polite" role="alert">
+            {nip07ErrorMessage}
         </div>
     {/if}
 </div>
