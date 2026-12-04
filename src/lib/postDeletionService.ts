@@ -1,5 +1,6 @@
 import { nosskeySignerForSession, nosskeyErrorMessage } from "./nosskeyService.svelte";
 import { resolveSessionSigner, type SessionSignerResolution } from "./auth/sessionSigner";
+import { readSessionSecretKey } from "./auth/sessionSecretKey";
 import { seckeySigner } from "@rx-nostr/crypto";
 import type { RxNostr } from "rx-nostr";
 import type { EventTemplate } from "nostr-tools";
@@ -245,8 +246,7 @@ export class PostDeletionService {
                 nip46: (pubkey) => this.deps.getNip46SignerForSessionFn(pubkey),
                 parentClient: () => this.deps.getParentClientSignerFn(),
                 nosskey: (snapshot, isActive) => nosskeySignerForSession(this.deps.authStateStore, snapshot, isActive),
-                getSecretKey: (pubkey) => this.deps.keyManager.getFromStore()
-                    || this.deps.keyManager.loadFromStorage(pubkey),
+                getSecretKey: (pubkey) => readSessionSecretKey(this.deps.keyManager, pubkey),
                 createSecretKeySigner: (secretKey) => this.deps.seckeySignerFn(secretKey),
             },
         });

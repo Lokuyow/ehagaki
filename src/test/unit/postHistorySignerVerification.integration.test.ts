@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+
+// Fixtures here sign with placeholder keys that derive to no account.
+vi.mock('../../lib/auth/sessionSecretKey', () => import('../sessionSecretKeyPlaceholder'));
 import { PostDeletionService } from "../../lib/postDeletionService";
 import { PostManager } from "../../lib/postManager";
 import type { AuthState } from "../../lib/types";

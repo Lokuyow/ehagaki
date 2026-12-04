@@ -1,5 +1,6 @@
 import { nosskeySignerForSession, nosskeyErrorMessage } from "./nosskeyService.svelte";
 import { resolveSessionSigner, type SessionSignerResolution } from "./auth/sessionSigner";
+import { readSessionSecretKey } from "./auth/sessionSecretKey";
 import { isHex64 } from "./utils/nostrHexUtils";
 import { followPostHistoryDelivery } from "./storage/postHistoryDeliveryReceipt";
 import { RelayOperation } from "./relay/operation";
@@ -984,7 +985,7 @@ export class PostManager {
         nip46: (pubkey) => this.deps.getNip46SignerForSessionFn?.(pubkey),
         parentClient: () => this.deps.getParentClientSignerFn?.(),
         nosskey: (snapshot, isActive) => nosskeySignerForSession(this.deps.authStateStore!, snapshot, isActive),
-        getSecretKey: (pubkey) => keyMgr.getFromStore() || keyMgr.loadFromStorage(pubkey),
+        getSecretKey: (pubkey) => readSessionSecretKey(keyMgr, pubkey),
         createSecretKeySigner: (secretKey) => this.deps.seckeySignerFn
           ? this.deps.seckeySignerFn(secretKey)
           : seckeySigner(secretKey),

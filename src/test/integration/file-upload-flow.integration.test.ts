@@ -1,6 +1,9 @@
 import { mockImageCompressionCanvas } from '../imageCompressionCanvasMock';
 import { createStaticWebpFixture } from '../webpFixture';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+// Fixtures here sign with placeholder keys that derive to no account.
+vi.mock('../../lib/auth/sessionSecretKey', () => import('../sessionSecretKeyPlaceholder'));
 import { ImageCompressionService } from '../../lib/imageCompressionService';
 import { MimeTypeSupport } from '../../lib/mimeTypeSupport';
 import { createAppNostrAuthService } from '../../lib/appNostrAuth';

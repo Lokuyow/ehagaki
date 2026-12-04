@@ -1,5 +1,6 @@
 import { nosskeySignerForSession, nosskeyErrorMessage } from "./nosskeyService.svelte";
 import { resolveSessionSigner } from "./auth/sessionSigner";
+import { readSessionSecretKey } from "./auth/sessionSecretKey";
 import { followPostHistoryDelivery } from "./storage/postHistoryDeliveryReceipt";
 import { seckeySigner } from "@rx-nostr/crypto";
 import type { EventTemplate } from "nostr-tools";
@@ -98,7 +99,7 @@ export class PostRepostService {
                 providers: { nip07: this.deps.getNip07Signer, nip46: this.deps.getNip46Signer,
                     parentClient: this.deps.getParentClientSigner,
                     nosskey: (snapshot, isActive) => nosskeySignerForSession(this.deps.authStateStore, snapshot, isActive),
-                    getSecretKey: (owner) => this.deps.keyManager.getFromStore() || this.deps.keyManager.loadFromStorage(owner),
+                    getSecretKey: (owner) => readSessionSecretKey(this.deps.keyManager, owner),
                     createSecretKeySigner: this.deps.seckeySignerFn } });
             assertCurrent();
             if (!resolution.ok) return { success: false, error: "nostr_sign_event_not_supported" };

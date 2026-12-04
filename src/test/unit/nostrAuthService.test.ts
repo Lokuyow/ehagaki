@@ -11,7 +11,11 @@ import type { NostrAuthService } from '../../lib/nostrAuthService';
 import { createAppNostrAuthService, createAppNip42Authenticator } from '../../lib/appNostrAuth';
 import { createDeferred } from '../deferredTestUtils';
 import { mockAuthStoreModule } from '../mocks/storeModules';
-import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type EventTemplate } from 'nostr-tools';
+import { finalizeEvent, generateSecretKey, getPublicKey, nip19, verifyEvent, type EventTemplate } from 'nostr-tools';
+
+const TEST_SECRET_KEY = generateSecretKey();
+const TEST_NSEC = nip19.nsecEncode(TEST_SECRET_KEY);
+const TEST_PUBKEY = getPublicKey(TEST_SECRET_KEY);
 
 vi.mock('../../lib/signedEventResultValidator', async (importOriginal) => ({
     ...await importOriginal<typeof import('../../lib/signedEventResultValidator')>(),
@@ -44,7 +48,6 @@ vi.mock('../../lib/appAuthSession', async () => {
         keyManager: {
             getFromStore: vi.fn().mockReturnValue(null),
             loadFromStorage: vi.fn().mockReturnValue(null),
-            derivePublicKey: vi.fn().mockReturnValue({ hex: 'testpubkey123' }),
         },
     };
 });
@@ -97,6 +100,9 @@ describe('NostrAuthService', () => {
     let service: NostrAuthService;
 
     beforeEach(() => {
+        // The shared store mock starts with a placeholder pubkey; nsec cases
+        // need one that the test key derives to.
+        mockAuthStoreModule.authState.value = { ...mockAuthStoreModule.authState.value, pubkey: TEST_PUBKEY };
         service = createAppNostrAuthService();
         vi.clearAllMocks();
     });
@@ -173,7 +179,7 @@ describe('NostrAuthService', () => {
 
         it('秘密鍵（getFromStore）でseckeySigner署名→トークン生成', async () => {
             const { keyManager } = await import('../../lib/appAuthSession');
-            vi.mocked(keyManager.getFromStore).mockReturnValue('nsec1testkey');
+            vi.mocked(keyManager.getFromStore).mockReturnValue(TEST_NSEC);
 
             const result = await service.buildAuthHeader(
                 'https://example.com/upload',
@@ -197,7 +203,7 @@ describe('NostrAuthService', () => {
         it('秘密鍵（loadFromStorage）でseckeySigner署名→トークン生成', async () => {
             const { keyManager } = await import('../../lib/appAuthSession');
             vi.mocked(keyManager.getFromStore).mockReturnValue(null);
-            vi.mocked(keyManager.loadFromStorage).mockReturnValue('nsec1testkey');
+            vi.mocked(keyManager.loadFromStorage).mockReturnValue(TEST_NSEC);
 
             const result = await service.buildAuthHeader(
                 'https://example.com/upload',
@@ -207,6 +213,38 @@ describe('NostrAuthService', () => {
             expect(result).toBe('Nostr mock-nip98-token');
 
             // クリーンアップ
+            vi.mocked(keyManager.loadFromStorage).mockReturnValue(null);
+        });
+
+        it('メモリの秘密鍵が別アカウントのものなら、保存済みの鍵で署名する', async () => {
+            const { keyManager } = await import('../../lib/appAuthSession');
+            const { seckeySigner } = await import('@rx-nostr/crypto');
+            vi.mocked(seckeySigner).mockClear();
+            vi.mocked(keyManager.getFromStore).mockReturnValue(nip19.nsecEncode(generateSecretKey()));
+            vi.mocked(keyManager.loadFromStorage).mockReturnValue(TEST_NSEC);
+
+            await service.buildAuthHeader('https://example.com/upload', 'POST');
+
+            expect(keyManager.loadFromStorage).toHaveBeenCalledWith(TEST_PUBKEY);
+            expect(seckeySigner).toHaveBeenCalledTimes(1);
+            expect(seckeySigner).toHaveBeenCalledWith(TEST_NSEC);
+
+            vi.mocked(keyManager.getFromStore).mockReturnValue(null);
+            vi.mocked(keyManager.loadFromStorage).mockReturnValue(null);
+        });
+
+        it('セッションの鍵が見つからなければ、別アカウントの鍵では署名しない', async () => {
+            const { keyManager } = await import('../../lib/appAuthSession');
+            const { seckeySigner } = await import('@rx-nostr/crypto');
+            vi.mocked(seckeySigner).mockClear();
+            const otherAccountNsec = nip19.nsecEncode(generateSecretKey());
+            vi.mocked(keyManager.getFromStore).mockReturnValue(otherAccountNsec);
+            vi.mocked(keyManager.loadFromStorage).mockReturnValue(otherAccountNsec);
+
+            await expect(service.buildAuthHeader('https://example.com/upload', 'POST')).rejects.toThrow();
+            expect(seckeySigner).not.toHaveBeenCalled();
+
+            vi.mocked(keyManager.getFromStore).mockReturnValue(null);
             vi.mocked(keyManager.loadFromStorage).mockReturnValue(null);
         });
 
@@ -232,7 +270,7 @@ describe('NostrAuthService', () => {
                 expect.any(Function),
                 true
             );
-            expect(nip46Service.getSignerForSession).toHaveBeenCalledWith('testpubkey123');
+            expect(nip46Service.getSignerForSession).toHaveBeenCalledWith(TEST_PUBKEY);
 
             // クリーンアップ
             (authState as any).value = { ...authState.value, type: 'nsec' };
@@ -304,7 +342,7 @@ describe('NostrAuthService', () => {
             (authState as any).value = {
                 isAuthenticated: true,
                 type: 'nip46',
-                pubkey: 'testpubkey123',
+                pubkey: TEST_PUBKEY,
             };
             vi.mocked(nip46Service.getSignerForSession).mockReturnValue(deferred.promise);
 
@@ -321,7 +359,7 @@ describe('NostrAuthService', () => {
             (authState as any).value = {
                 isAuthenticated: true,
                 type: 'nsec',
-                pubkey: 'testpubkey123',
+                pubkey: TEST_PUBKEY,
             };
         });
 
@@ -333,7 +371,7 @@ describe('NostrAuthService', () => {
             (authState as any).value = {
                 isAuthenticated: true,
                 type: 'nip46',
-                pubkey: 'testpubkey123',
+                pubkey: TEST_PUBKEY,
             };
             vi.mocked(nip46Service.getSignerForSession).mockReturnValue(deferred.promise);
 
@@ -350,7 +388,7 @@ describe('NostrAuthService', () => {
             (authState as any).value = {
                 isAuthenticated: true,
                 type: 'nsec',
-                pubkey: 'testpubkey123',
+                pubkey: TEST_PUBKEY,
             };
         });
 
@@ -365,7 +403,7 @@ describe('NostrAuthService', () => {
             (authState as any).value = {
                 isAuthenticated: true,
                 type: 'nip46',
-                pubkey: 'testpubkey123',
+                pubkey: TEST_PUBKEY,
             };
             vi.mocked(nip46Service.getSignerForSession).mockImplementation(() => {
                 signerRequested.resolve();
@@ -390,7 +428,7 @@ describe('NostrAuthService', () => {
             (authState as any).value = {
                 isAuthenticated: true,
                 type: 'nsec',
-                pubkey: 'testpubkey123',
+                pubkey: TEST_PUBKEY,
             };
         });
 
@@ -425,7 +463,7 @@ describe('NostrAuthService', () => {
 
         it('blossom.band でもBase64url・paddingなしのBUD-11 tokenを返す', async () => {
             const { keyManager } = await import('../../lib/appAuthSession');
-            vi.mocked(keyManager.getFromStore).mockReturnValue('nsec1testkey');
+            vi.mocked(keyManager.getFromStore).mockReturnValue(TEST_NSEC);
 
             const result = await service.buildBlossomAuthorizationHeader({
                 serverUrl: 'https://npub1example.blossom.band',
@@ -456,13 +494,13 @@ describe('NostrAuthService', () => {
             const signEvent = vi.fn(async (event) => ({
                 ...event,
                 id: 'blossom-event-id',
-                pubkey: 'testpubkey123',
+                pubkey: TEST_PUBKEY,
                 sig: 'sig',
             }));
             (authState as any).value = {
                 isAuthenticated: true,
                 type: 'nip46',
-                pubkey: 'testpubkey123',
+                pubkey: TEST_PUBKEY,
             };
             vi.mocked(nip46Service.getSignerForSession).mockResolvedValue({ signEvent } as any);
 
@@ -472,18 +510,18 @@ describe('NostrAuthService', () => {
                 sha256: 'a'.repeat(64),
             });
 
-            expect(nip46Service.getSignerForSession).toHaveBeenCalledWith('testpubkey123');
+            expect(nip46Service.getSignerForSession).toHaveBeenCalledWith(TEST_PUBKEY);
             expect(signEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: 24242 }));
             (authState as any).value = {
                 isAuthenticated: true,
                 type: 'nsec',
-                pubkey: 'testpubkey123',
+                pubkey: TEST_PUBKEY,
             };
         });
 
         it('generic Blossom にも同じBase64url・paddingなしtokenを返す', async () => {
             const { keyManager } = await import('../../lib/appAuthSession');
-            vi.mocked(keyManager.getFromStore).mockReturnValue('nsec1testkey');
+            vi.mocked(keyManager.getFromStore).mockReturnValue(TEST_NSEC);
 
             const result = await service.buildBlossomAuthorizationHeader({
                 serverUrl: 'https://nostr.download',
@@ -510,7 +548,7 @@ describe('NostrAuthService', () => {
 
         it.each(['https://blossom.example', 'https://blossom.primal.net'])('connection test context uses the origin encoding and captured session: %s', async (serverUrl) => {
             const { keyManager } = await import('../../lib/appAuthSession');
-            vi.mocked(keyManager.getFromStore).mockReturnValue('nsec1testkey');
+            vi.mocked(keyManager.getFromStore).mockReturnValue(TEST_NSEC);
             const buildAuthorization = vi.spyOn(service, 'buildBlossomAuthorizationHeader');
 
             const context = await service.createBlossomConnectionTestAuthorization({
@@ -538,7 +576,7 @@ describe('NostrAuthService', () => {
             mockAuthStoreModule.authState.value = {
                 isAuthenticated: true,
                 type: 'nsec',
-                pubkey: 'testpubkey123',
+                pubkey: TEST_PUBKEY,
             };
             vi.mocked(keyManager.getFromStore).mockReturnValue(null);
         });
@@ -590,7 +628,7 @@ describe('createNip42Authenticator', () => {
         mockAuthStoreModule.authState.value = {
             isAuthenticated: true,
             type: 'nsec',
-            pubkey: 'testpubkey123',
+            pubkey: TEST_PUBKEY,
         };
     });
 

@@ -1,6 +1,7 @@
 import { isSameAuthSession } from "./sessionLiveness";
 import { nosskeySignerForSession, nosskeyErrorMessage } from "./nosskeyService.svelte";
 import { resolveSessionSigner } from "./auth/sessionSigner";
+import { readSessionSecretKey } from "./auth/sessionSecretKey";
 import { seckeySigner } from '@rx-nostr/crypto';
 import type { EventTemplate } from 'nostr-tools';
 import { authState } from '../stores/authStore.svelte';
@@ -75,7 +76,7 @@ export class PostReactionService {
                 providers: { nip07: this.deps.getNip07Signer, nip46: this.deps.getNip46Signer,
                     parentClient: this.deps.getParentClientSigner,
                     nosskey: (snapshot, isActive) => nosskeySignerForSession(this.deps.authStateStore, snapshot, isActive),
-                    getSecretKey: (owner) => this.deps.keyManager.getFromStore() || this.deps.keyManager.loadFromStorage(owner),
+                    getSecretKey: (owner) => readSessionSecretKey(this.deps.keyManager, owner),
                     createSecretKeySigner: this.deps.seckeySignerFn } });
             // Only the NIP-46 lookup is awaited; other logins start signing in this same turn.
             const resolution = resolving instanceof Promise ? await resolving : resolving;
