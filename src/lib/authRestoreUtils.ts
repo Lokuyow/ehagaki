@@ -222,7 +222,11 @@ export async function restoreManagedNsecAccount(
 
     try {
         dependencies.keyManager.setCurrentSecretKey(secretKey);
-        dependencies.publicKeyState.setNsec(secretKey);
+        if (typeof dependencies.publicKeyState.setDerivedNsec === 'function') {
+            dependencies.publicKeyState.setDerivedNsec(secretKey, derived);
+        } else {
+            dependencies.publicKeyState.setNsec(secretKey);
+        }
         dependencies.setNsecAuthFn(derived.hex, derived.npub, derived.nprofile);
         return { hasAuth: true, pubkeyHex };
     } catch {

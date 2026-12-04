@@ -1,9 +1,13 @@
 import { appModalBarrier } from "../stores/appModalBarrier.svelte";
 import type { EventTemplate } from "nostr-tools";
 import type { NosskeyIframeClient } from "nosskey-iframe";
-import { isSameAuthSession, type AuthStateSource } from "./sessionLiveness";
-import { NosskeyError } from "./nosskeyErrors";
-import { getAppRuntimeEnvironment } from "./appRuntimeEnvironment";
+import { NosskeyError, type NosskeyErrorCode } from "./nosskeyErrors";
+import {
+    canUseNosskey,
+    nosskeyErrorMessage,
+    nosskeySignerForSession,
+    syncNosskeyUiState,
+} from "./nosskeyBridge.svelte";
 import { validateSignedEventResult } from "./signedEventResultValidator";
 import { isLowerHex64 } from "./utils/nostrHexUtils";
 
@@ -58,9 +62,7 @@ function normalizeError(error: unknown, method?: NosskeyMethod): NosskeyError {
     return new NosskeyError("connection");
 }
 
-export function canUseNosskey(): boolean {
-    return getAppRuntimeEnvironment().runtimeKind === "standalone";
-}
+export { canUseNosskey, nosskeyErrorMessage, nosskeySignerForSession };
 
 async function createHostedClient(container: HTMLElement, theme: Theme): Promise<Client> {
     if (!canUseNosskey() || !window.isSecureContext || typeof PublicKeyCredential === "undefined" || !navigator.credentials) {
@@ -73,6 +75,7 @@ async function createHostedClient(container: HTMLElement, theme: Theme): Promise
 export function createNosskeyService(
     createClient: ClientFactory = createHostedClient,
     onVisibilityChange?: (visible: boolean) => void,
+    onNoticeChange?: (notice: NosskeyErrorCode | null) => void,
 ) {
     const state = $state({ visible: false, pending: 0, notice: null as NosskeyError["code"] | null, theme: "neutral-light" as Theme });
     let container: HTMLElement | undefined;
@@ -82,10 +85,16 @@ export function createNosskeyService(
     let queue = Promise.resolve();
     let notifyHidden: (() => void) | undefined;
     let frameGeneration = 0;
+    const attachWaiters = new Set<() => void>();
 
     function setVisible(visible: boolean): void {
         state.visible = visible;
         onVisibilityChange?.(visible);
+    }
+
+    function setNotice(notice: NosskeyErrorCode | null): void {
+        state.notice = notice;
+        onNoticeChange?.(notice);
     }
 
     function dismissApproval(): void {
@@ -104,11 +113,33 @@ export function createNosskeyService(
 
     function attach(target: HTMLElement): () => void {
         container = target;
+        for (const resolve of attachWaiters) {
+            resolve();
+        }
+        attachWaiters.clear();
         return () => {
             if (container !== target) return;
             container = undefined;
             dismissApproval();
         };
+    }
+
+    function waitForAttach(timeoutMs = 5000): Promise<void> {
+        if (container) {
+            return Promise.resolve();
+        }
+        return new Promise<void>((resolve, reject) => {
+            const finish = () => {
+                clearTimeout(timer);
+                attachWaiters.delete(finish);
+                resolve();
+            };
+            const timer = setTimeout(() => {
+                attachWaiters.delete(finish);
+                reject(new NosskeyError("unavailable"));
+            }, timeoutMs);
+            attachWaiters.add(finish);
+        });
     }
 
     async function initialize(generation: number): Promise<Client> {
@@ -167,7 +198,7 @@ export function createNosskeyService(
 
     function report(error: unknown, method?: NosskeyMethod): NosskeyError {
         const normalized = normalizeError(error, method);
-        if (normalized.code !== "cancelled") state.notice = normalized.code;
+        if (normalized.code !== "cancelled") setNotice(normalized.code);
         return normalized;
     }
 
@@ -180,7 +211,7 @@ export function createNosskeyService(
         };
         const result = queue.then(async () => {
             assertCurrent();
-            state.notice = null;
+            setNotice(null);
             const instance = await getClient();
             assertCurrent();
             const value = await run(instance);
@@ -238,27 +269,22 @@ export function createNosskeyService(
     return {
         state,
         attach,
+        waitForAttach,
         dismissApproval,
         readPublicKey,
         signer,
         report,
-        clearNotice: () => { state.notice = null; },
+        clearNotice: () => { setNotice(null); },
     };
 }
 
-export const nosskey = createNosskeyService(undefined, (visible) => {
-    appModalBarrier.active = visible;
-});
-
-export function nosskeyErrorMessage(error: unknown): string | undefined {
-    return error instanceof NosskeyError ? error.message : undefined;
-}
-
-export function nosskeySignerForSession(
-    source: AuthStateSource,
-    snapshot = source.value,
-    isActive: IsCurrent = () => true,
-) {
-    if (!canUseNosskey() || snapshot.type !== "nosskey" || !snapshot.isAuthenticated) return null;
-    return nosskey.signer(snapshot.pubkey, () => isSameAuthSession(source.value, snapshot) && isActive());
-}
+export const nosskey = createNosskeyService(
+    undefined,
+    (visible) => {
+        appModalBarrier.active = visible;
+        syncNosskeyUiState({ visible });
+    },
+    (notice) => {
+        syncNosskeyUiState({ notice });
+    },
+);

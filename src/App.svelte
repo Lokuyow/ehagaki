@@ -2,8 +2,13 @@
   import { usePostRepostOperation } from "./lib/hooks/usePostRepostOperation.svelte";
   import { onMount, untrack } from "svelte";
   import NosskeyNotice from "./components/NosskeyNotice.svelte";
-  import NosskeyApprovalLayer from "./components/NosskeyApprovalLayer.svelte";
-  import { canUseNosskey, nosskey } from "./lib/nosskeyService.svelte";
+  import {
+    canUseNosskey,
+    nosskeyUiState,
+    readNosskeyPublicKey,
+    registerNosskeyApprovalHost,
+    reportNosskeyError,
+  } from "./lib/nosskeyBridge.svelte";
   import Button from './components/Button.svelte';
   import "./i18n";
   import { _, locale, waitLocale } from "svelte-i18n";
@@ -14,7 +19,7 @@
   import { useReplyQuoteProfileSync } from "./lib/hooks/useReplyQuoteProfileSync.svelte";
   import { useProfileProjectionSync } from "./lib/hooks/useProfileProjectionSync.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
-  import UnlockDialog, { type UnlockDialogOtherAccount } from "./components/UnlockDialog.svelte";
+  import type { UnlockDialogOtherAccount } from "./components/UnlockDialog.svelte";
   import { authService, type PendingNip46AuthSession } from "./lib/appAuthService";
   import { getAppRuntimeEnvironment } from "./lib/appRuntimeEnvironment";
   import { iframeMessageService } from "./lib/iframeMessageService";
@@ -161,10 +166,11 @@
   } from "./stores/channelContextStore.svelte";
   import { isChannelPictureCacheEligible } from "./lib/channelContextRuntime";
   import { relayConfigStore } from "./stores/relayStore.svelte";
-  import {
-    resolveInitialNip46ConnectionRelayCandidates,
-    saveLastUsedNip46ConnectionRelayCandidates,
-  } from "./lib/nip46ConnectUiUtils";
+  let nip46ConnectUiUtilsModule: typeof import("./lib/nip46ConnectUiUtils") | null = null;
+  async function ensureNip46ConnectUiUtils(): Promise<typeof import("./lib/nip46ConnectUiUtils")> {
+    nip46ConnectUiUtilsModule ??= await import("./lib/nip46ConnectUiUtils");
+    return nip46ConnectUiUtilsModule;
+  }
   import {
     completePostAuthBootstrap,
     refreshRelaysAndProfileForAccount,
@@ -275,7 +281,7 @@
   const nosskeyEnabled = canUseNosskey();
   let nosskeyLoginStatus = $state<NosskeyLoginStatus>("idle");
   let nosskeyConfirming = $state(false);
-  const showNosskeyNotice = $derived(nosskeyEnabled && !!nosskey.state.notice && !nosskey.state.visible
+  const showNosskeyNotice = $derived(nosskeyEnabled && !!nosskeyUiState.notice && !nosskeyUiState.visible
     && !showLoginDialogStore.value && !showAddAccountDialogStore.value && !showLogoutDialogStore.value);
   const showSharedUpload = $derived(authState.value.type === "nosskey"
     && sharedMediaStore.received && sharedMediaStore.files.length > 0);
@@ -317,6 +323,8 @@
     typeof import("./components/PostComponent.svelte").default;
   type LoginDialogComponent =
     typeof import("./components/LoginDialog.svelte").default;
+  type UnlockDialogComponent =
+    typeof import("./components/UnlockDialog.svelte").default;
   type ProfileComponent =
     typeof import("./components/ProfileComponent.svelte").default;
   type SettingsDialogComponent =
@@ -333,8 +341,29 @@
     typeof import("./components/CustomEmojiPicker.svelte").default;
   type ChannelContextPreviewComponent =
     typeof import("./components/ChannelContextPreview.svelte").default;
+  type NosskeyApprovalLayerComponent =
+    typeof import("./components/NosskeyApprovalLayer.svelte").default;
+  let NosskeyApprovalLayerComponent: NosskeyApprovalLayerComponent | null = $state(null);
+  let nosskeyApprovalLayerPromise: Promise<void> | null = null;
+  async function ensureNosskeyApprovalLayer(): Promise<void> {
+    if (NosskeyApprovalLayerComponent || appDisposed) return;
+    if (!nosskeyApprovalLayerPromise) {
+      nosskeyApprovalLayerPromise = import("./components/NosskeyApprovalLayer.svelte")
+        .then((mod) => {
+          if (!appDisposed) {
+            NosskeyApprovalLayerComponent = mod.default;
+          }
+        })
+        .catch((error) => {
+          nosskeyApprovalLayerPromise = null;
+          throw error;
+        });
+    }
+    await nosskeyApprovalLayerPromise;
+  }
   let PostComponent: PostComponent | null = $state(null);
   let LoginDialogComponent: LoginDialogComponent | null = $state(null);
+  let UnlockDialogComponent: UnlockDialogComponent | null = $state(null);
   let ProfileComponent: ProfileComponent | null = $state(null);
   let SettingsDialogComponent: SettingsDialogComponent | null = $state(null);
   let NotificationDialogComponent = $state<typeof import("./components/NotificationDialog.svelte").default | null>(null);
@@ -362,6 +391,9 @@
       case "login":
         if (showLoginDialogStore.value) showLoginDialogStore.set(false);
         if (showAddAccountDialogStore.value) showAddAccountDialogStore.set(false);
+        break;
+      case "unlock":
+        showUnlockDialogStore.set(false);
         break;
       case "profile":
         showLogoutDialogStore.set(false);
@@ -452,6 +484,7 @@
   const {
     loadPostComponent,
     loadLoginDialog,
+    loadUnlockDialog,
     loadProfileDialog,
     loadSettingsDialog,
     loadWelcomeDialog,
@@ -469,8 +502,14 @@
     setPostComponent: (component) => {
       PostComponent = component;
     },
+    prepareLoginDialog: async () => {
+      await ensureNip46ConnectUiUtils();
+    },
     setLoginDialogComponent: (component) => {
       LoginDialogComponent = component;
+    },
+    setUnlockDialogComponent: (component) => {
+      UnlockDialogComponent = component;
     },
     setProfileComponent: (component) => {
       ProfileComponent = component;
@@ -766,9 +805,9 @@
     handleSuccessfulAuthResult,
     nosskey: nosskeyEnabled ? {
       beginTransition: beginAuthTransition,
-      readPublicKey: nosskey.readPublicKey,
+      readPublicKey: readNosskeyPublicKey,
       authenticate: (pubkey) => authService.authenticateWithNosskey(pubkey),
-      reportError: nosskey.report,
+      reportError: reportNosskeyError,
       setStatus: (status) => { nosskeyLoginStatus = status; },
     } : undefined,
     clearSecretKeyInput: () => {
@@ -786,10 +825,19 @@
       authService.finalizeNip46Authentication(pubkeyHex),
     onAuthenticated: handlePostAuth,
     saveLastUsedRelayCandidates: (relayCandidates) => {
-      saveLastUsedNip46ConnectionRelayCandidates(
-        appRuntimeEnvironment.storage,
-        relayCandidates,
-      );
+      if (nip46ConnectUiUtilsModule) {
+        nip46ConnectUiUtilsModule.saveLastUsedNip46ConnectionRelayCandidates(
+          appRuntimeEnvironment.storage,
+          relayCandidates,
+        );
+        return;
+      }
+      void ensureNip46ConnectUiUtils().then((utils) => {
+        utils.saveLastUsedNip46ConnectionRelayCandidates(
+          appRuntimeEnvironment.storage,
+          relayCandidates,
+        );
+      });
     },
     console,
     state: {
@@ -964,8 +1012,8 @@
       getGeneration: () => authTransitionGeneration,
       isGenerationCurrent: isAuthTransitionCurrent,
       beginSwitchTransition: () => beginAuthTransition({ invalidateSession: true }),
-      readPublicKey: nosskey.readPublicKey,
-      reportError: nosskey.report,
+      readPublicKey: readNosskeyPublicKey,
+      reportError: reportNosskeyError,
       setConfirming: (confirming) => { nosskeyConfirming = confirming; },
     } : undefined,
     restoreManagedAccountSession,
@@ -1096,12 +1144,18 @@
     setTimeout(() => loginDialog.open(), 50);
   }
 
+  function getSecretKeyStorage(pubkeyHex: string): ReturnType<typeof authService.getSecretKeyStorageMode> {
+    return typeof authService.getSecretKeyStorageMode === "function"
+      ? authService.getSecretKeyStorageMode(pubkeyHex)
+      : authService.getSecretKeyStatus(pubkeyHex)?.storage ?? null;
+  }
+
   // Saved accounts the unlock dialog offers instead of the locked one. Nosskey
   // accounts need their own approval flow, so they are switched to from the
   // profile dialog only.
   let unlockOtherAccounts = $derived.by((): UnlockDialogOtherAccount[] => {
     const target = unlockTarget?.pubkeyHex;
-    if (!target) return [];
+    if (!showUnlockDialogStore.value || !target) return [];
     return accountListStore.value
       .filter((account) => account.pubkeyHex !== target && account.type !== "nosskey")
       .map((account) => {
@@ -1112,7 +1166,7 @@
           displayName: profile?.displayName || profile?.name || "",
           picture: profile?.picture || "",
           keyStorage: account.type === "nsec"
-            ? authService.getSecretKeyStatus(account.pubkeyHex)?.storage ?? null
+            ? getSecretKeyStorage(account.pubkeyHex)
             : null,
         };
       });
@@ -1134,9 +1188,11 @@
     loginDialog.open();
   }
   function getInitialNip46ConnectRelayCandidates(): string[] {
-    return resolveInitialNip46ConnectionRelayCandidates(
-      appRuntimeEnvironment.storage,
-    );
+    return nip46ConnectUiUtilsModule
+      ? nip46ConnectUiUtilsModule.resolveInitialNip46ConnectionRelayCandidates(
+          appRuntimeEnvironment.storage,
+        )
+      : [];
   }
 
   function resetPendingNip46State(
@@ -1354,6 +1410,12 @@
         showAddAccountDialogStore.set(false);
       },
       load: loadLoginDialog,
+    },
+    {
+      isOpen: () => showUnlockDialogStore.value,
+      getComponent: () => UnlockDialogComponent,
+      close: () => showUnlockDialogStore.set(false),
+      load: loadUnlockDialog,
     },
     { isOpen: () => showLogoutDialogStore.value, getComponent: () => ProfileComponent, close: () => showLogoutDialogStore.set(false), load: loadProfileDialog },
     { isOpen: () => showSettingsDialogStore.value, getComponent: () => SettingsDialogComponent, close: () => showSettingsDialogStore.set(false), load: loadSettingsDialog },
@@ -1886,6 +1948,9 @@
   let localeInitialized = $state(false);
 
   onMount(() => {
+    const unregisterNosskeyApprovalHost = nosskeyEnabled
+      ? registerNosskeyApprovalHost(ensureNosskeyApprovalLayer)
+      : () => {};
     const overlayScopeTarget = appRuntimeEnvironment.overlayTarget;
     overlayScopeTarget.classList.add("ehagaki-app-root");
 
@@ -2048,6 +2113,7 @@
         : () => {};
 
     return () => {
+      unregisterNosskeyApprovalHost();
       cleanupCrossTabAccountSync();
       beginAuthTransition({ invalidateSession: true });
       appDisposed = true;
@@ -2307,8 +2373,8 @@
 </script>
 
 {#if $locale && localeInitialized}
-  {#if nosskeyEnabled}
-    <NosskeyApprovalLayer />
+  {#if nosskeyEnabled && NosskeyApprovalLayerComponent}
+    <NosskeyApprovalLayerComponent />
   {/if}
   <Tooltip.Provider>
     <main class="ehagaki-app-root" tabindex="-1">
@@ -2546,9 +2612,9 @@
         onConfirm={handleReloadConfirmation}
         onCancel={() => (transientComponentLoadFailure = null)}
       />
-      {#if showUnlockDialogStore.value && unlockTarget}
+      {#if showUnlockDialogStore.value && unlockTarget && UnlockDialogComponent}
         {@const unlockProfile = accountProfileCacheStore.value.get(unlockTarget.pubkeyHex)}
-        <UnlockDialog
+        <UnlockDialogComponent
           show={showUnlockDialogStore.value}
           pubkeyHex={unlockTarget.pubkeyHex}
           displayName={unlockProfile?.displayName || unlockProfile?.name || ""}
@@ -2646,7 +2712,7 @@
           nosskeySwitching={nosskeyConfirming}
           onAddAccount={handleAddAccount}
           accounts={accountListStore.value}
-          getSecretKeyStorage={(pubkeyHex) => authService.getSecretKeyStatus(pubkeyHex)?.storage ?? null}
+          getSecretKeyStorage={getSecretKeyStorage}
           accountProfiles={accountProfileCacheStore.value}
           {isLoggingOut}
           {isSwitchingAccount}

@@ -1,5 +1,5 @@
 import { getNip46ConnectRelaysStorageKey } from './authStorageKeys';
-import { sanitizeNip46NostrConnectRelays } from './nip46Service';
+import { sanitizeNip46NostrConnectRelays } from './nip46/relayUrls';
 import {
     NIP46_ERROR_MESSAGES,
     NIP46_RELAY_CONNECTION_FAILED_PREFIX,

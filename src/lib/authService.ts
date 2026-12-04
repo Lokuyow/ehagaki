@@ -44,7 +44,7 @@ import {
 } from './auth/nip49';
 import type { SecretKeyStorageMode } from './auth/storedSecretKey';
 
-import { canUseNosskey } from './nosskeyService.svelte';
+import { canUseNosskey } from './nosskeyBridge.svelte';
 
 type ParentClientAuthOptions = Pick<ParentClientConnectOptions, 'silent' | 'timeoutMs'>;
 
@@ -571,6 +571,26 @@ export class AuthService {
         return { success: true, pubkeyHex: derived.hex };
     }
 
+    private storedKeyStorageMode(
+        stored: ReturnType<AuthServiceRuntime['keyManager']['readStoredKey']>,
+    ): SecretKeyStorageMode | 'unavailable' {
+        return stored.status === 'found' ? 'plain'
+            : stored.status === 'encrypted' ? 'encrypted'
+            : stored.status === 'missing' ? 'none'
+            : 'unavailable';
+    }
+
+    /**
+     * How an nsec account keeps its key on this device without checking or
+     * deriving the in-memory signing key.
+     */
+    getSecretKeyStorageMode(pubkeyHex: string): SecretKeyStorageMode | 'unavailable' | null {
+        if (!this.runtime.localNsecAuthEnabled || this.accountManager?.getAccountType(pubkeyHex) !== 'nsec') {
+            return null;
+        }
+        return this.storedKeyStorageMode(this.runtime.keyManager.readStoredKey(pubkeyHex));
+    }
+
     /**
      * How an nsec account keeps its key on this device, and whether this tab
      * can sign with it now. Null for accounts that are not nsec accounts.
@@ -583,15 +603,15 @@ export class AuthService {
             return null;
         }
         const stored = this.runtime.keyManager.readStoredKey(pubkeyHex);
-        const storage = stored.status === 'found' ? 'plain'
-            : stored.status === 'encrypted' ? 'encrypted'
-            : stored.status === 'missing' ? 'none'
-            : 'unavailable';
-        return { storage, available: this.readKeyInMemory(pubkeyHex) !== null };
+        const storage = this.storedKeyStorageMode(stored);
+        return { storage, available: this.readKeyInMemory(pubkeyHex, stored) !== null };
     }
 
     /** The account's nsec held in this tab: the session key, an unlocked key, or a plain saved key. */
-    private readKeyInMemory(pubkeyHex: string): string | null {
+    private readKeyInMemory(
+        pubkeyHex: string,
+        prefetchedStored?: ReturnType<AuthServiceRuntime['keyManager']['readStoredKey']>,
+    ): string | null {
         const { keyManager } = this.runtime;
         const belongsToAccount = (key: string | null): key is string =>
             !!key && keyManager.isValidNsec(key) && keyManager.derivePublicKey(key).hex === pubkeyHex;
@@ -600,7 +620,7 @@ export class AuthService {
         if (belongsToAccount(currentKey)) return currentKey;
         const unlockedKey = keyManager.getUnlockedKey(pubkeyHex);
         if (belongsToAccount(unlockedKey)) return unlockedKey;
-        const stored = keyManager.readStoredKey(pubkeyHex);
+        const stored = prefetchedStored ?? keyManager.readStoredKey(pubkeyHex);
         return stored.status === 'found' && belongsToAccount(stored.secretKey) ? stored.secretKey : null;
     }
 
@@ -925,7 +945,12 @@ export class AuthService {
                     'already-migrated',
                 ].includes(migrationResult.status);
 
-                const restoreSnapshotResult = this.accountManager.getAuthRestoreSnapshot();
+                const canReuseSnapshot =
+                    snapshotResult.snapshot.accountListExisted
+                    && migrationResult.status !== 'migrated';
+                const restoreSnapshotResult = this.accountManager.getAuthRestoreSnapshot(
+                    canReuseSnapshot ? snapshotResult : undefined,
+                );
                 if (restoreSnapshotResult.status === 'failed') {
                     return { hasAuth: false, restoreOutcome: 'infrastructure-failure' };
                 }

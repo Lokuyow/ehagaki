@@ -216,6 +216,18 @@ export class PublicKeyState {
         this.updateFromNsec(sanitizedNsec);
     }
 
+    /** Already-verified startup restore path: skips duplicate secp256k1 pubkey derivation. */
+    setDerivedNsec(nsec: string, derivedData: PublicKeyData): void {
+        const sanitizedNsec = nsec?.trim() || "";
+        this._nsec = sanitizedNsec;
+        if (!sanitizedNsec || !derivedData.hex) {
+            this._resetState();
+            return;
+        }
+        this._data = derivedData;
+        this._isValid = true;
+    }
+
     // --- nsecから公開鍵情報を導出 ---
     private updateFromNsec(nsec: string): void {
         if (!nsec || !KeyValidator.isValidNsec(nsec)) {

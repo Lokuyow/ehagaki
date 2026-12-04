@@ -117,16 +117,27 @@ export class AccountManager {
      * The account this tab uses: its own pointer while that account still
      * exists, otherwise the shared pointer.
      */
-    getActiveAccountPubkey(): string | null {
+    private resolveActiveAccountPubkey(accounts?: StoredAccount[]): string | null {
         const tabPointer = this.readTabPointer();
         if (tabPointer === TAB_WITHOUT_ACCOUNT) return null;
-        if (tabPointer && this.hasAccount(tabPointer)) return tabPointer;
+        if (tabPointer) {
+            const exists = accounts
+                ? accounts.some(a => a.pubkeyHex === tabPointer)
+                : this.hasAccount(tabPointer);
+            if (exists) return tabPointer;
+        }
         return this.localStorage.getItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT) || null;
     }
 
+    getActiveAccountPubkey(): string | null {
+        return this.resolveActiveAccountPubkey();
+    }
+
     /** Strict startup snapshot; unlike UI reads, storage failures are preserved. */
-    getAuthRestoreSnapshot(): LegacyNsecMigrationSnapshotResult {
-        const result = captureLegacyNsecMigrationSnapshot(this.localStorage);
+    getAuthRestoreSnapshot(
+        existingSnapshot?: LegacyNsecMigrationSnapshotResult,
+    ): LegacyNsecMigrationSnapshotResult {
+        const result = existingSnapshot ?? captureLegacyNsecMigrationSnapshot(this.localStorage);
         if (result.status !== 'ready' || !this.tabStorage) return result;
 
         // Restore the account this tab used, not the one another tab chose last.
@@ -271,7 +282,17 @@ export class AccountManager {
         } catch {
             previousAccountsRaw = undefined;
         }
-        const accounts = this.getAccounts();
+        let accounts: StoredAccount[] = [];
+        if (previousAccountsRaw) {
+            try {
+                const parsed = JSON.parse(previousAccountsRaw) as StoredAccount[];
+                if (Array.isArray(parsed)) {
+                    accounts = parsed;
+                }
+            } catch {
+                accounts = [];
+            }
+        }
         const existing = accounts.find(a => a.pubkeyHex === pubkeyHex);
         if (existing) {
             // 認証タイプが変わった場合は更新
@@ -314,7 +335,7 @@ export class AccountManager {
         if (index === -1) return undefined;
 
         // Read before the removal: the tab pointer is only valid while its account exists.
-        const activePubkey = this.getActiveAccountPubkey();
+        const activePubkey = this.resolveActiveAccountPubkey(accounts);
 
         accounts.splice(index, 1);
 
@@ -411,7 +432,9 @@ export class AccountManager {
             'nl-dark-mode',
         ];
         for (const key of nostrLoginKeys) {
-            this.localStorage.removeItem(key);
+            if (this.localStorage.getItem(key) !== null) {
+                this.localStorage.removeItem(key);
+            }
         }
     }
 

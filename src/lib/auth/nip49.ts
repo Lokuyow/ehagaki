@@ -1,5 +1,3 @@
-import { decrypt, encrypt } from 'nostr-tools/nip49';
-
 /** Cost (scrypt N = 2^LOG_N) used when eHagaki encrypts a key: 64 MiB of memory. */
 export const NIP49_ENCRYPT_LOG_N = 16;
 
@@ -167,6 +165,7 @@ export function createInlineNip49Codec(): Nip49Codec {
     return {
         async encrypt(secretKey, password, options) {
             try {
+                const { encrypt } = await import('nostr-tools/nip49');
                 return encrypt(secretKey, password, options.logN, options.keySecurityByte);
             } catch {
                 throw new Nip49Error('codec-failed');
@@ -174,6 +173,7 @@ export function createInlineNip49Codec(): Nip49Codec {
         },
         async decrypt(ncryptsec, password) {
             if (!readNcryptsecParams(ncryptsec)) throw new Nip49Error('invalid-ncryptsec');
+            const { decrypt } = await import('nostr-tools/nip49');
             try {
                 return decrypt(ncryptsec.trim(), password);
             } catch {

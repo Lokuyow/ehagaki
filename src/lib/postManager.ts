@@ -1,4 +1,4 @@
-import { nosskeySignerForSession, nosskeyErrorMessage } from "./nosskeyService.svelte";
+import { nosskeySignerForSession, nosskeyErrorMessage } from "./nosskeyBridge.svelte";
 import { resolveSessionSigner, type SessionSignerResolution } from "./auth/sessionSigner";
 import { readSessionSecretKey } from "./auth/sessionSecretKey";
 import { isHex64 } from "./utils/nostrHexUtils";

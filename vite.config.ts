@@ -88,7 +88,10 @@ export default defineConfig({
             // The entry needs only a few nostr-tools helpers before App loads.
             // Keep those statically reachable modules out of the full vendor chunk.
             { name: 'vendor-nostr-initial', test: /node_modules[\\/](?:nostr-tools|rx-nostr|@rx-nostr[\\/]|@noble[\\/]|@scure[\\/])/, tags: ['$initial'] },
-            { name: 'vendor-nostr', test: /node_modules[\\/](?:nostr-tools|rx-nostr|@rx-nostr[\\/]|@noble[\\/])/ },
+            { name: 'vendor-nostr', test: /node_modules[\\/](?:rx-nostr|@rx-nostr[\\/]|@scure[\\/]|nostr-tools[\\/]lib[\\/]esm[\\/](?!nip46\.js|pool\.js|abstract-pool\.js|nip49\.js)|@noble[\\/](?!hashes[\\/]scrypt\.js))/ },
+            // Keep lazily imported NIP-46 and NIP-49 subpaths out of the shared nostr vendor chunk.
+            { name: 'vendor-nostr-nip46', test: /node_modules[\\/]nostr-tools[\\/]lib[\\/]esm[\\/](?:nip46|pool|abstract-pool)\.js/ },
+            { name: 'vendor-nostr-nip49', test: /node_modules[\\/](?:nostr-tools[\\/]lib[\\/]esm[\\/]nip49\.js|@noble[\\/]hashes[\\/]scrypt\.js)/ },
             // Keep the optional AAC encoder outside MediaBunny's shared chunk.
             { name: 'vendor-video', test: /node_modules[\\/]mediabunny[\\/]/ },
             { name: 'vendor-image', test: /node_modules[\\/](?:blurhash)[\\/]/ },

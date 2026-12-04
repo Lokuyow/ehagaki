@@ -26,6 +26,11 @@ interface AccountProfileCacheStoreLike {
         displayName: string;
         picture: string;
     }) => void;
+    setProfiles?: (entries: ReadonlyArray<readonly [string, {
+        name: string;
+        displayName: string;
+        picture: string;
+    }]>) => void;
 }
 
 interface AccountListStoreLike {
@@ -157,33 +162,83 @@ export async function runInitializeNostrSession({
     await onSession(session);
 }
 
-export function syncAccountStores({
+export async function syncAccountStores({
     accountManager,
     accountListStore,
     accountProfileCacheStore,
     isCurrent = () => true,
 }: SyncAccountStoresParams): Promise<void> {
-    if (!isCurrent()) return Promise.resolve();
+    if (!isCurrent()) return;
     const accounts = accountManager.getAccounts();
     accountListStore.set(accounts);
+    if (accounts.length === 0) return;
 
-    return Promise.all(accounts.map(async (account) => {
-        const profile = await profilesRepository.get(account.pubkeyHex);
-        if (!profile || !isCurrent()) {
-            return;
+    const pubkeys = accounts.map((account) => account.pubkeyHex);
+    let bulkRecords: Array<{ name: string; displayName: string; pictureUrl: string } | null> | null = null;
+    if (typeof profilesRepository.bulkGetRecords === "function") {
+        try {
+            bulkRecords = await profilesRepository.bulkGetRecords(pubkeys);
+        } catch {
+            bulkRecords = null;
         }
+    }
+    if (!isCurrent()) return;
 
-        const picture =
-            typeof profile.picture === "string"
-                ? ProfileUrlUtils.ensureProfileMarker(profile.picture)
-                : "";
+    const entries: Array<[string, { name: string; displayName: string; picture: string }]> = [];
+    const fallbackIndexes: number[] = [];
 
-        accountProfileCacheStore.setProfile(account.pubkeyHex, {
-            name: profile.name || "",
-            displayName: profile.displayName || "",
-            picture,
-        });
-    })).then(() => undefined);
+    for (let i = 0; i < pubkeys.length; i++) {
+        const record = bulkRecords?.[i];
+        if (record) {
+            const picture =
+                typeof record.pictureUrl === "string"
+                    ? ProfileUrlUtils.ensureProfileMarker(record.pictureUrl)
+                    : "";
+            entries.push([
+                pubkeys[i],
+                {
+                    name: record.name || "",
+                    displayName: record.displayName || "",
+                    picture,
+                },
+            ]);
+        } else {
+            fallbackIndexes.push(i);
+        }
+    }
+
+    if (fallbackIndexes.length > 0) {
+        const fallbackProfiles = await Promise.all(
+            fallbackIndexes.map((index) => profilesRepository.get(pubkeys[index])),
+        );
+        if (!isCurrent()) return;
+        for (let j = 0; j < fallbackIndexes.length; j++) {
+            const profile = fallbackProfiles[j];
+            if (!profile) continue;
+            const picture =
+                typeof profile.picture === "string"
+                    ? ProfileUrlUtils.ensureProfileMarker(profile.picture)
+                    : "";
+            entries.push([
+                pubkeys[fallbackIndexes[j]],
+                {
+                    name: profile.name || "",
+                    displayName: profile.displayName || "",
+                    picture,
+                },
+            ]);
+        }
+    }
+
+    if (entries.length === 0 || !isCurrent()) return;
+
+    if (typeof accountProfileCacheStore.setProfiles === "function") {
+        accountProfileCacheStore.setProfiles(entries);
+    } else {
+        for (const [pubkeyHex, profile] of entries) {
+            accountProfileCacheStore.setProfile(pubkeyHex, profile);
+        }
+    }
 }
 
 export function applyProfileToStores({
