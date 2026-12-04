@@ -237,7 +237,7 @@
                 <Button
                     className="recovery-logout-btn"
                     variant="danger"
-                    shape="rounded"
+                    shape="square"
                     disabled={isLoggingOut || isSwitchingAccount}
                     onClick={() => handleLogout(currentPubkeyHex)}
                     ariaLabel={$_("profileDialog.recovery_logout_current")}
@@ -253,7 +253,7 @@
             <div class="nosskey-switch-status" role="status">
                 <LoadingPlaceholder showLoader={true} variant="spinner" loaderSize={20} />
                 <span class="nosskey-switch-text">{$_("nosskey.preparing")}</span>
-                <Button variant="secondary" shape="rounded" className="nosskey-switch-cancel"
+                <Button variant="secondary" shape="square" className="nosskey-switch-cancel"
                     onClick={cancelNosskeySwitch}>{$_("nosskey.cancel")}</Button>
             </div>
         {/if}
@@ -300,27 +300,27 @@
                                         fallbackAriaLabel={profileAvatarFallbackLabel}
                                     />
                                     <div class="account-details">
-                                        <div class="account-name-row">
-                                            <span class="account-name">
-                                                {cachedProfile?.displayName ||
-                                                    cachedProfile?.name ||
-                                                    $_(
-                                                        "profileDialog.anonymous",
-                                                    )}
-                                            </span>
+                                        <span class="account-name">
+                                            {cachedProfile?.displayName ||
+                                                cachedProfile?.name ||
+                                                $_(
+                                                    "profileDialog.anonymous",
+                                                )}
+                                        </span>
+                                        <span class="account-meta-row">
                                             <span class="account-npub-short">
                                                 {formatNpubShort(
                                                     account.pubkeyHex,
                                                 )}
                                             </span>
-                                        </div>
-                                        <span class="account-type-badge">
+                                            <span class="account-type-badge">
                                             {getAccountLoginMethodLabelKeys(account.type, {
                                                 keyStorage: account.type === "nsec"
                                                     ? getSecretKeyStorage?.(account.pubkeyHex)
                                                     : null,
                                                 nosskeyAvailable: !!onSwitchNosskeyAccount,
                                             }).map((key) => $_(key)).join(" · ")}
+                                            </span>
                                         </span>
                                     </div>
                                     {#if isActive}
@@ -348,7 +348,6 @@
                 <Button
                     onClick={() => onAddAccount?.()}
                     className="add-account-btn"
-                    variant="primary"
                     shape="square"
                 >
                     <div class="plus-icon svg-icon" aria-hidden="true"></div>
@@ -385,8 +384,8 @@
         width: 100%;
         padding: 8px 12px;
         box-sizing: border-box;
-        border: 1px solid var(--btn-border);
-        border-radius: 8px;
+        border: 1px solid var(--border-hr);
+        background: var(--dialog-bg2);
     }
 
     .nosskey-switch-text {
@@ -483,8 +482,8 @@
                 .profile-info-content {
                     display: flex;
                     align-items: stretch;
-                    background-color: var(--btn-bg);
-                    border-radius: 8px;
+                    background-color: var(--dialog-bg2);
+                    border: 1px solid var(--border-hr);
                     overflow: hidden;
                     width: 100%;
                     min-width: 0;
@@ -496,7 +495,7 @@
                         font-size: 1rem;
                         line-height: 1.2;
                         color: var(--text);
-                        margin: 6px 0 6px 8px;
+                        margin: 10px 0 10px 12px;
                         overflow-wrap: anywhere;
                     }
                 }
@@ -506,9 +505,10 @@
 
     :global(.copy-button) {
         height: auto;
-        width: 44px;
-        flex: 0 0 44px;
-        background-color: var(--btn-bg);
+        width: 48px;
+        flex: 0 0 48px;
+        --btn-bg: transparent;
+        background-color: transparent;
 
         .copy-icon {
             width: 20px;
@@ -518,8 +518,8 @@
     }
 
     .profile-info-label {
-        font-size: 0.875rem;
-        font-weight: 500;
+        font-size: 0.85rem;
+        font-weight: 600;
         color: var(--text-light);
     }
 
@@ -532,38 +532,39 @@
         .account-list {
             display: flex;
             flex-direction: column;
-            gap: 4px;
+            gap: 8px;
         }
 
+        /* Each account is one card; the switch and logout buttons sit inside it. */
         .account-item {
             display: flex;
             flex-direction: column;
             align-items: stretch;
-            gap: 8px;
             padding: 0;
-            border-radius: 8px;
-            transition: background-color 0.15s;
+            background-color: var(--dialog-bg2);
+            border: 1px solid var(--border-hr);
+            transition:
+                border-color 0.15s,
+                background-color 0.15s;
 
             .account-row {
                 display: flex;
-                align-items: center;
+                align-items: stretch;
+            }
+
+            @media (hover: hover) and (pointer: fine) {
+                &:not(.active):has(.account-info-button:hover:not(:disabled)) {
+                    border-color: var(--theme);
+                    background-color: color-mix(in srgb, var(--dialog-bg2), var(--theme) 8%);
+                }
             }
 
             &.active {
+                border-color: var(--theme);
+                background-color: color-mix(in srgb, var(--dialog-bg2), var(--theme) 10%);
+
                 :global(:disabled) {
                     opacity: 1;
-                }
-
-                .account-info-button {
-                    background-color: transparent;
-                    border: solid 1px var(--border);
-                    border-inline-end: none;
-                }
-
-                .account-logout-button {
-                    background-color: transparent;
-                    border: solid 1px var(--border);
-                    border-inline-start: none;
                 }
             }
         }
@@ -593,20 +594,22 @@
             align-items: flex-start;
             min-width: 0;
             width: 100%;
-            gap: 4px;
+            gap: 2px;
         }
 
-        .account-name-row {
+        .account-meta-row {
             display: flex;
+            flex-wrap: wrap;
             align-items: baseline;
-            gap: 6px;
+            gap: 2px 8px;
             min-width: 0;
             width: 100%;
         }
 
         .account-name {
+            max-width: 100%;
             font-size: 1rem;
-            font-weight: 500;
+            font-weight: 600;
             color: var(--text);
             overflow: hidden;
             text-overflow: ellipsis;
@@ -640,12 +643,11 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            width: 50px;
-            height: 50px;
-            background-color: var(--btn-bg);
-            border: solid 1px var(--btn-bg);
-            border-inline-start: none;
-            border-radius: 0 8px 8px 0;
+            width: 52px;
+            min-height: 60px;
+            background-color: transparent;
+            border: none;
+            border-inline-start: 1px solid var(--border-hr);
             cursor: pointer;
             flex-shrink: 0;
             color: var(--text-light);
@@ -666,18 +668,38 @@
             }
         }
 
-        :global(button.add-account-btn) {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            width: 100%;
-            height: 50px;
-            margin-top: 4px;
-        }
-
         .add-account-label {
             font-size: 1rem;
+            font-weight: 600;
         }
+    }
+
+    /* A dashed "add" row under the list, quieter than a filled button. */
+    :global(.ehagaki-app-root button.add-account-btn) {
+        --btn-bg: transparent;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+        height: 52px;
+        margin-top: 2px;
+        border: 1px dashed var(--border-hr);
+        color: var(--text);
+        transition:
+            border-color 0.15s,
+            background-color 0.15s;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        :global(.ehagaki-app-root button.add-account-btn:hover:not(:disabled)) {
+            border-color: var(--theme);
+            background-color: color-mix(in srgb, transparent, var(--theme) 8%);
+        }
+    }
+
+    :global(.ehagaki-app-root button.add-account-btn .plus-icon) {
+        --svg: var(--theme);
     }
 
     .logout-icon {
@@ -695,10 +717,9 @@
         display: flex;
         flex-direction: column;
         gap: 10px;
-        padding: 10px;
-        border: 1px solid var(--border);
-        border-radius: 10px;
-        background: color-mix(in srgb, var(--btn-bg), transparent 18%);
+        padding: 12px;
+        border: 1px solid var(--border-hr);
+        background: var(--dialog-bg2);
 
         .recovery-description {
             color: var(--text-light);
@@ -721,10 +742,11 @@
         gap: 8px;
         flex: 1;
         min-width: 0;
-        height: 50px;
-        padding-inline-start: 8px;
-        background-color: var(--btn-bg);
-        border-radius: 8px 0 0 8px;
+        min-height: 60px;
+        padding: 8px 12px;
+        background-color: transparent;
+        border: none;
+        text-align: start;
         cursor: pointer;
         color: inherit;
         font: inherit;

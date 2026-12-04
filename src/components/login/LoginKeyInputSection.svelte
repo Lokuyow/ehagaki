@@ -294,12 +294,18 @@
 
 <div class={publicKeyOnly ? "public-key-section" : "secret-key-section"}>
     <div class="secret-heading-row">
-        <div class={publicKeyOnly ? "public-key-icon svg-icon" : "secret-icon svg-icon"}></div>
-        <h3>{publicKeyOnly ? $_("loginDialog.input_public_key") : $_("loginDialog.input_secret")}</h3>
+        <span class="key-icon-tile" aria-hidden="true">
+            <span class={publicKeyOnly ? "public-key-icon svg-icon" : "secret-icon svg-icon"}></span>
+        </span>
+        <div class="secret-heading-text">
+            <h3>{publicKeyOnly ? $_("loginDialog.input_public_key") : $_("loginDialog.login_with_secret")}</h3>
+            <p class="secret-heading-hint">
+                {publicKeyOnly
+                    ? $_("loginDialog.hint_input_public_key")
+                    : $_("loginDialog.hint_input_secret")}
+            </p>
+        </div>
     </div>
-    {#if publicKeyOnly}
-        <p class="public-key-hint">{$_("loginDialog.hint_input_public_key")}</p>
-    {/if}
 
     <form novalidate onsubmit={handleFormSubmit}>
         <div class="secret-input-row">
@@ -348,21 +354,6 @@
                 {/if}
             </div>
 
-            <Button
-                variant="primary"
-                shape="square"
-                type="submit"
-                disabled={isSavingSecretKey}
-                className="save-btn u-control {isSavingSecretKey
-                    ? 'loading'
-                    : ''}"
-            >
-                {#if isSavingSecretKey}
-                    <LoadingPlaceholder showLoader={true} />
-                {:else}
-                    {$_("loginDialog.save")}
-                {/if}
-            </Button>
         </div>
 
         {#if inputKind}
@@ -451,81 +442,163 @@
                 {secretKeyErrorMessage}
             </div>
         {/if}
+
+        <Button
+            variant="primary"
+            shape="square"
+            type="submit"
+            disabled={isSavingSecretKey}
+            className="save-btn u-control {isSavingSecretKey
+                ? 'loading'
+                : ''}"
+        >
+            {#if isSavingSecretKey}
+                <LoadingPlaceholder showLoader={true} />
+            {:else}
+                {$_("loginDialog.submit_login")}
+            {/if}
+        </Button>
     </form>
 </div>
 
 <style>
+    /* A panel that matches the login method cards above it. */
     .secret-key-section,
     .public-key-section {
         display: flex;
         flex-direction: column;
         width: 100%;
-        gap: 10px;
+        box-sizing: border-box;
+        gap: 12px;
+        padding: 12px;
+        background: var(--dialog-bg2);
+        border: 1px solid var(--border-hr);
+        text-align: start;
     }
 
     .secret-heading-row {
         display: flex;
-        gap: 6px;
-        justify-content: center;
+        gap: 12px;
         align-items: center;
         width: 100%;
     }
 
+    .key-icon-tile {
+        flex: 0 0 44px;
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        background: color-mix(in srgb, var(--theme) 16%, transparent);
+
+        .svg-icon {
+            --svg: var(--theme);
+            --icon-size: 26px;
+        }
+    }
+
+    .secret-heading-text {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+    }
+
     .secret-heading-row h3 {
         margin: 0;
+        font-size: 1.05rem;
+        font-weight: 600;
+        line-height: 1.3;
+    }
+
+    .secret-heading-hint {
+        margin: 0;
+        color: var(--text-light);
+        font-size: 0.85rem;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
     }
 
     .public-key-icon {
         mask-image: url("/icons/account_circle_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-        width: 28px;
-        height: 28px;
-        flex: 0 0 28px;
-        display: inline-block;
-        vertical-align: middle;
-    }
-
-    .public-key-hint {
-        margin: 0;
-        font-size: 0.85rem;
-        opacity: 0.8;
     }
 
     .key-storage {
         display: flex;
         flex-direction: column;
         gap: 6px;
+        width: 100%;
         min-width: 0;
-        margin: 10px 0 0;
-        padding: 8px 10px;
-        border: 1px solid var(--border);
-        border-radius: 8px;
+        box-sizing: border-box;
+        margin: 4px 0 0;
+        padding: 0;
+        border: none;
         text-align: start;
     }
 
     .key-storage legend {
-        padding: 0 4px;
-        font-size: 0.9rem;
+        padding: 0;
+        margin-bottom: 6px;
+        color: var(--text-light);
+        font-size: 0.85rem;
+        font-weight: 600;
     }
 
-    .storage-option,
+    /* Each storage choice is a selectable row; the chosen one is highlighted. */
+    .storage-option {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 44px;
+        padding: 8px 12px;
+        box-sizing: border-box;
+        background: var(--dialog-bg);
+        border: 1px solid var(--border-hr);
+        cursor: pointer;
+        overflow-wrap: anywhere;
+        transition:
+            border-color 0.15s,
+            background-color 0.15s;
+
+        &:has(input:checked) {
+            border-color: var(--theme);
+            background: color-mix(in srgb, var(--dialog-bg), var(--theme) 10%);
+        }
+
+        input {
+            flex: none;
+            margin: 0;
+            accent-color: var(--theme);
+        }
+    }
+
+    .key-storage:disabled .storage-option {
+        cursor: default;
+        opacity: 0.6;
+    }
+
     .show-password {
         display: flex;
         align-items: center;
         gap: 6px;
         overflow-wrap: anywhere;
+
+        input {
+            accent-color: var(--theme);
+        }
     }
 
     .storage-hint {
-        margin: 0;
+        margin: 2px 0 0;
+        color: var(--text-light);
         font-size: 0.85rem;
-        opacity: 0.8;
     }
 
     .password-fields {
         display: flex;
         flex-direction: column;
         gap: 8px;
-        margin-top: 10px;
+        width: 100%;
     }
 
     .password-input {
@@ -541,10 +614,5 @@
 
     .secret-icon {
         mask-image: url("/icons/key_vertical_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
-        width: 28px;
-        height: 28px;
-        flex: 0 0 28px;
-        display: inline-block;
-        vertical-align: middle;
     }
 </style>

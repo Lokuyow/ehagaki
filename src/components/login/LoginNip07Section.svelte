@@ -2,6 +2,7 @@
     import { _ } from "svelte-i18n";
     import Button from "../Button.svelte";
     import LoadingPlaceholder from "../LoadingPlaceholder.svelte";
+    import LoginMethodCardContent from "./LoginMethodCardContent.svelte";
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
 
     interface Props {
@@ -56,31 +57,30 @@
 
 <div class="nip07-login-section">
     <Button
-        variant="primary"
         shape="square"
-        className="nip07-login-button u-control {isLoadingNip07
+        className="nip07-login-button login-method-card u-control {isLoadingNip07
             ? 'loading'
-            : ''}"
+            : ''} {!isNip07Available && !isLoadingNip07 ? 'unavailable' : ''}"
         onClick={handleNip07Login}
         disabled={isLoadingNip07 || !isNip07Available}
     >
         {#if isLoadingNip07}
             <LoadingPlaceholder text={true} showLoader={true} />
         {:else}
-            <div class="extension-icon svg-icon"></div>
-            <span class="btn-text"
-                >{$_("loginDialog.login_with_extension")}</span
-            >
+            <LoginMethodCardContent
+                icon="extension"
+                title={$_("loginDialog.login_with_extension")}
+                description={isNip07Available
+                    ? $_("loginDialog.extension_description")
+                    : $_("loginDialog.extension_not_found")}
+                showArrow={isNip07Available}
+            />
         {/if}
     </Button>
 
-    {#if nip07ErrorMessage || !isNip07Available}
-        <div
-            class="section-feedback {nip07ErrorMessage ? 'error' : 'info'}"
-            aria-live="polite"
-            role={nip07ErrorMessage ? "alert" : "status"}
-        >
-            {nip07ErrorMessage || $_("loginDialog.extension_not_found")}
+    {#if nip07ErrorMessage}
+        <div class="section-feedback error" aria-live="polite" role="alert">
+            {nip07ErrorMessage}
         </div>
     {/if}
 </div>
@@ -95,23 +95,7 @@
         gap: 6px;
     }
 
-    :global(.nip07-login-button.primary) {
-        flex-shrink: 0;
-        position: relative;
-        overflow: hidden;
-
-        .btn-text {
-            font-size: 1.125rem;
-        }
-    }
-
     :global(.nip07-login-button.loading) {
         cursor: not-allowed;
-    }
-
-    .svg-icon.extension-icon {
-        mask-image: url("/icons/extension_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
-        width: 32px;
-        height: 32px;
     }
 </style>

@@ -154,7 +154,7 @@
         ? $_("loginDialog.add_account_title")
         : localNsecAuthEnabled
           ? $_("loginDialog.input_secret")
-          : $_("common.login")}
+          : $_("app.login")}
     description={isAddAccountMode
         ? $_("loginDialog.add_account_hint")
         : localNsecAuthEnabled
@@ -163,6 +163,20 @@
     contentClass="login-dialog"
     footerVariant="close-button"
 >
+    <div class="login-dialog-header" aria-hidden="true">
+        <div class="login-dialog-heading">
+            {isAddAccountMode
+                ? $_("loginDialog.add_account_title")
+                : $_("app.login")}
+        </div>
+        <div class="login-dialog-subtitle">
+            {isAddAccountMode
+                ? $_("loginDialog.add_account_hint")
+                : $_("loginDialog.login_methods_hint")}
+        </div>
+    </div>
+
+    <div class="login-method-list">
     <fieldset class="existing-login-methods" disabled={nosskeyBusy}>
     {#if isParentClientAvailable}
         <LoginParentClientSection
@@ -171,10 +185,6 @@
             {onParentClientLogin}
             onBeforeLogin={cleanupNostrConnectDirectOpenState}
         />
-
-        <div class="divider">
-            <span>{$_("common.or")}</span>
-        </div>
     {/if}
 
     <LoginNip07Section
@@ -187,10 +197,6 @@
     </fieldset>
 
     {#if onNosskeyLogin}
-        <div class="divider">
-            <span>{$_("common.or")}</span>
-        </div>
-
         <LoginNosskeySection
             {nosskeyBusy}
             disabled={nosskeyBusy || isLoadingNip07 || isLoadingNip46 || isSavingSecretKey}
@@ -200,10 +206,6 @@
     {/if}
 
     <fieldset class="existing-login-methods" disabled={nosskeyBusy}>
-    <div class="divider">
-        <span>{$_("common.or")}</span>
-    </div>
-
     <LoginRemoteSignerSection
         bind:this={remoteSignerSection}
         open={show}
@@ -218,7 +220,10 @@
         {nip46NostrConnectErrorMessage}
         {initialNostrConnectRelayCandidates}
     />
+    </fieldset>
+    </div>
 
+    <fieldset class="existing-login-methods" disabled={nosskeyBusy}>
     {#if localNsecAuthEnabled || publicKeyAuthEnabled}
         <div class="divider">
             <span>{$_("common.or")}</span>
@@ -257,6 +262,80 @@
 
 <style>
     .existing-login-methods { display: contents; }
+
+    .login-dialog-header {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        width: 100%;
+        margin-bottom: 16px;
+        text-align: center;
+    }
+
+    .login-dialog-heading {
+        font-size: 1.4rem;
+        font-weight: 700;
+    }
+
+    .login-dialog-subtitle {
+        color: var(--text-light);
+        font-size: 0.9rem;
+    }
+
+    .login-method-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: 100%;
+    }
+
+    /* Each login method is a card: icon tile, name and description, arrow. */
+    :global(.ehagaki-app-root .login-dialog button.login-method-card) {
+        --btn-bg: var(--dialog-bg2);
+        justify-content: flex-start;
+        gap: 12px;
+        min-height: 68px;
+        padding: 10px 12px;
+        border: 1px solid var(--border-hr);
+        color: var(--text);
+        text-align: start;
+        transition:
+            border-color 0.15s,
+            background-color 0.15s;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        :global(.ehagaki-app-root .login-dialog button.login-method-card:hover:not(:disabled)) {
+            border-color: var(--theme);
+            background-color: color-mix(in srgb, var(--dialog-bg2), var(--theme) 8%);
+        }
+    }
+
+    :global(.ehagaki-app-root .login-dialog button.login-method-card:focus-visible) {
+        outline: 2px solid var(--theme);
+        outline-offset: 2px;
+    }
+
+    /* A method that cannot be used here is shown small and gray. */
+    :global(.ehagaki-app-root .login-dialog button.login-method-card.unavailable) {
+        --btn-bg: transparent;
+        min-height: 56px;
+        border-style: dashed;
+        opacity: 1;
+    }
+
+    :global(.login-dialog button.login-method-card.unavailable .method-icon-tile) {
+        background: var(--dialog-bg2);
+    }
+
+    :global(.login-dialog button.login-method-card.unavailable .method-icon) {
+        --svg: var(--text-light);
+    }
+
+    :global(.login-dialog button.login-method-card.unavailable .btn-text) {
+        color: var(--text-light);
+        font-size: 0.95rem;
+    }
 
     .xmark-icon {
         mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
@@ -405,7 +484,7 @@
         display: flex;
         align-items: center;
         text-align: center;
-        margin: 16px 0;
+        margin: 18px 0 14px;
         width: 100%;
     }
 
@@ -419,8 +498,8 @@
 
     .divider span {
         color: var(--text-light);
-        padding: 0 16px;
-        font-size: 1rem;
+        padding: 0 12px;
+        font-size: 0.85rem;
     }
 
     :global(input.u-control, button.u-control) {
@@ -432,7 +511,7 @@
     }
 
     @media (min-width: 601px) {
-        :global(.save-btn.u-control, .bunker-connect-btn.u-control) {
+        :global(.bunker-connect-btn.u-control) {
             width: 120px;
         }
     }

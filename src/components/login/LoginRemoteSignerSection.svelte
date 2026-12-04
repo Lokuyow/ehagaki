@@ -17,6 +17,7 @@
     import FloatingMessage from "../FloatingMessage.svelte";
     import InfoPopoverButton from "../InfoPopoverButton.svelte";
     import LoadingPlaceholder from "../LoadingPlaceholder.svelte";
+    import LoginMethodCardContent from "./LoginMethodCardContent.svelte";
     import QrCodeDisplay from "../QrCodeDisplay.svelte";
 
     type RemoteSignerTab = "qr" | "bunker";
@@ -402,7 +403,6 @@
 <div class="remote-signer-section">
     <Button
         type="button"
-        variant="primary"
         shape="square"
         ariaLabel={isNostrConnectHandshakeStarted
             ? $_("loginDialog.nostrconnect_handshake_started")
@@ -414,7 +414,7 @@
             !nip46NostrConnectUri ||
             isNostrConnectOpeningSigner ||
             isNostrConnectHandshakeStarted}
-        className="nostrconnect-open-btn u-control {(isNostrConnectPreparing &&
+        className="nostrconnect-open-btn login-method-card u-control {(isNostrConnectPreparing &&
             !nip46NostrConnectUri) ||
         isNostrConnectOpeningSigner ||
         isNostrConnectHandshakeStarted
@@ -438,10 +438,11 @@
                 showLoader={true}
             />
         {:else}
-            <div class="vault-icon svg-icon" aria-hidden="true"></div>
-            <span class="btn-text"
-                >{$_("loginDialog.remote_signer_title")}</span
-            >
+            <LoginMethodCardContent
+                icon="remote-signer"
+                title={$_("loginDialog.remote_signer_title")}
+                description={$_("loginDialog.remote_signer_description")}
+            />
         {/if}
     </Button>
 
@@ -778,23 +779,12 @@
     .remote-signer-details {
         width: 100%;
         background: var(--dialog-bg2);
-        border-radius: 8px;
     }
 
     .remote-signer-details summary {
         padding: 12px;
         cursor: pointer;
         font-weight: 600;
-    }
-
-    :global(.nostrconnect-open-btn.primary) {
-        flex-shrink: 0;
-        position: relative;
-        overflow: hidden;
-
-        .btn-text {
-            font-size: 1.125rem;
-        }
     }
 
     :global(.nostrconnect-open-btn.loading) {
@@ -821,16 +811,6 @@
         font-size: 0.95rem;
         font-weight: 600;
         cursor: pointer;
-
-        &[data-value="qr"] {
-            border-start-start-radius: 10px;
-            border-end-start-radius: 10px;
-        }
-
-        &[data-value="bunker"] {
-            border-start-end-radius: 10px;
-            border-end-end-radius: 10px;
-        }
     }
 
     .nostrconnect-qr-shell,
@@ -940,7 +920,6 @@
         :global(.nostrconnect-remove-relay-btn) {
             width: auto;
             height: auto;
-            border-radius: 0 12px 12px 0;
             --btn-bg: var(--btn-bg3);
             opacity: 1;
             aspect-ratio: 1;
@@ -960,16 +939,7 @@
         padding: 0 0.75rem;
         background: var(--btn-bg3);
         border: none;
-        border-radius: 12px 0 0 12px;
         font-family: monospace;
         font-size: 0.95rem;
-    }
-
-    .vault-icon {
-        mask-image: url("/icons/shield_locked_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
-        width: 30px;
-        height: 30px;
-        display: inline-block;
-        vertical-align: middle;
     }
 </style>
