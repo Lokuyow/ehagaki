@@ -945,11 +945,14 @@ export class AuthService {
                     'already-migrated',
                 ].includes(migrationResult.status);
 
-                const canReuseSnapshot =
+                // Without a legacy key nothing above wrote the account list or
+                // the active pointer, so the first snapshot is still current.
+                // Any other outcome may have written them before it stopped.
+                const migrationLeftStorageUnchanged =
                     snapshotResult.snapshot.accountListExisted
-                    && migrationResult.status !== 'migrated';
+                    && migrationResult.status === 'legacy-credential-missing';
                 const restoreSnapshotResult = this.accountManager.getAuthRestoreSnapshot(
-                    canReuseSnapshot ? snapshotResult : undefined,
+                    migrationLeftStorageUnchanged ? snapshotResult : undefined,
                 );
                 if (restoreSnapshotResult.status === 'failed') {
                     return { hasAuth: false, restoreOutcome: 'infrastructure-failure' };

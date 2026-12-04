@@ -87,34 +87,55 @@ async function ensureNosskeyReady(): Promise<NosskeyServiceInstance> {
     return service;
 }
 
+/**
+ * Loads the service and the approval layer for one request. A failure here
+ * happens before the service sees the request, so it is reported here: the
+ * notice is how the user learns about Nosskey errors.
+ */
+async function prepareRequest(isCurrent: IsCurrent): Promise<NosskeyServiceInstance> {
+    if (!isCurrent()) {
+        throw new NosskeyError("cancelled");
+    }
+    let service: NosskeyServiceInstance;
+    try {
+        service = await ensureNosskeyReady();
+    } catch (error) {
+        if (!isCurrent()) {
+            throw new NosskeyError("cancelled");
+        }
+        // A chunk that failed to load is a connection problem to the user.
+        const failure = error instanceof NosskeyError ? error : new NosskeyError("connection");
+        reportNosskeyError(failure);
+        throw failure;
+    }
+    if (!isCurrent()) {
+        throw new NosskeyError("cancelled");
+    }
+    return service;
+}
+
 export async function readNosskeyPublicKey(
     isCurrent: IsCurrent,
     expected?: string,
 ): Promise<string> {
-    if (!isCurrent()) {
-        throw new NosskeyError("cancelled");
-    }
-    const service = await ensureNosskeyReady();
-    if (!isCurrent()) {
-        throw new NosskeyError("cancelled");
-    }
+    const service = await prepareRequest(isCurrent);
     return await service.readPublicKey(isCurrent, expected);
 }
 
+/**
+ * Shows the notice for an error. Before the service has loaded, the only
+ * errors are the bridge's own NosskeyErrors and load failures, so nothing
+ * needs the service's error mapping.
+ */
 export function reportNosskeyError(error: unknown, method?: NosskeyMethod): void {
     if (loadedService) {
         loadedService.report(error, method);
         return;
     }
-    if (error instanceof NosskeyError) {
-        if (error.code !== "cancelled") {
-            nosskeyUiState.notice = error.code;
-        }
-        return;
+    const code = error instanceof NosskeyError ? error.code : "connection";
+    if (code !== "cancelled") {
+        nosskeyUiState.notice = code;
     }
-    void loadNosskeyService().then((service) => {
-        service.report(error, method);
-    });
 }
 
 export function nosskeySignerForSession(
@@ -129,13 +150,7 @@ export function nosskeySignerForSession(
     return {
         getPublicKey: async () => snapshot.pubkey,
         signEvent: async (event: EventTemplate) => {
-            if (!isCurrent()) {
-                throw new NosskeyError("cancelled");
-            }
-            const service = await ensureNosskeyReady();
-            if (!isCurrent()) {
-                throw new NosskeyError("cancelled");
-            }
+            const service = await prepareRequest(isCurrent);
             return await service.signer(snapshot.pubkey, isCurrent).signEvent(event);
         },
     };

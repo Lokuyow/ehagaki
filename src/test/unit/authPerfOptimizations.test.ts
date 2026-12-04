@@ -21,6 +21,7 @@ import {
     readNosskeyPublicKey,
     reportNosskeyError,
     clearNosskeyNotice,
+    registerNosskeyApprovalHost,
 } from '../../lib/nosskeyBridge.svelte';
 import { NosskeyError } from '../../lib/nosskeyErrors';
 import { profilesRepository } from '../../lib/storage/profilesRepository';
@@ -208,7 +209,6 @@ describe('auth performance optimizations (Step 2)', () => {
             vi.doUnmock('nostr-tools/nip49');
             vi.resetModules();
         }
-        expect(typeof createInlineNip49Codec).toBe('function');
     });
 
     it('syncAccountStores fetches profiles in 1 bulk query and skips unchanged Map clones', async () => {
@@ -301,37 +301,27 @@ describe('auth performance optimizations (Step 2)', () => {
     });
 
     it('runAppInitializationBootstrap overlaps waitForLocale and initializeAuth safely', async () => {
-        let localeResolved = false;
-        let authStartedBeforeLocaleResolved = false;
-        let markLocaleCalledBeforeHandleAuth = false;
+        const order: string[] = [];
+        let resolveLocale!: () => void;
+        let resolveAuth!: (value: { hasAuth: boolean; pubkeyHex?: string }) => void;
+        const waitForLocale = () => new Promise<void>((resolve) => {
+            order.push('locale-started');
+            resolveLocale = resolve;
+        });
+        const initializeAuth = () => new Promise<{ hasAuth: boolean; pubkeyHex?: string }>((resolve) => {
+            order.push('auth-started');
+            resolveAuth = resolve;
+        });
 
-        const waitForLocale = () =>
-            new Promise<void>((resolve) => {
-                setTimeout(() => {
-                    localeResolved = true;
-                    resolve();
-                }, 40);
-            });
-        const initializeAuth = () => {
-            authStartedBeforeLocaleResolved = !localeResolved;
-            return new Promise<{ hasAuth: boolean; pubkeyHex?: string }>((resolve) => {
-                setTimeout(() => resolve({ hasAuth: true, pubkeyHex: 'a'.repeat(64) }), 40);
-            });
-        };
-
-        const startedAt = performance.now();
-        await runAppInitializationBootstrap({
+        const bootstrap = runAppInitializationBootstrap({
             reloadSettings: vi.fn(),
             locationSearch: '',
             clearSharedMediaError: vi.fn(),
             waitForLocale,
-            markLocaleInitialized: () => {
-                expect(localeResolved).toBe(true);
-                markLocaleCalledBeforeHandleAuth = true;
-            },
+            markLocaleInitialized: () => order.push('locale-initialized'),
             initializeAuth,
             handleAuthenticated: async () => {
-                expect(markLocaleCalledBeforeHandleAuth).toBe(true);
+                order.push('authenticated');
             },
             initializeGuestSession: vi.fn().mockResolvedValue(undefined),
             stopProfileLoading: vi.fn(),
@@ -341,10 +331,62 @@ describe('auth performance optimizations (Step 2)', () => {
             externalInputEnabled: false,
             console: { error: vi.fn() },
         });
-        const elapsedMs = performance.now() - startedAt;
 
-        expect(authStartedBeforeLocaleResolved).toBe(true);
-        // Parallel 40ms + 40ms should complete well below serial 80ms overhead tolerance.
-        expect(elapsedMs).toBeLessThan(75);
+        // Auth starts while the locale is still loading.
+        await vi.waitFor(() => expect(order).toEqual(['locale-started', 'auth-started']));
+        // An auth result that arrives first still waits for the locale.
+        resolveAuth({ hasAuth: true, pubkeyHex: 'a'.repeat(64) });
+        await Promise.resolve();
+        expect(order).not.toContain('authenticated');
+
+        resolveLocale();
+        await bootstrap;
+        expect(order).toEqual(['locale-started', 'auth-started', 'locale-initialized', 'authenticated']);
+    });
+
+    it('rereads the restore snapshot when the legacy key migration wrote and then failed', async () => {
+        // The legacy key cannot be removed, so the migration stops after it
+        // added the account and made it active.
+        const storage = new MockStorage();
+        const removeItem = storage.removeItem.bind(storage);
+        storage.removeItem = (key: string) => {
+            if (key === STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY) throw new Error('remove failed');
+            removeItem(key);
+        };
+        const existingKey = generateSecretKey();
+        const legacyKey = generateSecretKey();
+        const existingPubkey = getPublicKey(existingKey);
+        const legacyPubkey = getPublicKey(legacyKey);
+        const keyManager = new KeyManager({ localStorage: storage });
+        const accountManager = new AccountManager({ localStorage: storage });
+        accountManager.addAccount(existingPubkey, 'nsec');
+        keyManager.writeStoredKeyForMigration(existingPubkey, nip19.nsecEncode(existingKey));
+        // The saved active account no longer exists.
+        storage.setItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT, 'f'.repeat(64));
+        storage.setItem(STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY, nip19.nsecEncode(legacyKey));
+
+        const authService = new AuthService({
+            ...createMockDependencies(),
+            localStorage: storage,
+            keyManager,
+            nip46Service: new Nip46Service({ clientMetadata: { name: 'test' } }),
+            setNsecAuth,
+        });
+        authService.setAccountManager(accountManager);
+
+        const result = await authService.initializeAuth();
+
+        expect(accountManager.getActiveAccountPubkey()).toBe(legacyPubkey);
+        expect(result).toMatchObject({ hasAuth: true, pubkeyHex: legacyPubkey });
+    });
+
+    it('shows a connection notice when the Nosskey approval layer fails to load', async () => {
+        const unregister = registerNosskeyApprovalHost(() => Promise.reject(new Error('chunk load failed')));
+        try {
+            await expect(readNosskeyPublicKey(() => true)).rejects.toMatchObject({ code: 'connection' });
+            expect(nosskeyUiState.notice).toBe('connection');
+        } finally {
+            unregister();
+        }
     });
 });
