@@ -8,6 +8,7 @@ import type { ImetaField, ImageImetaMetadataMap } from "./media";
 import type { AppPostNotificationPort } from "../appNotificationPort";
 import type { PostHistoryRawEventAttestation } from "../postHistoryRawEventVerification";
 import type { AuthSessionSink } from "../auth/authSessionSink";
+import type { Nip49Codec } from "../auth/nip49";
 import type { Nip46Service } from "../nip46Service";
 import type { ParentClientAuthService } from "../parentClientAuthService";
 
@@ -82,6 +83,11 @@ export interface AuthServiceDependencies {
     /** The app's parent-client (iframe embed) login service. */
     parentClientAuthService: ParentClientAuthService;
     keyManager?: KeyManagerInterface;
+    /**
+     * Encrypts and decrypts NIP-49 ncryptsec keys, preferably off the UI
+     * thread. Without it, encrypted saving and ncryptsec logins are refused.
+     */
+    nip49Codec?: Nip49Codec;
     /** Where accounts, saved keys and NIP-46 sessions are kept. */
     localStorage: Storage;
     indexedDB?: IDBFactory;

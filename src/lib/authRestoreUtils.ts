@@ -9,6 +9,7 @@ import type { Nip07AuthService } from './nip07AuthService';
 import type { Nip46Service } from './nip46Service';
 import type { PublicKeyData, StoredAccount } from './types';
 import type { ParentClientAuthService } from './parentClientAuthService';
+import type { StoredSecretKeyReadResult } from './auth/storedSecretKey';
 
 const LEGACY_NIP07_STORAGE_KEY = 'nostr-nip07-pubkey';
 
@@ -20,6 +21,8 @@ export type AuthInitializationResult = RestoreResult & {
     restoreOutcome?: 'completed' | 'infrastructure-failure';
     /** NIP-07 identity already read while restoring a saved account. */
     nip07Identity?: PublicKeyData;
+    /** The first candidate whose saved key is encrypted and not unlocked in this tab. */
+    lockedAccountPubkeyHex?: string;
 };
 export type ManagedRestoreFailureReason =
     | 'invalid-requested-pubkey'
@@ -29,6 +32,7 @@ export type ManagedRestoreFailureReason =
     | 'credential-missing'
     | 'credential-read-failed'
     | 'credential-invalid'
+    | 'credential-locked'
     | 'identity-source-unavailable'
     | 'identity-read-failed'
     | 'identity-mismatch'
@@ -94,10 +98,8 @@ export interface ManagedAuthRestoreDependencies extends NsecRestoreDependencies,
     console: Console;
     keyManager: NsecRestoreDependencies['keyManager'] & {
         isValidNsec(secretKey: string): boolean;
-        readStoredKey(pubkeyHex: string):
-            | { status: 'found'; secretKey: string }
-            | { status: 'missing' }
-            | { status: 'error' };
+        readStoredKey(pubkeyHex: string): StoredSecretKeyReadResult;
+        getUnlockedKey?(pubkeyHex: string): string | null;
         setCurrentSecretKey(secretKey: string | null): void;
     };
 }
@@ -178,14 +180,25 @@ export async function restoreManagedNsecAccount(
     dependencies: ManagedAuthRestoreDependencies,
 ): Promise<ManagedRestoreResult> {
     const storedKeyResult = dependencies.keyManager.readStoredKey(pubkeyHex);
-    if (storedKeyResult.status === 'missing') {
-        return { hasAuth: false, reason: 'credential-missing' };
-    }
     if (storedKeyResult.status === 'error') {
         return { hasAuth: false, reason: 'credential-read-failed' };
     }
 
-    const { secretKey } = storedKeyResult;
+    let secretKey: string;
+    if (storedKeyResult.status === 'found') {
+        secretKey = storedKeyResult.secretKey;
+    } else {
+        // An encrypted or unsaved key restores only after this tab unlocked
+        // (or was given) it.
+        const unlockedKey = dependencies.keyManager.getUnlockedKey?.(pubkeyHex);
+        if (!unlockedKey) {
+            return {
+                hasAuth: false,
+                reason: storedKeyResult.status === 'encrypted' ? 'credential-locked' : 'credential-missing',
+            };
+        }
+        secretKey = unlockedKey;
+    }
     if (!dependencies.keyManager.isValidNsec(secretKey)) {
         return { hasAuth: false, reason: 'credential-invalid' };
     }
@@ -499,6 +512,7 @@ export async function runManagedAuthRestore(
     let nip07Identity: PublicKeyData | undefined;
     let nip07ReadFailed = false;
     let infrastructureFailureDetected = dependencies.infrastructureFailureDetected ?? false;
+    let lockedAccountPubkeyHex: string | undefined;
 
     for (const candidate of candidates) {
         // The extension exposes one identity for all saved NIP-07 accounts.
@@ -523,6 +537,9 @@ export async function runManagedAuthRestore(
         if (MANAGED_RESTORE_INFRASTRUCTURE_FAILURES.has(result.reason)) {
             infrastructureFailureDetected = true;
         }
+        if (result.reason === 'credential-locked') {
+            lockedAccountPubkeyHex ??= candidate.pubkeyHex;
+        }
     }
 
     return {
@@ -531,5 +548,6 @@ export async function runManagedAuthRestore(
         ...(candidates.some(candidate => !candidate.activateOnSuccess)
             ? { activeSelectionPreserved: true as const } : {}),
         ...(nip07Identity ? { nip07Identity } : {}),
+        ...(lockedAccountPubkeyHex ? { lockedAccountPubkeyHex } : {}),
     };
 }

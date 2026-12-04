@@ -3,11 +3,7 @@
 import { vi } from 'vitest';
 import type { RxNostr } from 'rx-nostr';
 import type { KeyManagerInterface } from '../lib/types';
-
-type StoredKeyReadResult =
-    | { status: 'found'; secretKey: string }
-    | { status: 'missing' }
-    | { status: 'error' };
+import type { StoredSecretKeyReadResult as StoredKeyReadResult } from '../lib/auth/storedSecretKey';
 
 export type MockConsole = Console & {
     log: ReturnType<typeof vi.fn>;
@@ -86,6 +82,15 @@ export class MockKeyManager implements KeyManagerInterface {
     removeStoredKeyForMigration = vi.fn(() => ({ status: 'removed' as const }));
     setCurrentSecretKey = vi.fn((secretKey: string | null) => {
         this.storedKey = secretKey;
+    });
+    private unlockedKeys = new Map<string, string>();
+    rememberUnlockedKey = vi.fn((pubkeyHex: string, secretKey: string) => {
+        this.unlockedKeys.set(pubkeyHex, secretKey);
+    });
+    getUnlockedKey = vi.fn((pubkeyHex: string) => this.unlockedKeys.get(pubkeyHex) ?? null);
+    forgetUnlockedKey = vi.fn((pubkeyHex?: string) => {
+        if (pubkeyHex === undefined) this.unlockedKeys.clear();
+        else this.unlockedKeys.delete(pubkeyHex);
     });
     isWindowNostrAvailable = vi.fn(() => this.windowNostrAvailable);
 

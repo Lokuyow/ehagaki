@@ -1,6 +1,8 @@
 import type { PublicKeyData, KeyManagerDeps, KeyManagerError } from "./types";
 import { isValidNsec, derivePublicKeyFromNsec, toNpub } from './utils/nostrUtils';
 import { getNsecStorageKey } from './authStorageKeys';
+import { isNcryptsec } from './auth/nip49';
+import type { StoredSecretKeyReadResult } from './auth/storedSecretKey';
 
 // --- 純粋関数（テストしやすい） ---
 export class KeyValidator {
@@ -63,9 +65,11 @@ export class KeyStorage {
 
         try {
             const key = this.localStorage.getItem(getNsecStorageKey(pubkeyHex));
-            if (key) {
-                this.secretKeyStore.set(key);
+            // An ncryptsec is locked: it is never an in-memory signing key.
+            if (!key || isNcryptsec(key)) {
+                return null;
             }
+            this.secretKeyStore.set(key);
             return key;
         } catch (error) {
             this.console.error("鍵の読み込みに失敗:", error);
@@ -73,15 +77,13 @@ export class KeyStorage {
         }
     }
 
-    readStoredKey(pubkeyHex?: string):
-        | { status: 'found'; secretKey: string }
-        | { status: 'missing' }
-        | { status: 'error' } {
+    readStoredKey(pubkeyHex?: string): StoredSecretKeyReadResult {
         try {
             const secretKey = this.localStorage.getItem(getNsecStorageKey(pubkeyHex));
-            return secretKey
-                ? { status: 'found', secretKey }
-                : { status: 'missing' };
+            if (!secretKey) return { status: 'missing' };
+            return isNcryptsec(secretKey)
+                ? { status: 'encrypted', ncryptsec: secretKey }
+                : { status: 'found', secretKey };
         } catch {
             return { status: 'error' };
         }
@@ -256,6 +258,11 @@ export class PublicKeyState {
 export class KeyManager {
     private storage: KeyStorage;
     private externalAuth: ExternalAuthChecker;
+    /**
+     * Keys this tab unlocked from an ncryptsec, or that were never saved, by
+     * account. They live only in memory, so a reload needs them again.
+     */
+    private unlockedKeys = new Map<string, string>();
 
     constructor(deps: KeyManagerDeps) {
         // デフォルト依存性の設定
@@ -290,10 +297,7 @@ export class KeyManager {
         return this.storage.loadFromStorage(pubkeyHex);
     }
 
-    readStoredKey(pubkeyHex?: string):
-        | { status: 'found'; secretKey: string }
-        | { status: 'missing' }
-        | { status: 'error' } {
+    readStoredKey(pubkeyHex?: string): StoredSecretKeyReadResult {
         return this.storage.readStoredKey(pubkeyHex);
     }
 
@@ -323,6 +327,23 @@ export class KeyManager {
 
     removeFromStorage(pubkeyHex: string): void {
         return this.storage.removeFromStorage(pubkeyHex);
+    }
+
+    // --- このタブで解除した鍵 ---
+    rememberUnlockedKey(pubkeyHex: string, secretKey: string): void {
+        this.unlockedKeys.set(pubkeyHex, secretKey);
+    }
+
+    getUnlockedKey(pubkeyHex: string): string | null {
+        return this.unlockedKeys.get(pubkeyHex) ?? null;
+    }
+
+    forgetUnlockedKey(pubkeyHex?: string): void {
+        if (pubkeyHex === undefined) {
+            this.unlockedKeys.clear();
+        } else {
+            this.unlockedKeys.delete(pubkeyHex);
+        }
     }
 
     // --- 外部認証 ---

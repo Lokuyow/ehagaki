@@ -1,10 +1,8 @@
 import { STORAGE_KEYS } from './constants';
 import type { PublicKeyData, StoredAccount } from './types';
+import type { StoredSecretKeyReadResult } from './auth/storedSecretKey';
 
-type StoredKeyReadResult =
-    | { status: 'found'; secretKey: string }
-    | { status: 'missing' }
-    | { status: 'error' };
+type StoredKeyReadResult = StoredSecretKeyReadResult;
 type StoredKeyWriteResult = { status: 'saved' } | { status: 'error' };
 type StoredKeyRemoveResult = { status: 'removed' } | { status: 'error' };
 
@@ -206,6 +204,10 @@ export function migrateLegacyNsec({
     if (legacyResult.status === 'error') {
         return { status: 'legacy-credential-read-failed' };
     }
+    if (legacyResult.status === 'encrypted') {
+        // eHagaki never encrypts the legacy key; leave an unknown value alone.
+        return { status: 'credential-invalid' };
+    }
 
     const legacyCredential = legacyResult.secretKey;
     if (!keyManager.isValidNsec(legacyCredential)) {
@@ -231,7 +233,9 @@ export function migrateLegacyNsec({
     if (destinationResult.status === 'error') {
         return { status: 'destination-credential-read-failed' };
     }
-    if (destinationResult.status === 'found' && destinationResult.secretKey !== legacyCredential) {
+    // Never replace an encrypted key with the legacy plain one.
+    if (destinationResult.status === 'encrypted'
+        || (destinationResult.status === 'found' && destinationResult.secretKey !== legacyCredential)) {
         return { status: 'destination-credential-conflict' };
     }
     if (destinationResult.status === 'missing') {
