@@ -92,7 +92,7 @@ describe('NIP-46 WebSocket logging', () => {
         });
         mockSigner.sendRequest.mockImplementation((method: string) =>
             method === 'get_public_key' ? 'b'.repeat(64) : 'ok');
-        const service = new Nip46Service();
+        const service = new Nip46Service({ clientMetadata: { name: 'eHagaki' } });
         await service.connect('bunker://ignored');
 
         webSocketImplementation = mockUseWebSocketImplementation.mock.calls

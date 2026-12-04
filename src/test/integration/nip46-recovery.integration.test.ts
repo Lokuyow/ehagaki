@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nip44, type Event, type EventTemplate } from 'nostr-tools';
 import { finalizeEvent, getPublicKey } from 'nostr-tools/pure';
 import { SimplePool } from 'nostr-tools/pool';
-import { Nip46Service, NIP46_RETIRED_RUNTIME_TIMEOUT_MS } from '../../lib/nip46Service';
+import { EHAGAKI_NIP46_CLIENT_METADATA, Nip46Service, NIP46_RETIRED_RUNTIME_TIMEOUT_MS } from '../../lib/nip46Service';
 import {
     NIP46_BACKGROUND_RECOVERY_THRESHOLD_MS,
     registerNip46VisibilityHandler,
@@ -142,7 +142,7 @@ describe('NIP-46 recovery with in-flight signatures', () => {
             transport.closed = true;
             transport.destroyCount += 1;
         });
-        service = new Nip46Service();
+        service = new Nip46Service({ clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA });
         await service.reconnect(session);
     });
 

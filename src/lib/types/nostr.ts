@@ -82,14 +82,18 @@ export interface AuthServiceDependencies {
     /** The app's parent-client (iframe embed) login service. */
     parentClientAuthService: ParentClientAuthService;
     keyManager?: KeyManagerInterface;
-    localStorage?: Storage;
+    /** Where accounts, saved keys and NIP-46 sessions are kept. */
+    localStorage: Storage;
     indexedDB?: IDBFactory;
     caches?: CacheStorage;
     window?: Window;
     navigator?: Navigator;
-    serviceWorkerEnabled?: boolean;
-    localNsecAuthEnabled?: boolean;
-    publicKeyAuthEnabled?: boolean;
+    /** Whether the app runs a service worker that must be told about logouts. */
+    serviceWorkerEnabled: boolean;
+    /** Whether nsec sign-in and saved secret keys are allowed. */
+    localNsecAuthEnabled: boolean;
+    /** Whether read-only npub / nprofile sign-in is allowed. */
+    publicKeyAuthEnabled: boolean;
     console?: Console;
     // Per-method overrides of `session`, kept for focused tests.
     setPublicKeyAuth?: (pubkey: string, npub: string, nprofile: string) => void;
@@ -111,7 +115,8 @@ export interface KeyManagerInterface {
 }
 
 export interface KeyManagerDeps {
-    localStorage?: Storage;
+    /** Where saved secret keys are kept. */
+    localStorage: Storage;
     console?: Console;
     secretKeyStore?: {
         value: string | null;

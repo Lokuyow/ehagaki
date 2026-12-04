@@ -9,13 +9,15 @@ import { type Nip46LogFailureReason, withTimeout, logNip46PhaseDuration } from '
 import { NIP46_REQUESTED_PERMISSIONS, NIP46_REQUESTED_PERMS, isNoPermissionError } from './nip46/permissions';
 import { isLoopbackRelayUrl, normalizeRelayResolution, sanitizeNip46NostrConnectRelays } from './nip46/relayUrls';
 import { FIRST_REACHABLE_RELAY_CONNECTION_LOG_MESSAGES, NEGOTIATED_FINAL_RELAY_CONNECTION_LOG_MESSAGES, createConnectedPoolReadyOnFirstReachable, resolveNostrConnectRelayResolution } from './nip46/relayTransport';
-import { NIP46_LIVE_IDENTITY_INVALID_MESSAGE, NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE, NIP46_CLIENT_METADATA, createLiveIdentityAuthChallenge, isValidNip46UserPubkey, readLiveNip46UserPubkey, readSessionLiveNip46UserPubkey, createNostrConnectBunkerSigner, closeNostrConnectTemporarySigner, getNostrConnectPublicKeyWithTimeout, isNostrConnectPublicKeyTimeoutError } from './nip46/identity';
+import { NIP46_LIVE_IDENTITY_INVALID_MESSAGE, NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE, type Nip46ClientMetadata, createLiveIdentityAuthChallenge, isValidNip46UserPubkey, readLiveNip46UserPubkey, readSessionLiveNip46UserPubkey, createNostrConnectBunkerSigner, closeNostrConnectTemporarySigner, getNostrConnectPublicKeyWithTimeout, isNostrConnectPublicKeyTimeoutError } from './nip46/identity';
 import { Nip46SignerAdapter } from './nip46/signerAdapter';
 import { clearNip46Session, loadNip46Session, writeNip46Session } from './nip46/sessionStorage';
+import { EHAGAKI_APP_NAME } from './tags/clientTag';
 
 export { BUNKER_REGEX } from 'nostr-tools/nip46';
 export { NIP46_REQUESTED_PERMISSIONS, NIP46_REQUESTED_PERMS } from './nip46/permissions';
 export { Nip46SignerAdapter } from './nip46/signerAdapter';
+export type { Nip46ClientMetadata } from './nip46/identity';
 export { normalizeSupportedNip46FinalRelay, sanitizeNip46NostrConnectRelays } from './nip46/relayUrls';
 
 // Bound how long a replaced runtime may retain its pending requests and transport.
@@ -56,7 +58,13 @@ export interface Nip46PendingNostrConnectSession {
 }
 
 // --- NIP-46サービス ---
+export interface Nip46ServiceOptions {
+    /** Sent to the remote signer in `connect` and the nostrconnect:// URI. */
+    clientMetadata: Nip46ClientMetadata;
+}
+
 export class Nip46Service {
+    private readonly clientMetadata: Nip46ClientMetadata;
     private bunkerSigner: BunkerSigner | null = null;
     private signerAdapter: Nip46SignerAdapter | null = null;
     private userPubkey: string | null = null;
@@ -75,6 +83,10 @@ export class Nip46Service {
      * one, because restoring the same account again yields identical fields.
      */
     private sessionEpoch = 0;
+
+    constructor(options: Nip46ServiceOptions) {
+        this.clientMetadata = options.clientMetadata;
+    }
 
     /** Installs a verified runtime and publishes its session in one step. */
     private adoptRuntime(
@@ -355,6 +367,7 @@ export class Nip46Service {
                 candidateBunkerSigner,
                 authChallenge,
                 session.remoteSignerPubkey,
+                this.clientMetadata,
             );
             if (liveUserPubkey !== session.userPubkey) {
                 throw new Error(NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE);
@@ -535,7 +548,7 @@ export class Nip46Service {
                     bunkerPointer.pubkey,
                     secret,
                     NIP46_REQUESTED_PERMS,
-                    JSON.stringify(NIP46_CLIENT_METADATA),
+                    JSON.stringify(this.clientMetadata),
                 ],
                 [bunkerPointer.pubkey, secret, NIP46_REQUESTED_PERMS],
                 [bunkerPointer.pubkey, secret],
@@ -648,7 +661,7 @@ export class Nip46Service {
             relays: sanitizedRelays,
             secret: sharedSecret,
             perms: [...NIP46_REQUESTED_PERMISSIONS],
-            ...NIP46_CLIENT_METADATA,
+            ...this.clientMetadata,
         });
 
         let handshakeClosed = false;
@@ -1001,7 +1014,7 @@ export class Nip46Service {
                     relays: connectedRelays,
                     secret: sharedSecret,
                     perms: [...NIP46_REQUESTED_PERMISSIONS],
-                    ...NIP46_CLIENT_METADATA,
+                    ...this.clientMetadata,
                 });
 
                 if (settled) {
@@ -1337,6 +1350,7 @@ export class Nip46Service {
                 candidateBunkerSigner,
                 authChallenge,
                 bunkerPointer.pubkey,
+                this.clientMetadata,
             );
             if (liveUserPubkey !== sessionSnapshot.userPubkey) {
                 throw new Error(NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE);
@@ -1531,4 +1545,11 @@ export class Nip46Service {
     }
 }
 
-export const nip46Service = new Nip46Service();
+/** How eHagaki introduces itself to remote signers. */
+export const EHAGAKI_NIP46_CLIENT_METADATA: Nip46ClientMetadata = {
+    name: EHAGAKI_APP_NAME,
+    url: 'https://lokuyow.github.io/ehagaki/',
+    image: 'https://lokuyow.github.io/ehagaki/ehagaki_icon.webp',
+};
+
+export const nip46Service = new Nip46Service({ clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA });
