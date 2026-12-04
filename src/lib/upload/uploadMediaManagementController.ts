@@ -1,7 +1,7 @@
 import { nip19 } from "nostr-tools";
 import type { AuthService, UploadDestination, UploadProtocolAdapter } from "../types/upload";
 import { authState } from "../../stores/authStore.svelte";
-import { NostrAuthService } from "../nostrAuthService";
+import { createAppNostrAuthService } from "../appNostrAuth";
 import { assertActiveSession, type AuthStateSource } from "../sessionLiveness";
 import { getUploadAdapter } from "./uploadAdapterRegistry";
 import { resolveUploadDestinationForUse } from "./uploadDestinationResolver";
@@ -238,7 +238,7 @@ export class UploadMediaManagementController {
                 destination, expectedPubkey: pubkey, assertSession, signal: abort.signal,
                 fetch: this.deps.fetch ?? globalThis.fetch.bind(globalThis),
                 authService: this.deps.createAuth?.({ signal: abort.signal, expectedPubkey: pubkey })
-                    ?? new NostrAuthService({ signal: abort.signal, expectedPubkey: pubkey }),
+                    ?? createAppNostrAuthService({ signal: abort.signal, expectedPubkey: pubkey }),
                 onDeleteDispatched: () => { assertSession(); state.deleteDispatched = true; },
             },
         };

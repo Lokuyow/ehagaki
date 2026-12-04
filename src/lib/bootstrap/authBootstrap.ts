@@ -7,7 +7,7 @@ import type { AccountManager } from "../accountManager";
 import type { ProfileData, RelayConfig } from "../types";
 import { profilesRepository } from "../storage/profilesRepository";
 import { profileMetadataCache } from "../profileMetadataCache.svelte";
-import { createNip42Authenticator } from "../nostrAuthService";
+import { createAppNip42Authenticator } from "../appNostrAuth";
 import { createPostHistoryScanVerifier, registerPostHistoryScanVerifier, registerPostHistoryRelayEventSource } from "../postHistoryRawEventVerification";
 
 export interface NostrSessionBootstrap {
@@ -107,7 +107,7 @@ export async function initializeNostrSession({
         // The post-history relay source relies on this documented rx-nostr
         // boundary. Keep it explicit rather than depending on the default.
         skipVerify: false,
-        ...(pubkeyHex && allowRelayAuth ? { authenticator: createNip42Authenticator(pubkeyHex) } : {}),
+        ...(pubkeyHex && allowRelayAuth ? { authenticator: createAppNip42Authenticator(pubkeyHex) } : {}),
     });
     registerPostHistoryRelayEventSource(rxNostr);
     registerPostHistoryScanVerifier(rxNostr, scanVerifier);

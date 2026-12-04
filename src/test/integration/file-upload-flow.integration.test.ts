@@ -3,7 +3,7 @@ import { createStaticWebpFixture } from '../webpFixture';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ImageCompressionService } from '../../lib/imageCompressionService';
 import { MimeTypeSupport } from '../../lib/mimeTypeSupport';
-import { NostrAuthService } from '../../lib/nostrAuthService';
+import { createAppNostrAuthService } from '../../lib/appNostrAuth';
 import { createJsonResponse } from '../uploadResponseTestUtils';
 import {
     NIP46_BACKGROUND_RECOVERY_THRESHOLD_MS,
@@ -224,7 +224,7 @@ describe('ファイルアップロードフロー統合テスト', () => {
             const { keyManager } = await import('../../lib/appAuthSession');
             (keyManager.getFromStore as any).mockReturnValue('nsec1test');
 
-            const authService = new NostrAuthService();
+            const authService = createAppNostrAuthService();
             const header = await authService.buildAuthHeader(
                 'https://example.com/upload',
                 'POST'
@@ -242,7 +242,7 @@ describe('ファイルアップロードフロー統合テスト', () => {
             const originalNostr = (window as any).nostr;
             (window as any).nostr = undefined;
 
-            const authService = new NostrAuthService();
+            const authService = createAppNostrAuthService();
 
             await expect(async () => {
                 await authService.buildAuthHeader(
@@ -418,7 +418,7 @@ describe('ファイルアップロードフロー統合テスト', () => {
             const uploadPromise = new Nip96UploadAdapter().upload({
                 file: new File([new Uint8Array([1, 2, 3])], 'photo.png', { type: 'image/png' }),
                 destination: createDestination('nip96'),
-                authService: new NostrAuthService(),
+                authService: createAppNostrAuthService(),
                 fetch: fetchMock as unknown as typeof fetch,
             });
             visibilityRecovery.resolve(false);
@@ -476,7 +476,7 @@ describe('ファイルアップロードフロー統合テスト', () => {
             const uploadPromise = new BlossomUploadAdapter().upload({
                 file: blossomFile,
                 destination: createDestination('blossom'),
-                authService: new NostrAuthService(),
+                authService: createAppNostrAuthService(),
                 fetch: fetchMock as unknown as typeof fetch,
             });
             visibilityRecovery.resolve(false);
@@ -514,7 +514,7 @@ describe('ファイルアップロードフロー統合テスト', () => {
             const upload = adapter.upload({
                 file,
                 destination: createDestination(protocol),
-                authService: new NostrAuthService(),
+                authService: createAppNostrAuthService(),
                 fetch: fetchMock,
             });
             const failureAssertion = protocol === 'blossom' && failure === 'signing'
@@ -559,7 +559,7 @@ describe('ファイルアップロードフロー統合テスト', () => {
             const result = await new Nip96UploadAdapter().upload({
                 file: new File([new Uint8Array([1, 2, 3])], 'photo.png', { type: 'image/png' }),
                 destination: createDestination('nip96'),
-                authService: new NostrAuthService(),
+                authService: createAppNostrAuthService(),
                 fetch: fetchMock as unknown as typeof fetch,
             });
 
@@ -719,7 +719,7 @@ describe('ファイルアップロードフロー統合テスト', () => {
             const { keyManager } = await import('../../lib/appAuthSession');
             (keyManager.getFromStore as any).mockReturnValue('nsec1test');
 
-            const authService = new NostrAuthService();
+            const authService = createAppNostrAuthService();
             const authHeader = await authService.buildAuthHeader(
                 'https://example.com/upload',
                 'POST'

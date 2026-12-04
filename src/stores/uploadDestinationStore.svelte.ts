@@ -4,7 +4,7 @@ import { testUploadDestinationConnection } from "../lib/upload/uploadDestination
 import { resolveUploadDestinationForUse } from "../lib/upload/uploadDestinationResolver";
 import { fetchUploadRelayLists, publishUploadRelayLists, type RelaySyncResults } from "../lib/upload/relayUploadDestinationSync";
 import { createUploadAbortError } from "../lib/upload/uploadOperation";
-import { NostrAuthService } from "../lib/nostrAuthService";
+import { createAppNostrAuthService } from "../lib/appNostrAuth";
 import { getCurrentUploadIdentity } from "../lib/upload/resolveCurrentUploadDestination";
 import { authState } from "./authStore.svelte";
 import type { RxNostr } from "rx-nostr";
@@ -170,7 +170,7 @@ async function synchronize(kind: "fetch" | "publish", rxNostr: RxNostr, pubkeyHe
         } else {
             const destinations = await uploadDestinationsRepository.getAll(pubkeyHex);
             assertCurrent();
-            const authService = new NostrAuthService({ expectedPubkey: pubkeyHex, signal: controller.signal });
+            const authService = createAppNostrAuthService({ expectedPubkey: pubkeyHex, signal: controller.signal });
             const results = await publishUploadRelayLists({ ...context, destinations, getSigner: () => authService.getEventSigner(pubkeyHex) });
             assertCurrent();
             uploadDestinationState.relaySyncResults = results;

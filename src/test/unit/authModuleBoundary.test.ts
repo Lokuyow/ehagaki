@@ -2,21 +2,32 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * Login modules meant to move into a shared package later. They report the
- * session through `AuthSessionSink` instead of the app's Svelte stores, and
- * the app binds them in `appAuthSession.ts` / `appAuthService.ts`.
+ * Login modules meant to move into a shared package later. They take the
+ * session and services from their callers instead of the app's Svelte stores
+ * and singletons; the app binds them in `appAuthSession.ts`,
+ * `appAuthService.ts` and `appNostrAuth.ts`.
  */
-const STORE_FREE_AUTH_MODULES = [
+const LOGIN_CORE_MODULES = [
     "src/lib/authService.ts",
     "src/lib/authServiceRuntime.ts",
     "src/lib/keyManager.svelte.ts",
+    "src/lib/nostrAuthService.ts",
     ...readdirSync("src/lib/auth").map((file) => `src/lib/auth/${file}`),
 ];
 
 const STORE_IMPORT = /from\s+["'][^"']*\/stores\//;
+const APP_BINDING_IMPORT = /from\s+["']\.{1,2}\/(?:[^"']*\/)?app(?:AuthSession|AuthService|NostrAuth)["']/;
+/** Value imports of the app's service instances (type-only imports are fine). */
+const SINGLETON_IMPORT = /import\s+\{[^}]*(?<!type\s)\b(?:nip46Service|parentClientAuthService|keyManager|authService)\b[^}]*\}\s+from/;
 
 describe("login module boundary", () => {
-    it.each(STORE_FREE_AUTH_MODULES)("%s does not import app stores", (path) => {
+    it.each(LOGIN_CORE_MODULES)("%s does not import app stores", (path) => {
         expect(readFileSync(path, "utf8")).not.toMatch(STORE_IMPORT);
+    });
+
+    it.each(LOGIN_CORE_MODULES)("%s does not import the app's service instances", (path) => {
+        const source = readFileSync(path, "utf8");
+        expect(source).not.toMatch(APP_BINDING_IMPORT);
+        expect(source).not.toMatch(SINGLETON_IMPORT);
     });
 });

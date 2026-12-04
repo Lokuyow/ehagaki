@@ -1,4 +1,5 @@
-import { NostrAuthService } from "../nostrAuthService";
+import { createAppNostrAuthService } from "../appNostrAuth";
+import type { NostrAuthService } from "../nostrAuthService";
 import type { UploadConnectionTestResult, UploadDestination } from "../types";
 import { getUploadAdapter } from "./uploadAdapterRegistry";
 
@@ -14,7 +15,7 @@ export async function testUploadDestinationConnection(
         return await adapter.testConnection({
             destination,
             fetch: dependencies.fetch ?? window.fetch.bind(window),
-            authService: dependencies.authService ?? new NostrAuthService(),
+            authService: dependencies.authService ?? createAppNostrAuthService(),
         });
     } catch (error) {
         return {

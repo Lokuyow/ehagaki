@@ -2,8 +2,8 @@ import { KeyManager, PublicKeyState } from './keyManager.svelte';
 import type { AuthSessionSetter } from './auth/authSessionSink';
 import type { AuthServiceDependencies, PublicKeyData } from './types';
 import { Nip07AuthService } from './nip07AuthService';
-import { nip46Service, type Nip46Service } from './nip46Service';
-import { parentClientAuthService, type ParentClientAuthService } from './parentClientAuthService';
+import type { Nip46Service } from './nip46Service';
+import type { ParentClientAuthService } from './parentClientAuthService';
 import { getAppStorage } from './appStorage';
 import { getAppRuntimeEnvironment } from './appRuntimeEnvironment';
 
@@ -108,8 +108,8 @@ export function createAuthServiceRuntime(dependencies: AuthServiceDependencies):
         publicKeyAuthEnabled,
         console: consoleObj,
         keyManager,
-        nip46Svc: nip46Service,
-        parentClientSvc: parentClientAuthService,
+        nip46Svc: dependencies.nip46Service,
+        parentClientSvc: dependencies.parentClientAuthService,
         setPublicKeyAuthFn: dependencies.setPublicKeyAuth ?? session.setPublicKeyAuth,
         setNsecAuthFn: dependencies.setNsecAuth ?? session.setNsecAuth,
         setNip07AuthFn: dependencies.setNip07Auth ?? session.setNip07Auth,

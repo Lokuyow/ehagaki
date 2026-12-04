@@ -3,7 +3,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
 import { authState } from "../../stores/authStore.svelte";
 import { PostManager } from "../../lib/postManager";
 import { PostDeletionService } from "../../lib/postDeletionService";
-import { NostrAuthService, createNip42Authenticator } from "../../lib/nostrAuthService";
+import { createAppNostrAuthService, createAppNip42Authenticator } from "../../lib/appNostrAuth";
 import { Nip96UploadAdapter } from "../../lib/upload/Nip96UploadAdapter";
 import { BlossomUploadAdapter } from "../../lib/upload/BlossomUploadAdapter";
 import { publishRelayServerList } from "../../lib/upload/bud03ServerList";
@@ -371,7 +371,7 @@ describe("active session liveness at authorization and protocol boundaries", () 
         const context = mediaContext(destination);
         const params = { destination, context, expectedPubkey: pubkeyA, assertSession: () => {
             if (!authState.value.isAuthenticated || authState.value.pubkey !== pubkeyA) throw new Error("Authentication required");
-        }, authService: new NostrAuthService({ expectedPubkey: pubkeyA }), fetch: fetchMock as typeof fetch };
+        }, authService: createAppNostrAuthService({ expectedPubkey: pubkeyA }), fetch: fetchMock as typeof fetch };
         const adapter = protocol === "nip96" ? new Nip96UploadAdapter() : new BlossomUploadAdapter();
         const operation = adapter.deleteMedia({ ...params, item: mediaItem(destination) });
         await vi.waitFor(() => expect(signer.signEvent).toHaveBeenCalledOnce());
@@ -390,7 +390,7 @@ describe("active session liveness at authorization and protocol boundaries", () 
                 return finalizeEvent(template, secretKeyA);
             }),
         };
-        const signer = await new NostrAuthService().getEventSigner(pubkeyA);
+        const signer = await createAppNostrAuthService().getEventSigner(pubkeyA);
         const requestedTemplate = {
             kind: 27235,
             content: "requested",
@@ -416,7 +416,7 @@ describe("active session liveness at authorization and protocol boundaries", () 
         const uploadPromise = new Nip96UploadAdapter().upload({
             file: new File(["data"], "test.png", { type: "image/png" }),
             destination: createNip96Destination(),
-            authService: new NostrAuthService(),
+            authService: createAppNostrAuthService(),
             fetch: fetchMock as unknown as typeof fetch,
         });
 
@@ -438,7 +438,7 @@ describe("active session liveness at authorization and protocol boundaries", () 
         });
         const probePromise = new BlossomUploadAdapter().testConnection({
             destination: createBlossomDestination(),
-            authService: new NostrAuthService(),
+            authService: createAppNostrAuthService(),
             fetch: fetchMock as unknown as typeof fetch,
             sampleFile,
         });
@@ -463,7 +463,7 @@ describe("active session liveness at authorization and protocol boundaries", () 
 
         const result = await new BlossomUploadAdapter().testConnection({
             destination: createBlossomDestination(),
-            authService: new NostrAuthService(),
+            authService: createAppNostrAuthService(),
             fetch: fetchMock as unknown as typeof fetch,
             sampleFile: createBlossomProbeFile(),
         });
@@ -491,13 +491,13 @@ describe("active session liveness at authorization and protocol boundaries", () 
 
         const first = await adapter.testConnection({
             destination: createBlossomDestination(),
-            authService: new NostrAuthService(),
+            authService: createAppNostrAuthService(),
             fetch: fetchMock as unknown as typeof fetch,
             sampleFile: createBlossomProbeFile(),
         });
         const second = await adapter.testConnection({
             destination: createBlossomDestination(),
-            authService: new NostrAuthService(),
+            authService: createAppNostrAuthService(),
             fetch: fetchMock as unknown as typeof fetch,
             sampleFile: createBlossomProbeFile(),
         });
@@ -520,7 +520,7 @@ describe("active session liveness at authorization and protocol boundaries", () 
 
         const probePromise = new BlossomUploadAdapter().testConnection({
             destination: createBlossomDestination(),
-            authService: new NostrAuthService(),
+            authService: createAppNostrAuthService(),
             fetch: fetchMock as unknown as typeof fetch,
             sampleFile: createBlossomProbeFile(),
         });
@@ -562,7 +562,7 @@ describe("active session liveness at authorization and protocol boundaries", () 
 
         const probePromise = new BlossomUploadAdapter().testConnection({
             destination: createBlossomDestination(),
-            authService: new NostrAuthService(),
+            authService: createAppNostrAuthService(),
             fetch: fetchMock as unknown as typeof fetch,
             sampleFile: createBlossomProbeFile(),
         });
@@ -589,7 +589,7 @@ describe("active session liveness at authorization and protocol boundaries", () 
 
         const probePromise = new BlossomUploadAdapter().testConnection({
             destination: createBlossomDestination(),
-            authService: new NostrAuthService(),
+            authService: createAppNostrAuthService(),
             fetch: fetchMock as unknown as typeof fetch,
             sampleFile: createBlossomProbeFile(),
         });
@@ -606,7 +606,7 @@ describe("active session liveness at authorization and protocol boundaries", () 
         const uploadPromise = new BlossomUploadAdapter().upload({
             file: new File(["data"], "test.png", { type: "image/png" }),
             destination: createBlossomDestination(),
-            authService: new NostrAuthService(),
+            authService: createAppNostrAuthService(),
             fetch: fetchMock as unknown as typeof fetch,
         });
 
@@ -718,7 +718,7 @@ describe("active session liveness at authorization and protocol boundaries", () 
         (authState as any).value = createAuthState();
         const signer = installDeferredNip07Signer();
         const relay = "wss://relay.example/";
-        const authenticator = createNip42Authenticator(pubkeyA)(relay);
+        const authenticator = createAppNip42Authenticator(pubkeyA)(relay);
         const authPromise = authenticator.signer!.signEvent({
             kind: 22242,
             content: "",

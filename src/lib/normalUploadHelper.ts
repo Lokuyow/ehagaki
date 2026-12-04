@@ -3,7 +3,7 @@ import type { Editor as TipTapEditor } from "@tiptap/core";
 import { FileUploadManager } from "./fileUploadManager";
 import { ImageCompressionService } from "./imageCompressionService";
 import { MimeTypeSupport } from "./mimeTypeSupport";
-import { NostrAuthService } from "./nostrAuthService";
+import { createAppNostrAuthService } from "./appNostrAuth";
 import { VideoCompressionService } from "./videoCompression/videoCompressionService";
 import { setImageCompressionService, setVideoCompressionService, setImageSizeInfoFromFileSize } from "../stores/uploadStore.svelte";
 import { extractImageBlurhashMap, getMimeTypeFromUrl, calculateImageHash, createImetaTag } from "./tags/imetaTag";
@@ -100,7 +100,7 @@ function createNormalFileUploadManager(
                 }
             } } : {}),
         },
-        new NostrAuthService(reaction ? { signal: reaction.signal } : undefined),
+        createAppNostrAuthService(reaction ? { signal: reaction.signal } : undefined),
         imageCompressionService,
         videoCompressionService,
         mimeSupport,

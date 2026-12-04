@@ -27,7 +27,7 @@ import {
 import { generateBlurhashForFile, createPlaceholderUrl } from "./tags/imetaTag";
 import { MimeTypeSupport } from './mimeTypeSupport';
 import { ImageCompressionService } from './imageCompressionService';
-import { NostrAuthService } from './nostrAuthService';
+import { createAppNostrAuthService } from './appNostrAuth';
 import { normalizeLocale } from './utils/settingsStorage';
 import { isDefaultUploadAborted } from './uploadAbortUtils';
 import { getUploadAdapter } from "./upload/uploadAdapterRegistry";
@@ -69,7 +69,7 @@ export class FileUploadManager implements FileUploadManagerInterface {
       dependencies.localStorage,
       this.isUploadAborted.bind(this)
     );
-    this.authService = authService || new NostrAuthService();
+    this.authService = authService || createAppNostrAuthService();
   }
 
   private isUploadAborted(signal?: AbortSignal): boolean {

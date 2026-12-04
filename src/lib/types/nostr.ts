@@ -8,6 +8,8 @@ import type { ImetaField, ImageImetaMetadataMap } from "./media";
 import type { AppPostNotificationPort } from "../appNotificationPort";
 import type { PostHistoryRawEventAttestation } from "../postHistoryRawEventVerification";
 import type { AuthSessionSink } from "../auth/authSessionSink";
+import type { Nip46Service } from "../nip46Service";
+import type { ParentClientAuthService } from "../parentClientAuthService";
 
 // App Store types
 export type AccountAuthType = 'nsec' | 'nip07' | 'nip46' | 'parentClient' | 'npub' | 'nosskey';
@@ -75,6 +77,10 @@ export interface PublicKeyData {
 export interface AuthServiceDependencies {
     /** Receives the session the login services establish (eHagaki: `authStore`). */
     session: AuthSessionSink;
+    /** The app's NIP-46 remote signer service. */
+    nip46Service: Nip46Service;
+    /** The app's parent-client (iframe embed) login service. */
+    parentClientAuthService: ParentClientAuthService;
     keyManager?: KeyManagerInterface;
     localStorage?: Storage;
     indexedDB?: IDBFactory;

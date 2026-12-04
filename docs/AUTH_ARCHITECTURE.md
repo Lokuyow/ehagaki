@@ -31,7 +31,7 @@ eHagaki のログイン処理を、将来ほかの Nostr クライアントで�
 
 - ログイン、ログアウト、復元の入口：`src/lib/authService.ts`, `src/lib/authRestoreUtils.ts`, `src/lib/bootstrap/authBootstrap.ts`
 - アカウント一覧と保存：`src/lib/accountManager.ts`, `src/lib/appStorage.ts`, `src/lib/accountDataReset.ts`
-- 認証状態：`src/stores/authStore.svelte.ts`（ログイン系サービスとのつなぎ込みは `src/lib/appAuthSession.ts`, `src/lib/appAuthService.ts`）
+- 認証状態：`src/stores/authStore.svelte.ts`（ログイン系サービスとのつなぎ込みは `src/lib/appAuthSession.ts`, `src/lib/appAuthService.ts`, `src/lib/appNostrAuth.ts`）
 - UI：`src/components/LoginDialog.svelte`, `src/components/ProfileComponent.svelte`
 
 ## 署名者を選ぶ境界
@@ -51,11 +51,18 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 `AuthService`、`src/lib/authServiceRuntime.ts`、`KeyManager` は、ログインや復元で決まったセッションを `src/lib/auth/authSessionSink.ts` の `AuthSessionSink` に書き込みます。アプリの store は import しません。
 
 - `AuthSessionSink` は、方式ごとのセッションの記録（`setNsecAuth` など）、`clearAuthState`、起動時の復元が終わったことの記録（`markAuthInitialized`）、メモリ上の nsec を持つ `secretKey` からなります。
-- eHagaki では `src/lib/appAuthSession.ts` が `authStore` にこのインターフェースをつなぎ、アプリ全体で使う `keyManager` も作ります。`authService` のインスタンスは `src/lib/appAuthService.ts` で作ります。
-- 別のクライアントでは、自分の状態管理につないだ `AuthSessionSink` を `new AuthService({ session })` に渡します。
-- `src/test/unit/authModuleBoundary.test.ts` で、これらのモジュールと `src/lib/auth/` が stores を import していないことを確かめています。
+- eHagaki では `src/lib/appAuthSession.ts` が `authStore` にこのインターフェースをつなぎ、アプリ全体で使う `keyManager` も作ります。`authService` のインスタンスは `src/lib/appAuthService.ts` で作り、NIP-46 と parentClient のサービスもここで渡します。
+- 別のクライアントでは、自分の状態管理につないだ `AuthSessionSink` と、NIP-46 / parentClient のサービスを `new AuthService({ session, nip46Service, parentClientAuthService })` に渡します。
 
-読み出し側の `src/lib/nostrAuthService.ts` は、まだ `authState` と各シングルトンを直接参照しています。シングルトンをファクトリに変えるときに、あわせて外から渡す形にします。
+## 認証状態を読み出す境界
+
+アップロード認証（NIP-98 / Blossom）と NIP-42 AUTH を担う `src/lib/nostrAuthService.ts` の `NostrAuthService` は、`NostrAuthContext` を受け取って動きます。
+
+- `NostrAuthContext` は、今のセッション（`authState`）と、方式ごとの署名者の取得処理（`signerProviders`。`resolveSessionSigner` に渡すもの）からなります。
+- eHagaki では `src/lib/appNostrAuth.ts` が `authStore`、`keyManager`、`nip46Service`、`parentClientAuthService`、Nosskey をつないだ `appNostrAuthContext` を作り、`createAppNostrAuthService` / `createAppNip42Authenticator` を提供します。アプリ内では `new NostrAuthService` を直接呼ばず、これらを使います。
+- nsec の `getSecretKey` は、取り出した鍵から導出した公開鍵がセッションと一致するかを、ここで確かめています。
+
+`src/test/unit/authModuleBoundary.test.ts` で、`AuthService`、その runtime、`KeyManager`、`NostrAuthService`、`src/lib/auth/` が stores とアプリのサービスのインスタンスを import していないことを確かめています。
 
 ## 共通にするものと eHagaki に残すもの
 
@@ -82,8 +89,8 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 ## この後の手順
 
 1. **eHagaki 内の整理（挙動は変えない）**
-   - ~~ログイン関係のサービスから `authStore` の import をなくし、状態の変化はコールバックで知らせる。~~ `AuthService`、その runtime、`KeyManager` は対応済み（[認証状態を書き込む境界](#認証状態を書き込む境界)）。`nostrAuthService.ts` の読み出しは次の手順で対応する。
-   - `keyManager`、`nip46Service`、`authService` などのシングルトンをファクトリに変え、アプリの起動時に1つずつ作る。
+   - ~~ログイン関係のサービスから `authStore` の import をなくし、状態の変化はコールバックで知らせる。~~ `AuthService`、その runtime、`KeyManager`、`NostrAuthService` は対応済み（[書き込む境界](#認証状態を書き込む境界)、[読み出す境界](#認証状態を読み出す境界)）。
+   - `keyManager`、`nip46Service`、`authService` などのシングルトンをファクトリに変え、アプリの起動時に1つずつ作る。ログイン系のモジュールはインスタンスを受け取る形になった。インスタンスはまだモジュールの読み込み時に作っていて、`nip46Service` と `parentClientAuthService` のインスタンスは元のモジュールにある。これは `nip46Service.ts` を分けるときに移す。
    - `RelayConfigUtils`、アプリ名、実行環境の設定を外から渡す形にする。
    - `nip46Service.ts` を、プロトコル、セッション保存、再接続、権限に分ける。
    - `LoginDialog.svelte` を方式ごとのコンポーネントに分ける。

@@ -11,7 +11,7 @@ import { uploadDestinationStore } from "../../stores/uploadDestinationStore.svel
 import { uploadDestinationsRepository } from "../../lib/storage/uploadDestinationsRepository";
 import { DEFAULT_UPLOAD_CAPABILITIES } from "../../lib/upload/uploadDestinationPresets";
 import { Nip96UploadAdapter } from "../../lib/upload/Nip96UploadAdapter";
-import { createNip42Authenticator, NostrAuthService } from "../../lib/nostrAuthService";
+import { createAppNostrAuthService, createAppNip42Authenticator } from "../../lib/appNostrAuth";
 import { resolveCurrentUploadDestination } from "../../lib/upload/resolveCurrentUploadDestination";
 
 declare global {
@@ -36,7 +36,7 @@ const rxNostr = createRxNostr({ verifier: async event => {
     if (valid && [10063, 10096].includes(event.kind)) verifiedPreferenceCount++;
     return valid;
 }, skipFetchNip11: !query.has("cold"), retry: { strategy: "off" },
-    ...(query.has("auth") ? { authenticator: createNip42Authenticator(owner) } : {}),
+    ...(query.has("auth") ? { authenticator: createAppNip42Authenticator(owner) } : {}),
 });
 rxNostr.setDefaultRelays(Object.fromEntries([
     "wss://relay.example/", ...(query.has("unavailable") ? ["wss://unavailable.example/"] : []),
@@ -60,7 +60,7 @@ window.uploadRelayFixtureImage = async () => {
     const result = await new Nip96UploadAdapter().upload({
         destination: await resolveCurrentUploadDestination(),
         file: new File(["fixture image"], "fixture.png", { type: "image/png" }),
-        authService: new NostrAuthService({ expectedPubkey: owner }), fetch: window.fetch.bind(window),
+        authService: createAppNostrAuthService({ expectedPubkey: owner }), fetch: window.fetch.bind(window),
     });
     return result.success;
 };

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey, type EventTemplate } from "nostr-tools";
-import { NostrAuthService } from "../../lib/nostrAuthService";
+import { createAppNostrAuthService } from "../../lib/appNostrAuth";
 import { mockAuthStoreModule } from "../mocks/storeModules";
 import { mediaHash } from "../uploadMediaManagementTestUtils";
 import { createDeferred } from "../deferredTestUtils";
@@ -16,7 +16,7 @@ afterEach(() => { delete window.nostr; vi.useRealTimers(); });
 describe.each(["https://MEDIA.EXAMPLE:8443/", "https://blossom.primal.net"])("management authorization on %s", (serverUrl) => {
     it.each(["list", "delete"] as const)("signs validated %s with hostname scope, expiration and origin-specific encoding", async (action) => {
         vi.useFakeTimers(); vi.setSystemTime(new Date("2026-10-12T00:00:00Z"));
-        const result = await new NostrAuthService({ expectedPubkey: pubkey }).createBlossomManagementAuthorization({
+        const result = await createAppNostrAuthService({ expectedPubkey: pubkey }).createBlossomManagementAuthorization({
             action, serverUrl, expectedPubkey: pubkey, sha256: mediaHash.toUpperCase(), kind: "video",
         });
         const encoded = result.authorization.slice("Nostr ".length);
@@ -34,17 +34,17 @@ describe.each(["https://MEDIA.EXAMPLE:8443/", "https://blossom.primal.net"])("ma
         expect(result.assertSession).toThrow("expired");
     });
     it("prevents an NIP-98 operation from acquiring a different account's signer", async () => {
-        await expect(new NostrAuthService({ expectedPubkey: "f".repeat(64) }).buildAuthHeader("https://media.example/list", "GET")).rejects.toThrow();
+        await expect(createAppNostrAuthService({ expectedPubkey: "f".repeat(64) }).buildAuthHeader("https://media.example/list", "GET")).rejects.toThrow();
     });
     it("rejects a valid signature whose action was changed by the signer", async () => {
         Reflect.set(window.nostr!, "signEvent", async (event: EventTemplate) => finalizeEvent({ ...event, tags: [["t", "upload"]] }, key));
-        await expect(new NostrAuthService().createBlossomManagementAuthorization({ action: "list", serverUrl, expectedPubkey: pubkey })).rejects.toThrow();
+        await expect(createAppNostrAuthService().createBlossomManagementAuthorization({ action: "list", serverUrl, expectedPubkey: pubkey })).rejects.toThrow();
     });
     it("rejects a pending signature after session change", async () => {
         const deferred = createDeferred<ReturnType<typeof finalizeEvent>>();
         const started = createDeferred<EventTemplate>();
         Reflect.set(window.nostr!, "signEvent", (event: EventTemplate) => { started.resolve(event); return deferred.promise; });
-        const operation = new NostrAuthService().createBlossomManagementAuthorization({ action: "list", serverUrl, expectedPubkey: pubkey });
+        const operation = createAppNostrAuthService().createBlossomManagementAuthorization({ action: "list", serverUrl, expectedPubkey: pubkey });
         const template = await started.promise;
         mockAuthStoreModule.authState.value = { ...mockAuthStoreModule.authState.value, pubkey: "c".repeat(64) };
         deferred.resolve(finalizeEvent(template, key));
@@ -55,7 +55,7 @@ describe.each(["https://MEDIA.EXAMPLE:8443/", "https://blossom.primal.net"])("ma
 describe("Primal management HTTP dispatch", () => {
     function params() {
         return { destination: { ...mediaDestination(), serverUrl: "https://blossom.primal.net" },
-            expectedPubkey: pubkey, authService: new NostrAuthService({ expectedPubkey: pubkey }), assertSession: vi.fn() };
+            expectedPubkey: pubkey, authService: createAppNostrAuthService({ expectedPubkey: pubkey }), assertSession: vi.fn() };
     }
     it("sends the same signed bytes for listing and deletion of custom Primal destinations", async () => {
         const signed: string[] = [];
