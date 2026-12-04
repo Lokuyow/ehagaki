@@ -2334,7 +2334,7 @@ test("offers NIP-07, NIP-46 and read-only public key login without rendering loc
         const componentRect = composer.getBoundingClientRect();
         const dialogRect = dialog.getBoundingClientRect();
         return {
-            secretInputCount: dialog.querySelectorAll('#secretKey, input[placeholder="nsec1..."]').length,
+            secretInputCount: dialog.querySelectorAll('#secretKey, input[placeholder="nsec1... / ncryptsec1..."]').length,
             secretSectionCount: dialog.querySelectorAll(".secret-key-section").length,
             publicKeyInputType: dialog.querySelector<HTMLInputElement>("#publicKeyLogin")?.type ?? null,
             nip07Visible: !!dialog.querySelector(".nip07-login-button"),

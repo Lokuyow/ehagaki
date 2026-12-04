@@ -1,8 +1,16 @@
 import { isPublicKeyLoginInput } from './utils/nostrUtils';
+import { isNcryptsec } from './auth/nip49';
+import type { SecretKeyStorageMode } from './auth/storedSecretKey';
 import { NosskeyError } from './nosskeyErrors';
 import type { AccountAuthType, AuthResult } from './types';
 
 export type NosskeyLoginStatus = 'idle' | 'confirming' | 'committing';
+
+/** How a secret-key login keeps the key, and the password for NIP-49. */
+export interface SecretKeyLoginOptions {
+    storage?: SecretKeyStorageMode;
+    password?: string;
+}
 
 type ParentClientAuthOptions = {
     silent?: boolean;
@@ -48,7 +56,12 @@ export interface AppAuthLoginControllerDependencies {
     cancelPendingNip46Auth(): Promise<void>;
     authenticateWithPublicKey(input: string): AuthResult & { profileRelayHints?: string[] };
     disconnectParentClient(): void;
-    authenticateWithNsec(secretKey: string): Promise<AuthResult>;
+    authenticateWithNsec(secretKey: string, options?: SecretKeyLoginOptions): Promise<AuthResult>;
+    authenticateWithNcryptsec(
+        ncryptsec: string,
+        password: string,
+        options: { storage?: Exclude<SecretKeyStorageMode, 'plain'> },
+    ): Promise<AuthResult>;
     nosskey?: {
         beginTransition(): number;
         readPublicKey(isCurrent: () => boolean): Promise<string>;
@@ -70,7 +83,11 @@ export interface AppAuthLoginController {
     activateParentClientAuth(options?: ParentClientAuthOptions): Promise<string | undefined>;
     hasPendingParentClientTransition(): boolean;
     /** Resolves with an error code, or undefined when the login succeeded or was ignored. */
-    saveSecretKey(secretKey: string, generation?: number): Promise<string | undefined>;
+    saveSecretKey(
+        secretKey: string,
+        generation?: number,
+        options?: SecretKeyLoginOptions,
+    ): Promise<string | undefined>;
     handleParentClientLogin(): Promise<string | undefined>;
     handleNosskeyLogin(): Promise<void>;
     cancelNosskeyLogin(): void;
@@ -187,7 +204,11 @@ export function createAppAuthLoginController(
 
     let isSavingSecretKey = false;
 
-    async function saveSecretKey(secretKey: string, generation?: number): Promise<string | undefined> {
+    async function saveSecretKey(
+        secretKey: string,
+        generation?: number,
+        options: SecretKeyLoginOptions = {},
+    ): Promise<string | undefined> {
         // A second submit while the first is still running would authenticate twice.
         if (isSavingSecretKey) return undefined;
         isSavingSecretKey = true;
@@ -204,7 +225,11 @@ export function createAppAuthLoginController(
             const previousPubkeyHex = deps.getCurrentPubkeyHex();
             const result: AuthResult & { profileRelayHints?: string[] } = publicKeyLogin
                 ? deps.authenticateWithPublicKey(secretKey)
-                : await deps.authenticateWithNsec(secretKey);
+                : isNcryptsec(secretKey)
+                    ? await deps.authenticateWithNcryptsec(secretKey, options.password ?? '', {
+                        storage: options.storage === 'none' ? 'none' : 'encrypted',
+                    })
+                    : await deps.authenticateWithNsec(secretKey, options);
             if (!isCurrent()) return;
             if (!result.success) {
                 return result.error || 'authentication_error';

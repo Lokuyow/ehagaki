@@ -255,6 +255,9 @@ vi.mock('../../lib/appAuthService', () => ({
         getPublicKeyState: vi.fn(() => ({ setNsec: mockState.setNsec })),
         setAccountManager: vi.fn(),
         authenticateWithNsec: vi.fn(),
+        authenticateWithNcryptsec: vi.fn(),
+        getSecretKeyStatus: vi.fn(() => null),
+        unlockAccount: vi.fn(),
         authenticateWithNip07: vi.fn(),
         authenticateWithNip46: vi.fn(),
         authenticateWithParentClient: async (options: unknown) => {

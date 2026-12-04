@@ -1,11 +1,21 @@
 <script lang="ts" module>
-    /** Input that starts like an nsec; never kept where only public keys are accepted. */
-    export const SECRET_KEY_INPUT_PATTERN = /^\s*nsec1/i;
+    /**
+     * Input that starts like an nsec or ncryptsec; never kept where only
+     * public keys are accepted.
+     */
+    export const SECRET_KEY_INPUT_PATTERN = /^\s*(nsec1|ncryptsec1)/i;
 </script>
 
 <script lang="ts">
     import { _ } from "svelte-i18n";
     import { isPublicKeyLoginInput } from "../../lib/utils/nostrUtils";
+    import {
+        isNcryptsec,
+        NIP49_MIN_PASSWORD_LENGTH,
+        readNcryptsecParams,
+    } from "../../lib/auth/nip49";
+    import type { SecretKeyStorageMode } from "../../lib/auth/storedSecretKey";
+    import type { SecretKeyLoginOptions } from "../../lib/appAuthLoginController";
     import { preventKeyboardFocusChange } from "../../lib/utils/keyboardFocusUtils";
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
     import Button from "../Button.svelte";
@@ -21,7 +31,7 @@
         publicKeyOnly: boolean;
         /** True while `onSave` runs. */
         isSavingSecretKey?: boolean;
-        onSave: () => Promise<string | undefined> | void;
+        onSave: (options: SecretKeyLoginOptions) => Promise<string | undefined> | void;
         /** Runs before the key is validated and saved. */
         onBeforeSubmit?: () => void;
     }
@@ -37,7 +47,34 @@
     }: Props = $props();
 
     let inputEl: HTMLInputElement | null = $state(null);
+    let passwordEl: HTMLInputElement | null = $state(null);
+    let passwordConfirmEl: HTMLInputElement | null = $state(null);
     let secretKeyErrorMessage = $state("");
+    let nsecStorage = $state<SecretKeyStorageMode>("plain");
+    let ncryptsecStorage = $state<Exclude<SecretKeyStorageMode, "plain">>("encrypted");
+    let password = $state("");
+    let passwordConfirm = $state("");
+    let showPassword = $state(false);
+
+    // Which secret key the input holds; the save options depend on it.
+    let inputKind = $derived.by((): "nsec" | "ncryptsec" | null => {
+        if (publicKeyOnly) return null;
+        if (isNcryptsec(secretKey)) return "ncryptsec";
+        return /^\s*nsec1/i.test(secretKey) ? "nsec" : null;
+    });
+    let needsPassword = $derived(
+        inputKind === "ncryptsec" || (inputKind === "nsec" && nsecStorage === "encrypted"),
+    );
+    let needsPasswordConfirm = $derived(inputKind === "nsec" && nsecStorage === "encrypted");
+    let storageHint = $derived(
+        (inputKind === "nsec" && nsecStorage === "encrypted")
+            || (inputKind === "ncryptsec" && ncryptsecStorage === "encrypted")
+            ? $_("loginDialog.storage_encrypted_hint")
+            : (inputKind === "nsec" && nsecStorage === "none")
+                || (inputKind === "ncryptsec" && ncryptsecStorage === "none")
+                ? $_("loginDialog.storage_none_hint")
+                : "",
+    );
     let clearInputLabel = $derived(
         $_("clearInput") === "clearInput"
             ? "入力内容を消去"
@@ -48,8 +85,49 @@
         () => open,
         () => {
             secretKeyErrorMessage = "";
+            clearPasswords();
+            nsecStorage = "plain";
+            ncryptsecStorage = "encrypted";
+            showPassword = false;
         },
     );
+
+    // A password never outlives the key it was typed for.
+    function clearPasswords(): void {
+        password = "";
+        passwordConfirm = "";
+    }
+
+    function passwordLength(value: string): number {
+        return [...value.normalize("NFKC")].length;
+    }
+
+    /** Checks the password fields; reports the first problem and returns false. */
+    function validatePasswords(): boolean {
+        passwordEl?.setCustomValidity("");
+        passwordConfirmEl?.setCustomValidity("");
+        if (!needsPassword || !passwordEl) return true;
+
+        if (!password) {
+            passwordEl.setCustomValidity($_("loginDialog.password_required"));
+            passwordEl.reportValidity();
+            return false;
+        }
+        if (!needsPasswordConfirm) return true;
+        if (passwordLength(password) < NIP49_MIN_PASSWORD_LENGTH) {
+            passwordEl.setCustomValidity(
+                $_("loginDialog.password_too_short", { values: { min: NIP49_MIN_PASSWORD_LENGTH } }),
+            );
+            passwordEl.reportValidity();
+            return false;
+        }
+        if (passwordConfirmEl && password !== passwordConfirm) {
+            passwordConfirmEl.setCustomValidity($_("loginDialog.password_mismatch"));
+            passwordConfirmEl.reportValidity();
+            return false;
+        }
+        return true;
+    }
 
     $effect(() => {
         if (secretKey !== undefined && inputEl && !secretKey) {
@@ -62,14 +140,29 @@
             return;
         }
         secretKey = "";
+        clearPasswords();
         secretKeyErrorMessage = "";
         inputEl?.setCustomValidity("");
         inputEl?.focus({ preventScroll: true });
     }
 
+    const NIP49_ERROR_MESSAGES = new Set([
+        "wrong_password",
+        "invalid_ncryptsec",
+        "ncryptsec_cost_too_high",
+        "nip49_failed",
+        "nip49_unavailable",
+    ]);
+
     function resolveSecretKeyErrorMessage(errorMessage: string): string {
         if (errorMessage === "invalid_public_key" || errorMessage === "public_key_account_already_registered") {
             return $_(`loginDialog.${errorMessage}`);
+        }
+        if (NIP49_ERROR_MESSAGES.has(errorMessage)) {
+            return $_(`loginDialog.${errorMessage}`);
+        }
+        if (errorMessage === "password_too_short") {
+            return $_("loginDialog.password_too_short", { values: { min: NIP49_MIN_PASSWORD_LENGTH } });
         }
         return errorMessage === "invalid_secret"
             ? $_("loginDialog.invalid_secret")
@@ -99,6 +192,18 @@
                     $_("loginDialog.secret_key_required"),
                 );
                 inputEl.reportValidity();
+                return;
+            }
+
+            if (isNcryptsec(value)) {
+                if (!readNcryptsecParams(value)) {
+                    inputEl.setCustomValidity($_("loginDialog.invalid_ncryptsec"));
+                    inputEl.reportValidity();
+                    return;
+                }
+                inputEl.setCustomValidity("");
+                if (!validatePasswords()) return;
+                await submit({ storage: ncryptsecStorage, password });
                 return;
             }
 
@@ -134,14 +239,26 @@
             }
 
             inputEl.setCustomValidity("");
+            if (!validatePasswords()) return;
+            await submit({
+                storage: nsecStorage,
+                password: nsecStorage === "encrypted" ? password : undefined,
+            });
+            return;
         }
 
+        await submit({});
+    }
+
+    async function submit(options: SecretKeyLoginOptions): Promise<void> {
         isSavingSecretKey = true;
         try {
-            const errorMessage = await onSave?.();
+            const errorMessage = await onSave?.(options);
             if (errorMessage) {
                 secretKeyErrorMessage =
                     resolveSecretKeyErrorMessage(errorMessage);
+            } else {
+                clearPasswords();
             }
         } catch {
             secretKeyErrorMessage = $_("loginDialog.secret_login_failed");
@@ -172,7 +289,7 @@
                 <input
                     bind:value={secretKey}
                     type={publicKeyOnly ? "text" : "password"}
-                    placeholder={publicKeyOnly ? "npub1... / nprofile1..." : "nsec1..."}
+                    placeholder={publicKeyOnly ? "npub1... / nprofile1..." : "nsec1... / ncryptsec1..."}
                     class="secret-input u-control"
                     id={publicKeyOnly ? "publicKeyLogin" : "secretKey"}
                     name={publicKeyOnly ? "publicKeyLogin" : "secretKey"}
@@ -230,6 +347,77 @@
             </Button>
         </div>
 
+        {#if inputKind}
+            <fieldset class="key-storage" disabled={isSavingSecretKey}>
+                <legend>{$_("loginDialog.storage_label")}</legend>
+                {#if inputKind === "nsec"}
+                    <label class="storage-option">
+                        <input type="radio" name="keyStorage" value="plain" bind:group={nsecStorage} />
+                        {$_("loginDialog.storage_plain")}
+                    </label>
+                    <label class="storage-option">
+                        <input type="radio" name="keyStorage" value="encrypted" bind:group={nsecStorage} />
+                        {$_("loginDialog.storage_encrypted")}
+                    </label>
+                    <label class="storage-option">
+                        <input type="radio" name="keyStorage" value="none" bind:group={nsecStorage} />
+                        {$_("loginDialog.storage_none")}
+                    </label>
+                {:else}
+                    <label class="storage-option">
+                        <input type="radio" name="keyStorage" value="encrypted" bind:group={ncryptsecStorage} />
+                        {$_("loginDialog.storage_keep_encrypted")}
+                    </label>
+                    <label class="storage-option">
+                        <input type="radio" name="keyStorage" value="none" bind:group={ncryptsecStorage} />
+                        {$_("loginDialog.storage_none")}
+                    </label>
+                {/if}
+                {#if storageHint}
+                    <p class="storage-hint">{storageHint}</p>
+                {/if}
+            </fieldset>
+        {/if}
+
+        {#if needsPassword}
+            <div class="password-fields">
+                <input
+                    bind:this={passwordEl}
+                    bind:value={password}
+                    type={showPassword ? "text" : "password"}
+                    class="password-input u-control"
+                    id="secretKeyPassword"
+                    name="secretKeyPassword"
+                    autocomplete={needsPasswordConfirm ? "new-password" : "current-password"}
+                    placeholder={$_("loginDialog.password")}
+                    aria-label={$_("loginDialog.password")}
+                    disabled={isSavingSecretKey}
+                    required
+                    oninput={() => passwordEl?.setCustomValidity("")}
+                />
+                {#if needsPasswordConfirm}
+                    <input
+                        bind:this={passwordConfirmEl}
+                        bind:value={passwordConfirm}
+                        type={showPassword ? "text" : "password"}
+                        class="password-input u-control"
+                        id="secretKeyPasswordConfirm"
+                        name="secretKeyPasswordConfirm"
+                        autocomplete="new-password"
+                        placeholder={$_("loginDialog.password_confirm")}
+                        aria-label={$_("loginDialog.password_confirm")}
+                        disabled={isSavingSecretKey}
+                        required
+                        oninput={() => passwordConfirmEl?.setCustomValidity("")}
+                    />
+                {/if}
+                <label class="show-password">
+                    <input type="checkbox" bind:checked={showPassword} />
+                    {$_("loginDialog.show_password")}
+                </label>
+            </div>
+        {/if}
+
         {#if secretKeyErrorMessage}
             <div
                 class="section-feedback error"
@@ -277,6 +465,55 @@
         font-size: 0.85rem;
         opacity: 0.8;
     }
+
+    .key-storage {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+        margin: 10px 0 0;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        text-align: start;
+    }
+
+    .key-storage legend {
+        padding: 0 4px;
+        font-size: 0.9rem;
+    }
+
+    .storage-option,
+    .show-password {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        overflow-wrap: anywhere;
+    }
+
+    .storage-hint {
+        margin: 0;
+        font-size: 0.85rem;
+        opacity: 0.8;
+    }
+
+    .password-fields {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: 10px;
+    }
+
+    .password-input {
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
+        font-size: 1rem;
+        padding: 0.6rem;
+        background-color: var(--btn-bg);
+        border: none;
+    }
+
 
     .secret-icon {
         mask-image: url("/icons/key_vertical_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");

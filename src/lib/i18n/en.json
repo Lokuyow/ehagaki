@@ -169,7 +169,7 @@
   "loginDialog": {
     "login_methods_hint": "Choose a login method",
     "input_secret": "Secret Key",
-    "hint_input_secret": "Enter a secret key starting with nsec1",
+    "hint_input_secret": "Enter a secret key starting with nsec1 or ncryptsec1",
     "input_public_key": "Log in with a public key",
     "hint_input_public_key": "Enter a public key starting with npub1 or nprofile1. This is a read-only login; it cannot post or sign.",
     "public_key_only": "Only a public key (npub1 / nprofile1) can be entered here. Do not enter a secret key.",
@@ -187,7 +187,7 @@
     "extension_login_failed": "Login with the browser extension failed",
     "extension_not_found": "No NIP-07 compatible extension found",
     "secret_key_required": "Please enter your secret key",
-    "secret_must_start_nsec1": "Secret key must start with 'nsec1'",
+    "secret_must_start_nsec1": "Secret key must start with 'nsec1' or 'ncryptsec1'",
     "secret_too_short": "Secret key is too short (must be 63 characters)",
     "secret_too_long": "Secret key is too long (must be 63 characters or less)",
     "invalid_secret": "Invalid secret key",
@@ -234,7 +234,35 @@
     "nostrconnect_final_relay_verification_failed": "Communication could not be verified on the relay selected by the remote signer. Check the relay status and the remote signer's configuration.",
     "nostrconnect_connection_failed": "Failed to connect to the remote signer. Check the connection relays or the remote signer state.",
     "add_account_title": "Add Account",
-    "add_account_hint": "Login with the account you want to add"
+    "add_account_hint": "Login with the account you want to add",
+    "storage_label": "Save on this device",
+    "storage_plain": "Save without encryption",
+    "storage_encrypted": "Encrypt with a password",
+    "storage_keep_encrypted": "Save encrypted as is",
+    "storage_none": "Don't save on this device",
+    "storage_encrypted_hint": "You will need the password after every reload. A forgotten password cannot be recovered, so keep a copy of your nsec elsewhere.",
+    "storage_none_hint": "You will need to enter the secret key after every reload.",
+    "password": "Password",
+    "password_confirm": "Confirm password",
+    "show_password": "Show password",
+    "password_required": "Please enter a password",
+    "password_too_short": "Use at least {min} characters",
+    "password_mismatch": "The passwords do not match",
+    "wrong_password": "Wrong password",
+    "invalid_ncryptsec": "Invalid ncryptsec",
+    "ncryptsec_cost_too_high": "This ncryptsec uses an encryption cost too high to open on this device",
+    "nip49_failed": "Encryption failed",
+    "nip49_unavailable": "Encrypted secret keys are not available here"
+  },
+  "unlockDialog": {
+    "title": "Unlock",
+    "description_password": "This account's secret key is encrypted with a password. Enter the password to unlock it.",
+    "description_secret_key": "This account's secret key is not saved on this device. Enter the secret key.",
+    "unlock": "Unlock",
+    "forgot_password": "If you forgot the password, enter your nsec again with another method, or remove this account from this device in your profile.",
+    "use_another_method": "Log in another way",
+    "identity_mismatch": "This is not this account's secret key",
+    "secret_key_label": "Secret key (nsec1...)"
   },
   "logoutDialog": {
     "last_account_reset_confirmation": "Log out of all accounts",
@@ -264,7 +292,9 @@
     "recovery_description": "Account data may have failed to load. Log out the current account and sign in again.",
     "recovery_logout_current": "Log out current account",
     "profile_image_alt": "Profile",
-    "profile_image_fallback": "Profile image"
+    "profile_image_fallback": "Profile image",
+    "key_encrypted": "Encrypted",
+    "key_not_saved": "Key not saved"
   },
   "postContent": {
     "contentWarningTitle": "Content warning",

@@ -38,12 +38,17 @@ export const showDraftLimitConfirmStore = createBooleanStore(() => showDraftLimi
 // --- アカウント追加ダイアログ ---
 export const showAddAccountDialogStore = createBooleanStore(() => showAddAccount, (value) => { showAddAccount = value; });
 
+// --- ロック解除ダイアログ ---
+let showUnlock = $state(false);
+export const showUnlockDialogStore = createBooleanStore(() => showUnlock, (value) => { showUnlock = value; });
+
 export function isAnyDialogOpen(): boolean {
     return showLogin ||
         showLogout ||
         showSettings ||
         showWelcome ||
         showAddAccount ||
+        showUnlock ||
         showPostHistory ||
         showNotifications ||
         showComposerTarget ||

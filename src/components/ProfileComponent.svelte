@@ -42,6 +42,8 @@
         nosskeySwitching?: boolean;
         onAddAccount?: () => void;
         accounts?: StoredAccount[];
+        /** How an nsec account keeps its key on this device; null for other accounts. */
+        getSecretKeyStorage?: (pubkeyHex: string) => string | null;
         accountProfiles?: Map<
             string,
             { name: string; displayName: string; picture: string }
@@ -62,6 +64,7 @@
         nosskeySwitching = false,
         onAddAccount,
         accounts = [],
+        getSecretKeyStorage,
         accountProfiles = new Map(),
         isLoggingOut = false,
         isSwitchingAccount = false,
@@ -312,9 +315,15 @@
                                         </div>
                                         <span class="account-type-badge">
                                             {#if account.type === "nsec"}
+                                                {@const keyStorage = getSecretKeyStorage?.(account.pubkeyHex)}
                                                 {$_(
                                                     "profileDialog.login_method_nsec",
                                                 )}
+                                                {#if keyStorage === "encrypted"}
+                                                    · {$_("profileDialog.key_encrypted")}
+                                                {:else if keyStorage === "none"}
+                                                    · {$_("profileDialog.key_not_saved")}
+                                                {/if}
                                             {:else if account.type === "nip07"}
                                                 {$_(
                                                     "profileDialog.login_method_nip07",

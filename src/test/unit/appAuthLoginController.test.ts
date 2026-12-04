@@ -29,6 +29,7 @@ function createController(overrides: Record<string, unknown> = {}) {
         handlePostAuth: vi.fn(async () => undefined),
         cancelPendingNip46Auth: vi.fn(async () => undefined),
         authenticateWithNsec: vi.fn(async () => ({ success: true, pubkeyHex: 'ef'.repeat(32) })),
+        authenticateWithNcryptsec: vi.fn(async () => ({ success: true, pubkeyHex: 'ef'.repeat(32) })),
         handleSuccessfulAuthResult: vi.fn(async () => true),
         clearSecretKeyInput: vi.fn(),
         setProfileLoading: vi.fn(),
@@ -206,6 +207,20 @@ describe('createAppAuthLoginController', () => {
         expect(deps.cancelPendingNip46Auth).toHaveBeenCalledTimes(1);
         expect(deps.clearSecretKeyInput).not.toHaveBeenCalled();
         expect(deps.handleSuccessfulAuthResult).not.toHaveBeenCalled();
+    });
+
+    it('saveSecretKey passes the storage choice for an nsec and routes an ncryptsec with its password', async () => {
+        const { deps, controller } = createController();
+
+        await controller.saveSecretKey('nsec1typed', undefined, { storage: 'encrypted', password: 'correct horse' });
+        expect(deps.authenticateWithNsec).toHaveBeenCalledWith('nsec1typed', { storage: 'encrypted', password: 'correct horse' });
+
+        await controller.saveSecretKey(' ncryptsec1typed', undefined, { storage: 'none', password: 'correct horse' });
+        await controller.saveSecretKey('ncryptsec1typed', undefined, { storage: 'plain', password: 'correct horse' });
+        expect(deps.authenticateWithNcryptsec).toHaveBeenNthCalledWith(1, ' ncryptsec1typed', 'correct horse', { storage: 'none' });
+        // An ncryptsec is never saved as plain text.
+        expect(deps.authenticateWithNcryptsec).toHaveBeenNthCalledWith(2, 'ncryptsec1typed', 'correct horse', { storage: 'encrypted' });
+        expect(deps.authenticateWithNsec).toHaveBeenCalledTimes(1);
     });
 
     it('saveSecretKey success は入力を消去して auth result を処理する', async () => {
