@@ -198,7 +198,7 @@
         </div>
         <div class="account-label">
             {#if displayName}
-                <span class="account-name">{displayName}</span>
+                <span class="account-name" title={displayName}>{displayName}</span>
             {/if}
             <span class="account-npub">{formatShortNpub(pubkeyHex)}</span>
         </div>
@@ -390,8 +390,12 @@
     }
 
     .account-name {
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
         font-weight: 600;
-        overflow-wrap: anywhere;
     }
 
     .account-npub {

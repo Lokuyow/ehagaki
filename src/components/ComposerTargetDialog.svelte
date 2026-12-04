@@ -1136,10 +1136,10 @@
                     />
                 {/if}
                 <div class="channel-text">
-                    <strong class="channel-name">{channelDisplayName}</strong>
+                    <strong class="channel-name" title={channelDisplayName}>{channelDisplayName}</strong>
                     {#if channelAbout}<p>{channelAbout}</p>{/if}
                     {#if channelCreatorDisplay}
-                        <span class="channel-creator">
+                        <span class="channel-creator" title={channelCreatorDisplay}>
                             {$_("composerTarget.creator")}: {channelCreatorDisplay}
                         </span>
                     {/if}
@@ -1782,8 +1782,20 @@
     }
 
     .channel-name {
+        display: -webkit-box;
         min-width: 0;
+        overflow: hidden;
         overflow-wrap: anywhere;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+    }
+
+    .channel-creator {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     .channel-relays {

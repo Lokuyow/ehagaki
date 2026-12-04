@@ -83,6 +83,9 @@ function storedKey(page: Page, pubkey: string) {
     return page.evaluate((key) => localStorage.getItem(key), `nostr-secret-key-${pubkey}`);
 }
 
+// A long name without spaces must not widen or stretch the dialog.
+const LONG_NAME = `${'寿限無🦄𠮷'.repeat(8)}${'Rhoshandiatellyneshiaunneveshenkescianne'.repeat(6)}`;
+
 async function expectNoHorizontalOverflow(locator: Locator) {
     const overflow = await locator.evaluate((element) => element.scrollWidth - element.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
@@ -90,18 +93,30 @@ async function expectNoHorizontalOverflow(locator: Locator) {
 
 test('an encrypted key asks for the password after a reload at 360px', async ({ page }) => {
     const user = createAccount();
-    await setup(page);
+    await setup(page, undefined, [createProfile(user, LONG_NAME)]);
     await page.locator('.login-btn').click();
     await expectNoHorizontalOverflow(page.locator('.login-dialog'));
     await login(page, user.nsec, 'encrypted');
     await expect(account(page)).toBeVisible();
     expect(await storedKey(page, user.pubkey)).toMatch(/^ncryptsec1/);
+    // The unlock dialog names the account from the saved profile.
+    await account(page).click();
+    await expect(page.locator('.profile-name')).toContainText('寿限無', { timeout: 15000 });
+    await page.keyboard.press('Escape');
 
     await page.reload();
     const dialog = unlockDialog(page);
     await expect(dialog).toBeVisible({ timeout: 15000 });
     await expectNoHorizontalOverflow(dialog);
     await expect(account(page)).toBeHidden();
+    // The long name stays on one line, cut off with an ellipsis, above the npub.
+    const name = dialog.locator('.account-name');
+    await expect(name).toContainText('寿限無', { timeout: 15000 });
+    await expect(dialog.locator('.account-npub')).toBeVisible();
+    await expectNoHorizontalOverflow(dialog.locator('.dialog-content'));
+    expect(await name.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+    expect(await name.evaluate(element => element.getBoundingClientRect().height))
+        .toBeLessThan(40);
 
     await setValue(dialog.locator('#unlockInput'), 'wrong password');
     await dialog.locator('.unlock-btn').click();
@@ -282,9 +297,7 @@ test('the unlock dialog switches to another saved account instead', async ({ pag
     const plain = createAccount();
     const encrypted = createAccount();
     const unsaved = createAccount();
-    // A long name without spaces must not widen the dialog.
-    const longName = `${'寿限無🦄𠮷'.repeat(8)}${'Rhoshandiatellyneshiaunneveshenkescianne'.repeat(6)}`;
-    await setup(page, undefined, [createProfile(plain, longName)]);
+    await setup(page, undefined, [createProfile(plain, LONG_NAME)]);
     await page.locator('.login-btn').click();
     await login(page, plain.nsec, 'plain');
     for (const [user, storage] of [[encrypted, 'encrypted'], [unsaved, 'none']] as const) {
