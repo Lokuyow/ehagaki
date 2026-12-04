@@ -262,6 +262,8 @@
     "unlock": "解除",
     "forgot_password": "パスワードを忘れた場合は、別の方法で nsec を入力し直すか、プロフィールからこのアカウントをこの端末から削除してください。",
     "use_another_method": "別の方法でログイン",
+    "other_accounts": "ほかのアカウントでログイン",
+    "show_secret_key": "秘密鍵を表示",
     "identity_mismatch": "このアカウントの秘密鍵ではありません",
     "secret_key_label": "秘密鍵（nsec1...）",
     "unlock_with_passkey": "パスキーで解除",

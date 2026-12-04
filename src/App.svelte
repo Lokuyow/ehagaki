@@ -14,7 +14,7 @@
   import { useReplyQuoteProfileSync } from "./lib/hooks/useReplyQuoteProfileSync.svelte";
   import { useProfileProjectionSync } from "./lib/hooks/useProfileProjectionSync.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
-  import UnlockDialog from "./components/UnlockDialog.svelte";
+  import UnlockDialog, { type UnlockDialogOtherAccount } from "./components/UnlockDialog.svelte";
   import { authService, type PendingNip46AuthSession } from "./lib/appAuthService";
   import { getAppRuntimeEnvironment } from "./lib/appRuntimeEnvironment";
   import { iframeMessageService } from "./lib/iframeMessageService";
@@ -1094,6 +1094,36 @@
   function openLoginAfterUnlockDialog(): void {
     closeUnlockDialog();
     setTimeout(() => loginDialog.open(), 50);
+  }
+
+  // Saved accounts the unlock dialog offers instead of the locked one. Nosskey
+  // accounts need their own approval flow, so they are switched to from the
+  // profile dialog only.
+  let unlockOtherAccounts = $derived.by((): UnlockDialogOtherAccount[] => {
+    const target = unlockTarget?.pubkeyHex;
+    if (!target) return [];
+    return accountListStore.value
+      .filter((account) => account.pubkeyHex !== target && account.type !== "nosskey")
+      .map((account) => {
+        const profile = accountProfileCacheStore.value.get(account.pubkeyHex);
+        return {
+          pubkeyHex: account.pubkeyHex,
+          type: account.type,
+          displayName: profile?.displayName || profile?.name || "",
+          picture: profile?.picture || "",
+          keyStorage: account.type === "nsec"
+            ? authService.getSecretKeyStatus(account.pubkeyHex)?.storage ?? null
+            : null,
+        };
+      });
+  });
+
+  /** Gives up on the locked account and signs in with another saved one. */
+  function switchFromUnlockDialog(pubkeyHex: string): void {
+    closeUnlockDialog();
+    // Closing pops the dialog's history entry asynchronously; switch after it,
+    // like the login dialog does. A locked account opens its own unlock dialog.
+    setTimeout(() => void switchAccount(pubkeyHex), 50);
   }
 
   /** The login button: an active account waiting for its key is unlocked first. */
@@ -2528,6 +2558,8 @@
           onUseAnotherMethod={openLoginAfterUnlockDialog}
           passkeyAvailable={unlockPasskeyAvailable}
           onUnlockWithPasskey={() => secretKeyUnlockController.unlockWithPasskey(unlockTarget!)}
+          otherAccounts={unlockOtherAccounts}
+          onSwitchAccount={switchFromUnlockDialog}
         />
       {/if}
       {#if showLoginDialogStore.value && LoginDialogComponent}

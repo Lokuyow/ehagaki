@@ -261,3 +261,39 @@ test('a passkey unlocks an encrypted key after a reload until the protection is 
     await expect(section).toContainText('暗号化せずに保存しています', { timeout: 15000 });
     expect(await page.evaluate((key) => localStorage.getItem(key), `nostr-secret-key-passkey-${user.pubkey}`)).toBeNull();
 });
+
+test('the unlock dialog switches to another saved account instead', async ({ page }) => {
+    const plain = createAccount();
+    const encrypted = createAccount();
+    const unsaved = createAccount();
+    await setup(page);
+    await page.locator('.login-btn').click();
+    await login(page, plain.nsec, 'plain');
+    for (const [user, storage] of [[encrypted, 'encrypted'], [unsaved, 'none']] as const) {
+        await account(page).click();
+        await page.locator('.add-account-btn').click();
+        await login(page, user.nsec, storage);
+    }
+
+    // The unsaved account is active, so the reload asks for its key.
+    await page.reload();
+    let dialog = unlockDialog(page);
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+    await expect(dialog.locator('#unlockInput')).toHaveAttribute('autocomplete', 'off');
+    const others = dialog.getByRole('region', { name: 'ほかのアカウントでログイン' });
+    await expect(others.getByRole('button')).toHaveCount(2);
+    await expectNoHorizontalOverflow(dialog);
+
+    // Another locked account asks for its own password.
+    await others.getByRole('button').filter({ hasText: '暗号化して保存' }).click();
+    dialog = unlockDialog(page);
+    await expect(dialog.locator('#unlockInput')).toHaveAttribute('autocomplete', 'current-password', { timeout: 15000 });
+
+    // An account that needs nothing signs in directly.
+    await dialog.getByRole('region', { name: 'ほかのアカウントでログイン' }).getByRole('button')
+        .filter({ hasNotText: '暗号化して保存' }).filter({ hasNotText: '鍵を保存していません' }).click();
+    await expect(unlockDialog(page)).toBeHidden({ timeout: 15000 });
+    await expect(account(page)).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('nostr-active-account')))
+        .toContain(plain.pubkey);
+});
