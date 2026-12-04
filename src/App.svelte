@@ -14,6 +14,7 @@
   import { useReplyQuoteProfileSync } from "./lib/hooks/useReplyQuoteProfileSync.svelte";
   import { useProfileProjectionSync } from "./lib/hooks/useProfileProjectionSync.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
+  import UnlockDialog from "./components/UnlockDialog.svelte";
   import { authService, type PendingNip46AuthSession } from "./lib/appAuthService";
   import { getAppRuntimeEnvironment } from "./lib/appRuntimeEnvironment";
   import { iframeMessageService } from "./lib/iframeMessageService";
@@ -64,6 +65,8 @@
     showDraftListDialogStore,
     showDraftLimitConfirmStore,
     showAddAccountDialogStore,
+    showUnlockDialogStore,
+    isAnyDialogOpen,
   } from "./stores/dialogStore.svelte";
   import { swNeedRefresh } from "./stores/swStore.svelte";
   import {
@@ -226,10 +229,14 @@
   import { createAppAccountSessionController } from "./lib/appAccountSessionController";
   import { registerCrossTabAccountSync } from "./lib/crossTabAccountSync";
   import { clearRegisteredPersistedPostHistoryListingSnapshots } from "./lib/postHistoryListingSnapshotCleanup";
-  import { createAppAuthLoginController, type NosskeyLoginStatus } from "./lib/appAuthLoginController";
+  import { createAppAuthLoginController, type NosskeyLoginStatus, type SecretKeyLoginOptions } from "./lib/appAuthLoginController";
   import { createAppParentClientSyncController } from "./lib/appParentClientSyncController";
   import { createAppAuthInteractionController } from "./lib/appAuthInteractionController";
   import { createAppAccountDialogController } from "./lib/appAccountDialogController";
+  import {
+    createAppSecretKeyUnlockController,
+    type SecretKeyUnlockTarget,
+  } from "./lib/appSecretKeyUnlockController";
   import { setupAppRuntimeBindings } from "./lib/appRuntimeBindings";
   import { createAppAuthEffectController } from "./lib/appAuthEffectController";
   import {
@@ -752,8 +759,10 @@
     cancelPendingNip46Auth,
     authenticateWithPublicKey: (input) => authService.authenticateWithPublicKey(input),
     disconnectParentClient: () => parentClientAuthService.disconnect(false),
-    authenticateWithNsec: (targetSecretKey) =>
-      authService.authenticateWithNsec(targetSecretKey),
+    authenticateWithNsec: (targetSecretKey, options) =>
+      authService.authenticateWithNsec(targetSecretKey, options),
+    authenticateWithNcryptsec: (ncryptsec, password, options) =>
+      authService.authenticateWithNcryptsec(ncryptsec, password, options),
     handleSuccessfulAuthResult,
     nosskey: nosskeyEnabled ? {
       beginTransition: beginAuthTransition,
@@ -1025,6 +1034,39 @@
     reloadWindow: () => window.location.reload(),
     logger: console,
   });
+
+  // --- 秘密鍵のロック解除（NIP-49 / この端末に保存しない） ---
+  let unlockTarget = $state<SecretKeyUnlockTarget | null>(null);
+  const secretKeyUnlockController = createAppSecretKeyUnlockController({
+    getSecretKeyStatus: (pubkeyHex) => authService.getSecretKeyStatus(pubkeyHex),
+    unlockAccount: (pubkeyHex, password) => authService.unlockAccount(pubkeyHex, password),
+    switchAccount: (pubkeyHex) => switchAccount(pubkeyHex),
+    loginWithUnsavedSecretKey: (targetSecretKey) => {
+      beginAuthTransition();
+      return appAuthLoginController.saveSecretKey(targetSecretKey, authTransitionGeneration, { storage: "none" });
+    },
+    openDialog: (target) => {
+      unlockTarget = target;
+      showUnlockDialogStore.set(true);
+    },
+  });
+
+  function closeUnlockDialog(): void {
+    showUnlockDialogStore.set(false);
+  }
+
+  function openLoginAfterUnlockDialog(): void {
+    closeUnlockDialog();
+    setTimeout(() => loginDialog.open(), 50);
+  }
+
+  /** The login button: an active account waiting for its key is unlocked first. */
+  function openLoginOrUnlockDialog(): void {
+    if (!isAuthenticated && secretKeyUnlockController.promptIfLocked(accountManager.getActiveAccountPubkey())) {
+      return;
+    }
+    loginDialog.open();
+  }
   function getInitialNip46ConnectRelayCandidates(): string[] {
     return resolveInitialNip46ConnectionRelayCandidates(
       appRuntimeEnvironment.storage,
@@ -1681,9 +1723,9 @@
   }
 
   // --- 秘密鍵認証・保存処理 ---
-  async function saveSecretKey(): Promise<string | undefined> {
+  async function saveSecretKey(options: SecretKeyLoginOptions = {}): Promise<string | undefined> {
     beginAuthTransition();
-    return appAuthLoginController.saveSecretKey(secretKey, authTransitionGeneration);
+    return appAuthLoginController.saveSecretKey(secretKey, authTransitionGeneration, options);
   }
 
   /**
@@ -1729,6 +1771,13 @@
    */
   async function switchAccount(pubkeyHex: string): Promise<boolean> {
     if (isSwitchingAccount) return false;
+    // An account whose key is encrypted or not saved needs it first; the
+    // unlock dialog switches once it has the key.
+    const unlock = secretKeyUnlockController.getUnlockTarget(pubkeyHex);
+    if (unlock) {
+      appAccountDialogController.openAfterProfileDialogClose(() => secretKeyUnlockController.promptIfLocked(unlock.pubkeyHex));
+      return false;
+    }
     beginAuthTransition({ invalidateSession: true });
     return appAccountSessionController.switchAccount(pubkeyHex);
   }
@@ -1893,6 +1942,11 @@
       isBootstrappingApp = false;
       if (appRuntimeEnvironment.autoLoginNip07Enabled) {
         startupAuthenticationSettled = true;
+      }
+      // The selected account kept its selection because its key is locked
+      // or not saved here: ask for it rather than staying a guest silently.
+      if (!isAuthenticated && !isAnyDialogOpen()) {
+        secretKeyUnlockController.promptIfLocked(accountManager.getActiveAccountPubkey());
       }
       const recoveryCheck = {
         startupAuthResult,
@@ -2393,7 +2447,7 @@
         {isSwitchingAccount}
         swNeedRefresh={appRuntimeEnvironment.serviceWorkerEnabled &&
           ($swNeedRefresh || staleAssetReloadRequired)}
-        onShowLoginDialog={loginDialog.open}
+        onShowLoginDialog={openLoginOrUnlockDialog}
         onPreloadPostHistoryDialog={handlePreloadPostHistoryDialog}
         onOpenNotificationDialog={(trigger) => { if (!footerSettingShortcutsStore.notificationsEnabled) return; notificationReturnFocus = trigger; notificationDialog.open(); }}
         onOpenPostHistoryDialog={(trigger) => { historyReturnFocus = trigger ?? null; postHistoryDialog.open(); }}
@@ -2426,6 +2480,18 @@
         onConfirm={handleReloadConfirmation}
         onCancel={() => (transientComponentLoadFailure = null)}
       />
+      {#if showUnlockDialogStore.value && unlockTarget}
+        {@const unlockProfile = accountProfileCacheStore.value.get(unlockTarget.pubkeyHex)}
+        <UnlockDialog
+          show={showUnlockDialogStore.value}
+          pubkeyHex={unlockTarget.pubkeyHex}
+          displayName={unlockProfile?.displayName || unlockProfile?.name || ""}
+          mode={unlockTarget.mode}
+          onClose={closeUnlockDialog}
+          onUnlock={(input) => secretKeyUnlockController.unlock(unlockTarget!, input)}
+          onUseAnotherMethod={openLoginAfterUnlockDialog}
+        />
+      {/if}
       {#if showLoginDialogStore.value && LoginDialogComponent}
         <LoginDialogComponent
           show={showLoginDialogStore.value}
@@ -2510,6 +2576,7 @@
           nosskeySwitching={nosskeyConfirming}
           onAddAccount={handleAddAccount}
           accounts={accountListStore.value}
+          getSecretKeyStorage={(pubkeyHex) => authService.getSecretKeyStatus(pubkeyHex)?.storage ?? null}
           accountProfiles={accountProfileCacheStore.value}
           {isLoggingOut}
           {isSwitchingAccount}

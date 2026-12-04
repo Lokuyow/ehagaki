@@ -2,6 +2,7 @@
     import { _ } from "svelte-i18n";
     import { Dialog } from "bits-ui";
     import { PublicKeyState } from "../lib/keyManager.svelte";
+    import type { SecretKeyLoginOptions } from "../lib/appAuthLoginController";
     import Button from "./Button.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
     import LoginParentClientSection from "./login/LoginParentClientSection.svelte";
@@ -18,7 +19,7 @@
         show: boolean;
         secretKey: string;
         onClose: () => void;
-        onSave: () => Promise<string | undefined> | void;
+        onSave: (options: SecretKeyLoginOptions) => Promise<string | undefined> | void;
         onParentClientLogin?: () => Promise<string | undefined>;
         onNosskeyLogin?: () => Promise<void>;
         onCancelNosskeyLogin?: () => void;

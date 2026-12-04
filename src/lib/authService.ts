@@ -403,6 +403,25 @@ export class AuthService {
         return { success: true, pubkeyHex: derived.hex };
     }
 
+    /**
+     * How an nsec account keeps its key on this device, and whether this tab
+     * can sign with it now. Null for accounts that are not nsec accounts.
+     */
+    getSecretKeyStatus(pubkeyHex: string): {
+        storage: SecretKeyStorageMode | 'unavailable';
+        available: boolean;
+    } | null {
+        if (!this.runtime.localNsecAuthEnabled || this.accountManager?.getAccountType(pubkeyHex) !== 'nsec') {
+            return null;
+        }
+        const stored = this.runtime.keyManager.readStoredKey(pubkeyHex);
+        const storage = stored.status === 'found' ? 'plain'
+            : stored.status === 'encrypted' ? 'encrypted'
+            : stored.status === 'missing' ? 'none'
+            : 'unavailable';
+        return { storage, available: this.readKeyInMemory(pubkeyHex) !== null };
+    }
+
     /** The account's nsec held in this tab: the session key, an unlocked key, or a plain saved key. */
     private readKeyInMemory(pubkeyHex: string): string | null {
         const { keyManager } = this.runtime;

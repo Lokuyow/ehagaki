@@ -118,7 +118,7 @@ describe('LoginDialog', () => {
             },
         });
 
-        expect(screen.queryByPlaceholderText('nsec1...')).toBeNull();
+        expect(screen.queryByPlaceholderText('nsec1... / ncryptsec1...')).toBeNull();
         expect(screen.queryByText('秘密鍵')).toBeNull();
         expect(screen.getByText('ブラウザ拡張機能')).toBeTruthy();
         expect(screen.getByText('リモートサイナー')).toBeTruthy();
@@ -136,7 +136,7 @@ describe('LoginDialog', () => {
             },
         });
 
-        expect(screen.queryByPlaceholderText('nsec1...')).toBeNull();
+        expect(screen.queryByPlaceholderText('nsec1... / ncryptsec1...')).toBeNull();
         expect(document.querySelector('#secretKey')).toBeNull();
         const input = screen.getByPlaceholderText('npub1... / nprofile1...') as HTMLInputElement;
         expect(input.id).toBe('publicKeyLogin');
@@ -162,7 +162,7 @@ describe('LoginDialog', () => {
             },
         });
 
-        expect(screen.queryByPlaceholderText('nsec1...')).toBeNull();
+        expect(screen.queryByPlaceholderText('nsec1... / ncryptsec1...')).toBeNull();
         expect(screen.queryByPlaceholderText('npub1... / nprofile1...')).toBeNull();
     });
 
@@ -176,7 +176,7 @@ describe('LoginDialog', () => {
             },
         });
 
-        const secretInput = screen.getByPlaceholderText('nsec1...') as HTMLInputElement;
+        const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
         const form = secretInput.closest('form');
 
         setInputValue(secretInput, validSecret);
@@ -198,7 +198,7 @@ describe('LoginDialog', () => {
             },
         });
 
-        const secretInput = screen.getByPlaceholderText('nsec1...') as HTMLInputElement;
+        const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
         const saveButton = screen.getByRole('button', { name: '保存' });
 
         setInputValue(secretInput, validSecret);
@@ -219,7 +219,7 @@ describe('LoginDialog', () => {
             },
         });
 
-        const secretInput = screen.getByPlaceholderText('nsec1...') as HTMLInputElement;
+        const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
         setInputValue(secretInput, validSecret);
         await screen.findByText(/npub1/);
         await fireEvent.click(screen.getByRole('button', { name: '保存' }));
@@ -241,7 +241,7 @@ describe('LoginDialog', () => {
             },
         });
 
-        const secretInput = screen.getByPlaceholderText('nsec1...') as HTMLInputElement;
+        const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
         const form = secretInput.closest('form') as HTMLFormElement;
         const saveButton = form.querySelector('button[type="submit"]') as HTMLButtonElement;
         setInputValue(secretInput, validSecret);
@@ -394,7 +394,7 @@ describe('LoginDialog', () => {
             props: defaultProps,
         });
 
-        const secretInput = screen.getByPlaceholderText('nsec1...') as HTMLInputElement;
+        const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
         setInputValue(secretInput, validSecret);
         await waitFor(() => expect(screen.getByRole('button', { name: '入力内容を消去' })).toBeTruthy());
 
@@ -407,7 +407,7 @@ describe('LoginDialog', () => {
             props: defaultProps,
         });
 
-        const secretInput = screen.getByPlaceholderText('nsec1...') as HTMLInputElement;
+        const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
         setInputValue(secretInput, validSecret);
 
         await waitFor(() => expect(secretInput.value).toBe(validSecret));
@@ -431,7 +431,7 @@ describe('LoginDialog', () => {
             props: defaultProps,
         });
 
-        const secretInput = screen.getByPlaceholderText('nsec1...') as HTMLInputElement;
+        const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
         setInputValue(secretInput, validSecret);
         await waitFor(() => expect(screen.getByRole('button', { name: '入力内容を消去' })).toBeTruthy());
 
@@ -452,7 +452,7 @@ describe('LoginDialog', () => {
             },
         });
 
-        const secretInput = screen.getByPlaceholderText('nsec1...') as HTMLInputElement;
+        const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
         setInputValue(secretInput, validSecret);
         await waitFor(() => expect(screen.getByRole('button', { name: '入力内容を消去' })).toBeTruthy());
 
@@ -720,7 +720,7 @@ describe('LoginDialog', () => {
             .getByText('ブラウザ拡張機能')
             .closest('button') as HTMLButtonElement;
         const secretInput = screen.getByPlaceholderText(
-            'nsec1...',
+            'nsec1... / ncryptsec1...',
         ) as HTMLInputElement;
         const saveButton = screen
             .getByText('保存')

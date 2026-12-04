@@ -32,6 +32,11 @@ export interface AppAccountDialogController {
     cancelLastAccountLogout(): void;
     confirmLastAccountLogout(): Promise<void>;
     handleAddAccount(): void;
+    /**
+     * Opens another dialog after the profile dialog closes itself, so its
+     * history entry is not undone by the profile dialog's history back.
+     */
+    openAfterProfileDialogClose(open: () => void): void;
 }
 
 const DEFAULT_TRANSITION_DELAY_MS = 50;
@@ -109,10 +114,19 @@ export function createAppAccountDialogController(
         }, transitionDelayMs);
     }
 
+    function openAfterProfileDialogClose(open: () => void): void {
+        deps.setShowTransitionOverlay(true);
+        setTimeout(() => {
+            open();
+            deps.setShowTransitionOverlay(false);
+        }, transitionDelayMs);
+    }
+
     return {
         requestLogoutAccount,
         cancelLastAccountLogout,
         confirmLastAccountLogout,
         handleAddAccount,
+        openAfterProfileDialogClose,
     };
 }

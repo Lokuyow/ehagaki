@@ -1,0 +1,79 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+    createAppSecretKeyUnlockController,
+    resolveSecretKeyUnlockMode,
+    type AppSecretKeyUnlockControllerDependencies,
+} from '../../lib/appSecretKeyUnlockController';
+
+const PUBKEY = 'ab'.repeat(32);
+
+function createDeps(overrides: Partial<AppSecretKeyUnlockControllerDependencies> = {}) {
+    return {
+        getSecretKeyStatus: vi.fn(() => ({ storage: 'encrypted' as const, available: false })),
+        unlockAccount: vi.fn(async () => ({ success: true, pubkeyHex: PUBKEY })),
+        switchAccount: vi.fn(async () => true),
+        loginWithUnsavedSecretKey: vi.fn(async () => undefined),
+        openDialog: vi.fn(),
+        ...overrides,
+    };
+}
+
+describe('resolveSecretKeyUnlockMode', () => {
+    it('asks for what the account is missing', () => {
+        expect(resolveSecretKeyUnlockMode({ storage: 'encrypted', available: false })).toBe('password');
+        expect(resolveSecretKeyUnlockMode({ storage: 'none', available: false })).toBe('secret-key');
+        expect(resolveSecretKeyUnlockMode({ storage: 'encrypted', available: true })).toBeNull();
+        expect(resolveSecretKeyUnlockMode({ storage: 'plain', available: true })).toBeNull();
+        expect(resolveSecretKeyUnlockMode({ storage: 'unavailable', available: false })).toBeNull();
+        expect(resolveSecretKeyUnlockMode(null)).toBeNull();
+    });
+});
+
+describe('createAppSecretKeyUnlockController', () => {
+    it('opens the dialog only for an account that needs its key', () => {
+        const getSecretKeyStatus = vi.fn<AppSecretKeyUnlockControllerDependencies['getSecretKeyStatus']>(
+            () => ({ storage: 'encrypted', available: false }),
+        );
+        const deps = createDeps({ getSecretKeyStatus });
+        const controller = createAppSecretKeyUnlockController(deps);
+
+        expect(controller.promptIfLocked(PUBKEY)).toBe(true);
+        expect(deps.openDialog).toHaveBeenCalledWith({ pubkeyHex: PUBKEY, mode: 'password' });
+
+        getSecretKeyStatus.mockReturnValue({ storage: 'encrypted', available: true });
+        expect(controller.promptIfLocked(PUBKEY)).toBe(false);
+        expect(controller.promptIfLocked(null)).toBe(false);
+        expect(deps.openDialog).toHaveBeenCalledTimes(1);
+    });
+
+    it('unlocks with the password and then switches to the account', async () => {
+        const deps = createDeps();
+        const controller = createAppSecretKeyUnlockController(deps);
+
+        await expect(controller.unlock({ pubkeyHex: PUBKEY, mode: 'password' }, 'correct horse')).resolves.toBeUndefined();
+        expect(deps.unlockAccount).toHaveBeenCalledWith(PUBKEY, 'correct horse');
+        expect(deps.switchAccount).toHaveBeenCalledWith(PUBKEY);
+    });
+
+    it('reports a wrong password without switching, and a failed switch', async () => {
+        const deps = createDeps({
+            unlockAccount: vi.fn(async () => ({ success: false, error: 'wrong_password' })),
+        });
+        const controller = createAppSecretKeyUnlockController(deps);
+        await expect(controller.unlock({ pubkeyHex: PUBKEY, mode: 'password' }, 'x')).resolves.toBe('wrong_password');
+        expect(deps.switchAccount).not.toHaveBeenCalled();
+
+        const failingSwitch = createDeps({ switchAccount: vi.fn(async () => false) });
+        await expect(createAppSecretKeyUnlockController(failingSwitch).unlock({ pubkeyHex: PUBKEY, mode: 'password' }, 'x'))
+            .resolves.toBe('switch_failed');
+    });
+
+    it('signs in with a typed key when none is saved', async () => {
+        const deps = createDeps({ loginWithUnsavedSecretKey: vi.fn(async () => 'invalid_secret') });
+        const controller = createAppSecretKeyUnlockController(deps);
+
+        await expect(controller.unlock({ pubkeyHex: PUBKEY, mode: 'secret-key' }, 'nsec1typed')).resolves.toBe('invalid_secret');
+        expect(deps.loginWithUnsavedSecretKey).toHaveBeenCalledWith('nsec1typed');
+        expect(deps.unlockAccount).not.toHaveBeenCalled();
+    });
+});

@@ -87,7 +87,7 @@ function hasValidBech32Checksum(prefix: string, words: number[]): boolean {
 }
 
 /** Whether `value` is meant to be an ncryptsec (it may still be malformed). */
-export function isNcryptsec(value: string | null | undefined): value is string {
+export function isNcryptsec(value: string | null | undefined): boolean {
     return typeof value === 'string' && value.trim().toLowerCase().startsWith(NCRYPTSEC_PREFIX);
 }
 
