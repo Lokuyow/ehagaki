@@ -55,6 +55,7 @@ eHagaki（えはがき）は、画像・動画圧縮機能付きの投稿専用N
 - Web Component API詳細: [docs/WEB_COMPONENT.md](docs/WEB_COMPONENT.md)
 - Citrine local relay live syncと実機確認: [docs/LOCAL_RELAY.md](docs/LOCAL_RELAY.md)
 - ログイン処理の構成と切り出し方針: [docs/AUTH_ARCHITECTURE.md](docs/AUTH_ARCHITECTURE.md)
+- 秘密鍵の保存方式の設計（NIP-49）: [docs/SECRET_KEY_STORAGE.md](docs/SECRET_KEY_STORAGE.md)
 
 ## URLクエリ
 
