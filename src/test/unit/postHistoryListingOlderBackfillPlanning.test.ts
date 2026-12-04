@@ -7,7 +7,9 @@ import {
     resolveOlderBackfillContinuation,
     resolveOlderBackfillCoverageProgress,
     resolveOlderBackfillEffectiveFetchUntil,
+    resolveOlderBackfillLimitHitReasons,
     resolveOlderBackfillWindowSeconds,
+    resolveOldestCreatedAtFromFetchResult,
 } from '../../lib/postHistoryListingOlderBackfill';
 import type { PostHistoryRelayFetchResult } from '../../lib/postHistoryRelayFetchService';
 
@@ -245,5 +247,117 @@ describe('resolveOlderBackfillCoverageProgress', () => {
             previousVisibleUntil: null,
             rangesBeforeFetch: [{ since: 400, until: 700 }],
         })).toEqual({ connectedSavedRange: false, coverageAdvanced: false });
+    });
+});
+
+describe('resolveOlderBackfillLimitHitReasons', () => {
+    it('上限に届いていなければ理由を返さない', () => {
+        expect(resolveOlderBackfillLimitHitReasons(createFetchResult({
+            rawCount: LIMIT - 1,
+            perRelayCounts: [{ rawCount: LIMIT - 1 }] as PostHistoryRelayFetchResult['perRelayCounts'],
+        }), LIMIT)).toEqual([]);
+    });
+
+    it('hasMore・合計件数・リレー別件数のそれぞれを上限到達として数える', () => {
+        expect(resolveOlderBackfillLimitHitReasons(createFetchResult({ hasMore: true }), LIMIT))
+            .toEqual(['hasMore']);
+        expect(resolveOlderBackfillLimitHitReasons(createFetchResult({ rawCount: LIMIT }), LIMIT))
+            .toEqual(['rawCount']);
+        expect(resolveOlderBackfillLimitHitReasons(createFetchResult({
+            rawCount: 10,
+            perRelayCounts: [
+                { rawCount: 3 },
+                { rawCount: LIMIT },
+            ] as PostHistoryRelayFetchResult['perRelayCounts'],
+        }), LIMIT)).toEqual(['perRelayRawCount']);
+        expect(resolveOlderBackfillLimitHitReasons(createFetchResult({
+            hasMore: true,
+            rawCount: LIMIT + 1,
+            perRelayCounts: [{ rawCount: LIMIT }] as PostHistoryRelayFetchResult['perRelayCounts'],
+        }), LIMIT)).toEqual(['hasMore', 'rawCount', 'perRelayRawCount']);
+    });
+});
+
+describe('resolveOldestCreatedAtFromFetchResult', () => {
+    function createEventItem(createdAt: number) {
+        return { event: { created_at: createdAt } } as PostHistoryRelayFetchResult['events'][number];
+    }
+
+    it('取得結果が最古時刻を持っていればそれを優先する', () => {
+        expect(resolveOldestCreatedAtFromFetchResult(createFetchResult({
+            oldestCreatedAt: 500,
+            events: [createEventItem(100)],
+        }))).toBe(500);
+    });
+
+    it('最古時刻が無ければイベントの最小 created_at を使う', () => {
+        expect(resolveOldestCreatedAtFromFetchResult(createFetchResult({
+            events: [createEventItem(300), createEventItem(100), createEventItem(200)],
+        }))).toBe(100);
+    });
+
+    it('有限でない created_at は無視し、イベントが無ければ null を返す', () => {
+        expect(resolveOldestCreatedAtFromFetchResult(createFetchResult({
+            events: [createEventItem(Number.NaN), createEventItem(250), createEventItem(Number.POSITIVE_INFINITY)],
+        }))).toBe(250);
+        expect(resolveOldestCreatedAtFromFetchResult(createFetchResult({
+            events: [createEventItem(Number.NaN)],
+        }))).toBeNull();
+        expect(resolveOldestCreatedAtFromFetchResult(createFetchResult())).toBeNull();
+    });
+});
+
+describe('older backfill の境界値', () => {
+    it('窓の下端ちょうどの投稿で上限に達したら同じ窓では続けない', () => {
+        const since = 10_000;
+        const continuation = resolveOlderBackfillContinuation(
+            createFetchResult({ rawCount: LIMIT, oldestCreatedAt: since }),
+            { since },
+            LIMIT,
+        );
+
+        expect(continuation.hitLimit).toBe(true);
+        expect(continuation.canContinueWithinWindow).toBe(false);
+        expect(continuation.nextUntilCursor).toBe(since);
+    });
+
+    it('上限に達しても最古時刻が分からなければ窓の下端へ進める', () => {
+        const since = 10_000;
+        const continuation = resolveOlderBackfillContinuation(
+            createFetchResult({ hasMore: true }),
+            { since },
+            LIMIT,
+        );
+
+        expect(continuation.canContinueWithinWindow).toBe(false);
+        expect(continuation.nextUntilCursor).toBe(since);
+        expect(continuation.nextContinuationSince).toBeNull();
+    });
+
+    it('カーソルが取得上限と同じ時刻なら進んでいない扱いにする', () => {
+        expect(resolveOlderBackfillAttemptProgress({
+            nextUntilCursor: 1_000,
+            effectiveFetchUntil: 1_000,
+            currentVisibleCount: 10,
+            clickStartVisibleCount: 10,
+            exploredSeconds: 5,
+        })).toEqual({
+            didCursorAdvanceOlder: false,
+            totalVisibleAdded: 0,
+            nextExploredSeconds: 5,
+        });
+    });
+
+    it('下限が変わらなければ coverageAdvanced にならず、保存済み範囲の下端より上で止まれば接続扱いにしない', () => {
+        expect(resolveOlderBackfillCoverageProgress({
+            nextExternalFloor: 1_000,
+            previousVisibleUntil: 1_000,
+            rangesBeforeFetch: [{ since: 400, until: 700 }],
+        })).toEqual({ connectedSavedRange: false, coverageAdvanced: false });
+        expect(resolveOlderBackfillCoverageProgress({
+            nextExternalFloor: 401,
+            previousVisibleUntil: 1_000,
+            rangesBeforeFetch: [{ since: 400, until: 700 }],
+        })).toEqual({ connectedSavedRange: false, coverageAdvanced: true });
     });
 });

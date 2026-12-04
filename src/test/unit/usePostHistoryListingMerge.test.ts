@@ -149,4 +149,83 @@ describe('mergeOlderVisiblePosts', () => {
         );
     });
 
+    it('olderPosts が空なら既存投稿をそのまま返す', () => {
+        const currentPosts = Array.from({ length: 5 }, (_, index) => createPost(index));
+
+        const result = mergeOlderVisiblePosts({
+            currentPosts,
+            olderPosts: [],
+            maxVisiblePosts: 5,
+            keepAbove: 2,
+        });
+
+        expect(result.posts.map((post) => post.eventId)).toEqual(currentPosts.map((post) => post.eventId));
+        expect(result.didTrimForOlderAppend).toBe(false);
+        expect(result.didDeferOlderPosts).toBe(false);
+    });
+
+    it('合計がちょうど上限なら trim も defer もしない', () => {
+        const currentPosts = Array.from({ length: 3 }, (_, index) => createPost(index));
+        const olderPosts = [createPost(10), createPost(11)];
+
+        const result = mergeOlderVisiblePosts({
+            currentPosts,
+            olderPosts,
+            maxVisiblePosts: 5,
+            keepAbove: 2,
+        });
+
+        expect(result.posts).toHaveLength(5);
+        expect(result.didTrimForOlderAppend).toBe(false);
+        expect(result.didDeferOlderPosts).toBe(false);
+    });
+
+    it('anchor が無い・見つからない場合は新しい側を捨てて古い投稿をすべて入れる', () => {
+        const currentPosts = Array.from({ length: 5 }, (_, index) => createPost(index));
+        const olderPosts = [createPost(10), createPost(11)];
+
+        for (const anchorEventId of [null, 'missing-anchor']) {
+            const result = mergeOlderVisiblePosts({
+                currentPosts,
+                olderPosts,
+                anchorEventId,
+                maxVisiblePosts: 5,
+                keepAbove: 2,
+            });
+
+            expect(result.posts.map((post) => post.eventId)).toEqual([
+                'event-2', 'event-3', 'event-4', 'event-10', 'event-11',
+            ]);
+            expect(result.didTrimForOlderAppend).toBe(true);
+            expect(result.didDeferOlderPosts).toBe(false);
+        }
+    });
+
+    it('anchor が先頭近くなら新しい側を残し、入りきらない古い投稿は defer する', () => {
+        const currentPosts = Array.from({ length: 5 }, (_, index) => createPost(index));
+        const olderPosts = [createPost(10), createPost(11), createPost(12)];
+
+        const result = mergeOlderVisiblePosts({
+            currentPosts,
+            olderPosts,
+            anchorEventId: 'event-0',
+            maxVisiblePosts: 5,
+            keepAbove: 2,
+        });
+
+        expect(result.posts.map((post) => post.eventId)).toEqual([
+            'event-0', 'event-1', 'event-2', 'event-3', 'event-4',
+        ]);
+        expect(result.didTrimForOlderAppend).toBe(true);
+        expect(result.didDeferOlderPosts).toBe(true);
+    });
+
+    it('既に表示中の投稿は newly visible に含めない', () => {
+        const currentPosts = [createPost(1), createPost(2)];
+
+        expect(resolveNewlyVisibleOlderPosts(currentPosts, [createPost(2), createPost(3)]).map((post) => post.eventId))
+            .toEqual(['event-3']);
+        expect(resolveNewlyVisibleOlderPosts(currentPosts, currentPosts)).toEqual([]);
+        expect(resolveNewlyVisibleOlderPosts([], [])).toEqual([]);
+    });
 });
