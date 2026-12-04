@@ -51,9 +51,8 @@ export interface PasskeyUnlock {
     /** False when this browser clearly cannot use PRF; true when it may. */
     isSupported(): Promise<boolean>;
     /**
-     * Creates a passkey and wraps the key with its PRF output. The PRF output
-     * is always read back with a get, so a passkey manager that answers
-     * differently on create and get is refused here rather than at unlock.
+     * Creates a passkey and wraps the key with its PRF output, asking for it
+     * with a get when create does not return it.
      */
     register(input: PasskeyUnlockRegistration): Promise<PasskeyUnlockOutcome<{ record: PasskeyUnlockRecord }>>;
     /** Asks for the passkey and unwraps the key. */
@@ -142,10 +141,6 @@ function readPrfOutput(credential: Credential | null): Uint8Array<ArrayBuffer> |
             : new Uint8Array(first as ArrayBuffer);
     }
     return prf?.enabled === false ? 'disabled' : null;
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-    return a.length === b.length && a.every((byte, index) => byte === b[index]);
 }
 
 /** The DOMException name of a failed WebAuthn call, when it looks like one. */
@@ -255,23 +250,26 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
                 forget({ ...record, iv: '', ciphertext: '' });
                 return { ok: false, error: 'passkey_prf_unavailable', detail: 'create:prf-disabled' };
             }
-            // Unlocking asks with get, so the key is wrapped with what get
-            // answers. Many authenticators only answer PRF on get; one that
-            // also answers on create must give the same output both times.
-            let prfOutput: Uint8Array<ArrayBuffer> | null | 'disabled';
-            try {
-                prfOutput = await evaluatePrf(credentialId, prfSalt);
-            } catch (error) {
-                forget({ ...record, iv: '', ciphertext: '' });
-                return toFailure('get', error);
-            }
-            if (!prfOutput || prfOutput === 'disabled'
-                || (createdPrfOutput && !sameBytes(createdPrfOutput, prfOutput))) {
-                forget({ ...record, iv: '', ciphertext: '' });
-                const cause = !prfOutput ? 'prf-missing' : prfOutput === 'disabled' ? 'prf-disabled' : 'prf-mismatch';
-                // Whether create answered PRF too tells "no PRF" from "PRF on create only".
-                const created = createdPrfOutput ? 'create-had-prf' : 'create-no-prf';
-                return { ok: false, error: 'passkey_prf_unavailable', detail: `get:${cause}:${created}` };
+            // Many authenticators only answer PRF on get. A passkey that was
+            // just created may not be found by get yet (seen with Google
+            // Password Manager on Android), so get is asked only when create
+            // gave no PRF output.
+            let prfOutput: Uint8Array<ArrayBuffer> | null | 'disabled' = createdPrfOutput;
+            if (!prfOutput) {
+                try {
+                    prfOutput = await evaluatePrf(credentialId, prfSalt);
+                } catch (error) {
+                    forget({ ...record, iv: '', ciphertext: '' });
+                    return toFailure('get', error);
+                }
+                if (!prfOutput || prfOutput === 'disabled') {
+                    forget({ ...record, iv: '', ciphertext: '' });
+                    return {
+                        ok: false,
+                        error: 'passkey_prf_unavailable',
+                        detail: `get:${prfOutput ? 'prf-disabled' : 'prf-missing'}`,
+                    };
+                }
             }
 
             try {

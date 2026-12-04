@@ -104,32 +104,23 @@ describe('createPasskeyUnlock', () => {
         expect(unlocked.ok).toBe(true);
     });
 
-    it('reads the PRF output back with get and refuses a passkey that answers differently', async () => {
+    it('uses the PRF output of create without asking again with get', async () => {
+        // A passkey just created may not be found by get yet on Android.
         const account = createAccount();
         const { credentials } = createAuthenticator('on-create');
         const passkey = createPasskeyUnlock(createEnv(credentials).env);
         const registered = await passkey.register({ ...account, userName: 'npub1', displayName: 'npub1' });
         expect(registered.ok).toBe(true);
-        expect(credentials.get).toHaveBeenCalledTimes(1);
+        expect(credentials.get).not.toHaveBeenCalled();
+    });
 
-        // Some passkey managers answer create and get with different outputs:
-        // a key wrapped at create could then never be unwrapped.
-        const inconsistent = createAuthenticator('on-create');
-        const realGet = inconsistent.credentials.get;
-        inconsistent.credentials.get = vi.fn(async (options?: CredentialRequestOptions) => {
-            const salt = new Uint8Array(32).fill(7);
-            return realGet({
-                ...options,
-                publicKey: { ...options!.publicKey!, extensions: { prf: { eval: { first: salt } } } as never },
-            });
-        });
-        const { env, signalUnknownCredential } = createEnv(inconsistent.credentials);
+    it('reports a get that cannot find the new passkey', async () => {
+        const account = createAccount();
+        const { credentials } = createAuthenticator('on-get');
+        credentials.get.mockRejectedValueOnce(new DOMException('no credentials', 'NotAllowedError'));
+        const { env, signalUnknownCredential } = createEnv(credentials);
         await expect(createPasskeyUnlock(env).register({ ...account, userName: 'npub1', displayName: 'npub1' }))
-            .resolves.toEqual({
-                ok: false,
-                error: 'passkey_prf_unavailable',
-                detail: 'get:prf-mismatch:create-had-prf',
-            });
+            .resolves.toEqual({ ok: false, error: 'passkey_cancelled', detail: 'get:NotAllowedError' });
         expect(signalUnknownCredential).toHaveBeenCalled();
     });
 
@@ -142,7 +133,7 @@ describe('createPasskeyUnlock', () => {
             expect(result).toEqual({
                 ok: false,
                 error: 'passkey_prf_unavailable',
-                detail: mode === 'disabled' ? 'create:prf-disabled' : 'get:prf-missing:create-no-prf',
+                detail: mode === 'disabled' ? 'create:prf-disabled' : 'get:prf-missing',
             });
             expect(signalUnknownCredential).toHaveBeenCalledWith(expect.objectContaining({ rpId: 'example.test' }));
         }

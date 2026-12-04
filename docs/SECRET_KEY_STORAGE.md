@@ -113,7 +113,7 @@ NIP-46 のクライアント鍵は、リモート署名者が許可した範囲�
 ### 仕組み（`src/lib/auth/passkeyUnlock.ts`）
 
 1. この端末でパスキーを作る。RP ID はページのホスト名、ユーザー名は npub、`userVerification` は `required` にする。ユーザー ID は乱数で、pubkey は入れない。
-2. 乱数の32バイトを PRF の入力にして、続けて `get` でパスキーから PRF の出力を得る。解除のときも `get` で求めるので、作成のときの出力は使わない。作成のときにも出力を返す環境では、`get` の出力と一致するか確かめ、違えば登録しない（作成と `get` で違う値を返すパスキーマネージャーがあると、包んだ鍵を二度と取り出せない）。
+2. 乱数の32バイトを PRF の入力にして、パスキーから PRF の出力を得る。作成のときに返さない環境が多いので、そのときは続けて `get` で求める。作成のときに返したら `get` は求めない（Android の Google パスワードマネージャーでは、作った直後のパスキーが `get` で見つからず「利用可能なサインインなし」になることがある）。
 3. PRF の出力から HKDF-SHA-256 で AES-GCM の鍵を作り、秘密鍵の32バイトを包む。追加データには pubkey を入れ、ほかのアカウントの記録を使い回せないようにする。
 4. 包んだ鍵、資格情報の ID、PRF の入力、nonce を `nostr-secret-key-passkey-<pubkey>` に保存する。どれも、それだけでは鍵を取り出せない。
 
@@ -135,7 +135,7 @@ NIP-46 のクライアント鍵は、リモート署名者が許可した範囲�
 - **保存形式**：`nostr-secret-key-<pubkey>` には何も置かず、`nostr-secret-key-passkey-<pubkey>` の記録だけを残す。保存方式は、鍵がなく記録があることから決める（`AuthService.getSecretKeyStorageMode`）。アカウントの記録には持たせない。
 - **戻り道は nsec**：パスキーをなくしたときや PRF の出力が変わったときは、nsec を入力してログインする。「この端末に保存しない」と同じ考え方で、パスワードは使わない。
 - **ロック解除のダイアログ**：「パスキーで解除」と nsec の入力を出す。このブラウザでパスキーが使えないときは nsec の入力だけを出す。nsec で解除しても保存方式は変えず、パスキーの記録は残す（`unlockAccountWithSecretKey`）。
-- **登録の確かめ**：作成のあと `get` で PRF の出力を読み直すので（[仕組み](#仕組みsrclibauthpasskeyunlockts)）、登録できたパスキーは解除にも使える。
+- **作成と解除で PRF の出力が違うとき**：作成のときに返した出力で包むので、解除のときの出力が違うと解除できない。そのときは nsec で戻る。作成のときに出力を返さない環境では、登録のときに `get` で求めるので、解除と同じ経路で確かめられる。
 - **書き込みの順番**：パスキーの記録を書いてから平文や ncryptsec を消す。途中で失敗したら記録を元に戻し、作ったパスキーを手放す。
 - **ほかの方式に変えるとき**：鍵を保存する方式（暗号化せずに保存、パスワードで暗号化）に変えるときは、先にパスキーで確かめる。パスワードで暗号化したときはパスキーの記録を残し、パスワードとパスキーの両方で解除できるようにする。「この端末に保存しない」は確かめずに記録を消す。
 - **パスワードとパスキーからパスキーだけに変えるとき**：今のパスワードと、登録済みのパスキーの両方で確かめてから ncryptsec を消す。パスキーが未登録なら、パスワードを確かめたあと作る。
@@ -150,14 +150,14 @@ PRF に対応するかは、ブラウザ、OS、パスキーの保存先の組�
 | Chrome / Edge（デスクトップ） | 対応。Windows Hello は 2026年2月の更新以降 |
 | Firefox（デスクトップ） | 148 以降で対応 |
 | Firefox（Android） | 動かないことがある |
-| Bitwarden（Android の Chrome） | PRF での解除に失敗する報告がある。対応が途中で、作成と `get` で値が一致しない可能性もある。登録の確かめで、解除できないパスキーは登録しない |
+| Bitwarden（Android の Chrome） | 非対応。作成でも `get` でも PRF の出力を返さない（`get:prf-missing`。2026年12月に実機で確認） |
 | Safari / iOS / iPadOS（iCloud キーチェーン） | 18 以降で対応。18.0〜18.3 には不具合の報告がある |
 
 確かめ方：
 
 - `PublicKeyCredential.getClientCapabilities()` が PRF に非対応と答える環境では、選択肢を出さない。
-- 答えない環境では、登録を試す。PRF の出力が得られないか、作成と `get` で違ったら、作ったパスキーを手放し、別の保存先を選ぶよう表示する。登録の失敗は、解除の失敗とは別のメッセージにする（`passkey_create_*`）。
-- パスキーマネージャーごとの違いを調べられるよう、失敗したメッセージの末尾に、どの段階で何が起きたかを付ける（`create:NotReadableError`、`get:prf-missing:create-no-prf`、`unwrap:prf-changed` など。`src/lib/auth/passkeyErrorDetail.ts`）。WebAuthn の段階、エラー名、決まった語だけで、鍵、資格情報の ID、PRF の値は入れない。
+- 答えない環境では、登録を試す。PRF の出力が得られなかったら、作ったパスキーを手放し、別の保存先を選ぶよう表示する。登録の失敗は、解除の失敗とは別のメッセージにする（`passkey_create_*`）。
+- パスキーマネージャーごとの違いを調べられるよう、失敗したメッセージの末尾に、どの段階で何が起きたかを付ける（`create:NotReadableError`、`get:prf-missing`、`unwrap:prf-changed` など。`src/lib/auth/passkeyErrorDetail.ts`）。WebAuthn の段階、エラー名、決まった語だけで、鍵、資格情報の ID、PRF の値は入れない。
 
 参考：[Corbado: Passkeys & WebAuthn PRF](https://www.corbado.com/blog/passkeys-prf-webauthn)、[Yubico: Developer's Guide to PRF](https://developers.yubico.com/WebAuthn/Concepts/PRF_Extension/Developers_Guide_to_PRF.html)
 
@@ -293,7 +293,7 @@ type SecretKeyStorageMode = 'encrypted' | 'plain' | 'passkey' | 'none';
 | 2（実装済み） | ログインダイアログの保存方式と ncryptsec の入力、ロック解除のダイアログ、「保存しない」、アカウント一覧の表示、切り替えの前のロック解除、i18n |
 | 3（実装済み） | 設定画面の操作（保護する、変更する、外す、保存しない） |
 | 4（実装済み） | パスキー（WebAuthn の PRF 拡張）でのロック解除。PRF の出力から鍵を包む鍵を作り、ncryptsec とは別に包んだ鍵を保存する。パスワードでの解除も残す（[パスキーでの解除](#パスキーでの解除)） |
-| 5（実装済み） | パスキーだけでの保護。ログインダイアログと設定から選ぶ。登録のときに `get` で PRF の出力を読み直して確かめる |
+| 5（実装済み） | パスキーだけでの保護。ログインダイアログと設定から選ぶ |
 | 後で | ncryptsec の書き出し（バックアップ用）、一定時間でロックし直す機能 |
 
 ## テスト
