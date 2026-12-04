@@ -1,5 +1,5 @@
 import { nosskeySignerForSession, nosskeyErrorMessage } from "./nosskeyService.svelte";
-import { resolvePostSigner } from "./postSignerResolver";
+import { resolveSessionSigner, type SessionSignerResolution } from "./auth/sessionSigner";
 import { seckeySigner } from "@rx-nostr/crypto";
 import type { RxNostr } from "rx-nostr";
 import type { EventTemplate } from "nostr-tools";
@@ -236,22 +236,28 @@ export class PostDeletionService {
             return { success: false, error: "deletion_request_not_allowed" };
         }
 
-        let nip46Signer: DeletionSigner | null | undefined;
+        const resolveSigner = () => resolveSessionSigner({
+            auth,
+            pubkey: currentPubkey,
+            getCurrentAuth: () => this.deps.authStateStore.value,
+            providers: {
+                nip07: () => this.deps.window.nostr,
+                nip46: (pubkey) => this.deps.getNip46SignerForSessionFn(pubkey),
+                parentClient: () => this.deps.getParentClientSignerFn(),
+                nosskey: (snapshot, isActive) => nosskeySignerForSession(this.deps.authStateStore, snapshot, isActive),
+                getSecretKey: (pubkey) => this.deps.keyManager.getFromStore()
+                    || this.deps.keyManager.loadFromStorage(pubkey),
+                createSecretKeySigner: (secretKey) => this.deps.seckeySignerFn(secretKey),
+            },
+        });
+
+        let signerResolution: SessionSignerResolution;
         if (auth.type === "nip46") {
+            // The remote signer lookup can fail; report it as a deletion error.
+            // resolveSessionSigner re-checks the NIP-46 session after the fetch.
             try {
                 assertSession();
-                nip46Signer = await this.deps.getNip46SignerForSessionFn(
-                    currentPubkey,
-                );
-                const currentAuth = this.deps.authStateStore.value;
-                if (
-                    !nip46Signer
-                    || !currentAuth.isAuthenticated
-                    || currentAuth.type !== "nip46"
-                    || currentAuth.pubkey !== currentPubkey
-                ) {
-                    return { success: false, error: "nip46_signer_not_available" };
-                }
+                signerResolution = await resolveSigner();
             } catch {
                 this.deps.console.error("post_deletion_nip46_signer_failed", {
                     stage: 'resolve-signer',
@@ -259,19 +265,9 @@ export class PostDeletionService {
                 });
                 return { success: false, error: "post_error" };
             }
+        } else {
+            signerResolution = await resolveSigner();
         }
-
-        const signerResolution = resolvePostSigner({
-            authType: auth.type,
-            pubkey: currentPubkey,
-            window: this.deps.window,
-            nip46Signer,
-            nosskeySigner: nosskeySignerForSession(this.deps.authStateStore, auth),
-            getParentClientSigner: () => this.deps.getParentClientSignerFn(),
-            getStoredSecretKey: (pubkey) => this.deps.keyManager.getFromStore()
-                || this.deps.keyManager.loadFromStorage(pubkey),
-            createSecretKeySigner: (secretKey) => this.deps.seckeySignerFn(secretKey),
-        });
         if (!signerResolution.ok) {
             return { success: false, error: signerResolution.error };
         }
@@ -295,7 +291,7 @@ export class PostDeletionService {
         try {
             assertSession();
             const prepared = prepareSignedEventTemplate(deletionEvent);
-            const signerResult = await signerResolution.signEvent(prepared.signerTemplate);
+            const signerResult = await signerResolution.signer.signEvent(prepared.signerTemplate);
             assertSession();
             signedEvent = validateSignedEventResult(
                 prepared.expectedTemplate,

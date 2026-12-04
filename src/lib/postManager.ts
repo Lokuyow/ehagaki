@@ -1,5 +1,5 @@
 import { nosskeySignerForSession, nosskeyErrorMessage } from "./nosskeyService.svelte";
-import { resolvePostSigner, type PostSignerResolution } from "./postSignerResolver";
+import { resolveSessionSigner, type SessionSignerResolution } from "./auth/sessionSigner";
 import { isHex64 } from "./utils/nostrHexUtils";
 import { followPostHistoryDelivery } from "./storage/postHistoryDeliveryReceipt";
 import { RelayOperation } from "./relay/operation";
@@ -963,9 +963,10 @@ export class PostManager {
 
   /**
    * Picks the signer for the current auth type, or the failure that stops the
-   * submission. The signer choice itself is shared with post deletion
-   * (resolvePostSigner); this adds posting's pubkey checks, the NIP-46 fetch
-   * and re-check, and the log label used for unexpected build/send errors.
+   * submission. The signer choice itself is the shared session-signer rule
+   * (resolveSessionSigner, which also re-checks the NIP-46 session after the
+   * fetch); this adds posting's pubkey checks and the log label used for
+   * unexpected build/send errors.
    */
   private async resolveSubmissionSigner(params: {
     auth: NonNullable<PostManagerDeps['authStateStore']>['value'];
@@ -974,20 +975,23 @@ export class PostManager {
     windowObj: PostManagerDeps['window'];
   }): Promise<ResolvedSubmissionSigner | { failure: PostResult }> {
     const { auth, sessionPubkey, keyManager: keyMgr, windowObj } = params;
-    const resolve = (nip46Signer?: PostManagerSigner | null) => resolvePostSigner({
-      authType: auth.type,
+    const resolve = () => resolveSessionSigner({
+      auth,
       pubkey: auth.pubkey,
-      window: windowObj,
-      nip46Signer,
-      nosskeySigner: nosskeySignerForSession(this.deps.authStateStore!, auth),
-      getParentClientSigner: () => this.deps.getParentClientSignerFn?.(),
-      getStoredSecretKey: (pubkey) => keyMgr.getFromStore() || keyMgr.loadFromStorage(pubkey),
-      createSecretKeySigner: (secretKey) => this.deps.seckeySignerFn
-        ? this.deps.seckeySignerFn(secretKey)
-        : seckeySigner(secretKey),
+      getCurrentAuth: () => this.deps.authStateStore!.value,
+      providers: {
+        nip07: () => windowObj?.nostr,
+        nip46: (pubkey) => this.deps.getNip46SignerForSessionFn?.(pubkey),
+        parentClient: () => this.deps.getParentClientSignerFn?.(),
+        nosskey: (snapshot, isActive) => nosskeySignerForSession(this.deps.authStateStore!, snapshot, isActive),
+        getSecretKey: (pubkey) => keyMgr.getFromStore() || keyMgr.loadFromStorage(pubkey),
+        createSecretKeySigner: (secretKey) => this.deps.seckeySignerFn
+          ? this.deps.seckeySignerFn(secretKey)
+          : seckeySigner(secretKey),
+      },
     });
     const toResolved = (
-      resolution: PostSignerResolution,
+      resolution: SessionSignerResolution,
       pubkey: string,
       errorLabel: string,
     ): ResolvedSubmissionSigner | { failure: PostResult } => resolution.ok
@@ -995,8 +999,8 @@ export class PostManager {
         pubkey,
         errorLabel,
         credentials: resolution.source === 'nip07'
-          ? { signEvent: resolution.signEvent, logSignedEvent: true }
-          : { signEvent: resolution.signEvent },
+          ? { signEvent: resolution.signer.signEvent, logSignedEvent: true }
+          : { signEvent: resolution.signer.signEvent },
       }
       : { failure: this.notifyPostFailure(resolution.error) };
 
@@ -1007,13 +1011,13 @@ export class PostManager {
         if (!auth.pubkey) {
           return { failure: this.notifyPostFailure('pubkey_not_found') };
         }
-        return toResolved(resolve(), auth.pubkey, errorLabel);
+        return toResolved(await resolve(), auth.pubkey, errorLabel);
       } catch (err) {
         return { failure: this.handleSubmissionError(errorLabel) };
       }
     }
 
-    // NIP-46リモートサイナーの場合
+    // NIP-46リモートサイナーの場合（取得後のセッション再確認は resolver が行う）
     if (auth.type === 'nip46') {
       const errorLabel = 'NIP-46での投稿エラー:';
       try {
@@ -1021,19 +1025,7 @@ export class PostManager {
         if (!pubkey) {
           return { failure: this.notifyPostFailure('pubkey_not_found') };
         }
-
-        const nip46Signer = await this.deps.getNip46SignerForSessionFn?.(pubkey);
-        const currentAuth = this.deps.authStateStore!.value;
-        if (
-          !nip46Signer
-          || !currentAuth.isAuthenticated
-          || currentAuth.type !== 'nip46'
-          || currentAuth.pubkey !== pubkey
-        ) {
-          return { failure: this.notifyPostFailure('nip46_signer_not_available') };
-        }
-
-        return toResolved(resolve(nip46Signer), pubkey, errorLabel);
+        return toResolved(await resolve(), pubkey, errorLabel);
       } catch (err) {
         return { failure: this.handleSubmissionError(errorLabel) };
       }
@@ -1041,7 +1033,7 @@ export class PostManager {
 
     // 親クライアント連携の場合（signer取得の例外は呼び出し側の汎用ハンドラへ）
     if (auth.type === 'parentClient') {
-      const resolution = resolve();
+      const resolution = await resolve();
       if (!resolution.ok) {
         return { failure: this.notifyPostFailure(resolution.error) };
       }
@@ -1052,7 +1044,7 @@ export class PostManager {
     }
 
     // ローカルキーを使用（秘密鍵直入れの場合）
-    return toResolved(resolve(), sessionPubkey, '投稿エラー:');
+    return toResolved(await resolve(), sessionPubkey, '投稿エラー:');
   }
 
   async submitPost(

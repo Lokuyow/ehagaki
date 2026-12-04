@@ -1,0 +1,85 @@
+---
+title: ログイン処理の構成と切り出し方針
+description: eHagaki のログイン方式・署名者選択の境界と、他クライアントで再利用できる部品にするための方針。
+---
+
+# ログイン処理の構成と切り出し方針
+
+eHagaki のログイン処理を、将来ほかの Nostr クライアントでも使える部品にするための設計メモです。現在の構成、署名者を選ぶ境界、共通部品にする範囲と eHagaki に残す範囲、この後の手順をまとめます。
+
+この文書は内部構成の説明です。埋め込みの公開契約は [埋め込み・統合ガイド](EMBEDDING.md)、[iframe詳細ガイド](IFRAME_EMBEDDING.md)、[Web Component APIリファレンス](WEB_COMPONENT.md) を参照してください。
+
+## 方針
+
+- 共通部品の中心は、UI を持たない TypeScript ライブラリにする。UI、Web Component、iframe 版は、その外側にかぶせる任意の層とする。
+- 署名者の型は NIP-07 互換（`getPublicKey` / `signEvent`）に合わせる。こうすると、rx-nostr の signer や既存ライブラリの signer と差し替えられる。
+- すべてを自作しない。署名者とアカウント管理の設計は既存ライブラリを参考にし、eHagaki にしかない部分だけを部品にする。
+- parentClient（iframe の親ページに署名を任せる方式）は共通部品に入れない。ログイン機能を持つクライアントには不要なので、eHagaki の埋め込み層に残す。
+
+## 現在のログイン方式
+
+| 方式 | 主なモジュール | 備考 |
+| --- | --- | --- |
+| nsec（秘密鍵） | `src/lib/keyManager.svelte.ts`, `src/lib/legacyNsecMigration.ts` | Web Component では使えない（`localNsecAuthEnabled`） |
+| NIP-07（拡張機能） | `src/lib/nip07AuthService.ts`, `src/lib/delayedNip07Recovery.ts`, `src/lib/bootstrap/nip07AutoLoginBootstrap.ts` | `nip07-awaiter` で注入を待つ |
+| NIP-46（bunker / nostrconnect） | `src/lib/nip46Service.ts`, `src/lib/nip46AuthFlowCoordinator.ts` | 通信は nostr-tools の `BunkerSigner`。再接続、復元、権限の扱いは eHagaki 側の処理 |
+| Nosskey（パスキー） | `src/lib/nosskeyService.svelte.ts`, `src/lib/nosskeyErrors.ts` | 単体版と PWA のみ |
+| npub（読み取り専用） | `src/lib/authService.ts`, `src/lib/utils/nostrUtils.ts` の `parsePublicKeyLogin` | 署名者を持たない |
+| parentClient | `src/lib/parentClientAuthService.ts`, `src/lib/parentClientAuthCoordinator.ts` | iframe 埋め込み専用。[親クライアント連携ログイン](IFRAME_EMBEDDING.md#3-親クライアント連携ログイン) |
+
+方式をまたぐ処理：
+
+- ログイン、ログアウト、復元の入口：`src/lib/authService.ts`, `src/lib/authRestoreUtils.ts`, `src/lib/bootstrap/authBootstrap.ts`
+- アカウント一覧と保存：`src/lib/accountManager.ts`, `src/lib/appStorage.ts`, `src/lib/accountDataReset.ts`
+- 認証状態：`src/stores/authStore.svelte.ts`
+- UI：`src/components/LoginDialog.svelte`, `src/components/ProfileComponent.svelte`
+
+## 署名者を選ぶ境界
+
+ログイン方式ごとに署名者を選ぶ処理は `src/lib/auth/sessionSigner.ts` の `resolveSessionSigner` に集めています。投稿、削除要求、リアクション、リポスト、アップロード認証（NIP-98 / Blossom）、NIP-42 AUTH、relay list の公開は、どれもこの関数を通して署名者を受け取ります。
+
+- 返す署名者は `SessionSigner`（`getPublicKey` / `signEvent`）で、NIP-07 互換の最小形です。
+- store、シングルトン、`window` は import しません。方式ごとの取得処理は呼び出し側が `providers` として渡します。
+- NIP-46 だけはリモートの署名者を待つため、結果が Promise になります。取得後には、同じ NIP-46 セッションがまだ有効かを確かめます。それ以外の方式は同期で結果を返します。
+- provider の例外は加工せずに投げます。エラーの扱いは各呼び出し側が決めます。
+- セッションの生存確認（`src/lib/sessionLiveness.ts`）と、署名結果の検証（`src/lib/signedEventResultValidator.ts`）は呼び出し側の責務です。
+
+nip44（暗号化・復号）は今は署名者の型に含めていません。必要になった時点で、NIP-07 と同じ `nip44.encrypt` / `nip44.decrypt` の形で追加します。
+
+## 共通にするものと eHagaki に残すもの
+
+| 共通部品にするもの | eHagaki に残すもの |
+| --- | --- |
+| 署名者の型と、方式ごとの署名者の選択 | parentClient の署名者アダプタと postMessage プロトコル |
+| nsec / NIP-07 / NIP-46 / Nosskey / npub の各方式の処理 | Dexie の投稿履歴やキャッシュの掃除 |
+| アカウント一覧の保存と、起動時のセッション復元 | ログイン後の relay と profile の取得 |
+| 保存先の差し替え口（`appStorage.ts` を一般化したもの） | i18n の文言、ログイン画面の見た目、アプリ固有の設定 |
+
+アプリ固有の処理は、ログイン、ログアウト、復元のときに呼ばれるフックとして共通部品の外に出します。
+
+## 参考にする既存ライブラリ
+
+| ライブラリ | 参考にする点 |
+| --- | --- |
+| [applesauce-signers / applesauce-accounts](https://hzrd149.github.io/applesauce/) | NIP-07 互換の署名者クラスと、保存できるアカウント（`toJSON` / `fromJSON`） |
+| [welshman](https://welshman.coracle.social/signer) | 保存できるセッションを、方式ごとのハンドラで署名者に作り直す構成 |
+| [nostr-signer-connector](https://github.com/jiftechnify/nostr-signer-connector) | 秘密鍵・NIP-07・NIP-46 の署名者を同じ形で扱う軽量な実装 |
+| [NDK sessions](https://nostr-dev-kit.github.io/ndk/sessions/index.html) | 複数アカウントのログイン・ログアウト・復元の API |
+
+署名者の型が NIP-07 互換なので、これらのライブラリの署名者を、eHagaki 側の署名者の代わりに使うこともできます。
+
+## この後の手順
+
+1. **eHagaki 内の整理（挙動は変えない）**
+   - ログイン関係のサービスから `authStore` の import をなくし、状態の変化はコールバックで知らせる。
+   - `keyManager`、`nip46Service`、`authService` などのシングルトンをファクトリに変え、アプリの起動時に1つずつ作る。
+   - `RelayConfigUtils`、アプリ名、実行環境の設定を外から渡す形にする。
+   - `nip46Service.ts` を、プロトコル、セッション保存、再接続、権限に分ける。
+   - `LoginDialog.svelte` を方式ごとのコンポーネントに分ける。
+2. **監査と改善**
+   - 秘密鍵と NIP-46 のクライアント鍵の保存方式を見直す（NIP-49 の暗号化を選べるようにする、など）。
+   - nsec の秘密鍵の照合をそろえる。今は `nostrAuthService.ts` だけが、導出した公開鍵がセッションと一致するかを確かめている。
+   - NIP-46 と Nosskey の処理を、使うときに読み込むようにする。
+3. **パッケージ化**：npm workspaces を導入し、同じリポジトリの `packages/` に共通部品を移す。npm への公開は API が固まってから。
+4. **検証**：eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。
+5. **必要になったら**：NIP-55（Amber）などの方式の追加や、ログイン用の Web Component を作る。

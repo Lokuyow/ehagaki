@@ -1,0 +1,190 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+    resolveSessionSigner as resolveSessionSignerNow,
+    type ResolveSessionSignerParams,
+    type SessionSignerProviders,
+} from "../../lib/auth/sessionSigner";
+import type { AuthState } from "../../lib/types";
+
+/** Wraps the sync-or-async result (and sync throws) in a promise for assertions. */
+const resolveSessionSigner = async (input: ResolveSessionSignerParams) => resolveSessionSignerNow(input);
+
+const PUBKEY = "a".repeat(64);
+
+function authOf(type: AuthState["type"], pubkey = PUBKEY): AuthState {
+    return {
+        type,
+        isAuthenticated: type !== "none",
+        pubkey,
+        npub: "",
+        nprofile: "",
+        isValid: type !== "none",
+        isInitialized: true,
+    };
+}
+
+function providers(overrides: Partial<SessionSignerProviders> = {}): SessionSignerProviders {
+    return {
+        nip07: () => null,
+        nip46: async () => null,
+        parentClient: () => null,
+        nosskey: () => null,
+        getSecretKey: () => null,
+        createSecretKeySigner: () => ({}),
+        ...overrides,
+    };
+}
+
+function params(
+    type: AuthState["type"],
+    overrides: Partial<SessionSignerProviders> = {},
+    extra: Partial<ResolveSessionSignerParams> = {},
+): ResolveSessionSignerParams {
+    const auth = authOf(type);
+    return {
+        auth,
+        pubkey: PUBKEY,
+        getCurrentAuth: () => auth,
+        providers: providers(overrides),
+        ...extra,
+    };
+}
+
+describe("resolveSessionSigner", () => {
+    it("signs NIP-07 logins with the extension, bound to it", async () => {
+        const nostr = {
+            marker: "extension",
+            signEvent: vi.fn(async function (this: { marker: string }) { return this.marker; }),
+            getPublicKey: vi.fn(async function (this: { marker: string }) { return `${this.marker}-pubkey`; }),
+        };
+        const resolution = await resolveSessionSigner(params("nip07", { nip07: () => nostr }));
+
+        expect(resolution).toMatchObject({ ok: true, source: "nip07" });
+        if (!resolution.ok) return;
+        await expect(resolution.signer.signEvent({} as never)).resolves.toBe("extension");
+        await expect(resolution.signer.getPublicKey()).resolves.toBe("extension-pubkey");
+    });
+
+    it("falls back to the session pubkey when the extension has no getPublicKey", async () => {
+        const resolution = await resolveSessionSigner(params("nip07", { nip07: () => ({ signEvent: vi.fn() }) }));
+
+        expect(resolution.ok).toBe(true);
+        if (!resolution.ok) return;
+        await expect(resolution.signer.getPublicKey()).resolves.toBe(PUBKEY);
+    });
+
+    it("does not fall back to a stored key when the NIP-07 extension is missing", async () => {
+        const getSecretKey = vi.fn(() => "secret");
+        const resolution = await resolveSessionSigner(params("nip07", { getSecretKey }));
+
+        expect(resolution).toEqual({ ok: false, error: "nostr_sign_event_not_supported" });
+        expect(getSecretKey).not.toHaveBeenCalled();
+    });
+
+    it("uses the NIP-46 signer for the session pubkey", async () => {
+        const nip46 = vi.fn(async () => ({ signEvent: vi.fn() }));
+        await expect(resolveSessionSigner(params("nip46", { nip46 })))
+            .resolves.toMatchObject({ ok: true, source: "nip46" });
+        expect(nip46).toHaveBeenCalledWith(PUBKEY);
+
+        await expect(resolveSessionSigner(params("nip46", { nip46: async () => null })))
+            .resolves.toEqual({ ok: false, error: "nip46_signer_not_available" });
+    });
+
+    it("rejects the NIP-46 signer when the session changed while it was fetched", async () => {
+        const signer = { signEvent: vi.fn() };
+        const changedSessions: Array<Pick<AuthState, "isAuthenticated" | "type" | "pubkey">> = [
+            { isAuthenticated: false, type: "none", pubkey: "" },
+            { isAuthenticated: true, type: "nsec", pubkey: PUBKEY },
+            { isAuthenticated: true, type: "nip46", pubkey: "b".repeat(64) },
+        ];
+
+        for (const current of changedSessions) {
+            await expect(resolveSessionSigner(params(
+                "nip46",
+                { nip46: async () => signer },
+                { getCurrentAuth: () => current },
+            ))).resolves.toEqual({ ok: false, error: "nip46_signer_not_available" });
+        }
+    });
+
+    it("resolves synchronously unless the NIP-46 lookup returns a promise", () => {
+        const signer = { signEvent: vi.fn() };
+        const local = resolveSessionSignerNow(params("nip07", { nip07: () => signer }));
+        expect(local).not.toBeInstanceOf(Promise);
+        expect(local).toMatchObject({ ok: true, source: "nip07" });
+
+        expect(resolveSessionSignerNow(params("nip46", { nip46: async () => signer }))).toBeInstanceOf(Promise);
+        expect(resolveSessionSignerNow(params("nip46", { nip46: () => signer })))
+            .toMatchObject({ ok: true, source: "nip46" });
+    });
+
+    it("rethrows provider errors for the caller to handle", async () => {
+        const failure = new Error("signer lookup failed");
+        await expect(resolveSessionSigner(params("nip46", { nip46: async () => { throw failure; } })))
+            .rejects.toBe(failure);
+        await expect(resolveSessionSigner(params("parentClient", { parentClient: () => { throw failure; } })))
+            .rejects.toBe(failure);
+    });
+
+    it("reports a missing parent-client signer", async () => {
+        await expect(resolveSessionSigner(params("parentClient")))
+            .resolves.toEqual({ ok: false, error: "parent_client_signer_not_available" });
+    });
+
+    it("passes the auth snapshot and liveness check to the Nosskey provider", async () => {
+        const isActive = () => false;
+        const nosskey = vi.fn(() => ({ signEvent: vi.fn() }));
+        const input = params("nosskey", { nosskey }, { isActive });
+
+        await expect(resolveSessionSigner(input)).resolves.toMatchObject({ ok: true, source: "nosskey" });
+        expect(nosskey).toHaveBeenCalledWith(input.auth, isActive);
+        await expect(resolveSessionSigner(params("nosskey")))
+            .resolves.toEqual({ ok: false, error: "nosskey_signer_not_available" });
+    });
+
+    it("signs stored-key logins with the key for the session pubkey", async () => {
+        const getSecretKey = vi.fn(() => "secret");
+        const signEvent = vi.fn(async () => "signed");
+        const createSecretKeySigner = vi.fn(() => ({ signEvent }));
+        const resolution = await resolveSessionSigner(params("nsec", { getSecretKey, createSecretKeySigner }));
+
+        expect(resolution).toMatchObject({ ok: true, source: "secretKey" });
+        expect(getSecretKey).toHaveBeenCalledWith(PUBKEY);
+        expect(createSecretKeySigner).toHaveBeenCalledWith("secret");
+        if (!resolution.ok) return;
+        await expect(resolution.signer.signEvent({} as never)).resolves.toBe("signed");
+        await expect(resolution.signer.getPublicKey()).resolves.toBe(PUBKEY);
+
+        await expect(resolveSessionSigner(params("nsec")))
+            .resolves.toEqual({ ok: false, error: "key_not_found" });
+    });
+
+    it("does not request any signer for a public-key login or no login", async () => {
+        const lookups = {
+            nip07: vi.fn(),
+            nip46: vi.fn(),
+            parentClient: vi.fn(),
+            nosskey: vi.fn(),
+            getSecretKey: vi.fn(() => "secret"),
+        };
+        for (const type of ["npub", "none"] as const) {
+            await expect(resolveSessionSigner(params(type, lookups)))
+                .resolves.toEqual({ ok: false, error: "key_not_found" });
+        }
+        for (const lookup of Object.values(lookups)) expect(lookup).not.toHaveBeenCalled();
+    });
+
+    it("does not read a saved key for an unavailable Nosskey account", async () => {
+        const getSecretKey = vi.fn(() => "secret");
+        expect((await resolveSessionSigner(params("nosskey", { getSecretKey }))).ok).toBe(false);
+        expect(getSecretKey).not.toHaveBeenCalled();
+    });
+
+    it("rejects signers without signEvent", async () => {
+        await expect(resolveSessionSigner(params("parentClient", { parentClient: () => ({}) })))
+            .resolves.toEqual({ ok: false, error: "nostr_sign_event_not_supported" });
+        await expect(resolveSessionSigner(params("nsec", { getSecretKey: () => "secret" })))
+            .resolves.toEqual({ ok: false, error: "nostr_sign_event_not_supported" });
+    });
+});
