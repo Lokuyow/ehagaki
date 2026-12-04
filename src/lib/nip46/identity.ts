@@ -1,0 +1,219 @@
+/**
+ * NIP-46 identity checks: reading the user public key from the remote signer
+ * and the `connect` handshake used to re-verify a saved session.
+ */
+import { isLowerHex64 } from '../utils/nostrHexUtils';
+import { BunkerSigner } from 'nostr-tools/nip46';
+import { SimplePool } from 'nostr-tools/pool';
+import { EHAGAKI_APP_NAME } from '../tags/clientTag';
+import { withTimeout, logNip46PhaseDuration } from './logging';
+import { NIP46_REQUESTED_PERMS } from './permissions';
+
+export const NIP46_GET_PUBLIC_KEY_TIMEOUT_MS = 5000;
+export const NIP46_LIVE_IDENTITY_TIMEOUT_MS = 5000;
+
+export const NIP46_GET_PUBLIC_KEY_TIMEOUT_MESSAGE =
+    'Timed out waiting for get_public_key response';
+
+export const NIP46_LIVE_IDENTITY_AUTH_CHALLENGE_MESSAGE =
+    'Remote signer requested authentication during automatic identity verification';
+
+export const NIP46_LIVE_IDENTITY_INVALID_MESSAGE =
+    'Remote signer returned an invalid user public key';
+
+export const NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE =
+    'Remote signer returned an unexpected user public key';
+
+export const NIP46_CLIENT_METADATA = {
+    name: EHAGAKI_APP_NAME,
+    url: 'https://lokuyow.github.io/ehagaki/',
+    image: 'https://lokuyow.github.io/ehagaki/ehagaki_icon.webp',
+} as const;
+
+export type LiveIdentityAuthChallenge = {
+    promise: Promise<never>;
+    reject: () => void;
+};
+
+export function createLiveIdentityAuthChallenge(): LiveIdentityAuthChallenge {
+    let rejected = false;
+    let rejectChallenge: ((reason?: unknown) => void) | null = null;
+
+    const promise = new Promise<never>((_, reject) => {
+        rejectChallenge = reject;
+    });
+
+    return {
+        promise,
+        reject: () => {
+            if (rejected) {
+                return;
+            }
+
+            rejected = true;
+            rejectChallenge?.(new Error(NIP46_LIVE_IDENTITY_AUTH_CHALLENGE_MESSAGE));
+        },
+    };
+}
+
+export function isValidNip46UserPubkey(value: unknown): value is string {
+    return isLowerHex64(value);
+}
+
+export async function readLiveNip46UserPubkey(
+    signer: BunkerSigner,
+    authChallenge: LiveIdentityAuthChallenge,
+    timeoutMs: number = NIP46_LIVE_IDENTITY_TIMEOUT_MS,
+): Promise<string> {
+    const startedAt = Date.now();
+    let response: string;
+    try {
+        response = await withTimeout(
+            Promise.race([
+                signer.sendRequest('get_public_key', []),
+                authChallenge.promise,
+            ]),
+            timeoutMs,
+            NIP46_GET_PUBLIC_KEY_TIMEOUT_MESSAGE,
+        );
+    } catch (error) {
+        logNip46PhaseDuration(
+            'get_public_key',
+            startedAt,
+            error instanceof Error
+                && error.message === NIP46_GET_PUBLIC_KEY_TIMEOUT_MESSAGE
+                ? 'timeout'
+                : 'failure',
+        );
+        throw error;
+    }
+    logNip46PhaseDuration('get_public_key', startedAt, 'success');
+
+    if (!isValidNip46UserPubkey(response)) {
+        throw new Error(NIP46_LIVE_IDENTITY_INVALID_MESSAGE);
+    }
+
+    return response;
+}
+
+export function isSignerErrorResponse(error: unknown): boolean {
+    const message = error instanceof Error
+        ? error.message
+        : typeof error === 'string'
+            ? error
+            : '';
+
+    return message !== NIP46_GET_PUBLIC_KEY_TIMEOUT_MESSAGE
+        && message !== NIP46_LIVE_IDENTITY_AUTH_CHALLENGE_MESSAGE
+        && message !== NIP46_LIVE_IDENTITY_INVALID_MESSAGE;
+}
+
+export async function sendSessionConnectRequest(
+    signer: BunkerSigner,
+    authChallenge: LiveIdentityAuthChallenge,
+    remoteSignerPubkey: string,
+): Promise<void> {
+    const connectParamCandidates = [
+        [
+            remoteSignerPubkey,
+            '',
+            NIP46_REQUESTED_PERMS,
+            JSON.stringify(NIP46_CLIENT_METADATA),
+        ],
+        [remoteSignerPubkey, '', NIP46_REQUESTED_PERMS],
+        [remoteSignerPubkey, ''],
+    ];
+
+    let connectError: unknown = null;
+    for (const params of connectParamCandidates) {
+        try {
+            await withTimeout(
+                Promise.race([
+                    signer.sendRequest('connect', params),
+                    authChallenge.promise,
+                ]),
+                NIP46_LIVE_IDENTITY_TIMEOUT_MS,
+                'Timed out waiting for reconnect connect response',
+            );
+            return;
+        } catch (error) {
+            connectError = error;
+        }
+    }
+
+    throw connectError;
+}
+
+/**
+ * Verifies a saved session with a single get_public_key round trip. A signer
+ * that answers with an error may require `connect` for each new connection, so
+ * only that case pays for the extra round trips. A signer that does not answer
+ * at all is treated as offline: `connect` would wait just as long.
+ */
+export async function readSessionLiveNip46UserPubkey(
+    signer: BunkerSigner,
+    authChallenge: LiveIdentityAuthChallenge,
+    remoteSignerPubkey: string,
+): Promise<string> {
+    try {
+        return await readLiveNip46UserPubkey(signer, authChallenge);
+    } catch (error) {
+        if (!isSignerErrorResponse(error)) {
+            throw error;
+        }
+    }
+
+    console.debug('[NIP-46] get_public_key rejected; retrying after connect');
+    await sendSessionConnectRequest(signer, authChallenge, remoteSignerPubkey);
+    return await readLiveNip46UserPubkey(signer, authChallenge);
+}
+
+export function createNostrConnectBunkerSigner(
+    clientSecretKey: Uint8Array,
+    remoteSignerPubkey: string,
+    relays: string[],
+    sharedSecret: string,
+    pool: SimplePool,
+): { signer: BunkerSigner; authChallenge: LiveIdentityAuthChallenge } {
+    const authChallenge = createLiveIdentityAuthChallenge();
+    const signer = BunkerSigner.fromBunker(
+        clientSecretKey,
+        {
+            pubkey: remoteSignerPubkey,
+            relays,
+            secret: sharedSecret,
+        },
+        {
+            pool,
+            onauth: authChallenge.reject,
+        },
+    );
+
+    return { signer, authChallenge };
+}
+
+export async function closeNostrConnectTemporarySigner(
+    signer: BunkerSigner | null,
+): Promise<void> {
+    if (!signer) {
+        return;
+    }
+
+    try {
+        await signer.close();
+    } catch {
+        // noop
+    }
+}
+
+export async function getNostrConnectPublicKeyWithTimeout(
+    signer: BunkerSigner,
+    authChallenge: LiveIdentityAuthChallenge,
+    timeoutMs: number = NIP46_GET_PUBLIC_KEY_TIMEOUT_MS,
+): Promise<string> {
+    return await readLiveNip46UserPubkey(signer, authChallenge, timeoutMs);
+}
+
+export function isNostrConnectPublicKeyTimeoutError(error: unknown): boolean {
+    return error instanceof Error && error.message === NIP46_GET_PUBLIC_KEY_TIMEOUT_MESSAGE;
+}
