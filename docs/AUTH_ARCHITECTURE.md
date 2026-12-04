@@ -32,7 +32,7 @@ eHagaki のログイン処理を、将来ほかの Nostr クライアントで�
 - ログイン、ログアウト、復元の入口：`src/lib/authService.ts`, `src/lib/authRestoreUtils.ts`, `src/lib/bootstrap/authBootstrap.ts`
 - アカウント一覧と保存：`src/lib/accountManager.ts`, `src/lib/appStorage.ts`, `src/lib/accountDataReset.ts`
 - 認証状態：`src/stores/authStore.svelte.ts`（ログイン系サービスとのつなぎ込みは `src/lib/appAuthSession.ts`, `src/lib/appAuthService.ts`, `src/lib/appNostrAuth.ts`）
-- UI：`src/components/LoginDialog.svelte`, `src/components/ProfileComponent.svelte`
+- UI：`src/components/LoginDialog.svelte`（方式ごとの部分は `src/components/login/`）, `src/components/ProfileComponent.svelte`
 
 ## 署名者を選ぶ境界
 
@@ -109,7 +109,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - `keyManager`、`nip46Service`、`authService` などのシングルトンをファクトリに変え、アプリの起動時に1つずつ作る。ログイン系のモジュールはインスタンスを受け取る形になった。インスタンスはまだモジュールの読み込み時に作っていて、`nip46Service` と `parentClientAuthService` のインスタンスは元のモジュールにある。パッケージに移すときに、インスタンスは eHagaki 側に残す。
    - `RelayConfigUtils`、アプリ名、実行環境の設定を外から渡す形にする。
    - ~~`nip46Service.ts` を、プロトコル、セッション保存、再接続、権限に分ける。~~ モジュールレベルの処理を `src/lib/nip46/` に分けた（[NIP-46 の構成](#nip-46-の構成)）。接続と再接続を管理する `Nip46Service` クラスは `nip46Service.ts` に残っている。
-   - `LoginDialog.svelte` を方式ごとのコンポーネントに分ける。
+   - ~~`LoginDialog.svelte` を方式ごとのコンポーネントに分ける。~~ `src/components/login/` に分けた。親クライアント、NIP-07、Nosskey、リモート署名（nostrconnect / bunker）、鍵の入力がそれぞれ入力とエラーを持ち、`LoginDialog.svelte` はダイアログの開閉と並び順を受け持つ。
 2. **監査と改善**
    - 秘密鍵と NIP-46 のクライアント鍵の保存方式を見直す（NIP-49 の暗号化を選べるようにする、など）。
    - nsec の秘密鍵の照合をそろえる。今は `nostrAuthService.ts` だけが、導出した公開鍵がセッションと一致するかを確かめている。
