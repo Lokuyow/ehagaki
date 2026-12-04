@@ -425,4 +425,133 @@ describe('AccountManager', () => {
             expect(storage.getItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT)).not.toBeNull();
         });
     });
+
+    describe('タブごとの使用中アカウント', () => {
+        let tabA: AccountManager;
+        let tabB: AccountManager;
+        let tabStorageA: MockStorage;
+        let tabStorageB: MockStorage;
+
+        const openTab = (tabStorage: MockStorage) =>
+            new AccountManager({ localStorage: storage, tabStorage, console: mockConsole });
+
+        beforeEach(() => {
+            tabStorageA = new MockStorage();
+            tabStorageB = new MockStorage();
+            tabA = openTab(tabStorageA);
+            tabB = openTab(tabStorageB);
+        });
+
+        it('別タブで切り替えても、このタブの使用中アカウントは変わらない', () => {
+            tabA.addAccount('pubkey1', 'nsec');
+            tabB.addAccount('pubkey2', 'nip07');
+
+            expect(tabA.getActiveAccountPubkey()).toBe('pubkey1');
+            expect(tabB.getActiveAccountPubkey()).toBe('pubkey2');
+            // 新しいタブは最後に選ばれたアカウントで開く
+            expect(storage.getItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT)).toBe('pubkey2');
+        });
+
+        it('再読み込み後の復元はこのタブのアカウントを使う', () => {
+            tabA.addAccount('pubkey1', 'nsec');
+            tabB.addAccount('pubkey2', 'nip07');
+
+            const reloadedA = openTab(tabStorageA);
+            const result = reloadedA.getAuthRestoreSnapshot();
+            expect(result.status).toBe('ready');
+            if (result.status !== 'ready') return;
+            expect(result.snapshot.activePubkey).toBe('pubkey1');
+            expect(result.snapshot.activePointerIsValid).toBe(true);
+        });
+
+        it('新しいタブは共有の使用中アカウントで開き、そのアカウントに固定される', () => {
+            tabA.addAccount('pubkey1', 'nsec');
+            tabA.addAccount('pubkey2', 'nip07');
+            const tabC = openTab(new MockStorage());
+
+            tabA.setActiveAccount('pubkey1');
+            expect(tabC.getActiveAccountPubkey()).toBe('pubkey2');
+        });
+
+        it('ゲストのタブを再読み込みすると、復元するアカウントをこのタブの使用中にする', () => {
+            tabA.addAccount('pubkey1', 'nsec');
+            const guestTabStorage = new MockStorage();
+            guestTabStorage.setItem(STORAGE_KEYS.NOSTR_TAB_ACTIVE_ACCOUNT, '');
+            const guestTab = openTab(guestTabStorage);
+            expect(guestTab.getActiveAccountPubkey()).toBeNull();
+
+            const result = guestTab.getAuthRestoreSnapshot();
+            expect(result.status === 'ready' && result.snapshot.activePubkey).toBe('pubkey1');
+            expect(guestTab.getActiveAccountPubkey()).toBe('pubkey1');
+        });
+
+        it('このタブをゲストにしても、別タブが選んだ共有の使用中アカウントは残す', () => {
+            tabA.addAccount('pubkey1', 'nsec');
+            tabB.addAccount('pubkey2', 'nip07');
+
+            tabA.clearActiveAccount();
+            expect(tabA.getActiveAccountPubkey()).toBeNull();
+            expect(tabB.getActiveAccountPubkey()).toBe('pubkey2');
+            expect(storage.getItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT)).toBe('pubkey2');
+        });
+
+        it('共有の使用中アカウントがこのタブのものなら、ゲストにすると共有も消す', () => {
+            tabA.addAccount('pubkey1', 'nsec');
+
+            tabA.clearActiveAccount();
+            expect(storage.getItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT)).toBeNull();
+        });
+
+        it('このタブのアカウントを削除すると、次のアカウントをこのタブの使用中にする', () => {
+            tabA.addAccount('pubkey1', 'nsec');
+            tabB.addAccount('pubkey2', 'nip07');
+
+            expect(tabA.removeAccount('pubkey1')).toBe('pubkey2');
+            expect(tabA.getActiveAccountPubkey()).toBe('pubkey2');
+        });
+
+        it('別タブの使用中アカウントを削除すると、共有の使用中をこのタブのアカウントにする', () => {
+            tabA.addAccount('pubkey1', 'nsec');
+            tabB.addAccount('pubkey2', 'nip07');
+
+            expect(tabA.removeAccount('pubkey2')).toBeUndefined();
+            expect(tabA.getActiveAccountPubkey()).toBe('pubkey1');
+            expect(storage.getItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT)).toBe('pubkey1');
+            // 削除されたタブは共有の使用中へ戻る（App側でゲストへ収束させる）
+            expect(tabB.hasAccount('pubkey2')).toBe(false);
+            expect(tabB.getActiveAccountPubkey()).toBe('pubkey1');
+        });
+
+        it.each([
+            ['別タブの使用中アカウント', 'pubkey2'],
+            ['このタブの使用中アカウント', 'pubkey1'],
+        ])('%sを削除するとき、共有の使用中を一覧より先に書き換える', (_label, removed) => {
+            tabA.addAccount('pubkey1', 'nsec');
+            tabB.addAccount('pubkey2', 'nip07');
+            if (removed === 'pubkey1') tabA.setActiveAccount('pubkey1');
+            const writes: string[] = [];
+            const originalSetItem = storage.setItem.bind(storage);
+            storage.setItem = (key: string, value: string) => {
+                writes.push(key);
+                originalSetItem(key, value);
+            };
+
+            tabA.removeAccount(removed);
+
+            // 他のタブは一覧の変化を見て動くので、その時点で新しい共有の使用中が見えている必要がある
+            expect(writes).toEqual([STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT, STORAGE_KEYS.NOSTR_ACCOUNTS]);
+        });
+
+        it('sessionStorageが使えない場合は共有の使用中アカウントに従う', () => {
+            const brokenTabStorage = new MockStorage();
+            brokenTabStorage.getItem = () => { throw new Error('denied'); };
+            brokenTabStorage.setItem = () => { throw new Error('denied'); };
+            const brokenTab = openTab(brokenTabStorage);
+
+            tabA.addAccount('pubkey1', 'nsec');
+            expect(brokenTab.getActiveAccountPubkey()).toBe('pubkey1');
+            brokenTab.addAccount('pubkey2', 'nip07');
+            expect(brokenTab.getActiveAccountPubkey()).toBe('pubkey2');
+        });
+    });
 });

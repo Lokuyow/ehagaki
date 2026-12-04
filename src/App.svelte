@@ -224,6 +224,7 @@
     restoreManagedAccountSession,
   } from "./lib/appAuthUtils";
   import { createAppAccountSessionController } from "./lib/appAccountSessionController";
+  import { registerCrossTabAccountSync } from "./lib/crossTabAccountSync";
   import { clearRegisteredPersistedPostHistoryListingSnapshots } from "./lib/postHistoryListingSnapshotCleanup";
   import { createAppAuthLoginController, type NosskeyLoginStatus } from "./lib/appAuthLoginController";
   import { createAppParentClientSyncController } from "./lib/appParentClientSyncController";
@@ -832,9 +833,20 @@
       replyQuoteState.value.quotes.length > 0,
   );
   // AccountManager初期化
+  // 単体ページではタブごとに使用中アカウントを持つ(埋め込み時は保存先が親や名前空間に委ねられるため共有のまま)
   const accountManager = new AccountManager({
     localStorage: appRuntimeEnvironment.storage,
+    tabStorage: getStandaloneTabStorage(),
   });
+
+  function getStandaloneTabStorage(): Storage | null {
+    if (appRuntimeEnvironment.runtimeKind !== "standalone") return null;
+    try {
+      return appRuntimeEnvironment.window?.sessionStorage ?? null;
+    } catch {
+      return null;
+    }
+  }
   authService.setAccountManager(accountManager);
 
   const delayedNip07Recovery = createDelayedNip07RecoveryController({
@@ -1693,6 +1705,13 @@
     });
   }
 
+  async function handleAccountsChangedElsewhere(): Promise<void> {
+    if (appDisposed) return;
+    await appAccountSessionController.handleAccountsChangedElsewhere({
+      beforeConverge: () => beginAuthTransition({ invalidateSession: true }),
+    });
+  }
+
   function requestLogoutAccount(pubkeyHex: string) {
     appAccountDialogController.requestLogoutAccount(pubkeyHex);
   }
@@ -1899,7 +1918,17 @@
 
     nip46Service.setIdentityMismatchHandler(handleNip46IdentityMismatch);
 
+    const cleanupCrossTabAccountSync =
+      appRuntimeEnvironment.runtimeKind === "standalone" && appRuntimeEnvironment.window
+        ? registerCrossTabAccountSync({
+            window: appRuntimeEnvironment.window,
+            storage: appRuntimeEnvironment.storage,
+            onAccountsChanged: () => void handleAccountsChangedElsewhere(),
+          })
+        : () => {};
+
     return () => {
+      cleanupCrossTabAccountSync();
       beginAuthTransition({ invalidateSession: true });
       appDisposed = true;
       readyAuthSession = null;
