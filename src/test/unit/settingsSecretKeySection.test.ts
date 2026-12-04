@@ -186,4 +186,79 @@ describe('SettingsSecretKeySection', () => {
             expect(await screen.findByRole('button', { name: 'パスキーで解除できるようにする' })).toBeTruthy();
         });
     });
+
+    describe('passkey-only storage', () => {
+        function renderPasskeyStorage(
+            initial: SecretKeyStatus,
+            change = vi.fn<SettingsSecretKeyStorage['change']>(async () => undefined),
+        ) {
+            let status = initial;
+            const secretKeyStorage: SettingsSecretKeyStorage = {
+                getStatus: vi.fn(() => status),
+                change: vi.fn(async (pubkeyHex, options) => {
+                    const error = await change(pubkeyHex, options);
+                    if (!error && status) status = { ...status, storage: options.storage };
+                    return error;
+                }),
+                passkey: {
+                    isSupported: vi.fn(async () => true),
+                    has: vi.fn(() => status?.storage === 'passkey'),
+                    enable: vi.fn(async () => undefined),
+                    disable: vi.fn(() => undefined),
+                },
+            };
+            const view = render(SettingsSecretKeySection, { props: { pubkeyHex: PUBKEY, secretKeyStorage } });
+            return { ...view, secretKeyStorage, change };
+        }
+
+        it('protects a plain key with a passkey without a password', async () => {
+            const { container, change } = renderPasskeyStorage({ storage: 'plain', available: true });
+            await fireEvent.click(await screen.findByRole('button', { name: 'パスキーで保護する' }));
+            expect(container.querySelector('#secretKeyCurrentPassword')).toBeNull();
+            await submit(container);
+
+            expect(change).toHaveBeenCalledWith(PUBKEY, { storage: 'passkey' });
+            expect(await screen.findByText('この端末にパスキーで保護して保存しています')).toBeTruthy();
+            expect(action('パスワードでも解除できるようにする')).toBeTruthy();
+            expect(action('保護を外す')).toBeTruthy();
+            expect(action('この端末に保存しない')).toBeTruthy();
+        });
+
+        it('reports a passkey that could not be created', async () => {
+            const { container } = renderPasskeyStorage(
+                { storage: 'none', available: true },
+                vi.fn<SettingsSecretKeyStorage['change']>(async () => 'passkey_create_failed#create:NotReadableError'),
+            );
+            await fireEvent.click(await screen.findByRole('button', { name: 'パスキーで保護する' }));
+            await submit(container);
+            expect((await screen.findByRole('alert')).textContent)
+                .toBe('パスキーを作成できませんでした。別の保存先を選ぶか、もう一度お試しください（create:NotReadableError）');
+        });
+
+        it('drops the password only after the current password is typed', async () => {
+            const { container, change } = renderPasskeyStorage({ storage: 'encrypted', available: true });
+            await fireEvent.click(await screen.findByRole('button', { name: 'パスワードをやめてパスキーだけにする' }));
+            await submit(container);
+            expect((await screen.findByRole('alert')).textContent).toBe('パスワードを入力してください');
+
+            setInputValue(container.querySelector('#secretKeyCurrentPassword') as HTMLInputElement, 'old password');
+            await submit(container);
+            expect(change).toHaveBeenCalledWith(PUBKEY, { storage: 'passkey', currentPassword: 'old password' });
+        });
+
+        it('adds a password to a passkey-only key and reports a failed passkey check', async () => {
+            const { container, change } = renderPasskeyStorage(
+                { storage: 'passkey', available: true },
+                vi.fn<SettingsSecretKeyStorage['change']>(async () => 'passkey_failed'),
+            );
+            await fireEvent.click(action('パスワードでも解除できるようにする'));
+            setInputValue(container.querySelector('#secretKeyNewPassword') as HTMLInputElement, 'new password');
+            setInputValue(container.querySelector('#secretKeyNewPasswordConfirm') as HTMLInputElement, 'new password');
+            await submit(container);
+
+            expect(change).toHaveBeenCalledWith(PUBKEY, { storage: 'encrypted', password: 'new password' });
+            expect((await screen.findByRole('alert')).textContent)
+                .toBe('パスキーで確かめられませんでした。もう一度お試しください');
+        });
+    });
 });

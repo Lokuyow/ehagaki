@@ -18,6 +18,7 @@
     import type { SecretKeyStorageMode } from "../../lib/auth/storedSecretKey";
     import type { SecretKeyLoginOptions } from "../../lib/appAuthLoginController";
     import { preventKeyboardFocusChange } from "../../lib/utils/keyboardFocusUtils";
+    import { appendPasskeyErrorDetail, splitPasskeyErrorDetail } from "../../lib/auth/passkeyErrorDetail";
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
     import Button from "../Button.svelte";
     import LoadingPlaceholder from "../LoadingPlaceholder.svelte";
@@ -35,6 +36,8 @@
         onSave: (options: SecretKeyLoginOptions) => Promise<string | undefined> | void;
         /** Runs before the key is validated and saved. */
         onBeforeSubmit?: () => void;
+        /** Whether an nsec can be saved protected by a new passkey here. */
+        passkeyStorageAvailable?: boolean;
     }
 
     let {
@@ -45,6 +48,7 @@
         isSavingSecretKey = $bindable(false),
         onSave,
         onBeforeSubmit,
+        passkeyStorageAvailable = false,
     }: Props = $props();
 
     let inputEl: HTMLInputElement | null = $state(null);
@@ -52,7 +56,7 @@
     let passwordConfirmEl: HTMLInputElement | null = $state(null);
     let secretKeyErrorMessage = $state("");
     let nsecStorage = $state<SecretKeyStorageMode>("plain");
-    let ncryptsecStorage = $state<Exclude<SecretKeyStorageMode, "plain">>("encrypted");
+    let ncryptsecStorage = $state<"encrypted" | "none">("encrypted");
     let password = $state("");
     let passwordConfirm = $state("");
     let showPassword = $state(false);
@@ -68,7 +72,9 @@
     );
     let needsPasswordConfirm = $derived(inputKind === "nsec" && nsecStorage === "encrypted");
     let storageHint = $derived(
-        (inputKind === "nsec" && nsecStorage === "encrypted")
+        inputKind === "nsec" && nsecStorage === "passkey"
+            ? $_("loginDialog.storage_passkey_hint")
+            : (inputKind === "nsec" && nsecStorage === "encrypted")
             || (inputKind === "ncryptsec" && ncryptsecStorage === "encrypted")
             ? $_("loginDialog.storage_encrypted_hint")
             : (inputKind === "nsec" && nsecStorage === "none")
@@ -143,6 +149,13 @@
         inputEl?.focus({ preventScroll: true });
     }
 
+    const PASSKEY_CREATE_ERROR_MESSAGES = new Set([
+        "passkey_create_cancelled",
+        "passkey_create_prf_unavailable",
+        "passkey_create_failed",
+        "passkey_unsupported",
+    ]);
+
     const NIP49_ERROR_MESSAGES = new Set([
         "wrong_password",
         "invalid_ncryptsec",
@@ -151,12 +164,20 @@
         "nip49_unavailable",
     ]);
 
-    function resolveSecretKeyErrorMessage(errorMessage: string): string {
+    function resolveSecretKeyErrorMessage(error: string): string {
+        const { code, detail } = splitPasskeyErrorDetail(error);
+        return appendPasskeyErrorDetail(resolveCodeMessage(code), detail);
+    }
+
+    function resolveCodeMessage(errorMessage: string): string {
         if (errorMessage === "invalid_public_key" || errorMessage === "public_key_account_already_registered") {
             return $_(`loginDialog.${errorMessage}`);
         }
         if (NIP49_ERROR_MESSAGES.has(errorMessage)) {
             return $_(`loginDialog.${errorMessage}`);
+        }
+        if (PASSKEY_CREATE_ERROR_MESSAGES.has(errorMessage)) {
+            return $_(`passkeyCreate.${errorMessage}`);
         }
         if (errorMessage === "password_too_short") {
             return $_("loginDialog.password_too_short", { values: { min: NIP49_MIN_PASSWORD_LENGTH } });
@@ -356,6 +377,12 @@
                         <input type="radio" name="keyStorage" value="encrypted" bind:group={nsecStorage} />
                         {$_("loginDialog.storage_encrypted")}
                     </label>
+                    {#if passkeyStorageAvailable}
+                        <label class="storage-option">
+                            <input type="radio" name="keyStorage" value="passkey" bind:group={nsecStorage} />
+                            {$_("loginDialog.storage_passkey")}
+                        </label>
+                    {/if}
                     <label class="storage-option">
                         <input type="radio" name="keyStorage" value="none" bind:group={nsecStorage} />
                         {$_("loginDialog.storage_none")}

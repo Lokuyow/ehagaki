@@ -65,13 +65,15 @@ async function setup(page: Page, host?: string, profiles: NostrEvent[] = []) {
     await expect(page.locator('.login-btn')).toBeVisible({ timeout: 15000 });
 }
 
-async function login(page: Page, nsec: string, storage: 'plain' | 'encrypted' | 'none') {
+async function login(page: Page, nsec: string, storage: 'plain' | 'encrypted' | 'passkey' | 'none') {
     const dialog = page.locator('.login-dialog');
     await setValue(dialog.locator('#secretKey'), nsec);
     if (storage === 'encrypted') {
         await dialog.getByRole('radio', { name: 'パスワードで暗号化して保存' }).check();
         await setValue(dialog.locator('#secretKeyPassword'), PASSWORD);
         await setValue(dialog.locator('#secretKeyPasswordConfirm'), PASSWORD);
+    } else if (storage === 'passkey') {
+        await dialog.getByRole('radio', { name: 'パスキーで保護して保存' }).check();
     } else if (storage === 'none') {
         await dialog.getByRole('radio', { name: 'この端末に保存しない' }).check();
     }
@@ -243,8 +245,7 @@ test('the settings protect a plain key with a password and remove the protection
     expect(await storedKey(page, user.pubkey)).toBe(user.nsec);
 });
 
-test('a passkey unlocks an encrypted key after a reload until the protection is removed', async ({ page, browserName }) => {
-    test.skip(browserName !== 'chromium', 'The virtual authenticator is a Chromium DevTools feature.');
+async function addVirtualAuthenticator(page: Page) {
     const client = await page.context().newCDPSession(page);
     await client.send('WebAuthn.enable');
     await client.send('WebAuthn.addVirtualAuthenticator', {
@@ -258,6 +259,11 @@ test('a passkey unlocks an encrypted key after a reload until the protection is 
             automaticPresenceSimulation: true,
         },
     });
+}
+
+test('a passkey unlocks an encrypted key after a reload until the protection is removed', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'The virtual authenticator is a Chromium DevTools feature.');
+    await addVirtualAuthenticator(page);
 
     const user = createAccount();
     // WebAuthn needs a domain for the relying party id, not an IP address.
@@ -291,6 +297,45 @@ test('a passkey unlocks an encrypted key after a reload until the protection is 
     await section.locator('.secret-key-apply').click();
     await expect(section).toContainText('暗号化せずに保存しています', { timeout: 15000 });
     expect(await page.evaluate((key) => localStorage.getItem(key), `nostr-secret-key-passkey-${user.pubkey}`)).toBeNull();
+});
+
+test('a key protected only by a passkey unlocks with it, or with the nsec, after a reload', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'The virtual authenticator is a Chromium DevTools feature.');
+    await addVirtualAuthenticator(page);
+
+    const user = createAccount();
+    await setup(page, 'localhost');
+    await page.locator('.login-btn').click();
+    await login(page, user.nsec, 'passkey');
+    await expect(account(page)).toBeVisible();
+    expect(await storedKey(page, user.pubkey)).toBeNull();
+    const record = await page.evaluate((key) => localStorage.getItem(key), `nostr-secret-key-passkey-${user.pubkey}`);
+    expect(record).toBeTruthy();
+    expect(record).not.toContain(user.nsec);
+    const section = await openSecretKeySettings(page);
+    await expect(section).toContainText('この端末にパスキーで保護して保存しています');
+    await page.keyboard.press('Escape');
+
+    await page.reload();
+    let dialog = unlockDialog(page);
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+    await expectNoHorizontalOverflow(dialog);
+    await expect(dialog.locator('#unlockInput')).toHaveAttribute('autocomplete', 'off');
+    await dialog.getByRole('button', { name: 'パスキーで解除' }).click();
+    await expect(dialog).toBeHidden({ timeout: 15000 });
+    await expect(account(page)).toBeVisible();
+
+    // When the passkey cannot be used, the nsec signs in and the passkey stays.
+    await page.reload();
+    dialog = unlockDialog(page);
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+    await setValue(dialog.locator('#unlockInput'), user.nsec);
+    await dialog.locator('.unlock-btn').click();
+    await expect(dialog).toBeHidden({ timeout: 15000 });
+    await expect(account(page)).toBeVisible();
+    expect(await page.evaluate((key) => localStorage.getItem(key), `nostr-secret-key-passkey-${user.pubkey}`))
+        .toBe(record);
+    expect(await storedKey(page, user.pubkey)).toBeNull();
 });
 
 test('the unlock dialog switches to another saved account instead', async ({ page }) => {

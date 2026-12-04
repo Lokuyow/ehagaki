@@ -10,6 +10,7 @@ export type StoredSecretKeyReadResult =
 
 /**
  * How an nsec login keeps its key on this device: as plain nsec, encrypted
- * with a password (NIP-49), or in this tab's memory only.
+ * with a password (NIP-49), wrapped by a passkey alone, or in this tab's
+ * memory only.
  */
-export type SecretKeyStorageMode = 'plain' | 'encrypted' | 'none';
+export type SecretKeyStorageMode = 'plain' | 'encrypted' | 'passkey' | 'none';

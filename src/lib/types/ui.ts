@@ -16,7 +16,7 @@ export interface SettingsSecretKeyStorage {
     getStatus(pubkeyHex: string): import("../appSecretKeyUnlockController").SecretKeyStatus;
     /** Resolves with an error code, or undefined once the change is saved. */
     change(pubkeyHex: string, options: SettingsSecretKeyStorageChange): Promise<string | undefined>;
-    /** Passkey unlock of an encrypted key; absent where it is not offered. */
+    /** Passkey protection of the key, with or without a password; absent where it is not offered. */
     passkey?: {
         /** False when this browser clearly cannot use the PRF extension. */
         isSupported(): Promise<boolean>;

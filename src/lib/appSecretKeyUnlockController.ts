@@ -1,8 +1,11 @@
 import type { SecretKeyStorageMode } from './auth/storedSecretKey';
 import type { AuthResult } from './types';
 
-/** `password`: the saved key is an ncryptsec. `secret-key`: no key is saved. */
-export type SecretKeyUnlockMode = 'password' | 'secret-key';
+/**
+ * `password`: the saved key is an ncryptsec. `passkey`: only a passkey
+ * protects it, and the nsec is the way back. `secret-key`: no key is saved.
+ */
+export type SecretKeyUnlockMode = 'password' | 'passkey' | 'secret-key';
 
 export interface SecretKeyUnlockTarget {
     pubkeyHex: string;
@@ -18,6 +21,7 @@ export type SecretKeyStatus = {
 export function resolveSecretKeyUnlockMode(status: SecretKeyStatus): SecretKeyUnlockMode | null {
     if (!status || status.available) return null;
     if (status.storage === 'encrypted') return 'password';
+    if (status.storage === 'passkey') return 'passkey';
     if (status.storage === 'none') return 'secret-key';
     return null;
 }
@@ -27,6 +31,8 @@ export interface AppSecretKeyUnlockControllerDependencies {
     unlockAccount(pubkeyHex: string, password: string): Promise<AuthResult>;
     /** Unwraps the key with the account's passkey; never changes the session. */
     unlockAccountWithPasskey(pubkeyHex: string): Promise<AuthResult>;
+    /** Keeps a typed nsec for a passkey-only account, leaving its storage as it is. */
+    unlockAccountWithSecretKey(pubkeyHex: string, secretKey: string): AuthResult;
     /** Switches the session to an account whose key this tab now holds. */
     switchAccount(pubkeyHex: string): Promise<boolean>;
     /** Signs in with a typed nsec without saving it on this device. */
@@ -41,7 +47,7 @@ export interface AppSecretKeyUnlockController {
     promptIfLocked(pubkeyHex: string | null | undefined): boolean;
     /** Unlocks the target and switches to it. Resolves with an error code on failure. */
     unlock(target: SecretKeyUnlockTarget, input: string): Promise<string | undefined>;
-    /** Unlocks a password target with its passkey and switches to it. */
+    /** Unlocks a password or passkey target with its passkey and switches to it. */
     unlockWithPasskey(target: SecretKeyUnlockTarget): Promise<string | undefined>;
 }
 
@@ -65,12 +71,15 @@ export function createAppSecretKeyUnlockController(
         if (target.mode === 'secret-key') {
             return deps.loginWithUnsavedSecretKey(input);
         }
+        if (target.mode === 'passkey') {
+            return finishUnlock(target, deps.unlockAccountWithSecretKey(target.pubkeyHex, input));
+        }
 
         return finishUnlock(target, await deps.unlockAccount(target.pubkeyHex, input));
     }
 
     async function unlockWithPasskey(target: SecretKeyUnlockTarget): Promise<string | undefined> {
-        if (target.mode !== 'password') return 'not_locked';
+        if (target.mode === 'secret-key') return 'not_locked';
         return finishUnlock(target, await deps.unlockAccountWithPasskey(target.pubkeyHex));
     }
 

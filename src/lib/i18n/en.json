@@ -240,6 +240,8 @@
     "storage_encrypted": "Encrypt with a password",
     "storage_keep_encrypted": "Save encrypted as is",
     "storage_none": "Don't save on this device",
+    "storage_passkey": "Protect with a passkey",
+    "storage_passkey_hint": "Creates a passkey on this device and saves the secret key protected by it. After a reload, unlock with the passkey. If the passkey stops working you will need to enter your nsec, so keep a copy of it.",
     "storage_encrypted_hint": "You will need the password after every reload. A forgotten password cannot be recovered, so keep a copy of your nsec elsewhere.",
     "storage_none_hint": "You will need to enter the secret key after every reload.",
     "password": "Password",
@@ -259,6 +261,8 @@
     "description_password": "This account's secret key is encrypted with a password. Enter the password to unlock it.",
     "description_passkey": "This account's secret key is encrypted with a password. Unlock it with your passkey or password.",
     "description_secret_key": "This account's secret key is not saved on this device. Enter the secret key.",
+    "description_passkey_only": "This account's secret key is protected by a passkey. Unlock with the passkey or enter the secret key.",
+    "description_passkey_only_unavailable": "This account's secret key is protected by a passkey, but this browser cannot use passkeys. Enter the secret key.",
     "unlock": "Unlock",
     "forgot_password": "If you forgot the password, enter your nsec again with another method, or remove this account from this device in your profile.",
     "use_another_method": "Log in another way",
@@ -271,7 +275,15 @@
     "passkey_cancelled": "The passkey prompt was cancelled",
     "passkey_prf_unavailable": "This passkey cannot unlock the key. Unlock with your password",
     "passkey_failed": "Could not unlock with the passkey. Unlock with your password",
-    "passkey_unsupported": "This browser cannot unlock with a passkey"
+    "passkey_unsupported": "This browser cannot unlock with a passkey",
+    "passkey_prf_unavailable_secret_key": "This passkey cannot unlock the key. Enter the secret key",
+    "passkey_failed_secret_key": "Could not unlock with the passkey. Enter the secret key"
+  },
+  "passkeyCreate": {
+    "passkey_create_cancelled": "Passkey creation was cancelled",
+    "passkey_create_prf_unavailable": "This passkey provider does not support, or did not correctly provide, the feature needed to protect the secret key (PRF). Choose another provider",
+    "passkey_create_failed": "Could not create a passkey. Choose another provider or try again",
+    "passkey_unsupported": "This browser cannot protect the key with a passkey"
   },
   "logoutDialog": {
     "last_account_reset_confirmation": "Log out of all accounts",
@@ -303,7 +315,8 @@
     "profile_image_alt": "Profile",
     "profile_image_fallback": "Profile image",
     "key_encrypted": "Encrypted",
-    "key_not_saved": "Key not saved"
+    "key_not_saved": "Key not saved",
+    "key_passkey": "Protected by a passkey"
   },
   "postContent": {
     "contentWarningTitle": "Content warning",
@@ -540,6 +553,7 @@
     "secret_key_storage": "Secret key storage",
     "secret_key_status_plain": "Saved on this device without encryption",
     "secret_key_status_encrypted": "Saved on this device, encrypted with a password",
+    "secret_key_status_passkey": "Saved on this device, protected by a passkey",
     "secret_key_status_none": "Not saved on this device. You need to enter your nsec after reloading",
     "secret_key_status_unavailable": "Could not read the saved secret key",
     "secret_key_encrypt": "Protect with a password",
@@ -557,7 +571,15 @@
     "secret_key_changed": "Storage changed",
     "secret_key_unavailable": "Unlock the secret key before changing this",
     "secret_key_change_failed": "Could not change the storage",
-    "secret_key_status_passkey": "Can also be unlocked with a passkey",
+    "secret_key_status_passkey_also": "Can also be unlocked with a passkey",
+    "secret_key_protect_passkey": "Protect with a passkey",
+    "secret_key_protect_passkey_hint": "Creates a passkey on this device and saves the secret key protected by it. After a reload, unlock with the passkey. If the passkey stops working you will need to enter your nsec.",
+    "secret_key_passkey_only": "Use only the passkey, not the password",
+    "secret_key_passkey_only_hint": "Stops unlocking with the password and unlocks only with the passkey. Your current password and the passkey are checked. If the passkey stops working you will need to enter your nsec.",
+    "secret_key_add_password": "Also unlock with a password",
+    "secret_key_add_password_hint": "Also encrypts the secret key with a password, so either the passkey or the password unlocks it. The passkey is checked first.",
+    "secret_key_passkey_decrypt_hint": "Saves the secret key on this device without encryption and stops protecting it with the passkey. The passkey is checked first.",
+    "secret_key_passkey_confirm_failed": "Could not confirm with the passkey. Try again",
     "secret_key_passkey_enable": "Unlock with a passkey",
     "secret_key_passkey_disable": "Stop unlocking with a passkey",
     "secret_key_passkey_enable_hint": "Creates a passkey on this device so you can unlock with it after reloading. Unlocking with the password still works.",

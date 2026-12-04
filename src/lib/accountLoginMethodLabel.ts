@@ -1,7 +1,7 @@
 import type { AccountAuthType } from './types';
 
 export interface AccountLoginMethodLabelOptions {
-    /** How an nsec account keeps its key on this device (`plain`, `encrypted`, `none`). */
+    /** How an nsec account keeps its key on this device (`plain`, `encrypted`, `passkey`, `none`). */
     keyStorage?: string | null;
     /** Whether Nosskey accounts can be switched to here. */
     nosskeyAvailable?: boolean;
@@ -17,6 +17,7 @@ export function getAccountLoginMethodLabelKeys(
             return [
                 'profileDialog.login_method_nsec',
                 ...(keyStorage === 'encrypted' ? ['profileDialog.key_encrypted'] : []),
+                ...(keyStorage === 'passkey' ? ['profileDialog.key_passkey'] : []),
                 ...(keyStorage === 'none' ? ['profileDialog.key_not_saved'] : []),
             ];
         case 'nip07':
