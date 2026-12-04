@@ -78,7 +78,9 @@
         current?.destination.nip96ServerUrl, current?.destination.nip96UrlMode].join("\n"));
     const showFeedback = $derived(show && !pending && !deleting && !showNostrBuildHelp
         && !!((current?.error && !current.registration) || (current?.loading && current.loaded) || (mediaNotice && !noticeExpired)));
-    const canAutoLoadMore = $derived(authState.value.type !== "nosskey" && show && authState.value.isAuthenticated && current?.loaded && current.items.length > 0 && current.hasMore
+    // Nosskey decides in its own frame whether a signature needs approval, so
+    // later pages load on scroll like other signers once the first page is in.
+    const canAutoLoadMore = $derived(show &&authState.value.isAuthenticated && current?.loaded && current.items.length > 0 && current.hasMore
         && !current.loading && !current.error && !current.needsRefresh && !deleting && !registering
         && !pending && !showImageFullscreen
         && (lastRequestedPage?.owner !== feedbackOwner || lastRequestedPage.itemCount !== current.items.length));
