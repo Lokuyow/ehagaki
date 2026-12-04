@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+    import { untrack } from "svelte";
     import { _ } from "svelte-i18n";
     import { Dialog } from "bits-ui";
     import { nip19 } from "nostr-tools";
@@ -140,13 +141,31 @@
         return $_("loginDialog.secret_login_failed");
     }
 
-    async function handlePasskeyUnlock() {
+    /** The account the passkey was last asked for without a click, while this dialog is open. */
+    let autoPasskeyFor: string | null = null;
+
+    // Asks for the passkey as soon as the dialog can use it, so a reload
+    // needs no extra click. Browsers that need a click first (Safari) refuse
+    // quietly, and the button stays.
+    $effect(() => {
+        if (!show) {
+            autoPasskeyFor = null;
+            return;
+        }
+        if (!canUsePasskey || autoPasskeyFor === pubkeyHex) return;
+        autoPasskeyFor = pubkeyHex;
+        untrack(() => void handlePasskeyUnlock({ automatic: true }));
+    });
+
+    async function handlePasskeyUnlock(options: { automatic?: boolean } = {}) {
         if (isUnlocking || !onUnlockWithPasskey) return;
         errorMessage = "";
         isUnlocking = true;
         try {
             const error = await onUnlockWithPasskey();
             if (error) {
+                // A refusal without a click is not the user cancelling: say nothing.
+                if (options.automatic && splitPasskeyErrorDetail(error).code === "passkey_cancelled") return;
                 errorMessage = resolveErrorMessage(error);
                 return;
             }
@@ -231,7 +250,7 @@
                 shape="square"
                 disabled={isUnlocking}
                 className="passkey-unlock-btn"
-                onClick={handlePasskeyUnlock}
+                onClick={() => handlePasskeyUnlock()}
             >
                 <span class="passkey-icon svg-icon" aria-hidden="true"></span>
                 {$_("unlockDialog.unlock_with_passkey")}

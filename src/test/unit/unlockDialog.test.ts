@@ -70,10 +70,11 @@ describe('UnlockDialog', () => {
         expect(onUseAnotherMethod).toHaveBeenCalled();
     });
 
-    it('unlocks with the passkey only when it is offered', async () => {
+    it('asks for the passkey on opening, quietly when refused, and again from the button', async () => {
         const account = createAccount();
         const onUnlockWithPasskey = vi.fn()
-            .mockResolvedValueOnce('passkey_cancelled')
+            .mockResolvedValueOnce('passkey_cancelled#get:NotAllowedError')
+            .mockResolvedValueOnce('passkey_cancelled#get:NotAllowedError')
             .mockResolvedValueOnce(undefined);
         render(UnlockDialog, {
             props: {
@@ -88,13 +89,43 @@ describe('UnlockDialog', () => {
             },
         });
 
-        await fireEvent.click(screen.getByRole('button', { name: 'パスキーで解除' }));
-        expect(await screen.findByText('パスキーの確認が取り消されました')).toBeTruthy();
+        // Opening asks once; a refusal without a click shows nothing.
+        await vi.waitFor(() => expect(onUnlockWithPasskey).toHaveBeenCalledTimes(1));
+        await vi.waitFor(() => expect(screen.getByRole('button', { name: 'パスキーで解除' }).hasAttribute('disabled')).toBe(false));
+        expect(screen.queryByRole('alert')).toBeNull();
         // The password stays as the fallback.
         expect(screen.getByLabelText('パスワード')).toBeTruthy();
 
+        // A refusal after a click is reported.
         await fireEvent.click(screen.getByRole('button', { name: 'パスキーで解除' }));
-        expect(onUnlockWithPasskey).toHaveBeenCalledTimes(2);
+        expect(await screen.findByText(/パスキーの確認が取り消されました/)).toBeTruthy();
+
+        await fireEvent.click(screen.getByRole('button', { name: 'パスキーで解除' }));
+        expect(onUnlockWithPasskey).toHaveBeenCalledTimes(3);
+    });
+
+    it('asks for the passkey on opening only once the dialog can use it', async () => {
+        const account = createAccount();
+        const onUnlockWithPasskey = vi.fn().mockResolvedValue('passkey_cancelled');
+        const props = {
+            show: true,
+            pubkeyHex: account.pubkey,
+            mode: 'password' as const,
+            onClose: vi.fn(),
+            onUnlock: vi.fn(),
+            onUseAnotherMethod: vi.fn(),
+            passkeyAvailable: false,
+            onUnlockWithPasskey,
+        };
+        const view = render(UnlockDialog, { props });
+        await Promise.resolve();
+        expect(onUnlockWithPasskey).not.toHaveBeenCalled();
+
+        // Support is checked after opening; the passkey is asked for then.
+        await view.rerender({ ...props, passkeyAvailable: true });
+        await vi.waitFor(() => expect(onUnlockWithPasskey).toHaveBeenCalledTimes(1));
+        await view.rerender({ ...props, passkeyAvailable: true, displayName: 'Alice' });
+        expect(onUnlockWithPasskey).toHaveBeenCalledTimes(1);
     });
 
     it('falls back to the secret key for a key only a passkey protects', async () => {
