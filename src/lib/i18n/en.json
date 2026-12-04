@@ -168,6 +168,7 @@
   },
   "loginDialog": {
     "login_methods_hint": "Choose a login method",
+    "login_with_secret": "Log in with a secret key",
     "input_secret": "Secret Key",
     "hint_input_secret": "Enter a secret key starting with nsec1 or ncryptsec1",
     "input_public_key": "Log in with a public key",

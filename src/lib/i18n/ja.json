@@ -168,6 +168,7 @@
   },
   "loginDialog": {
     "login_methods_hint": "ログイン方法を選択",
+    "login_with_secret": "秘密鍵でログイン",
     "input_secret": "秘密鍵",
     "hint_input_secret": "nsec1 または ncryptsec1 から始まる秘密鍵を入力",
     "input_public_key": "公開鍵でログイン",

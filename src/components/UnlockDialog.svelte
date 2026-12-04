@@ -231,18 +231,24 @@
 >
     <div class="unlock-content">
         <div class="unlock-heading">
-            <div class="lock-icon svg-icon" aria-hidden="true"></div>
             <h2>{$_("unlockDialog.title")}</h2>
+            <p class="unlock-description">
+                {description}
+            </p>
         </div>
-        <div class="account-label">
-            {#if displayName}
-                <span class="account-name" title={displayName}>{displayName}</span>
-            {/if}
-            <span class="account-npub">{formatShortNpub(pubkeyHex)}</span>
+
+        <!-- The locked account, shown as a card like the login methods. -->
+        <div class="account-card">
+            <span class="account-icon-tile" aria-hidden="true">
+                <span class="lock-icon svg-icon"></span>
+            </span>
+            <div class="account-label">
+                {#if displayName}
+                    <span class="account-name" title={displayName}>{displayName}</span>
+                {/if}
+                <span class="account-npub">{formatShortNpub(pubkeyHex)}</span>
+            </div>
         </div>
-        <p class="unlock-description">
-            {description}
-        </p>
 
         {#if canUsePasskey}
             <Button
@@ -398,14 +404,41 @@
 
     .unlock-heading {
         display: flex;
+        flex-direction: column;
         align-items: center;
-        justify-content: center;
-        gap: 6px;
+        gap: 4px;
+        margin-bottom: 4px;
+        text-align: center;
     }
 
     .unlock-heading h2 {
         margin: 0;
-        font-size: 1.25rem;
+        font-size: 1.4rem;
+        font-weight: 700;
+    }
+
+    .account-card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+        padding: 10px 12px;
+        background: var(--dialog-bg2);
+        border: 1px solid var(--border-hr);
+    }
+
+    .account-icon-tile {
+        flex: 0 0 44px;
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        background: color-mix(in srgb, var(--theme) 16%, transparent);
+
+        .svg-icon {
+            --svg: var(--theme);
+            --icon-size: 26px;
+        }
     }
 
     .xmark-icon {
@@ -414,16 +447,13 @@
 
     .lock-icon {
         mask-image: url("/icons/key_vertical_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
-        width: 28px;
-        height: 28px;
-        flex: 0 0 28px;
     }
 
     .account-label {
         display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
-        gap: 4px 8px;
+        flex-direction: column;
+        gap: 2px;
+        flex: 1;
         min-width: 0;
     }
 
@@ -433,12 +463,14 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+        font-size: 1.05rem;
         font-weight: 600;
     }
 
     .account-npub {
         font-family: monospace;
-        color: var(--text-muted);
+        font-size: 0.85rem;
+        color: var(--text-light);
     }
 
     .unlock-description,
@@ -447,9 +479,14 @@
         overflow-wrap: anywhere;
     }
 
+    .unlock-description {
+        color: var(--text-light);
+        font-size: 0.9rem;
+    }
+
     .unlock-hint {
+        color: var(--text-light);
         font-size: 0.85rem;
-        opacity: 0.8;
     }
 
     form {
@@ -481,6 +518,10 @@
         display: flex;
         align-items: center;
         gap: 6px;
+
+        input {
+            accent-color: var(--theme);
+        }
     }
 
     .unlock-error {
@@ -503,8 +544,8 @@
         display: flex;
         align-items: center;
         gap: 8px;
+        color: var(--text-light);
         font-size: 0.85rem;
-        opacity: 0.8;
     }
 
     .unlock-divider::before,
@@ -524,7 +565,8 @@
 
     .other-accounts-label {
         margin: 0;
-        font-size: 0.875rem;
+        color: var(--text-light);
+        font-size: 0.85rem;
         font-weight: 600;
     }
 
@@ -543,15 +585,29 @@
         gap: 8px;
         width: 100%;
         min-width: 0;
-        min-height: 50px;
-        padding: 6px 8px;
-        border: none;
-        border-radius: 8px;
-        background-color: var(--btn-bg);
+        min-height: 56px;
+        padding: 8px 12px;
+        border: 1px solid var(--border-hr);
+        background-color: var(--dialog-bg2);
         color: inherit;
         font: inherit;
         text-align: start;
         cursor: pointer;
+        transition:
+            border-color 0.15s,
+            background-color 0.15s;
+
+        @media (hover: hover) and (pointer: fine) {
+            &:hover:not(:disabled) {
+                border-color: var(--theme);
+                background-color: color-mix(in srgb, var(--dialog-bg2), var(--theme) 8%);
+            }
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--theme);
+            outline-offset: 2px;
+        }
 
         &:disabled {
             cursor: default;
@@ -621,5 +677,21 @@
         width: 100%;
         min-height: 50px;
         justify-content: center;
+    }
+
+    /* A quiet outlined button, so the green unlock action stays the main one. */
+    :global(.ehagaki-app-root .unlock-dialog button.another-method-btn) {
+        --btn-bg: transparent;
+        --text: var(--text);
+        border: 1px solid var(--border-hr);
+        color: var(--text);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        :global(.ehagaki-app-root .unlock-dialog button.another-method-btn:hover:not(:disabled)) {
+            border-color: var(--theme);
+            background: color-mix(in srgb, transparent, var(--theme) 8%);
+            color: var(--text);
+        }
     }
 </style>

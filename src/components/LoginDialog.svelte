@@ -484,7 +484,7 @@
         display: flex;
         align-items: center;
         text-align: center;
-        margin: 16px 0;
+        margin: 18px 0 14px;
         width: 100%;
     }
 
@@ -498,8 +498,8 @@
 
     .divider span {
         color: var(--text-light);
-        padding: 0 16px;
-        font-size: 1rem;
+        padding: 0 12px;
+        font-size: 0.85rem;
     }
 
     :global(input.u-control, button.u-control) {
@@ -511,7 +511,7 @@
     }
 
     @media (min-width: 601px) {
-        :global(.save-btn.u-control, .bunker-connect-btn.u-control) {
+        :global(.bunker-connect-btn.u-control) {
             width: 120px;
         }
     }
