@@ -1,0 +1,12 @@
+import { Nip46Service, type Nip46ClientMetadata } from './nip46Service';
+import { EHAGAKI_APP_NAME } from './tags/clientTag';
+
+/** How eHagaki introduces itself to remote signers. */
+export const EHAGAKI_NIP46_CLIENT_METADATA: Nip46ClientMetadata = {
+    name: EHAGAKI_APP_NAME,
+    url: 'https://lokuyow.github.io/ehagaki/',
+    image: 'https://lokuyow.github.io/ehagaki/ehagaki_icon.webp',
+};
+
+/** The app's NIP-46 remote signer service. */
+export const nip46Service = new Nip46Service({ clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA });

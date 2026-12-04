@@ -523,7 +523,8 @@ describe('AuthService.authenticateWithNip07', () => {
         storage.setItem(getNip46SessionStorageKey(pubkeyHex), 'session');
         storage.setItem(STORAGE_KEYS.NOSTR_PROFILE + pubkeyHex, 'profile');
         storage.setItem(STORAGE_KEYS.NOSTR_RELAYS + pubkeyHex, 'relays');
-        const { nip46Service, Nip46Service } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
+        const { Nip46Service } = await import('../../lib/nip46Service');
         vi.mocked(Nip46Service.clearSession).mockImplementation((targetStorage, targetPubkey) => {
             targetStorage.removeItem(getNip46SessionStorageKey(targetPubkey));
         });
@@ -552,7 +553,8 @@ describe('AuthService.authenticateWithNip07', () => {
         deps.localStorage = storage;
         const accountManager = new AccountManager({ localStorage: storage, console: deps.console });
         accountManager.addAccount(pubkeyHex, 'nip46');
-        const { nip46Service, Nip46Service } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
+        const { Nip46Service } = await import('../../lib/nip46Service');
         vi.mocked(nip46Service.disconnect).mockRejectedValueOnce(new Error('disconnect failed'));
         vi.mocked(Nip46Service.clearSession).mockImplementationOnce(() => {
             throw new Error('storage failed');
@@ -585,7 +587,7 @@ describe('AuthService.authenticateWithNip46', () => {
 
     it('Bunker URL接続成功でsetNip46Auth + session保存 + addAccount', async () => {
         const validPubkey = 'ab'.repeat(32);
-        const { nip46Service } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
         vi.mocked(nip46Service.connect).mockResolvedValue(validPubkey);
         vi.mocked(nip46Service.saveSession).mockImplementation(() => { });
 
@@ -606,7 +608,7 @@ describe('AuthService.authenticateWithNip46', () => {
     });
 
     it('接続失敗でエラーを返す', async () => {
-        const { nip46Service } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
         const sentinel = 'Connection timeout with bunker secret';
         const error = new Error(sentinel);
         error.stack = `stack:${sentinel}`;
@@ -625,7 +627,7 @@ describe('AuthService.authenticateWithNip46', () => {
 
     it('nostrconnect 待機成功は pubkey を返し、認証状態はまだ確定しない', async () => {
         const validPubkey = 'cd'.repeat(32);
-        const { nip46Service } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
         vi.mocked(nip46Service.startNostrConnect).mockResolvedValue({
             connectionUri: 'nostrconnect://client-pubkey?relay=wss://relay',
             ready: Promise.resolve(),
@@ -655,7 +657,7 @@ describe('AuthService.authenticateWithNip46', () => {
 
     it('nostrconnect 認証確定は App 側の current operation 確認後に実行できる', async () => {
         const validPubkey = 'cd'.repeat(32);
-        const { nip46Service } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
         vi.mocked(nip46Service.saveSession).mockImplementation(() => { });
 
         const service = new AuthService(mockDependencies);
@@ -674,7 +676,7 @@ describe('AuthService.authenticateWithNip46', () => {
     });
 
     it('nostrconnect 待機失敗で error を返す', async () => {
-        const { nip46Service } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
         vi.mocked(nip46Service.startNostrConnect).mockResolvedValue({
             connectionUri: 'nostrconnect://client-pubkey?relay=wss://relay',
             ready: Promise.resolve(),
@@ -700,7 +702,7 @@ describe('AuthService.authenticateWithNip46', () => {
     it('nostrconnect pending ready / handshakeStarted をそのまま公開する', async () => {
         const ready = Promise.resolve();
         const handshakeStarted = Promise.resolve();
-        const { nip46Service } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
         vi.mocked(nip46Service.startNostrConnect).mockResolvedValue({
             connectionUri: 'nostrconnect://client-pubkey?relay=wss://relay',
             ready,
@@ -719,7 +721,7 @@ describe('AuthService.authenticateWithNip46', () => {
     it('nostrconnect connectionUri は ready 後の最新値を参照する', async () => {
         let connectionUri = 'nostrconnect://client-pubkey?relay=wss%3A%2F%2Finitial';
         const ready = Promise.resolve();
-        const { nip46Service } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
         vi.mocked(nip46Service.startNostrConnect).mockResolvedValue({
             get connectionUri() {
                 return connectionUri;

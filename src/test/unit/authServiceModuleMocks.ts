@@ -6,7 +6,7 @@ vi.mock('nip07-awaiter', () => ({
     isNostr: vi.fn().mockReturnValue(false),
 }));
 
-vi.mock('../../lib/nip46Service', () => ({
+vi.mock('../../lib/appNip46Service', () => ({
     nip46Service: {
         connect: vi.fn(),
         startNostrConnect: vi.fn(),
@@ -23,6 +23,9 @@ vi.mock('../../lib/nip46Service', () => ({
         getUserPubkey: vi.fn().mockReturnValue(null),
         saveSession: vi.fn(),
     },
+}));
+
+vi.mock('../../lib/nip46Service', () => ({
     Nip46Service: {
         loadSession: vi.fn().mockReturnValue(null),
         clearSession: vi.fn(),

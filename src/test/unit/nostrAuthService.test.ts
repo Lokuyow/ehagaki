@@ -50,7 +50,7 @@ vi.mock('../../lib/appAuthSession', async () => {
 });
 
 // nip46Service をモック
-vi.mock('../../lib/nip46Service', () => ({
+vi.mock('../../lib/appNip46Service', () => ({
     nip46Service: {
         getSignerForSession: vi.fn().mockResolvedValue(null),
     },
@@ -212,7 +212,7 @@ describe('NostrAuthService', () => {
 
         it('NIP-46接続時にnip46Signer使用→トークン生成', async () => {
             const { authState } = await import('../../stores/authStore.svelte');
-            const { nip46Service } = await import('../../lib/nip46Service');
+            const { nip46Service } = await import('../../lib/appNip46Service');
             (authState as any).value = { ...authState.value, type: 'nip46' };
             vi.mocked(nip46Service.getSignerForSession).mockResolvedValue({
                 signEvent: vi.fn().mockResolvedValue({ id: 'nip46-signed', sig: 'sig' }),
@@ -241,7 +241,7 @@ describe('NostrAuthService', () => {
 
         it('NIP-46認証状態で共有signer取得完了を待ってからトークン生成', async () => {
             const { authState } = await import('../../stores/authStore.svelte');
-            const { nip46Service } = await import('../../lib/nip46Service');
+            const { nip46Service } = await import('../../lib/appNip46Service');
 
             (authState as any).value = { ...authState.value, type: 'nip46' };
             vi.mocked(nip46Service.getSignerForSession).mockResolvedValue({
@@ -263,7 +263,7 @@ describe('NostrAuthService', () => {
 
         it('NIP-46以外の認証ではstaleなnip46 signerを使わない', async () => {
             const { authState } = await import('../../stores/authStore.svelte');
-            const { nip46Service } = await import('../../lib/nip46Service');
+            const { nip46Service } = await import('../../lib/appNip46Service');
 
             (authState as any).value = { ...authState.value, type: 'parentClient' };
             vi.mocked(nip46Service.getSignerForSession).mockResolvedValue({
@@ -281,7 +281,7 @@ describe('NostrAuthService', () => {
 
         it('NIP-46 signerを取得できない場合はAuthentication requiredになる', async () => {
             const { authState } = await import('../../stores/authStore.svelte');
-            const { nip46Service } = await import('../../lib/nip46Service');
+            const { nip46Service } = await import('../../lib/appNip46Service');
 
             (authState as any).value = { ...authState.value, type: 'nip46' };
             vi.mocked(nip46Service.getSignerForSession).mockResolvedValue(null);
@@ -298,7 +298,7 @@ describe('NostrAuthService', () => {
 
         it('NIP-46 signer取得待機中のログアウト後は取得済みsignerを使用しない', async () => {
             const { authState } = await import('../../stores/authStore.svelte');
-            const { nip46Service } = await import('../../lib/nip46Service');
+            const { nip46Service } = await import('../../lib/appNip46Service');
             const { getToken } = await import('nostr-tools/nip98');
             const deferred = createDeferred<any>();
             (authState as any).value = {
@@ -327,7 +327,7 @@ describe('NostrAuthService', () => {
 
         it('NIP-46 signer取得待機中のアカウント切替後は取得済みsignerを使用しない', async () => {
             const { authState } = await import('../../stores/authStore.svelte');
-            const { nip46Service } = await import('../../lib/nip46Service');
+            const { nip46Service } = await import('../../lib/appNip46Service');
             const { getToken } = await import('nostr-tools/nip98');
             const deferred = createDeferred<any>();
             (authState as any).value = {
@@ -356,7 +356,7 @@ describe('NostrAuthService', () => {
 
         it('NIP-46 signer取得待機中のoperation abortは共有signerを壊さず即時rejectする', async () => {
             const { authState } = await import('../../stores/authStore.svelte');
-            const { nip46Service } = await import('../../lib/nip46Service');
+            const { nip46Service } = await import('../../lib/appNip46Service');
             const { getToken } = await import('nostr-tools/nip98');
             const controller = new AbortController();
             const deferredSigner = createDeferred<any>();
@@ -452,7 +452,7 @@ describe('NostrAuthService', () => {
 
         it('NIP-46 Blossom認証も共有signer取得APIでkind 24242を署名する', async () => {
             const { authState } = await import('../../stores/authStore.svelte');
-            const { nip46Service } = await import('../../lib/nip46Service');
+            const { nip46Service } = await import('../../lib/appNip46Service');
             const signEvent = vi.fn(async (event) => ({
                 ...event,
                 id: 'blossom-event-id',

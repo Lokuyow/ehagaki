@@ -310,7 +310,7 @@ describe('Nip07AuthService', () => {
 
 // --- AuthService NIP-07認証テスト ---
 
-vi.mock('../../lib/nip46Service', () => ({
+vi.mock('../../lib/appNip46Service', () => ({
     nip46Service: {
         connect: vi.fn(),
         reconnect: vi.fn(),
@@ -320,6 +320,9 @@ vi.mock('../../lib/nip46Service', () => ({
         getUserPubkey: vi.fn().mockReturnValue(null),
         saveSession: vi.fn(),
     },
+}));
+
+vi.mock('../../lib/nip46Service', () => ({
     Nip46Service: {
         loadSession: vi.fn().mockReturnValue(null),
         clearSession: vi.fn(),

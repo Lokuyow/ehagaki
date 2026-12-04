@@ -26,7 +26,7 @@
   import { getAppRuntimeEnvironment } from '../lib/appRuntimeEnvironment';
   import { isReactionComposing } from '../lib/editor/reactionInput';
   import { resetPostStatus } from '../stores/editorStore.svelte';
-  import { nip46Service } from "../lib/nip46Service";
+  import { nip46Service } from "../lib/appNip46Service";
   import { parentClientAuthService } from "../lib/parentClientAuthService";
   import { sanitizeDraftHtml } from "../lib/draftHtmlSanitizer";
   import {

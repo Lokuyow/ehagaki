@@ -5,19 +5,20 @@ import { describe, expect, it } from "vitest";
  * Login modules meant to move into a shared package later. They take the
  * session and services from their callers instead of the app's Svelte stores
  * and singletons; the app binds them in `appAuthSession.ts`,
- * `appAuthService.ts` and `appNostrAuth.ts`.
+ * `appAuthService.ts`, `appNostrAuth.ts` and `appNip46Service.ts`.
  */
 const LOGIN_CORE_MODULES = [
     "src/lib/authService.ts",
     "src/lib/authServiceRuntime.ts",
     "src/lib/keyManager.svelte.ts",
     "src/lib/nostrAuthService.ts",
+    "src/lib/nip46Service.ts",
     ...readdirSync("src/lib/auth").map((file) => `src/lib/auth/${file}`),
     ...readdirSync("src/lib/nip46").map((file) => `src/lib/nip46/${file}`),
 ];
 
 const STORE_IMPORT = /from\s+["'][^"']*\/stores\//;
-const APP_BINDING_IMPORT = /from\s+["']\.{1,2}\/(?:[^"']*\/)?app(?:AuthSession|AuthService|NostrAuth)["']/;
+const APP_BINDING_IMPORT = /from\s+["']\.{1,2}\/(?:[^"']*\/)?app(?:AuthSession|AuthService|NostrAuth|Nip46Service)["']/;
 /** The app's runtime settings, storage and name, which callers pass in instead. */
 const APP_CONFIG_IMPORT = /from\s+["'][^"']*\/(?:appRuntimeEnvironment|appStorage|tags\/clientTag)["']/;
 /** Value imports of the app's service instances (type-only imports are fine). */

@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
-    EHAGAKI_NIP46_CLIENT_METADATA,
     Nip46SignerAdapter,
     Nip46Service,
     NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS,
@@ -12,6 +11,7 @@ import {
     normalizeSupportedNip46FinalRelay,
     sanitizeNip46NostrConnectRelays,
 } from '../../lib/nip46Service';
+import { EHAGAKI_NIP46_CLIENT_METADATA } from '../../lib/appNip46Service';
 import { DECOMMISSIONED_RELAYS } from '../../lib/relayLists';
 import { createDeferred } from '../deferredTestUtils';
 import type { Nip46SessionData } from '../../lib/types';

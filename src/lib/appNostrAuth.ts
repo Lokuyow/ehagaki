@@ -1,7 +1,7 @@
 import { seckeySigner } from "@rx-nostr/crypto";
 import type { Authenticator } from "rx-nostr";
 import { keyManager } from "./appAuthSession";
-import { nip46Service } from "./nip46Service";
+import { nip46Service } from "./appNip46Service";
 import { nosskeySignerForSession } from "./nosskeyService.svelte";
 import {
     createNip42Authenticator,

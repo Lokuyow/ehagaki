@@ -23,7 +23,7 @@ vi.mock('../../lib/signedEventResultValidator', async (importOriginal) => ({
     validateSignedEventResult: (_template: unknown, signedEvent: unknown) => signedEvent,
 }));
 
-vi.mock('../../lib/nip46Service', () => ({
+vi.mock('../../lib/appNip46Service', () => ({
     nip46Service: {
         hasRecoverableSession: vi.fn(() => true),
         ensureConnection: nip46RuntimeMocks.ensureConnection,

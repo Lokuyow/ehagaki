@@ -29,7 +29,7 @@
   import { profileMetadataCache } from "./lib/profileMetadataCache.svelte";
   import { provideProfileMentionPreview } from "./lib/profileMentionPreviewContext";
   import { createProfileMentionPreviewProfiles } from "./lib/profileMentionPreviewProfiles.svelte";
-  import { nip46Service } from "./lib/nip46Service";
+  import { nip46Service } from "./lib/appNip46Service";
   import { parentClientAuthService } from "./lib/parentClientAuthService";
   import { embedComposerContextService } from "./lib/embedComposerContextService";
   import { embedIndexedDbService } from "./lib/embedIndexedDbService";

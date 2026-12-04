@@ -40,7 +40,7 @@ function resolveHostOwnedLiteFullOnlyImports() {
         "../lib/postManager",
         "../lib/postReactionService",
         "../lib/reactionMediaController",
-        "../lib/nip46Service",
+        "../lib/appNip46Service",
         "../lib/parentClientAuthService",
         "../lib/postHistoryMediaPersistence",
         "../lib/storage/postHistoryRepository",

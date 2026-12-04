@@ -286,14 +286,15 @@ describe('AuthService.restoreAccount', () => {
         resolvePublicKey?.(NIP07_PUBKEY);
         await Promise.resolve();
         expect(nip07Deps.setNip07Auth).not.toHaveBeenCalled();
-        const { nip46Service } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
         const { parentClientAuthService } = await import('../../lib/parentClientAuthService');
         expect(nip46Service.restoreSessionInBackground).not.toHaveBeenCalled();
         expect(parentClientAuthService.reconnect).not.toHaveBeenCalled();
     });
 
     it('NIP-46: 保存session identity mismatchではreconnectを開始しない', async () => {
-        const { nip46Service, Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
+        const { Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
         vi.mocked(Nip46ServiceClass.loadSession).mockReturnValue(
             createMockNip46Session(NIP07_PUBKEY),
         );
@@ -308,7 +309,8 @@ describe('AuthService.restoreAccount', () => {
     });
 
     it('NIP-46: reconnect失敗ではpartial runtimeをcleanupする', async () => {
-        const { nip46Service, Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
+        const { Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
         vi.mocked(Nip46ServiceClass.loadSession).mockReturnValue(createMockNip46Session(NIP46_PUBKEY));
         vi.mocked(nip46Service.restoreSessionInBackground).mockRejectedValue(new Error('reconnect failed'));
         const service = createManagedService(mockDependencies, NIP46_PUBKEY, 'nip46');
@@ -322,7 +324,8 @@ describe('AuthService.restoreAccount', () => {
     });
 
     it('NIP-46: reconnect戻り値の契約不一致ではpartial runtimeをcleanupする', async () => {
-        const { nip46Service, Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
+        const { Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
         vi.mocked(Nip46ServiceClass.loadSession).mockReturnValue(createMockNip46Session(NIP46_PUBKEY));
         vi.mocked(nip46Service.restoreSessionInBackground).mockResolvedValue(NIP07_PUBKEY);
         const service = createManagedService(mockDependencies, NIP46_PUBKEY, 'nip46');
@@ -337,7 +340,8 @@ describe('AuthService.restoreAccount', () => {
     });
 
     it('NIP-46: late account record不一致ではpartial runtimeをcleanupする', async () => {
-        const { nip46Service, Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
+        const { Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
         vi.mocked(Nip46ServiceClass.loadSession).mockReturnValue(createMockNip46Session(NIP46_PUBKEY));
         vi.mocked(nip46Service.restoreSessionInBackground).mockResolvedValue(NIP46_PUBKEY);
         let checks = 0;
@@ -357,7 +361,8 @@ describe('AuthService.restoreAccount', () => {
     });
 
     it('NIP-46: 保存整合性とreconnect契約一致後だけbindとauth stateを反映する', async () => {
-        const { nip46Service, Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
+        const { Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
         const session = createMockNip46Session(NIP46_PUBKEY);
         vi.mocked(Nip46ServiceClass.loadSession).mockReturnValue(session);
         vi.mocked(nip46Service.restoreSessionInBackground).mockResolvedValue(NIP46_PUBKEY);
@@ -375,7 +380,8 @@ describe('AuthService.restoreAccount', () => {
     });
 
     it('NIP-46: signerの応答を待たないbackground restoreへ保存先を渡して復元する', async () => {
-        const { nip46Service, Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
+        const { Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
         const session = createMockNip46Session(NIP46_PUBKEY);
         vi.mocked(Nip46ServiceClass.loadSession).mockReturnValue(session);
         vi.mocked(nip46Service.restoreSessionInBackground).mockResolvedValue(NIP46_PUBKEY);
@@ -393,7 +399,8 @@ describe('AuthService.restoreAccount', () => {
     });
 
     it('NIP-46: persistence失敗ではpartial runtimeをcleanupしauth stateを反映しない', async () => {
-        const { nip46Service, Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
+        const { nip46Service } = await import('../../lib/appNip46Service');
+        const { Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
         vi.mocked(Nip46ServiceClass.loadSession).mockReturnValue(createMockNip46Session(NIP46_PUBKEY));
         vi.mocked(nip46Service.restoreSessionInBackground).mockResolvedValue(NIP46_PUBKEY);
         vi.mocked(nip46Service.bindSessionPersistence).mockImplementation(() => {

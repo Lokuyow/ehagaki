@@ -3,7 +3,7 @@ import type { AuthServiceDependencies, Nip46SessionData, ParentClientSessionData
 import type { AuthSessionSink } from '../../lib/auth/authSessionSink';
 import { MockStorage, MockKeyManager } from '../helpers';
 // Test files mock these modules (authServiceModuleMocks.ts); the mocks are injected here.
-import { nip46Service } from '../../lib/nip46Service';
+import { nip46Service } from '../../lib/appNip46Service';
 import { parentClientAuthService } from '../../lib/parentClientAuthService';
 
 export function createMockAuthSessionSink(): AuthSessionSink {

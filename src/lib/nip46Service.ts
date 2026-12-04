@@ -12,7 +12,6 @@ import { FIRST_REACHABLE_RELAY_CONNECTION_LOG_MESSAGES, NEGOTIATED_FINAL_RELAY_C
 import { NIP46_LIVE_IDENTITY_INVALID_MESSAGE, NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE, type Nip46ClientMetadata, createLiveIdentityAuthChallenge, isValidNip46UserPubkey, readLiveNip46UserPubkey, readSessionLiveNip46UserPubkey, createNostrConnectBunkerSigner, closeNostrConnectTemporarySigner, getNostrConnectPublicKeyWithTimeout, isNostrConnectPublicKeyTimeoutError } from './nip46/identity';
 import { Nip46SignerAdapter } from './nip46/signerAdapter';
 import { clearNip46Session, loadNip46Session, writeNip46Session } from './nip46/sessionStorage';
-import { EHAGAKI_APP_NAME } from './tags/clientTag';
 
 export { BUNKER_REGEX } from 'nostr-tools/nip46';
 export { NIP46_REQUESTED_PERMISSIONS, NIP46_REQUESTED_PERMS } from './nip46/permissions';
@@ -1544,12 +1543,3 @@ export class Nip46Service {
         clearNip46Session(storage, pubkeyHex);
     }
 }
-
-/** How eHagaki introduces itself to remote signers. */
-export const EHAGAKI_NIP46_CLIENT_METADATA: Nip46ClientMetadata = {
-    name: EHAGAKI_APP_NAME,
-    url: 'https://lokuyow.github.io/ehagaki/',
-    image: 'https://lokuyow.github.io/ehagaki/ehagaki_icon.webp',
-};
-
-export const nip46Service = new Nip46Service({ clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA });
