@@ -1,4 +1,5 @@
 import { nosskeySignerForSession, nosskeyErrorMessage } from "./nosskeyService.svelte";
+import { resolveSessionSigner } from "./auth/sessionSigner";
 import { followPostHistoryDelivery } from "./storage/postHistoryDeliveryReceipt";
 import { seckeySigner } from "@rx-nostr/crypto";
 import type { EventTemplate } from "nostr-tools";
@@ -92,22 +93,18 @@ export class PostRepostService {
             if (!hints.length) return { success: false, error: "repost_relay_missing" };
             const writeRelays = RelayConfigUtils.sanitizeExternalRelayUrls(this.deps.getWriteRelays());
             if (!writeRelays.length) return { success: false, error: "no_write_relays" };
-            let signer: Signer | null | undefined;
-            if (auth.type === "nip07") signer = this.deps.getNip07Signer();
-            else if (auth.type === "nip46") signer = await this.deps.getNip46Signer(pubkey);
-            else if (auth.type === "parentClient") signer = this.deps.getParentClientSigner();
-            else if (auth.type === "nosskey") signer = nosskeySignerForSession(this.deps.authStateStore, auth, () => params.isCurrent?.() !== false);
-            else if (auth.type === "nsec") {
-                const key = this.deps.keyManager.getFromStore() || this.deps.keyManager.loadFromStorage(pubkey);
-                if (key) signer = this.deps.seckeySignerFn(key);
-            } else if (auth.type !== "none") {
-                auth.type satisfies never;
-            }
+            const resolution = await resolveSessionSigner({ auth, pubkey, isActive: () => params.isCurrent?.() !== false,
+                getCurrentAuth: () => this.deps.authStateStore.value,
+                providers: { nip07: this.deps.getNip07Signer, nip46: this.deps.getNip46Signer,
+                    parentClient: this.deps.getParentClientSigner,
+                    nosskey: (snapshot, isActive) => nosskeySignerForSession(this.deps.authStateStore, snapshot, isActive),
+                    getSecretKey: (owner) => this.deps.keyManager.getFromStore() || this.deps.keyManager.loadFromStorage(owner),
+                    createSecretKeySigner: this.deps.seckeySignerFn } });
             assertCurrent();
-            if (!signer?.signEvent) return { success: false, error: "nostr_sign_event_not_supported" };
+            if (!resolution.ok) return { success: false, error: "nostr_sign_event_not_supported" };
             const template = buildRepostEvent(target.event, pubkey, hints[0]!, Math.floor(this.deps.now() / 1000), this.deps.getClientTag());
             const prepared = prepareSignedEventTemplate(template);
-            const result = await signer.signEvent(prepared.signerTemplate);
+            const result = await resolution.signer.signEvent(prepared.signerTemplate);
             assertCurrent();
             const signed = validateSignedEventResult(prepared.expectedTemplate, result, pubkey);
             const verified = attestFullyVerifiedPostHistoryRawEvent(signed);

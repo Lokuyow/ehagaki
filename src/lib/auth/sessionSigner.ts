@@ -1,0 +1,161 @@
+import type { EventTemplate } from "nostr-tools";
+import type { AuthState } from "../types";
+
+/**
+ * Picks the signer for the current login, the one rule shared by posting,
+ * deletion, reactions, reposts and upload/relay authorization.
+ *
+ * This module is the boundary planned for the reusable login core (see
+ * docs/AUTH_ARCHITECTURE.md): it imports no store, singleton or window, and
+ * every login-specific lookup comes in through `providers`.
+ *
+ * - NIP-07 signs with the extension; without `signEvent` it fails instead of
+ *   falling back to a stored secret key.
+ * - NIP-46 waits for the provider, then re-checks that the same NIP-46 session
+ *   is still current.
+ * - Parent-client, Nosskey and stored-key logins use their provider's signer.
+ *
+ * Only a provider that returns a promise (the NIP-46 remote signer lookup)
+ * makes the result a promise. Every other login resolves synchronously, so a
+ * caller that signs right away keeps signing in the same turn.
+ *
+ * Provider errors are thrown as they are so each caller keeps its own error
+ * handling. Callers still check session liveness around signing and validate
+ * the signed event against the session pubkey.
+ */
+
+/** The NIP-07-compatible subset every login method resolves to. */
+export interface SessionSigner {
+    getPublicKey(): Promise<string>;
+    signEvent(template: EventTemplate): Promise<unknown>;
+}
+
+/** A provider's signer before resolution; either method may be missing. */
+export interface SessionSignerCandidate {
+    getPublicKey?: () => Promise<string>;
+    signEvent?: (template: EventTemplate) => Promise<unknown>;
+}
+
+export type SessionSignerSource = "nip07" | "nip46" | "parentClient" | "secretKey" | "nosskey";
+
+export type SessionSignerError =
+    | "nostr_sign_event_not_supported"
+    | "nip46_signer_not_available"
+    | "parent_client_signer_not_available"
+    | "nosskey_signer_not_available"
+    | "key_not_found";
+
+export type SessionSignerResolution =
+    | { ok: true; source: SessionSignerSource; signer: SessionSigner }
+    | { ok: false; error: SessionSignerError };
+
+type MaybeSigner = SessionSignerCandidate | null | undefined;
+
+export interface SessionSignerProviders {
+    nip07: () => MaybeSigner;
+    nip46: (pubkey: string) => MaybeSigner | Promise<MaybeSigner>;
+    parentClient: () => MaybeSigner;
+    nosskey: (auth: AuthState, isActive: () => boolean) => MaybeSigner;
+    getSecretKey: (pubkey: string) => string | null | undefined;
+    createSecretKeySigner: (secretKey: string) => SessionSignerCandidate;
+}
+
+export interface ResolveSessionSignerParams {
+    /** The auth snapshot the operation started with. */
+    auth: AuthState;
+    /** The session pubkey the signer must belong to. */
+    pubkey: string;
+    /** Reads the live auth state for the NIP-46 re-check after awaiting. */
+    getCurrentAuth: () => Pick<AuthState, "isAuthenticated" | "type" | "pubkey">;
+    /** Extra liveness condition handed to signers that check it per request. */
+    isActive?: () => boolean;
+    providers: SessionSignerProviders;
+}
+
+function bindSigner(
+    candidate: MaybeSigner,
+    source: SessionSignerSource,
+    sessionPubkey: string,
+    missingSignerError: SessionSignerError,
+): SessionSignerResolution {
+    if (!candidate) return { ok: false, error: missingSignerError };
+    const { signEvent, getPublicKey } = candidate;
+    if (typeof signEvent !== "function") return { ok: false, error: "nostr_sign_event_not_supported" };
+    return {
+        ok: true,
+        source,
+        signer: {
+            getPublicKey: typeof getPublicKey === "function"
+                ? getPublicKey.bind(candidate)
+                : async () => sessionPubkey,
+            signEvent: signEvent.bind(candidate),
+        },
+    };
+}
+
+function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
+    return typeof (value as { then?: unknown } | null | undefined)?.then === "function";
+}
+
+export function resolveSessionSigner(
+    params: ResolveSessionSignerParams,
+): SessionSignerResolution | Promise<SessionSignerResolution> {
+    const { auth, pubkey, providers } = params;
+    const isActive = params.isActive ?? (() => true);
+
+    switch (auth.type) {
+        case "nip07":
+            return bindSigner(providers.nip07(), "nip07", pubkey, "nostr_sign_event_not_supported");
+
+        case "nip46": {
+            const recheck = (signer: MaybeSigner): SessionSignerResolution => {
+                const current = params.getCurrentAuth();
+                if (!current.isAuthenticated || current.type !== "nip46" || current.pubkey !== pubkey) {
+                    return { ok: false, error: "nip46_signer_not_available" };
+                }
+                return bindSigner(signer, "nip46", pubkey, "nip46_signer_not_available");
+            };
+            const signer = providers.nip46(pubkey);
+            return isPromiseLike(signer) ? Promise.resolve(signer).then(recheck) : recheck(signer);
+        }
+
+        case "parentClient":
+            return bindSigner(
+                providers.parentClient(),
+                "parentClient",
+                pubkey,
+                "parent_client_signer_not_available",
+            );
+
+        case "nosskey":
+            return bindSigner(
+                providers.nosskey(auth, isActive),
+                "nosskey",
+                pubkey,
+                "nosskey_signer_not_available",
+            );
+
+        case "nsec": {
+            const secretKey = providers.getSecretKey(pubkey);
+            if (!secretKey) return { ok: false, error: "key_not_found" };
+            const signer = providers.createSecretKeySigner(secretKey);
+            // A stored key signs for the session pubkey it was looked up by.
+            return bindSigner(
+                { signEvent: signer.signEvent?.bind(signer) },
+                "secretKey",
+                pubkey,
+                "nostr_sign_event_not_supported",
+            );
+        }
+
+        case "npub":
+        case "none":
+            return { ok: false, error: "key_not_found" };
+
+        default: {
+            const unknownAuth: never = auth.type;
+            void unknownAuth;
+            return { ok: false, error: "key_not_found" };
+        }
+    }
+}

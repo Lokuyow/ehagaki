@@ -1,8 +1,8 @@
 import { nosskeySignerForSession } from "./nosskeyService.svelte";
+import { resolveSessionSigner, type SessionSigner } from "./auth/sessionSigner";
 import { isRecord } from "./utils/typeGuards";
 import { seckeySigner } from "@rx-nostr/crypto";
 import type { Authenticator } from "rx-nostr";
-import type { EventTemplate } from "nostr-tools";
 import { makeAuthEvent } from "nostr-tools/nip42";
 import type { Signer } from "nostr-tools/signer";
 import { keyManager } from "./keyManager.svelte";
@@ -23,11 +23,6 @@ import {
 import { encodeBlossomAuthorizationHeader } from "./upload/blossomAuthorization";
 import { awaitUploadOperation, throwIfUploadAborted } from "./upload/uploadOperation";
 import { normalizeBlossomManagementServer, normalizeMediaHash } from "./upload/mediaManagementUtils";
-
-type SessionEventSigner = {
-    getPublicKey: () => Promise<string>;
-    signEvent: (template: EventTemplate) => Promise<unknown>;
-};
 
 // --- NIP-98認証サービス ---
 export class NostrAuthService implements AuthService {
@@ -51,71 +46,41 @@ export class NostrAuthService implements AuthService {
         return this.createSessionBoundSigner(signer, sessionPubkey);
     }
 
-    private async getSessionEventSigner(sessionPubkey: string): Promise<SessionEventSigner> {
+    private async getSessionEventSigner(sessionPubkey: string): Promise<SessionSigner> {
         const auth = authState.value;
         if (!auth.isAuthenticated || auth.pubkey !== sessionPubkey) {
             throw new AuthenticationRequiredError();
         }
 
-        if (auth.type === 'nosskey') {
-            const signer = nosskeySignerForSession(authState, auth, () => !this.operation?.signal?.aborted);
-            if (!signer) throw new AuthenticationRequiredError();
-            return signer;
-        }
-
-        if (auth.type === 'nsec') {
-            // Each candidate key is verified against the session exactly once.
-            const matchesSession = (key: string | null): key is string =>
-                !!key && keyManager.derivePublicKey(key).hex === sessionPubkey;
-            let storedKey = keyManager.getFromStore();
-            if (!matchesSession(storedKey)) {
-                storedKey = keyManager.loadFromStorage(sessionPubkey);
-                if (!matchesSession(storedKey)) throw new AuthenticationRequiredError();
-            }
-            const signer = seckeySigner(storedKey);
-            return {
-                getPublicKey: async () => sessionPubkey,
-                signEvent: async (event) => signer.signEvent(event),
-            };
-        }
-
-        if (auth.type === 'nip46') {
-            return await this.getCurrentNip46Signer(sessionPubkey);
-        }
-
-        if (auth.type === 'parentClient') {
-            const signer = parentClientAuthService.getSigner();
-            if (signer) return signer;
-            throw new AuthenticationRequiredError();
-        }
-
-        if (auth.type === 'nip07') {
-            const nostr = window.nostr;
-            if (!nostr?.signEvent) throw new AuthenticationRequiredError();
-            return {
-                getPublicKey: async () => {
-                    this.assertOperationActive();
-                    const pubkey = typeof nostr.getPublicKey === 'function'
-                        ? await nostr.getPublicKey()
-                        : sessionPubkey;
-                    this.assertOperationActive();
-                    if (pubkey !== sessionPubkey) throw new AuthenticationRequiredError();
-                    return pubkey;
+        const resolution = await resolveSessionSigner({
+            auth,
+            pubkey: sessionPubkey,
+            getCurrentAuth: () => authState.value,
+            isActive: () => !this.operation?.signal?.aborted,
+            providers: {
+                nip07: () => window.nostr,
+                nip46: (pubkey) => nip46Service.getSignerForSession(pubkey),
+                parentClient: () => parentClientAuthService.getSigner(),
+                nosskey: (snapshot, isActive) => nosskeySignerForSession(authState, snapshot, isActive),
+                // Each candidate key is verified against the session exactly once.
+                getSecretKey: (pubkey) => {
+                    const matchesSession = (key: string | null): key is string =>
+                        !!key && keyManager.derivePublicKey(key).hex === pubkey;
+                    const storedKey = keyManager.getFromStore();
+                    if (matchesSession(storedKey)) return storedKey;
+                    const savedKey = keyManager.loadFromStorage(pubkey);
+                    return matchesSession(savedKey) ? savedKey : null;
                 },
-                signEvent: async (event) => {
-                    this.assertOperationActive();
-                    const signed = await nostr.signEvent(event);
-                    this.assertOperationActive();
-                    return signed;
-                },
-            };
-        }
-
-        if (auth.type !== 'none' && auth.type !== 'npub') auth.type satisfies never;
-        throw new AuthenticationRequiredError();
+                createSecretKeySigner: seckeySigner,
+            },
+        });
+        // An abort during the remote signer lookup wins over a session failure.
+        if (auth.type === 'nip46') this.assertOperationActive();
+        if (!resolution.ok) throw new AuthenticationRequiredError();
+        return resolution.signer;
     }
 
-    private createSessionBoundSigner(signer: SessionEventSigner, sessionPubkey: string): Signer {
+    private createSessionBoundSigner(signer: SessionSigner, sessionPubkey: string): Signer {
         return {
             getPublicKey: async () => {
                 this.assertOperationActive();
@@ -151,32 +116,6 @@ export class NostrAuthService implements AuthService {
                 return validated;
             },
         };
-    }
-
-    private async getCurrentNip46Signer(expectedPubkey: string): Promise<SessionEventSigner> {
-        this.assertOperationActive();
-        const authBefore = authState.value;
-        if (
-            !authBefore.isAuthenticated
-            || authBefore.type !== 'nip46'
-            || authBefore.pubkey !== expectedPubkey
-        ) {
-            throw new AuthenticationRequiredError();
-        }
-
-        const signer = await nip46Service.getSignerForSession(expectedPubkey);
-        this.assertOperationActive();
-        const authAfter = authState.value;
-        if (
-            !signer
-            || !authAfter.isAuthenticated
-            || authAfter.type !== 'nip46'
-            || authAfter.pubkey !== expectedPubkey
-        ) {
-            throw new AuthenticationRequiredError();
-        }
-
-        return signer;
     }
 
     async buildAuthHeader(url: string, method: string = "POST", payload?: Record<string, unknown>): Promise<string> {

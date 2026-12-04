@@ -1,5 +1,6 @@
 import { isSameAuthSession } from "./sessionLiveness";
 import { nosskeySignerForSession, nosskeyErrorMessage } from "./nosskeyService.svelte";
+import { resolveSessionSigner } from "./auth/sessionSigner";
 import { seckeySigner } from '@rx-nostr/crypto';
 import type { EventTemplate } from 'nostr-tools';
 import { authState } from '../stores/authStore.svelte';
@@ -69,21 +70,19 @@ export class PostReactionService {
             const hints = RelayConfigUtils.sanitizeExternalRelayUrls(params.relayHints);
             const authorWriteRelaySnapshot = Object.freeze([...params.publisher.captureAuthorWriteRelays()]);
             const template = buildReactionEvent(target.event, pubkey, params.value, hints, Math.floor(this.deps.now() / 1000), this.deps.getClientTag());
-            let signer: Signer | null | undefined;
-            if (auth.type === 'nip07') signer = this.deps.getNip07Signer();
-            else if (auth.type === 'nip46') signer = await this.deps.getNip46Signer(pubkey);
-            else if (auth.type === 'parentClient') signer = this.deps.getParentClientSigner();
-            else if (auth.type === 'nosskey') signer = nosskeySignerForSession(this.deps.authStateStore, auth, isCurrent);
-            else if (auth.type === 'nsec') {
-                const key = this.deps.keyManager.getFromStore() || this.deps.keyManager.loadFromStorage(pubkey);
-                if (key) signer = this.deps.seckeySignerFn(key);
-            } else if (auth.type !== 'none') {
-                auth.type satisfies never;
-            }
+            const resolving = resolveSessionSigner({ auth, pubkey, isActive: isCurrent,
+                getCurrentAuth: () => this.deps.authStateStore.value,
+                providers: { nip07: this.deps.getNip07Signer, nip46: this.deps.getNip46Signer,
+                    parentClient: this.deps.getParentClientSigner,
+                    nosskey: (snapshot, isActive) => nosskeySignerForSession(this.deps.authStateStore, snapshot, isActive),
+                    getSecretKey: (owner) => this.deps.keyManager.getFromStore() || this.deps.keyManager.loadFromStorage(owner),
+                    createSecretKeySigner: this.deps.seckeySignerFn } });
+            // Only the NIP-46 lookup is awaited; other logins start signing in this same turn.
+            const resolution = resolving instanceof Promise ? await resolving : resolving;
             assertCurrent();
-            if (!signer?.signEvent) throw new Error('nostr_sign_event_not_supported');
+            if (!resolution.ok) throw new Error('nostr_sign_event_not_supported');
             const prepared = prepareSignedEventTemplate(template);
-            const signed = await signer.signEvent(prepared.signerTemplate);
+            const signed = await resolution.signer.signEvent(prepared.signerTemplate);
             assertCurrent();
             const event = validateSignedEventResult(prepared.expectedTemplate, signed, pubkey);
             assertCurrent();
