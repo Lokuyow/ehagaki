@@ -32,7 +32,7 @@ import {
     decryptNcryptsec,
     NIP49_ENCRYPT_LOG_N,
     NIP49_KEY_SECURITY_BYTE_INSECURE,
-    NIP49_MIN_PASSWORD_LENGTH,
+    isNip49PasswordLongEnough,
     readNcryptsecParams,
     type Nip49ErrorCode,
     type Nip49KeySecurityByte,
@@ -443,7 +443,7 @@ export class AuthService {
     ): Promise<Nip49Outcome<{ ncryptsec: string }>> {
         const codec = this.runtime.nip49Codec;
         if (!codec) return { ok: false, error: 'nip49_unavailable' };
-        if (!password || [...password.normalize('NFKC')].length < NIP49_MIN_PASSWORD_LENGTH) {
+        if (!password || !isNip49PasswordLongEnough(password)) {
             return { ok: false, error: 'password_too_short' };
         }
 

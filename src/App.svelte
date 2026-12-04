@@ -88,7 +88,7 @@
     clearHostRelayConfig,
     relayConfigSourceStore,
   } from "./stores/relayStore.svelte";
-  import type { RelayConfig } from "./lib/types";
+  import type { RelayConfig, SettingsSecretKeyStorage } from "./lib/types";
   import {
     sharedMediaStore,
     urlQueryContentStore,
@@ -1050,6 +1050,15 @@
       showUnlockDialogStore.set(true);
     },
   });
+
+  // 設定画面から、ログイン中の nsec アカウントの鍵の保存方式を変える
+  const secretKeyStorage: SettingsSecretKeyStorage = {
+    getStatus: (pubkeyHex) => authService.getSecretKeyStatus(pubkeyHex),
+    change: async (pubkeyHex, options) => {
+      const result = await authService.changeSecretKeyStorage(pubkeyHex, options);
+      return result.success ? undefined : (result.error ?? "error_saving");
+    },
+  };
 
   function closeUnlockDialog(): void {
     showUnlockDialogStore.set(false);
@@ -2711,6 +2720,7 @@
           hostRelayConfigActive={relayConfigSourceStore.value === "host"}
           onOpenWelcomeDialog={welcomeDialog.open}
           {rxNostr}
+          {secretKeyStorage}
         />
       {/if}
       <ImageFullscreen

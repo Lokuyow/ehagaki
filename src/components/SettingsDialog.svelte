@@ -45,6 +45,7 @@
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
     import SettingsCompressionSection from "./settings/SettingsCompressionSection.svelte";
     import SettingsUploadDestinationSection from "./settings/SettingsUploadDestinationSection.svelte";
+    import SettingsSecretKeySection from "./settings/SettingsSecretKeySection.svelte";
     import RadioButton from "./RadioButton.svelte";
     import { normalizeHexColor } from "../lib/utils/settingsStorage";
     import {
@@ -60,7 +61,14 @@
         hostRelayConfigActive = false,
         onOpenWelcomeDialog = undefined,
         rxNostr = null,
+        secretKeyStorage = null,
     }: SettingsDialogProps = $props();
+
+    let secretKeyAccountPubkey = $derived(
+        authState.value?.isAuthenticated && authState.value.type === "nsec"
+            ? authState.value.pubkey || null
+            : null,
+    );
 
     type SettingsCategory = "display" | "post" | "media" | "nostr" | "about";
 
@@ -920,6 +928,14 @@
         />
         {#if getAppRuntimeEnvironment().runtimeKind === "standalone"}
             <SettingsLocalRelaySection />
+        {/if}
+        {#if secretKeyStorage && secretKeyAccountPubkey}
+            {#key secretKeyAccountPubkey}
+                <SettingsSecretKeySection
+                    pubkeyHex={secretKeyAccountPubkey}
+                    {secretKeyStorage}
+                />
+            {/key}
         {/if}
         <div class="setting-section">
             <div class="setting-row setting-row-with-note">

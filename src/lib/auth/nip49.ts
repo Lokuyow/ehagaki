@@ -18,6 +18,14 @@ export const NIP49_KEY_SECURITY_BYTE_INSECURE = 0x00;
 
 export const NIP49_MIN_PASSWORD_LENGTH = 8;
 
+/**
+ * Whether a new password is long enough. Characters are counted after NFKC,
+ * the normalization NIP-49 applies before scrypt.
+ */
+export function isNip49PasswordLongEnough(password: string): boolean {
+    return [...password.normalize('NFKC')].length >= NIP49_MIN_PASSWORD_LENGTH;
+}
+
 export type Nip49KeySecurityByte = 0x00 | 0x01 | 0x02;
 
 export interface Nip49EncryptOptions {
