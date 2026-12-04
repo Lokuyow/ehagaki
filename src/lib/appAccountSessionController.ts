@@ -135,12 +135,13 @@ export function createAppAccountSessionController(
     }
 
     async function disposeSession(session: unknown): Promise<void> {
+        // Unpublish the runtime before disposing it. Effects that flush while
+        // this function awaits must see no runtime, never a disposed one.
+        deps.setCurrentRxNostr(undefined);
         try {
             await deps.disposeNostrSession(session);
         } catch {
             deps.logger.error('アカウント切替のNostr runtime cleanupに失敗しました');
-        } finally {
-            deps.setCurrentRxNostr(undefined);
         }
     }
 
