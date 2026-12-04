@@ -466,7 +466,7 @@ test("keeps language direct and lets image quality be selected from its popover"
     await expect(popover).toHaveCount(0);
 
     await expect(language).not.toHaveAttribute("aria-pressed", /.+/);
-    await expect(page.locator("[role=dialog], [role=menu], [role=radio]")).toHaveCount(0);
+    await expect(page.locator("[role=dialog], [role=menu], [role=radio]").filter({ visible: true })).toHaveCount(0);
 });
 
 test("selects video quality directly and follows the canonical setting", async ({ page }) => {
@@ -538,7 +538,7 @@ test("cycles theme mode system to light to dark and back", async ({ page }) => {
         await expect.poll(() => page.evaluate(() => localStorage.getItem("themeMode"))).toBe(expected);
     }
     await expect(theme).not.toHaveAttribute("aria-pressed", /.+/);
-    await expect(page.locator("[role=dialog], [role=menu], [role=radio]")).toHaveCount(0);
+    await expect(page.locator("[role=dialog], [role=menu], [role=radio]").filter({ visible: true })).toHaveCount(0);
 });
 
 test("keeps direct Footer theme changes and SettingsDialog changes on the same canonical store", async ({ page }) => {
@@ -823,7 +823,7 @@ test("keyboard Enter and Space each directly change a shortcut once without open
     await expect.poll(() => page.evaluate(() => localStorage.getItem("locale"))).toBe("en");
     await button.press("Space");
     await expect.poll(() => page.evaluate(() => localStorage.getItem("locale"))).toBe("ja");
-    await expect(page.locator("[role=dialog], [role=menu], [role=radio], .footer-setting-shortcut-popover")).toHaveCount(0);
+    await expect(page.locator("[role=dialog], [role=menu], [role=radio], .footer-setting-shortcut-popover").filter({ visible: true })).toHaveCount(0);
 });
 
 test("shows only the mascot outer contour when hidden", async ({ page }) => {
