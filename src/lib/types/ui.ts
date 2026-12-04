@@ -2,6 +2,22 @@
 import type { RxNostr } from "rx-nostr";
 
 // UI and Component types
+export interface SettingsSecretKeyStorageChange {
+    storage: import("../auth/storedSecretKey").SecretKeyStorageMode;
+    /** The new password, when encrypting. */
+    password?: string;
+    /** The password of the saved ncryptsec, when replacing or removing it. */
+    currentPassword?: string;
+}
+
+/** Shows and changes how the signed-in nsec account keeps its key on this device. */
+export interface SettingsSecretKeyStorage {
+    /** The account's key status, or null when it is not an nsec account. */
+    getStatus(pubkeyHex: string): import("../appSecretKeyUnlockController").SecretKeyStatus;
+    /** Resolves with an error code, or undefined once the change is saved. */
+    change(pubkeyHex: string, options: SettingsSecretKeyStorageChange): Promise<string | undefined>;
+}
+
 export interface SettingsDialogProps {
     show?: boolean;
     onClose: () => void;
@@ -9,6 +25,7 @@ export interface SettingsDialogProps {
     hostRelayConfigActive?: boolean;
     onOpenWelcomeDialog?: () => void;
     rxNostr?: RxNostr | null;
+    secretKeyStorage?: SettingsSecretKeyStorage | null;
 }
 
 export interface CompressionLevel {

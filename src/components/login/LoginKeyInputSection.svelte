@@ -11,6 +11,7 @@
     import { isPublicKeyLoginInput } from "../../lib/utils/nostrUtils";
     import {
         isNcryptsec,
+        isNip49PasswordLongEnough,
         NIP49_MIN_PASSWORD_LENGTH,
         readNcryptsecParams,
     } from "../../lib/auth/nip49";
@@ -98,10 +99,6 @@
         passwordConfirm = "";
     }
 
-    function passwordLength(value: string): number {
-        return [...value.normalize("NFKC")].length;
-    }
-
     /** Checks the password fields; reports the first problem and returns false. */
     function validatePasswords(): boolean {
         passwordEl?.setCustomValidity("");
@@ -114,7 +111,7 @@
             return false;
         }
         if (!needsPasswordConfirm) return true;
-        if (passwordLength(password) < NIP49_MIN_PASSWORD_LENGTH) {
+        if (!isNip49PasswordLongEnough(password)) {
             passwordEl.setCustomValidity(
                 $_("loginDialog.password_too_short", { values: { min: NIP49_MIN_PASSWORD_LENGTH } }),
             );

@@ -1,0 +1,414 @@
+<script lang="ts">
+    import { _ } from "svelte-i18n";
+    import { nip19 } from "nostr-tools";
+    import Button from "../Button.svelte";
+    import LoadingPlaceholder from "../LoadingPlaceholder.svelte";
+    import {
+        isNip49PasswordLongEnough,
+        NIP49_MIN_PASSWORD_LENGTH,
+    } from "../../lib/auth/nip49";
+    import type {
+        SettingsSecretKeyStorage,
+        SettingsSecretKeyStorageChange,
+    } from "../../lib/types";
+
+    interface Props {
+        /** The signed-in nsec account. */
+        pubkeyHex: string;
+        secretKeyStorage: SettingsSecretKeyStorage;
+    }
+
+    let { pubkeyHex, secretKeyStorage }: Props = $props();
+
+    type Action = "encrypt" | "change-password" | "decrypt" | "forget" | "save-plain";
+
+    const ACTIONS: Record<Action, {
+        labelKey: string;
+        storage: SettingsSecretKeyStorageChange["storage"];
+        needsCurrentPassword: boolean;
+        needsNewPassword: boolean;
+        hintKey?: string;
+    }> = {
+        encrypt: {
+            labelKey: "settingsDialog.secret_key_encrypt",
+            storage: "encrypted",
+            needsCurrentPassword: false,
+            needsNewPassword: true,
+            hintKey: "loginDialog.storage_encrypted_hint",
+        },
+        "change-password": {
+            labelKey: "settingsDialog.secret_key_change_password",
+            storage: "encrypted",
+            needsCurrentPassword: true,
+            needsNewPassword: true,
+            hintKey: "settingsDialog.secret_key_change_password_hint",
+        },
+        decrypt: {
+            labelKey: "settingsDialog.secret_key_decrypt",
+            storage: "plain",
+            needsCurrentPassword: true,
+            needsNewPassword: false,
+            hintKey: "settingsDialog.secret_key_decrypt_hint",
+        },
+        forget: {
+            labelKey: "settingsDialog.secret_key_forget",
+            storage: "none",
+            needsCurrentPassword: false,
+            needsNewPassword: false,
+            hintKey: "settingsDialog.secret_key_forget_hint",
+        },
+        "save-plain": {
+            labelKey: "settingsDialog.secret_key_save_plain",
+            storage: "plain",
+            needsCurrentPassword: false,
+            needsNewPassword: false,
+            hintKey: "settingsDialog.secret_key_save_plain_hint",
+        },
+    };
+
+    const ACTIONS_BY_STORAGE: Record<string, Action[]> = {
+        plain: ["encrypt", "forget"],
+        encrypted: ["change-password", "decrypt", "forget"],
+        none: ["encrypt", "save-plain"],
+    };
+
+    const NIP49_ERROR_CODES = new Set([
+        "wrong_password",
+        "invalid_ncryptsec",
+        "ncryptsec_cost_too_high",
+        "nip49_failed",
+        "nip49_unavailable",
+    ]);
+
+    // localStorage is not reactive: bump this to read the status again.
+    let statusVersion = $state(0);
+    let status = $derived.by(() => {
+        statusVersion;
+        return secretKeyStorage.getStatus(pubkeyHex);
+    });
+    let actions = $derived(status ? (ACTIONS_BY_STORAGE[status.storage] ?? []) : []);
+
+    let action = $state<Action | null>(null);
+    let currentPassword = $state("");
+    let password = $state("");
+    let passwordConfirm = $state("");
+    let showPassword = $state(false);
+    let isSaving = $state(false);
+    let errorMessage = $state("");
+    let changed = $state(false);
+
+    let selected = $derived(action ? ACTIONS[action] : null);
+    let npub = $derived.by(() => {
+        try {
+            return nip19.npubEncode(pubkeyHex);
+        } catch {
+            return "";
+        }
+    });
+
+    // A password never outlives the form it was typed into.
+    function resetForm(): void {
+        currentPassword = "";
+        password = "";
+        passwordConfirm = "";
+        showPassword = false;
+        errorMessage = "";
+    }
+
+    function selectAction(next: Action | null): void {
+        if (isSaving) return;
+        resetForm();
+        changed = false;
+        action = next;
+    }
+
+    function validate(): string | null {
+        if (!selected) return null;
+        if (selected.needsCurrentPassword && !currentPassword) {
+            return $_("loginDialog.password_required");
+        }
+        if (!selected.needsNewPassword) return null;
+        if (!password) return $_("loginDialog.password_required");
+        if (!isNip49PasswordLongEnough(password)) {
+            return $_("loginDialog.password_too_short", { values: { min: NIP49_MIN_PASSWORD_LENGTH } });
+        }
+        if (password !== passwordConfirm) return $_("loginDialog.password_mismatch");
+        return null;
+    }
+
+    function resolveErrorMessage(code: string): string {
+        if (NIP49_ERROR_CODES.has(code)) return $_(`loginDialog.${code}`);
+        if (code === "password_too_short") {
+            return $_("loginDialog.password_too_short", { values: { min: NIP49_MIN_PASSWORD_LENGTH } });
+        }
+        if (code === "secret_key_unavailable") return $_("settingsDialog.secret_key_unavailable");
+        return $_("settingsDialog.secret_key_change_failed");
+    }
+
+    async function handleSubmit(event: Event): Promise<void> {
+        event.preventDefault();
+        if (isSaving || !selected) return;
+        const invalid = validate();
+        if (invalid) {
+            errorMessage = invalid;
+            return;
+        }
+
+        isSaving = true;
+        errorMessage = "";
+        try {
+            const error = await secretKeyStorage.change(pubkeyHex, {
+                storage: selected.storage,
+                ...(selected.needsNewPassword ? { password } : {}),
+                ...(selected.needsCurrentPassword ? { currentPassword } : {}),
+            });
+            if (error) {
+                errorMessage = resolveErrorMessage(error);
+                return;
+            }
+            resetForm();
+            action = null;
+            changed = true;
+            statusVersion += 1;
+        } catch {
+            errorMessage = $_("settingsDialog.secret_key_change_failed");
+        } finally {
+            isSaving = false;
+        }
+    }
+</script>
+
+{#if status}
+    <div class="setting-section secret-key-storage-section">
+        <div class="setting-row secret-key-storage-row">
+            <div class="setting-label-group">
+                <div class="setting-label-with-icon">
+                    <span
+                        class="setting-menu-icon setting-menu-mask-icon secret-key-storage-icon"
+                        aria-hidden="true"
+                    ></span>
+                    <span id="secret-key-storage-label" class="setting-label">
+                        {$_("settingsDialog.secret_key_storage")}
+                    </span>
+                </div>
+                <span class="setting-description secret-key-storage-status">
+                    {$_(`settingsDialog.secret_key_status_${status.storage}`)}
+                </span>
+            </div>
+        </div>
+
+        {#if changed}
+            <p class="secret-key-storage-changed" role="status">
+                {$_("settingsDialog.secret_key_changed")}
+            </p>
+        {/if}
+
+        {#if !status.available}
+            <p class="setting-description">{$_("settingsDialog.secret_key_unavailable")}</p>
+        {:else if actions.length > 0}
+            <div class="secret-key-storage-actions" role="group" aria-labelledby="secret-key-storage-label">
+                {#each actions as item (item)}
+                    <Button
+                        variant="default"
+                        shape="rounded"
+                        className="secret-key-action secret-key-action-{item}"
+                        selected={action === item}
+                        aria-pressed={action === item}
+                        disabled={isSaving}
+                        onClick={() => selectAction(action === item ? null : item)}
+                    >
+                        {$_(ACTIONS[item].labelKey)}
+                    </Button>
+                {/each}
+            </div>
+        {/if}
+
+        {#if selected && status.available}
+            <form class="secret-key-storage-form" novalidate onsubmit={handleSubmit}>
+                {#if selected.hintKey}
+                    <p class="setting-description secret-key-storage-hint">{$_(selected.hintKey)}</p>
+                {/if}
+                {#if selected.needsCurrentPassword || selected.needsNewPassword}
+                    <!-- Lets password managers keep one password per account. -->
+                    <input
+                        class="visually-hidden-username"
+                        type="text"
+                        name="username"
+                        autocomplete="username"
+                        value={npub}
+                        readonly
+                        tabindex="-1"
+                        aria-hidden="true"
+                    />
+                {/if}
+                {#if selected.needsCurrentPassword}
+                    <label class="secret-key-field">
+                        <span>{$_("settingsDialog.secret_key_current_password")}</span>
+                        <input
+                            id="secretKeyCurrentPassword"
+                            type={showPassword ? "text" : "password"}
+                            autocomplete="current-password"
+                            spellcheck={false}
+                            disabled={isSaving}
+                            bind:value={currentPassword}
+                            oninput={() => (errorMessage = "")}
+                        />
+                    </label>
+                {/if}
+                {#if selected.needsNewPassword}
+                    <label class="secret-key-field">
+                        <span>{$_("settingsDialog.secret_key_new_password")}</span>
+                        <input
+                            id="secretKeyNewPassword"
+                            type={showPassword ? "text" : "password"}
+                            autocomplete="new-password"
+                            spellcheck={false}
+                            disabled={isSaving}
+                            bind:value={password}
+                            oninput={() => (errorMessage = "")}
+                        />
+                    </label>
+                    <label class="secret-key-field">
+                        <span>{$_("settingsDialog.secret_key_new_password_confirm")}</span>
+                        <input
+                            id="secretKeyNewPasswordConfirm"
+                            type={showPassword ? "text" : "password"}
+                            autocomplete="new-password"
+                            spellcheck={false}
+                            disabled={isSaving}
+                            bind:value={passwordConfirm}
+                            oninput={() => (errorMessage = "")}
+                        />
+                    </label>
+                {/if}
+                {#if selected.needsCurrentPassword || selected.needsNewPassword}
+                    <label class="secret-key-show-password">
+                        <input type="checkbox" bind:checked={showPassword} />
+                        {$_("loginDialog.show_password")}
+                    </label>
+                {/if}
+
+                {#if errorMessage}
+                    <p class="form-error secret-key-storage-error" role="alert">{errorMessage}</p>
+                {/if}
+
+                <div class="secret-key-storage-buttons">
+                    <Button
+                        variant="default"
+                        shape="rounded"
+                        className="secret-key-cancel"
+                        disabled={isSaving}
+                        onClick={() => selectAction(null)}
+                    >
+                        {$_("common.cancel")}
+                    </Button>
+                    <Button
+                        variant={action === "forget" ? "danger" : "primary"}
+                        shape="rounded"
+                        type="submit"
+                        className="secret-key-apply {isSaving ? 'loading' : ''}"
+                        disabled={isSaving}
+                    >
+                        {#if isSaving}
+                            <LoadingPlaceholder showLoader={true} />
+                        {:else}
+                            {$_(selected.labelKey)}
+                        {/if}
+                    </Button>
+                </div>
+            </form>
+        {/if}
+    </div>
+{/if}
+
+<style>
+    .secret-key-storage-section {
+        gap: 10px;
+    }
+
+    .secret-key-storage-icon {
+        mask-image: url("/icons/key_vertical_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
+    }
+
+    .setting-label-group {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+        margin-block: auto;
+    }
+
+    .setting-description {
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 0.875rem;
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+    }
+
+    .secret-key-storage-changed {
+        margin: 0;
+        font-size: 0.875rem;
+    }
+
+    .secret-key-storage-actions,
+    .secret-key-storage-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .secret-key-storage-buttons {
+        justify-content: flex-end;
+    }
+
+    .secret-key-storage-form {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+    }
+
+    .secret-key-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+    }
+
+    .secret-key-field input {
+        width: 100%;
+        min-width: 0;
+        min-height: 44px;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--dialog-bg);
+        color: var(--text);
+        font: inherit;
+    }
+
+    .secret-key-show-password {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .visually-hidden-username {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .form-error {
+        margin: 0;
+        color: var(--danger);
+        font-size: 0.875rem;
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+    }
+</style>

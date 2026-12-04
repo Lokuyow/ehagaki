@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { generateSecretKey, getPublicKey, nip19 } from 'nostr-tools';
+import { openSettingsCategory } from './settingsNavigation';
 
 // Generate disposable credentials per test. Never include login fields or
 // signing request bodies in traces, screenshots, videos, or attachments.
@@ -157,4 +158,50 @@ test('switching to a locked account unlocks it first', async ({ page }) => {
     await expect(dialog).toBeHidden({ timeout: 15000 });
     await expect.poll(() => page.evaluate(() => localStorage.getItem('nostr-active-account')))
         .toContain(locked.pubkey);
+});
+
+async function openSecretKeySettings(page: Page) {
+    await page.locator('.settings-btn').click();
+    await expect(page.locator('.settings-dialog')).toBeVisible();
+    await openSettingsCategory(page, 'nostr');
+    const section = page.locator('.secret-key-storage-section');
+    await expect(section).toBeVisible();
+    return section;
+}
+
+test('the settings protect a plain key with a password and remove the protection', async ({ page }) => {
+    const user = createAccount();
+    await setup(page);
+    await page.locator('.login-btn').click();
+    await login(page, user.nsec, 'plain');
+    await expect(account(page)).toBeVisible();
+
+    let section = await openSecretKeySettings(page);
+    await expect(section).toContainText('暗号化せずに保存しています');
+    await section.getByRole('button', { name: 'パスワードで保護する' }).click();
+    await setValue(section.locator('#secretKeyNewPassword'), PASSWORD);
+    await setValue(section.locator('#secretKeyNewPasswordConfirm'), PASSWORD);
+    await expectNoHorizontalOverflow(page.locator('.settings-dialog'));
+    await section.locator('.secret-key-apply').click();
+    await expect(section.getByRole('status')).toHaveText('保存方式を変更しました', { timeout: 15000 });
+    await expect(section).toContainText('パスワードで暗号化して保存しています');
+    expect(await storedKey(page, user.pubkey)).toMatch(/^ncryptsec1/);
+
+    await page.reload();
+    const dialog = unlockDialog(page);
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+    await setValue(dialog.locator('#unlockInput'), PASSWORD);
+    await dialog.locator('.unlock-btn').click();
+    await expect(dialog).toBeHidden({ timeout: 15000 });
+    await expect(account(page)).toBeVisible();
+
+    section = await openSecretKeySettings(page);
+    await section.getByRole('button', { name: '保護を外す' }).click();
+    await setValue(section.locator('#secretKeyCurrentPassword'), 'wrong password');
+    await section.locator('.secret-key-apply').click();
+    await expect(section.getByRole('alert')).toHaveText('パスワードが違います', { timeout: 15000 });
+    await setValue(section.locator('#secretKeyCurrentPassword'), PASSWORD);
+    await section.locator('.secret-key-apply').click();
+    await expect(section).toContainText('暗号化せずに保存しています', { timeout: 15000 });
+    expect(await storedKey(page, user.pubkey)).toBe(user.nsec);
 });

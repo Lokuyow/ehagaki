@@ -1,0 +1,137 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import '../../i18n';
+import { locale, waitLocale } from 'svelte-i18n';
+import SettingsSecretKeySection from '../../components/settings/SettingsSecretKeySection.svelte';
+import type { SettingsSecretKeyStorage } from '../../lib/types';
+import type { SecretKeyStatus } from '../../lib/appSecretKeyUnlockController';
+
+const PUBKEY = 'ab'.repeat(32);
+
+function setInputValue(input: HTMLInputElement, value: string) {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function renderSection(
+    initial: SecretKeyStatus,
+    change: SettingsSecretKeyStorage['change'] = vi.fn(async () => undefined),
+) {
+    let status = initial;
+    const secretKeyStorage: SettingsSecretKeyStorage = {
+        getStatus: vi.fn(() => status),
+        change: vi.fn(async (pubkeyHex, options) => {
+            const error = await change(pubkeyHex, options);
+            if (!error && status) status = { ...status, storage: options.storage };
+            return error;
+        }),
+    };
+    const view = render(SettingsSecretKeySection, { props: { pubkeyHex: PUBKEY, secretKeyStorage } });
+    return { ...view, secretKeyStorage };
+}
+
+const action = (name: string) => screen.getByRole('button', { name });
+const submit = (container: HTMLElement) =>
+    fireEvent.submit(container.querySelector('.secret-key-storage-form') as HTMLFormElement);
+
+describe('SettingsSecretKeySection', () => {
+    beforeEach(async () => {
+        locale.set('ja');
+        await waitLocale();
+    });
+
+    afterEach(() => cleanup());
+
+    it('renders nothing for an account that is not an nsec account', () => {
+        const { container } = renderSection(null);
+        expect(container.querySelector('.secret-key-storage-section')).toBeNull();
+    });
+
+    it('offers the actions that fit how the key is saved', () => {
+        renderSection({ storage: 'encrypted', available: true });
+        expect(screen.getByText('この端末にパスワードで暗号化して保存しています')).toBeTruthy();
+        expect(action('パスワードを変更する')).toBeTruthy();
+        expect(action('保護を外す')).toBeTruthy();
+        expect(action('この端末に保存しない')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'パスワードで保護する' })).toBeNull();
+    });
+
+    it('checks the new password before encrypting and then shows the new status', async () => {
+        const { container, secretKeyStorage } = renderSection({ storage: 'plain', available: true });
+        await fireEvent.click(action('パスワードで保護する'));
+
+        const password = container.querySelector('#secretKeyNewPassword') as HTMLInputElement;
+        const confirm = container.querySelector('#secretKeyNewPasswordConfirm') as HTMLInputElement;
+        expect(password.autocomplete).toBe('new-password');
+        expect(container.querySelector('#secretKeyCurrentPassword')).toBeNull();
+
+        setInputValue(password, 'short');
+        await submit(container);
+        expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'パスワードは8文字以上にしてください');
+
+        setInputValue(password, 'correct horse');
+        setInputValue(confirm, 'correct horsE');
+        await submit(container);
+        expect((await screen.findByRole('alert')).textContent).toBe('パスワードが一致しません');
+        expect(secretKeyStorage.change).not.toHaveBeenCalled();
+
+        setInputValue(confirm, 'correct horse');
+        await submit(container);
+        expect(secretKeyStorage.change).toHaveBeenCalledWith(PUBKEY, { storage: 'encrypted', password: 'correct horse' });
+        expect(await screen.findByRole('status')).toHaveProperty('textContent', expect.stringContaining('保存方式を変更しました'));
+        expect(screen.getByText('この端末にパスワードで暗号化して保存しています')).toBeTruthy();
+        expect(container.querySelector('#secretKeyNewPassword')).toBeNull();
+    });
+
+    it('asks for the current password to remove the protection and reports a wrong one', async () => {
+        const change = vi.fn<SettingsSecretKeyStorage['change']>(async () => 'wrong_password');
+        const { container, secretKeyStorage } = renderSection({ storage: 'encrypted', available: true }, change);
+        await fireEvent.click(action('保護を外す'));
+
+        const current = container.querySelector('#secretKeyCurrentPassword') as HTMLInputElement;
+        expect(current.autocomplete).toBe('current-password');
+        expect(container.querySelector('#secretKeyNewPassword')).toBeNull();
+
+        await submit(container);
+        expect((await screen.findByRole('alert')).textContent).toBe('パスワードを入力してください');
+
+        setInputValue(current, 'old password');
+        await submit(container);
+        expect(secretKeyStorage.change).toHaveBeenCalledWith(PUBKEY, { storage: 'plain', currentPassword: 'old password' });
+        expect((await screen.findByRole('alert')).textContent).toBe('パスワードが違います');
+        expect(screen.getByText('この端末にパスワードで暗号化して保存しています')).toBeTruthy();
+    });
+
+    it('changes the password with the current and the new one', async () => {
+        const { container, secretKeyStorage } = renderSection({ storage: 'encrypted', available: true });
+        await fireEvent.click(action('パスワードを変更する'));
+        setInputValue(container.querySelector('#secretKeyCurrentPassword') as HTMLInputElement, 'old password');
+        setInputValue(container.querySelector('#secretKeyNewPassword') as HTMLInputElement, 'new password');
+        setInputValue(container.querySelector('#secretKeyNewPasswordConfirm') as HTMLInputElement, 'new password');
+        await submit(container);
+
+        expect(secretKeyStorage.change).toHaveBeenCalledWith(PUBKEY, {
+            storage: 'encrypted',
+            password: 'new password',
+            currentPassword: 'old password',
+        });
+    });
+
+    it('removes the saved key after a warning, and can save it again', async () => {
+        const { container, secretKeyStorage } = renderSection({ storage: 'plain', available: true });
+        await fireEvent.click(action('この端末に保存しない'));
+        expect(screen.getByText(/nsec を控えていることを確かめてください/)).toBeTruthy();
+        await submit(container);
+
+        expect(secretKeyStorage.change).toHaveBeenCalledWith(PUBKEY, { storage: 'none' });
+        expect(await screen.findByText(/この端末に保存していません/)).toBeTruthy();
+        expect(action('暗号化せずに保存する')).toBeTruthy();
+        expect(action('パスワードで保護する')).toBeTruthy();
+    });
+
+    it('offers no action while the key is not in memory', () => {
+        renderSection({ storage: 'encrypted', available: false });
+        expect(screen.getByText('秘密鍵のロックを解除してから変更してください')).toBeTruthy();
+        expect(screen.queryByRole('button')).toBeNull();
+    });
+});
