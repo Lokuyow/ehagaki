@@ -3,6 +3,7 @@ import { STORAGE_KEYS } from './constants';
 import {
     getNip46SessionStorageKey,
     getNsecStorageKey,
+    getPasskeyUnlockStorageKey,
     getParentClientSessionStorageKey,
 } from './authStorageKeys';
 import { profilesRepository } from './storage/profilesRepository';
@@ -420,6 +421,7 @@ export class AccountManager {
     async cleanupAccountData(pubkeyHex: string): Promise<void> {
         const localStorageKeys = [
             { key: getNsecStorageKey(pubkeyHex), target: 'nsec' },
+            { key: getPasskeyUnlockStorageKey(pubkeyHex), target: 'nsec-passkey' },
             { key: getNip46SessionStorageKey(pubkeyHex), target: 'nip46-session' },
             { key: getParentClientSessionStorageKey(pubkeyHex), target: 'parent-client-session' },
             { key: STORAGE_KEYS.NOSTR_RELAYS + pubkeyHex, target: 'relay-config' },

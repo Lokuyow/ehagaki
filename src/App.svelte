@@ -1037,9 +1037,11 @@
 
   // --- 秘密鍵のロック解除（NIP-49 / この端末に保存しない） ---
   let unlockTarget = $state<SecretKeyUnlockTarget | null>(null);
+  let unlockPasskeyAvailable = $state(false);
   const secretKeyUnlockController = createAppSecretKeyUnlockController({
     getSecretKeyStatus: (pubkeyHex) => authService.getSecretKeyStatus(pubkeyHex),
     unlockAccount: (pubkeyHex, password) => authService.unlockAccount(pubkeyHex, password),
+    unlockAccountWithPasskey: (pubkeyHex) => authService.unlockAccountWithPasskey(pubkeyHex),
     switchAccount: (pubkeyHex) => switchAccount(pubkeyHex),
     loginWithUnsavedSecretKey: (targetSecretKey) => {
       beginAuthTransition();
@@ -1047,6 +1049,15 @@
     },
     openDialog: (target) => {
       unlockTarget = target;
+      unlockPasskeyAvailable = false;
+      if (target.mode === "password" && authService.hasPasskeyUnlock(target.pubkeyHex)) {
+        void authService.isPasskeyUnlockSupported().then((supported) => {
+          // $state proxies the target, so compare by account rather than identity.
+          if (unlockTarget?.pubkeyHex === target.pubkeyHex && unlockTarget.mode === target.mode) {
+            unlockPasskeyAvailable = supported;
+          }
+        });
+      }
       showUnlockDialogStore.set(true);
     },
   });
@@ -1057,6 +1068,22 @@
     change: async (pubkeyHex, options) => {
       const result = await authService.changeSecretKeyStorage(pubkeyHex, options);
       return result.success ? undefined : (result.error ?? "error_saving");
+    },
+    passkey: {
+      isSupported: () => authService.isPasskeyUnlockSupported(),
+      has: (pubkeyHex) => authService.hasPasskeyUnlock(pubkeyHex),
+      enable: async (pubkeyHex, currentPassword) => {
+        const profile = accountProfileCacheStore.value.get(pubkeyHex);
+        const result = await authService.enablePasskeyUnlock(pubkeyHex, {
+          currentPassword,
+          displayName: profile?.displayName || profile?.name || "",
+        });
+        return result.success ? undefined : (result.error ?? "passkey_failed");
+      },
+      disable: (pubkeyHex) => {
+        const result = authService.disablePasskeyUnlock(pubkeyHex);
+        return result.success ? undefined : (result.error ?? "error_saving");
+      },
     },
   };
 
@@ -2499,6 +2526,8 @@
           onClose={closeUnlockDialog}
           onUnlock={(input) => secretKeyUnlockController.unlock(unlockTarget!, input)}
           onUseAnotherMethod={openLoginAfterUnlockDialog}
+          passkeyAvailable={unlockPasskeyAvailable}
+          onUnlockWithPasskey={() => secretKeyUnlockController.unlockWithPasskey(unlockTarget!)}
         />
       {/if}
       {#if showLoginDialogStore.value && LoginDialogComponent}

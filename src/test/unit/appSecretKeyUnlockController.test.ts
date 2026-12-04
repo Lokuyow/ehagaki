@@ -11,6 +11,7 @@ function createDeps(overrides: Partial<AppSecretKeyUnlockControllerDependencies>
     return {
         getSecretKeyStatus: vi.fn(() => ({ storage: 'encrypted' as const, available: false })),
         unlockAccount: vi.fn(async () => ({ success: true, pubkeyHex: PUBKEY })),
+        unlockAccountWithPasskey: vi.fn(async () => ({ success: true, pubkeyHex: PUBKEY })),
         switchAccount: vi.fn(async () => true),
         loginWithUnsavedSecretKey: vi.fn(async () => undefined),
         openDialog: vi.fn(),
@@ -75,5 +76,22 @@ describe('createAppSecretKeyUnlockController', () => {
         await expect(controller.unlock({ pubkeyHex: PUBKEY, mode: 'secret-key' }, 'nsec1typed')).resolves.toBe('invalid_secret');
         expect(deps.loginWithUnsavedSecretKey).toHaveBeenCalledWith('nsec1typed');
         expect(deps.unlockAccount).not.toHaveBeenCalled();
+    });
+
+    it('unlocks with the passkey and then switches, or reports why it could not', async () => {
+        const deps = createDeps();
+        const controller = createAppSecretKeyUnlockController(deps);
+        await expect(controller.unlockWithPasskey({ pubkeyHex: PUBKEY, mode: 'password' })).resolves.toBeUndefined();
+        expect(deps.unlockAccountWithPasskey).toHaveBeenCalledWith(PUBKEY);
+        expect(deps.switchAccount).toHaveBeenCalledWith(PUBKEY);
+
+        const cancelled = createDeps({
+            unlockAccountWithPasskey: vi.fn(async () => ({ success: false, error: 'passkey_cancelled' })),
+        });
+        await expect(createAppSecretKeyUnlockController(cancelled).unlockWithPasskey({ pubkeyHex: PUBKEY, mode: 'password' }))
+            .resolves.toBe('passkey_cancelled');
+        expect(cancelled.switchAccount).not.toHaveBeenCalled();
+
+        await expect(controller.unlockWithPasskey({ pubkeyHex: PUBKEY, mode: 'secret-key' })).resolves.toBe('not_locked');
     });
 });

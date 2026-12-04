@@ -24,7 +24,12 @@ import {
     captureLegacyNsecMigrationSnapshot,
     migrateLegacyNsec,
 } from './legacyNsecMigration';
-import { getNsecStorageKey } from './authStorageKeys';
+import { getNsecStorageKey, getPasskeyUnlockStorageKey } from './authStorageKeys';
+import {
+    parsePasskeyUnlockRecord,
+    serializePasskeyUnlockRecord,
+    type PasskeyUnlockRecord,
+} from './auth/passkeyUnlock';
 import { AUTH_SUPERSEDED_ERROR } from './constants';
 import type { PublicKeyData, StoredAccount } from './types';
 import { nip19 } from 'nostr-tools';
@@ -304,6 +309,7 @@ export class AuthService {
                     return { success: false, error: 'error_saving' };
                 }
                 keyManager.rememberUnlockedKey(pubkeyHex, secretKey);
+                this.removePasskeyUnlockRecord(pubkeyHex);
                 return { success: true, pubkeyHex };
             }
 
@@ -328,6 +334,7 @@ export class AuthService {
             }
             if (options.storage === 'plain') {
                 keyManager.forgetUnlockedKey(pubkeyHex);
+                this.removePasskeyUnlockRecord(pubkeyHex);
             } else {
                 keyManager.rememberUnlockedKey(pubkeyHex, secretKey);
             }
@@ -338,6 +345,165 @@ export class AuthService {
                 reason: 'unexpected',
             });
             return { success: false, error: 'error_saving' };
+        }
+    }
+
+    /** Whether this browser may unlock encrypted keys with a passkey. */
+    async isPasskeyUnlockSupported(): Promise<boolean> {
+        const { passkeyUnlock, localNsecAuthEnabled } = this.runtime;
+        if (!localNsecAuthEnabled || !passkeyUnlock) return false;
+        try {
+            return await passkeyUnlock.isSupported();
+        } catch {
+            return false;
+        }
+    }
+
+    /** Whether the account's encrypted key can also be unlocked with a passkey. */
+    hasPasskeyUnlock(pubkeyHex: string): boolean {
+        if (!this.runtime.localNsecAuthEnabled || !this.runtime.passkeyUnlock) return false;
+        if (this.accountManager?.getAccountType(pubkeyHex) !== 'nsec') return false;
+        return this.runtime.keyManager.readStoredKey(pubkeyHex).status === 'encrypted'
+            && this.readPasskeyUnlockRecord(pubkeyHex) !== null;
+    }
+
+    /**
+     * Lets a passkey unlock the account's encrypted key. The key must be in
+     * this tab's memory, and the current password is checked first so that a
+     * briefly unattended session cannot add a way around the password.
+     */
+    async enablePasskeyUnlock(
+        pubkeyHex: string,
+        options: { currentPassword: string; displayName?: string },
+    ): Promise<AuthResult> {
+        const { keyManager, passkeyUnlock } = this.runtime;
+        if (!this.runtime.localNsecAuthEnabled) {
+            return { success: false, error: 'local-nsec-auth-disabled' };
+        }
+        if (!passkeyUnlock) return { success: false, error: 'passkey_unsupported' };
+        if (this.accountManager?.getAccountType(pubkeyHex) !== 'nsec') {
+            return { success: false, error: 'account_not_found' };
+        }
+
+        try {
+            const secretKey = this.readKeyInMemory(pubkeyHex);
+            if (!secretKey) return { success: false, error: 'secret_key_unavailable' };
+            const stored = keyManager.readStoredKey(pubkeyHex);
+            if (stored.status === 'error') return { success: false, error: 'credential_read_failed' };
+            if (stored.status !== 'encrypted') return { success: false, error: 'not_encrypted' };
+
+            const confirmed = await this.decryptForAccount(pubkeyHex, stored.ncryptsec, options.currentPassword);
+            if (!confirmed.ok) return { success: false, error: confirmed.error };
+
+            const decoded = nip19.decode(secretKey);
+            if (decoded.type !== 'nsec') return { success: false, error: 'secret_key_unavailable' };
+            const npub = nip19.npubEncode(pubkeyHex);
+            const registered = await passkeyUnlock.register({
+                pubkeyHex,
+                userName: npub,
+                displayName: options.displayName?.trim() || npub,
+                secretKey: decoded.data,
+            });
+            decoded.data.fill(0);
+            if (!registered.ok) return { success: false, error: registered.error };
+
+            const previous = this.readPasskeyUnlockRecord(pubkeyHex);
+            if (!this.writePasskeyUnlockRecord(pubkeyHex, registered.record)) {
+                passkeyUnlock.forget(registered.record);
+                return { success: false, error: 'error_saving' };
+            }
+            if (previous && previous.credentialId !== registered.record.credentialId) {
+                passkeyUnlock.forget(previous);
+            }
+            return { success: true, pubkeyHex };
+        } catch {
+            this.runtime.console.error('パスキーの登録中にエラー', {
+                stage: 'enable-passkey-unlock',
+                reason: 'unexpected',
+            });
+            return { success: false, error: 'passkey_failed' };
+        }
+    }
+
+    /** Stops unlocking the account with its passkey; the password still works. */
+    disablePasskeyUnlock(pubkeyHex: string): AuthResult {
+        return this.removePasskeyUnlockRecord(pubkeyHex)
+            ? { success: true, pubkeyHex }
+            : { success: false, error: 'error_saving' };
+    }
+
+    /**
+     * Unwraps the account's key with its passkey and keeps it in this tab's
+     * memory. Like {@link unlockAccount}, it does not change the session.
+     */
+    async unlockAccountWithPasskey(pubkeyHex: string): Promise<AuthResult> {
+        const { keyManager, passkeyUnlock } = this.runtime;
+        if (!this.runtime.localNsecAuthEnabled) {
+            return { success: false, error: 'local-nsec-auth-disabled' };
+        }
+        if (!passkeyUnlock) return { success: false, error: 'passkey_unsupported' };
+        if (this.accountManager?.getAccountType(pubkeyHex) !== 'nsec') {
+            return { success: false, error: 'account_not_found' };
+        }
+
+        try {
+            const stored = keyManager.readStoredKey(pubkeyHex);
+            if (stored.status === 'error') return { success: false, error: 'credential_read_failed' };
+            if (stored.status !== 'encrypted') return { success: false, error: 'not_locked' };
+            const record = this.readPasskeyUnlockRecord(pubkeyHex);
+            if (!record) return { success: false, error: 'passkey_not_registered' };
+
+            const unlocked = await passkeyUnlock.unlock(record, pubkeyHex);
+            if (!unlocked.ok) return { success: false, error: unlocked.error };
+            const secretKey = nip19.nsecEncode(unlocked.secretKey);
+            unlocked.secretKey.fill(0);
+            if (keyManager.derivePublicKey(secretKey).hex !== pubkeyHex) {
+                return { success: false, error: 'identity_mismatch' };
+            }
+
+            keyManager.rememberUnlockedKey(pubkeyHex, secretKey);
+            return { success: true, pubkeyHex };
+        } catch {
+            this.runtime.console.error('パスキーでのロック解除中にエラー', {
+                stage: 'passkey-unlock',
+                reason: 'unexpected',
+            });
+            return { success: false, error: 'passkey_failed' };
+        }
+    }
+
+    private readPasskeyUnlockRecord(pubkeyHex: string): PasskeyUnlockRecord | null {
+        try {
+            return parsePasskeyUnlockRecord(
+                this.runtime.localStorage.getItem(getPasskeyUnlockStorageKey(pubkeyHex)),
+            );
+        } catch {
+            return null;
+        }
+    }
+
+    private writePasskeyUnlockRecord(pubkeyHex: string, record: PasskeyUnlockRecord): boolean {
+        const key = getPasskeyUnlockStorageKey(pubkeyHex);
+        const value = serializePasskeyUnlockRecord(record);
+        try {
+            this.runtime.localStorage.setItem(key, value);
+            return this.runtime.localStorage.getItem(key) === value;
+        } catch {
+            return false;
+        }
+    }
+
+    /** Removes the account's passkey record, if any; false when it could not be removed. */
+    private removePasskeyUnlockRecord(pubkeyHex: string): boolean {
+        const key = getPasskeyUnlockStorageKey(pubkeyHex);
+        try {
+            const record = this.readPasskeyUnlockRecord(pubkeyHex);
+            this.runtime.localStorage.removeItem(key);
+            if (this.runtime.localStorage.getItem(key) !== null) return false;
+            if (record) this.runtime.passkeyUnlock?.forget(record);
+            return true;
+        } catch {
+            return false;
         }
     }
 
@@ -397,6 +563,8 @@ export class AuthService {
         } else {
             keyManager.rememberUnlockedKey(derived.hex, secretKey);
         }
+        // A passkey only unlocks an ncryptsec; with any other storage it is stale.
+        if (persisted.kind !== 'encrypted') this.removePasskeyUnlockRecord(derived.hex);
         keyManager.setCurrentSecretKey(secretKey);
         this.runtime.setNsecAuthFn(derived.hex, derived.npub, derived.nprofile);
         await this.cleanupReplacedAuthData(derived.hex, previousType, 'nsec');
@@ -911,6 +1079,7 @@ export class AuthService {
                 run: () => {
                     this.runtime.keyManager.forgetUnlockedKey(pubkeyHex);
                     this.runtime.localStorage.removeItem(getNsecStorageKey(pubkeyHex));
+                    this.removePasskeyUnlockRecord(pubkeyHex);
                 },
             });
         } else if (previousType === 'nip46') {

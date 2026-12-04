@@ -88,6 +88,11 @@ export interface AuthServiceDependencies {
      * thread. Without it, encrypted saving and ncryptsec logins are refused.
      */
     nip49Codec?: Nip49Codec;
+    /**
+     * Wraps the key of an encrypted account with a passkey (WebAuthn PRF).
+     * Without it, passkey unlock is not offered.
+     */
+    passkeyUnlock?: import('../auth/passkeyUnlock').PasskeyUnlock;
     /** Where accounts, saved keys and NIP-46 sessions are kept. */
     localStorage: Storage;
     indexedDB?: IDBFactory;
