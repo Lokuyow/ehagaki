@@ -121,6 +121,13 @@ export interface AppAccountSessionController {
         pubkeyHex: string,
         options?: { beforeConverge?: () => void },
     ): Promise<void>;
+    /**
+     * Reacts to another tab removing accounts. When this tab's account is no
+     * longer saved, its running session is dropped and the tab becomes a
+     * guest; the shared storage, already updated by the other tab, is left
+     * alone. The account list is refreshed in every case.
+     */
+    handleAccountsChangedElsewhere(options?: { beforeConverge?: () => void }): Promise<void>;
 }
 
 export function createAppAccountSessionController(
@@ -456,7 +463,38 @@ export function createAppAccountSessionController(
             return;
         }
 
-        const converging = convergeAfterNip46IdentityMismatch(options);
+        deps.logger.error('NIP-46 signerのidentityが保存済みセッションと一致しません', {
+            stage: 'nip46-identity-mismatch',
+            reason: 'identity-mismatch',
+        });
+        await runGuestConvergence(options, 'nip46-identity-mismatch');
+    }
+
+    async function handleAccountsChangedElsewhere(
+        options: { beforeConverge?: () => void } = {},
+    ): Promise<void> {
+        // A transition in progress owns the runtime; judge the account after it.
+        while (activeSwitch) {
+            await activeSwitch;
+        }
+        const auth = deps.getAuthStateSnapshot();
+        const removedHere = isAccountAuthType(auth?.type)
+            && auth.type !== 'parentClient'
+            && !!auth.pubkey
+            && !deps.accountManager.hasAccount(auth.pubkey);
+        if (!removedHere || deps.getIsSwitchingAccount() || deps.getIsLoggingOut()) {
+            deps.refreshAccountList();
+            return;
+        }
+        await runGuestConvergence(options, 'account-removed-elsewhere');
+    }
+
+    /** Drops the current session and leaves this tab as a guest. */
+    async function runGuestConvergence(
+        options: { beforeConverge?: () => void },
+        stage: 'nip46-identity-mismatch' | 'account-removed-elsewhere',
+    ): Promise<void> {
+        const converging = convergeCurrentSessionToGuest(options, stage);
         activeSwitch = converging;
         try {
             await converging;
@@ -467,13 +505,10 @@ export function createAppAccountSessionController(
         }
     }
 
-    async function convergeAfterNip46IdentityMismatch(
+    async function convergeCurrentSessionToGuest(
         options: { beforeConverge?: () => void },
+        stage: 'nip46-identity-mismatch' | 'account-removed-elsewhere',
     ): Promise<void> {
-        deps.logger.error('NIP-46 signerのidentityが保存済みセッションと一致しません', {
-            stage: 'nip46-identity-mismatch',
-            reason: 'identity-mismatch',
-        });
         // Held for the whole convergence so switchAccount() rejects a switch
         // that would otherwise have its runtime replaced by the guest runtime.
         deps.setIsSwitchingAccount(true);
@@ -486,8 +521,10 @@ export function createAppAccountSessionController(
             await convergeToGuest();
             deps.refreshAccountList();
         } catch {
-            deps.logger.error('NIP-46 identity不一致後のセッション終了に失敗しました', {
-                stage: 'nip46-identity-mismatch',
+            deps.logger.error(stage === 'nip46-identity-mismatch'
+                ? 'NIP-46 identity不一致後のセッション終了に失敗しました'
+                : '他のタブで削除されたアカウントのセッション終了に失敗しました', {
+                stage,
                 reason: 'unexpected',
             });
         } finally {
@@ -503,5 +540,6 @@ export function createAppAccountSessionController(
         logoutAccount,
         handleRemoteParentClientLogout,
         handleNip46IdentityMismatch,
+        handleAccountsChangedElsewhere,
     };
 }

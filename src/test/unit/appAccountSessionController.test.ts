@@ -776,4 +776,77 @@ describe('createAppAccountSessionController', () => {
             expect(getActivePubkey()).toBeNull();
         });
     });
+
+    describe('handleAccountsChangedElsewhere', () => {
+        it('このタブのアカウントが別タブで削除されたら、ゲストへ移行する', async () => {
+            const { controller, deps, accounts, getActivePubkey, setAuthSnapshot } = createController();
+            setAuthSnapshot({ type: 'nsec', pubkey: CURRENT_PUBKEY });
+            accounts.delete(CURRENT_PUBKEY);
+            const beforeConverge = vi.fn();
+
+            await controller.handleAccountsChangedElsewhere({ beforeConverge });
+
+            expect(beforeConverge).toHaveBeenCalledOnce();
+            expect(deps.setProfileLoading).toHaveBeenCalledWith(false);
+            expect(deps.clearAuthState).toHaveBeenCalledOnce();
+            expect(deps.initializeNostr).toHaveBeenCalledOnce();
+            expect(deps.refreshAccountList).toHaveBeenCalledOnce();
+            expect(getActivePubkey()).toBeNull();
+            expect(deps.logoutAccountFromAuthService).not.toHaveBeenCalled();
+            expect(deps.reloadWindow).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['このタブのアカウントが残っている', { type: 'nsec', pubkey: CURRENT_PUBKEY }, true],
+            ['ゲスト', { type: 'none', pubkey: '' }, false],
+            ['Parent client', { type: 'parentClient', pubkey: CURRENT_PUBKEY }, false],
+        ])('%sなら一覧だけ更新する', async (_label, authSnapshot, keepAccount) => {
+            const { controller, deps, accounts, getActivePubkey, setAuthSnapshot } = createController();
+            setAuthSnapshot(authSnapshot);
+            if (!keepAccount) accounts.delete(CURRENT_PUBKEY);
+            const beforeConverge = vi.fn();
+
+            await controller.handleAccountsChangedElsewhere({ beforeConverge });
+
+            expect(beforeConverge).not.toHaveBeenCalled();
+            expect(deps.clearAuthState).not.toHaveBeenCalled();
+            expect(deps.refreshAccountList).toHaveBeenCalledOnce();
+            expect(getActivePubkey()).toBe(CURRENT_PUBKEY);
+        });
+
+        it('ログアウト処理中なら一覧だけ更新する', async () => {
+            const { controller, deps, accounts, setAuthSnapshot } = createController({
+                getIsLoggingOut: () => true,
+            });
+            setAuthSnapshot({ type: 'nsec', pubkey: CURRENT_PUBKEY });
+            accounts.delete(CURRENT_PUBKEY);
+
+            await controller.handleAccountsChangedElsewhere();
+
+            expect(deps.clearAuthState).not.toHaveBeenCalled();
+            expect(deps.refreshAccountList).toHaveBeenCalledOnce();
+        });
+
+        it('ゲストへの移行中はアカウント切替を受け付けない', async () => {
+            let finishGuestInit: (() => void) | undefined;
+            const { controller, deps, accounts, setAuthSnapshot } = createController({
+                initializeNostr: vi.fn(() => new Promise<void>((resolve) => {
+                    finishGuestInit = resolve;
+                })),
+            });
+            setAuthSnapshot({ type: 'nsec', pubkey: CURRENT_PUBKEY });
+            accounts.delete(CURRENT_PUBKEY);
+
+            const converging = controller.handleAccountsChangedElsewhere();
+            await vi.waitFor(() => {
+                expect(finishGuestInit).toBeDefined();
+            });
+            await expect(controller.switchAccount(TARGET_PUBKEY)).resolves.toBe(false);
+            expect(deps.restoreManagedAccountSession).not.toHaveBeenCalled();
+
+            finishGuestInit?.();
+            await converging;
+            await expect(controller.switchAccount(TARGET_PUBKEY)).resolves.toBe(true);
+        });
+    });
 });

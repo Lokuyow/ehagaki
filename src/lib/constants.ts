@@ -83,6 +83,8 @@ export const STORAGE_KEYS = {
     BASE_COLOR: "baseColor",
     NOSTR_ACCOUNTS: "nostr-accounts",
     NOSTR_ACTIVE_ACCOUNT: "nostr-active-account",
+    /** Per-tab active account, kept in sessionStorage (standalone only). */
+    NOSTR_TAB_ACTIVE_ACCOUNT: "nostr-tab-active-account",
     NOSTR_SECRET_KEY_PREFIX: "nostr-secret-key-",
     NOSTR_NIP46_SESSION_PREFIX: "nostr-nip46-session-",
     NOSTR_PARENT_CLIENT_SESSION_PREFIX: "nostr-parent-client-session-",

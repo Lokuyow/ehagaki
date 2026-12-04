@@ -15,16 +15,63 @@ import {
 
 export interface AccountManagerDeps {
     localStorage: Storage;
+    /**
+     * Per-tab storage (sessionStorage) for the account this tab uses. When
+     * given, each tab keeps its own active account across reloads, and the
+     * shared pointer in `localStorage` only picks the account for new tabs.
+     * Omitted, every tab follows the shared pointer.
+     */
+    tabStorage?: Storage | null;
     console?: Console;
 }
 
+/** Tab pointer value for a tab that chose to use no account. */
+const TAB_WITHOUT_ACCOUNT = '';
+
 export class AccountManager {
     private localStorage: Storage;
+    private tabStorage: Storage | null;
     private console: Console;
 
     constructor(deps: AccountManagerDeps) {
         this.localStorage = deps.localStorage;
+        this.tabStorage = deps.tabStorage ?? null;
         this.console = deps.console || globalThis.console;
+        this.pinTabToSharedAccount();
+    }
+
+    /**
+     * A tab that has no pointer yet starts with the shared one, so a later
+     * switch in another tab does not change what this tab restores on reload.
+     */
+    private pinTabToSharedAccount(): void {
+        if (!this.tabStorage || this.readTabPointer() !== null) return;
+        let shared: string | null;
+        try {
+            shared = this.localStorage.getItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT);
+        } catch {
+            return;
+        }
+        if (shared) this.writeTabPointer(shared);
+    }
+
+    /** Raw tab pointer; null when unset or unreadable. */
+    private readTabPointer(): string | null {
+        if (!this.tabStorage) return null;
+        try {
+            return this.tabStorage.getItem(STORAGE_KEYS.NOSTR_TAB_ACTIVE_ACCOUNT);
+        } catch {
+            return null;
+        }
+    }
+
+    private writeTabPointer(value: string): void {
+        if (!this.tabStorage) return;
+        try {
+            this.tabStorage.setItem(STORAGE_KEYS.NOSTR_TAB_ACTIVE_ACCOUNT, value);
+        } catch {
+            // Without tab storage the tab falls back to the shared pointer.
+        }
     }
 
     getAccounts(): StoredAccount[] {
@@ -44,19 +91,55 @@ export class AccountManager {
 
     private saveActiveAccountPubkey(pubkeyHex: string): void {
         this.localStorage.setItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT, pubkeyHex);
+        this.writeTabPointer(pubkeyHex);
     }
 
+    /**
+     * Leaves this tab without an account. The shared pointer is removed only
+     * when it still names this tab's account, so another tab's later choice
+     * stays the default for new tabs.
+     */
     private clearActiveAccountPubkey(): void {
-        this.localStorage.removeItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT);
+        if (!this.tabStorage) {
+            this.localStorage.removeItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT);
+            return;
+        }
+        const tabPointer = this.readTabPointer();
+        this.writeTabPointer(TAB_WITHOUT_ACCOUNT);
+        const shared = this.localStorage.getItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT);
+        if (tabPointer === null || shared === tabPointer) {
+            this.localStorage.removeItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT);
+        }
     }
 
+    /**
+     * The account this tab uses: its own pointer while that account still
+     * exists, otherwise the shared pointer.
+     */
     getActiveAccountPubkey(): string | null {
+        const tabPointer = this.readTabPointer();
+        if (tabPointer === TAB_WITHOUT_ACCOUNT) return null;
+        if (tabPointer && this.hasAccount(tabPointer)) return tabPointer;
         return this.localStorage.getItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT) || null;
     }
 
     /** Strict startup snapshot; unlike UI reads, storage failures are preserved. */
     getAuthRestoreSnapshot(): LegacyNsecMigrationSnapshotResult {
-        return captureLegacyNsecMigrationSnapshot(this.localStorage);
+        const result = captureLegacyNsecMigrationSnapshot(this.localStorage);
+        if (result.status !== 'ready' || !this.tabStorage) return result;
+
+        // Restore the account this tab used, not the one another tab chose last.
+        // A tab without a usable account of its own restores the shared choice.
+        const tabPointer = this.readTabPointer();
+        if (tabPointer && result.snapshot.accounts.some(account => account.pubkeyHex === tabPointer)) {
+            return { ...result, snapshot: { ...result.snapshot, activePubkey: tabPointer, activePointerIsValid: true } };
+        }
+        // The tab adopts the shared account it is about to restore, so later
+        // reads in this tab name the account it actually uses.
+        if (result.snapshot.activePointerIsValid && result.snapshot.activePubkey) {
+            this.writeTabPointer(result.snapshot.activePubkey);
+        }
+        return result;
     }
 
     setActiveAccount(pubkeyHex: string): void {
@@ -222,29 +305,40 @@ export class AccountManager {
      * アカウントをリストから削除する。
      * 削除したのがアクティブアカウントだった場合、次のアカウントのpubkeyHexを返す（なければnull）。
      * アクティブでないアカウントを削除した場合はundefinedを返す。
+     * タブごとの保存がある場合、アクティブはこのタブのアカウントを指す。
      */
     removeAccount(pubkeyHex: string): string | null | undefined {
         const accounts = this.getAccounts();
         const index = accounts.findIndex(a => a.pubkeyHex === pubkeyHex);
         if (index === -1) return undefined;
 
-        accounts.splice(index, 1);
-        this.saveAccounts(accounts);
-
+        // Read before the removal: the tab pointer is only valid while its account exists.
         const activePubkey = this.getActiveAccountPubkey();
+
+        accounts.splice(index, 1);
+
+        // The pointers are written before the list: other tabs react to the
+        // list change, and by then they must already see the new shared pointer.
+        let result: string | null | undefined = undefined; // 非アクティブアカウントの削除
         if (activePubkey === pubkeyHex) {
             // アクティブアカウントが削除された → 次のアカウントを選択
             if (accounts.length > 0) {
-                const nextAccount = accounts[0];
-                this.saveActiveAccountPubkey(nextAccount.pubkeyHex);
-                return nextAccount.pubkeyHex;
+                result = accounts[0].pubkeyHex;
+                this.saveActiveAccountPubkey(result);
             } else {
                 this.clearActiveAccountPubkey();
-                return null;
+                result = null;
             }
+        } else if (this.tabStorage
+            && this.localStorage.getItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT) === pubkeyHex) {
+            // Another tab's default was removed; new tabs now open with this tab's account.
+            const fallback = activePubkey ?? accounts[0]?.pubkeyHex;
+            if (fallback) this.localStorage.setItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT, fallback);
+            else this.localStorage.removeItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT);
         }
 
-        return undefined; // 非アクティブアカウントの削除
+        this.saveAccounts(accounts);
+        return result;
     }
 
     hasAccount(pubkeyHex: string): boolean {
