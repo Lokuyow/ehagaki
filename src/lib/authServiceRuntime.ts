@@ -4,8 +4,6 @@ import type { AuthServiceDependencies, PublicKeyData } from './types';
 import { Nip07AuthService } from './nip07AuthService';
 import type { Nip46Service } from './nip46Service';
 import type { ParentClientAuthService } from './parentClientAuthService';
-import { getAppStorage } from './appStorage';
-import { getAppRuntimeEnvironment } from './appRuntimeEnvironment';
 
 interface AuthServiceKeyManager {
     isValidNsec(secretKey: string): boolean;
@@ -65,8 +63,13 @@ export interface AuthServiceRuntime {
 }
 
 export function createAuthServiceRuntime(dependencies: AuthServiceDependencies): AuthServiceRuntime {
-    const { session } = dependencies;
-    const localStorage = dependencies.localStorage ?? getAppStorage();
+    const {
+        session,
+        localStorage,
+        serviceWorkerEnabled,
+        localNsecAuthEnabled,
+        publicKeyAuthEnabled,
+    } = dependencies;
     const clearAuthStateFn = dependencies.clearAuthState ?? (() => session.clearAuthState());
     const keyManager = isAuthServiceKeyManager(dependencies.keyManager)
         ? dependencies.keyManager
@@ -77,15 +80,6 @@ export function createAuthServiceRuntime(dependencies: AuthServiceDependencies):
         });
     const windowObj = dependencies.window ?? (typeof window !== 'undefined' ? window : {} as Window);
     const navigator = dependencies.navigator ?? (typeof window !== 'undefined' ? window.navigator : {} as Navigator);
-    const serviceWorkerEnabled =
-        dependencies.serviceWorkerEnabled ??
-        getAppRuntimeEnvironment().serviceWorkerEnabled;
-    const localNsecAuthEnabled =
-        dependencies.localNsecAuthEnabled ??
-        getAppRuntimeEnvironment().localNsecAuthEnabled;
-    const publicKeyAuthEnabled =
-        dependencies.publicKeyAuthEnabled ??
-        getAppRuntimeEnvironment().publicKeyAuthEnabled;
     const consoleObj = dependencies.console ?? (typeof window !== 'undefined' ? window.console : {} as Console);
     const indexedDB =
         dependencies.indexedDB ??

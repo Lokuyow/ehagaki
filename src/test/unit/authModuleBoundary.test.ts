@@ -18,6 +18,8 @@ const LOGIN_CORE_MODULES = [
 
 const STORE_IMPORT = /from\s+["'][^"']*\/stores\//;
 const APP_BINDING_IMPORT = /from\s+["']\.{1,2}\/(?:[^"']*\/)?app(?:AuthSession|AuthService|NostrAuth)["']/;
+/** The app's runtime settings, storage and name, which callers pass in instead. */
+const APP_CONFIG_IMPORT = /from\s+["'][^"']*\/(?:appRuntimeEnvironment|appStorage|tags\/clientTag)["']/;
 /** Value imports of the app's service instances (type-only imports are fine). */
 const SINGLETON_IMPORT = /import\s+\{[^}]*(?<!type\s)\b(?:nip46Service|parentClientAuthService|keyManager|authService)\b[^}]*\}\s+from/;
 
@@ -30,5 +32,9 @@ describe("login module boundary", () => {
         const source = readFileSync(path, "utf8");
         expect(source).not.toMatch(APP_BINDING_IMPORT);
         expect(source).not.toMatch(SINGLETON_IMPORT);
+    });
+
+    it.each(LOGIN_CORE_MODULES)("%s does not read the app's settings or storage", (path) => {
+        expect(readFileSync(path, "utf8")).not.toMatch(APP_CONFIG_IMPORT);
     });
 });

@@ -52,7 +52,8 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 - `AuthSessionSink` は、方式ごとのセッションの記録（`setNsecAuth` など）、`clearAuthState`、起動時の復元が終わったことの記録（`markAuthInitialized`）、メモリ上の nsec を持つ `secretKey` からなります。
 - eHagaki では `src/lib/appAuthSession.ts` が `authStore` にこのインターフェースをつなぎ、アプリ全体で使う `keyManager` も作ります。`authService` のインスタンスは `src/lib/appAuthService.ts` で作り、NIP-46 と parentClient のサービスもここで渡します。
-- 別のクライアントでは、自分の状態管理につないだ `AuthSessionSink` と、NIP-46 / parentClient のサービスを `new AuthService({ session, nip46Service, parentClientAuthService })` に渡します。
+- 別のクライアントでは、自分の状態管理につないだ `AuthSessionSink` と、NIP-46 / parentClient のサービスを `new AuthService({ session, nip46Service, parentClientAuthService, ... })` に渡します。
+- 保存先（`localStorage`）と、どの方式を許すかの設定（`serviceWorkerEnabled`、`localNsecAuthEnabled`、`publicKeyAuthEnabled`）も呼び出し側が渡します。eHagaki では `appAuthService.ts` が `getAppStorage()` と `getAppRuntimeEnvironment()` から渡し、`KeyManager` の保存先は `appAuthSession.ts` が渡します。
 
 ## 認証状態を読み出す境界
 
@@ -62,7 +63,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 - eHagaki では `src/lib/appNostrAuth.ts` が `authStore`、`keyManager`、`nip46Service`、`parentClientAuthService`、Nosskey をつないだ `appNostrAuthContext` を作り、`createAppNostrAuthService` / `createAppNip42Authenticator` を提供します。アプリ内では `new NostrAuthService` を直接呼ばず、これらを使います。
 - nsec の `getSecretKey` は、取り出した鍵から導出した公開鍵がセッションと一致するかを、ここで確かめています。
 
-`src/test/unit/authModuleBoundary.test.ts` で、`AuthService`、その runtime、`KeyManager`、`NostrAuthService`、`src/lib/auth/` が stores とアプリのサービスのインスタンスを import していないことを確かめています。
+`src/test/unit/authModuleBoundary.test.ts` で、`AuthService`、その runtime、`KeyManager`、`NostrAuthService`、`src/lib/auth/` が stores、アプリのサービスのインスタンス、アプリの設定（`appRuntimeEnvironment`、`appStorage`、アプリ名）を import していないことを確かめています。
 
 ## NIP-46 の構成
 
@@ -71,14 +72,18 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 | ファイル | 内容 |
 | --- | --- |
 | `permissions.ts` | リモートサイナーに要求する権限（`NIP46_REQUESTED_PERMISSIONS`）と、権限がないという応答の判定 |
-| `identity.ts` | `get_public_key` によるユーザー公開鍵の確認、保存済みセッションの `connect` による再確認、クライアントのメタデータ |
+| `identity.ts` | `get_public_key` によるユーザー公開鍵の確認、保存済みセッションの `connect` による再確認、クライアントのメタデータの型（`Nip46ClientMetadata`） |
 | `relayUrls.ts` | セッションで使えるリレー URL の判定と正規化、ローカル（loopback）リレーに届かないときのヒント |
 | `relayTransport.ts` | リレープールへの接続と、`switch_relays` による最終リレーの取り決め |
 | `sessionStorage.ts` | アカウントごとのセッションの保存、読み込み、削除 |
 | `signerAdapter.ts` | `BunkerSigner` をアプリの署名者の形に合わせ、入れ替え前の接続が送信済みの要求を終えられるようにする |
 | `logging.ts` | タイムアウトと、フェーズごとの所要時間のログ（鍵や要求の本文は出さない） |
 
-`nip46Service.ts` は、これまでの公開 API（`NIP46_REQUESTED_PERMISSIONS`、`Nip46SignerAdapter`、`sanitizeNip46NostrConnectRelays` など）を再エクスポートしています。`src/lib/nip46/` は stores とアプリのサービスのインスタンスを import しません（`src/test/unit/authModuleBoundary.test.ts`）。
+`nip46Service.ts` は、これまでの公開 API（`NIP46_REQUESTED_PERMISSIONS`、`Nip46SignerAdapter`、`sanitizeNip46NostrConnectRelays` など）を再エクスポートしています。`src/lib/nip46/` は stores、アプリのサービスのインスタンス、アプリの設定を import しません（`src/test/unit/authModuleBoundary.test.ts`）。
+
+リモートサイナーに名乗るアプリ名、URL、アイコン（`connect` 要求と nostrconnect:// URI に入るもの）は、`new Nip46Service({ clientMetadata })` で渡します。eHagaki の値は `nip46Service.ts` の `EHAGAKI_NIP46_CLIENT_METADATA` です。
+
+リレー URL の検証（`RelayConfigUtils.normalizeExternalRelayUrl` など）は外から渡す形にしていません。差し替えられるようにすると、呼び出し側が検証を弱められるためです。`relayConfigUtils.ts` は副作用のないモジュールなので、パッケージにするときに検証の部分を一緒に移します。サービス終了した relay の一覧（`relayLists.ts` の `DECOMMISSIONED_RELAYS`）も、そのときにアプリ側の設定にするかを決めます。
 
 ## 共通にするものと eHagaki に残すもの
 
@@ -107,7 +112,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 1. **eHagaki 内の整理（挙動は変えない）**
    - ~~ログイン関係のサービスから `authStore` の import をなくし、状態の変化はコールバックで知らせる。~~ `AuthService`、その runtime、`KeyManager`、`NostrAuthService` は対応済み（[書き込む境界](#認証状態を書き込む境界)、[読み出す境界](#認証状態を読み出す境界)）。
    - `keyManager`、`nip46Service`、`authService` などのシングルトンをファクトリに変え、アプリの起動時に1つずつ作る。ログイン系のモジュールはインスタンスを受け取る形になった。インスタンスはまだモジュールの読み込み時に作っていて、`nip46Service` と `parentClientAuthService` のインスタンスは元のモジュールにある。パッケージに移すときに、インスタンスは eHagaki 側に残す。
-   - `RelayConfigUtils`、アプリ名、実行環境の設定を外から渡す形にする。
+   - ~~`RelayConfigUtils`、アプリ名、実行環境の設定を外から渡す形にする。~~ アプリ名（NIP-46 のクライアントのメタデータ）、保存先、方式ごとの許可は外から渡す形にした。`RelayConfigUtils` は検証なので渡さない（[NIP-46 の構成](#nip-46-の構成)）。
    - ~~`nip46Service.ts` を、プロトコル、セッション保存、再接続、権限に分ける。~~ モジュールレベルの処理を `src/lib/nip46/` に分けた（[NIP-46 の構成](#nip-46-の構成)）。接続と再接続を管理する `Nip46Service` クラスは `nip46Service.ts` に残っている。
    - ~~`LoginDialog.svelte` を方式ごとのコンポーネントに分ける。~~ `src/components/login/` に分けた。親クライアント、NIP-07、Nosskey、リモート署名（nostrconnect / bunker）、鍵の入力がそれぞれ入力とエラーを持ち、`LoginDialog.svelte` はダイアログの開閉と並び順を受け持つ。
 2. **監査と改善**

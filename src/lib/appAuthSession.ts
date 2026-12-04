@@ -1,4 +1,5 @@
 import type { AuthSessionSink } from './auth/authSessionSink';
+import { getAppStorage } from './appStorage';
 import { KeyManager } from './keyManager.svelte';
 import {
     clearAuthState,
@@ -26,4 +27,4 @@ export const authStoreSessionSink: AuthSessionSink = {
 };
 
 /** The app's key manager; it shares the in-memory nsec with `authService`. */
-export const keyManager = new KeyManager({ secretKeyStore });
+export const keyManager = new KeyManager({ secretKeyStore, localStorage: getAppStorage() });

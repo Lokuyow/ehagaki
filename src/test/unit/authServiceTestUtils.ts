@@ -31,6 +31,9 @@ export function createMockDependencies(): AuthServiceDependencies {
         parentClientAuthService,
         keyManager: new MockKeyManager() as any,
         localStorage: new MockStorage(),
+        serviceWorkerEnabled: true,
+        localNsecAuthEnabled: true,
+        publicKeyAuthEnabled: true,
         indexedDB: {
             deleteDatabase: vi.fn(),
         } as unknown as IDBFactory,

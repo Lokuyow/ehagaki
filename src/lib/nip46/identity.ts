@@ -5,7 +5,6 @@
 import { isLowerHex64 } from '../utils/nostrHexUtils';
 import { BunkerSigner } from 'nostr-tools/nip46';
 import { SimplePool } from 'nostr-tools/pool';
-import { EHAGAKI_APP_NAME } from '../tags/clientTag';
 import { withTimeout, logNip46PhaseDuration } from './logging';
 import { NIP46_REQUESTED_PERMS } from './permissions';
 
@@ -24,11 +23,15 @@ export const NIP46_LIVE_IDENTITY_INVALID_MESSAGE =
 export const NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE =
     'Remote signer returned an unexpected user public key';
 
-export const NIP46_CLIENT_METADATA = {
-    name: EHAGAKI_APP_NAME,
-    url: 'https://lokuyow.github.io/ehagaki/',
-    image: 'https://lokuyow.github.io/ehagaki/ehagaki_icon.webp',
-} as const;
+/**
+ * How the client introduces itself to the remote signer, in the `connect`
+ * request and the nostrconnect:// URI. Each app passes its own.
+ */
+export interface Nip46ClientMetadata {
+    readonly name: string;
+    readonly url?: string;
+    readonly image?: string;
+}
 
 export type LiveIdentityAuthChallenge = {
     promise: Promise<never>;
@@ -112,13 +115,14 @@ export async function sendSessionConnectRequest(
     signer: BunkerSigner,
     authChallenge: LiveIdentityAuthChallenge,
     remoteSignerPubkey: string,
+    clientMetadata: Nip46ClientMetadata,
 ): Promise<void> {
     const connectParamCandidates = [
         [
             remoteSignerPubkey,
             '',
             NIP46_REQUESTED_PERMS,
-            JSON.stringify(NIP46_CLIENT_METADATA),
+            JSON.stringify(clientMetadata),
         ],
         [remoteSignerPubkey, '', NIP46_REQUESTED_PERMS],
         [remoteSignerPubkey, ''],
@@ -154,6 +158,7 @@ export async function readSessionLiveNip46UserPubkey(
     signer: BunkerSigner,
     authChallenge: LiveIdentityAuthChallenge,
     remoteSignerPubkey: string,
+    clientMetadata: Nip46ClientMetadata,
 ): Promise<string> {
     try {
         return await readLiveNip46UserPubkey(signer, authChallenge);
@@ -164,7 +169,7 @@ export async function readSessionLiveNip46UserPubkey(
     }
 
     console.debug('[NIP-46] get_public_key rejected; retrying after connect');
-    await sendSessionConnectRequest(signer, authChallenge, remoteSignerPubkey);
+    await sendSessionConnectRequest(signer, authChallenge, remoteSignerPubkey, clientMetadata);
     return await readLiveNip46UserPubkey(signer, authChallenge);
 }
 

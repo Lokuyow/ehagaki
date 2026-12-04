@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
+    EHAGAKI_NIP46_CLIENT_METADATA,
     Nip46SignerAdapter,
     Nip46Service,
     NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS,
@@ -303,7 +304,7 @@ describe('Nip46Service', () => {
     });
 
     beforeEach(async () => {
-        service = new Nip46Service();
+        service = new Nip46Service({ clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA });
         mockStorage = new MockStorage();
         mockPool.ensureRelay.mockReset().mockResolvedValue({});
         mockPool.subscribe.mockReset();
@@ -2333,7 +2334,7 @@ describe('Nip46Service', () => {
                 relayResolution: 'client-initial-fallback',
             });
 
-            const restoredService = new Nip46Service();
+            const restoredService = new Nip46Service({ clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA });
             const { BunkerSigner } = await import('nostr-tools/nip46');
             const reconnectSigner = {
                 sendRequest: vi.fn().mockImplementation((method: string) =>

@@ -1,7 +1,6 @@
 import type { PublicKeyData, KeyManagerDeps, KeyManagerError } from "./types";
 import { isValidNsec, derivePublicKeyFromNsec, toNpub } from './utils/nostrUtils';
 import { getNsecStorageKey } from './authStorageKeys';
-import { getAppStorage } from './appStorage';
 
 // --- 純粋関数（テストしやすい） ---
 export class KeyValidator {
@@ -258,9 +257,9 @@ export class KeyManager {
     private storage: KeyStorage;
     private externalAuth: ExternalAuthChecker;
 
-    constructor(deps: KeyManagerDeps = {}) {
+    constructor(deps: KeyManagerDeps) {
         // デフォルト依存性の設定
-        const localStorage = deps.localStorage || getAppStorage();
+        const { localStorage } = deps;
         const console = deps.console || (typeof window !== 'undefined' ? window.console : {} as Console);
         const secretKeyStoreObj = deps.secretKeyStore || { value: null, set: () => { } };
         const windowObj = deps.window || (typeof window !== 'undefined' ? window : undefined);
