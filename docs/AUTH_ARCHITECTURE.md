@@ -31,7 +31,7 @@ eHagaki のログイン処理を、将来ほかの Nostr クライアントで�
 
 - ログイン、ログアウト、復元の入口：`src/lib/authService.ts`, `src/lib/authRestoreUtils.ts`, `src/lib/bootstrap/authBootstrap.ts`
 - アカウント一覧と保存：`src/lib/accountManager.ts`, `src/lib/appStorage.ts`, `src/lib/accountDataReset.ts`
-- 認証状態：`src/stores/authStore.svelte.ts`
+- 認証状態：`src/stores/authStore.svelte.ts`（ログイン系サービスとのつなぎ込みは `src/lib/appAuthSession.ts`, `src/lib/appAuthService.ts`）
 - UI：`src/components/LoginDialog.svelte`, `src/components/ProfileComponent.svelte`
 
 ## 署名者を選ぶ境界
@@ -45,6 +45,17 @@ eHagaki のログイン処理を、将来ほかの Nostr クライアントで�
 - セッションの生存確認（`src/lib/sessionLiveness.ts`）と、署名結果の検証（`src/lib/signedEventResultValidator.ts`）は呼び出し側の責務です。
 
 nip44（暗号化・復号）は今は署名者の型に含めていません。必要になった時点で、NIP-07 と同じ `nip44.encrypt` / `nip44.decrypt` の形で追加します。
+
+## 認証状態を書き込む境界
+
+`AuthService`、`src/lib/authServiceRuntime.ts`、`KeyManager` は、ログインや復元で決まったセッションを `src/lib/auth/authSessionSink.ts` の `AuthSessionSink` に書き込みます。アプリの store は import しません。
+
+- `AuthSessionSink` は、方式ごとのセッションの記録（`setNsecAuth` など）、`clearAuthState`、起動時の復元が終わったことの記録（`markAuthInitialized`）、メモリ上の nsec を持つ `secretKey` からなります。
+- eHagaki では `src/lib/appAuthSession.ts` が `authStore` にこのインターフェースをつなぎ、アプリ全体で使う `keyManager` も作ります。`authService` のインスタンスは `src/lib/appAuthService.ts` で作ります。
+- 別のクライアントでは、自分の状態管理につないだ `AuthSessionSink` を `new AuthService({ session })` に渡します。
+- `src/test/unit/authModuleBoundary.test.ts` で、これらのモジュールと `src/lib/auth/` が stores を import していないことを確かめています。
+
+読み出し側の `src/lib/nostrAuthService.ts` は、まだ `authState` と各シングルトンを直接参照しています。シングルトンをファクトリに変えるときに、あわせて外から渡す形にします。
 
 ## 共通にするものと eHagaki に残すもの
 
@@ -71,7 +82,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 ## この後の手順
 
 1. **eHagaki 内の整理（挙動は変えない）**
-   - ログイン関係のサービスから `authStore` の import をなくし、状態の変化はコールバックで知らせる。
+   - ~~ログイン関係のサービスから `authStore` の import をなくし、状態の変化はコールバックで知らせる。~~ `AuthService`、その runtime、`KeyManager` は対応済み（[認証状態を書き込む境界](#認証状態を書き込む境界)）。`nostrAuthService.ts` の読み出しは次の手順で対応する。
    - `keyManager`、`nip46Service`、`authService` などのシングルトンをファクトリに変え、アプリの起動時に1つずつ作る。
    - `RelayConfigUtils`、アプリ名、実行環境の設定を外から渡す形にする。
    - `nip46Service.ts` を、プロトコル、セッション保存、再接続、権限に分ける。

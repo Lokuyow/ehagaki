@@ -250,7 +250,7 @@ vi.mock('../../components/ChannelContextPreview.svelte', async () =>
 vi.mock('../../components/PostHistoryDialog.svelte', async () =>
     await import('../mocks/PostHistoryDialogMock.svelte'));
 
-vi.mock('../../lib/authService', () => ({
+vi.mock('../../lib/appAuthService', () => ({
     authService: {
         getPublicKeyState: vi.fn(() => ({ setNsec: mockState.setNsec })),
         setAccountManager: vi.fn(),
@@ -932,7 +932,7 @@ describe('App parentClient integration', () => {
     });
 
     it('remote logout で保存済みtypeがparentClientでなければそのアカウントへ復帰する', async () => {
-        const { authService } = await import('../../lib/authService');
+        const { authService } = await import('../../lib/appAuthService');
         mockState.accountManager.getAccountType.mockReturnValue('nsec');
         vi.mocked(authService.restoreAccount).mockResolvedValue({
             hasAuth: true,

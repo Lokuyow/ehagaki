@@ -1,9 +1,29 @@
 import { vi } from 'vitest';
 import type { AuthServiceDependencies, Nip46SessionData, ParentClientSessionData } from '../../lib/types';
+import type { AuthSessionSink } from '../../lib/auth/authSessionSink';
 import { MockStorage, MockKeyManager } from '../helpers';
+
+export function createMockAuthSessionSink(): AuthSessionSink {
+    let secretKey: string | null = null;
+    return {
+        setPublicKeyAuth: vi.fn(),
+        setNsecAuth: vi.fn(),
+        setNip07Auth: vi.fn(),
+        setNip46Auth: vi.fn(),
+        setParentClientAuth: vi.fn(),
+        setNosskeyAuth: vi.fn(),
+        clearAuthState: vi.fn(),
+        markAuthInitialized: vi.fn(),
+        secretKey: {
+            get value() { return secretKey; },
+            set: vi.fn((value: string | null) => { secretKey = value; }),
+        },
+    };
+}
 
 export function createMockDependencies(): AuthServiceDependencies {
     return {
+        session: createMockAuthSessionSink(),
         keyManager: new MockKeyManager() as any,
         localStorage: new MockStorage(),
         indexedDB: {

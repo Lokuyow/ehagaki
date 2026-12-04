@@ -6,7 +6,7 @@ import type { EventTemplate } from "nostr-tools";
 import { authState } from "../stores/authStore.svelte";
 import { writeRelaysStore } from "../stores/relayStore.svelte";
 import { isHostRelayConfigActive } from "./hostRelayRuntime";
-import { keyManager } from "./keyManager.svelte";
+import { keyManager } from "./appAuthSession";
 import { nip46Service } from "./nip46Service";
 import { parentClientAuthService } from "./parentClientAuthService";
 import { PostEventSender } from "./postEventBuilder";

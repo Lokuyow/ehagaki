@@ -1,7 +1,6 @@
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AuthServiceDependencies } from '../../lib/types';
 import { MockStorage, type MockKeyManager } from '../helpers';
-import { mockAuthStoreModule } from '../mocks/storeModules';
 import './authServiceModuleMocks';
 
 import { AuthService } from '../../lib/authService';
@@ -50,7 +49,7 @@ describe('startup active selection persistence', () => {
         await expect(service.initializeAuth()).resolves.toEqual({
             hasAuth: true, pubkeyHex: ACTIVE_PUBKEY,
         });
-        expect(mockAuthStoreModule.setNosskeyAuth).toHaveBeenCalledWith(
+        expect(deps.session.setNosskeyAuth).toHaveBeenCalledWith(
             ACTIVE_PUBKEY, expect.stringMatching(/^npub/), expect.stringMatching(/^nprofile/),
         );
         expect(manager.getActiveAccountPubkey()).toBe(ACTIVE_PUBKEY);

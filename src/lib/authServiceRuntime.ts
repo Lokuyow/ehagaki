@@ -1,13 +1,11 @@
 import { KeyManager, PublicKeyState } from './keyManager.svelte';
-import { clearAuthState, secretKeyStore, setNip07Auth, setNip46Auth, setNsecAuth, setParentClientAuth, setPublicKeyAuth } from '../stores/authStore.svelte';
+import type { AuthSessionSetter } from './auth/authSessionSink';
 import type { AuthServiceDependencies, PublicKeyData } from './types';
 import { Nip07AuthService } from './nip07AuthService';
 import { nip46Service, type Nip46Service } from './nip46Service';
 import { parentClientAuthService, type ParentClientAuthService } from './parentClientAuthService';
 import { getAppStorage } from './appStorage';
 import { getAppRuntimeEnvironment } from './appRuntimeEnvironment';
-
-type AuthSetter = (pubkey: string, npub: string, nprofile: string) => void;
 
 interface AuthServiceKeyManager {
     isValidNsec(secretKey: string): boolean;
@@ -57,20 +55,23 @@ export interface AuthServiceRuntime {
     console: Console;
     nip46Svc: Nip46Service;
     parentClientSvc: ParentClientAuthService;
-    setPublicKeyAuthFn: AuthSetter;
-    setNsecAuthFn: AuthSetter;
-    setNip07AuthFn: AuthSetter;
-    setNip46AuthFn: AuthSetter;
-    setParentClientAuthFn: AuthSetter;
+    setPublicKeyAuthFn: AuthSessionSetter;
+    setNsecAuthFn: AuthSessionSetter;
+    setNip07AuthFn: AuthSessionSetter;
+    setNip46AuthFn: AuthSessionSetter;
+    setParentClientAuthFn: AuthSessionSetter;
+    setNosskeyAuthFn: AuthSessionSetter;
+    markAuthInitializedFn: () => void;
 }
 
-export function createAuthServiceRuntime(dependencies: AuthServiceDependencies = {}): AuthServiceRuntime {
+export function createAuthServiceRuntime(dependencies: AuthServiceDependencies): AuthServiceRuntime {
+    const { session } = dependencies;
     const localStorage = dependencies.localStorage ?? getAppStorage();
-    const clearAuthStateFn = dependencies.clearAuthState ?? clearAuthState;
+    const clearAuthStateFn = dependencies.clearAuthState ?? (() => session.clearAuthState());
     const keyManager = isAuthServiceKeyManager(dependencies.keyManager)
         ? dependencies.keyManager
         : new KeyManager({
-            secretKeyStore: dependencies.secretKeyStore ?? secretKeyStore,
+            secretKeyStore: dependencies.secretKeyStore ?? session.secretKey,
             clearAuthStateFn,
             localStorage,
         });
@@ -109,11 +110,13 @@ export function createAuthServiceRuntime(dependencies: AuthServiceDependencies =
         keyManager,
         nip46Svc: nip46Service,
         parentClientSvc: parentClientAuthService,
-        setPublicKeyAuthFn: dependencies.setPublicKeyAuth ?? setPublicKeyAuth,
-        setNsecAuthFn: dependencies.setNsecAuth ?? setNsecAuth,
-        setNip07AuthFn: dependencies.setNip07Auth ?? setNip07Auth,
-        setNip46AuthFn: dependencies.setNip46Auth ?? setNip46Auth,
-        setParentClientAuthFn: dependencies.setParentClientAuth ?? setParentClientAuth,
+        setPublicKeyAuthFn: dependencies.setPublicKeyAuth ?? session.setPublicKeyAuth,
+        setNsecAuthFn: dependencies.setNsecAuth ?? session.setNsecAuth,
+        setNip07AuthFn: dependencies.setNip07Auth ?? session.setNip07Auth,
+        setNip46AuthFn: dependencies.setNip46Auth ?? session.setNip46Auth,
+        setParentClientAuthFn: dependencies.setParentClientAuth ?? session.setParentClientAuth,
+        setNosskeyAuthFn: session.setNosskeyAuth,
+        markAuthInitializedFn: () => session.markAuthInitialized(),
         publicKeyState: new PublicKeyState({
             clearAuthStateFn,
         }),
