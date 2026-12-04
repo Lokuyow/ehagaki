@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { onMount } from "svelte";
     import { _ } from "svelte-i18n";
     import { nip19 } from "nostr-tools";
     import Button from "../Button.svelte";
@@ -20,11 +21,19 @@
 
     let { pubkeyHex, secretKeyStorage }: Props = $props();
 
-    type Action = "encrypt" | "change-password" | "decrypt" | "forget" | "save-plain";
+    type Action =
+        | "encrypt"
+        | "change-password"
+        | "decrypt"
+        | "forget"
+        | "save-plain"
+        | "passkey-enable"
+        | "passkey-disable";
 
     const ACTIONS: Record<Action, {
         labelKey: string;
-        storage: SettingsSecretKeyStorageChange["storage"];
+        /** The storage to change to; absent for the passkey actions. */
+        storage?: SettingsSecretKeyStorageChange["storage"];
         needsCurrentPassword: boolean;
         needsNewPassword: boolean;
         hintKey?: string;
@@ -64,6 +73,18 @@
             needsNewPassword: false,
             hintKey: "settingsDialog.secret_key_save_plain_hint",
         },
+        "passkey-enable": {
+            labelKey: "settingsDialog.secret_key_passkey_enable",
+            needsCurrentPassword: true,
+            needsNewPassword: false,
+            hintKey: "settingsDialog.secret_key_passkey_enable_hint",
+        },
+        "passkey-disable": {
+            labelKey: "settingsDialog.secret_key_passkey_disable",
+            needsCurrentPassword: false,
+            needsNewPassword: false,
+            hintKey: "settingsDialog.secret_key_passkey_disable_hint",
+        },
     };
 
     const ACTIONS_BY_STORAGE: Record<string, Action[]> = {
@@ -71,6 +92,13 @@
         encrypted: ["change-password", "decrypt", "forget"],
         none: ["encrypt", "save-plain"],
     };
+
+    const PASSKEY_ERROR_CODES = new Set([
+        "passkey_cancelled",
+        "passkey_prf_unavailable",
+        "passkey_failed",
+        "passkey_unsupported",
+    ]);
 
     const NIP49_ERROR_CODES = new Set([
         "wrong_password",
@@ -86,7 +114,27 @@
         statusVersion;
         return secretKeyStorage.getStatus(pubkeyHex);
     });
-    let actions = $derived(status ? (ACTIONS_BY_STORAGE[status.storage] ?? []) : []);
+    let hasPasskey = $derived.by(() => {
+        statusVersion;
+        return status?.storage === "encrypted" && (secretKeyStorage.passkey?.has(pubkeyHex) ?? false);
+    });
+    let passkeySupported = $state(false);
+    let actions = $derived.by((): Action[] => {
+        const base = status ? (ACTIONS_BY_STORAGE[status.storage] ?? []) : [];
+        if (status?.storage !== "encrypted") return base;
+        if (hasPasskey) return [...base, "passkey-disable"];
+        return passkeySupported ? [...base, "passkey-enable"] : base;
+    });
+
+    onMount(() => {
+        let active = true;
+        void secretKeyStorage.passkey?.isSupported().then((supported) => {
+            if (active) passkeySupported = supported;
+        }).catch(() => undefined);
+        return () => {
+            active = false;
+        };
+    });
 
     let action = $state<Action | null>(null);
     let currentPassword = $state("");
@@ -95,7 +143,8 @@
     let showPassword = $state(false);
     let isSaving = $state(false);
     let errorMessage = $state("");
-    let changed = $state(false);
+    /** The message shown after the last change, if any. */
+    let changedKey = $state<string | null>(null);
 
     let selected = $derived(action ? ACTIONS[action] : null);
     let npub = $derived.by(() => {
@@ -118,7 +167,7 @@
     function selectAction(next: Action | null): void {
         if (isSaving) return;
         resetForm();
-        changed = false;
+        changedKey = null;
         action = next;
     }
 
@@ -138,11 +187,28 @@
 
     function resolveErrorMessage(code: string): string {
         if (NIP49_ERROR_CODES.has(code)) return $_(`loginDialog.${code}`);
+        if (PASSKEY_ERROR_CODES.has(code)) return $_(`unlockDialog.${code}`);
         if (code === "password_too_short") {
             return $_("loginDialog.password_too_short", { values: { min: NIP49_MIN_PASSWORD_LENGTH } });
         }
         if (code === "secret_key_unavailable") return $_("settingsDialog.secret_key_unavailable");
         return $_("settingsDialog.secret_key_change_failed");
+    }
+
+    async function applyAction(selection: NonNullable<typeof selected>): Promise<string | undefined> {
+        if (action === "passkey-enable" || action === "passkey-disable") {
+            const passkey = secretKeyStorage.passkey;
+            if (!passkey) return "passkey_unsupported";
+            return action === "passkey-enable"
+                ? passkey.enable(pubkeyHex, currentPassword)
+                : passkey.disable(pubkeyHex);
+        }
+        if (!selection.storage) return "error_saving";
+        return secretKeyStorage.change(pubkeyHex, {
+            storage: selection.storage,
+            ...(selection.needsNewPassword ? { password } : {}),
+            ...(selection.needsCurrentPassword ? { currentPassword } : {}),
+        });
     }
 
     async function handleSubmit(event: Event): Promise<void> {
@@ -157,18 +223,16 @@
         isSaving = true;
         errorMessage = "";
         try {
-            const error = await secretKeyStorage.change(pubkeyHex, {
-                storage: selected.storage,
-                ...(selected.needsNewPassword ? { password } : {}),
-                ...(selected.needsCurrentPassword ? { currentPassword } : {}),
-            });
+            const error = await applyAction(selected);
             if (error) {
                 errorMessage = resolveErrorMessage(error);
                 return;
             }
+            changedKey = action === "passkey-enable" || action === "passkey-disable"
+                ? "settingsDialog.secret_key_passkey_changed"
+                : "settingsDialog.secret_key_changed";
             resetForm();
             action = null;
-            changed = true;
             statusVersion += 1;
         } catch {
             errorMessage = $_("settingsDialog.secret_key_change_failed");
@@ -194,12 +258,17 @@
                 <span class="setting-description secret-key-storage-status">
                     {$_(`settingsDialog.secret_key_status_${status.storage}`)}
                 </span>
+                {#if hasPasskey}
+                    <span class="setting-description secret-key-passkey-status">
+                        {$_("settingsDialog.secret_key_status_passkey")}
+                    </span>
+                {/if}
             </div>
         </div>
 
-        {#if changed}
+        {#if changedKey}
             <p class="secret-key-storage-changed" role="status">
-                {$_("settingsDialog.secret_key_changed")}
+                {$_(changedKey)}
             </p>
         {/if}
 
@@ -303,7 +372,7 @@
                         {$_("common.cancel")}
                     </Button>
                     <Button
-                        variant={action === "forget" ? "danger" : "primary"}
+                        variant={action === "forget" || action === "passkey-disable" ? "danger" : "primary"}
                         shape="rounded"
                         type="submit"
                         className="secret-key-apply {isSaving ? 'loading' : ''}"

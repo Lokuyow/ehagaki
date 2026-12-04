@@ -1,0 +1,293 @@
+/**
+ * Unlocks an encrypted (NIP-49) secret key with a passkey, through the WebAuthn
+ * PRF extension. The PRF output of the passkey is stretched with HKDF into an
+ * AES-GCM key that wraps the raw secret key. The ncryptsec stays as it is, so
+ * the password still unlocks the key when the passkey is lost or its PRF
+ * output changes.
+ */
+
+export const PASSKEY_UNLOCK_RECORD_VERSION = 1;
+
+/** What is saved next to the ncryptsec. None of it is secret on its own. */
+export interface PasskeyUnlockRecord {
+    version: typeof PASSKEY_UNLOCK_RECORD_VERSION;
+    /** base64url of the credential's raw id. */
+    credentialId: string;
+    /** base64url of the 32-byte PRF input. */
+    prfSalt: string;
+    /** base64url of the 12-byte AES-GCM nonce. */
+    iv: string;
+    /** base64url of the wrapped 32-byte secret key and its tag. */
+    ciphertext: string;
+}
+
+export type PasskeyUnlockErrorCode =
+    | 'passkey_unsupported'
+    | 'passkey_cancelled'
+    | 'passkey_prf_unavailable'
+    | 'passkey_failed';
+
+export type PasskeyUnlockOutcome<T> = ({ ok: true } & T) | { ok: false; error: PasskeyUnlockErrorCode };
+
+export interface PasskeyUnlockRegistration {
+    pubkeyHex: string;
+    /** Shown by the passkey manager; the npub. */
+    userName: string;
+    displayName: string;
+    secretKey: Uint8Array;
+}
+
+export interface PasskeyUnlock {
+    /** False when this browser clearly cannot use PRF; true when it may. */
+    isSupported(): Promise<boolean>;
+    /** Creates a passkey and wraps the key with its PRF output. */
+    register(input: PasskeyUnlockRegistration): Promise<PasskeyUnlockOutcome<{ record: PasskeyUnlockRecord }>>;
+    /** Asks for the passkey and unwraps the key. */
+    unlock(record: PasskeyUnlockRecord, pubkeyHex: string): Promise<PasskeyUnlockOutcome<{ secretKey: Uint8Array }>>;
+    /** Tells the passkey manager that eHagaki no longer uses the credential, where supported. */
+    forget(record: PasskeyUnlockRecord): void;
+}
+
+type PublicKeyCredentialStatics = {
+    getClientCapabilities?: () => Promise<Record<string, boolean | undefined>>;
+    signalUnknownCredential?: (options: { rpId: string; credentialId: string }) => Promise<void>;
+};
+
+export interface PasskeyUnlockEnvironment {
+    credentials: Pick<CredentialsContainer, 'create' | 'get'> | undefined;
+    crypto: Crypto;
+    publicKeyCredential: PublicKeyCredentialStatics | undefined;
+    isSecureContext: boolean;
+    /** The relying party id: this page's host name. */
+    rpId: string;
+    rpName: string;
+}
+
+const HKDF_INFO = new TextEncoder().encode('ehagaki passkey unlock v1');
+const PRF_SALT_LENGTH = 32;
+const IV_LENGTH = 12;
+const SECRET_KEY_LENGTH = 32;
+const WEBAUTHN_TIMEOUT_MS = 120_000;
+
+function toBase64Url(bytes: Uint8Array): string {
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(value: string): Uint8Array<ArrayBuffer> | null {
+    if (!/^[A-Za-z0-9_-]*$/.test(value)) return null;
+    try {
+        const binary = atob(value.replace(/-/g, '+').replace(/_/g, '/'));
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+        return bytes;
+    } catch {
+        return null;
+    }
+}
+
+export function serializePasskeyUnlockRecord(record: PasskeyUnlockRecord): string {
+    return JSON.stringify(record);
+}
+
+/** Reads a saved record; null when it is missing or malformed. */
+export function parsePasskeyUnlockRecord(raw: string | null): PasskeyUnlockRecord | null {
+    if (!raw) return null;
+    try {
+        const value = JSON.parse(raw) as Partial<PasskeyUnlockRecord>;
+        if (value?.version !== PASSKEY_UNLOCK_RECORD_VERSION) return null;
+        const fields = [value.credentialId, value.prfSalt, value.iv, value.ciphertext];
+        if (!fields.every((field) => typeof field === 'string' && field.length > 0 && fromBase64Url(field))) {
+            return null;
+        }
+        if (fromBase64Url(value.prfSalt!)!.length !== PRF_SALT_LENGTH) return null;
+        if (fromBase64Url(value.iv!)!.length !== IV_LENGTH) return null;
+        return {
+            version: PASSKEY_UNLOCK_RECORD_VERSION,
+            credentialId: value.credentialId!,
+            prfSalt: value.prfSalt!,
+            iv: value.iv!,
+            ciphertext: value.ciphertext!,
+        };
+    } catch {
+        return null;
+    }
+}
+
+function readPrfOutput(credential: Credential | null): Uint8Array<ArrayBuffer> | null | 'disabled' {
+    const results = (credential as PublicKeyCredential | null)?.getClientExtensionResults?.() as
+        | { prf?: { enabled?: boolean; results?: { first?: BufferSource } } }
+        | undefined;
+    const prf = results?.prf;
+    const first = prf?.results?.first;
+    if (first) {
+        // A view or a bare ArrayBuffer; `instanceof` would miss buffers from another realm.
+        return ArrayBuffer.isView(first)
+            ? new Uint8Array(first.buffer.slice(first.byteOffset, first.byteOffset + first.byteLength) as ArrayBuffer)
+            : new Uint8Array(first as ArrayBuffer);
+    }
+    return prf?.enabled === false ? 'disabled' : null;
+}
+
+function toErrorCode(error: unknown): PasskeyUnlockErrorCode {
+    const name = (error as { name?: unknown } | null)?.name;
+    if (name === 'NotAllowedError' || name === 'AbortError') return 'passkey_cancelled';
+    if (name === 'NotSupportedError' || name === 'SecurityError') return 'passkey_unsupported';
+    return 'passkey_failed';
+}
+
+export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnlock {
+    const available = () => env.isSecureContext && !!env.credentials && !!env.publicKeyCredential;
+
+    async function deriveWrappingKey(prfOutput: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+        const material = await env.crypto.subtle.importKey('raw', prfOutput, 'HKDF', false, ['deriveKey']);
+        return env.crypto.subtle.deriveKey(
+            { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: HKDF_INFO },
+            material,
+            { name: 'AES-GCM', length: 256 },
+            false,
+            ['encrypt', 'decrypt'],
+        );
+    }
+
+    async function evaluatePrf(credentialId: Uint8Array<ArrayBuffer>, prfSalt: Uint8Array<ArrayBuffer>) {
+        const assertion = await env.credentials!.get({
+            publicKey: {
+                challenge: env.crypto.getRandomValues(new Uint8Array(32)),
+                rpId: env.rpId,
+                allowCredentials: [{ type: 'public-key', id: credentialId }],
+                userVerification: 'required',
+                timeout: WEBAUTHN_TIMEOUT_MS,
+                extensions: { prf: { eval: { first: prfSalt } } } as AuthenticationExtensionsClientInputs,
+            },
+        });
+        return readPrfOutput(assertion);
+    }
+
+    function forget(record: PasskeyUnlockRecord): void {
+        try {
+            void env.publicKeyCredential?.signalUnknownCredential?.({
+                rpId: env.rpId,
+                credentialId: record.credentialId,
+            })?.catch(() => undefined);
+        } catch {
+            // Only a hint to the passkey manager; nothing depends on it.
+        }
+    }
+
+    return {
+        async isSupported() {
+            if (!available()) return false;
+            try {
+                const capabilities = await env.publicKeyCredential?.getClientCapabilities?.();
+                return capabilities?.['extension:prf'] !== false;
+            } catch {
+                return true;
+            }
+        },
+
+        async register({ pubkeyHex, userName, displayName, secretKey }) {
+            if (!available()) return { ok: false, error: 'passkey_unsupported' };
+            if (secretKey.length !== SECRET_KEY_LENGTH) return { ok: false, error: 'passkey_failed' };
+
+            const prfSalt = env.crypto.getRandomValues(new Uint8Array(PRF_SALT_LENGTH));
+            let credentialId: Uint8Array<ArrayBuffer>;
+            let prfOutput: Uint8Array<ArrayBuffer> | null | 'disabled';
+            try {
+                const credential = await env.credentials!.create({
+                    publicKey: {
+                        rp: { id: env.rpId, name: env.rpName },
+                        // A random handle: the passkey does not need to carry the pubkey.
+                        user: { id: env.crypto.getRandomValues(new Uint8Array(16)), name: userName, displayName },
+                        challenge: env.crypto.getRandomValues(new Uint8Array(32)),
+                        pubKeyCredParams: [
+                            { type: 'public-key', alg: -7 },
+                            { type: 'public-key', alg: -257 },
+                        ],
+                        authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+                        timeout: WEBAUTHN_TIMEOUT_MS,
+                        extensions: { prf: { eval: { first: prfSalt } } } as AuthenticationExtensionsClientInputs,
+                    },
+                }) as PublicKeyCredential | null;
+                if (!credential) return { ok: false, error: 'passkey_failed' };
+                credentialId = new Uint8Array(credential.rawId);
+                prfOutput = readPrfOutput(credential);
+            } catch (error) {
+                return { ok: false, error: toErrorCode(error) };
+            }
+
+            const record = {
+                version: PASSKEY_UNLOCK_RECORD_VERSION,
+                credentialId: toBase64Url(credentialId),
+                prfSalt: toBase64Url(prfSalt),
+            } as const;
+
+            // Many authenticators only answer PRF on get, not on create.
+            if (prfOutput === null) {
+                try {
+                    prfOutput = await evaluatePrf(credentialId, prfSalt);
+                } catch (error) {
+                    forget({ ...record, iv: '', ciphertext: '' });
+                    return { ok: false, error: toErrorCode(error) };
+                }
+            }
+            if (!prfOutput || prfOutput === 'disabled') {
+                forget({ ...record, iv: '', ciphertext: '' });
+                return { ok: false, error: 'passkey_prf_unavailable' };
+            }
+
+            try {
+                const key = await deriveWrappingKey(prfOutput);
+                const iv = env.crypto.getRandomValues(new Uint8Array(IV_LENGTH));
+                const ciphertext = await env.crypto.subtle.encrypt(
+                    { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(pubkeyHex) },
+                    key,
+                    secretKey as Uint8Array<ArrayBuffer>,
+                );
+                return {
+                    ok: true,
+                    record: { ...record, iv: toBase64Url(iv), ciphertext: toBase64Url(new Uint8Array(ciphertext)) },
+                };
+            } catch {
+                forget({ ...record, iv: '', ciphertext: '' });
+                return { ok: false, error: 'passkey_failed' };
+            }
+        },
+
+        async unlock(record, pubkeyHex) {
+            if (!available()) return { ok: false, error: 'passkey_unsupported' };
+            const credentialId = fromBase64Url(record.credentialId);
+            const prfSalt = fromBase64Url(record.prfSalt);
+            const iv = fromBase64Url(record.iv);
+            const ciphertext = fromBase64Url(record.ciphertext);
+            if (!credentialId || !prfSalt || !iv || !ciphertext) return { ok: false, error: 'passkey_failed' };
+
+            let prfOutput: Uint8Array<ArrayBuffer> | null | 'disabled';
+            try {
+                prfOutput = await evaluatePrf(credentialId, prfSalt);
+            } catch (error) {
+                return { ok: false, error: toErrorCode(error) };
+            }
+            if (!prfOutput || prfOutput === 'disabled') return { ok: false, error: 'passkey_prf_unavailable' };
+
+            try {
+                const key = await deriveWrappingKey(prfOutput);
+                const plain = await env.crypto.subtle.decrypt(
+                    { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(pubkeyHex) },
+                    key,
+                    ciphertext,
+                );
+                const secretKey = new Uint8Array(plain);
+                return secretKey.length === SECRET_KEY_LENGTH
+                    ? { ok: true, secretKey }
+                    : { ok: false, error: 'passkey_failed' };
+            } catch {
+                // The tag did not match: another passkey, or its PRF output changed.
+                return { ok: false, error: 'passkey_failed' };
+            }
+        },
+
+        forget,
+    };
+}

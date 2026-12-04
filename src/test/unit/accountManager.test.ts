@@ -19,7 +19,7 @@ vi.mock('../../lib/storage/relayConfigsRepository', () => ({
 
 import { AccountManager } from '../../lib/accountManager';
 import { STORAGE_KEYS } from '../../lib/constants';
-import { getNsecStorageKey } from '../../lib/authStorageKeys';
+import { getNsecStorageKey, getPasskeyUnlockStorageKey } from '../../lib/authStorageKeys';
 import { createMockConsole, type MockConsole, MockStorage } from '../helpers';
 
 describe('AccountManager', () => {
@@ -297,7 +297,8 @@ describe('AccountManager', () => {
 
             await errorManager.cleanupAccountData('abc123');
 
-            expect(throwingStorage.removeItem).toHaveBeenCalledTimes(5);
+            expect(throwingStorage.removeItem).toHaveBeenCalledTimes(6);
+            expect(throwingStorage.removeItem).toHaveBeenCalledWith(getPasskeyUnlockStorageKey('abc123'));
             expect(repositoryMocks.profileDelete).toHaveBeenCalledWith('abc123');
             expect(repositoryMocks.relayConfigDelete).toHaveBeenCalledWith('abc123');
             expect(mockConsole.error).toHaveBeenCalledWith(

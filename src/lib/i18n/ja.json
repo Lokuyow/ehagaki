@@ -257,12 +257,19 @@
   "unlockDialog": {
     "title": "ロック解除",
     "description_password": "このアカウントの秘密鍵はパスワードで暗号化されています。パスワードを入力してください。",
+    "description_passkey": "このアカウントの秘密鍵はパスワードで暗号化されています。パスキーかパスワードで解除してください。",
     "description_secret_key": "このアカウントの秘密鍵はこの端末に保存していません。秘密鍵を入力してください。",
     "unlock": "解除",
     "forgot_password": "パスワードを忘れた場合は、別の方法で nsec を入力し直すか、プロフィールからこのアカウントをこの端末から削除してください。",
     "use_another_method": "別の方法でログイン",
     "identity_mismatch": "このアカウントの秘密鍵ではありません",
-    "secret_key_label": "秘密鍵（nsec1...）"
+    "secret_key_label": "秘密鍵（nsec1...）",
+    "unlock_with_passkey": "パスキーで解除",
+    "or": "または",
+    "passkey_cancelled": "パスキーの確認が取り消されました",
+    "passkey_prf_unavailable": "このパスキーでは解除できません。パスワードで解除してください",
+    "passkey_failed": "パスキーで解除できませんでした。パスワードで解除してください",
+    "passkey_unsupported": "このブラウザではパスキーで解除できません"
   },
   "logoutDialog": {
     "last_account_reset_confirmation": "全てのアカウントをログアウト",
@@ -548,6 +555,12 @@
     "secret_key_changed": "保存方式を変更しました",
     "secret_key_unavailable": "秘密鍵のロックを解除してから変更してください",
     "secret_key_change_failed": "保存方式を変更できませんでした",
+    "secret_key_status_passkey": "パスキーでも解除できます",
+    "secret_key_passkey_enable": "パスキーで解除できるようにする",
+    "secret_key_passkey_disable": "パスキーでの解除をやめる",
+    "secret_key_passkey_enable_hint": "この端末でパスキーを作り、再読み込みの後にパスキーで解除できるようにします。パスワードでの解除も残ります。",
+    "secret_key_passkey_disable_hint": "パスキーでの解除をやめます。パスワードでの解除は残ります。作ったパスキーが不要なら、パスキーの管理画面から削除してください。",
+    "secret_key_passkey_changed": "パスキーでの解除の設定を変更しました",
     "info_header_setting": "設定",
     "language": "言語",
     "language_setting_label": "言語/Language",

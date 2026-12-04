@@ -69,4 +69,36 @@ describe('UnlockDialog', () => {
         await fireEvent.click(screen.getByRole('button', { name: '別の方法でログイン' }));
         expect(onUseAnotherMethod).toHaveBeenCalled();
     });
+
+    it('unlocks with the passkey only when it is offered', async () => {
+        const account = createAccount();
+        const onUnlockWithPasskey = vi.fn()
+            .mockResolvedValueOnce('passkey_cancelled')
+            .mockResolvedValueOnce(undefined);
+        render(UnlockDialog, {
+            props: {
+                show: true,
+                pubkeyHex: account.pubkey,
+                mode: 'password',
+                onClose: vi.fn(),
+                onUnlock: vi.fn(),
+                onUseAnotherMethod: vi.fn(),
+                passkeyAvailable: true,
+                onUnlockWithPasskey,
+            },
+        });
+
+        await fireEvent.click(screen.getByRole('button', { name: 'パスキーで解除' }));
+        expect(await screen.findByText('パスキーの確認が取り消されました')).toBeTruthy();
+        // The password stays as the fallback.
+        expect(screen.getByLabelText('パスワード')).toBeTruthy();
+
+        await fireEvent.click(screen.getByRole('button', { name: 'パスキーで解除' }));
+        expect(onUnlockWithPasskey).toHaveBeenCalledTimes(2);
+    });
+
+    it('hides the passkey button when the account has no passkey', () => {
+        renderDialog('password', createAccount().pubkey);
+        expect(screen.queryByRole('button', { name: 'パスキーで解除' })).toBeNull();
+    });
 });

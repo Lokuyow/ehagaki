@@ -20,6 +20,10 @@
         /** Resolves with an error code, or undefined once the account is unlocked. */
         onUnlock: (input: string) => Promise<string | undefined>;
         onUseAnotherMethod: () => void;
+        /** Whether the account's key can be unlocked with its passkey here. */
+        passkeyAvailable?: boolean;
+        /** Resolves with an error code, or undefined once the account is unlocked. */
+        onUnlockWithPasskey?: () => Promise<string | undefined>;
     }
 
     let {
@@ -30,6 +34,8 @@
         onClose,
         onUnlock,
         onUseAnotherMethod,
+        passkeyAvailable = false,
+        onUnlockWithPasskey,
     }: Props = $props();
 
     let value = $state("");
@@ -37,6 +43,14 @@
     let isUnlocking = $state(false);
     let errorMessage = $state("");
     let inputEl: HTMLInputElement | null = $state(null);
+
+    let description = $derived(
+        mode !== "password"
+            ? $_("unlockDialog.description_secret_key")
+            : passkeyAvailable && onUnlockWithPasskey
+              ? $_("unlockDialog.description_passkey")
+              : $_("unlockDialog.description_password"),
+    );
 
     let npub = $derived.by(() => {
         try {
@@ -73,10 +87,37 @@
         "invalid_secret",
     ]);
 
+    const PASSKEY_ERROR_MESSAGES = new Set([
+        "passkey_cancelled",
+        "passkey_prf_unavailable",
+        "passkey_failed",
+        "passkey_unsupported",
+    ]);
+
     function resolveErrorMessage(code: string): string {
         if (code === "identity_mismatch") return $_("unlockDialog.identity_mismatch");
+        if (PASSKEY_ERROR_MESSAGES.has(code)) return $_(`unlockDialog.${code}`);
         if (LOGIN_ERROR_MESSAGES.has(code)) return $_(`loginDialog.${code}`);
         return $_("loginDialog.secret_login_failed");
+    }
+
+    async function handlePasskeyUnlock() {
+        if (isUnlocking || !onUnlockWithPasskey) return;
+        errorMessage = "";
+        isUnlocking = true;
+        try {
+            const error = await onUnlockWithPasskey();
+            if (error) {
+                errorMessage = resolveErrorMessage(error);
+                return;
+            }
+            value = "";
+            show = false;
+        } catch {
+            errorMessage = $_("unlockDialog.passkey_failed");
+        } finally {
+            isUnlocking = false;
+        }
     }
 
     async function handleSubmit(event: Event) {
@@ -126,9 +167,7 @@
     bind:open={show}
     onOpenChange={(open) => !open && handleClose()}
     title={$_("unlockDialog.title")}
-    description={mode === "password"
-        ? $_("unlockDialog.description_password")
-        : $_("unlockDialog.description_secret_key")}
+    description={description}
     contentClass="unlock-dialog"
     footerVariant="close-button"
 >
@@ -144,10 +183,22 @@
             <span class="account-npub">{formatShortNpub(pubkeyHex)}</span>
         </div>
         <p class="unlock-description">
-            {mode === "password"
-                ? $_("unlockDialog.description_password")
-                : $_("unlockDialog.description_secret_key")}
+            {description}
         </p>
+
+        {#if mode === "password" && passkeyAvailable && onUnlockWithPasskey}
+            <Button
+                variant="primary"
+                shape="square"
+                disabled={isUnlocking}
+                className="passkey-unlock-btn"
+                onClick={handlePasskeyUnlock}
+            >
+                <span class="passkey-icon svg-icon" aria-hidden="true"></span>
+                {$_("unlockDialog.unlock_with_passkey")}
+            </Button>
+            <div class="unlock-divider" aria-hidden="true">{$_("unlockDialog.or")}</div>
+        {/if}
 
         <form novalidate onsubmit={handleSubmit}>
             {#if mode === "password"}
@@ -333,6 +384,33 @@
         overflow-wrap: anywhere;
     }
 
+    .passkey-icon {
+        mask-image: url("/icons/passkey_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
+        width: 24px;
+        height: 24px;
+        flex: 0 0 24px;
+    }
+
+    .unlock-divider {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.85rem;
+        opacity: 0.8;
+    }
+
+    .unlock-divider::before,
+    .unlock-divider::after {
+        content: "";
+        flex: 1;
+        border-top: 1px solid var(--border-hr);
+    }
+
+    :global(.unlock-dialog .passkey-unlock-btn) {
+        gap: 8px;
+    }
+
+    :global(.unlock-dialog .passkey-unlock-btn),
     :global(.unlock-dialog .unlock-btn),
     :global(.unlock-dialog .another-method-btn) {
         width: 100%;

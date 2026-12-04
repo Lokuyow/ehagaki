@@ -16,6 +16,16 @@ export interface SettingsSecretKeyStorage {
     getStatus(pubkeyHex: string): import("../appSecretKeyUnlockController").SecretKeyStatus;
     /** Resolves with an error code, or undefined once the change is saved. */
     change(pubkeyHex: string, options: SettingsSecretKeyStorageChange): Promise<string | undefined>;
+    /** Passkey unlock of an encrypted key; absent where it is not offered. */
+    passkey?: {
+        /** False when this browser clearly cannot use the PRF extension. */
+        isSupported(): Promise<boolean>;
+        has(pubkeyHex: string): boolean;
+        /** Creates a passkey after checking the current password. Resolves with an error code on failure. */
+        enable(pubkeyHex: string, currentPassword: string): Promise<string | undefined>;
+        /** Returns an error code on failure. */
+        disable(pubkeyHex: string): string | undefined;
+    };
 }
 
 export interface SettingsDialogProps {

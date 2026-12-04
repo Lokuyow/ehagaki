@@ -5,6 +5,7 @@ import { Nip07AuthService } from './nip07AuthService';
 import type { Nip46Service } from './nip46Service';
 import type { ParentClientAuthService } from './parentClientAuthService';
 import type { Nip49Codec } from './auth/nip49';
+import type { PasskeyUnlock } from './auth/passkeyUnlock';
 import type { StoredSecretKeyReadResult } from './auth/storedSecretKey';
 
 interface AuthServiceKeyManager {
@@ -56,6 +57,8 @@ export interface AuthServiceRuntime {
     console: Console;
     /** Encrypts and decrypts ncryptsec keys; without it, NIP-49 logins are refused. */
     nip49Codec?: Nip49Codec;
+    /** Unlocks an encrypted key with a passkey; without it, passkey unlock is not offered. */
+    passkeyUnlock?: PasskeyUnlock;
     nip46Svc: Nip46Service;
     parentClientSvc: ParentClientAuthService;
     setPublicKeyAuthFn: AuthSessionSetter;
@@ -108,6 +111,7 @@ export function createAuthServiceRuntime(dependencies: AuthServiceDependencies):
         console: consoleObj,
         keyManager,
         nip49Codec: dependencies.nip49Codec,
+        passkeyUnlock: dependencies.passkeyUnlock,
         nip46Svc: dependencies.nip46Service,
         parentClientSvc: dependencies.parentClientAuthService,
         setPublicKeyAuthFn: dependencies.setPublicKeyAuth ?? session.setPublicKeyAuth,

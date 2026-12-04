@@ -24,7 +24,7 @@ async function setValue(input: Locator, value: string) {
 const account = (page: Page) => page.locator('.footer-bar .profile-display:not(.loading)');
 const unlockDialog = (page: Page) => page.locator('.unlock-dialog');
 
-async function setup(page: Page) {
+async function setup(page: Page, host?: string) {
     await page.addInitScript(() => {
         localStorage.setItem('firstVisit', '1');
         localStorage.setItem('locale', 'ja');
@@ -39,7 +39,13 @@ async function setup(page: Page) {
         });
     });
     await page.setViewportSize({ width: 360, height: 844 });
-    await page.goto('/ehagaki/');
+    if (host) {
+        const url = new URL(test.info().project.use.baseURL!);
+        url.hostname = host;
+        await page.goto(url.href);
+    } else {
+        await page.goto('/ehagaki/');
+    }
     await expect(page.locator('.login-btn')).toBeVisible({ timeout: 15000 });
 }
 
@@ -204,4 +210,54 @@ test('the settings protect a plain key with a password and remove the protection
     await section.locator('.secret-key-apply').click();
     await expect(section).toContainText('暗号化せずに保存しています', { timeout: 15000 });
     expect(await storedKey(page, user.pubkey)).toBe(user.nsec);
+});
+
+test('a passkey unlocks an encrypted key after a reload until the protection is removed', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'The virtual authenticator is a Chromium DevTools feature.');
+    const client = await page.context().newCDPSession(page);
+    await client.send('WebAuthn.enable');
+    await client.send('WebAuthn.addVirtualAuthenticator', {
+        options: {
+            protocol: 'ctap2',
+            transport: 'internal',
+            hasResidentKey: true,
+            hasUserVerification: true,
+            isUserVerified: true,
+            hasPrf: true,
+            automaticPresenceSimulation: true,
+        },
+    });
+
+    const user = createAccount();
+    // WebAuthn needs a domain for the relying party id, not an IP address.
+    await setup(page, 'localhost');
+    await page.locator('.login-btn').click();
+    await login(page, user.nsec, 'encrypted');
+    await expect(account(page)).toBeVisible();
+
+    let section = await openSecretKeySettings(page);
+    await section.getByRole('button', { name: 'パスキーで解除できるようにする' }).click();
+    await setValue(section.locator('#secretKeyCurrentPassword'), PASSWORD);
+    await section.locator('.secret-key-apply').click();
+    await expect(section).toContainText('パスキーでも解除できます', { timeout: 15000 });
+    const record = await page.evaluate((key) => localStorage.getItem(key), `nostr-secret-key-passkey-${user.pubkey}`);
+    expect(record).toBeTruthy();
+    expect(record).not.toContain(user.nsec);
+    expect(await storedKey(page, user.pubkey)).toMatch(/^ncryptsec1/);
+
+    await page.reload();
+    const dialog = unlockDialog(page);
+    await expect(dialog).toBeVisible({ timeout: 15000 });
+    await expectNoHorizontalOverflow(dialog);
+    await dialog.getByRole('button', { name: 'パスキーで解除' }).click();
+    await expect(dialog).toBeHidden({ timeout: 15000 });
+    await expect(account(page)).toBeVisible();
+
+    // Removing the protection also drops the passkey record.
+    section = await openSecretKeySettings(page);
+    await section.getByRole('button', { name: '保護を外す' }).click();
+    await setValue(section.locator('#secretKeyCurrentPassword'), PASSWORD);
+    await section.locator('.secret-key-apply').click();
+    await expect(section).toContainText('暗号化せずに保存しています', { timeout: 15000 });
+    expect(await page.evaluate((key) => localStorage.getItem(key), `nostr-secret-key-passkey-${user.pubkey}`)).toBeNull();
 });

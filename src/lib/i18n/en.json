@@ -257,12 +257,19 @@
   "unlockDialog": {
     "title": "Unlock",
     "description_password": "This account's secret key is encrypted with a password. Enter the password to unlock it.",
+    "description_passkey": "This account's secret key is encrypted with a password. Unlock it with your passkey or password.",
     "description_secret_key": "This account's secret key is not saved on this device. Enter the secret key.",
     "unlock": "Unlock",
     "forgot_password": "If you forgot the password, enter your nsec again with another method, or remove this account from this device in your profile.",
     "use_another_method": "Log in another way",
     "identity_mismatch": "This is not this account's secret key",
-    "secret_key_label": "Secret key (nsec1...)"
+    "secret_key_label": "Secret key (nsec1...)",
+    "unlock_with_passkey": "Unlock with passkey",
+    "or": "or",
+    "passkey_cancelled": "The passkey prompt was cancelled",
+    "passkey_prf_unavailable": "This passkey cannot unlock the key. Unlock with your password",
+    "passkey_failed": "Could not unlock with the passkey. Unlock with your password",
+    "passkey_unsupported": "This browser cannot unlock with a passkey"
   },
   "logoutDialog": {
     "last_account_reset_confirmation": "Log out of all accounts",
@@ -548,6 +555,12 @@
     "secret_key_changed": "Storage changed",
     "secret_key_unavailable": "Unlock the secret key before changing this",
     "secret_key_change_failed": "Could not change the storage",
+    "secret_key_status_passkey": "Can also be unlocked with a passkey",
+    "secret_key_passkey_enable": "Unlock with a passkey",
+    "secret_key_passkey_disable": "Stop unlocking with a passkey",
+    "secret_key_passkey_enable_hint": "Creates a passkey on this device so you can unlock with it after reloading. Unlocking with the password still works.",
+    "secret_key_passkey_disable_hint": "Stops unlocking with the passkey. Unlocking with the password still works. Delete the passkey in your passkey manager if you no longer need it.",
+    "secret_key_passkey_changed": "Passkey unlock updated",
     "info_header_setting": "Setting",
     "language": "Language",
     "language_setting_label": "言語/Language",

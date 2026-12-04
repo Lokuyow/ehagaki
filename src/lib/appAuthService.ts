@@ -1,6 +1,7 @@
 import { AuthService } from './authService';
 import { authStoreSessionSink, keyManager } from './appAuthSession';
 import { createAppNip49Codec } from './appNip49Codec';
+import { createPasskeyUnlock, type PasskeyUnlock } from './auth/passkeyUnlock';
 import { getAppRuntimeEnvironment } from './appRuntimeEnvironment';
 import { getAppStorage } from './appStorage';
 import { nip46Service } from './appNip46Service';
@@ -10,12 +11,26 @@ export type { PendingNip46AuthSession } from './authService';
 
 const runtimeEnvironment = getAppRuntimeEnvironment();
 
+/** Passkey unlock for encrypted keys; only where this page keeps nsec keys itself. */
+function createAppPasskeyUnlock(): PasskeyUnlock | undefined {
+    if (!runtimeEnvironment.localNsecAuthEnabled || typeof window === 'undefined') return undefined;
+    return createPasskeyUnlock({
+        credentials: window.navigator.credentials,
+        crypto: window.crypto,
+        publicKeyCredential: typeof PublicKeyCredential === 'undefined' ? undefined : PublicKeyCredential,
+        isSecureContext: window.isSecureContext,
+        rpId: window.location.hostname,
+        rpName: 'eHagaki',
+    });
+}
+
 /** The app's login service, reporting sessions to `authStore`. */
 export const authService = new AuthService({
     session: authStoreSessionSink,
     // The same instance signs, so keys unlocked here are the ones it reads.
     keyManager,
     nip49Codec: createAppNip49Codec(),
+    passkeyUnlock: createAppPasskeyUnlock(),
     nip46Service,
     parentClientAuthService,
     localStorage: getAppStorage(),

@@ -86,6 +86,11 @@ export const STORAGE_KEYS = {
     /** Per-tab active account, kept in sessionStorage (standalone only). */
     NOSTR_TAB_ACTIVE_ACCOUNT: "nostr-tab-active-account",
     NOSTR_SECRET_KEY_PREFIX: "nostr-secret-key-",
+    /**
+     * The passkey-wrapped key of an encrypted nsec account. It shares the
+     * secret-key prefix, so removing every saved key also removes these.
+     */
+    NOSTR_SECRET_KEY_PASSKEY_PREFIX: "nostr-secret-key-passkey-",
     NOSTR_NIP46_SESSION_PREFIX: "nostr-nip46-session-",
     NOSTR_PARENT_CLIENT_SESSION_PREFIX: "nostr-parent-client-session-",
     NOSTR_NIP46_CONNECT_RELAYS: "nostr-nip46-connect-relays",

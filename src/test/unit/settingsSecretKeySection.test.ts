@@ -134,4 +134,56 @@ describe('SettingsSecretKeySection', () => {
         expect(screen.getByText('秘密鍵のロックを解除してから変更してください')).toBeTruthy();
         expect(screen.queryByRole('button')).toBeNull();
     });
+
+    describe('passkey unlock', () => {
+        function renderWithPasskey(registered: boolean) {
+            let hasPasskey = registered;
+            const passkey = {
+                isSupported: vi.fn(async () => true),
+                has: vi.fn(() => hasPasskey),
+                enable: vi.fn(async () => {
+                    hasPasskey = true;
+                    return undefined as string | undefined;
+                }),
+                disable: vi.fn(() => {
+                    hasPasskey = false;
+                    return undefined as string | undefined;
+                }),
+            };
+            const secretKeyStorage: SettingsSecretKeyStorage = {
+                getStatus: vi.fn(() => ({ storage: 'encrypted' as const, available: true })),
+                change: vi.fn(async () => undefined),
+                passkey,
+            };
+            const view = render(SettingsSecretKeySection, { props: { pubkeyHex: PUBKEY, secretKeyStorage } });
+            return { ...view, passkey };
+        }
+
+        it('creates a passkey after asking for the current password', async () => {
+            const { container, passkey } = renderWithPasskey(false);
+            await fireEvent.click(await screen.findByRole('button', { name: 'パスキーで解除できるようにする' }));
+            expect(container.querySelector('#secretKeyNewPassword')).toBeNull();
+
+            await submit(container);
+            expect((await screen.findByRole('alert')).textContent).toBe('パスワードを入力してください');
+            expect(passkey.enable).not.toHaveBeenCalled();
+
+            setInputValue(container.querySelector('#secretKeyCurrentPassword') as HTMLInputElement, 'old password');
+            await submit(container);
+            expect(passkey.enable).toHaveBeenCalledWith(PUBKEY, 'old password');
+            expect(await screen.findByText('パスキーでも解除できます')).toBeTruthy();
+            expect(action('パスキーでの解除をやめる')).toBeTruthy();
+        });
+
+        it('stops unlocking with the passkey without a password', async () => {
+            const { container, passkey } = renderWithPasskey(true);
+            expect(screen.getByText('パスキーでも解除できます')).toBeTruthy();
+            await fireEvent.click(action('パスキーでの解除をやめる'));
+            expect(container.querySelector('#secretKeyCurrentPassword')).toBeNull();
+            await submit(container);
+
+            expect(passkey.disable).toHaveBeenCalledWith(PUBKEY);
+            expect(await screen.findByRole('button', { name: 'パスキーで解除できるようにする' })).toBeTruthy();
+        });
+    });
 });

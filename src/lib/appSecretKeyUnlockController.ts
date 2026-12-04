@@ -25,6 +25,8 @@ export function resolveSecretKeyUnlockMode(status: SecretKeyStatus): SecretKeyUn
 export interface AppSecretKeyUnlockControllerDependencies {
     getSecretKeyStatus(pubkeyHex: string): SecretKeyStatus;
     unlockAccount(pubkeyHex: string, password: string): Promise<AuthResult>;
+    /** Unwraps the key with the account's passkey; never changes the session. */
+    unlockAccountWithPasskey(pubkeyHex: string): Promise<AuthResult>;
     /** Switches the session to an account whose key this tab now holds. */
     switchAccount(pubkeyHex: string): Promise<boolean>;
     /** Signs in with a typed nsec without saving it on this device. */
@@ -39,6 +41,8 @@ export interface AppSecretKeyUnlockController {
     promptIfLocked(pubkeyHex: string | null | undefined): boolean;
     /** Unlocks the target and switches to it. Resolves with an error code on failure. */
     unlock(target: SecretKeyUnlockTarget, input: string): Promise<string | undefined>;
+    /** Unlocks a password target with its passkey and switches to it. */
+    unlockWithPasskey(target: SecretKeyUnlockTarget): Promise<string | undefined>;
 }
 
 export function createAppSecretKeyUnlockController(
@@ -62,10 +66,18 @@ export function createAppSecretKeyUnlockController(
             return deps.loginWithUnsavedSecretKey(input);
         }
 
-        const result = await deps.unlockAccount(target.pubkeyHex, input);
+        return finishUnlock(target, await deps.unlockAccount(target.pubkeyHex, input));
+    }
+
+    async function unlockWithPasskey(target: SecretKeyUnlockTarget): Promise<string | undefined> {
+        if (target.mode !== 'password') return 'not_locked';
+        return finishUnlock(target, await deps.unlockAccountWithPasskey(target.pubkeyHex));
+    }
+
+    async function finishUnlock(target: SecretKeyUnlockTarget, result: AuthResult): Promise<string | undefined> {
         if (!result.success) return result.error ?? 'authentication_error';
         return await deps.switchAccount(target.pubkeyHex) ? undefined : 'switch_failed';
     }
 
-    return { getUnlockTarget, promptIfLocked, unlock };
+    return { getUnlockTarget, promptIfLocked, unlock, unlockWithPasskey };
 }
