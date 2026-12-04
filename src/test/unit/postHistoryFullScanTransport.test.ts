@@ -3,7 +3,8 @@ import { createRxNostr, type RxNostr } from "rx-nostr";
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools";
 import { PostHistoryRelayFullScanService, type PostHistoryFullScanProgress } from "../../lib/postHistoryRelayFullScanService";
 import { PostHistoryRelayFetchService } from "../../lib/postHistoryRelayFetchService";
-import { createNip42Authenticator, NostrAuthService } from "../../lib/nostrAuthService";
+import { NostrAuthService } from "../../lib/nostrAuthService";
+import { createAppNip42Authenticator } from "../../lib/appNostrAuth";
 import { createPostHistoryScanVerifier, registerPostHistoryScanVerifier } from "../../lib/postHistoryRawEventVerification";
 import { mockAuthStoreModule } from "../mocks/storeModules";
 import type { NostrEvent } from "../../lib/types";
@@ -45,7 +46,7 @@ function setup(mode: "eose" | "closed" | "early" | "reject" | "timeout" | "still
     });
     vi.spyOn(console, "debug").mockImplementation(() => undefined);
     const cache = createPostHistoryScanVerifier(async (event) => verifyEvent(event));
-    const runtime = createRxNostr({ verifier: cache.verify, authenticator: createNip42Authenticator(owner), skipVerify: false,
+    const runtime = createRxNostr({ verifier: cache.verify, authenticator: createAppNip42Authenticator(owner), skipVerify: false,
         skipFetchNip11: true, retry: { strategy: "off" }, websocketCtor: ScanSocket as never });
     runtimes.add(runtime); registerPostHistoryScanVerifier(runtime, cache);
     if (deferRequestObserver) {

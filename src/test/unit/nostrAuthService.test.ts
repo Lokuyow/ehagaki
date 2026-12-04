@@ -7,10 +7,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-    createNip42Authenticator,
-    NostrAuthService,
-} from '../../lib/nostrAuthService';
+import type { NostrAuthService } from '../../lib/nostrAuthService';
+import { createAppNostrAuthService, createAppNip42Authenticator } from '../../lib/appNostrAuth';
 import { createDeferred } from '../deferredTestUtils';
 import { mockAuthStoreModule } from '../mocks/storeModules';
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type EventTemplate } from 'nostr-tools';
@@ -99,7 +97,7 @@ describe('NostrAuthService', () => {
     let service: NostrAuthService;
 
     beforeEach(() => {
-        service = new NostrAuthService();
+        service = createAppNostrAuthService();
         vi.clearAllMocks();
     });
 
@@ -117,7 +115,7 @@ describe('NostrAuthService', () => {
                     signEvent: async (template: EventTemplate) => finalizeEvent(template, fixtureKey) } as typeof window.nostr;
                 const payload = { pubkey: owner, username: 'fixture_name', domain: 'yabu.me' };
                 const url = 'https://share.yabu.me/api/v2/register';
-                const token = await new NostrAuthService({ expectedPubkey: owner }).buildAuthHeader(url, 'POST', payload);
+                const token = await createAppNostrAuthService({ expectedPubkey: owner }).buildAuthHeader(url, 'POST', payload);
                 const event = await actual.unpackEventFromToken(token);
                 expect(event.kind === 27235 && event.pubkey === owner && verifyEvent(event)).toBe(true);
                 expect(event.content).toBe('');
@@ -363,7 +361,7 @@ describe('NostrAuthService', () => {
             const controller = new AbortController();
             const deferredSigner = createDeferred<any>();
             const signerRequested = createDeferred<void>();
-            service = new NostrAuthService({ signal: controller.signal });
+            service = createAppNostrAuthService({ signal: controller.signal });
             (authState as any).value = {
                 isAuthenticated: true,
                 type: 'nip46',
@@ -573,7 +571,7 @@ describe('createNip42Authenticator', () => {
             pubkey,
         };
 
-        const authenticator = createNip42Authenticator(pubkey)(relay.slice(0, -1));
+        const authenticator = createAppNip42Authenticator(pubkey)(relay.slice(0, -1));
         const signed = await authenticator.signer!.signEvent(authTemplate as any);
 
         expect(signEvent).toHaveBeenCalledWith(expect.objectContaining({
@@ -603,7 +601,7 @@ describe('createNip42Authenticator', () => {
             type: 'nip07',
             pubkey,
         };
-        const authenticator = createNip42Authenticator(pubkey)('wss://relay-a.example/');
+        const authenticator = createAppNip42Authenticator(pubkey)('wss://relay-a.example/');
 
         await expect(authenticator.signer!.signEvent({
             kind: 22242,

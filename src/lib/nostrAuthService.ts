@@ -1,16 +1,10 @@
-import { nosskeySignerForSession } from "./nosskeyService.svelte";
-import { resolveSessionSigner, type SessionSigner } from "./auth/sessionSigner";
+import { resolveSessionSigner, type SessionSigner, type SessionSignerProviders } from "./auth/sessionSigner";
 import { isRecord } from "./utils/typeGuards";
-import { seckeySigner } from "@rx-nostr/crypto";
 import type { Authenticator } from "rx-nostr";
 import { makeAuthEvent } from "nostr-tools/nip42";
 import type { Signer } from "nostr-tools/signer";
-import { keyManager } from "./appAuthSession";
-import { nip46Service } from "./nip46Service";
-import { parentClientAuthService } from "./parentClientAuthService";
-import { authState } from "../stores/authStore.svelte";
 import { RelayConfigUtils } from "./relayConfigUtils";
-import type { AuthService } from "./types";
+import type { AuthService, AuthState } from "./types";
 import {
     assertActiveSession,
     AuthenticationRequiredError,
@@ -24,29 +18,53 @@ import { encodeBlossomAuthorizationHeader } from "./upload/blossomAuthorization"
 import { awaitUploadOperation, throwIfUploadAborted } from "./upload/uploadOperation";
 import { normalizeBlossomManagementServer, normalizeMediaHash } from "./upload/mediaManagementUtils";
 
+/**
+ * What upload and relay authorization need from the app: the live session and
+ * the login-specific signer lookups. eHagaki binds it in `appNostrAuth.ts`.
+ */
+export interface NostrAuthContext {
+    /** The live auth state; operations re-check it around every await. */
+    authState: { readonly value: AuthState };
+    signerProviders: SessionSignerProviders;
+}
+
+export interface NostrAuthOperation {
+    signal?: AbortSignal;
+    /** Fails the operation once the session leaves this account. */
+    expectedPubkey?: string;
+}
+
 // --- NIP-98認証サービス ---
 export class NostrAuthService implements AuthService {
-    constructor(private readonly operation?: { signal?: AbortSignal; expectedPubkey?: string }) {}
+    constructor(
+        private readonly context: NostrAuthContext,
+        private readonly operation?: NostrAuthOperation,
+    ) {}
 
     private assertOperationActive(): void {
         throwIfUploadAborted(this.operation?.signal);
-        if (this.operation?.expectedPubkey) assertCurrentSession(this.operation.expectedPubkey);
+        if (this.operation?.expectedPubkey) this.assertCurrentSession(this.operation.expectedPubkey);
+    }
+
+    private assertCurrentSession(sessionPubkey: string): void {
+        assertActiveSession(this.context.authState, sessionPubkey);
     }
 
     async getEventSigner(expectedPubkey?: string): Promise<Signer> {
         this.assertOperationActive();
-        const sessionPubkey = expectedPubkey ?? captureActiveSessionPubkey(authState);
-        assertCurrentSession(sessionPubkey);
+        const sessionPubkey = expectedPubkey ?? captureActiveSessionPubkey(this.context.authState);
+        this.assertCurrentSession(sessionPubkey);
         const signer = await awaitUploadOperation(
             this.getSessionEventSigner(sessionPubkey),
             this.operation?.signal,
         );
         this.assertOperationActive();
-        assertCurrentSession(sessionPubkey);
+        this.assertCurrentSession(sessionPubkey);
         return this.createSessionBoundSigner(signer, sessionPubkey);
     }
 
     private async getSessionEventSigner(sessionPubkey: string): Promise<SessionSigner> {
+        const { authState } = this.context;
         const auth = authState.value;
         if (!auth.isAuthenticated || auth.pubkey !== sessionPubkey) {
             throw new AuthenticationRequiredError();
@@ -57,22 +75,7 @@ export class NostrAuthService implements AuthService {
             pubkey: sessionPubkey,
             getCurrentAuth: () => authState.value,
             isActive: () => !this.operation?.signal?.aborted,
-            providers: {
-                nip07: () => window.nostr,
-                nip46: (pubkey) => nip46Service.getSignerForSession(pubkey),
-                parentClient: () => parentClientAuthService.getSigner(),
-                nosskey: (snapshot, isActive) => nosskeySignerForSession(authState, snapshot, isActive),
-                // Each candidate key is verified against the session exactly once.
-                getSecretKey: (pubkey) => {
-                    const matchesSession = (key: string | null): key is string =>
-                        !!key && keyManager.derivePublicKey(key).hex === pubkey;
-                    const storedKey = keyManager.getFromStore();
-                    if (matchesSession(storedKey)) return storedKey;
-                    const savedKey = keyManager.loadFromStorage(pubkey);
-                    return matchesSession(savedKey) ? savedKey : null;
-                },
-                createSecretKeySigner: seckeySigner,
-            },
+            providers: this.context.signerProviders,
         });
         // An abort during the remote signer lookup wins over a session failure.
         if (auth.type === 'nip46') this.assertOperationActive();
@@ -84,13 +87,13 @@ export class NostrAuthService implements AuthService {
         return {
             getPublicKey: async () => {
                 this.assertOperationActive();
-                assertCurrentSession(sessionPubkey);
+                this.assertCurrentSession(sessionPubkey);
                 const pubkey = await awaitUploadOperation(
                     signer.getPublicKey(),
                     this.operation?.signal,
                 );
                 this.assertOperationActive();
-                assertCurrentSession(sessionPubkey);
+                this.assertCurrentSession(sessionPubkey);
                 if (pubkey !== sessionPubkey) {
                     throw new AuthenticationRequiredError();
                 }
@@ -98,21 +101,21 @@ export class NostrAuthService implements AuthService {
             },
             signEvent: async (template) => {
                 this.assertOperationActive();
-                assertCurrentSession(sessionPubkey);
+                this.assertCurrentSession(sessionPubkey);
                 const prepared = prepareSignedEventTemplate(template);
                 const signedEvent = await awaitUploadOperation(
                     signer.signEvent(prepared.signerTemplate),
                     this.operation?.signal,
                 );
                 this.assertOperationActive();
-                assertCurrentSession(sessionPubkey);
+                this.assertCurrentSession(sessionPubkey);
                 const validated = validateSignedEventResult(
                     prepared.expectedTemplate,
                     signedEvent,
                     sessionPubkey,
                 );
                 this.assertOperationActive();
-                assertCurrentSession(sessionPubkey);
+                this.assertCurrentSession(sessionPubkey);
                 return validated;
             },
         };
@@ -120,12 +123,12 @@ export class NostrAuthService implements AuthService {
 
     async buildAuthHeader(url: string, method: string = "POST", payload?: Record<string, unknown>): Promise<string> {
         this.assertOperationActive();
-        const sessionPubkey = captureActiveSessionPubkey(authState);
+        const sessionPubkey = captureActiveSessionPubkey(this.context.authState);
         const signer = await this.getEventSigner(sessionPubkey);
-        assertCurrentSession(sessionPubkey);
+        this.assertCurrentSession(sessionPubkey);
         const { getToken } = await import("nostr-tools/nip98");
         this.assertOperationActive();
-        assertCurrentSession(sessionPubkey);
+        this.assertCurrentSession(sessionPubkey);
         const token = await getToken(
             url,
             method,
@@ -134,13 +137,13 @@ export class NostrAuthService implements AuthService {
             ...(payload ? [payload] as const : []),
         );
         this.assertOperationActive();
-        assertCurrentSession(sessionPubkey);
+        this.assertCurrentSession(sessionPubkey);
         return token;
     }
 
     async getBlossomSigner(): Promise<Signer> {
         this.assertOperationActive();
-        const sessionPubkey = captureActiveSessionPubkey(authState);
+        const sessionPubkey = captureActiveSessionPubkey(this.context.authState);
         return await this.getEventSigner(sessionPubkey);
     }
 
@@ -154,7 +157,7 @@ export class NostrAuthService implements AuthService {
         if (params.action === "delete" && !hash) throw new Error("Invalid management hash");
         const assertSession = () => {
             this.assertOperationActive();
-            assertCurrentSession(params.expectedPubkey);
+            this.assertCurrentSession(params.expectedPubkey);
         };
         assertSession();
         const signer = await this.getEventSigner(params.expectedPubkey);
@@ -186,9 +189,9 @@ export class NostrAuthService implements AuthService {
         void params.contentType;
         void params.contentLength;
 
-        const sessionPubkey = captureActiveSessionPubkey(authState);
+        const sessionPubkey = captureActiveSessionPubkey(this.context.authState);
         const signer = await this.getEventSigner(sessionPubkey);
-        assertCurrentSession(sessionPubkey);
+        this.assertCurrentSession(sessionPubkey);
         const now = Math.floor(Date.now() / 1000);
         const tags = [
             ["expiration", String(now + 60)],
@@ -204,7 +207,7 @@ export class NostrAuthService implements AuthService {
         });
 
         this.assertOperationActive();
-        assertCurrentSession(sessionPubkey);
+        this.assertCurrentSession(sessionPubkey);
         return encodeBlossomAuthorizationHeader(JSON.stringify(event), params.serverUrl);
     }
 
@@ -219,20 +222,16 @@ export class NostrAuthService implements AuthService {
         assertSession: () => void;
     }> {
         this.assertOperationActive();
-        const sessionPubkey = captureActiveSessionPubkey(authState);
+        const sessionPubkey = captureActiveSessionPubkey(this.context.authState);
         const authorization = await this.buildBlossomAuthorizationHeader(params);
         this.assertOperationActive();
-        assertCurrentSession(sessionPubkey);
+        this.assertCurrentSession(sessionPubkey);
 
         return {
             authorization,
-            assertSession: () => assertCurrentSession(sessionPubkey),
+            assertSession: () => this.assertCurrentSession(sessionPubkey),
         };
     }
-}
-
-function assertCurrentSession(sessionPubkey: string): void {
-    assertActiveSession(authState, sessionPubkey);
 }
 
 function getAuthTagValue(tags: unknown, name: string): string {
@@ -267,8 +266,12 @@ function validateAuthEvent(
  * challenge, supplies the canonical timestamped template required by NIP-07,
  * and resolves the active application signer lazily.
  */
-export function createNip42Authenticator(sessionPubkey: string): (boundRelayUrl: string) => Authenticator {
-    const authService = new NostrAuthService();
+export function createNip42Authenticator(
+    context: NostrAuthContext,
+    sessionPubkey: string,
+): (boundRelayUrl: string) => Authenticator {
+    const authService = new NostrAuthService(context);
+    const assertCurrentSession = (pubkey: string) => assertActiveSession(context.authState, pubkey);
     return (boundRelayUrl) => ({
         signer: {
             getPublicKey: async () => {

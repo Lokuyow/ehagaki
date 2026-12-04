@@ -343,6 +343,8 @@ describe('AuthService NIP-07認証', () => {
     function createAuthServiceWithWindow(windowObj: any): AuthService {
         return new AuthService({
             session: createMockAuthSessionSink(),
+            nip46Service: {} as never,
+            parentClientAuthService: {} as never,
             keyManager: new MockKeyManager() as any,
             localStorage: new MockStorage(),
             window: windowObj,

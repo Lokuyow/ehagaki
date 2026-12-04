@@ -3,7 +3,7 @@ import { FileUploadManager } from "../fileUploadManager";
 import { decode as decodeBlurhash } from "blurhash";
 import { ImageCompressionService } from "../imageCompressionService";
 import { MimeTypeSupport } from "../mimeTypeSupport";
-import { NostrAuthService } from "../nostrAuthService";
+import { createAppNostrAuthService } from "../appNostrAuth";
 import { VideoCompressionService } from "../videoCompression/videoCompressionService";
 import { getAppStorage } from "../appStorage";
 import { resolveCurrentUploadDestination } from "./resolveCurrentUploadDestination";
@@ -37,7 +37,7 @@ function createHeadlessManager(signal: AbortSignal): FileUploadManager {
             navigator,
             isUploadAborted,
         },
-        new NostrAuthService({ signal }),
+        createAppNostrAuthService({ signal }),
         new ImageCompressionService(mimeSupport, localStorage, isUploadAborted),
         new VideoCompressionService(localStorage, isUploadAborted),
         mimeSupport,

@@ -2,6 +2,9 @@ import { vi } from 'vitest';
 import type { AuthServiceDependencies, Nip46SessionData, ParentClientSessionData } from '../../lib/types';
 import type { AuthSessionSink } from '../../lib/auth/authSessionSink';
 import { MockStorage, MockKeyManager } from '../helpers';
+// Test files mock these modules (authServiceModuleMocks.ts); the mocks are injected here.
+import { nip46Service } from '../../lib/nip46Service';
+import { parentClientAuthService } from '../../lib/parentClientAuthService';
 
 export function createMockAuthSessionSink(): AuthSessionSink {
     let secretKey: string | null = null;
@@ -24,6 +27,8 @@ export function createMockAuthSessionSink(): AuthSessionSink {
 export function createMockDependencies(): AuthServiceDependencies {
     return {
         session: createMockAuthSessionSink(),
+        nip46Service,
+        parentClientAuthService,
         keyManager: new MockKeyManager() as any,
         localStorage: new MockStorage(),
         indexedDB: {
