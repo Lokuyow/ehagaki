@@ -63,6 +63,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 - `NostrAuthContext` は、今のセッション（`authState`）と、方式ごとの署名者の取得処理（`signerProviders`。`resolveSessionSigner` に渡すもの）からなります。
 - eHagaki では `src/lib/appNostrAuth.ts` が `authStore`、`keyManager`、`nip46Service`、`parentClientAuthService`、Nosskey をつないだ `appNostrAuthContext` を作り、`createAppNostrAuthService` / `createAppNip42Authenticator` を提供します。アプリ内では `new NostrAuthService` を直接呼ばず、これらを使います。
 - nsec の `getSecretKey` は、ほかの呼び出し側と同じく `readSessionSecretKey` を使います（[署名者を選ぶ境界](#署名者を選ぶ境界)）。
+- NIP-42 AUTH への答え方は、`src/lib/relayAuthDemand.ts` の `relayAuthModeForLogin` がログイン方式から決めます。npub は答えません（`off`）。Nosskey は署名のたびにパスキーの承認が要るので、challenge を受け取っても署名せず、そのリレーが `CLOSED` か `OK` で `auth-required:` を返したときに初めて署名します（`on-demand`）。投稿履歴の全件取得が EOSE の `auth` ヒントで認証を待つときは、`requestRelayAuth` で署名を求めます。ほかの方式は challenge を受け取ったときに署名します（`eager`）。
 
 `src/test/unit/authModuleBoundary.test.ts` で、`AuthService`、その runtime、`KeyManager`、`NostrAuthService`、`src/lib/auth/` が stores、アプリのサービスのインスタンス、アプリの設定（`appRuntimeEnvironment`、`appStorage`、アプリ名）を import していないことを確かめています。
 

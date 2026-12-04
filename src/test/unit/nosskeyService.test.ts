@@ -47,6 +47,24 @@ describe("Nosskey requests", () => {
         expect(client.destroy).toHaveBeenCalledTimes(1);
     });
 
+    it("signs a NIP-42 AUTH event through the passkey approval", async () => {
+        const { service, client, dispose } = setup();
+        const auth = {
+            kind: 22242,
+            created_at: 2,
+            content: "",
+            tags: [["relay", "wss://relay.example.com/"], ["challenge", "challenge-1"]],
+        };
+        client.signEvent.mockImplementationOnce(async (event) => finalizeEvent({
+            kind: event.kind, created_at: event.created_at!, content: event.content, tags: event.tags!,
+        }, ownerKey));
+        await expect(service.signer(owner, () => true).signEvent(auth)).resolves.toMatchObject({
+            kind: 22242, pubkey: owner, tags: auth.tags,
+        });
+        expect(client.signEvent).toHaveBeenCalledWith(auth);
+        dispose();
+    });
+
     it("distinguishes a verified different account from a modified payload", async () => {
         const { service, client, dispose } = setup();
         const valid = finalizeEvent({ ...template }, otherKey);

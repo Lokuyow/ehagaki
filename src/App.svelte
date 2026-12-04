@@ -191,6 +191,7 @@
     registerNip46VisibilityHandler,
   } from "./lib/bootstrap/appInitializationBootstrap";
   import { resolveNip07AutoLoginSession } from "./lib/bootstrap/nip07AutoLoginBootstrap";
+  import { relayAuthModeForLogin } from "./lib/relayAuthDemand";
   import { initializeEmbedRuntimeServices } from "./lib/bootstrap/embedRuntimeServicesBootstrap";
   import {
     applyReplyQuoteQuery,
@@ -1456,14 +1457,10 @@
     });
   }
 
-  function supportsRelayAuth(type: typeof authState.value.type): boolean {
-    return type !== "npub" && type !== "nosskey";
-  }
-
   async function initializeNostr(pubkeyHex?: string): Promise<void> {
     await runInitializeNostrSession({
       pubkeyHex,
-      allowRelayAuth: supportsRelayAuth(authState.value.type),
+      relayAuth: relayAuthModeForLogin(authState.value.type),
       relayListUpdatedStore: {
         value: relayListUpdatedStore.value,
         set: (value: number) => relayListUpdatedStore.set(value),
@@ -1503,7 +1500,7 @@
     relayProfileService = undefined;
     const session = await completePostAuthBootstrap({
       pubkeyHex,
-      allowRelayAuth: supportsRelayAuth(authType),
+      relayAuth: relayAuthModeForLogin(authType),
       profileRelayHints: options.profileRelayHints,
       closeAuthDialogs: () => {
         nip46AuthFlowCoordinator.resetPendingState();

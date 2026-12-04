@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { seckeySigner } from "@rx-nostr/crypto";
 import { generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools/pure";
-import { NostrAuthService, type NostrAuthContext } from "../../lib/nostrAuthService";
+import { createNip42Authenticator, NostrAuthService, type NostrAuthContext } from "../../lib/nostrAuthService";
 import { AuthenticationRequiredError } from "../../lib/sessionLiveness";
 import type { AuthState } from "../../lib/types";
 
@@ -60,5 +60,58 @@ describe("NostrAuthService with an injected context", () => {
 
         await expect(signer.signEvent({ kind: 1, created_at: 1, tags: [], content: "late" }))
             .rejects.toBeInstanceOf(AuthenticationRequiredError);
+    });
+});
+
+describe("createNip42Authenticator with waitForDemand", () => {
+    const relay = "wss://relay.example.com/";
+    const authTemplate = {
+        kind: 22242, content: "", created_at: 1,
+        tags: [["relay", relay], ["challenge", "challenge-1"]],
+    };
+
+    function heldAuthenticator() {
+        const created = createContext();
+        let release!: () => void;
+        const waitForDemand = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+        const getSecretKey = created.getSecretKey;
+        const authenticator = createNip42Authenticator(created.context, created.pubkey, { waitForDemand })(relay);
+        return { ...created, waitForDemand, getSecretKey, authenticator, release: () => release() };
+    }
+
+    it("looks up the signer only after the relay asks for AUTH", async () => {
+        vi.spyOn(console, "debug").mockImplementation(() => undefined);
+        const { authenticator, waitForDemand, getSecretKey, release, pubkey } = heldAuthenticator();
+        const signing = authenticator.signer!.signEvent(authTemplate);
+        await Promise.resolve();
+
+        expect(waitForDemand).toHaveBeenCalledWith(relay);
+        expect(getSecretKey).not.toHaveBeenCalled();
+        release();
+        const signed = await signing;
+        expect(signed).toMatchObject({ kind: 22242, pubkey, tags: authTemplate.tags });
+        expect(verifyEvent(signed as never)).toBe(true);
+        vi.restoreAllMocks();
+    });
+
+    it("does not sign for a session that ended while the challenge was held", async () => {
+        vi.spyOn(console, "debug").mockImplementation(() => undefined);
+        const { authenticator, state, getSecretKey, release } = heldAuthenticator();
+        const signing = authenticator.signer!.signEvent(authTemplate);
+        await Promise.resolve();
+        state.value = { ...state.value, isAuthenticated: false, pubkey: "", type: "none" };
+        release();
+
+        await expect(signing).rejects.toBeInstanceOf(AuthenticationRequiredError);
+        expect(getSecretKey).not.toHaveBeenCalled();
+        vi.restoreAllMocks();
+    });
+
+    it("checks the challenge before holding it", async () => {
+        const { authenticator, waitForDemand } = heldAuthenticator();
+        await expect(authenticator.signer!.signEvent({
+            ...authTemplate, tags: [["relay", "wss://other.example/"], ["challenge", "challenge-1"]],
+        })).rejects.toThrow("Invalid NIP-42 authentication event");
+        expect(waitForDemand).not.toHaveBeenCalled();
     });
 });

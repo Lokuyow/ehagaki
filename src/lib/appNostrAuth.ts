@@ -7,6 +7,7 @@ import { nosskeySignerForSession } from "./nosskeyBridge.svelte";
 import {
     createNip42Authenticator,
     NostrAuthService,
+    type Nip42AuthenticatorOptions,
     type NostrAuthContext,
     type NostrAuthOperation,
 } from "./nostrAuthService";
@@ -32,6 +33,7 @@ export function createAppNostrAuthService(operation?: NostrAuthOperation): Nostr
 
 export function createAppNip42Authenticator(
     sessionPubkey: string,
+    options?: Nip42AuthenticatorOptions,
 ): (boundRelayUrl: string) => Authenticator {
-    return createNip42Authenticator(appNostrAuthContext, sessionPubkey);
+    return createNip42Authenticator(appNostrAuthContext, sessionPubkey, options);
 }

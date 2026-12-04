@@ -6,6 +6,7 @@ import { postHistoryRelayFetchService, POST_HISTORY_REPAIR_FETCH_TIMEOUT_MS, typ
 import { createPostHistoryAuthoredFetchScope, persistPostHistoryAuthoredBatch } from "./postHistoryAuthoredFetchPersistence";
 import { acquirePostHistoryScanVerification } from "./postHistoryRawEventVerification";
 import { observePostHistoryScanAuth } from "./postHistoryScanAuthObserver";
+import { requestRelayAuth } from "./relayAuthDemand";
 import { derivePostHistoryRelayFetchCoverage, type PostHistoryCoverageRange, type PostHistoryRelayCoverage } from "./postHistoryRelayCoverage";
 
 export type PostHistoryFullScanStatus = "completed" | "partial" | "cancelled" | "stale-cancelled" | "failed";
@@ -292,6 +293,8 @@ export class PostHistoryRelayFullScanService {
                                         if (range.authRetried) { issue(relay, "auth-unresolved", range); relay.status = "partial"; return; }
                                         page = null; // Release the committed page before waiting or holding its replacement.
                                         relay.phase = "auth"; notify();
+                                        // A session that holds AUTH until asked (Nosskey) takes the EOSE hint as the ask.
+                                        requestRelayAuth(input.rxNostr, relay.relayUrl);
                                         const outcome = await auth.wait(relay.relayUrl, options.authTimeoutMs, controller.signal, authDeadline);
                                         if (!isCurrent()) return;
                                         if (outcome !== "success") { issue(relay, outcome === "rejected" ? "auth-rejected" : "auth-timeout", range); relay.status = "partial"; return; }

@@ -3,7 +3,7 @@
     "login": "Nosskey（パスキー）でログイン",
     "login_hint": "パスキーは nosskey.app で作成・管理します",
     "limits_title": "Nosskey ログインの制限",
-    "limit_relay_auth": "認証が必要なリレーは利用できません。",
+    "limit_relay_auth": "認証が必要なリレーでは、リレーごとに承認を求められることがあります。",
     "limit_approvals": "複数ファイルのアップロードや、メディア一覧の追加読み込みでは、その都度承認を求められることがあります。",
     "badge": "Nosskey（パスキー）",
     "standalone_only": "Nosskey（通常版で利用）",
