@@ -31,6 +31,7 @@ import {
     type PasskeyUnlockErrorCode,
     type PasskeyUnlockRecord,
 } from './auth/passkeyUnlock';
+import { withPasskeyErrorDetail } from './auth/passkeyErrorDetail';
 import { AUTH_SUPERSEDED_ERROR } from './constants';
 import type { PublicKeyData, StoredAccount } from './types';
 import { nip19 } from 'nostr-tools';
@@ -556,7 +557,10 @@ export class AuthService {
             });
             return registered.ok
                 ? { ok: true, record: registered.record }
-                : { ok: false, error: PASSKEY_CREATE_ERRORS[registered.error] };
+                : {
+                    ok: false,
+                    error: withPasskeyErrorDetail(PASSKEY_CREATE_ERRORS[registered.error], registered.detail),
+                };
         } finally {
             decoded.data.fill(0);
         }
@@ -572,7 +576,7 @@ export class AuthService {
         if (!record) return { ok: false, error: 'passkey_not_registered' };
 
         const unlocked = await passkeyUnlock.unlock(record, pubkeyHex);
-        if (!unlocked.ok) return { ok: false, error: unlocked.error };
+        if (!unlocked.ok) return { ok: false, error: withPasskeyErrorDetail(unlocked.error, unlocked.detail) };
         const secretKey = nip19.nsecEncode(unlocked.secretKey);
         unlocked.secretKey.fill(0);
         return keyManager.derivePublicKey(secretKey).hex === pubkeyHex

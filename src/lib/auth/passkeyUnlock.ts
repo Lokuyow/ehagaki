@@ -27,7 +27,17 @@ export type PasskeyUnlockErrorCode =
     | 'passkey_prf_unavailable'
     | 'passkey_failed';
 
-export type PasskeyUnlockOutcome<T> = ({ ok: true } & T) | { ok: false; error: PasskeyUnlockErrorCode };
+/**
+ * Where a passkey step failed and why, for telling passkey managers apart:
+ * `<step>:<cause>`, such as `create:NotReadableError` or `get:prf-missing`.
+ * It holds only a WebAuthn step, an error name or a fixed word: never keys,
+ * ids or PRF values.
+ */
+export type PasskeyFailureDetail = string;
+
+export type PasskeyUnlockOutcome<T> =
+    | ({ ok: true } & T)
+    | { ok: false; error: PasskeyUnlockErrorCode; detail?: PasskeyFailureDetail };
 
 export interface PasskeyUnlockRegistration {
     pubkeyHex: string;
@@ -138,6 +148,16 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
     return a.length === b.length && a.every((byte, index) => byte === b[index]);
 }
 
+/** The DOMException name of a failed WebAuthn call, when it looks like one. */
+function errorName(error: unknown): string {
+    const name = (error as { name?: unknown } | null)?.name;
+    return typeof name === 'string' && /^[A-Za-z]{1,40}$/.test(name) ? name : 'Error';
+}
+
+function toFailure(step: 'create' | 'get', error: unknown) {
+    return { ok: false as const, error: toErrorCode(error), detail: `${step}:${errorName(error)}` };
+}
+
 function toErrorCode(error: unknown): PasskeyUnlockErrorCode {
     const name = (error as { name?: unknown } | null)?.name;
     if (name === 'NotAllowedError' || name === 'AbortError') return 'passkey_cancelled';
@@ -218,11 +238,11 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
                         extensions: { prf: { eval: { first: prfSalt } } } as AuthenticationExtensionsClientInputs,
                     },
                 }) as PublicKeyCredential | null;
-                if (!credential) return { ok: false, error: 'passkey_failed' };
+                if (!credential) return { ok: false, error: 'passkey_failed', detail: 'create:no-credential' };
                 credentialId = new Uint8Array(credential.rawId);
                 createdPrfOutput = readPrfOutput(credential);
             } catch (error) {
-                return { ok: false, error: toErrorCode(error) };
+                return toFailure('create', error);
             }
 
             const record = {
@@ -233,7 +253,7 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
 
             if (createdPrfOutput === 'disabled') {
                 forget({ ...record, iv: '', ciphertext: '' });
-                return { ok: false, error: 'passkey_prf_unavailable' };
+                return { ok: false, error: 'passkey_prf_unavailable', detail: 'create:prf-disabled' };
             }
             // Unlocking asks with get, so the key is wrapped with what get
             // answers. Many authenticators only answer PRF on get; one that
@@ -243,12 +263,15 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
                 prfOutput = await evaluatePrf(credentialId, prfSalt);
             } catch (error) {
                 forget({ ...record, iv: '', ciphertext: '' });
-                return { ok: false, error: toErrorCode(error) };
+                return toFailure('get', error);
             }
             if (!prfOutput || prfOutput === 'disabled'
                 || (createdPrfOutput && !sameBytes(createdPrfOutput, prfOutput))) {
                 forget({ ...record, iv: '', ciphertext: '' });
-                return { ok: false, error: 'passkey_prf_unavailable' };
+                const cause = !prfOutput ? 'prf-missing' : prfOutput === 'disabled' ? 'prf-disabled' : 'prf-mismatch';
+                // Whether create answered PRF too tells "no PRF" from "PRF on create only".
+                const created = createdPrfOutput ? 'create-had-prf' : 'create-no-prf';
+                return { ok: false, error: 'passkey_prf_unavailable', detail: `get:${cause}:${created}` };
             }
 
             try {
@@ -265,7 +288,7 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
                 };
             } catch {
                 forget({ ...record, iv: '', ciphertext: '' });
-                return { ok: false, error: 'passkey_failed' };
+                return { ok: false, error: 'passkey_failed', detail: 'wrap:encrypt' };
             }
         },
 
@@ -275,15 +298,23 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
             const prfSalt = fromBase64Url(record.prfSalt);
             const iv = fromBase64Url(record.iv);
             const ciphertext = fromBase64Url(record.ciphertext);
-            if (!credentialId || !prfSalt || !iv || !ciphertext) return { ok: false, error: 'passkey_failed' };
+            if (!credentialId || !prfSalt || !iv || !ciphertext) {
+                return { ok: false, error: 'passkey_failed', detail: 'record:invalid' };
+            }
 
             let prfOutput: Uint8Array<ArrayBuffer> | null | 'disabled';
             try {
                 prfOutput = await evaluatePrf(credentialId, prfSalt);
             } catch (error) {
-                return { ok: false, error: toErrorCode(error) };
+                return toFailure('get', error);
             }
-            if (!prfOutput || prfOutput === 'disabled') return { ok: false, error: 'passkey_prf_unavailable' };
+            if (!prfOutput || prfOutput === 'disabled') {
+                return {
+                    ok: false,
+                    error: 'passkey_prf_unavailable',
+                    detail: `get:${prfOutput ? 'prf-disabled' : 'prf-missing'}`,
+                };
+            }
 
             try {
                 const key = await deriveWrappingKey(prfOutput);
@@ -298,7 +329,7 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
                     : { ok: false, error: 'passkey_failed' };
             } catch {
                 // The tag did not match: another passkey, or its PRF output changed.
-                return { ok: false, error: 'passkey_failed' };
+                return { ok: false, error: 'passkey_failed', detail: 'unwrap:prf-changed' };
             }
         },
 

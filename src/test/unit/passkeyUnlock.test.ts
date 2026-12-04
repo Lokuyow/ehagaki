@@ -125,7 +125,11 @@ describe('createPasskeyUnlock', () => {
         });
         const { env, signalUnknownCredential } = createEnv(inconsistent.credentials);
         await expect(createPasskeyUnlock(env).register({ ...account, userName: 'npub1', displayName: 'npub1' }))
-            .resolves.toEqual({ ok: false, error: 'passkey_prf_unavailable' });
+            .resolves.toEqual({
+                ok: false,
+                error: 'passkey_prf_unavailable',
+                detail: 'get:prf-mismatch:create-had-prf',
+            });
         expect(signalUnknownCredential).toHaveBeenCalled();
     });
 
@@ -135,7 +139,11 @@ describe('createPasskeyUnlock', () => {
             const { credentials } = createAuthenticator(mode);
             const { env, signalUnknownCredential } = createEnv(credentials);
             const result = await createPasskeyUnlock(env).register({ ...account, userName: 'npub1', displayName: 'npub1' });
-            expect(result).toEqual({ ok: false, error: 'passkey_prf_unavailable' });
+            expect(result).toEqual({
+                ok: false,
+                error: 'passkey_prf_unavailable',
+                detail: mode === 'disabled' ? 'create:prf-disabled' : 'get:prf-missing:create-no-prf',
+            });
             expect(signalUnknownCredential).toHaveBeenCalledWith(expect.objectContaining({ rpId: 'example.test' }));
         }
     });
@@ -148,7 +156,26 @@ describe('createPasskeyUnlock', () => {
         };
         const result = await createPasskeyUnlock(createEnv(credentials).env)
             .register({ ...account, userName: 'npub1', displayName: 'npub1' });
-        expect(result).toEqual({ ok: false, error: 'passkey_cancelled' });
+        expect(result).toEqual({ ok: false, error: 'passkey_cancelled', detail: 'create:NotAllowedError' });
+    });
+
+    it('names the step and the error of a failed WebAuthn call, and nothing else', async () => {
+        const account = createAccount();
+        const credentials = {
+            create: vi.fn(async () => { throw new DOMException('provider said no', 'NotReadableError'); }),
+            get: vi.fn(),
+        };
+        await expect(createPasskeyUnlock(createEnv(credentials).env)
+            .register({ ...account, userName: 'npub1', displayName: 'npub1' }))
+            .resolves.toEqual({ ok: false, error: 'passkey_failed', detail: 'create:NotReadableError' });
+
+        const odd = {
+            create: vi.fn(async () => { throw Object.assign(new Error('x'), { name: 'npub1 secret!' }); }),
+            get: vi.fn(),
+        };
+        await expect(createPasskeyUnlock(createEnv(odd).env)
+            .register({ ...account, userName: 'npub1', displayName: 'npub1' }))
+            .resolves.toMatchObject({ detail: 'create:Error' });
     });
 
     it('fails to unwrap with another passkey or for another account', async () => {
@@ -160,9 +187,9 @@ describe('createPasskeyUnlock', () => {
 
         const other = createAuthenticator('on-create');
         await expect(createPasskeyUnlock(createEnv(other.credentials).env).unlock(registered.record, account.pubkeyHex))
-            .resolves.toEqual({ ok: false, error: 'passkey_failed' });
+            .resolves.toEqual({ ok: false, error: 'passkey_failed', detail: 'unwrap:prf-changed' });
         await expect(createPasskeyUnlock(createEnv(credentials).env).unlock(registered.record, createAccount().pubkeyHex))
-            .resolves.toEqual({ ok: false, error: 'passkey_failed' });
+            .resolves.toEqual({ ok: false, error: 'passkey_failed', detail: 'unwrap:prf-changed' });
     });
 
     it('is unsupported outside a secure context or when the browser says PRF is unavailable', async () => {

@@ -8,6 +8,7 @@
         isNip49PasswordLongEnough,
         NIP49_MIN_PASSWORD_LENGTH,
     } from "../../lib/auth/nip49";
+    import { appendPasskeyErrorDetail, splitPasskeyErrorDetail } from "../../lib/auth/passkeyErrorDetail";
     import type {
         SettingsSecretKeyStorage,
         SettingsSecretKeyStorageChange,
@@ -228,7 +229,12 @@
         return null;
     }
 
-    function resolveErrorMessage(code: string): string {
+    function resolveErrorMessage(error: string): string {
+        const { code, detail } = splitPasskeyErrorDetail(error);
+        return appendPasskeyErrorDetail(resolveCodeMessage(code), detail);
+    }
+
+    function resolveCodeMessage(code: string): string {
         if (NIP49_ERROR_CODES.has(code)) return $_(`loginDialog.${code}`);
         if (PASSKEY_CREATE_ERROR_CODES.has(code)) return $_(`passkeyCreate.${code}`);
         if (code === "passkey_unsupported") return $_("passkeyCreate.passkey_unsupported");

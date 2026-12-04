@@ -157,6 +157,7 @@ PRF に対応するかは、ブラウザ、OS、パスキーの保存先の組�
 
 - `PublicKeyCredential.getClientCapabilities()` が PRF に非対応と答える環境では、選択肢を出さない。
 - 答えない環境では、登録を試す。PRF の出力が得られないか、作成と `get` で違ったら、作ったパスキーを手放し、別の保存先を選ぶよう表示する。登録の失敗は、解除の失敗とは別のメッセージにする（`passkey_create_*`）。
+- パスキーマネージャーごとの違いを調べられるよう、失敗したメッセージの末尾に、どの段階で何が起きたかを付ける（`create:NotReadableError`、`get:prf-missing:create-no-prf`、`unwrap:prf-changed` など。`src/lib/auth/passkeyErrorDetail.ts`）。WebAuthn の段階、エラー名、決まった語だけで、鍵、資格情報の ID、PRF の値は入れない。
 
 参考：[Corbado: Passkeys & WebAuthn PRF](https://www.corbado.com/blog/passkeys-prf-webauthn)、[Yubico: Developer's Guide to PRF](https://developers.yubico.com/WebAuthn/Concepts/PRF_Extension/Developers_Guide_to_PRF.html)
 

@@ -20,6 +20,7 @@
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
     import { getAccountLoginMethodLabelKeys } from "../lib/accountLoginMethodLabel";
+    import { appendPasskeyErrorDetail, splitPasskeyErrorDetail } from "../lib/auth/passkeyErrorDetail";
     import { useDialogHistory } from "../lib/hooks/useDialogHistory.svelte";
     import { useOnDialogOpen } from "../lib/hooks/useOnDialogOpen.svelte";
     import { derivePublicKeyFromNsec, formatShortNpub, isValidNsec } from "../lib/utils/nostrUtils";
@@ -122,7 +123,12 @@
         "passkey_unsupported",
     ]);
 
-    function resolveErrorMessage(code: string): string {
+    function resolveErrorMessage(error: string): string {
+        const { code, detail } = splitPasskeyErrorDetail(error);
+        return appendPasskeyErrorDetail(resolveCodeMessage(code), detail);
+    }
+
+    function resolveCodeMessage(code: string): string {
         if (code === "identity_mismatch") return $_("unlockDialog.identity_mismatch");
         if (PASSKEY_ERROR_MESSAGES.has(code)) {
             // Without a password, the nsec is the way back.

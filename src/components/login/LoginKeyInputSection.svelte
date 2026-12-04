@@ -18,6 +18,7 @@
     import type { SecretKeyStorageMode } from "../../lib/auth/storedSecretKey";
     import type { SecretKeyLoginOptions } from "../../lib/appAuthLoginController";
     import { preventKeyboardFocusChange } from "../../lib/utils/keyboardFocusUtils";
+    import { appendPasskeyErrorDetail, splitPasskeyErrorDetail } from "../../lib/auth/passkeyErrorDetail";
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
     import Button from "../Button.svelte";
     import LoadingPlaceholder from "../LoadingPlaceholder.svelte";
@@ -163,7 +164,12 @@
         "nip49_unavailable",
     ]);
 
-    function resolveSecretKeyErrorMessage(errorMessage: string): string {
+    function resolveSecretKeyErrorMessage(error: string): string {
+        const { code, detail } = splitPasskeyErrorDetail(error);
+        return appendPasskeyErrorDetail(resolveCodeMessage(code), detail);
+    }
+
+    function resolveCodeMessage(errorMessage: string): string {
         if (errorMessage === "invalid_public_key" || errorMessage === "public_key_account_already_registered") {
             return $_(`loginDialog.${errorMessage}`);
         }

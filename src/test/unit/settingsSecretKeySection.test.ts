@@ -227,12 +227,12 @@ describe('SettingsSecretKeySection', () => {
         it('reports a passkey that could not be created', async () => {
             const { container } = renderPasskeyStorage(
                 { storage: 'none', available: true },
-                vi.fn<SettingsSecretKeyStorage['change']>(async () => 'passkey_create_failed'),
+                vi.fn<SettingsSecretKeyStorage['change']>(async () => 'passkey_create_failed#create:NotReadableError'),
             );
             await fireEvent.click(await screen.findByRole('button', { name: 'パスキーで保護する' }));
             await submit(container);
             expect((await screen.findByRole('alert')).textContent)
-                .toBe('パスキーを作成できませんでした。別の保存先を選ぶか、もう一度お試しください');
+                .toBe('パスキーを作成できませんでした。別の保存先を選ぶか、もう一度お試しください（create:NotReadableError）');
         });
 
         it('drops the password only after the current password is typed', async () => {
