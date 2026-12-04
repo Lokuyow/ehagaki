@@ -3,6 +3,7 @@
     import Button from "../Button.svelte";
     import InfoPopoverButton from "../InfoPopoverButton.svelte";
     import LoadingPlaceholder from "../LoadingPlaceholder.svelte";
+    import LoginMethodCardContent from "./LoginMethodCardContent.svelte";
     import NosskeyNotice from "../NosskeyNotice.svelte";
 
     interface Props {
@@ -22,8 +23,8 @@
 </script>
 
 <section class="nosskey-login-section" aria-label={$_("nosskey.badge")}>
+    <div class="nosskey-card-row">
     <Button
-        variant="primary"
         shape="square"
         className="nosskey-login-button login-method-card u-control {nosskeyBusy ? 'loading' : ''}"
         onClick={() => void onNosskeyLogin?.()}
@@ -32,10 +33,25 @@
         {#if nosskeyBusy}
             <LoadingPlaceholder text={$_("nosskey.preparing")} showLoader={true} />
         {:else}
-            <div class="passkey-icon svg-icon" aria-hidden="true"></div>
-            <span class="btn-text">{$_("nosskey.login")}</span>
+            <LoginMethodCardContent
+                icon="passkey"
+                title={$_("nosskey.login")}
+                description={$_("nosskey.login_hint")}
+                showArrow={false}
+            />
         {/if}
     </Button>
+    {#if !nosskeyBusy}
+        <span class="nosskey-info">
+            <InfoPopoverButton side="top" sideOffset={8} ariaLabel={$_("nosskey.limits_title")}>
+                <div class="nosskey-limits-popover">
+                    <div>{$_("nosskey.limit_relay_auth")}</div>
+                    <div>{$_("nosskey.limit_approvals")}</div>
+                </div>
+            </InfoPopoverButton>
+        </span>
+    {/if}
+    </div>
 
     {#if nosskeyBusy && onCancelNosskeyLogin}
         <Button
@@ -47,16 +63,6 @@
             {$_("nosskey.cancel")}
         </Button>
     {/if}
-
-    <div class="nosskey-hint-row">
-        <span class="section-feedback info">{$_("nosskey.login_hint")}</span>
-        <InfoPopoverButton side="top" sideOffset={8} ariaLabel={$_("nosskey.limits_title")}>
-            <div class="nosskey-limits-popover">
-                <div>{$_("nosskey.limit_relay_auth")}</div>
-                <div>{$_("nosskey.limit_approvals")}</div>
-            </div>
-        </InfoPopoverButton>
-    </div>
 
     <NosskeyNotice />
 </section>
@@ -70,15 +76,22 @@
         gap: 6px;
     }
 
-    .nosskey-hint-row {
+    /* The info button sits over the card's right edge, outside the button. */
+    .nosskey-card-row {
+        position: relative;
+        display: flex;
+    }
+
+    .nosskey-info {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: 6px;
         display: flex;
         align-items: center;
-        justify-content: center;
-        gap: 2px;
+    }
 
-        .section-feedback {
-            min-width: 0;
-        }
+    :global(.login-dialog .nosskey-card-row button.nosskey-login-button) {
+        padding-inline-end: 52px;
     }
 
     :global(.nosskey-login-section .nosskey-cancel-button) {
@@ -93,23 +106,7 @@
         max-width: min(320px, calc(100vw - 48px));
     }
 
-    :global(.nosskey-login-button.primary) {
-        flex-shrink: 0;
-        position: relative;
-        overflow: hidden;
-
-        .btn-text {
-            font-size: 1.125rem;
-        }
-    }
-
     :global(.nosskey-login-button.loading) {
         cursor: not-allowed;
-    }
-
-    .svg-icon.passkey-icon {
-        mask-image: url("/icons/passkey_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
-        width: 32px;
-        height: 32px;
     }
 </style>

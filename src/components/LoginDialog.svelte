@@ -163,10 +163,17 @@
     contentClass="login-dialog"
     footerVariant="close-button"
 >
-    <div class="login-dialog-heading" aria-hidden="true">
-        {isAddAccountMode
-            ? $_("loginDialog.add_account_title")
-            : $_("app.login")}
+    <div class="login-dialog-header" aria-hidden="true">
+        <div class="login-dialog-heading">
+            {isAddAccountMode
+                ? $_("loginDialog.add_account_title")
+                : $_("app.login")}
+        </div>
+        <div class="login-dialog-subtitle">
+            {isAddAccountMode
+                ? $_("loginDialog.add_account_hint")
+                : $_("loginDialog.login_methods_hint")}
+        </div>
     </div>
 
     <div class="login-method-list">
@@ -256,60 +263,78 @@
 <style>
     .existing-login-methods { display: contents; }
 
-    .login-dialog-heading {
-        margin: 0 0 12px;
+    .login-dialog-header {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
         width: 100%;
-        font-size: 1.25rem;
-        font-weight: 600;
+        margin-bottom: 16px;
         text-align: center;
+    }
+
+    .login-dialog-heading {
+        font-size: 1.4rem;
+        font-weight: 700;
+    }
+
+    .login-dialog-subtitle {
+        color: var(--text-light);
+        font-size: 0.9rem;
     }
 
     .login-method-list {
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 10px;
         width: 100%;
     }
 
-    /* Each login method is a card: icon on the left, label after it. */
-    :global(.login-dialog button.login-method-card) {
+    /* Each login method is a card: icon tile, name and description, arrow. */
+    :global(.ehagaki-app-root .login-dialog button.login-method-card) {
+        --btn-bg: var(--dialog-bg2);
         justify-content: flex-start;
         gap: 12px;
-        padding-inline: 16px;
+        min-height: 68px;
+        padding: 10px 12px;
+        border: 1px solid var(--border-hr);
+        color: var(--text);
         text-align: start;
+        transition:
+            border-color 0.15s,
+            background-color 0.15s;
     }
 
-    :global(.login-dialog button.login-method-card .btn-text) {
-        min-width: 0;
-        overflow-wrap: anywhere;
+    @media (hover: hover) and (pointer: fine) {
+        :global(.ehagaki-app-root .login-dialog button.login-method-card:hover:not(:disabled)) {
+            border-color: var(--theme);
+            background-color: color-mix(in srgb, var(--dialog-bg2), var(--theme) 8%);
+        }
+    }
+
+    :global(.ehagaki-app-root .login-dialog button.login-method-card:focus-visible) {
+        outline: 2px solid var(--theme);
+        outline-offset: 2px;
     }
 
     /* A method that cannot be used here is shown small and gray. */
     :global(.ehagaki-app-root .login-dialog button.login-method-card.unavailable) {
         --btn-bg: transparent;
-        min-height: 44px;
-        flex-wrap: wrap;
-        column-gap: 8px;
-        row-gap: 2px;
-        border: 1px dashed var(--border-hr);
-        color: var(--text-light);
+        min-height: 56px;
+        border-style: dashed;
         opacity: 1;
     }
 
-    :global(.login-dialog button.login-method-card.unavailable .svg-icon) {
+    :global(.login-dialog button.login-method-card.unavailable .method-icon-tile) {
+        background: var(--dialog-bg2);
+    }
+
+    :global(.login-dialog button.login-method-card.unavailable .method-icon) {
         --svg: var(--text-light);
-        width: 22px;
-        height: 22px;
     }
 
     :global(.login-dialog button.login-method-card.unavailable .btn-text) {
         color: var(--text-light);
         font-size: 0.95rem;
-    }
-
-    :global(.login-dialog button.login-method-card .btn-subtext) {
-        font-size: 0.85rem;
-        font-weight: 400;
     }
 
     .xmark-icon {

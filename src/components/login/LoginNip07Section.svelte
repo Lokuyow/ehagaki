@@ -2,6 +2,7 @@
     import { _ } from "svelte-i18n";
     import Button from "../Button.svelte";
     import LoadingPlaceholder from "../LoadingPlaceholder.svelte";
+    import LoginMethodCardContent from "./LoginMethodCardContent.svelte";
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
 
     interface Props {
@@ -56,7 +57,6 @@
 
 <div class="nip07-login-section">
     <Button
-        variant="primary"
         shape="square"
         className="nip07-login-button login-method-card u-control {isLoadingNip07
             ? 'loading'
@@ -67,15 +67,14 @@
         {#if isLoadingNip07}
             <LoadingPlaceholder text={true} showLoader={true} />
         {:else}
-            <div class="extension-icon svg-icon"></div>
-            <span class="btn-text"
-                >{$_("loginDialog.login_with_extension")}</span
-            >
-            {#if !isNip07Available}
-                <span class="btn-subtext"
-                    >{$_("loginDialog.extension_not_found")}</span
-                >
-            {/if}
+            <LoginMethodCardContent
+                icon="extension"
+                title={$_("loginDialog.login_with_extension")}
+                description={isNip07Available
+                    ? $_("loginDialog.extension_description")
+                    : $_("loginDialog.extension_not_found")}
+                showArrow={isNip07Available}
+            />
         {/if}
     </Button>
 
@@ -96,23 +95,7 @@
         gap: 6px;
     }
 
-    :global(.nip07-login-button.primary) {
-        flex-shrink: 0;
-        position: relative;
-        overflow: hidden;
-
-        .btn-text {
-            font-size: 1.125rem;
-        }
-    }
-
     :global(.nip07-login-button.loading) {
         cursor: not-allowed;
-    }
-
-    .svg-icon.extension-icon {
-        mask-image: url("/icons/extension_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
-        width: 32px;
-        height: 32px;
     }
 </style>

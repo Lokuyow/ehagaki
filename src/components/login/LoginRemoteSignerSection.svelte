@@ -17,6 +17,7 @@
     import FloatingMessage from "../FloatingMessage.svelte";
     import InfoPopoverButton from "../InfoPopoverButton.svelte";
     import LoadingPlaceholder from "../LoadingPlaceholder.svelte";
+    import LoginMethodCardContent from "./LoginMethodCardContent.svelte";
     import QrCodeDisplay from "../QrCodeDisplay.svelte";
 
     type RemoteSignerTab = "qr" | "bunker";
@@ -402,7 +403,6 @@
 <div class="remote-signer-section">
     <Button
         type="button"
-        variant="primary"
         shape="square"
         ariaLabel={isNostrConnectHandshakeStarted
             ? $_("loginDialog.nostrconnect_handshake_started")
@@ -438,10 +438,11 @@
                 showLoader={true}
             />
         {:else}
-            <div class="vault-icon svg-icon" aria-hidden="true"></div>
-            <span class="btn-text"
-                >{$_("loginDialog.remote_signer_title")}</span
-            >
+            <LoginMethodCardContent
+                icon="remote-signer"
+                title={$_("loginDialog.remote_signer_title")}
+                description={$_("loginDialog.remote_signer_description")}
+            />
         {/if}
     </Button>
 
@@ -786,16 +787,6 @@
         font-weight: 600;
     }
 
-    :global(.nostrconnect-open-btn.primary) {
-        flex-shrink: 0;
-        position: relative;
-        overflow: hidden;
-
-        .btn-text {
-            font-size: 1.125rem;
-        }
-    }
-
     :global(.nostrconnect-open-btn.loading) {
         cursor: not-allowed;
     }
@@ -950,13 +941,5 @@
         border: none;
         font-family: monospace;
         font-size: 0.95rem;
-    }
-
-    .vault-icon {
-        mask-image: url("/icons/shield_locked_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
-        width: 30px;
-        height: 30px;
-        display: inline-block;
-        vertical-align: middle;
     }
 </style>

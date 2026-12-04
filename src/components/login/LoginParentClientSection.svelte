@@ -2,6 +2,7 @@
     import { _ } from "svelte-i18n";
     import Button from "../Button.svelte";
     import LoadingPlaceholder from "../LoadingPlaceholder.svelte";
+    import LoginMethodCardContent from "./LoginMethodCardContent.svelte";
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
 
     interface Props {
@@ -65,7 +66,6 @@
 
 <div class="parent-client-section">
     <Button
-        variant="primary"
         shape="square"
         className="parent-client-login-button login-method-card u-control {isLoadingParentClient
             ? 'loading'
@@ -76,23 +76,19 @@
         {#if isLoadingParentClient}
             <LoadingPlaceholder text={true} showLoader={true} />
         {:else}
-            <div class="parent-client-icon svg-icon"></div>
-            <span class="btn-text"
-                >{$_("loginDialog.login_with_parent_client")}</span
-            >
+            <LoginMethodCardContent
+                icon="parent-client"
+                title={$_("loginDialog.login_with_parent_client")}
+                description={$_("loginDialog.parent_client_hint")}
+            />
         {/if}
     </Button>
 
-    <div
-        class="parent-client-feedback {parentClientErrorMessage
-            ? 'error'
-            : 'info'}"
-        aria-live="polite"
-        role={parentClientErrorMessage ? "alert" : "status"}
-    >
-        {parentClientErrorMessage ||
-            $_("loginDialog.parent_client_hint")}
-    </div>
+    {#if parentClientErrorMessage}
+        <div class="parent-client-feedback error" aria-live="polite" role="alert">
+            {parentClientErrorMessage}
+        </div>
+    {/if}
 </div>
 
 <style>
@@ -105,23 +101,7 @@
         gap: 6px;
     }
 
-    :global(.parent-client-login-button.primary) {
-        flex-shrink: 0;
-        position: relative;
-        overflow: hidden;
-
-        .btn-text {
-            font-size: 1.125rem;
-        }
-    }
-
     :global(.parent-client-login-button.loading) {
         cursor: not-allowed;
-    }
-
-    .svg-icon.parent-client-icon {
-        mask-image: url("/icons/account_circle_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-        width: 32px;
-        height: 32px;
     }
 </style>
