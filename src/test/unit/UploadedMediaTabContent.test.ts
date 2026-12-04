@@ -56,7 +56,7 @@ beforeEach(() => {
     mocked.copy.mockResolvedValue(true);
     vi.mocked(supportsUploadMediaImageCache).mockResolvedValue(false);
     mocked.viewers.length = 0;
-    mockAuthStoreModule.authState.value = { ...mockAuthStoreModule.authState.value, isAuthenticated: true, pubkey: mediaPubkey };
+    mockAuthStoreModule.authState.value = { ...mockAuthStoreModule.authState.value, type: "nsec", isAuthenticated: true, pubkey: mediaPubkey };
     const destination = mediaDestination();
     mocked.view = { destinations: [destination], selectedId: destination.id, current: { destination, ...mediaPage(destination, [mediaItem(), mediaItem(destination, "video", "c".repeat(64))]),
         loaded: true, loading: false, error: null, support: "supported", hasMore: true, needsRefresh: false, deletingId: null, notice: null } };
@@ -87,7 +87,16 @@ describe("uploaded-media content", () => {
         expect(mocked.controller.load).toHaveBeenCalledTimes(2);
         expect(mocked.controller.load).toHaveBeenLastCalledWith(true);
     });
-    it.each(["https://nostr.build", "https://nostr.build/", "https://nostr.build/api/v2/nip96/upload", "https://nostr.build/api/v2/nip96/upload/"])("explains NIP-96 listing HTTP 405 for %s with actionable official links", async (serverUrl) => {
+    it("loads the next page on scroll for a Nosskey account once the list is loaded", async () => {
+        mockAuthStoreModule.authState.value = { ...mockAuthStoreModule.authState.value, type: "nosskey" };
+        const intersect = stubListIntersections();
+        render(UploadedMediaTabContent, { show: true });
+        const end = document.querySelector(".media-load-sentinel");
+        expect(end).not.toBeNull();
+        intersect(end!);
+        await waitFor(() => expect(mocked.controller.load).toHaveBeenCalledExactlyOnceWith(true));
+    });
+    it.each(["https://nostr.build","https://nostr.build/", "https://nostr.build/api/v2/nip96/upload", "https://nostr.build/api/v2/nip96/upload/"])("explains NIP-96 listing HTTP 405 for %s with actionable official links", async (serverUrl) => {
         const current = mocked.view.current!;
         current.destination = { ...mediaDestination("nip96"), serverUrl, name: "Renamed destination", presetId: "custom" };
         current.error = new UploadMediaError("unavailable", 405);
