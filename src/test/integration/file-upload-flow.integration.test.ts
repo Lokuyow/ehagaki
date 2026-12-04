@@ -54,7 +54,7 @@ vi.mock("../../stores/uploadStore.svelte", async () => {
     return createUploadStoreLocalMock();
 });
 
-vi.mock("../../lib/keyManager.svelte", () => ({
+vi.mock("../../lib/appAuthSession", () => ({
     keyManager: {
         getFromStore: vi.fn(() => "nsec1test"),
         loadFromStorage: vi.fn(() => null),
@@ -221,7 +221,7 @@ describe('ファイルアップロードフロー統合テスト', () => {
 
     describe('認証ヘッダー生成フロー統合', () => {
         it('Nsec認証でNIP-98トークンが生成されること', async () => {
-            const { keyManager } = await import('../../lib/keyManager.svelte');
+            const { keyManager } = await import('../../lib/appAuthSession');
             (keyManager.getFromStore as any).mockReturnValue('nsec1test');
 
             const authService = new NostrAuthService();
@@ -234,7 +234,7 @@ describe('ファイルアップロードフロー統合テスト', () => {
         });
 
         it('Nsecが無い場合はエラーがスローされること', async () => {
-            const { keyManager } = await import('../../lib/keyManager.svelte');
+            const { keyManager } = await import('../../lib/appAuthSession');
             (keyManager.getFromStore as any).mockReturnValue(null);
             (keyManager.loadFromStorage as any).mockReturnValue(null);
 
@@ -333,7 +333,7 @@ describe('ファイルアップロードフロー統合テスト', () => {
 
         async function prepareRecovery(signer: any, recoverySucceeded = true) {
             const { authState } = await import('../../stores/authStore.svelte');
-            const { keyManager } = await import('../../lib/keyManager.svelte');
+            const { keyManager } = await import('../../lib/appAuthSession');
             const visibilityRecovery = createDeferred<boolean>();
             (authState as any).value = {
                 isAuthenticated: true,
@@ -383,7 +383,7 @@ describe('ファイルアップロードフロー統合テスト', () => {
 
         afterEach(async () => {
             const { authState } = await import('../../stores/authStore.svelte');
-            const { keyManager } = await import('../../lib/keyManager.svelte');
+            const { keyManager } = await import('../../lib/appAuthSession');
             (authState as any).value = {
                 isAuthenticated: true,
                 type: 'nsec',
@@ -535,7 +535,7 @@ describe('ファイルアップロードフロー統合テスト', () => {
 
         it('nsecのNIP-96 upload成功経路を維持する', async () => {
             const { authState } = await import('../../stores/authStore.svelte');
-            const { keyManager } = await import('../../lib/keyManager.svelte');
+            const { keyManager } = await import('../../lib/appAuthSession');
             (authState as any).value = {
                 isAuthenticated: true,
                 type: 'nsec',
@@ -716,7 +716,7 @@ describe('ファイルアップロードフロー統合テスト', () => {
             expect(compressionResult.file.size).toBeLessThan(file.size);
 
             // 4. 認証ヘッダー生成
-            const { keyManager } = await import('../../lib/keyManager.svelte');
+            const { keyManager } = await import('../../lib/appAuthSession');
             (keyManager.getFromStore as any).mockReturnValue('nsec1test');
 
             const authService = new NostrAuthService();

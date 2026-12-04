@@ -329,6 +329,7 @@ vi.mock('../../lib/nip46Service', () => ({
 
 import { AuthService } from '../../lib/authService';
 import { MockStorage, MockKeyManager } from '../helpers';
+import { createMockAuthSessionSink } from './authServiceTestUtils';
 
 describe('AuthService NIP-07認証', () => {
     let mockSetNip07Auth: ReturnType<typeof vi.fn<(pubkey: string, npub: string, nprofile: string) => void>>;
@@ -341,6 +342,7 @@ describe('AuthService NIP-07認証', () => {
 
     function createAuthServiceWithWindow(windowObj: any): AuthService {
         return new AuthService({
+            session: createMockAuthSessionSink(),
             keyManager: new MockKeyManager() as any,
             localStorage: new MockStorage(),
             window: windowObj,

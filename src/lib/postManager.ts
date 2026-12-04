@@ -9,7 +9,7 @@ import type { RxNostr } from "rx-nostr";
 import { seckeySigner } from "@rx-nostr/crypto";
 import type { EventTemplate } from "nostr-tools";
 import type { Editor as TipTapEditor } from "@tiptap/core";
-import { keyManager } from "./keyManager.svelte";
+import { keyManager } from "./appAuthSession";
 import { authState } from "../stores/authStore.svelte";
 import { mediaFreePlacementStore } from "../stores/uploadStore.svelte";
 import { hashtagDataStore, getHashtagDataSnapshot, contentWarningStore, contentWarningReasonStore, hashtagPinStore } from "../stores/tagsStore.svelte";

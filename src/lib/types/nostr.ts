@@ -7,6 +7,7 @@ import type { WindowNostr } from "nostr-tools/nip07";
 import type { ImetaField, ImageImetaMetadataMap } from "./media";
 import type { AppPostNotificationPort } from "../appNotificationPort";
 import type { PostHistoryRawEventAttestation } from "../postHistoryRawEventVerification";
+import type { AuthSessionSink } from "../auth/authSessionSink";
 
 // App Store types
 export type AccountAuthType = 'nsec' | 'nip07' | 'nip46' | 'parentClient' | 'npub' | 'nosskey';
@@ -72,6 +73,8 @@ export interface PublicKeyData {
 }
 
 export interface AuthServiceDependencies {
+    /** Receives the session the login services establish (eHagaki: `authStore`). */
+    session: AuthSessionSink;
     keyManager?: KeyManagerInterface;
     localStorage?: Storage;
     indexedDB?: IDBFactory;
@@ -82,6 +85,7 @@ export interface AuthServiceDependencies {
     localNsecAuthEnabled?: boolean;
     publicKeyAuthEnabled?: boolean;
     console?: Console;
+    // Per-method overrides of `session`, kept for focused tests.
     setPublicKeyAuth?: (pubkey: string, npub: string, nprofile: string) => void;
     setNsecAuth?: (pubkey: string, npub: string, nprofile: string) => void;
     setNip07Auth?: (pubkey: string, npub: string, nprofile: string) => void;

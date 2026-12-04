@@ -1,7 +1,6 @@
 import type { PublicKeyData, KeyManagerDeps, KeyManagerError } from "./types";
 import { isValidNsec, derivePublicKeyFromNsec, toNpub } from './utils/nostrUtils';
 import { getNsecStorageKey } from './authStorageKeys';
-import { secretKeyStore } from '../stores/authStore.svelte';
 import { getAppStorage } from './appStorage';
 
 // --- 純粋関数（テストしやすい） ---
@@ -345,8 +344,3 @@ export class KeyManager {
         return this.externalAuth;
     }
 }
-
-// --- 既存のkeyManagerインスタンス（後方互換性のため） ---
-export const keyManager = new KeyManager({
-    secretKeyStore
-});

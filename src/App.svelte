@@ -14,7 +14,7 @@
   import { useReplyQuoteProfileSync } from "./lib/hooks/useReplyQuoteProfileSync.svelte";
   import { useProfileProjectionSync } from "./lib/hooks/useProfileProjectionSync.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
-  import { authService, type PendingNip46AuthSession } from "./lib/authService";
+  import { authService, type PendingNip46AuthSession } from "./lib/appAuthService";
   import { getAppRuntimeEnvironment } from "./lib/appRuntimeEnvironment";
   import { iframeMessageService } from "./lib/iframeMessageService";
   import type { AppPostNotificationPort } from "./lib/appNotificationPort";

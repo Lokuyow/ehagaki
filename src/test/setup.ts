@@ -29,6 +29,21 @@ vi.mock('../stores/relayStore.svelte', () => mockRelayStoreModule);
 vi.mock('../stores/postUIStore.svelte', () => mockPostUIStoreModule);
 vi.mock('../stores/themeStore.svelte', () => mockThemeStoreModule);
 vi.mock('../lib/keyManager.svelte.ts', () => mockKeyManager);
+// The app's key manager singleton and authStore binding live here.
+vi.mock('../lib/appAuthSession', () => ({
+    keyManager: mockKeyManager.keyManager,
+    authStoreSessionSink: {
+        setPublicKeyAuth: mockAuthStoreModule.setPublicKeyAuth,
+        setNsecAuth: mockAuthStoreModule.setNsecAuth,
+        setNip07Auth: mockAuthStoreModule.setNip07Auth,
+        setNip46Auth: mockAuthStoreModule.setNip46Auth,
+        setParentClientAuth: mockAuthStoreModule.setParentClientAuth,
+        setNosskeyAuth: mockAuthStoreModule.setNosskeyAuth,
+        clearAuthState: mockAuthStoreModule.clearAuthState,
+        markAuthInitialized: mockAuthStoreModule.setAuthInitialized,
+        secretKey: mockAuthStoreModule.secretKeyStore,
+    },
+}));
 vi.mock('../lib/debug', () => ({
     shouldShowDevLog: vi.fn(() => false),
     showCompressedImagePreview: vi.fn(),

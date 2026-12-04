@@ -1,6 +1,5 @@
 import { buildManagedRestoreCandidates } from './authManagedRestoreUtils';
 import { isHex64, isLowerHex64 } from './utils/nostrHexUtils';
-import { setAuthInitialized, setNosskeyAuth } from '../stores/authStore.svelte';
 import type { AuthResult, AuthServiceDependencies } from './types';
 import type { AccountManager } from './accountManager';
 import {
@@ -46,7 +45,7 @@ export class AuthService {
     private readonly runtime: AuthServiceRuntime;
     private accountManager: AccountManager | null = null;
 
-    constructor(dependencies: AuthServiceDependencies = {}) {
+    constructor(dependencies: AuthServiceDependencies) {
         this.runtime = createAuthServiceRuntime(dependencies);
     }
 
@@ -107,7 +106,7 @@ export class AuthService {
                 return { success: false, error: 'nosskey.account_conflict' };
             }
             accounts.addAccount(pubkeyHex, 'nosskey');
-            setNosskeyAuth(pubkeyHex, npub, nprofile);
+            this.runtime.setNosskeyAuthFn(pubkeyHex, npub, nprofile);
             return { success: true, pubkeyHex };
         } catch {
             return { success: false, error: 'nosskey.storage' };
@@ -555,7 +554,7 @@ export class AuthService {
             createManagedAuthRestoreDependencies({
                 ...this.createRestoreDependencies(),
                 isExpectedAccount,
-                setNosskeyAuthFn: type === "nosskey" && canUseNosskey() ? setNosskeyAuth : undefined,
+                setNosskeyAuthFn: type === "nosskey" && canUseNosskey() ? this.runtime.setNosskeyAuthFn : undefined,
                 nip07IdentityReadTimeoutMs: options.nip07IdentityReadTimeoutMs,
             }),
             options.nip07Identity,
@@ -673,8 +672,6 @@ export class AuthService {
     }
 
     markAuthInitialized(): void {
-        setAuthInitialized();
+        this.runtime.markAuthInitializedFn();
     }
 }
-
-export const authService = new AuthService();

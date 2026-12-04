@@ -39,8 +39,8 @@ vi.mock('@rx-nostr/crypto', () => ({
 
 // keyManager は setup.ts でグローバルモック済み
 // getFromStore / loadFromStorage の戻り値をここで制御する
-vi.mock('../../lib/keyManager.svelte', async () => {
-    const actual = await import('../../lib/keyManager.svelte');
+vi.mock('../../lib/appAuthSession', async () => {
+    const actual = await import('../../lib/appAuthSession');
     return {
         ...actual,
         keyManager: {
@@ -174,7 +174,7 @@ describe('NostrAuthService', () => {
         });
 
         it('秘密鍵（getFromStore）でseckeySigner署名→トークン生成', async () => {
-            const { keyManager } = await import('../../lib/keyManager.svelte');
+            const { keyManager } = await import('../../lib/appAuthSession');
             vi.mocked(keyManager.getFromStore).mockReturnValue('nsec1testkey');
 
             const result = await service.buildAuthHeader(
@@ -197,7 +197,7 @@ describe('NostrAuthService', () => {
         });
 
         it('秘密鍵（loadFromStorage）でseckeySigner署名→トークン生成', async () => {
-            const { keyManager } = await import('../../lib/keyManager.svelte');
+            const { keyManager } = await import('../../lib/appAuthSession');
             vi.mocked(keyManager.getFromStore).mockReturnValue(null);
             vi.mocked(keyManager.loadFromStorage).mockReturnValue('nsec1testkey');
 
@@ -426,7 +426,7 @@ describe('NostrAuthService', () => {
         }
 
         it('blossom.band でもBase64url・paddingなしのBUD-11 tokenを返す', async () => {
-            const { keyManager } = await import('../../lib/keyManager.svelte');
+            const { keyManager } = await import('../../lib/appAuthSession');
             vi.mocked(keyManager.getFromStore).mockReturnValue('nsec1testkey');
 
             const result = await service.buildBlossomAuthorizationHeader({
@@ -484,7 +484,7 @@ describe('NostrAuthService', () => {
         });
 
         it('generic Blossom にも同じBase64url・paddingなしtokenを返す', async () => {
-            const { keyManager } = await import('../../lib/keyManager.svelte');
+            const { keyManager } = await import('../../lib/appAuthSession');
             vi.mocked(keyManager.getFromStore).mockReturnValue('nsec1testkey');
 
             const result = await service.buildBlossomAuthorizationHeader({
@@ -511,7 +511,7 @@ describe('NostrAuthService', () => {
         });
 
         it.each(['https://blossom.example', 'https://blossom.primal.net'])('connection test context uses the origin encoding and captured session: %s', async (serverUrl) => {
-            const { keyManager } = await import('../../lib/keyManager.svelte');
+            const { keyManager } = await import('../../lib/appAuthSession');
             vi.mocked(keyManager.getFromStore).mockReturnValue('nsec1testkey');
             const buildAuthorization = vi.spyOn(service, 'buildBlossomAuthorizationHeader');
 

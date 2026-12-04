@@ -5,7 +5,7 @@ import { seckeySigner } from "@rx-nostr/crypto";
 import type { Authenticator } from "rx-nostr";
 import { makeAuthEvent } from "nostr-tools/nip42";
 import type { Signer } from "nostr-tools/signer";
-import { keyManager } from "./keyManager.svelte";
+import { keyManager } from "./appAuthSession";
 import { nip46Service } from "./nip46Service";
 import { parentClientAuthService } from "./parentClientAuthService";
 import { authState } from "../stores/authStore.svelte";
