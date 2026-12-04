@@ -1,5 +1,5 @@
 import { eventRecords } from "./eventRepository";
-import Dexie, { cmp } from "dexie";
+import Dexie, { cmp, type Collection } from "dexie";
 import { isPostHistoryAuthoredKind, POST_HISTORY_AUTHORED_KINDS } from "../postHistoryKinds";
 import { createRepostTargetSnapshot, getRepostReference, isRepostOuterKind } from "../postRepostUtils";
 import {
@@ -281,6 +281,10 @@ function sortPostHistoryRecords(records: PostHistoryRecord[]): PostHistoryRecord
 
 type PostHistoryTimelineKey = [string, number, number, string];
 
+/** A postHistory row as stored: an event projection, or a legacy full record. */
+type PostHistoryRow = EventProjection<PostHistoryRecord> | PostHistoryRecord;
+type PostHistoryRowCollection = Collection<EventProjection<PostHistoryRecord>, string, PostHistoryRow>;
+
 const ADAPTIVE_TIMELINE_REJECT_BUDGET = 16;
 
 type BudgetedTimelineCollection<T> = {
@@ -508,7 +512,7 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
     ) { }
 
     private hydratePostHistoryRows(
-        rows: Array<PostHistoryRecord | EventProjection<PostHistoryRecord>>,
+        rows: PostHistoryRow[],
     ): Promise<PostHistoryRecord[]> {
         if (rows.length === 0) {
             return Promise.resolve([]);
@@ -516,214 +520,118 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
         return eventRecords(this.db, "postHistory").hydrate(rows);
     }
 
-    private visibleCreatedAtRange(pubkeyHex: string, visibleUntil: number) {
+    private visibleCreatedAtRange(pubkeyHex: string, visibleUntil: number): PostHistoryRowCollection {
         return this.db.postHistory
             .where("[pubkeyHex+createdAt]")
             .between([pubkeyHex, visibleUntil], [pubkeyHex, Dexie.maxKey]);
     }
 
-    private async readLatestVisibleRows(
-        pubkeyHex: string,
-        visibleUntil: number | null,
-        limit: number,
-    ): Promise<Array<PostHistoryRecord | EventProjection<PostHistoryRecord>>> {
+    /**
+     * Reads up to `limit` rows matching `predicate` from one side of the
+     * timeline and returns them newest first.
+     *
+     * `walk: "older"` starts at `startAfter` (or the newest row) and moves
+     * toward older rows; `walk: "newer"` starts at `startAfter` (or the oldest
+     * row) and moves toward newer rows. `startAfter` itself is excluded.
+     *
+     * Rejected rows are skipped one by one until ADAPTIVE_TIMELINE_REJECT_BUDGET
+     * of them have been seen. After that, when `createdAtCandidates` holds no
+     * more rows than the unscanned rest of the timeline, those candidates are
+     * read and sorted instead. Their `filter` must accept exactly the rows that
+     * `predicate` accepts inside this walk's range.
+     */
+    private async readTimelineRows(input: {
+        pubkeyHex: string;
+        walk: "older" | "newer";
+        startAfter?: PostHistoryTimelineCursor | null;
+        predicate: (row: PostHistoryRow) => boolean;
+        limit: number;
+        createdAtCandidates?: {
+            /** Opened only after the budget runs out, so the cheap path touches one index. */
+            range: () => PostHistoryRowCollection;
+            filter: (row: PostHistoryRow) => boolean;
+        } | null;
+    }): Promise<PostHistoryRow[]> {
+        const { pubkeyHex, walk, predicate, limit } = input;
         const bounds = getTimelineBounds(pubkeyHex);
+        const timeline = () => this.db.postHistory.where(POST_HISTORY_TIMELINE_INDEX);
+        const startKey = input.startAfter ? toTimelineKey(pubkeyHex, input.startAfter) : null;
+        const toNewestFirst = (rows: PostHistoryRow[]) => walk === "older" ? rows : rows.reverse();
+
         const { rows, budgetExceeded, lastVisited } = await scanTimelineWithBudget(
-            this.db.postHistory
-                .where(POST_HISTORY_TIMELINE_INDEX)
-                .between(bounds.lower, bounds.upper)
-                .reverse(),
-            (record) => matchesVisibleUntil(record, visibleUntil),
+            walk === "older"
+                ? timeline().between(bounds.lower, startKey ?? bounds.upper, true, false).reverse()
+                : timeline().between(startKey ?? bounds.lower, bounds.upper, false, true),
+            predicate,
             limit,
         );
         if (!budgetExceeded || !lastVisited) {
-            return rows;
+            return toNewestFirst(rows);
         }
 
-        const remainingRange = this.db.postHistory
-            .where(POST_HISTORY_TIMELINE_INDEX)
-            .between(bounds.lower, toTimelineKey(pubkeyHex, lastVisited), true, false);
-        if (visibleUntil !== null) {
-            const visibleRange = this.visibleCreatedAtRange(pubkeyHex, visibleUntil);
-            const [remainingCount, visibleCount] = await Promise.all([
+        const lastVisitedKey = toTimelineKey(pubkeyHex, lastVisited);
+        const remainingRange = walk === "older"
+            ? timeline().between(bounds.lower, lastVisitedKey, true, false)
+            : timeline().between(lastVisitedKey, bounds.upper, false, true);
+        if (input.createdAtCandidates) {
+            const candidates = input.createdAtCandidates;
+            const candidateRange = candidates.range();
+            const [remainingCount, candidateCount] = await Promise.all([
                 remainingRange.count(),
-                visibleRange.count(),
+                candidateRange.count(),
             ]);
-            if (remainingCount === 0 || visibleCount === 0) {
-                return rows;
+            if (remainingCount === 0 || candidateCount === 0) {
+                return toNewestFirst(rows);
             }
-            if (visibleCount <= remainingCount) {
-                return (await visibleRange.toArray())
-                    .filter(isSupportedPost)
-                    .sort(comparePostHistoryTimelineOrder)
-                    .slice(0, limit);
+            if (candidateCount <= remainingCount) {
+                const sorted = (await candidateRange.toArray())
+                    .filter(candidates.filter)
+                    .sort(comparePostHistoryTimelineOrder);
+                return walk === "older" ? sorted.slice(0, limit) : sorted.slice(-limit);
             }
         }
 
         const remaining = limit - rows.length;
         if (remaining <= 0) {
-            return rows;
+            return toNewestFirst(rows);
         }
-        const extra = await remainingRange
-            .reverse()
-            .filter((record) => matchesVisibleUntil(record, visibleUntil))
+        const extra = await (walk === "older" ? remainingRange.reverse() : remainingRange)
+            .filter(predicate)
             .limit(remaining)
             .toArray();
-        return [...rows, ...extra];
+        return toNewestFirst([...rows, ...extra]);
     }
 
-    private async readOlderVisibleRows(
-        pubkeyHex: string,
-        visibleUntil: number | null,
-        cursor: PostHistoryTimelineCursor,
-        limit: number,
-    ): Promise<Array<PostHistoryRecord | EventProjection<PostHistoryRecord>>> {
-        const bounds = getTimelineBounds(pubkeyHex);
-        const cursorKey = toTimelineKey(pubkeyHex, cursor);
-        const { rows, budgetExceeded, lastVisited } = await scanTimelineWithBudget(
-            this.db.postHistory
-                .where(POST_HISTORY_TIMELINE_INDEX)
-                .between(bounds.lower, cursorKey, true, false)
-                .reverse(),
-            (record) => matchesVisibleUntil(record, visibleUntil),
+    /**
+     * Rows visible from `visibleUntil` on one side of `startAfter`, newest
+     * first. With a numeric `visibleUntil`, the `[pubkeyHex+createdAt]` index
+     * bounds the candidates when saved-only rows dominate the timeline.
+     */
+    private readVisibleRows(input: {
+        pubkeyHex: string;
+        visibleUntil: number | null;
+        walk: "older" | "newer";
+        startAfter?: PostHistoryTimelineCursor | null;
+        limit: number;
+    }): Promise<PostHistoryRow[]> {
+        const { pubkeyHex, visibleUntil, walk, startAfter, limit } = input;
+        const isInsideWalk = (row: PostHistoryRow) => !startAfter
+            || (walk === "older"
+                ? isOlderThanTimelineCursor(row, startAfter)
+                : isNewerThanTimelineCursor(row, startAfter));
+        return this.readTimelineRows({
+            pubkeyHex,
+            walk,
+            startAfter,
+            predicate: (row) => matchesVisibleUntil(row, visibleUntil),
             limit,
-        );
-        if (!budgetExceeded || !lastVisited) {
-            return rows;
-        }
-
-        const remainingRange = this.db.postHistory
-            .where(POST_HISTORY_TIMELINE_INDEX)
-            .between(bounds.lower, toTimelineKey(pubkeyHex, lastVisited), true, false);
-        if (visibleUntil !== null) {
-            const visibleRange = this.visibleCreatedAtRange(pubkeyHex, visibleUntil);
-            const [remainingCount, visibleCount] = await Promise.all([
-                remainingRange.count(),
-                visibleRange.count(),
-            ]);
-            if (remainingCount === 0 || visibleCount === 0) {
-                return rows;
-            }
-            if (visibleCount <= remainingCount) {
-                return (await visibleRange.toArray())
-                    .filter((record) =>
-                        isSupportedPost(record) && isOlderThanTimelineCursor(record, cursor),
-                    )
-                    .sort(comparePostHistoryTimelineOrder)
-                    .slice(0, limit);
-            }
-        }
-
-        const remaining = limit - rows.length;
-        if (remaining <= 0) {
-            return rows;
-        }
-        const extra = await remainingRange
-            .reverse()
-            .filter((record) => matchesVisibleUntil(record, visibleUntil))
-            .limit(remaining)
-            .toArray();
-        return [...rows, ...extra];
-    }
-
-    private async readNewerVisibleRows(
-        pubkeyHex: string,
-        visibleUntil: number | null,
-        cursor: PostHistoryTimelineCursor,
-        limit: number,
-    ): Promise<Array<PostHistoryRecord | EventProjection<PostHistoryRecord>>> {
-        const bounds = getTimelineBounds(pubkeyHex);
-        const cursorKey = toTimelineKey(pubkeyHex, cursor);
-        const { rows, budgetExceeded, lastVisited } = await scanTimelineWithBudget(
-            this.db.postHistory
-                .where(POST_HISTORY_TIMELINE_INDEX)
-                .between(cursorKey, bounds.upper, false, true),
-            (record) => matchesVisibleUntil(record, visibleUntil),
-            limit,
-        );
-        if (!budgetExceeded || !lastVisited) {
-            return rows.reverse();
-        }
-
-        const remainingRange = this.db.postHistory
-            .where(POST_HISTORY_TIMELINE_INDEX)
-            .between(toTimelineKey(pubkeyHex, lastVisited), bounds.upper, false, true);
-        if (visibleUntil !== null) {
-            const visibleRange = this.visibleCreatedAtRange(pubkeyHex, visibleUntil);
-            const [remainingCount, visibleCount] = await Promise.all([
-                remainingRange.count(),
-                visibleRange.count(),
-            ]);
-            if (remainingCount === 0 || visibleCount === 0) {
-                return rows.reverse();
-            }
-            if (visibleCount <= remainingCount) {
-                return (await visibleRange.toArray())
-                    .filter((record) =>
-                        isSupportedPost(record) && isNewerThanTimelineCursor(record, cursor),
-                    )
-                    .sort(comparePostHistoryTimelineOrder)
-                    .slice(-limit);
-            }
-        }
-
-        const remaining = limit - rows.length;
-        if (remaining <= 0) {
-            return rows.reverse();
-        }
-        const extra = await remainingRange
-            .filter((record) => matchesVisibleUntil(record, visibleUntil))
-            .limit(remaining)
-            .toArray();
-        return [...rows, ...extra].reverse();
-    }
-
-    private async readOldestVisibleRows(
-        pubkeyHex: string,
-        visibleUntil: number | null,
-        limit: number,
-    ): Promise<Array<PostHistoryRecord | EventProjection<PostHistoryRecord>>> {
-        const bounds = getTimelineBounds(pubkeyHex);
-        const { rows, budgetExceeded, lastVisited } = await scanTimelineWithBudget(
-            this.db.postHistory
-                .where(POST_HISTORY_TIMELINE_INDEX)
-                .between(bounds.lower, bounds.upper),
-            (record) => matchesVisibleUntil(record, visibleUntil),
-            limit,
-        );
-        if (!budgetExceeded || !lastVisited) {
-            return rows.reverse();
-        }
-
-        const remainingRange = this.db.postHistory
-            .where(POST_HISTORY_TIMELINE_INDEX)
-            .between(toTimelineKey(pubkeyHex, lastVisited), bounds.upper, false, true);
-        if (visibleUntil !== null) {
-            const visibleRange = this.visibleCreatedAtRange(pubkeyHex, visibleUntil);
-            const [remainingCount, visibleCount] = await Promise.all([
-                remainingRange.count(),
-                visibleRange.count(),
-            ]);
-            if (remainingCount === 0 || visibleCount === 0) {
-                return rows.reverse();
-            }
-            if (visibleCount <= remainingCount) {
-                return (await visibleRange.toArray())
-                    .filter(isSupportedPost)
-                    .sort(comparePostHistoryTimelineOrder)
-                    .slice(-limit);
-            }
-        }
-
-        const remaining = limit - rows.length;
-        if (remaining <= 0) {
-            return rows.reverse();
-        }
-        const extra = await remainingRange
-            .filter((record) => matchesVisibleUntil(record, visibleUntil))
-            .limit(remaining)
-            .toArray();
-        return [...rows, ...extra].reverse();
+            createdAtCandidates: visibleUntil === null
+                ? null
+                : {
+                    range: () => this.visibleCreatedAtRange(pubkeyHex, visibleUntil),
+                    filter: (row) => isSupportedPost(row) && isInsideWalk(row),
+                },
+        });
     }
 
     async getByEventId(eventId: string): Promise<PostHistoryRecord | null> {
@@ -868,7 +776,12 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
         const visibleUntil = normalizeVisibleUntil(options.visibleUntil);
 
         return this.db.transaction("r", [this.db.postHistory, this.db.events], async () => {
-            const rows = await this.readLatestVisibleRows(options.pubkeyHex!, visibleUntil, limit);
+            const rows = await this.readVisibleRows({
+                pubkeyHex: options.pubkeyHex!,
+                visibleUntil,
+                walk: "older",
+                limit,
+            });
             return this.hydratePostHistoryRows(rows);
         });
     }
@@ -882,12 +795,13 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
         const visibleUntil = normalizeVisibleUntil(options.visibleUntil);
 
         return this.db.transaction("r", [this.db.postHistory, this.db.events], async () => {
-            const rows = await this.readOlderVisibleRows(
-                options.pubkeyHex!,
+            const rows = await this.readVisibleRows({
+                pubkeyHex: options.pubkeyHex!,
                 visibleUntil,
-                options.cursor,
+                walk: "older",
+                startAfter: options.cursor,
                 limit,
-            );
+            });
             return this.hydratePostHistoryRows(rows);
         });
     }
@@ -927,12 +841,13 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
         const visibleUntil = normalizeVisibleUntil(options.visibleUntil);
 
         return this.db.transaction("r", [this.db.postHistory, this.db.events], async () => {
-            const rows = await this.readNewerVisibleRows(
-                options.pubkeyHex!,
+            const rows = await this.readVisibleRows({
+                pubkeyHex: options.pubkeyHex!,
                 visibleUntil,
-                options.cursor,
+                walk: "newer",
+                startAfter: options.cursor,
                 limit,
-            );
+            });
             return this.hydratePostHistoryRows(rows);
         });
     }
@@ -962,7 +877,7 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
 
                 const belowCount = Math.max(0, totalCount - visibleCount);
                 if (belowCount < visibleCount) {
-                    const rows = await this.readOldestVisibleRows(pubkeyHex, visibleUntil, limit);
+                    const rows = await this.readVisibleRows({ pubkeyHex, visibleUntil, walk: "newer", limit });
                     return this.hydratePostHistoryRows(rows);
                 }
 
@@ -973,7 +888,7 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
                 return this.hydratePostHistoryRows(selected);
             }
 
-            const rows = await this.readOldestVisibleRows(pubkeyHex, null, limit);
+            const rows = await this.readVisibleRows({ pubkeyHex, visibleUntil: null, walk: "newer", limit });
             return this.hydratePostHistoryRows(rows);
         });
     }
@@ -990,67 +905,35 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
             ? normalizeVisibleUntil(options.visibleUntil)
             : null;
         const pubkeyHex = options.pubkeyHex;
-        const bounds = getTimelineBounds(pubkeyHex);
 
         return this.db.transaction("r", [this.db.events, this.db.postHistory], async () => {
             // matchesVisibleUntil requires createdAt >= visibleUntil, so no row
             // can also satisfy createdAt <= targetCreatedAt; skip the reverse scan.
-            let anchor: EventProjection<PostHistoryRecord> | PostHistoryRecord | undefined;
+            let anchor: PostHistoryRow | undefined;
             if (visibleUntil === null || targetCreatedAt >= visibleUntil) {
-                const { rows: anchorRows, budgetExceeded, lastVisited } = await scanTimelineWithBudget(
-                    this.db.postHistory
-                        .where(POST_HISTORY_TIMELINE_INDEX)
-                        .between(bounds.lower, bounds.upper)
-                        .reverse(),
-                    (record) =>
-                        matchesVisibleUntil(record, visibleUntil)
-                        && record.createdAt <= targetCreatedAt,
-                    1,
-                );
-                if (!budgetExceeded) {
-                    anchor = anchorRows[0];
-                } else if (lastVisited) {
-                    const candidateRange = this.db.postHistory
-                        .where("[pubkeyHex+createdAt]")
-                        .between(
-                            [pubkeyHex, visibleUntil ?? Dexie.minKey],
-                            [pubkeyHex, targetCreatedAt],
-                            true,
-                            true,
-                        );
-                    const remainingRange = this.db.postHistory
-                        .where(POST_HISTORY_TIMELINE_INDEX)
-                        .between(bounds.lower, toTimelineKey(pubkeyHex, lastVisited), true, false);
-                    const [remainingCount, candidateCount] = await Promise.all([
-                        remainingRange.count(),
-                        candidateRange.count(),
-                    ]);
-                    if (candidateCount === 0) {
-                        anchor = undefined;
-                    } else if (candidateCount <= remainingCount) {
-                        const candidates = await candidateRange.toArray();
-                        let best: EventProjection<PostHistoryRecord> | PostHistoryRecord | undefined;
-                        for (const candidate of candidates) {
-                            if (!isSupportedPost(candidate)) continue;
-                            if (!best || comparePostHistoryTimelineOrder(candidate, best) < 0) {
-                                best = candidate;
-                            }
-                        }
-                        anchor = best;
-                    } else {
-                        anchor = await remainingRange
-                            .reverse()
-                            .filter((record) =>
-                                matchesVisibleUntil(record, visibleUntil)
-                                && record.createdAt <= targetCreatedAt,
-                            )
-                            .first();
-                    }
-                }
+                [anchor] = await this.readTimelineRows({
+                    pubkeyHex,
+                    walk: "older",
+                    predicate: (row) =>
+                        matchesVisibleUntil(row, visibleUntil)
+                        && row.createdAt <= targetCreatedAt,
+                    limit: 1,
+                    createdAtCandidates: {
+                        range: () => this.db.postHistory
+                            .where("[pubkeyHex+createdAt]")
+                            .between(
+                                [pubkeyHex, visibleUntil ?? Dexie.minKey],
+                                [pubkeyHex, targetCreatedAt],
+                                true,
+                                true,
+                            ),
+                        filter: isSupportedPost,
+                    },
+                });
             }
 
             if (!anchor) {
-                const oldestRows = await this.readOldestVisibleRows(pubkeyHex, visibleUntil, limit);
+                const oldestRows = await this.readVisibleRows({ pubkeyHex, visibleUntil, walk: "newer", limit });
                 return this.hydratePostHistoryRows(oldestRows);
             }
 
@@ -1058,12 +941,13 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
                 return this.hydratePostHistoryRows([anchor]);
             }
 
-            const olderRows = await this.readOlderVisibleRows(
+            const olderRows = await this.readVisibleRows({
                 pubkeyHex,
                 visibleUntil,
-                anchor,
-                limit - 1,
-            );
+                walk: "older",
+                startAfter: anchor,
+                limit: limit - 1,
+            });
             return this.hydratePostHistoryRows([anchor, ...olderRows]);
         });
     }
@@ -1185,81 +1069,21 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
                 )
             );
 
-        const bounds = getTimelineBounds(pubkeyHex);
-        const cursorKey = cursor
-            ? toTimelineKey(pubkeyHex, cursor)
-            : null;
-        const range = options.direction === "latest"
-            ? this.db.postHistory
-                .where(POST_HISTORY_TIMELINE_INDEX)
-                .between(bounds.lower, bounds.upper)
-            : options.direction === "older"
-                ? this.db.postHistory
-                    .where(POST_HISTORY_TIMELINE_INDEX)
-                    .between(bounds.lower, cursorKey!, true, false)
-                : this.db.postHistory
-                    .where(POST_HISTORY_TIMELINE_INDEX)
-                    .between(cursorKey!, bounds.upper, false, true);
-
         return this.db.transaction("r", [this.db.postHistory, this.db.events], async () => {
-            const directed = options.direction === "newer" ? range : range.reverse();
-            const { rows, budgetExceeded, lastVisited } = await scanTimelineWithBudget(
-                directed,
-                matchesSparseRange,
+            const rows = await this.readTimelineRows({
+                pubkeyHex,
+                walk: options.direction === "newer" ? "newer" : "older",
+                startAfter: options.direction === "latest" ? null : cursor,
+                predicate: matchesSparseRange,
                 limit,
-            );
-            if (!budgetExceeded || !lastVisited) {
-                return this.hydratePostHistoryRows(
-                    options.direction === "newer" ? rows.reverse() : rows,
-                );
-            }
-
-            const remainingRange = options.direction === "newer"
-                ? this.db.postHistory
-                    .where(POST_HISTORY_TIMELINE_INDEX)
-                    .between(toTimelineKey(pubkeyHex, lastVisited), bounds.upper, false, true)
-                : this.db.postHistory
-                    .where(POST_HISTORY_TIMELINE_INDEX)
-                    .between(bounds.lower, toTimelineKey(pubkeyHex, lastVisited), true, false);
-            const sparseRange = this.db.postHistory
-                .where("[pubkeyHex+createdAt]")
-                .between([pubkeyHex, Dexie.minKey], [pubkeyHex, visibleUntil], true, false);
-            const [remainingCount, sparseCount] = await Promise.all([
-                remainingRange.count(),
-                sparseRange.count(),
-            ]);
-            if (remainingCount === 0 || sparseCount === 0) {
-                return this.hydratePostHistoryRows(
-                    options.direction === "newer" ? rows.reverse() : rows,
-                );
-            }
-
-            if (sparseCount <= remainingCount) {
-                const sorted = (await sparseRange.toArray())
-                    .filter(matchesSparseRange)
-                    .sort(comparePostHistoryTimelineOrder);
-                const selected = options.direction === "newer"
-                    ? sorted.slice(-limit)
-                    : sorted.slice(0, limit);
-                return this.hydratePostHistoryRows(selected);
-            }
-
-            const remaining = limit - rows.length;
-            if (remaining <= 0) {
-                return this.hydratePostHistoryRows(
-                    options.direction === "newer" ? rows.reverse() : rows,
-                );
-            }
-            const extra = await (
-                options.direction === "newer" ? remainingRange : remainingRange.reverse()
-            )
-                .filter(matchesSparseRange)
-                .limit(remaining)
-                .toArray();
-            const combined = [...rows, ...extra];
-            return this.hydratePostHistoryRows(
-                options.direction === "newer" ? combined.reverse() : combined,
-            );
+                createdAtCandidates: {
+                    range: () => this.db.postHistory
+                        .where("[pubkeyHex+createdAt]")
+                        .between([pubkeyHex, Dexie.minKey], [pubkeyHex, visibleUntil], true, false),
+                    filter: matchesSparseRange,
+                },
+            });
+            return this.hydratePostHistoryRows(rows);
         });
     }
 

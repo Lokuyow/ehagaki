@@ -383,8 +383,9 @@ export function createPostHistoryListingOlderBackfillController(
         let batchChanged = false;
         let autoRetryCount = 0;
         let autoRetryReason: string | null = null;
-        let lastAttemptVisibleUntil: number | null | undefined;
-        let lastAttemptNextCount: number | null = null;
+        // The visible count the previous attempt took after its fetch, keyed by
+        // the floor it counted from. A later attempt on the same floor reuses it.
+        let lastAttemptCount: { visibleUntil: number | null; count: number } | null = null;
 
         while (true) {
             attemptIndex += 1;
@@ -427,10 +428,8 @@ export function createPostHistoryListingOlderBackfillController(
                 windowSeconds,
             };
 
-            const previousCount = attemptIndex > 1
-                && lastAttemptNextCount !== null
-                && previousVisibleUntil === lastAttemptVisibleUntil
-                ? lastAttemptNextCount
+            const previousCount = lastAttemptCount?.visibleUntil === previousVisibleUntil
+                ? lastAttemptCount.count
                 : await countVisiblePosts(pubkeyHex, previousVisibleUntil);
             if (!isActive()) {
                 return batchChanged;
@@ -507,8 +506,7 @@ export function createPostHistoryListingOlderBackfillController(
             if (!isActive()) {
                 return batchChanged;
             }
-            lastAttemptVisibleUntil = effectiveVisibleUntil;
-            lastAttemptNextCount = nextCount;
+            lastAttemptCount = { visibleUntil: effectiveVisibleUntil, count: nextCount };
 
             let canPreserveContiguousProgress = false;
             if (!isSparseBackfillContext) {

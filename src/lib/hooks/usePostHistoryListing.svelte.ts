@@ -2,8 +2,8 @@ import { liveQuery } from "dexie";
 import { postHistoryLocalRelayService, type LocalRelayHistoryReadResult } from "../postHistoryLocalRelayService";
 import type { LocalRelayTask } from "../localRelayTransport";
 import { settingsStore } from "../../stores/settingsStore.svelte";
-import { isSameSignedNostrEvent, isSignedNostrEvent } from "../postHistoryEventUtils";
-import { areStringArraysEqual } from "../utils/arrayEqualityUtils";
+import { isSignedNostrEvent } from "../postHistoryEventUtils";
+import { reconcilePostHistoryRecords } from "../postHistoryRecordReconciliation";
 import { createPostHistoryAuthoredFetchScope, persistPostHistoryAuthoredFetch } from "../postHistoryAuthoredFetchPersistence";
 import { getPostHistoryAuthoredRelayScopeKey, resolvePostHistoryAuthoredRelayUrls } from "../postHistoryRelayResolver";
 import { arePostHistoryCoverageRangesEqual, getPostHistoryQuorumCoverage, getPostHistoryConnectedCoverageUntil, mergePostHistoryCoverageRanges, type PostHistoryCoverageRange } from "../postHistoryRelayCoverage";
@@ -180,123 +180,20 @@ interface ContiguousProgressSnapshot {
     latestEventId: string | null;
 }
 
+/** Continuity read from one IndexedDB snapshot and adopted by the listing. */
+interface ContinuitySnapshot {
+    expectedLocalRevision: number;
+    /** Relay quorum coverage merged with imported backup ranges. */
+    externalContinuity: PostHistoryCoverageRange[];
+    /** External continuity plus this session's local-relay browsing ranges. */
+    browsingContinuity: PostHistoryCoverageRange[];
+    restoredRanges: PostHistoryCoverageRange[];
+}
+
 const POST_HISTORY_VISIBLE_KINDS_KEY = buildPostHistoryVisibleKindsKey([
     ...POST_HISTORY_FETCH_KINDS,
 ]);
 
-function isSameRawEvent(left: unknown, right: unknown): boolean {
-    if (isSignedNostrEvent(left) && isSignedNostrEvent(right)) {
-        return isSameSignedNostrEvent(left, right);
-    }
-    if (!left || !right || typeof left !== "object" || typeof right !== "object") {
-        return left === right;
-    }
-    const leftKeys = Object.keys(left as Record<string, unknown>);
-    const rightKeys = Object.keys(right as Record<string, unknown>);
-    return leftKeys.length === 0 && rightKeys.length === 0;
-}
-
-function isSameMediaList(
-    left: PostHistoryRecord["media"],
-    right: PostHistoryRecord["media"],
-): boolean {
-    if (left.length !== right.length) {
-        return false;
-    }
-    return left.every((item, index) => {
-        const target = right[index];
-        return item.url === target.url
-            && item.mimeType === target.mimeType
-            && item.alt === target.alt
-            && item.blurhash === target.blurhash
-            && item.dim === target.dim
-            && item.size === target.size
-            && item.uploadProtocol === target.uploadProtocol;
-    });
-}
-
-function isSameTagMatrix(left: string[][], right: string[][]): boolean {
-    if (left.length !== right.length) {
-        return false;
-    }
-    return left.every((tag, index) => areStringArraysEqual(tag, right[index]));
-}
-
-function isSameRepostTarget(
-    left: PostHistoryRecord["repostTarget"],
-    right: PostHistoryRecord["repostTarget"],
-): boolean {
-    if (!left && !right) {
-        return true;
-    }
-    if (!left || !right) {
-        return false;
-    }
-    return left.rawEventVerification.status === right.rawEventVerification.status
-        && left.rawEventVerification.ruleVersion === right.rawEventVerification.ruleVersion
-        && areStringArraysEqual(left.relayHints, right.relayHints)
-        && isSameSignedNostrEvent(left.rawEvent, right.rawEvent);
-}
-
-function isSamePostHistoryRecord(
-    left: PostHistoryRecord,
-    right: PostHistoryRecord,
-): boolean {
-    return left.id === right.id
-        && left.eventId === right.eventId
-        && left.pubkeyHex === right.pubkeyHex
-        && left.kind === right.kind
-        && left.createdAt === right.createdAt
-        && left.postedAt === right.postedAt
-        && left.updatedAt === right.updatedAt
-        && left.fetchedAt === right.fetchedAt
-        && left.lastSeenAt === right.lastSeenAt
-        && left.deletedAt === right.deletedAt
-        && left.deletionEventId === right.deletionEventId
-        && left.channelEventId === right.channelEventId
-        && left.schemaVersion === right.schemaVersion
-        && left.content === right.content
-        && left.rawEventVerification?.status === right.rawEventVerification?.status
-        && left.rawEventVerification?.ruleVersion === right.rawEventVerification?.ruleVersion
-        && areStringArraysEqual(left.relayHints, right.relayHints)
-        && areStringArraysEqual(left.acceptedRelays, right.acceptedRelays)
-        && areStringArraysEqual(left.fetchedRelays, right.fetchedRelays)
-        && areStringArraysEqual(left.channelRelayHints, right.channelRelayHints)
-        && isSameMediaList(left.media, right.media)
-        && isSameTagMatrix(left.tags, right.tags)
-        && isSameRepostTarget(left.repostTarget, right.repostTarget)
-        && isSameRawEvent(left.rawEvent, right.rawEvent);
-}
-
-function reconcileLoadedPosts(
-    previousPosts: PostHistoryRecord[],
-    nextPosts: PostHistoryRecord[],
-): PostHistoryRecord[] {
-    if (previousPosts.length === 0) {
-        return nextPosts;
-    }
-    const previousByEventId = new Map<string, { index: number; record: PostHistoryRecord }>();
-    for (let index = 0; index < previousPosts.length; index += 1) {
-        const post = previousPosts[index];
-        previousByEventId.set(post.eventId, { index, record: post });
-    }
-    let allUnchanged = nextPosts.length === previousPosts.length;
-    const reconciled: PostHistoryRecord[] = new Array(nextPosts.length);
-    for (let index = 0; index < nextPosts.length; index += 1) {
-        const nextPost = nextPosts[index];
-        const previousEntry = previousByEventId.get(nextPost.eventId);
-        if (previousEntry && isSamePostHistoryRecord(previousEntry.record, nextPost)) {
-            reconciled[index] = previousEntry.record;
-            if (previousEntry.index !== index) {
-                allUnchanged = false;
-            }
-        } else {
-            reconciled[index] = nextPost;
-            allUnchanged = false;
-        }
-    }
-    return allUnchanged ? previousPosts : reconciled;
-}
 export function usePostHistoryListing({
     getShow,
     getSessionOpen = getShow,
@@ -824,8 +721,9 @@ export function usePostHistoryListing({
         return committedTask;
     }
 
+    /** Assigns loadedPosts, keeping the array and record objects whose content is unchanged. */
     function setLoadedPosts(nextPosts: PostHistoryRecord[]): void {
-        const reconciled = reconcileLoadedPosts(state.loadedPosts, nextPosts);
+        const reconciled = reconcilePostHistoryRecords(state.loadedPosts, nextPosts);
         if (reconciled !== state.loadedPosts) {
             state.loadedPosts = reconciled;
         }
@@ -1207,12 +1105,17 @@ export function usePostHistoryListing({
             : Math.min(localNextUntil, record.resumeHint.nextUntil);
     }
 
-    async function applyContinuitySnapshot(pubkeyHex: string): Promise<{
-        expectedLocalRevision: number;
-        externalContinuity: PostHistoryCoverageRange[];
-        browsingContinuity: PostHistoryCoverageRange[];
-        restoredRanges: PostHistoryCoverageRange[];
-    } | null> {
+    function currentLocalBrowsingRanges(): PostHistoryCoverageRange[] {
+        return localBrowsingRevision === observedLocalRevision && getLocalBrowsingUrl()
+            ? localBrowsingRanges : [];
+    }
+
+    /**
+     * Reads coverage, imported ranges, local revision and local browsing
+     * ranges in one transaction and adopts them. Returns null when the
+     * listing moved on (account, visibility or coverage generation) meanwhile.
+     */
+    async function applyContinuitySnapshot(pubkeyHex: string): Promise<ContinuitySnapshot | null> {
         if (isDestroyed) return null;
         const generation = coverageGeneration;
         const relays = resolvePostHistoryAuthoredRelayUrls(getRelayConfig());
@@ -1226,12 +1129,10 @@ export function usePostHistoryListing({
         observedLocalRevision = revision;
         if (url === getLocalBrowsingUrl()) restoreLocalBrowsingRecord(local);
         const external = getPostHistoryBrowsingContinuity(ranges, restored.ranges);
-        const localRanges = localBrowsingRevision === observedLocalRevision && getLocalBrowsingUrl()
-            ? localBrowsingRanges : [];
         return {
             expectedLocalRevision: revision,
             externalContinuity: external,
-            browsingContinuity: getPostHistoryBrowsingContinuity(external, localRanges),
+            browsingContinuity: getPostHistoryBrowsingContinuity(external, currentLocalBrowsingRanges()),
             restoredRanges: [...restored.ranges],
         };
     }
@@ -1240,13 +1141,10 @@ export function usePostHistoryListing({
         return (await applyContinuitySnapshot(pubkeyHex))?.externalContinuity ?? [];
     }
 
-    async function readContinuitySnapshot(pubkeyHex: string): Promise<{
-        expectedLocalRevision: number;
-        externalContinuity: PostHistoryCoverageRange[];
-        browsingContinuity: PostHistoryCoverageRange[];
-        restoredRanges: PostHistoryCoverageRange[];
-        visibleUntil: number | null;
-    } | null> {
+    /** applyContinuitySnapshot, plus the visibleUntil it implies (also published to state). */
+    async function readContinuitySnapshot(
+        pubkeyHex: string,
+    ): Promise<(ContinuitySnapshot & { visibleUntil: number | null }) | null> {
         const generation = coverageGeneration;
         const snapshot = await applyContinuitySnapshot(pubkeyHex);
         if (!snapshot) return null;
@@ -1261,9 +1159,7 @@ export function usePostHistoryListing({
 
     async function readBrowsingContinuity(pubkeyHex: string): Promise<PostHistoryCoverageRange[]> {
         const external = await readExternalContinuity(pubkeyHex);
-        const local = localBrowsingRevision === observedLocalRevision
-            && getLocalBrowsingUrl() ? localBrowsingRanges : [];
-        return getPostHistoryBrowsingContinuity(external, local);
+        return getPostHistoryBrowsingContinuity(external, currentLocalBrowsingRanges());
     }
 
     async function readExternalVisibleUntil(pubkeyHex: string): Promise<number | null> {
@@ -1426,13 +1322,29 @@ export function usePostHistoryListing({
         return sameTimelineCursor(oldestCursor, snapshot.oldestCursor);
     }
 
+    /** The listing still shows the window `snapshot` describes, and no post changed since. */
+    function isContiguousProgressConsistent(
+        pubkeyHex: string,
+        snapshot: ContiguousProgressSnapshot,
+    ): boolean {
+        return snapshot.pubkeyHex === pubkeyHex
+            && isContiguousProgressShapeValid(pubkeyHex, snapshot)
+            && getPostHistorySearchRevision(pubkeyHex) === snapshot.revision;
+    }
+
+    /**
+     * Synchronous re-check after a query that started from a snapshot
+     * validateContiguousProgress accepted. A post write bumps the search
+     * revision and an adopted coverage change moves state.visibleUntil, so
+     * the asynchronous recount need not repeat. Coverage committed but not yet
+     * adopted reaches the listing through its liveQuery afterwards.
+     */
     function isContiguousProgressStillCurrent(
         pubkeyHex: string,
         snapshot: ContiguousProgressSnapshot,
     ): boolean {
         return contiguousProgress === snapshot
-            && isContiguousProgressShapeValid(pubkeyHex, snapshot)
-            && getPostHistorySearchRevision(pubkeyHex) === snapshot.revision;
+            && isContiguousProgressConsistent(pubkeyHex, snapshot);
     }
 
     async function validateContiguousProgress(
@@ -1440,12 +1352,7 @@ export function usePostHistoryListing({
         expectedRequestId: number,
     ): Promise<ContiguousProgressSnapshot | null> {
         const snapshot = contiguousProgress;
-        if (
-            !snapshot
-            || snapshot.pubkeyHex !== pubkeyHex
-            || !isContiguousProgressShapeValid(pubkeyHex, snapshot)
-            || getPostHistorySearchRevision(pubkeyHex) !== snapshot.revision
-        ) {
+        if (!snapshot || !isContiguousProgressConsistent(pubkeyHex, snapshot)) {
             return null;
         }
 
@@ -1971,7 +1878,9 @@ export function usePostHistoryListing({
         state.sparseSource = null;
         publishPreviews?.();
         if (forceWindowReplacement) {
-            state.loadedPosts = [...reconcileLoadedPosts(state.loadedPosts, latestPosts)];
+            // A rebase must cancel in-flight loads, which detect a replaced
+            // window by array identity, even when the content is unchanged.
+            state.loadedPosts = [...reconcilePostHistoryRecords(state.loadedPosts, latestPosts)];
         } else {
             setLoadedPosts(latestPosts);
         }
@@ -2542,13 +2451,15 @@ export function usePostHistoryListing({
         options.autoLoadViewportCommit?.onCommitted();
         options.relayFetchViewportCommit?.onCommitted();
         if (canDeriveOlderAvailability) {
-            const hasProvenNewerAvailability =
+            // Trimming proves newer posts exist (hasNewerLocal was set above);
+            // a window still headed by the latest post proves none do.
+            const isNewerAvailabilityKnown =
                 mergedResult.didTrimForOlderAppend
                 || (
                     !state.hasNewerLocal
                     && mergedResult.posts[0]?.eventId === contiguousProgress?.latestEventId
                 );
-            if (!hasProvenNewerAvailability) {
+            if (!isNewerAvailabilityKnown) {
                 void refreshTimelineAvailability(
                     pubkeyHex,
                     mergedResult.posts,
