@@ -184,8 +184,13 @@ describe('AuthService: passkey unlock', () => {
             .resolves.toEqual({ success: false, error: 'passkey_not_registered' });
 
         await tab.service.enablePasskeyUnlock(account.pubkey, { currentPassword: PASSWORD });
+        const registered = passkeys.register.mock.results.at(-1)!.value as Promise<{ record: PasskeyUnlockRecord }>;
+        const { record } = await registered;
+        passkeys.forget.mockClear();
         await tab.service.logoutAccount(account.pubkey);
         expect(tab.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))).toBeNull();
+        // The passkey manager is told the passkey is no longer used.
+        expect(passkeys.forget).toHaveBeenCalledWith(record);
     });
 
     it('offers nothing without a passkey adapter', async () => {
@@ -333,6 +338,25 @@ describe('AuthService: passkey-only storage', () => {
             .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
         expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
         expectConsoleCallsNotToContain(consoleSpies(tab.deps.console!), [account.nsec, PASSWORD]);
+    });
+
+    it('keeps the key as it was when the passkey record cannot be removed for a plain key', async () => {
+        const passkeys = createFakePasskeys();
+        const tab = createTab(undefined, passkeys);
+        const account = createAccount();
+        await tab.service.authenticateWithNsec(account.nsec, { storage: 'passkey' });
+
+        const recordKey = getPasskeyUnlockStorageKey(account.pubkey);
+        const removeItem = tab.localStorage.removeItem.bind(tab.localStorage);
+        vi.spyOn(tab.localStorage, 'removeItem').mockImplementation((key: string) => {
+            if (key !== recordKey) removeItem(key);
+        });
+
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'plain' }))
+            .resolves.toEqual({ success: false, error: 'error_saving' });
+        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+        expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
+        expect(tab.keyManager.getUnlockedKey(account.pubkey)).toBe(account.nsec);
     });
 
     it('does not report "not saved" when the passkey record cannot be removed', async () => {

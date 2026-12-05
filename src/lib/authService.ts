@@ -418,8 +418,17 @@ export class AuthService {
             }
             // From passkey-only to encrypted, the passkey stays as a second way to unlock.
             if (options.storage === 'plain') {
+                // A record left next to a plain key would come back as a way to
+                // unlock once the key is encrypted again, so the change is undone.
+                if (!this.removePasskeyUnlockRecord(pubkeyHex)) {
+                    if (stored.status === 'encrypted') {
+                        keyManager.writeStoredKeyForMigration(pubkeyHex, stored.ncryptsec);
+                    } else if (stored.status === 'missing') {
+                        keyManager.removeStoredKeyForMigration(pubkeyHex);
+                    }
+                    return { success: false, error: 'error_saving' };
+                }
                 keyManager.forgetUnlockedKey(pubkeyHex);
-                this.removePasskeyUnlockRecord(pubkeyHex);
             } else {
                 keyManager.rememberUnlockedKey(pubkeyHex, secretKey);
             }
@@ -872,6 +881,8 @@ export class AuthService {
             return { ok: true, ncryptsec };
         } catch (error) {
             return { ok: false, error: toNip49AuthError(error) };
+        } finally {
+            decoded.data.fill(0);
         }
     }
 
@@ -1099,6 +1110,9 @@ export class AuthService {
             }
 
             this.runtime.keyManager.forgetUnlockedKey(pubkeyHex);
+            // Tells the passkey manager the passkey is no longer used, so it
+            // does not stay behind once the record below is gone.
+            if (accountType === 'nsec') this.removePasskeyUnlockRecord(pubkeyHex);
 
             // per-accountデータを削除
             await this.accountManager?.cleanupAccountData(pubkeyHex);
