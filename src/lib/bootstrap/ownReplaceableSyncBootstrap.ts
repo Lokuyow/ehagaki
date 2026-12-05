@@ -117,6 +117,7 @@ export function startOwnReplaceableSync(params: StartOwnReplaceableSyncParams) {
         signal: params.signal,
         targets: createOwnReplaceableTargets(params),
         getRelays: () => getOwnReplaceableCheckRelays(params.rxNostr),
+        isActive: params.isCurrent,
     });
     watcher.start();
     return watcher;

@@ -7,6 +7,7 @@ import {
     getOwnReplaceableCheckStorageKey,
     OWN_REPLACEABLE_CHECK_INTERVAL_MS,
     OWN_REPLACEABLE_CHECK_OVERLAP_SECONDS,
+    OWN_REPLACEABLE_MAX_REFRESH_ATTEMPTS,
     OWN_REPLACEABLE_RETRY_INTERVAL_MS,
     type OwnReplaceableTarget,
 } from "../../lib/ownReplaceableEventsWatcher";
@@ -52,17 +53,19 @@ function setup(targets: OwnReplaceableTarget[], startAt = 1_000 * HOUR) {
     const storage = memoryStorage();
     const clock = { now: startAt };
     const abort = new AbortController();
+    const session = { active: true };
     const watcher = createOwnReplaceableEventsWatcher({
         rxNostr: runtime,
         pubkeyHex: owner,
         signal: abort.signal,
         targets,
         getRelays: () => relays,
+        isActive: () => session.active,
         storage,
         now: () => clock.now,
     });
     const state = () => JSON.parse(storage.values.get(getOwnReplaceableCheckStorageKey(owner)) ?? "null");
-    return { watcher, storage, clock, abort, state };
+    return { watcher, storage, clock, abort, session, state };
 }
 
 afterEach(() => vi.clearAllMocks());
@@ -135,7 +138,11 @@ describe("own replaceable events watcher", () => {
         const requests = serve([event(0, createdAt), event(10030, createdAt)]);
 
         await expect(watcher.check()).resolves.toBe("failed");
-        expect(state()).toEqual({ checkedAt: previousCheck, seen: { customEmoji: createdAt } });
+        expect(state()).toEqual({
+            checkedAt: previousCheck,
+            seen: { customEmoji: createdAt },
+            failures: { profile: { createdAt, count: 1 } },
+        });
 
         clock.now += OWN_REPLACEABLE_RETRY_INTERVAL_MS;
         await expect(watcher.check()).resolves.toBe("checked");
@@ -146,7 +153,40 @@ describe("own replaceable events watcher", () => {
         ]);
         expect(refresh).toHaveBeenCalledTimes(2);
         expect(emojiRefresh).toHaveBeenCalledTimes(1);
-        expect(state()).toEqual({ checkedAt: clock.now, seen: { profile: createdAt, customEmoji: createdAt } });
+        expect(state()).toEqual({ checkedAt: clock.now, seen: { profile: createdAt, customEmoji: createdAt }, failures: {} });
+    });
+
+    it("stops retrying an event its owner can never apply", async () => {
+        const refresh = vi.fn().mockResolvedValue(false);
+        const profile: OwnReplaceableTarget = { id: "profile", kinds: [0], getKnownCreatedAt: async () => 100, refresh };
+        const { watcher, clock, state } = setup([profile]);
+        const requests = serve([event(0, 200)]);
+
+        for (let attempt = 1; attempt < OWN_REPLACEABLE_MAX_REFRESH_ATTEMPTS; attempt += 1) {
+            await expect(watcher.check()).resolves.toBe("failed");
+            clock.now += OWN_REPLACEABLE_RETRY_INTERVAL_MS;
+        }
+        await expect(watcher.check()).resolves.toBe("checked");
+        expect(state()).toMatchObject({ seen: { profile: 200 }, failures: {} });
+        expect(refresh).toHaveBeenCalledTimes(OWN_REPLACEABLE_MAX_REFRESH_ATTEMPTS);
+
+        clock.now += OWN_REPLACEABLE_CHECK_INTERVAL_MS;
+        await watcher.check();
+        expect(requests.at(-1)).toEqual([{ authors: [owner], kinds: [0], since: 201 }]);
+    });
+
+    it("waits for each relay separately and stops once the session was replaced", async () => {
+        const target: OwnReplaceableTarget = { id: "profile", kinds: [0], getKnownCreatedAt: async () => 100, refresh: vi.fn() };
+        serve([]);
+        const { watcher, session, clock } = setup([target]);
+
+        await watcher.check();
+        expect(transport.mock.calls[0]![3]).not.toHaveProperty("quorum");
+
+        clock.now += OWN_REPLACEABLE_CHECK_INTERVAL_MS;
+        session.active = false;
+        await expect(watcher.check()).resolves.toBe("skipped");
+        expect(transport).toHaveBeenCalledTimes(1);
     });
 
     it("asks for the current small event when nothing is known yet", async () => {

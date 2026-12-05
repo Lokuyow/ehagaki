@@ -17,6 +17,12 @@ export const OWN_REPLACEABLE_RETRY_INTERVAL_MS = 5 * 60 * 1_000;
 export const OWN_REPLACEABLE_CHECK_OVERLAP_SECONDS = 10 * 60;
 /** Events dated further ahead are ignored so they cannot push `since` into the future. */
 const FUTURE_TOLERANCE_SECONDS = 10 * 60;
+/**
+ * Updates attempted per event before it is treated as handled, so an event the
+ * owner can never apply (for example a kind 0 with broken JSON) does not keep
+ * the account checking on every resume.
+ */
+export const OWN_REPLACEABLE_MAX_REFRESH_ATTEMPTS = 3;
 
 export interface OwnReplaceableTarget {
     /** Stable key for the persisted "already handled" timestamp. */
@@ -45,6 +51,8 @@ interface CheckState {
     checkedAt?: number;
     /** created_at (seconds) of the newest event already handled, per target id. */
     seen: Record<string, number>;
+    /** Failed updates of the newest event, per target id. */
+    failures: Record<string, { createdAt: number; count: number }>;
 }
 
 export interface OwnReplaceableEventsWatcherOptions {
@@ -53,6 +61,8 @@ export interface OwnReplaceableEventsWatcherOptions {
     signal: AbortSignal;
     targets: OwnReplaceableTarget[];
     getRelays: () => string[];
+    /** False once the session this watcher belongs to was replaced. */
+    isActive?: () => boolean;
     storage?: Pick<Storage, "getItem" | "setItem">;
     now?: () => number;
     intervalMs?: number;
@@ -77,9 +87,15 @@ function readState(storage: Pick<Storage, "getItem"> | undefined, key: string): 
                 if (isTimestamp(value)) seen[id] = value;
             }
         }
-        return { ...(isTimestamp(parsed?.checkedAt) ? { checkedAt: parsed.checkedAt } : {}), seen };
+        const failures: CheckState["failures"] = {};
+        if (parsed?.failures && typeof parsed.failures === "object") {
+            for (const [id, value] of Object.entries(parsed.failures)) {
+                if (isTimestamp(value?.createdAt) && isTimestamp(value?.count)) failures[id] = value;
+            }
+        }
+        return { ...(isTimestamp(parsed?.checkedAt) ? { checkedAt: parsed.checkedAt } : {}), seen, failures };
     } catch {
-        return { seen: {} };
+        return { seen: {}, failures: {} };
     }
 }
 
@@ -100,6 +116,7 @@ function writeState(storage: Pick<Storage, "setItem"> | undefined, key: string, 
 export function createOwnReplaceableEventsWatcher(options: OwnReplaceableEventsWatcherOptions) {
     const {
         rxNostr, pubkeyHex, signal, targets, getRelays,
+        isActive = () => true,
         storage = getAppStorage(),
         now = Date.now,
         intervalMs = OWN_REPLACEABLE_CHECK_INTERVAL_MS,
@@ -131,9 +148,9 @@ export function createOwnReplaceableEventsWatcher(options: OwnReplaceableEventsW
             const events: NostrEvent[] = [];
             let summary: RelayQuerySummary | undefined;
             const request = createRxBackwardReq();
+            // Per-relay completion: one slow or dead relay must not fail the whole check.
             const subscription = useRelayQuery(rxNostr, request, { on: { relays } }, {
                 signal,
-                quorum: false,
                 onEnd: result => { summary = result; },
             }).subscribe({
                 next: packet => {
@@ -173,7 +190,7 @@ export function createOwnReplaceableEventsWatcher(options: OwnReplaceableEventsW
         if (!summary?.eoseRelays.length) return "failed";
 
         const latestAllowed = Math.floor(startedAt / 1_000) + FUTURE_TOLERANCE_SECONDS;
-        const next: CheckState = { ...state, seen: { ...state.seen } };
+        const next: CheckState = { ...state, seen: { ...state.seen }, failures: { ...state.failures } };
         let failed = false;
         for (const { target, since = 0 } of plans) {
             const newest = events.reduce<NostrEvent | undefined>((current, event) => (
@@ -186,9 +203,16 @@ export function createOwnReplaceableEventsWatcher(options: OwnReplaceableEventsW
             ) ? event : current, undefined);
             if (!newest) continue;
             const refreshed = await target.refresh(newest).catch(() => false);
-            if (signal.aborted) return "skipped";
-            if (refreshed) next.seen[target.id] = newest.created_at;
-            else failed = true;
+            if (signal.aborted || !isActive()) return "skipped";
+            const previous = next.failures[target.id];
+            const attempts = refreshed ? 0 : (previous?.createdAt === newest.created_at ? previous.count : 0) + 1;
+            if (refreshed || attempts >= OWN_REPLACEABLE_MAX_REFRESH_ATTEMPTS) {
+                next.seen[target.id] = newest.created_at;
+                delete next.failures[target.id];
+            } else {
+                next.failures[target.id] = { createdAt: newest.created_at, count: attempts };
+                failed = true;
+            }
         }
         // Keeping the previous check time keeps a failed update inside the next
         // check's window, which may come after the retry delay instead of the interval.
@@ -204,7 +228,7 @@ export function createOwnReplaceableEventsWatcher(options: OwnReplaceableEventsW
     /** Checks when the interval has passed since the last successful check. */
     function check(): Promise<OwnReplaceableCheckResult> {
         if (running) return running;
-        if (signal.aborted) return Promise.resolve("skipped");
+        if (signal.aborted || !isActive()) return Promise.resolve("skipped");
         const current = now();
         const { checkedAt } = readState(storage, storageKey);
         if (checkedAt !== undefined && current >= checkedAt && current - checkedAt < intervalMs) {
