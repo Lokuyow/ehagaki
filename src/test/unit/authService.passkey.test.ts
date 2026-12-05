@@ -325,4 +325,22 @@ describe('AuthService: passkey-only storage', () => {
         expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('none');
         expectConsoleCallsNotToContain(consoleSpies(tab.deps.console!), [account.nsec, PASSWORD]);
     });
+
+    it('does not report "not saved" when the passkey record cannot be removed', async () => {
+        const tab = createTab();
+        const account = createAccount();
+        await tab.service.authenticateWithNsec(account.nsec, { storage: 'passkey' });
+        expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
+
+        const recordKey = getPasskeyUnlockStorageKey(account.pubkey);
+        const removeItem = tab.localStorage.removeItem.bind(tab.localStorage);
+        vi.spyOn(tab.localStorage, 'removeItem').mockImplementation((key: string) => {
+            if (key !== recordKey) removeItem(key);
+        });
+
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'none' }))
+            .resolves.toEqual({ success: false, error: 'error_saving' });
+        expect(tab.localStorage.getItem(recordKey)).not.toBeNull();
+        expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
+    });
 });

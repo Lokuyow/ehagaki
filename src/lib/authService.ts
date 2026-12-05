@@ -374,12 +374,16 @@ export class AuthService {
             }
 
             if (options.storage === 'none') {
+                // The record goes first: with no saved key, a record left
+                // behind would still mean "protected by a passkey".
+                if (!this.removePasskeyUnlockRecord(pubkeyHex)) {
+                    return { success: false, error: 'error_saving' };
+                }
                 if (stored.status !== 'missing'
                     && keyManager.removeStoredKeyForMigration(pubkeyHex).status !== 'removed') {
                     return { success: false, error: 'error_saving' };
                 }
                 keyManager.rememberUnlockedKey(pubkeyHex, secretKey);
-                this.removePasskeyUnlockRecord(pubkeyHex);
                 return { success: true, pubkeyHex };
             }
 
