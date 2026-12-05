@@ -5,7 +5,7 @@ import {
     postHistoryReactionRecordsAdapter,
     type PostHistoryReactionRecordsAdapter,
 } from "./postHistoryChildInteractionsAdapter";
-import type { PostHistoryChildInteractionsRepository } from "./storage/postHistoryChildInteractionsRepository";
+import type { ChildInteractionCachePurger } from "./postHistoryChildInteractionCache";
 import {
     RelationDeletionCleanup,
     type RelationDeletionCleanupResult,
@@ -29,16 +29,14 @@ export interface PostHistoryReactionDeletionCleanupResult {
 // Route A contract: production callers must enter reaction cleanup through
 // triggerPostHistoryReactionLifecycle so dedupe and retry gating stay centralized.
 export interface PostHistoryReactionDeletionCleanupServiceDeps {
-    reactionRecordsAdapter?: Pick<PostHistoryReactionRecordsAdapter, "getReactionRecords">;
+    reactionRecordsAdapter?: Pick<PostHistoryReactionRecordsAdapter, "getReactionRecords">
+        & Partial<Pick<PostHistoryReactionRecordsAdapter, "getReactionRecordsForParents">>;
     deletionFetchService?: Pick<PostHistoryDeletionFetchService, "fetchDeletionRequests">;
     deletionRequestsRepository?: Pick<
         PostHistoryDeletionRequestsRepository,
         "getDeletedTargets" | "upsertValidDeletionRequests"
     >;
-    childInteractionsRepository?: Pick<
-        PostHistoryChildInteractionsRepository,
-        "deleteChildInteractionByEventId"
-    >;
+    childInteractionsRepository?: ChildInteractionCachePurger;
 }
 
 export function toReactionDeletionCleanupResult(
@@ -53,8 +51,12 @@ export class PostHistoryReactionDeletionCleanupService {
 
     constructor(deps: PostHistoryReactionDeletionCleanupServiceDeps = {}) {
         const recordsAdapter = deps.reactionRecordsAdapter ?? postHistoryReactionRecordsAdapter;
+        const getReactionRecordsForParents = recordsAdapter.getReactionRecordsForParents;
         this.cleanup = new RelationDeletionCleanup({
             getRecords: (parentEventId) => recordsAdapter.getReactionRecords(parentEventId),
+            getRecordsForParents: getReactionRecordsForParents
+                ? (parentEventIds) => getReactionRecordsForParents.call(recordsAdapter, parentEventIds)
+                : undefined,
             deletionFetchService: deps.deletionFetchService,
             deletionRequestsRepository: deps.deletionRequestsRepository,
             childInteractionsRepository: deps.childInteractionsRepository,

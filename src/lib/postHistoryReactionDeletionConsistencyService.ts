@@ -6,7 +6,7 @@ import {
     type PostHistoryReactionRecordsAdapter,
 } from "./postHistoryChildInteractionsAdapter";
 import type { PostHistoryDeletionRequestsRepository } from "./storage/postHistoryDeletionRequestsRepository";
-import type { PostHistoryChildInteractionsRepository } from "./storage/postHistoryChildInteractionsRepository";
+import type { ChildInteractionCachePurger } from "./postHistoryChildInteractionCache";
 import type {
     SavePostHistoryReactionLifecycleStateInput,
 } from "./storage/postHistoryReactionDeletionStateRepository";
@@ -31,15 +31,13 @@ export interface VerifyPostHistoryReactionDeletionConsistencyResult {
 }
 
 export interface PostHistoryReactionDeletionConsistencyServiceDeps {
-    reactionRecordsAdapter?: Pick<PostHistoryReactionRecordsAdapter, "getReactionRecords">;
+    reactionRecordsAdapter?: Pick<PostHistoryReactionRecordsAdapter, "getReactionRecords">
+        & Partial<Pick<PostHistoryReactionRecordsAdapter, "getReactionRecordsForParents">>;
     deletionRequestsRepository?: Pick<
         PostHistoryDeletionRequestsRepository,
         "getDeletedTargets"
     >;
-    childInteractionsRepository?: Pick<
-        PostHistoryChildInteractionsRepository,
-        "deleteChildInteractionByEventId"
-    >;
+    childInteractionsRepository?: ChildInteractionCachePurger;
 }
 
 function buildFailedStatePatch(
@@ -66,8 +64,12 @@ export class PostHistoryReactionDeletionConsistencyService {
 
     constructor(deps: PostHistoryReactionDeletionConsistencyServiceDeps = {}) {
         const recordsAdapter = deps.reactionRecordsAdapter ?? postHistoryReactionRecordsAdapter;
+        const getReactionRecordsForParents = recordsAdapter.getReactionRecordsForParents;
         this.consistency = new RelationDeletionConsistency({
             getRecords: (parentEventId) => recordsAdapter.getReactionRecords(parentEventId),
+            getRecordsForParents: getReactionRecordsForParents
+                ? (parentEventIds) => getReactionRecordsForParents.call(recordsAdapter, parentEventIds)
+                : undefined,
             toTarget: (candidate) => ({
                 requestKey: candidate.requestKey,
                 parentEventId: candidate.parentEventId,

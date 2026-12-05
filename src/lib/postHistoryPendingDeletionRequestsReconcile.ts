@@ -157,28 +157,37 @@ export async function reconcilePendingDeletionRequestsForParentEventIds(
     parentEventIds: string[],
     deps: PostHistoryPendingDeletionRequestsReconcileDeps = {},
 ): Promise<void> {
+    if (parentEventIds.length === 0) {
+        replacePendingDeletionRequests({});
+        return;
+    }
+
     const reactionDeletionStateRepository =
         deps.reactionDeletionStateRepository ?? postHistoryReactionDeletionStateRepository;
     const reactionDeletionConsistencyService =
         deps.reactionDeletionConsistencyService
         ?? postHistoryReactionDeletionConsistencyService;
-    const records = await reactionDeletionStateRepository.getForParentEventIds(parentEventIds);
-    const normalizedReactionRecords = await normalizeStaleReactionActiveStates(
-        reactionDeletionStateRepository,
-        reactionDeletionConsistencyService,
-        records,
-    );
-
     const directReplyDeletionStateRepositoryInstance =
         deps.directReplyDeletionStateRepository ?? postHistoryDirectReplyDeletionStateRepository;
     const directReplyDeletionConsistencyServiceInstance =
         deps.directReplyDeletionConsistencyService ?? postHistoryDirectReplyDeletionConsistencyService;
-    const replyRecords = await directReplyDeletionStateRepositoryInstance.getForParentEventIds(parentEventIds);
-    const normalizedReplyRecords = await normalizeStaleReplyActiveStates(
-        directReplyDeletionStateRepositoryInstance,
-        directReplyDeletionConsistencyServiceInstance,
-        replyRecords,
-    );
+
+    const [normalizedReactionRecords, normalizedReplyRecords] = await Promise.all([
+        reactionDeletionStateRepository.getForParentEventIds(parentEventIds).then((records) =>
+            normalizeStaleReactionActiveStates(
+                reactionDeletionStateRepository,
+                reactionDeletionConsistencyService,
+                records,
+            ),
+        ),
+        directReplyDeletionStateRepositoryInstance.getForParentEventIds(parentEventIds).then((replyRecords) =>
+            normalizeStaleReplyActiveStates(
+                directReplyDeletionStateRepositoryInstance,
+                directReplyDeletionConsistencyServiceInstance,
+                replyRecords,
+            ),
+        ),
+    ]);
 
     replacePendingDeletionRequests({
         ...toReactionStoreEntries(normalizedReactionRecords),
@@ -190,33 +199,60 @@ export async function reconcilePendingDeletionRequestsForRequestKeys(
     requestKeys: string[],
     deps: PostHistoryPendingDeletionRequestsReconcileDeps = {},
 ): Promise<void> {
+    const reactionKeySet = new Set<string>();
+    const replyKeySet = new Set<string>();
+    for (const requestKey of requestKeys) {
+        if (!requestKey) {
+            continue;
+        }
+        if (parsePostHistoryReactionLifecycleRequestKey(requestKey)) {
+            reactionKeySet.add(requestKey);
+        } else if (parsePostHistoryDirectReplyLifecycleRequestKey(requestKey)) {
+            replyKeySet.add(requestKey);
+        }
+    }
+
+    const reactionRequestKeys = Array.from(reactionKeySet);
+    const replyRequestKeys = Array.from(replyKeySet);
+    if (reactionRequestKeys.length === 0 && replyRequestKeys.length === 0) {
+        return;
+    }
+
     const reactionDeletionStateRepository =
         deps.reactionDeletionStateRepository ?? postHistoryReactionDeletionStateRepository;
     const reactionDeletionConsistencyService =
         deps.reactionDeletionConsistencyService
         ?? postHistoryReactionDeletionConsistencyService;
-    const records = await reactionDeletionStateRepository.getMany(requestKeys);
-    const normalizedReactionRecords = await normalizeStaleReactionActiveStates(
-        reactionDeletionStateRepository,
-        reactionDeletionConsistencyService,
-        records,
-    );
-
     const directReplyDeletionStateRepositoryInstance =
         deps.directReplyDeletionStateRepository ?? postHistoryDirectReplyDeletionStateRepository;
     const directReplyDeletionConsistencyServiceInstance =
         deps.directReplyDeletionConsistencyService ?? postHistoryDirectReplyDeletionConsistencyService;
-    const replyRecords = await directReplyDeletionStateRepositoryInstance.getMany(requestKeys);
-    const normalizedReplyRecords = await normalizeStaleReplyActiveStates(
-        directReplyDeletionStateRepositoryInstance,
-        directReplyDeletionConsistencyServiceInstance,
-        replyRecords,
-    );
+
+    const [normalizedReactionRecords, normalizedReplyRecords] = await Promise.all([
+        reactionRequestKeys.length > 0
+            ? reactionDeletionStateRepository.getMany(reactionRequestKeys).then((records) =>
+                normalizeStaleReactionActiveStates(
+                    reactionDeletionStateRepository,
+                    reactionDeletionConsistencyService,
+                    records,
+                ),
+            )
+            : Promise.resolve([]),
+        replyRequestKeys.length > 0
+            ? directReplyDeletionStateRepositoryInstance.getMany(replyRequestKeys).then((replyRecords) =>
+                normalizeStaleReplyActiveStates(
+                    directReplyDeletionStateRepositoryInstance,
+                    directReplyDeletionConsistencyServiceInstance,
+                    replyRecords,
+                ),
+            )
+            : Promise.resolve([]),
+    ]);
 
     updatePendingDeletionRequests({
-        ...toReactionMissingEntries(requestKeys),
+        ...toReactionMissingEntries(reactionRequestKeys),
         ...toReactionStoreEntries(normalizedReactionRecords),
-        ...toReplyMissingEntries(requestKeys),
+        ...toReplyMissingEntries(replyRequestKeys),
         ...toReplyStoreEntries(normalizedReplyRecords),
     });
 }

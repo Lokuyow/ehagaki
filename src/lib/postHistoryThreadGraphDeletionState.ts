@@ -50,6 +50,52 @@ export function addDeletedThreadGraphTargets(
 }
 
 /**
+ * Drop a set of events from every child list and from the child-to-parent map.
+ * Each map is returned unchanged (same object) when it did not contain any event.
+ */
+export function removeThreadGraphEventsFromRelations(
+    relations: {
+        childrenByParentId: Record<string, string[]>;
+        parentByChildId: Record<string, string>;
+    },
+    eventIds: ReadonlySet<string>,
+): {
+    childrenByParentId: Record<string, string[]>;
+    parentByChildId: Record<string, string>;
+} {
+    if (eventIds.size === 0) {
+        return relations;
+    }
+
+    const nextChildrenByParentId: Record<string, string[]> = {};
+    let changedChildren = false;
+    for (const [parentEventId, childEventIds] of Object.entries(relations.childrenByParentId)) {
+        const nextChildEventIds = childEventIds.filter((childEventId) => !eventIds.has(childEventId));
+        nextChildrenByParentId[parentEventId] = nextChildEventIds;
+        if (nextChildEventIds.length !== childEventIds.length) {
+            changedChildren = true;
+        }
+    }
+
+    let nextParentByChildId = relations.parentByChildId;
+    for (const eventId of eventIds) {
+        if (eventId && eventId in nextParentByChildId) {
+            if (nextParentByChildId === relations.parentByChildId) {
+                nextParentByChildId = { ...relations.parentByChildId };
+            }
+            delete nextParentByChildId[eventId];
+        }
+    }
+
+    return {
+        childrenByParentId: changedChildren
+            ? nextChildrenByParentId
+            : relations.childrenByParentId,
+        parentByChildId: nextParentByChildId,
+    };
+}
+
+/**
  * Drop an event from every child list and from the child-to-parent map.
  * Each map is returned unchanged (same object) when it did not contain the event.
  */
@@ -63,28 +109,7 @@ export function removeThreadGraphEventFromRelations(
     childrenByParentId: Record<string, string[]>;
     parentByChildId: Record<string, string>;
 } {
-    const nextChildrenByParentId: Record<string, string[]> = {};
-    let changedChildren = false;
-    for (const [parentEventId, childEventIds] of Object.entries(relations.childrenByParentId)) {
-        const nextChildEventIds = childEventIds.filter((childEventId) => childEventId !== eventId);
-        nextChildrenByParentId[parentEventId] = nextChildEventIds;
-        if (nextChildEventIds.length !== childEventIds.length) {
-            changedChildren = true;
-        }
-    }
-
-    let nextParentByChildId = relations.parentByChildId;
-    if (relations.parentByChildId[eventId]) {
-        const { [eventId]: _removed, ...rest } = relations.parentByChildId;
-        nextParentByChildId = rest;
-    }
-
-    return {
-        childrenByParentId: changedChildren
-            ? nextChildrenByParentId
-            : relations.childrenByParentId,
-        parentByChildId: nextParentByChildId,
-    };
+    return removeThreadGraphEventsFromRelations(relations, new Set([eventId]));
 }
 
 /**

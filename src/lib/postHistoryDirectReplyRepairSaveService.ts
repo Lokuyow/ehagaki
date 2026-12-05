@@ -1,4 +1,5 @@
 import type { RxNostr } from "rx-nostr";
+import { purgeChildInteractionCache, type ChildInteractionCachePurger } from "./postHistoryChildInteractionCache";
 import {
     postHistoryDeletionFetchService,
     type PostHistoryDeletionFetchTask,
@@ -46,7 +47,7 @@ export interface PostHistoryDirectReplyRepairSaveServiceDeps {
     childInteractionsRepository?: Pick<
         PostHistoryChildInteractionsRepository,
         "upsertChildInteractions" | "deleteChildInteractionByEventId"
-    >;
+    > & Pick<ChildInteractionCachePurger, "deleteChildInteractionsByEventIds">;
     now?: () => number;
 }
 
@@ -119,7 +120,7 @@ export class PostHistoryDirectReplyRepairSaveService {
     private childInteractionsRepository: Pick<
         PostHistoryChildInteractionsRepository,
         "upsertChildInteractions" | "deleteChildInteractionByEventId"
-    >;
+    > & Pick<ChildInteractionCachePurger, "deleteChildInteractionsByEventIds">;
     private now: () => number;
 
     constructor(deps: PostHistoryDirectReplyRepairSaveServiceDeps = {}) {
@@ -258,9 +259,7 @@ export class PostHistoryDirectReplyRepairSaveService {
     }
 
     private async purgeDeletedReplyCache(eventIds: string[]): Promise<void> {
-        for (const eventId of new Set(eventIds)) {
-            await this.childInteractionsRepository.deleteChildInteractionByEventId(eventId);
-        }
+        await purgeChildInteractionCache(this.childInteractionsRepository, eventIds);
     }
 
     private async saveVisibleDirectReplies(

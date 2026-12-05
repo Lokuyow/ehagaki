@@ -1,4 +1,4 @@
-import { onDestroy } from "svelte";
+import { onDestroy, untrack } from "svelte";
 import type { PostHistoryRelatedTargetResolver, RelatedTargetDescriptor } from "../postHistoryRelatedTargetResolver.svelte";
 import { getRepostReference, isRepostOuterKind, resolveRepostPreview, verifyRepostTarget, verifySupportedRepostTarget } from "../postRepostUtils";
 import { postHistoryRepository } from "../storage/postHistoryRepository";
@@ -63,11 +63,24 @@ export function usePostHistoryRepostPreviews(params: { getShow: () => boolean;
         }
     }
     $effect(() => {
-        const posts = params.getPosts();
+        const show = params.getShow();
         const owner = params.getPubkey();
-        if (!params.getShow() || !owner) return;
-        for (const post of posts) if (isRepostOuterKind(post.kind) && post.deletedAt === undefined) void ensure(post).catch(() => undefined);
+        if (!show || !owner) return;
         return () => { generation++; params.resolver.invalidateScope(scopeKey); };
+    });
+    const activeRepostOuterKey = $derived(
+        params.getPosts()
+            .filter((post) => isRepostOuterKind(post.kind) && post.deletedAt === undefined)
+            .map((post) => `${post.eventId}:${post.repostTarget ? 1 : 0}`)
+            .join("\n"),
+    );
+    $effect(() => {
+        const show = params.getShow();
+        const owner = params.getPubkey();
+        activeRepostOuterKey;
+        if (!show || !owner) return;
+        const posts = untrack(() => params.getPosts());
+        for (const post of posts) if (isRepostOuterKind(post.kind) && post.deletedAt === undefined) void ensure(post).catch(() => undefined);
     });
     onDestroy(() => { generation++; params.resolver.invalidateScope(scopeKey); });
     return {

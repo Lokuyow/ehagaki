@@ -6,7 +6,7 @@ import type { PostHistoryRecord } from '../storage/ehagakiDb';
 import { postBroadcastService } from '../postBroadcastService';
 import { postDeletionService } from '../postDeletionService';
 export function usePostEventOperations(getRx: () => RxNostr | undefined, getActive: () => boolean, getScope: () => unknown = () => undefined) {
-    let pending = $state<Record<string, boolean>>({});
+    const pending = $state<Record<string, boolean>>({});
     let generation = 0;
     let previousRx: RxNostr | undefined;
     let previousActive: boolean | undefined;
@@ -20,9 +20,9 @@ export function usePostEventOperations(getRx: () => RxNostr | undefined, getActi
     async function run<T>(key: string, operation: () => Promise<T>): Promise<T | null> {
         if (!getActive() || pending[key]) return null;
         const epoch = generation;
-        pending = { ...pending, [key]: true };
+        pending[key] = true;
         try { const result = await operation(); return getActive() && epoch === generation ? result : null; }
-        finally { pending = { ...pending, [key]: false }; }
+        finally { delete pending[key]; }
     }
     return { isPending: (id: string) => !!pending[id],
         broadcast: (post: PostHistoryRecord) => run(`broadcast:${post.eventId}`, () => postBroadcastService.broadcast({ post, rxNostr: getRx() }).catch((): PostResult => ({ success: false, error: 'broadcast_failed' }))),

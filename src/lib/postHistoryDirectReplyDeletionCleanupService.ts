@@ -5,7 +5,7 @@ import {
     postHistoryDirectReplyRecordsAdapter,
     type PostHistoryDirectReplyRecordsAdapter,
 } from "./postHistoryChildInteractionsAdapter";
-import type { PostHistoryChildInteractionsRepository } from "./storage/postHistoryChildInteractionsRepository";
+import type { ChildInteractionCachePurger } from "./postHistoryChildInteractionCache";
 import {
     RelationDeletionCleanup,
     type RelationDeletionCleanupResult,
@@ -29,16 +29,14 @@ export interface PostHistoryDirectReplyDeletionCleanupResult {
 // Route A contract: production callers must enter direct reply cleanup through
 // triggerPostHistoryDirectReplyLifecycle so dedupe and retry gating stay centralized.
 export interface PostHistoryDirectReplyDeletionCleanupServiceDeps {
-    directReplyRecordsAdapter?: Pick<PostHistoryDirectReplyRecordsAdapter, "getDirectReplyRecords">;
+    directReplyRecordsAdapter?: Pick<PostHistoryDirectReplyRecordsAdapter, "getDirectReplyRecords">
+        & Partial<Pick<PostHistoryDirectReplyRecordsAdapter, "getDirectReplyRecordsForParents">>;
     deletionFetchService?: Pick<PostHistoryDeletionFetchService, "fetchDeletionRequests">;
     deletionRequestsRepository?: Pick<
         PostHistoryDeletionRequestsRepository,
         "getDeletedTargets" | "upsertValidDeletionRequests"
     >;
-    childInteractionsRepository?: Pick<
-        PostHistoryChildInteractionsRepository,
-        "deleteChildInteractionByEventId"
-    >;
+    childInteractionsRepository?: ChildInteractionCachePurger;
 }
 
 export function toDirectReplyDeletionCleanupResult(
@@ -53,8 +51,12 @@ export class PostHistoryDirectReplyDeletionCleanupService {
 
     constructor(deps: PostHistoryDirectReplyDeletionCleanupServiceDeps = {}) {
         const recordsAdapter = deps.directReplyRecordsAdapter ?? postHistoryDirectReplyRecordsAdapter;
+        const getDirectReplyRecordsForParents = recordsAdapter.getDirectReplyRecordsForParents;
         this.cleanup = new RelationDeletionCleanup({
             getRecords: (parentEventId) => recordsAdapter.getDirectReplyRecords(parentEventId),
+            getRecordsForParents: getDirectReplyRecordsForParents
+                ? (parentEventIds) => getDirectReplyRecordsForParents.call(recordsAdapter, parentEventIds)
+                : undefined,
             deletionFetchService: deps.deletionFetchService,
             deletionRequestsRepository: deps.deletionRequestsRepository,
             childInteractionsRepository: deps.childInteractionsRepository,

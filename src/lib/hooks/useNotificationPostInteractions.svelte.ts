@@ -4,7 +4,11 @@ import type { NotificationDialogProps } from '../notificationDialogTypes';
 import type { PostHistoryRecord } from '../storage/ehagakiDb';
 import { usePostEventOperations } from './usePostEventOperations.svelte';
 import type { usePostHistoryEmojiState } from './usePostHistoryEmojiState.svelte';
-import { postHistoryDeletionRequestsRepository as deletions } from '../storage/postHistoryDeletionRequestsRepository';
+import {
+    postHistoryDeletionRequestsRepository as deletions,
+    type PostHistoryDeletionTarget,
+} from '../storage/postHistoryDeletionRequestsRepository';
+import { RefCountedTargetRegistry } from '../refCountedTargetRegistry';
 
 type DeletionTarget = Pick<PostHistoryRecord, 'eventId' | 'pubkeyHex'>;
 
@@ -29,37 +33,50 @@ export function useNotificationPostInteractions(props: () => NotificationDialogP
     let disposed = false;
     const activeInput = active; active = () => !disposed && activeInput();
     onDestroy(() => { disposed = true; });
-    let registrations = $state.raw<Record<string, DeletionTarget>>({});
+    const watchedTargets = new RefCountedTargetRegistry<PostHistoryDeletionTarget>();
+    // Bumped only when the set of distinct watched targets changes.
+    let watchedTargetsVersion = $state(0);
     let previews = $state.raw<Record<string, NotificationPreviewEntry>>({});
     let preview: NotificationPreviewSupport | null = null;
-    let deleted = $state.raw<Set<string>>(new Set());
+    // Keyed per event id so a deletion re-renders only the cards that read it.
+    const deleted = $state<Record<string, true>>({});
     const operations = usePostEventOperations(() => props().rxNostr, active, () => `${props().pubkeyHex}:${JSON.stringify(props().relayConfig)}`);
     // Cards register as they come into view; the query only restarts when the
     // set of watched targets changes, not on every registration object.
-    const targetKey = $derived([...new Set(Object.values(registrations).map(post => `${post.eventId}\n${post.pubkeyHex}`))].sort().join('\n\n'));
     $effect(() => {
-        const watched = targetKey;
-        if (!active() || !watched) return;
-        const targets = untrack(() => watched.split('\n\n').map(item => {
-            const [targetEventId, targetAuthorPubkey] = item.split('\n');
-            return { targetEventId, targetAuthorPubkey };
-        }));
+        watchedTargetsVersion;
+        if (!active() || watchedTargets.size === 0) return;
+        const targets = untrack(() => watchedTargets.targets());
         let current = true;
         const sub = liveQuery(() => deletions.getDeletedTargets(targets)).subscribe(map => {
-            if (current) { const next = new Set([...map.values()].flatMap(ids => [...ids])); if (next.size !== deleted.size || [...next].some(id => !deleted.has(id))) deleted = next; }
+            if (!current) return;
+            const next = new Set<string>();
+            for (const ids of map.values()) {
+                for (const id of ids) next.add(id);
+            }
+            for (const id of Object.keys(deleted)) {
+                if (!next.has(id)) delete deleted[id];
+            }
+            for (const id of next) {
+                if (!deleted[id]) deleted[id] = true;
+            }
         });
         return () => { current = false; sub.unsubscribe(); };
     });
     onDestroy(() => operations.reset());
     const api = { operations, active, props,
-        isDeleted: (id: string) => deleted.has(id),
+        isDeleted: (id: string) => !!deleted[id],
         register(id: string, post: DeletionTarget) {
-            const previous = registrations[id];
-            if (previous?.eventId === post.eventId && previous.pubkeyHex === post.pubkeyHex) return;
-            registrations = { ...registrations, [id]: { eventId: post.eventId, pubkeyHex: post.pubkeyHex } };
+            const changed = watchedTargets.register(id, `${post.eventId}\n${post.pubkeyHex}`, {
+                targetEventId: post.eventId,
+                targetAuthorPubkey: post.pubkeyHex,
+            });
+            if (changed) watchedTargetsVersion += 1;
         },
-        unregister(id: string) { if (!(id in registrations)) return; const next = { ...registrations }; delete next[id]; registrations = next; },
-        deleted(id: string) { deleted = new Set([...deleted, id]); },
+        unregister(id: string) {
+            if (watchedTargets.unregister(id)) watchedTargetsVersion += 1;
+        },
+        deleted(id: string) { if (id && !deleted[id]) deleted[id] = true; },
         get previews() { return previews; },
         registerPreview(entry: NotificationPreviewEntry) {
             const previous = previews[entry.eventId];

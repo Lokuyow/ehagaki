@@ -6,7 +6,7 @@ import {
     type PostHistoryDirectReplyRecordsAdapter,
 } from "./postHistoryChildInteractionsAdapter";
 import type { PostHistoryDeletionRequestsRepository } from "./storage/postHistoryDeletionRequestsRepository";
-import type { PostHistoryChildInteractionsRepository } from "./storage/postHistoryChildInteractionsRepository";
+import type { ChildInteractionCachePurger } from "./postHistoryChildInteractionCache";
 import type {
     SavePostHistoryDirectReplyLifecycleStateInput,
 } from "./storage/postHistoryDirectReplyDeletionStateRepository";
@@ -31,15 +31,13 @@ export interface VerifyPostHistoryDirectReplyDeletionConsistencyResult {
 }
 
 export interface PostHistoryDirectReplyDeletionConsistencyServiceDeps {
-    directReplyRecordsAdapter?: Pick<PostHistoryDirectReplyRecordsAdapter, "getDirectReplyRecords">;
+    directReplyRecordsAdapter?: Pick<PostHistoryDirectReplyRecordsAdapter, "getDirectReplyRecords">
+        & Partial<Pick<PostHistoryDirectReplyRecordsAdapter, "getDirectReplyRecordsForParents">>;
     deletionRequestsRepository?: Pick<
         PostHistoryDeletionRequestsRepository,
         "getDeletedTargets"
     >;
-    childInteractionsRepository?: Pick<
-        PostHistoryChildInteractionsRepository,
-        "deleteChildInteractionByEventId"
-    >;
+    childInteractionsRepository?: ChildInteractionCachePurger;
 }
 
 function buildFailedStatePatch(
@@ -66,8 +64,12 @@ export class PostHistoryDirectReplyDeletionConsistencyService {
 
     constructor(deps: PostHistoryDirectReplyDeletionConsistencyServiceDeps = {}) {
         const recordsAdapter = deps.directReplyRecordsAdapter ?? postHistoryDirectReplyRecordsAdapter;
+        const getDirectReplyRecordsForParents = recordsAdapter.getDirectReplyRecordsForParents;
         this.consistency = new RelationDeletionConsistency({
             getRecords: (parentEventId) => recordsAdapter.getDirectReplyRecords(parentEventId),
+            getRecordsForParents: getDirectReplyRecordsForParents
+                ? (parentEventIds) => getDirectReplyRecordsForParents.call(recordsAdapter, parentEventIds)
+                : undefined,
             toTarget: (candidate) => ({
                 requestKey: candidate.requestKey,
                 parentEventId: candidate.parentEventId,
