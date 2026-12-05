@@ -138,3 +138,106 @@ test("Nosskey approval supports keyboard and pointer and stays lazy on reload @a
     await expect.poll(() => page.evaluate(() => localStorage.getItem("nostr-active-account"))).toBe(otherOwner);
     await expect(page.locator(".profile-dialog")).toBeHidden();
 });
+
+test("Nosskey signs NIP-42 AUTH only when a relay requires it", async ({ page }) => {
+    test.setTimeout(60_000);
+    const key = generateSecretKey();
+    const owner = getPublicKey(key);
+    // Only this relay refuses unauthenticated posts. The others announce a
+    // challenge they never insist on, which must not cost an approval.
+    const authRelay = /^wss:\/\/nos\.lol\/?$/;
+    const requested: Array<number | null> = [];
+    const signed: number[] = [];
+    let authentications = 0;
+    let accepted = false;
+    await page.exposeFunction("fixtureSignNosskeyEvent", (template: EventTemplate) => {
+        signed.push(template.kind);
+        return finalizeEvent(template, key);
+    });
+    await page.exposeFunction("fixtureGetNosskeyPubkey", () => owner);
+    await page.exposeFunction("fixtureNosskeyRequested", (kind: number | null) => { requested.push(kind); });
+    await page.addInitScript(() => {
+        localStorage.setItem("firstVisit", "1");
+        localStorage.setItem("locale", "en");
+        if (!navigator.credentials) {
+            Object.defineProperty(navigator, "credentials", { value: {} });
+        }
+    });
+    await page.routeWebSocket(/^wss?:\/\//, socket => {
+        const requiresAuth = authRelay.test(socket.url());
+        let challenged = false;
+        let authed = false;
+        const challenge = () => {
+            if (challenged) return;
+            challenged = true;
+            socket.send(JSON.stringify(["AUTH", "e2e-challenge"]));
+        };
+        socket.onMessage(raw => {
+            const message = JSON.parse(String(raw));
+            if (!Array.isArray(message)) return;
+            const [type, payload] = message;
+            if (type === "REQ") {
+                challenge();
+                socket.send(JSON.stringify(["EOSE", payload]));
+            }
+            if (type === "AUTH") {
+                authentications++;
+                authed = payload.kind === 22242 && payload.pubkey === owner
+                    && payload.tags.some(([name, value]: string[]) => name === "challenge" && value === "e2e-challenge");
+                socket.send(JSON.stringify(["OK", payload.id, authed, authed ? "" : "auth-required: invalid"]));
+            }
+            if (type === "EVENT") {
+                challenge();
+                if (requiresAuth && !authed) {
+                    socket.send(JSON.stringify(["OK", payload.id, false, "auth-required: sign in to post"]));
+                    return;
+                }
+                if (requiresAuth && payload.pubkey === owner && payload.kind === 1) accepted = true;
+                socket.send(JSON.stringify(["OK", payload.id, true, ""]));
+            }
+        });
+    });
+    await page.route("https://nosskey.app/**", route => route.fulfill({ contentType: "text/html", body: `
+        <button id="approve">Approve</button>
+        <script>
+        const origin = ${JSON.stringify(new URL(page.url()).origin)};
+        let request;
+        const send = data => parent.postMessage(data, origin);
+        addEventListener("message", event => {
+            if (event.origin !== origin || event.data.type !== "nosskey:request") return;
+            request = event.data;
+            window.fixtureNosskeyRequested(request.params?.event?.kind ?? null);
+            send({type:"nosskey:visibility", visible:true});
+        });
+        document.querySelector("#approve").onclick = async () => {
+            const result = request.method === "signEvent"
+                ? await window.fixtureSignNosskeyEvent(request.params.event)
+                : await window.fixtureGetNosskeyPubkey();
+            send({type:"nosskey:visibility", visible:false});
+            send({type:"nosskey:response", id:request.id, result});
+        };
+        send({type:"nosskey:ready"});
+        </script>` }));
+    await page.goto("/ehagaki/");
+    await page.locator(".login-btn").click();
+    await page.getByRole("button", { name: "Log in with Nosskey (passkey)" }).click();
+    const iframe = page.frameLocator(".nosskey-approval-frame iframe");
+    const approve = iframe.getByRole("button", { name: "Approve" });
+    await approve.click();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("nostr-active-account"))).toBe(owner);
+    await expect(page.locator(".login-dialog")).toBeHidden();
+
+    await page.locator(".tiptap-editor").fill("Nosskey post to an AUTH relay");
+    // Logging in and loading the relays announced challenges, but no relay
+    // insisted, so nothing asked for AUTH.
+    expect(requested).toEqual([null]);
+    await page.locator("button.post-button").click();
+    await expect.poll(() => requested).toEqual([null, 1]);
+    await approve.click();
+    // The relay refuses the post, so the AUTH event needs one more approval.
+    await expect.poll(() => requested).toEqual([null, 1, 22242]);
+    await approve.click();
+    await expect.poll(() => accepted).toBe(true);
+    expect(signed).toEqual([1, 22242]);
+    expect(authentications).toBe(1);
+});

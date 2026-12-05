@@ -8,6 +8,7 @@ import type { ProfileData, RelayConfig } from "../types";
 import { profilesRepository } from "../storage/profilesRepository";
 import { profileMetadataCache } from "../profileMetadataCache.svelte";
 import { createAppNip42Authenticator } from "../appNostrAuth";
+import { createRelayAuthDemandGate, type RelayAuthMode } from "../relayAuthDemand";
 import { createPostHistoryScanVerifier, registerPostHistoryScanVerifier, registerPostHistoryRelayEventSource } from "../postHistoryRawEventVerification";
 
 export interface NostrSessionBootstrap {
@@ -42,7 +43,8 @@ interface BooleanStoreLike {
 
 interface InitializeNostrSessionParams {
     pubkeyHex?: string;
-    allowRelayAuth?: boolean;
+    /** How this session answers NIP-42 challenges. Defaults to `eager`. */
+    relayAuth?: RelayAuthMode;
     relayListUpdatedStore: RelayListUpdatedStoreLike;
     setRelayManager: (relayManager: RelayManager) => void;
     onRelayConfigSaved?: (pubkeyHex: string, relayConfig: RelayConfig | null) => void | Promise<void>;
@@ -93,7 +95,7 @@ interface RefreshRelaysAndProfileForAccountParams {
 
 export async function initializeNostrSession({
     pubkeyHex,
-    allowRelayAuth = true,
+    relayAuth = 'eager',
     relayListUpdatedStore,
     setRelayManager,
     onRelayConfigSaved,
@@ -102,13 +104,18 @@ export async function initializeNostrSession({
     signal,
 }: InitializeNostrSessionParams): Promise<NostrSessionBootstrap> {
     const scanVerifier = createPostHistoryScanVerifier(verifier);
+    const authDemand = pubkeyHex && relayAuth === 'on-demand' ? createRelayAuthDemandGate() : undefined;
     const rxNostr = createRxNostr({
         verifier: scanVerifier.verify,
         // The post-history relay source relies on this documented rx-nostr
         // boundary. Keep it explicit rather than depending on the default.
         skipVerify: false,
-        ...(pubkeyHex && allowRelayAuth ? { authenticator: createAppNip42Authenticator(pubkeyHex) } : {}),
+        ...(pubkeyHex && relayAuth !== 'off' ? {
+            authenticator: createAppNip42Authenticator(pubkeyHex, authDemand ? { waitForDemand: authDemand.waitForDemand } : undefined),
+        } : {}),
     });
+    // The gate follows this instance and releases itself when it is disposed.
+    authDemand?.observe(rxNostr);
     registerPostHistoryRelayEventSource(rxNostr);
     registerPostHistoryScanVerifier(rxNostr, scanVerifier);
     const relayManager = new RelayManager(rxNostr, {
@@ -276,7 +283,7 @@ export async function completePostAuthBootstrap({
     onRelayConfigSaved,
     hostRelayConfig,
     isCurrent = () => true,
-    allowRelayAuth,
+    relayAuth,
     profileRelayHints,
     profileLoadMode = 'blocking',
     onProfileFetchStatusChange,
@@ -308,7 +315,7 @@ export async function completePostAuthBootstrap({
     try {
         session = await initializeNostrSession({
             pubkeyHex,
-            allowRelayAuth,
+            relayAuth,
             relayListUpdatedStore,
             setRelayManager,
             onRelayConfigSaved,

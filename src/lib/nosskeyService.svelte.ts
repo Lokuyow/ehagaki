@@ -245,7 +245,6 @@ export function createNosskeyService(
         return {
             getPublicKey: async () => pubkey,
             signEvent: (event: EventTemplate) => request("signEvent", isCurrent, async (instance) => {
-                if (event.kind === 22242) throw new NosskeyError("unavailable");
                 const template = {
                     kind: event.kind,
                     created_at: event.created_at,

@@ -9,6 +9,12 @@ import {
 } from '../../lib/bootstrap/authBootstrap';
 import { RelayProfileService } from '../../lib/relayProfileService';
 import { profileMetadataCache } from '../../lib/profileMetadataCache.svelte';
+import { createRelayAuthDemandGate, RelayAuthDemandDisposedError } from '../../lib/relayAuthDemand';
+
+vi.mock('../../lib/relayAuthDemand', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../lib/relayAuthDemand')>();
+    return { ...actual, createRelayAuthDemandGate: vi.fn(actual.createRelayAuthDemandGate) };
+});
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -351,6 +357,26 @@ describe('runInitializeNostrSession', () => {
             session.rxNostr.dispose();
             vi.restoreAllMocks();
         }
+    });
+
+    it.each([
+        ['on-demand', 1],
+        ['eager', 0],
+        ['off', 0],
+    ] as const)('NIP-42 AUTH を %s で答えるときだけ、要求を待つ仕組みを session に付ける', async (relayAuth, gates) => {
+        vi.mocked(createRelayAuthDemandGate).mockClear();
+        vi.spyOn(RelayProfileService.prototype, 'initializeRelays').mockResolvedValue(undefined);
+        const session = await initializeNostrSession({
+            pubkeyHex: '07'.repeat(32),
+            relayAuth,
+            relayListUpdatedStore: { value: 0, set: vi.fn() },
+            setRelayManager: vi.fn(),
+        });
+        expect(createRelayAuthDemandGate).toHaveBeenCalledTimes(gates);
+        const gate = vi.mocked(createRelayAuthDemandGate).mock.results[0]?.value as ReturnType<typeof createRelayAuthDemandGate> | undefined;
+        session.rxNostr.dispose();
+        // The gate follows the session's rx-nostr and stops with it.
+        if (gate) await expect(gate.waitForDemand('wss://relay.example/')).rejects.toBeInstanceOf(RelayAuthDemandDisposedError);
     });
 
     it('初期化した session を callback に渡す', async () => {

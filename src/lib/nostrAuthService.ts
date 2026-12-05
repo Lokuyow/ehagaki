@@ -261,6 +261,14 @@ function validateAuthEvent(
     }
 }
 
+export interface Nip42AuthenticatorOptions {
+    /**
+     * Holds a valid challenge until its relay asks for AUTH. Without it, every
+     * challenge is signed when it arrives.
+     */
+    waitForDemand?: (relayUrl: string) => Promise<void>;
+}
+
 /**
  * rx-nostr owns AUTH transport and retry. This signer validates the relay-bound
  * challenge, supplies the canonical timestamped template required by NIP-07,
@@ -269,6 +277,7 @@ function validateAuthEvent(
 export function createNip42Authenticator(
     context: NostrAuthContext,
     sessionPubkey: string,
+    options: Nip42AuthenticatorOptions = {},
 ): (boundRelayUrl: string) => Authenticator {
     const authService = new NostrAuthService(context);
     const assertCurrentSession = (pubkey: string) => assertActiveSession(context.authState, pubkey);
@@ -292,6 +301,11 @@ export function createNip42Authenticator(
                     throw new Error('Invalid NIP-42 authentication event');
                 }
                 validateAuthEvent(params, relayUrl, challenge);
+                if (options.waitForDemand) {
+                    await options.waitForDemand(normalizedBoundRelayUrl);
+                    assertCurrentSession(sessionPubkey);
+                }
+                // Timestamp the event after any wait, so a held challenge is not stale.
                 const authEvent = makeAuthEvent(relayUrl, challenge);
 
                 try {
