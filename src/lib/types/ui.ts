@@ -8,6 +8,8 @@ export interface SettingsSecretKeyStorageChange {
     password?: string;
     /** The password of the saved ncryptsec, when replacing or removing it. */
     currentPassword?: string;
+    /** The nsec typed again, when saving a key that is not saved now. */
+    secretKey?: string;
 }
 
 /** Shows and changes how the signed-in nsec account keeps its key on this device. */

@@ -52,6 +52,41 @@ describe('createAppNip49Codec', () => {
         expect(failingToLoad.terminate).toHaveBeenCalled();
     });
 
+    it('does not run scrypt again on the calling thread once the worker has started', async () => {
+        const secretKey = generateSecretKey();
+        const ncryptsec = encrypt(secretKey, 'password', 4, 0x00);
+        const crashing = createFakeWorker((worker) => {
+            worker.onmessage?.({ data: { type: 'started' } } as MessageEvent<Nip49WorkerResponse>);
+            worker.onerror?.({ preventDefault: vi.fn() } as never);
+        });
+
+        await expect(createAppNip49Codec(() => crashing).decrypt(ncryptsec, 'password'))
+            .rejects.toMatchObject({ code: 'codec-failed' });
+        expect(crashing.terminate).toHaveBeenCalled();
+
+        const working = createFakeWorker((worker) => {
+            worker.onmessage?.({ data: { type: 'started' } } as MessageEvent<Nip49WorkerResponse>);
+            worker.onmessage?.({ data: { type: 'decrypted', secretKey } } as MessageEvent<Nip49WorkerResponse>);
+        });
+        await expect(createAppNip49Codec(() => working).decrypt(ncryptsec, 'password')).resolves.toBe(secretKey);
+    });
+
+    it('runs on the calling thread when the worker does not start in time', async () => {
+        vi.useFakeTimers();
+        try {
+            const secretKey = generateSecretKey();
+            const ncryptsec = encrypt(secretKey, 'password', 4, 0x00);
+            const silent = createFakeWorker(() => undefined);
+            const result = createAppNip49Codec(() => silent, 1000).decrypt(ncryptsec, 'password');
+            await vi.advanceTimersByTimeAsync(1000);
+            vi.useRealTimers();
+            await expect(result).resolves.toEqual(secretKey);
+            expect(silent.terminate).toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('treats an unexpected worker reply as a codec failure', async () => {
         const worker = createFakeWorker(reply({ type: 'decrypted', secretKey: new Uint8Array(32) }));
 

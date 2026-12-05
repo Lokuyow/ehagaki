@@ -129,6 +129,27 @@ describe('SettingsSecretKeySection', () => {
         expect(action('パスワードで保護する')).toBeTruthy();
     });
 
+    it('asks for the nsec again to save a key that is not saved', async () => {
+        const { container, secretKeyStorage } = renderSection(
+            { storage: 'none', available: true },
+            vi.fn<SettingsSecretKeyStorage['change']>(async () => 'identity_mismatch'),
+        );
+        await fireEvent.click(action('暗号化せずに保存する'));
+        const nsec = container.querySelector('#secretKeyNsec') as HTMLInputElement;
+        expect(nsec.type).toBe('password');
+        expect(nsec.autocomplete).toBe('off');
+        expect(screen.getByText('秘密鍵を表示')).toBeTruthy();
+
+        await submit(container);
+        expect((await screen.findByRole('alert')).textContent).toBe('秘密鍵を入力してください');
+        expect(secretKeyStorage.change).not.toHaveBeenCalled();
+
+        setInputValue(nsec, ' nsec1typed ');
+        await submit(container);
+        expect(secretKeyStorage.change).toHaveBeenCalledWith(PUBKEY, { storage: 'plain', secretKey: 'nsec1typed' });
+        expect((await screen.findByRole('alert')).textContent).toBe('このアカウントの秘密鍵ではありません');
+    });
+
     it('offers no action while the key is not in memory', () => {
         renderSection({ storage: 'encrypted', available: false });
         expect(screen.getByText('秘密鍵のロックを解除してから変更してください')).toBeTruthy();
@@ -230,6 +251,7 @@ describe('SettingsSecretKeySection', () => {
                 vi.fn<SettingsSecretKeyStorage['change']>(async () => 'passkey_create_failed#create:NotReadableError'),
             );
             await fireEvent.click(await screen.findByRole('button', { name: 'パスキーで保護する' }));
+            setInputValue(container.querySelector('#secretKeyNsec') as HTMLInputElement, 'nsec1typed');
             await submit(container);
             expect((await screen.findByRole('alert')).textContent)
                 .toBe('パスキーを作成できませんでした。別の保存先を選ぶか、もう一度お試しください（create:NotReadableError）');

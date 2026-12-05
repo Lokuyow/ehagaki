@@ -19,7 +19,17 @@ function getDefaultNip49WorkerFactory(): Nip49WorkerFactory | null {
 /** Thrown when the worker cannot run, so the caller falls back to the inline codec. */
 class Nip49WorkerUnavailableError extends Error { }
 
-function runInWorker(factory: Nip49WorkerFactory, request: Nip49WorkerRequest): Promise<Nip49WorkerResponse> {
+/**
+ * How long a worker may take to load and take the request. scrypt itself has
+ * no limit: at a high cost it can take many seconds on a slow phone.
+ */
+export const NIP49_WORKER_START_TIMEOUT_MS = 10_000;
+
+function runInWorker(
+    factory: Nip49WorkerFactory,
+    request: Nip49WorkerRequest,
+    startTimeoutMs: number,
+): Promise<Nip49WorkerResponse> {
     return new Promise((resolve, reject) => {
         let worker: Nip49Worker;
         try {
@@ -30,9 +40,11 @@ function runInWorker(factory: Nip49WorkerFactory, request: Nip49WorkerRequest): 
         }
 
         let settled = false;
+        let started = false;
         const settle = (finish: () => void) => {
             if (settled) return;
             settled = true;
+            clearTimeout(startTimer);
             worker.onmessage = null;
             worker.onerror = null;
             worker.onmessageerror = null;
@@ -40,12 +52,27 @@ function runInWorker(factory: Nip49WorkerFactory, request: Nip49WorkerRequest): 
             finish();
         };
 
-        worker.onmessage = (event) => settle(() => resolve(event.data));
+        // Before `started` the worker could not run here, and the calling
+        // thread may try. After it, scrypt itself failed, perhaps out of
+        // memory: running it again on the UI thread could freeze the tab.
+        const fail = () => settle(() => reject(
+            started ? new Nip49Error('codec-failed') : new Nip49WorkerUnavailableError(),
+        ));
+        const startTimer = setTimeout(fail, startTimeoutMs);
+
+        worker.onmessage = (event) => {
+            if (event.data?.type === 'started') {
+                started = true;
+                clearTimeout(startTimer);
+                return;
+            }
+            settle(() => resolve(event.data));
+        };
         worker.onerror = (event) => {
             event.preventDefault?.();
-            settle(() => reject(new Nip49WorkerUnavailableError()));
+            fail();
         };
-        worker.onmessageerror = () => settle(() => reject(new Nip49WorkerUnavailableError()));
+        worker.onmessageerror = fail;
         try {
             worker.postMessage(request);
         } catch {
@@ -60,6 +87,7 @@ function runInWorker(factory: Nip49WorkerFactory, request: Nip49WorkerRequest): 
  */
 export function createAppNip49Codec(
     workerFactory: Nip49WorkerFactory | null = getDefaultNip49WorkerFactory(),
+    startTimeoutMs = NIP49_WORKER_START_TIMEOUT_MS,
 ): Nip49Codec {
     const inline = createInlineNip49Codec();
 
@@ -71,10 +99,10 @@ export function createAppNip49Codec(
         if (!workerFactory) return fallback();
         let response: Nip49WorkerResponse;
         try {
-            response = await runInWorker(workerFactory, request);
+            response = await runInWorker(workerFactory, request, startTimeoutMs);
         } catch (error) {
             if (error instanceof Nip49WorkerUnavailableError) return fallback();
-            throw new Nip49Error('codec-failed');
+            throw error instanceof Nip49Error ? error : new Nip49Error('codec-failed');
         }
         if (response?.type === 'error') {
             throw new Nip49Error(isNip49ErrorCode(response.code) ? response.code : 'codec-failed');

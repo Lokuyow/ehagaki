@@ -181,9 +181,12 @@ export function createInlineNip49Codec(): Nip49Codec {
             const { decrypt } = await loadNip49();
             try {
                 return decrypt(ncryptsec.trim(), password);
-            } catch {
-                // The format and checksum were checked above, so a failure here
-                // is the XChaCha20-Poly1305 tag: the password is wrong.
+            } catch (error) {
+                // A RangeError is scrypt failing to allocate its memory, not a
+                // wrong password: saying so would only make the user retry.
+                if (error instanceof RangeError) throw new Nip49Error('codec-failed');
+                // The format and checksum were checked above, so another failure
+                // here is the XChaCha20-Poly1305 tag: the password is wrong.
                 throw new Nip49Error('wrong-password');
             }
         },

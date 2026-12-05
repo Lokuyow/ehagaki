@@ -566,7 +566,7 @@
     "secret_key_save_plain": "Save without encryption",
     "secret_key_change_password_hint": "Encrypts the key again with a new password. A forgotten password cannot be recovered, so keep a copy of your nsec.",
     "secret_key_decrypt_hint": "Saves the secret key on this device without encryption. You no longer need the password after reloading.",
-    "secret_key_forget_hint": "Removes the secret key from this device. You need to enter your nsec after reloading, so make sure you have a copy.",
+    "secret_key_forget_hint": "Removes the secret key from this device. You need to enter your nsec after reloading or to save it again, so make sure you have a copy.",
     "secret_key_save_plain_hint": "Saves the secret key on this device without encryption. You no longer need to enter it after reloading.",
     "secret_key_current_password": "Current password",
     "secret_key_new_password": "New password",

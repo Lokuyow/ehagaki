@@ -566,7 +566,7 @@
     "secret_key_save_plain": "暗号化せずに保存する",
     "secret_key_change_password_hint": "新しいパスワードで暗号化し直します。パスワードを忘れると取り戻せないため、nsec を別に控えておいてください。",
     "secret_key_decrypt_hint": "秘密鍵を暗号化せずにこの端末に保存します。再読み込みしてもパスワードは要らなくなります。",
-    "secret_key_forget_hint": "この端末から秘密鍵を消します。再読み込みすると nsec の入力が必要になるため、nsec を控えていることを確かめてください。",
+    "secret_key_forget_hint": "この端末から秘密鍵を消します。再読み込みしたときや、もう一度保存するときは nsec の入力が必要になるため、nsec を控えていることを確かめてください。",
     "secret_key_save_plain_hint": "秘密鍵を暗号化せずにこの端末に保存します。再読み込みしても入力は要らなくなります。",
     "secret_key_current_password": "今のパスワード",
     "secret_key_new_password": "新しいパスワード",

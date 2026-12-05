@@ -17,6 +17,7 @@ function sendError(error: unknown): void {
 
 self.addEventListener('message', (message: MessageEvent<Nip49WorkerRequest>) => {
     const request = message.data;
+    if (request?.type === 'encrypt' || request?.type === 'decrypt') send({ type: 'started' });
     if (request?.type === 'encrypt') {
         void codec.encrypt(request.secretKey, request.password, request.options)
             .then((ncryptsec) => send({ type: 'encrypted', ncryptsec }))
