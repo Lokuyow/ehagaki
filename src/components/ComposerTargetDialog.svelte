@@ -77,6 +77,7 @@
     import {
         canRequestPostDeletion,
         postDeletionService,
+        type DeletionRequestResult,
     } from "../lib/postDeletionService";
     import {
         postBroadcastService,
@@ -797,10 +798,12 @@
         const startedGeneration = generation;
         const startedEventId = post.eventId;
         deleteRequestState = "sending";
-        const result = await postDeletionService.requestDeletion({
-            post,
-            rxNostr,
-        });
+        const result: DeletionRequestResult = await postDeletionService
+            .requestDeletion({
+                post,
+                rxNostr,
+            })
+            .catch(() => ({ success: false, error: "deletion_failed" }));
         if (
             generation !== startedGeneration ||
             target?.event.id !== startedEventId

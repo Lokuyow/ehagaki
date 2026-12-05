@@ -266,7 +266,19 @@ export class PostDeletionService {
                 return { success: false, error: "post_error" };
             }
         } else {
-            signerResolution = await resolveSigner();
+            // Provider errors are thrown as they are; resolve them to a result
+            // so callers never wait on a rejected deletion request.
+            try {
+                signerResolution = await resolveSigner();
+            } catch (error) {
+                const nosskeyFailure = nosskeyErrorMessage(error);
+                if (nosskeyFailure) return { success: false, error: nosskeyFailure };
+                this.deps.console.error("post_deletion_signer_failed", {
+                    stage: 'resolve-signer',
+                    reason: 'unexpected',
+                });
+                return { success: false, error: "post_error" };
+            }
         }
         if (!signerResolution.ok) {
             return { success: false, error: signerResolution.error };
@@ -410,7 +422,12 @@ export class PostDeletionService {
         }
         if (record?.deletedAt !== undefined) return undefined;
         if (!record) {
-            const expectedRevision = await getPostHistoryLocalRevision(ehagakiDb, post.pubkeyHex);
+            let expectedRevision: number;
+            try {
+                expectedRevision = await getPostHistoryLocalRevision(ehagakiDb, post.pubkeyHex);
+            } catch {
+                return undefined;
+            }
             const task = this.deps.fetchPayloadFn(rxNostr, {
                 eventId: reference.eventId,
                 relayHints: RelayConfigUtils.sanitizeExternalRelayUrls([
