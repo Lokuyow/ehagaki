@@ -27,6 +27,17 @@ async function renderThrough(dialog: Locator, expectedCount: number) {
         }).toBe(true);
     }
 }
+/** Layout may still settle after scrolling (e.g. a clamped bottom offset), so measure only once it stops moving. */
+async function settledTop(locator: Locator) {
+    let last = Number.NaN, unchanged = 0;
+    await expect.poll(async () => {
+        const top = (await locator.boundingBox())!.y;
+        unchanged = Math.abs(top - last) < .01 ? unchanged + 1 : 0;
+        last = top;
+        return unchanged;
+    }, { intervals: [100] }).toBeGreaterThanOrEqual(3);
+    return last;
+}
 test('quote-only notification previews resume from the shared DB after visibility changes without new events', async ({ page }) => {
     await page.goto('post-history-dialog-playwright.html?notifications=1');
     await page.locator('.notification-btn').waitFor({ state: 'visible' });
@@ -165,7 +176,8 @@ for (const width of [360, 280]) test(`a saturated notification page loads more f
     await renderThrough(dialog, 99);
     const more = dialog.locator('.notification-load-more');
     await expect(more).toBeEnabled();
-    await more.click();
+    // Reaching the list end loads the saved local page by itself. Clicking "more" here would race
+    // that sentinel and fetch the pending interval early, so let scrolling load it.
     await renderThrough(dialog, 103);
     expect(await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').notificationRequests().length)).toBe(before.length);
     await expect(more).toBeEnabled();
@@ -770,7 +782,7 @@ for (const width of [360, 280]) test(`live notifications preserve reading positi
     await renderThrough(dialog, 99);
     const anchor = dialog.locator('.notification-entry').filter({ hasText: 'Older notification 95' });
     await anchor.scrollIntoViewIfNeeded();
-    const top = (await anchor.boundingBox())!.y;
+    const top = await settledTop(anchor);
     const requests = await content.locator('body').evaluate(node => Reflect.get(node.ownerDocument.defaultView!, '__NOTIFICATIONS__').requests().length);
     await content.locator('body').evaluate(node => Reflect.get(node.ownerDocument.defaultView!, '__NOTIFICATIONS__').addLive(1));
     // Wait for the local snapshot to reach the DOM before measuring its geometry.
