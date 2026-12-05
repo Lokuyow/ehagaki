@@ -203,6 +203,14 @@ export const customEmojiStore = {
         invalidatePendingLoads();
     },
 
+    /**
+     * Makes the next load for this account fetch from relays again while the
+     * current items stay shown. Used when the emoji list changed elsewhere.
+     */
+    markRemoteChanged(pubkey: string): void {
+        if (lastFetchedLoadKey === pubkey) lastFetchedLoadKey = null;
+    },
+
     reset(): void {
         invalidatePendingLoads();
         clearState();

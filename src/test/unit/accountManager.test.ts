@@ -203,6 +203,7 @@ describe('AccountManager', () => {
             storage.setItem(STORAGE_KEYS.NOSTR_PARENT_CLIENT_SESSION_PREFIX + pubkey, '{}');
             storage.setItem(STORAGE_KEYS.NOSTR_RELAYS + pubkey, '[]');
             storage.setItem(STORAGE_KEYS.NOSTR_PROFILE + pubkey, '{}');
+            storage.setItem(STORAGE_KEYS.OWN_REPLACEABLE_CHECK_PREFIX + pubkey, '{}');
 
             await manager.cleanupAccountData(pubkey);
 
@@ -211,6 +212,7 @@ describe('AccountManager', () => {
             expect(storage.getItem(STORAGE_KEYS.NOSTR_PARENT_CLIENT_SESSION_PREFIX + pubkey)).toBeNull();
             expect(storage.getItem(STORAGE_KEYS.NOSTR_RELAYS + pubkey)).toBeNull();
             expect(storage.getItem(STORAGE_KEYS.NOSTR_PROFILE + pubkey)).toBeNull();
+            expect(storage.getItem(STORAGE_KEYS.OWN_REPLACEABLE_CHECK_PREFIX + pubkey)).toBeNull();
             expect(repositoryMocks.profileDelete).toHaveBeenCalledWith(pubkey);
             expect(repositoryMocks.relayConfigDelete).toHaveBeenCalledWith(pubkey);
         });
@@ -297,7 +299,7 @@ describe('AccountManager', () => {
 
             await errorManager.cleanupAccountData('abc123');
 
-            expect(throwingStorage.removeItem).toHaveBeenCalledTimes(6);
+            expect(throwingStorage.removeItem).toHaveBeenCalledTimes(7);
             expect(throwingStorage.removeItem).toHaveBeenCalledWith(getPasskeyUnlockStorageKey('abc123'));
             expect(repositoryMocks.profileDelete).toHaveBeenCalledWith('abc123');
             expect(repositoryMocks.relayConfigDelete).toHaveBeenCalledWith('abc123');

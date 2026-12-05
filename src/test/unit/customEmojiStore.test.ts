@@ -107,6 +107,28 @@ describe("customEmojiStore", () => {
         expect(customEmojiStore.items).toEqual(fetchedItems);
     });
 
+    it("refetches on the next open only after the account's emoji list changed elsewhere", async () => {
+        const first = [createEmoji("first", "https://example.com/first.webp")];
+        const changed = [createEmoji("changed", "https://example.com/changed.webp")];
+        customEmojiMocks.readCachedCustomEmojiItems.mockResolvedValue([]);
+        customEmojiMocks.fetchCustomEmojiList.mockResolvedValueOnce(first).mockResolvedValueOnce(changed);
+
+        await customEmojiStore.load({ rxNostr: {} as never, pubkey: "pubkey" });
+        await customEmojiStore.load({ rxNostr: {} as never, pubkey: "pubkey" });
+        expect(customEmojiMocks.fetchCustomEmojiList).toHaveBeenCalledTimes(1);
+
+        customEmojiStore.markRemoteChanged("other-account");
+        await customEmojiStore.load({ rxNostr: {} as never, pubkey: "pubkey" });
+        expect(customEmojiMocks.fetchCustomEmojiList).toHaveBeenCalledTimes(1);
+
+        customEmojiStore.markRemoteChanged("pubkey");
+        expect(customEmojiStore.items).toEqual(first);
+        await customEmojiStore.load({ rxNostr: {} as never, pubkey: "pubkey" });
+        expect(customEmojiMocks.fetchCustomEmojiList).toHaveBeenCalledTimes(2);
+        expect(customEmojiStore.items).toEqual(changed);
+        expect(customEmojiStore.loading).toBe(false);
+    });
+
     it("writes fetched items to IndexedDB cache after a successful load", async () => {
         const fetchedItems: CustomEmojiItem[] = [
             createEmoji("party", "https://example.com/party.webp"),

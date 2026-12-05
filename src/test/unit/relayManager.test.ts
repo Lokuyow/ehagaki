@@ -167,6 +167,42 @@ describe("RelayManager Host Relay Config", () => {
     });
 });
 
+describe("RelayManager kind 10002 received elsewhere", () => {
+    const tags = [["r", "wss://new.example"], ["r", "wss://read.example", "read"]];
+
+    it("applies only a list newer than the stored one", async () => {
+        const rxNostr = createMockRxNostr();
+        const manager = new RelayManager(rxNostr as unknown as RxNostr, { localStorage: new MockStorage(), console: createMockConsole() });
+        const pubkey = `apply-10002-${crypto.randomUUID()}`;
+        await expect(manager.getStoredKind10002CreatedAt(pubkey)).resolves.toBeUndefined();
+
+        await expect(manager.applyKind10002Event(pubkey, { kind: 10002, pubkey, created_at: 20, tags })).resolves.toBe(true);
+        const expected = { "wss://new.example/": { read: true, write: true }, "wss://read.example/": { read: true, write: false } };
+        expect(rxNostr.setDefaultRelays).toHaveBeenLastCalledWith(expected);
+        await expect(manager.getFromLocalStorage(pubkey)).resolves.toEqual(expected);
+        await expect(manager.getStoredKind10002CreatedAt(pubkey)).resolves.toBe(20);
+
+        await expect(manager.applyKind10002Event(pubkey, { kind: 10002, pubkey, created_at: 10, tags: [["r", "wss://old.example"]] }))
+            .resolves.toBe(true);
+        await expect(manager.applyKind10002Event(pubkey, { kind: 10002, pubkey, created_at: 30, tags: [] })).resolves.toBe(false);
+        await expect(manager.applyKind10002Event(pubkey, { kind: 10002, pubkey: "someone-else", created_at: 40, tags })).resolves.toBe(false);
+        expect(rxNostr.setDefaultRelays).toHaveBeenCalledTimes(1);
+        await expect(manager.getFromLocalStorage(pubkey)).resolves.toEqual(expected);
+    });
+
+    it("never replaces a host-provided relay configuration", async () => {
+        const rxNostr = createMockRxNostr();
+        const manager = new RelayManager(rxNostr as unknown as RxNostr, {
+            localStorage: new MockStorage(),
+            hostRelayConfig: { "wss://host.example/": { read: true, write: true } },
+        });
+
+        await expect(manager.applyKind10002Event("pubkey", { kind: 10002, pubkey: "pubkey", created_at: 20, tags })).resolves.toBe(false);
+        await expect(manager.getStoredKind10002CreatedAt("pubkey")).resolves.toBeUndefined();
+        expect(rxNostr.setDefaultRelays).not.toHaveBeenCalled();
+    });
+});
+
 describe('RelayStorage', () => {
     let storage: RelayStorage;
     let mockLocalStorage: MockStorage;

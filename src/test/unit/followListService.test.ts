@@ -104,4 +104,23 @@ describe("follow list", () => {
         await expect(session(alice, db).service.refresh(false)).resolves.toBe("not-found");
         expect(transport).toHaveBeenCalledTimes(2);
     });
+
+    it("applies a follow list received by the automatic check without fetching it again", async () => {
+        const key = generateSecretKey();
+        const owner = getPublicKey(key);
+        const follow = (created_at: number, pubkey: string, signer = key) =>
+            finalizeEvent({ kind: 3, created_at, tags: [["p", pubkey]], content: "" }, signer);
+        const db = createDatabase();
+        const { service } = session(owner, db);
+        await expect(service.getStoredCreatedAt()).resolves.toBeUndefined();
+
+        await expect(service.applyEvent(follow(10, alice))).resolves.toBe(true);
+        await expect(service.getStoredCreatedAt()).resolves.toBe(10);
+        await expect(service.applyEvent(follow(5, bob))).resolves.toBe(true);
+        await expect(service.applyEvent(follow(20, bob, generateSecretKey()))).resolves.toBe(false);
+        await expect(service.applyEvent({ ...follow(30, bob), sig: "0".repeat(128) })).resolves.toBe(false);
+
+        await expect(db.followLists.get(owner)).resolves.toMatchObject({ event: { created_at: 10, tags: [["p", alice]] } });
+        expect(transport).not.toHaveBeenCalled();
+    });
 });
