@@ -98,6 +98,8 @@ export const STORAGE_KEYS = {
     NOSTR_SECRET_KEY_LEGACY: "nostr-secret-key",
     NOSTR_NIP46_SESSION_LEGACY: "nostr-nip46-session",
     NOSTR_PROFILE: "nostr-profile-",
+    /** Per-account state of the automatic own replaceable event check. */
+    OWN_REPLACEABLE_CHECK_PREFIX: "own-replaceable-check-",
 } as const;
 
 export const DEFAULT_MEDIA_FREE_PLACEMENT = false;

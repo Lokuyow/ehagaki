@@ -100,6 +100,8 @@ export function createFollowListSession(
     let contacts = $state.raw<FollowedProfile[]>([]);
     let update: { manual: boolean; promise: Promise<FollowListUpdateResult> } | undefined;
     let metadata: AbortController | undefined;
+    /** A manual refresh of every contact's profile, which other loads must not cancel. */
+    let manualProfileLoad: Promise<void> | undefined;
     signal.addEventListener("abort", () => {
         contacts = [];
         metadata?.abort();
@@ -145,6 +147,38 @@ export function createFollowListSession(
         }
     }
 
+    /** Saves `event` (null: confirmed absent) unless a newer list is already stored. */
+    function store(event: NostrEvent | null): Promise<NostrEvent | null> {
+        return db.transaction("rw", db.followLists, async tx => {
+            const current = await db.followLists.get(ownerPubkey);
+            if (signal.aborted) return null;
+            if (event ? isNewer(event, current?.event ?? null) : !current) {
+                await db.followLists.put({ ownerPubkey, event });
+                if (signal.aborted) tx.abort();
+                return event;
+            }
+            return current?.event ?? null;
+        });
+    }
+
+    /** Applies a follow list received elsewhere, such as by the automatic update check. */
+    async function applyEvent(candidate: NostrEvent): Promise<boolean> {
+        if (signal.aborted || candidate.kind !== 3 || candidate.pubkey !== ownerPubkey) return false;
+        const verified = verifyRelatedEvent(candidate);
+        if (!verified) return false;
+        const saved = await store(verified.event);
+        if (signal.aborted) return false;
+        setContacts(saved);
+        if (saved) loadMissingProfilesAfterManual();
+        return true;
+    }
+
+    function loadMissingProfilesAfterManual(): void {
+        const pending = manualProfileLoad;
+        const run = () => signal.aborted ? undefined : loadProfiles(false, true);
+        void (pending ? pending.catch(() => undefined).then(run) : run())?.catch(() => undefined);
+    }
+
     function refresh(manual: boolean): Promise<FollowListUpdateResult> {
         if (update) return manual && !update.manual
             ? update.promise.then(() => refresh(true))
@@ -162,19 +196,16 @@ export function createFollowListSession(
             const result = await fetchFollowList(rxNostr, ownerPubkey, signal);
             if (signal.aborted) return "cancelled";
             if (!result.event && !result.complete) return "unavailable";
-            const saved = await db.transaction("rw", db.followLists, async tx => {
-                const current = await db.followLists.get(ownerPubkey);
-                if (signal.aborted) return null;
-                if (result.event ? isNewer(result.event, current?.event ?? null) : !current) {
-                    await db.followLists.put({ ownerPubkey, event: result.event });
-                    if (signal.aborted) tx.abort();
-                    return result.event;
-                }
-                return current?.event ?? null;
-            });
+            const saved = await store(result.event);
             if (signal.aborted) return "cancelled";
             setContacts(saved);
-            if (saved) void loadProfiles(manual, true).catch(() => undefined);
+            if (saved && manual) {
+                const load = loadProfiles(true, true);
+                manualProfileLoad = load;
+                void load.catch(() => undefined).finally(() => {
+                    if (manualProfileLoad === load) manualProfileLoad = undefined;
+                });
+            } else if (saved) void loadProfiles(false, true).catch(() => undefined);
             return result.event ? "updated" : "not-found";
         })().catch((): FollowListUpdateResult => signal.aborted ? "cancelled" : "unavailable")
             .finally(() => { update = undefined; });
@@ -206,5 +237,9 @@ export function createFollowListSession(
         return ranked.flat().slice(0, SUGGESTION_LIMIT);
     }
 
-    return { ownerPubkey, refresh, getSuggestions };
+    async function getStoredCreatedAt(): Promise<number | undefined> {
+        return (await db.followLists.get(ownerPubkey))?.event?.created_at;
+    }
+
+    return { ownerPubkey, refresh, applyEvent, getStoredCreatedAt, getSuggestions };
 }

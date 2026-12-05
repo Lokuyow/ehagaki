@@ -29,6 +29,7 @@
   import { waitNostr } from "nip07-awaiter";
   import { AccountManager } from "./lib/accountManager";
   import { createFollowListSession } from "./lib/followListService.svelte";
+  import { startOwnReplaceableSync } from "./lib/bootstrap/ownReplaceableSyncBootstrap";
   import type { ProfileMentionCandidate, ProfileMentionSource } from "./lib/profileMention";
   import { mergeHostReadDefaultsWithHints } from "./lib/hostRelayRuntime";
   import { RelayConfigUtils } from "./lib/relayConfigUtils";
@@ -174,6 +175,7 @@
   import {
     completePostAuthBootstrap,
     refreshRelaysAndProfileForAccount,
+    applyProfileToStores,
     runInitializeNostrSession,
     syncAccountStores,
     type NostrSessionBootstrap,
@@ -1491,6 +1493,9 @@
     postAuthAbort?.abort();
     postAuthAbort = abort;
     let publishedSession: NostrSessionBootstrap | undefined;
+    let settleStartupProfile!: () => void;
+    const startupProfileSettled = new Promise<void>((resolve) => { settleStartupProfile = resolve; });
+    abort.signal.addEventListener("abort", () => settleStartupProfile(), { once: true });
     const isCurrent = () => !appDisposed && !abort.signal.aborted && postAuthAbort === abort
       && authState.value.pubkey === pubkeyHex && authState.value.type === authType
       && (!publishedSession || rxNostr === publishedSession.rxNostr);
@@ -1525,7 +1530,10 @@
       profileLoadMode: appRuntimeEnvironment.runtimeKind === "web-component" && isBootstrappingApp
         ? "blocking" : "background",
       signal: abort.signal,
-      onProfileFetchStatusChange: (pending) => { profileFetchPending = pending; },
+      onProfileFetchStatusChange: (pending) => {
+        profileFetchPending = pending;
+        if (!pending) settleStartupProfile();
+      },
     });
 
     if (!isCurrent()) {
@@ -1539,6 +1547,24 @@
     const follows = createFollowListSession(session.rxNostr, pubkeyHex, abort.signal);
     followListSession = follows;
     void follows.refresh(false);
+    startOwnReplaceableSync({
+      pubkeyHex,
+      rxNostr: session.rxNostr,
+      relayProfileService: session.relayProfileService,
+      followList: follows,
+      customEmoji: customEmojiStore,
+      applyProfile: (profile) => applyProfileToStores({
+        pubkeyHex,
+        profile,
+        profileDataStore,
+        profileLoadedStore,
+        accountProfileCacheStore,
+      }),
+      canApplyRelays: () => !editorState.postStatus.sending,
+      profileReady: startupProfileSettled,
+      signal: abort.signal,
+      isCurrent,
+    });
     void flushPendingReplyQuoteHydrationWhenRuntimeReady();
   }
 

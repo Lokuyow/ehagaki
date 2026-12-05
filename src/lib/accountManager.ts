@@ -453,6 +453,7 @@ export class AccountManager {
             { key: getParentClientSessionStorageKey(pubkeyHex), target: 'parent-client-session' },
             { key: STORAGE_KEYS.NOSTR_RELAYS + pubkeyHex, target: 'relay-config' },
             { key: STORAGE_KEYS.NOSTR_PROFILE + pubkeyHex, target: 'profile' },
+            { key: STORAGE_KEYS.OWN_REPLACEABLE_CHECK_PREFIX + pubkeyHex, target: 'own-replaceable-check' },
         ] as const;
 
         for (const { key, target } of localStorageKeys) {
