@@ -2263,7 +2263,7 @@ test("applies Button styles inside a Portal dialog in the Shadow DOM", async ({ 
             '[data-testid="nostrconnect-regenerate"]',
         )!;
         const secondary = overlay.querySelector<HTMLButtonElement>(
-            ".nostrconnect-relay-editor-actions button.secondary",
+            ".nostrconnect-relay-editor-actions button.outline",
         )!;
         return {
             dialogInOverlay: overlay.contains(primary) && overlay.contains(secondary),
