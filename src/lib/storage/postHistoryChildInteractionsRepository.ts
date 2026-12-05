@@ -44,6 +44,7 @@ export interface PostHistoryChildInteractionsRepository {
     getReactionInteractions(parentEventId: string): Promise<PostHistoryChildInteractionRecord[]>;
     upsertChildInteractions(input: UpsertPostHistoryChildInteractionsInput): Promise<UpsertPostHistoryChildInteractionsResult>;
     deleteChildInteractionByEventId(eventId: string): Promise<void>;
+    deleteChildInteractionsByEventIds?(eventIds: string[]): Promise<void>;
     deleteChildInteractionsForParent(parentEventId: string): Promise<void>;
     deleteChildInteractionsForParents(parentEventIds: string[]): Promise<void>;
     deleteChildInteractionsForPostHistoryPubkey(pubkeyHex: string | null | undefined): Promise<void>;
@@ -421,14 +422,10 @@ export class DexiePostHistoryChildInteractionsRepository
             return;
         }
 
-        await this.db.transaction("rw", this.db.events, this.db.postHistoryChildInteractions, async () => {
-            for (const parentEventId of uniqueParentEventIds) {
-                await this.db.postHistoryChildInteractions
-                    .where("parentEventId")
-                    .equals(parentEventId)
-                    .delete();
-            }
-        });
+        await this.db.postHistoryChildInteractions
+            .where("parentEventId")
+            .anyOf(uniqueParentEventIds)
+            .delete();
     }
 
     async deleteChildInteractionsForPostHistoryPubkey(pubkeyHex: string | null | undefined): Promise<void> {
@@ -452,6 +449,15 @@ export class DexiePostHistoryChildInteractionsRepository
         }
 
         await this.db.postHistoryChildInteractions.delete(eventId);
+    }
+
+    async deleteChildInteractionsByEventIds(eventIds: string[]): Promise<void> {
+        const uniqueIds = Array.from(new Set(eventIds.filter((eventId) => !!eventId)));
+        if (uniqueIds.length === 0) {
+            return;
+        }
+
+        await this.db.postHistoryChildInteractions.bulkDelete(uniqueIds);
     }
 }
 

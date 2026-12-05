@@ -11,7 +11,7 @@ export function setPendingDeletionRequest(
     eventId: string,
     status: PendingDeletionRequestStatus,
 ): void {
-    if (!eventId) {
+    if (!eventId || pendingDeletionRequestsState[eventId] === status) {
         return;
     }
 
@@ -27,16 +27,20 @@ export function updatePendingDeletionRequests(
         }
 
         if (status === undefined) {
-            delete pendingDeletionRequestsState[eventId];
+            if (eventId in pendingDeletionRequestsState) {
+                delete pendingDeletionRequestsState[eventId];
+            }
             continue;
         }
 
-        pendingDeletionRequestsState[eventId] = status;
+        if (pendingDeletionRequestsState[eventId] !== status) {
+            pendingDeletionRequestsState[eventId] = status;
+        }
     }
 }
 
 export function clearPendingDeletionRequest(eventId: string): void {
-    if (!eventId) {
+    if (!eventId || !(eventId in pendingDeletionRequestsState)) {
         return;
     }
 
@@ -52,6 +56,22 @@ export function resetPendingDeletionRequests(): void {
 export function replacePendingDeletionRequests(
     nextEntries: Record<string, PendingDeletionRequestStatus | undefined>,
 ): void {
-    resetPendingDeletionRequests();
-    updatePendingDeletionRequests(nextEntries);
+    for (const eventId of Object.keys(pendingDeletionRequestsState)) {
+        if (
+            !Object.prototype.hasOwnProperty.call(nextEntries, eventId)
+            || nextEntries[eventId] === undefined
+        ) {
+            delete pendingDeletionRequestsState[eventId];
+        }
+    }
+
+    for (const [eventId, status] of Object.entries(nextEntries)) {
+        if (!eventId || status === undefined) {
+            continue;
+        }
+
+        if (pendingDeletionRequestsState[eventId] !== status) {
+            pendingDeletionRequestsState[eventId] = status;
+        }
+    }
 }

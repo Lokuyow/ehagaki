@@ -10,6 +10,7 @@ import { isHostRelayConfigActive } from "./hostRelayRuntime";
 import { keyManager } from "./appAuthSession";
 import { nip46Service } from "./appNip46Service";
 import { parentClientAuthService } from "./parentClientAuthService";
+import { isSameSignedNostrEvent, isSignedNostrEvent } from "./postHistoryEventUtils";
 import { PostEventSender } from "./postEventBuilder";
 import { postHistoryLocalRelayService } from "./postHistoryLocalRelayService";
 import { RelayConfigUtils } from "./relayConfigUtils";
@@ -22,7 +23,7 @@ import { getPostHistoryLocalRevision } from "./storage/postHistoryLocalWriteScop
 import type { SensitivePayloadRepository } from "./storage/sensitivePayloadRepository";
 import type { WindowNostr } from "nostr-tools/nip07";
 import { sensitivePayloadRepository } from "./storage/sensitivePayloadRepository";
-import { getSensitivePayloadReference, verifySensitivePayloadLink } from "./sensitiveContentPayload";
+import { getSensitivePayloadReference, verifySensitivePayloadLink, type SensitivePayloadReference } from "./sensitiveContentPayload";
 import { postHistoryContextFetchService } from "./postHistoryContextFetchService";
 import { relayConfigStore } from "../stores/relayStore.svelte";
 import { isFullyVerifiedEvent } from "./sensitiveEventUtils";
@@ -290,9 +291,36 @@ export class PostDeletionService {
             return { success: false, error: "post_error" };
         }
 
-        const associatedPayload = await this.resolveAssociatedPayload(params.post, params.rxNostr);
-        const sensitivePayloadOmitted = isFullyVerifiedEvent(params.post.rawEvent)
-            && !!getSensitivePayloadReference(params.post.rawEvent) && !associatedPayload;
+        const rawStructure = params.post.rawEvent as NostrEvent;
+        const candidateReference = isSignedNostrEvent(rawStructure)
+            ? getSensitivePayloadReference(rawStructure)
+            : null;
+        let targetVerifiedResult: boolean | undefined;
+        const getVerifiedTargetEvent = (): NostrEvent | undefined => {
+            if (targetVerifiedResult === undefined) {
+                targetVerifiedResult = isFullyVerifiedEvent(params.post.rawEvent);
+            }
+            return targetVerifiedResult ? rawStructure : undefined;
+        };
+
+        let associatedPayload: {
+            id: string;
+            acceptedRelays?: string[];
+            fetchedRelays?: string[];
+        } | undefined;
+        let sensitivePayloadOmitted = false;
+        if (candidateReference) {
+            const verifiedStructure = getVerifiedTargetEvent();
+            if (verifiedStructure) {
+                associatedPayload = await this.resolveAssociatedPayload(
+                    params.post,
+                    params.rxNostr,
+                    verifiedStructure,
+                    candidateReference,
+                );
+                sensitivePayloadOmitted = !associatedPayload;
+            }
+        }
         const deletionEvent = buildDeletionRequestEvent(
             params.post,
             Math.floor(this.deps.now() / 1000),
@@ -370,7 +398,7 @@ export class PostDeletionService {
 
         try {
             await this.deps.postHistoryDeletionRequestsRepository.saveLocalDeletion({
-                targetEvent: isFullyVerifiedEvent(params.post.rawEvent) ? params.post.rawEvent : undefined,
+                targetEvent: getVerifiedTargetEvent(),
                 targetEventIds: deletionEvent.tags
                     .filter((tag) => tag[0] === "e")
                     .map((tag) => tag[1]!),
@@ -403,15 +431,17 @@ export class PostDeletionService {
             : new PostEventSender(rxNostr, this.deps.console);
     }
 
-    private async resolveAssociatedPayload(post: PostHistoryRecord, rxNostr: RxNostr): Promise<{
+    private async resolveAssociatedPayload(
+        post: PostHistoryRecord,
+        rxNostr: RxNostr,
+        structure: NostrEvent,
+        reference: SensitivePayloadReference,
+    ): Promise<{
         id: string;
         acceptedRelays?: string[];
         fetchedRelays?: string[];
     } | undefined> {
-        const structure = post.rawEvent as NostrEvent;
-        if (!isFullyVerifiedEvent(structure)) return undefined;
-        const reference = getSensitivePayloadReference(structure);
-        if (!reference || structure.id !== post.eventId || structure.pubkey !== post.pubkeyHex) {
+        if (structure.id !== post.eventId || structure.pubkey !== post.pubkeyHex) {
             return undefined;
         }
         let record;
@@ -421,6 +451,7 @@ export class PostDeletionService {
             return undefined;
         }
         if (record?.deletedAt !== undefined) return undefined;
+        let linkAlreadyVerified = false;
         if (!record) {
             let expectedRevision: number;
             try {
@@ -457,6 +488,7 @@ export class PostDeletionService {
                 if (record?.deletedAt !== undefined) return undefined;
                 // A cache failure must not turn an unverified c pointer into a deletion target.
                 if (!record) return { id: fetched.event.id, fetchedRelays };
+                linkAlreadyVerified = isSameSignedNostrEvent(record.rawEvent, fetched.event);
             } catch {
                 return undefined;
             } finally {
@@ -464,7 +496,7 @@ export class PostDeletionService {
             }
         }
         const payload = record.rawEvent as NostrEvent;
-        if (!verifySensitivePayloadLink(structure, payload, reference.eventId)) return undefined;
+        if (!linkAlreadyVerified && !verifySensitivePayloadLink(structure, payload, reference.eventId)) return undefined;
         return {
             id: reference.eventId,
             acceptedRelays: record.acceptedRelays,

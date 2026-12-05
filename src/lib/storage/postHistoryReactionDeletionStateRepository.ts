@@ -194,56 +194,57 @@ implements PostHistoryReactionDeletionStateRepository {
         }
 
         const updatedAt = this.now();
-        const existingRecords = await this.db.postHistoryReactionDeletionAttempts.bulkGet(
-            uniqueInputs.map((input) => input.requestKey),
-        );
-        const existingStateByRequestKey = new Map<string, PostHistoryReactionLifecycleStateRecord>();
-        existingRecords.forEach((record) => {
-            const stateRecord = toStateRecord(record);
-            if (stateRecord) {
-                existingStateByRequestKey.set(stateRecord.requestKey, stateRecord);
-            }
-        });
-
-        const nextRecords = uniqueInputs.map((input) => {
-            const existingState = existingStateByRequestKey.get(input.requestKey);
-            const nextValue: PostHistoryReactionLifecycleStateValue = {
-                ...(existingState
-                    ? {
-                        requestKey: existingState.requestKey,
-                        parentEventId: existingState.parentEventId,
-                        reactionEventId: existingState.reactionEventId,
-                        reactionAuthorPubkey: existingState.reactionAuthorPubkey,
-                        kind: existingState.kind,
-                        source: existingState.source,
-                        status: existingState.status,
-                        attemptCount: existingState.attemptCount,
-                        schemaVersion: existingState.schemaVersion,
-                    }
-                    : buildDefaultStateValue(input)),
-                requestKey: input.requestKey,
-                parentEventId: input.parentEventId,
-                reactionEventId: input.reactionEventId,
-                ...(input.reactionAuthorPubkey !== undefined
-                    ? { reactionAuthorPubkey: input.reactionAuthorPubkey }
-                    : {}),
-                ...(input.source !== undefined ? { source: input.source } : {}),
-                ...(input.status !== undefined ? { status: input.status } : {}),
-                ...(input.attemptCount !== undefined
-                    ? { attemptCount: input.attemptCount }
-                    : {}),
-                schemaVersion: POST_HISTORY_REACTION_DELETION_STATE_SCHEMA_VERSION,
-            };
-
-            return {
-                id: input.requestKey,
-                parentEventId: input.parentEventId,
-                value: nextValue,
-                updatedAt,
-            } satisfies EhagakiScopedRecord;
-        });
-
+        let nextRecords: EhagakiScopedRecord[] = [];
         await this.db.transaction("rw", this.db.postHistoryReactionDeletionAttempts, async () => {
+            const existingRecords = await this.db.postHistoryReactionDeletionAttempts.bulkGet(
+                uniqueInputs.map((input) => input.requestKey),
+            );
+            const existingStateByRequestKey = new Map<string, PostHistoryReactionLifecycleStateRecord>();
+            existingRecords.forEach((record) => {
+                const stateRecord = toStateRecord(record);
+                if (stateRecord) {
+                    existingStateByRequestKey.set(stateRecord.requestKey, stateRecord);
+                }
+            });
+
+            nextRecords = uniqueInputs.map((input) => {
+                const existingState = existingStateByRequestKey.get(input.requestKey);
+                const nextValue: PostHistoryReactionLifecycleStateValue = {
+                    ...(existingState
+                        ? {
+                            requestKey: existingState.requestKey,
+                            parentEventId: existingState.parentEventId,
+                            reactionEventId: existingState.reactionEventId,
+                            reactionAuthorPubkey: existingState.reactionAuthorPubkey,
+                            kind: existingState.kind,
+                            source: existingState.source,
+                            status: existingState.status,
+                            attemptCount: existingState.attemptCount,
+                            schemaVersion: existingState.schemaVersion,
+                        }
+                        : buildDefaultStateValue(input)),
+                    requestKey: input.requestKey,
+                    parentEventId: input.parentEventId,
+                    reactionEventId: input.reactionEventId,
+                    ...(input.reactionAuthorPubkey !== undefined
+                        ? { reactionAuthorPubkey: input.reactionAuthorPubkey }
+                        : {}),
+                    ...(input.source !== undefined ? { source: input.source } : {}),
+                    ...(input.status !== undefined ? { status: input.status } : {}),
+                    ...(input.attemptCount !== undefined
+                        ? { attemptCount: input.attemptCount }
+                        : {}),
+                    schemaVersion: POST_HISTORY_REACTION_DELETION_STATE_SCHEMA_VERSION,
+                };
+
+                return {
+                    id: input.requestKey,
+                    parentEventId: input.parentEventId,
+                    value: nextValue,
+                    updatedAt,
+                } satisfies EhagakiScopedRecord;
+            });
+
             await this.db.postHistoryReactionDeletionAttempts.bulkPut(nextRecords);
         });
 

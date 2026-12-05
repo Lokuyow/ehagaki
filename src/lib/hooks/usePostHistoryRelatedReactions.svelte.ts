@@ -160,15 +160,22 @@ export function usePostHistoryRelatedReactions(params: {
                 ...loadedEventIds,
                 ...Object.fromEntries(eventIds.map((eventId) => [eventId, true])),
             };
+            let profileUpdates: Record<string, ProfileData | null> | null = null;
             for (const record of cachedRecords) {
                 const profile = params.profileSync.ensureProfile(record.authorPubkey, record.relayUrls);
-                if (profile) profilesByPubkey = { ...profilesByPubkey, [record.authorPubkey]: profile };
+                if (profile && profilesByPubkey[record.authorPubkey] !== profile) {
+                    profileUpdates ??= {};
+                    profileUpdates[record.authorPubkey] = profile;
+                }
+            }
+            if (profileUpdates) {
+                profilesByPubkey = { ...profilesByPubkey, ...profileUpdates };
             }
             if (!rxNostr || eventIds.length === 0) {
                 return;
             }
 
-            await triggerPostHistoryReactionLifecycle({
+            const lifecycleResult = await triggerPostHistoryReactionLifecycle({
                 source: lifecycleSource,
                 parentEventIds: eventIds,
                 rxNostr,
@@ -178,20 +185,23 @@ export function usePostHistoryRelatedReactions(params: {
             if (!isActive()) {
                 return;
             }
-            const postDeletionCache = await postHistoryReactionRecordsAdapter
-                .getReactionRecordsForParents?.(eventIds, uniqueTargets)
-                ?? (await Promise.all(eventIds.map((eventId) =>
-                    postHistoryReactionRecordsAdapter.getReactionRecords(eventId, targetsByEventId.get(eventId)),
-                ))).flat();
-            if (!isActive()) {
-                return;
+            if (lifecycleResult.deletedReactionEventIds.length > 0) {
+                const postDeletionCache = await postHistoryReactionRecordsAdapter
+                    .getReactionRecordsForParents?.(eventIds, uniqueTargets)
+                    ?? (await Promise.all(eventIds.map((eventId) =>
+                        postHistoryReactionRecordsAdapter.getReactionRecords(eventId, targetsByEventId.get(eventId)),
+                    ))).flat();
+                if (!isActive()) {
+                    return;
+                }
+                const nextAfterDeletion: typeof recordsByEventId = {};
+                for (const eventId of eventIds) {
+                    nextAfterDeletion[eventId] = postDeletionCache.filter(
+                        (record) => record.parentEventId === eventId,
+                    );
+                }
+                recordsByEventId = { ...recordsByEventId, ...nextAfterDeletion };
             }
-            for (const eventId of eventIds) {
-                nextRecords[eventId] = postDeletionCache.filter(
-                    (record) => record.parentEventId === eventId,
-                );
-            }
-            recordsByEventId = { ...recordsByEventId, ...nextRecords };
             const toFetch = uniqueTargets.filter((target) =>
                 !completedFetchKeys.has(completedFetchKeyFor(target))
                 && !inFlightEventIds.has(target.eventId),

@@ -154,6 +154,7 @@ export interface PostHistorySearchScanChunk {
 
 export interface PostHistoryRepository {
     getByEventId(eventId: string): Promise<PostHistoryRecord | null>;
+    getDeletedEventIds?(eventIds: string[]): Promise<Set<string>>;
     findRepostTargetSnapshot(pubkeyHex: string, targetEventId: string): Promise<PostHistoryRepostTarget | null>;
     getByEventIdsForPubkey(input: { pubkeyHex: string; eventIds: string[] }): Promise<PostHistoryRecord[]>;
     getExistingEventIdsForPubkey(input: {
@@ -640,6 +641,41 @@ export class DexiePostHistoryRepository implements PostHistoryRepository {
         return this.db.transaction("r", [this.db.postHistory, this.db.events], async () => {
             const record = await eventRecords(this.db, "postHistory").get(eventId);
             return record && isSupportedPost(record) ? record : null;
+        });
+    }
+
+    async getDeletedEventIds(eventIds: string[]): Promise<Set<string>> {
+        const uniqueIds = Array.from(new Set(eventIds.filter((eventId) => !!eventId)));
+        if (uniqueIds.length === 0) {
+            return new Set();
+        }
+
+        return this.db.transaction("r", [this.db.postHistory, this.db.events], async () => {
+            const rows = await this.db.postHistory.bulkGet(uniqueIds);
+            const deletedIds = new Set<string>();
+            const uncheckedIds: string[] = [];
+            for (const row of rows) {
+                if (!row || !isSupportedPost(row)) {
+                    continue;
+                }
+
+                if (typeof row.deletedAt === "number") {
+                    deletedIds.add(row.eventId);
+                } else {
+                    uncheckedIds.push(row.eventId);
+                }
+            }
+
+            if (uncheckedIds.length > 0) {
+                const events = await this.db.events.bulkGet(uncheckedIds);
+                for (const event of events) {
+                    if (event && typeof event.deletedAt === "number") {
+                        deletedIds.add(event.id);
+                    }
+                }
+            }
+
+            return deletedIds;
         });
     }
 

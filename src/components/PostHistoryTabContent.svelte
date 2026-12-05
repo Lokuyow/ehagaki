@@ -17,7 +17,7 @@
     import PostRepostFeedback from "./PostRepostFeedback.svelte";
     import { usePostHistoryRepostPreviews, loadStoredRepostTarget } from "../lib/hooks/usePostHistoryRepostPreviews.svelte";
     import type { PostRepostResult } from "../lib/postRepostService";
-    import { isRepostOuterKind, isRepostTargetKind, repostTargetToPost } from "../lib/postRepostUtils";
+    import { getRepostReference, isRepostOuterKind, isRepostTargetKind, repostTargetToPost } from "../lib/postRepostUtils";
     import {
         createTransientPostHistoryRecord,
         isPostHistoryRawEventConsistent,
@@ -1377,14 +1377,20 @@
             .catch(() => undefined);
     });
 
+    const listedPostEventIdsKey = $derived(
+        history.posts.map((post) => post.eventId).join("\n"),
+    );
+
     $effect(() => {
-        const posts = history.posts;
-        if (!show || posts.length === 0) {
+        const postIdsKey = listedPostEventIdsKey;
+        if (!show || !postIdsKey) {
             return;
         }
 
+        const posts = untrack(() => history.posts);
+        const postEventIds = untrack(() => posts.map((post) => post.eventId));
         void reconcilePendingDeletionRequestsForParentEventIds(
-            posts.map((post) => post.eventId),
+            postEventIds,
         ).catch(() => undefined);
 
         void untrack(() =>
@@ -2494,10 +2500,7 @@
             return;
         }
 
-        deleteRequestState = {
-            ...deleteRequestState,
-            [targetPost.eventId]: "sending",
-        };
+        deleteRequestState[targetPost.eventId] = "sending";
 
         const result = await eventOperations.deletePost(targetPost) ?? { success: false };
         if (!owned()) return;
@@ -2521,18 +2524,24 @@
                     deletionEventAttestation: result.deletionEventAttestation,
                 })
                 .catch(() => undefined);
-            deleteRequestState = {
-                ...deleteRequestState,
-                [targetPost.eventId]: undefined,
-            };
+            delete deleteRequestState[targetPost.eventId];
             if (isRepostTargetKind(targetPost.kind)) {
-                for (const outer of history.posts) if (isRepostOuterKind(outer.kind)) repostPreviews.retry(outer);
+                for (const outer of history.posts) {
+                    if (
+                        isRepostOuterKind(outer.kind)
+                        && outer.deletedAt === undefined
+                        && getRepostReference(outer)?.eventId === targetPost.eventId
+                    ) {
+                        repostPreviews.retry(outer);
+                    }
+                }
             }
         } else {
-            deleteRequestState = {
-                ...deleteRequestState,
-                [targetPost.eventId]: isNosskeyErrorMessage(result.error) ? undefined : "failed",
-            };
+            if (isNosskeyErrorMessage(result.error)) {
+                delete deleteRequestState[targetPost.eventId];
+            } else {
+                deleteRequestState[targetPost.eventId] = "failed";
+            }
         }
 
         postActionUi.clearDeleteTarget();

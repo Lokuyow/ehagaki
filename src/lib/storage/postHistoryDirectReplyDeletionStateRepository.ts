@@ -208,41 +208,57 @@ implements PostHistoryDirectReplyDeletionStateRepository {
             return [];
         }
 
-        const existingRecords = await this.getMany(uniqueInputs.map((input) => input.requestKey));
-        const existingByRequestKey = new Map(
-            existingRecords.map((record) => [record.requestKey, record]),
-        );
-
         const now = this.now();
-        const savedValues: PostHistoryDirectReplyLifecycleStateValue[] = uniqueInputs.map((input) => {
-            const existing = existingByRequestKey.get(input.requestKey);
-            if (existing && existing.kind !== input.kind) {
-                return null;
+        let savedValues: PostHistoryDirectReplyLifecycleStateValue[] = [];
+        await this.db.transaction("rw", this.db.postHistoryReplyDeletionAttempts, async () => {
+            const existingRecords = await this.db.postHistoryReplyDeletionAttempts.bulkGet(
+                uniqueInputs.map((input) => input.requestKey),
+            );
+            const existingByRequestKey = new Map<string, PostHistoryDirectReplyLifecycleStateRecord>();
+            for (const rawRecord of existingRecords) {
+                const stateRecord = toStateRecord(rawRecord);
+                if (stateRecord) {
+                    const existing = existingByRequestKey.get(stateRecord.requestKey);
+                    if (!existing || existing.updatedAt < stateRecord.updatedAt) {
+                        existingByRequestKey.set(stateRecord.requestKey, stateRecord);
+                    }
+                }
             }
-            const base = existing ?? buildDefaultStateValue(input);
-            return {
-                ...base,
-                ...(input.replyAuthorPubkey !== undefined ? { replyAuthorPubkey: input.replyAuthorPubkey } : {}),
-                ...(input.source !== undefined ? { source: input.source } : {}),
-                ...(input.status !== undefined ? { status: input.status } : {}),
-                ...(input.attemptCount !== undefined ? { attemptCount: input.attemptCount } : {}),
-                ...(input.kind !== undefined ? { kind: input.kind } : {}),
-                schemaVersion: POST_HISTORY_DIRECT_REPLY_DELETION_STATE_SCHEMA_VERSION,
-            };
-        }).filter((value): value is PostHistoryDirectReplyLifecycleStateValue => value !== null);
+
+            savedValues = uniqueInputs.map((input) => {
+                const existing = existingByRequestKey.get(input.requestKey);
+                if (existing && existing.kind !== input.kind) {
+                    return null;
+                }
+                const base = existing ?? buildDefaultStateValue(input);
+                return {
+                    ...base,
+                    ...(input.replyAuthorPubkey !== undefined ? { replyAuthorPubkey: input.replyAuthorPubkey } : {}),
+                    ...(input.source !== undefined ? { source: input.source } : {}),
+                    ...(input.status !== undefined ? { status: input.status } : {}),
+                    ...(input.attemptCount !== undefined ? { attemptCount: input.attemptCount } : {}),
+                    ...(input.kind !== undefined ? { kind: input.kind } : {}),
+                    schemaVersion: POST_HISTORY_DIRECT_REPLY_DELETION_STATE_SCHEMA_VERSION,
+                };
+            }).filter((value): value is PostHistoryDirectReplyLifecycleStateValue => value !== null);
+
+            if (savedValues.length === 0) {
+                return;
+            }
+
+            await this.db.postHistoryReplyDeletionAttempts.bulkPut(
+                savedValues.map((value) => ({
+                    id: value.requestKey,
+                    parentEventId: value.parentEventId,
+                    value,
+                    updatedAt: now,
+                })),
+            );
+        });
 
         if (savedValues.length === 0) {
             return [];
         }
-
-        await this.db.postHistoryReplyDeletionAttempts.bulkPut(
-            savedValues.map((value) => ({
-                id: value.requestKey,
-                parentEventId: value.parentEventId,
-                value,
-                updatedAt: now,
-            })),
-        );
 
         return dedupeStateRecords(
             savedValues.map((value) => ({

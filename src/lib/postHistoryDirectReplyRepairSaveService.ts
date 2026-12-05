@@ -46,7 +46,10 @@ export interface PostHistoryDirectReplyRepairSaveServiceDeps {
     childInteractionsRepository?: Pick<
         PostHistoryChildInteractionsRepository,
         "upsertChildInteractions" | "deleteChildInteractionByEventId"
-    >;
+    > & Partial<Pick<
+        PostHistoryChildInteractionsRepository,
+        "deleteChildInteractionsByEventIds"
+    >>;
     now?: () => number;
 }
 
@@ -119,7 +122,10 @@ export class PostHistoryDirectReplyRepairSaveService {
     private childInteractionsRepository: Pick<
         PostHistoryChildInteractionsRepository,
         "upsertChildInteractions" | "deleteChildInteractionByEventId"
-    >;
+    > & Partial<Pick<
+        PostHistoryChildInteractionsRepository,
+        "deleteChildInteractionsByEventIds"
+    >>;
     private now: () => number;
 
     constructor(deps: PostHistoryDirectReplyRepairSaveServiceDeps = {}) {
@@ -258,7 +264,17 @@ export class PostHistoryDirectReplyRepairSaveService {
     }
 
     private async purgeDeletedReplyCache(eventIds: string[]): Promise<void> {
-        for (const eventId of new Set(eventIds)) {
+        const uniqueIds = Array.from(new Set(eventIds.filter((eventId) => !!eventId)));
+        if (uniqueIds.length === 0) {
+            return;
+        }
+
+        if (this.childInteractionsRepository.deleteChildInteractionsByEventIds) {
+            await this.childInteractionsRepository.deleteChildInteractionsByEventIds(uniqueIds);
+            return;
+        }
+
+        for (const eventId of uniqueIds) {
             await this.childInteractionsRepository.deleteChildInteractionByEventId(eventId);
         }
     }

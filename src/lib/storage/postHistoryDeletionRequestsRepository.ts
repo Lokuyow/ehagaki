@@ -11,7 +11,7 @@ import {
     toPostHistoryDeletionRequestRecord,
     toPostHistoryDeletionState,
 } from "../postHistoryDeletionUtils";
-import { isPostHistoryRawEventConsistent, isSameSignedNostrEvent } from "../postHistoryEventUtils";
+import { isPostHistoryRawEventConsistent, isSameSignedNostrEvent, isSignedNostrEvent } from "../postHistoryEventUtils";
 import { RelayConfigUtils } from "../relayConfigUtils";
 import {
     attestFullyVerifiedPostHistoryRawEvent,
@@ -31,6 +31,7 @@ import {
     ehagakiDb,
     type EHagakiDB,
     type PostHistoryDeletionRequestRecord,
+    type PostHistoryRecord,
 } from "./ehagakiDb";
 
 export interface PostHistoryDeletionTarget {
@@ -222,17 +223,24 @@ export class DexiePostHistoryDeletionRequestsRepository implements PostHistoryDe
 
     async getDeletedTargets(targets: PostHistoryDeletionTarget[]): Promise<Map<string, Set<string>>> {
         const deletedTargets = new Map<string, Set<string>>();
-        const keys = targets
-            .filter(target => target.targetAuthorPubkey && target.targetEventId)
-            .map(target => [target.targetAuthorPubkey, target.targetEventId]);
+        const seen = new Set<string>();
+        const keys: Array<[string, string]> = [];
+        for (const target of targets) {
+            if (!target.targetAuthorPubkey || !target.targetEventId) continue;
+            const dedupeKey = `${target.targetAuthorPubkey}\n${target.targetEventId}`;
+            if (seen.has(dedupeKey)) continue;
+            seen.add(dedupeKey);
+            keys.push([target.targetAuthorPubkey, target.targetEventId]);
+        }
         if (keys.length === 0) return deletedTargets;
 
+        // targetVerified / targetAuthorPubkey / targetEventId live on the projection row;
+        // skipping db.events hydration avoids unnecessary reads and liveQuery subscriptions on db.events.
         const rows = await this.db.postHistoryDeletionRequests
             .where("[targetAuthorPubkey+targetEventId]").anyOf(keys).toArray();
-        const records = await eventRecords(this.db, "postHistoryDeletionRequests").hydrate(rows);
-        for (const record of records) {
-            if (isPostHistoryDeletionTargetVerified(record)) {
-                addDeletedTarget(deletedTargets, record);
+        for (const row of rows) {
+            if (isPostHistoryDeletionTargetVerified(row)) {
+                addDeletedTarget(deletedTargets, row);
             }
         }
 
@@ -282,8 +290,10 @@ export class DexiePostHistoryDeletionRequestsRepository implements PostHistoryDe
             this.db.postHistory,
             this.db.sensitivePayloads,
             async () => {
-                const suppliedTarget = input.targetEvent ? attestFullyVerifiedPostHistoryRawEvent(input.targetEvent)?.event : null;
                 const storedTargetRecord = await eventRecords(this.db, "postHistory").get(targetEventIds[0]!);
+                const suppliedTarget = !storedTargetRecord && input.targetEvent
+                    ? attestFullyVerifiedPostHistoryRawEvent(input.targetEvent)?.event
+                    : null;
                 const targetRecord = storedTargetRecord
                     ?? (suppliedTarget && suppliedTarget.id === targetEventIds[0] ? {
                         eventId: suppliedTarget.id, pubkeyHex: suppliedTarget.pubkey,
@@ -301,10 +311,17 @@ export class DexiePostHistoryDeletionRequestsRepository implements PostHistoryDe
                 }
 
                 const structure = targetRecord.rawEvent as NostrEvent;
-                const reference = isFullyVerifiedEvent(structure)
+                const rawReference = isSignedNostrEvent(structure)
                     ? getSensitivePayloadReference(structure)
                     : null;
+                const reference = rawReference && isFullyVerifiedEvent(structure)
+                    ? rawReference
+                    : null;
                 const associatedPayloadId = reference?.eventId;
+                let payloadRecordToMarkDeleted: Awaited<
+                    ReturnType<ReturnType<typeof eventRecords<"sensitivePayloads">>["get"]>
+                > | undefined;
+                const candidateRecords: PostHistoryDeletionRequestRecord[] = [];
                 for (const targetEventId of targetEventIds) {
                     let targetVerified = false;
                     if (targetEventId === targetRecord.eventId) {
@@ -326,6 +343,9 @@ export class DexiePostHistoryDeletionRequestsRepository implements PostHistoryDe
                                 id: targetEventId,
                                 pubkey: targetRecord.pubkeyHex,
                             });
+                        if (targetVerified) {
+                            payloadRecordToMarkDeleted = payloadRecord;
+                        }
                     }
                     if (!targetVerified) continue;
 
@@ -337,23 +357,29 @@ export class DexiePostHistoryDeletionRequestsRepository implements PostHistoryDe
                         fetchedAt,
                     }, this.now);
                     nextRecord.rawEventVerification = { ...VALID_RAW_EVENT_VERIFICATION };
-                    const existingRecord = await eventRecords(this.db, "postHistoryDeletionRequests").get(nextRecord.id);
-                    const mergedRecord = existingRecord
-                        ? mergeDeletionRequestRecord(existingRecord, nextRecord, this.now)
-                        : nextRecord;
-                    await eventRecords(this.db, "postHistoryDeletionRequests").put(mergedRecord);
+                    candidateRecords.push(nextRecord);
+                }
 
-                    if (targetEventId === associatedPayloadId) {
-                        const payloadRecord = await eventRecords(this.db, "sensitivePayloads").get(targetEventId);
-                        if (payloadRecord) {
-                            await eventRecords(this.db, "sensitivePayloads").put({
-                                ...payloadRecord,
-                                deletedAt: input.deletedAt,
-                                deletionEventId: deletionEvent.id,
-                                updatedAt: this.now(),
-                            });
-                        }
-                    }
+                if (candidateRecords.length > 0) {
+                    const existingRecords = await eventRecords(this.db, "postHistoryDeletionRequests").bulkGet(
+                        candidateRecords.map((record) => record.id),
+                    );
+                    const recordsToPut = candidateRecords.map((nextRecord, index) => {
+                        const existingRecord = existingRecords[index];
+                        return existingRecord
+                            ? mergeDeletionRequestRecord(existingRecord, nextRecord, this.now)
+                            : nextRecord;
+                    });
+                    await eventRecords(this.db, "postHistoryDeletionRequests").bulkPut(recordsToPut);
+                }
+
+                if (payloadRecordToMarkDeleted) {
+                    await eventRecords(this.db, "sensitivePayloads").put({
+                        ...payloadRecordToMarkDeleted,
+                        deletedAt: input.deletedAt,
+                        deletionEventId: deletionEvent.id,
+                        updatedAt: this.now(),
+                    });
                 }
 
                 if (
@@ -462,11 +488,13 @@ export class DexiePostHistoryDeletionRequestsRepository implements PostHistoryDe
                 }
             });
 
-            const mergedRecords = nextRecords.map((record) => {
+            const recordsToWrite: PostHistoryDeletionRequestRecord[] = [];
+            for (const record of nextRecords) {
                 const existingRecord = existingRecordsById.get(record.id);
                 if (!existingRecord) {
                     insertedCount += 1;
-                    return record;
+                    recordsToWrite.push(record);
+                    continue;
                 }
 
                 const mergedRecord = mergeDeletionRequestRecord(
@@ -476,14 +504,15 @@ export class DexiePostHistoryDeletionRequestsRepository implements PostHistoryDe
                 );
                 if (hasMaterialDeletionRequestChanges(existingRecord, mergedRecord)) {
                     updatedCount += 1;
+                    recordsToWrite.push(mergedRecord);
                 } else {
                     unchangedCount += 1;
                 }
+            }
 
-                return mergedRecord;
-            });
-
-            await eventRecords(this.db, "postHistoryDeletionRequests").bulkPut(mergedRecords);
+            if (recordsToWrite.length > 0) {
+                await eventRecords(this.db, "postHistoryDeletionRequests").bulkPut(recordsToWrite);
+            }
         });
 
         return {
@@ -651,35 +680,52 @@ export class DexiePostHistoryDeletionRequestsRepository implements PostHistoryDe
                     await eventRecords(this.db, "postHistoryDeletionRequests").bulkPut(mergedRecords);
                 }
 
-                for (const targetEventId of targetEventIds) {
+                const eligibleTargetIds = targetEventIds.filter((targetEventId) => {
                     const targetRecord = targetRecordsById.get(targetEventId);
-                    if (
-                        !targetRecord
-                        || !isSupportedPostHistoryDeletionTargetKind(targetRecord.kind)
-                        || targetRecord.deletedAt !== undefined
-                    ) {
-                        continue;
-                    }
+                    return !!targetRecord
+                        && isSupportedPostHistoryDeletionTargetKind(targetRecord.kind)
+                        && targetRecord.deletedAt === undefined;
+                });
 
-                    const deletionRequests = await this.db.postHistoryDeletionRequests
+                if (eligibleTargetIds.length > 0) {
+                    const deletionRequestRows = await this.db.postHistoryDeletionRequests
                         .where("targetEventId")
-                        .equals(targetEventId)
-                        .toArray().then(rows => eventRecords(this.db, "postHistoryDeletionRequests").hydrate(rows));
-                    const applicableRequest = deletionRequests
-                        .filter((record) => isPostHistoryDeletionTargetVerified(record)
-                            && record.targetAuthorPubkey === targetRecord.pubkeyHex
-                            && record.deletionEventPubkey === targetRecord.pubkeyHex)
-                        .sort(comparePostHistoryDeletionRequests)[0];
-                    if (!applicableRequest) {
-                        continue;
+                        .anyOf(eligibleTargetIds)
+                        .toArray();
+                    const requestsByTargetId = new Map<string, typeof deletionRequestRows>();
+                    for (const row of deletionRequestRows) {
+                        const list = requestsByTargetId.get(row.targetEventId);
+                        if (list) {
+                            list.push(row);
+                        } else {
+                            requestsByTargetId.set(row.targetEventId, [row]);
+                        }
                     }
 
-                    const deletionState = toPostHistoryDeletionState(applicableRequest);
-                    await eventRecords(this.db, "postHistory").update(targetEventId, {
-                        ...deletionState,
-                        updatedAt: this.now(),
-                    });
-                    appliedDeletionCount += 1;
+                    const updatedTargetRecords: PostHistoryRecord[] = [];
+                    for (const targetEventId of eligibleTargetIds) {
+                        const targetRecord = targetRecordsById.get(targetEventId)!;
+                        const deletionRequests = requestsByTargetId.get(targetEventId) ?? [];
+                        const applicableRequest = deletionRequests
+                            .filter((record) => isPostHistoryDeletionTargetVerified(record)
+                                && record.targetAuthorPubkey === targetRecord.pubkeyHex
+                                && record.deletionEventPubkey === targetRecord.pubkeyHex)
+                            .sort(comparePostHistoryDeletionRequests)[0];
+                        if (!applicableRequest) {
+                            continue;
+                        }
+
+                        updatedTargetRecords.push({
+                            ...targetRecord,
+                            ...toPostHistoryDeletionState(applicableRequest),
+                            updatedAt: this.now(),
+                        });
+                    }
+
+                    if (updatedTargetRecords.length > 0) {
+                        await eventRecords(this.db, "postHistory").bulkPut(updatedTargetRecords);
+                        appliedDeletionCount += updatedTargetRecords.length;
+                    }
                 }
                 await assertPostHistoryLocalWriteCurrent(this.db, input.localWriteScope);
             },

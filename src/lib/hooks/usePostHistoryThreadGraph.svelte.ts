@@ -84,6 +84,7 @@ import {
     isDeletedThreadGraphEvent,
     keepVisibleThreadGraphItems,
     removeThreadGraphEventFromRelations,
+    removeThreadGraphEventsFromRelations,
 } from "../postHistoryThreadGraphDeletionState";
 import {
     applyCachedChildInteractionBatch,
@@ -195,13 +196,17 @@ interface UsePostHistoryThreadGraphParams {
     getPubkeyHex: () => string | null | undefined;
     getRxNostr: () => RxNostr | undefined;
     getRelayConfig: () => RelayConfig | null | undefined;
-    postHistoryRepositoryImpl?: Pick<PostHistoryRepository, "getByEventId" | "markDeleted">;
+    postHistoryRepositoryImpl?: Pick<PostHistoryRepository, "getByEventId" | "markDeleted">
+        & Partial<Pick<PostHistoryRepository, "getDeletedEventIds">>;
     directReplyRecordsAdapterImpl?: PostHistoryDirectReplyRecordsAdapter;
     reactionRecordsAdapterImpl?: PostHistoryReactionRecordsAdapter;
     childInteractionsRepositoryImpl?: Pick<
         PostHistoryChildInteractionsRepository,
         "upsertChildInteractions" | "deleteChildInteractionByEventId"
-    > & Partial<Pick<PostHistoryChildInteractionsRepository, "getChildInteractionsForParents">>;
+    > & Partial<Pick<
+        PostHistoryChildInteractionsRepository,
+        "getChildInteractionsForParents" | "deleteChildInteractionsByEventIds"
+    >>;
     deletionRequestsRepositoryImpl?: Pick<
         PostHistoryDeletionRequestsRepository,
         "getDeletedTargets" | "upsertValidDeletionRequests"
@@ -1025,6 +1030,41 @@ export function usePostHistoryThreadGraph({
         }
     }
 
+    function removeEventIdsFromChildren(eventIds: ReadonlySet<string>): void {
+        if (eventIds.size === 0) {
+            return;
+        }
+
+        const next = removeThreadGraphEventsFromRelations(
+            { childrenByParentId, parentByChildId },
+            eventIds,
+        );
+
+        if (next.childrenByParentId !== childrenByParentId) {
+            childrenByParentId = next.childrenByParentId;
+        }
+
+        if (next.parentByChildId !== parentByChildId) {
+            parentByChildId = next.parentByChildId;
+        }
+    }
+
+    async function purgeDeletedChildInteractions(eventIds: string[]): Promise<void> {
+        const uniqueIds = Array.from(new Set(eventIds.filter((eventId) => !!eventId)));
+        if (uniqueIds.length === 0) {
+            return;
+        }
+
+        if (childInteractionsRepositoryImpl.deleteChildInteractionsByEventIds) {
+            await childInteractionsRepositoryImpl.deleteChildInteractionsByEventIds(uniqueIds);
+            return;
+        }
+
+        for (const eventId of uniqueIds) {
+            await childInteractionsRepositoryImpl.deleteChildInteractionByEventId(eventId);
+        }
+    }
+
     async function isHiddenOrDeletedEvent(
         event: NostrEvent,
         options: { checkPostHistoryRepository?: boolean } = {},
@@ -1057,12 +1097,18 @@ export function usePostHistoryThreadGraph({
 
     async function applyDeletedTargets(deletedTargets: Map<string, Set<string>>): Promise<void> {
         hideDeletedTargets(deletedTargets);
+        const allDeletedIds = new Set<string>();
         for (const eventIds of deletedTargets.values()) {
             for (const eventId of eventIds) {
-                removeEventIdFromChildren(eventId);
-                await childInteractionsRepositoryImpl.deleteChildInteractionByEventId(eventId);
+                allDeletedIds.add(eventId);
             }
         }
+        if (allDeletedIds.size === 0) {
+            return;
+        }
+
+        removeEventIdsFromChildren(allDeletedIds);
+        await purgeDeletedChildInteractions(Array.from(allDeletedIds));
     }
 
     async function loadDeletedTargetsFromRepository(events: NostrEvent[]): Promise<void> {
@@ -1143,18 +1189,88 @@ export function usePostHistoryThreadGraph({
     async function filterVisibleReplyEvents(
         events: NostrEvent[],
     ): Promise<NostrEvent[]> {
+        if (events.length === 0) {
+            return [];
+        }
+
         await loadDeletedTargetsFromRepository(events);
-        const visibleEvents: NostrEvent[] = [];
+        const candidateEvents: NostrEvent[] = [];
+        const hiddenEventIdsToPurge: string[] = [];
         for (const event of events) {
-            if (await isHiddenOrDeletedEvent(event)) {
-                await childInteractionsRepositoryImpl.deleteChildInteractionByEventId(event.id);
+            if (!event?.id) {
                 continue;
             }
 
-            visibleEvents.push(event);
+            if (isDeletedEvent(event.pubkey, event.id)) {
+                hiddenEventIdsToPurge.push(event.id);
+                continue;
+            }
+
+            candidateEvents.push(event);
         }
 
-        return visibleEvents;
+        if (candidateEvents.length > 0) {
+            if (postHistoryRepositoryImpl.getDeletedEventIds) {
+                let deletedPostIds = new Set<string>();
+                try {
+                    deletedPostIds = await postHistoryRepositoryImpl.getDeletedEventIds(
+                        candidateEvents.map((event) => event.id),
+                    );
+                } catch {
+                    // If the history lookup fails, keep the events visible; network/cache errors are handled elsewhere.
+                }
+
+                if (deletedPostIds.size > 0) {
+                    const newlyHiddenTargets = new Map<string, Set<string>>();
+                    const newlyDeletedIds = new Set<string>();
+                    for (const event of candidateEvents) {
+                        if (!deletedPostIds.has(event.id)) {
+                            continue;
+                        }
+
+                        let authorIds = newlyHiddenTargets.get(event.pubkey);
+                        if (!authorIds) {
+                            authorIds = new Set<string>();
+                            newlyHiddenTargets.set(event.pubkey, authorIds);
+                        }
+                        authorIds.add(event.id);
+                        newlyDeletedIds.add(event.id);
+                        hiddenEventIdsToPurge.push(event.id);
+                    }
+
+                    hideDeletedTargets(newlyHiddenTargets);
+                    removeEventIdsFromChildren(newlyDeletedIds);
+                }
+
+                if (hiddenEventIdsToPurge.length > 0) {
+                    await purgeDeletedChildInteractions(hiddenEventIdsToPurge);
+                }
+
+                return candidateEvents.filter((event) => !deletedPostIds.has(event.id));
+            }
+
+            const visibleEvents: NostrEvent[] = [];
+            for (const event of candidateEvents) {
+                if (await isHiddenOrDeletedEvent(event)) {
+                    hiddenEventIdsToPurge.push(event.id);
+                    continue;
+                }
+
+                visibleEvents.push(event);
+            }
+
+            if (hiddenEventIdsToPurge.length > 0) {
+                await purgeDeletedChildInteractions(hiddenEventIdsToPurge);
+            }
+
+            return visibleEvents;
+        }
+
+        if (hiddenEventIdsToPurge.length > 0) {
+            await purgeDeletedChildInteractions(hiddenEventIdsToPurge);
+        }
+
+        return [];
     }
 
     async function filterVisibleReplyRecords(
@@ -2311,9 +2427,7 @@ export function usePostHistoryThreadGraph({
                 });
 
                 if (invalidDirectReplyRecordIds.length > 0) {
-                    await Promise.all(invalidDirectReplyRecordIds.map((eventId) =>
-                        childInteractionsRepositoryImpl.deleteChildInteractionByEventId(eventId),
-                    ));
+                    await purgeDeletedChildInteractions(invalidDirectReplyRecordIds);
                     if (!ensureActive()) {
                         return;
                     }

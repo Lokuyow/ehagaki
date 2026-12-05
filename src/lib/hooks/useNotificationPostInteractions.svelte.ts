@@ -29,37 +29,82 @@ export function useNotificationPostInteractions(props: () => NotificationDialogP
     let disposed = false;
     const activeInput = active; active = () => !disposed && activeInput();
     onDestroy(() => { disposed = true; });
-    let registrations = $state.raw<Record<string, DeletionTarget>>({});
+    const registrationsById = new Map<string, { targetKey: string; target: DeletionTarget }>();
+    const targetRefCounts = new Map<string, { count: number; target: { targetEventId: string; targetAuthorPubkey: string } }>();
+    let watchedTargetsVersion = $state(0);
     let previews = $state.raw<Record<string, NotificationPreviewEntry>>({});
     let preview: NotificationPreviewSupport | null = null;
-    let deleted = $state.raw<Set<string>>(new Set());
+    const deleted = $state<Record<string, true>>({});
     const operations = usePostEventOperations(() => props().rxNostr, active, () => `${props().pubkeyHex}:${JSON.stringify(props().relayConfig)}`);
     // Cards register as they come into view; the query only restarts when the
     // set of watched targets changes, not on every registration object.
-    const targetKey = $derived([...new Set(Object.values(registrations).map(post => `${post.eventId}\n${post.pubkeyHex}`))].sort().join('\n\n'));
     $effect(() => {
-        const watched = targetKey;
-        if (!active() || !watched) return;
-        const targets = untrack(() => watched.split('\n\n').map(item => {
-            const [targetEventId, targetAuthorPubkey] = item.split('\n');
-            return { targetEventId, targetAuthorPubkey };
-        }));
+        watchedTargetsVersion;
+        if (!active() || targetRefCounts.size === 0) return;
+        const targets = untrack(() => Array.from(targetRefCounts.values(), entry => entry.target));
         let current = true;
         const sub = liveQuery(() => deletions.getDeletedTargets(targets)).subscribe(map => {
-            if (current) { const next = new Set([...map.values()].flatMap(ids => [...ids])); if (next.size !== deleted.size || [...next].some(id => !deleted.has(id))) deleted = next; }
+            if (!current) return;
+            const next = new Set<string>();
+            for (const ids of map.values()) {
+                for (const id of ids) next.add(id);
+            }
+            for (const id of Object.keys(deleted)) {
+                if (!next.has(id)) delete deleted[id];
+            }
+            for (const id of next) {
+                if (!deleted[id]) deleted[id] = true;
+            }
         });
         return () => { current = false; sub.unsubscribe(); };
     });
     onDestroy(() => operations.reset());
     const api = { operations, active, props,
-        isDeleted: (id: string) => deleted.has(id),
+        isDeleted: (id: string) => !!deleted[id],
         register(id: string, post: DeletionTarget) {
-            const previous = registrations[id];
-            if (previous?.eventId === post.eventId && previous.pubkeyHex === post.pubkeyHex) return;
-            registrations = { ...registrations, [id]: { eventId: post.eventId, pubkeyHex: post.pubkeyHex } };
+            const nextKey = `${post.eventId}\n${post.pubkeyHex}`;
+            const previous = registrationsById.get(id);
+            if (previous?.targetKey === nextKey) return;
+            let targetsChanged = false;
+            if (previous) {
+                const prevEntry = targetRefCounts.get(previous.targetKey);
+                if (prevEntry) {
+                    if (prevEntry.count <= 1) {
+                        targetRefCounts.delete(previous.targetKey);
+                        targetsChanged = true;
+                    } else {
+                        prevEntry.count -= 1;
+                    }
+                }
+            }
+            registrationsById.set(id, { targetKey: nextKey, target: { eventId: post.eventId, pubkeyHex: post.pubkeyHex } });
+            const nextEntry = targetRefCounts.get(nextKey);
+            if (nextEntry) {
+                nextEntry.count += 1;
+            } else {
+                targetRefCounts.set(nextKey, {
+                    count: 1,
+                    target: { targetEventId: post.eventId, targetAuthorPubkey: post.pubkeyHex },
+                });
+                targetsChanged = true;
+            }
+            if (targetsChanged) watchedTargetsVersion += 1;
         },
-        unregister(id: string) { if (!(id in registrations)) return; const next = { ...registrations }; delete next[id]; registrations = next; },
-        deleted(id: string) { deleted = new Set([...deleted, id]); },
+        unregister(id: string) {
+            const previous = registrationsById.get(id);
+            if (!previous) return;
+            registrationsById.delete(id);
+            const entry = targetRefCounts.get(previous.targetKey);
+            if (entry) {
+                if (entry.count <= 1) {
+                    targetRefCounts.delete(previous.targetKey);
+                    watchedTargetsVersion += 1;
+                } else {
+                    entry.count -= 1;
+                }
+            }
+        },
+        deleted(id: string) { if (id && !deleted[id]) deleted[id] = true; },
         get previews() { return previews; },
         registerPreview(entry: NotificationPreviewEntry) {
             const previous = previews[entry.eventId];

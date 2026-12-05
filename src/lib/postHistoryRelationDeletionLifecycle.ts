@@ -82,6 +82,7 @@ export interface RelationDeletionCleanupResult {
 
 export interface RelationDeletionCleanupDeps {
     getRecords: (parentEventId: string) => Promise<PostHistoryChildInteractionRecord[]>;
+    getRecordsForParents?: (parentEventIds: string[]) => Promise<PostHistoryChildInteractionRecord[]>;
     deletionFetchService?: Pick<PostHistoryDeletionFetchService, "fetchDeletionRequests">;
     deletionRequestsRepository?: Pick<
         PostHistoryDeletionRequestsRepository,
@@ -90,7 +91,10 @@ export interface RelationDeletionCleanupDeps {
     childInteractionsRepository?: Pick<
         PostHistoryChildInteractionsRepository,
         "deleteChildInteractionByEventId"
-    >;
+    > & Partial<Pick<
+        PostHistoryChildInteractionsRepository,
+        "deleteChildInteractionsByEventIds"
+    >>;
 }
 
 interface RelationCleanupItem {
@@ -133,12 +137,14 @@ function toDeletedEventIds(
 
 export class RelationDeletionCleanup {
     private getRecords: RelationDeletionCleanupDeps["getRecords"];
+    private getRecordsForParents: RelationDeletionCleanupDeps["getRecordsForParents"];
     private deletionFetchService: NonNullable<RelationDeletionCleanupDeps["deletionFetchService"]>;
     private deletionRequestsRepository: NonNullable<RelationDeletionCleanupDeps["deletionRequestsRepository"]>;
     private childInteractionsRepository: NonNullable<RelationDeletionCleanupDeps["childInteractionsRepository"]>;
 
     constructor(deps: RelationDeletionCleanupDeps) {
         this.getRecords = deps.getRecords;
+        this.getRecordsForParents = deps.getRecordsForParents;
         this.deletionFetchService = deps.deletionFetchService ?? postHistoryDeletionFetchService;
         this.deletionRequestsRepository =
             deps.deletionRequestsRepository ?? postHistoryDeletionRequestsRepository;
@@ -243,6 +249,38 @@ export class RelationDeletionCleanup {
             ? new Set(targetEventIds)
             : null;
 
+        if (this.getRecordsForParents) {
+            const recordsByParentEventId = new Map<string, PostHistoryChildInteractionRecord[]>();
+            const allRecords = await this.getRecordsForParents(parentEventIds);
+            for (const record of allRecords) {
+                const list = recordsByParentEventId.get(record.parentEventId);
+                if (list) {
+                    list.push(record);
+                } else {
+                    recordsByParentEventId.set(record.parentEventId, [record]);
+                }
+            }
+            for (const parentEventId of parentEventIds) {
+                const records = recordsByParentEventId.get(parentEventId) ?? [];
+                for (const record of records) {
+                    if (
+                        allowedTargetEventIdSet
+                        && !allowedTargetEventIdSet.has(record.eventId)
+                    ) {
+                        continue;
+                    }
+
+                    items.push({
+                        parentEventId,
+                        record,
+                        targetEvent: toTargetEvent(record),
+                    });
+                }
+            }
+
+            return items;
+        }
+
         for (const parentEventId of parentEventIds) {
             const records = await this.getRecords(parentEventId);
             for (const record of records) {
@@ -294,7 +332,17 @@ export class RelationDeletionCleanup {
     }
 
     private async purgeDeletedCache(eventIds: string[]): Promise<void> {
-        for (const eventId of normalizeNonEmptyEventIds(eventIds)) {
+        const uniqueIds = normalizeNonEmptyEventIds(eventIds);
+        if (uniqueIds.length === 0) {
+            return;
+        }
+
+        if (this.childInteractionsRepository.deleteChildInteractionsByEventIds) {
+            await this.childInteractionsRepository.deleteChildInteractionsByEventIds(uniqueIds);
+            return;
+        }
+
+        for (const eventId of uniqueIds) {
             await this.childInteractionsRepository.deleteChildInteractionByEventId(eventId);
         }
     }
@@ -335,6 +383,7 @@ export interface RelationDeletionConsistencyResult<StatePatch> {
 
 export interface RelationDeletionConsistencyDeps<Candidate, StateRecord, StatePatch> {
     getRecords: (parentEventId: string) => Promise<PostHistoryChildInteractionRecord[]>;
+    getRecordsForParents?: (parentEventIds: string[]) => Promise<PostHistoryChildInteractionRecord[]>;
     toTarget: (candidate: Candidate) => RelationLifecycleTarget;
     hasInFlightRequest: (requestKey: string) => boolean;
     buildFailedStatePatch: (candidate: Candidate, state: StateRecord) => StatePatch;
@@ -342,7 +391,10 @@ export interface RelationDeletionConsistencyDeps<Candidate, StateRecord, StatePa
     childInteractionsRepository?: Pick<
         PostHistoryChildInteractionsRepository,
         "deleteChildInteractionByEventId"
-    >;
+    > & Partial<Pick<
+        PostHistoryChildInteractionsRepository,
+        "deleteChildInteractionsByEventIds"
+    >>;
 }
 
 function emptyConsistencyResult<StatePatch>(): RelationDeletionConsistencyResult<StatePatch> {
@@ -361,10 +413,7 @@ export class RelationDeletionConsistency<
 > {
     private deps: RelationDeletionConsistencyDeps<Candidate, StateRecord, StatePatch>;
     private deletionRequestsRepository: Pick<PostHistoryDeletionRequestsRepository, "getDeletedTargets">;
-    private childInteractionsRepository: Pick<
-        PostHistoryChildInteractionsRepository,
-        "deleteChildInteractionByEventId"
-    >;
+    private childInteractionsRepository: NonNullable<RelationDeletionConsistencyDeps<Candidate, StateRecord, StatePatch>["childInteractionsRepository"]>;
 
     constructor(deps: RelationDeletionConsistencyDeps<Candidate, StateRecord, StatePatch>) {
         this.deps = deps;
@@ -390,8 +439,20 @@ export class RelationDeletionConsistency<
             targets.map((target) => target.parentEventId),
         );
         const recordsByParentEventId = new Map<string, PostHistoryChildInteractionRecord[]>();
-        for (const parentEventId of uniqueParentEventIds) {
-            recordsByParentEventId.set(parentEventId, await this.deps.getRecords(parentEventId));
+        if (this.deps.getRecordsForParents) {
+            const allRecords = await this.deps.getRecordsForParents(uniqueParentEventIds);
+            for (const record of allRecords) {
+                const list = recordsByParentEventId.get(record.parentEventId);
+                if (list) {
+                    list.push(record);
+                } else {
+                    recordsByParentEventId.set(record.parentEventId, [record]);
+                }
+            }
+        } else {
+            for (const parentEventId of uniqueParentEventIds) {
+                recordsByParentEventId.set(parentEventId, await this.deps.getRecords(parentEventId));
+            }
         }
         if (!isActive()) {
             return emptyConsistencyResult();
@@ -417,6 +478,7 @@ export class RelationDeletionConsistency<
         );
 
         const deletedEventIds: string[] = [];
+        const eventIdsToPurge: string[] = [];
         const correctedRequestKeys: string[] = [];
         const resolvedRequestKeys: string[] = [];
         const statePatches: StatePatch[] = [];
@@ -435,9 +497,7 @@ export class RelationDeletionConsistency<
 
             let nextRowExists = rowExists;
             if (deletionRequestExists && rowExists) {
-                await this.childInteractionsRepository.deleteChildInteractionByEventId(
-                    target.targetEventId,
-                );
+                eventIdsToPurge.push(target.targetEventId);
                 nextRowExists = false;
                 correctedRequestKeys.push(candidate.requestKey);
                 deletedEventIds.push(target.targetEventId);
@@ -466,6 +526,17 @@ export class RelationDeletionConsistency<
             }
 
             statePatches.push(this.deps.buildFailedStatePatch(candidate, currentState));
+        }
+
+        const uniqueIdsToPurge = normalizeNonEmptyEventIds(eventIdsToPurge);
+        if (uniqueIdsToPurge.length > 0) {
+            if (this.childInteractionsRepository.deleteChildInteractionsByEventIds) {
+                await this.childInteractionsRepository.deleteChildInteractionsByEventIds(uniqueIdsToPurge);
+            } else {
+                for (const eventId of uniqueIdsToPurge) {
+                    await this.childInteractionsRepository.deleteChildInteractionByEventId(eventId);
+                }
+            }
         }
 
         return {

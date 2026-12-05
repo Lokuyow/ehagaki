@@ -31,7 +31,8 @@ export interface VerifyPostHistoryReactionDeletionConsistencyResult {
 }
 
 export interface PostHistoryReactionDeletionConsistencyServiceDeps {
-    reactionRecordsAdapter?: Pick<PostHistoryReactionRecordsAdapter, "getReactionRecords">;
+    reactionRecordsAdapter?: Pick<PostHistoryReactionRecordsAdapter, "getReactionRecords">
+        & Partial<Pick<PostHistoryReactionRecordsAdapter, "getReactionRecordsForParents">>;
     deletionRequestsRepository?: Pick<
         PostHistoryDeletionRequestsRepository,
         "getDeletedTargets"
@@ -39,7 +40,10 @@ export interface PostHistoryReactionDeletionConsistencyServiceDeps {
     childInteractionsRepository?: Pick<
         PostHistoryChildInteractionsRepository,
         "deleteChildInteractionByEventId"
-    >;
+    > & Partial<Pick<
+        PostHistoryChildInteractionsRepository,
+        "deleteChildInteractionsByEventIds"
+    >>;
 }
 
 function buildFailedStatePatch(
@@ -66,8 +70,12 @@ export class PostHistoryReactionDeletionConsistencyService {
 
     constructor(deps: PostHistoryReactionDeletionConsistencyServiceDeps = {}) {
         const recordsAdapter = deps.reactionRecordsAdapter ?? postHistoryReactionRecordsAdapter;
+        const getReactionRecordsForParents = recordsAdapter.getReactionRecordsForParents;
         this.consistency = new RelationDeletionConsistency({
             getRecords: (parentEventId) => recordsAdapter.getReactionRecords(parentEventId),
+            getRecordsForParents: getReactionRecordsForParents
+                ? (parentEventIds) => getReactionRecordsForParents.call(recordsAdapter, parentEventIds)
+                : undefined,
             toTarget: (candidate) => ({
                 requestKey: candidate.requestKey,
                 parentEventId: candidate.parentEventId,
