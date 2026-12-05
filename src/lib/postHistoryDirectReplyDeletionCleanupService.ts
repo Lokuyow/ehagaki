@@ -5,7 +5,7 @@ import {
     postHistoryDirectReplyRecordsAdapter,
     type PostHistoryDirectReplyRecordsAdapter,
 } from "./postHistoryChildInteractionsAdapter";
-import type { PostHistoryChildInteractionsRepository } from "./storage/postHistoryChildInteractionsRepository";
+import type { ChildInteractionCachePurger } from "./postHistoryChildInteractionCache";
 import {
     RelationDeletionCleanup,
     type RelationDeletionCleanupResult,
@@ -36,13 +36,7 @@ export interface PostHistoryDirectReplyDeletionCleanupServiceDeps {
         PostHistoryDeletionRequestsRepository,
         "getDeletedTargets" | "upsertValidDeletionRequests"
     >;
-    childInteractionsRepository?: Pick<
-        PostHistoryChildInteractionsRepository,
-        "deleteChildInteractionByEventId"
-    > & Partial<Pick<
-        PostHistoryChildInteractionsRepository,
-        "deleteChildInteractionsByEventIds"
-    >>;
+    childInteractionsRepository?: ChildInteractionCachePurger;
 }
 
 export function toDirectReplyDeletionCleanupResult(

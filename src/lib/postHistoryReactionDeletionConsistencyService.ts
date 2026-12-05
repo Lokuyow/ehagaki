@@ -6,7 +6,7 @@ import {
     type PostHistoryReactionRecordsAdapter,
 } from "./postHistoryChildInteractionsAdapter";
 import type { PostHistoryDeletionRequestsRepository } from "./storage/postHistoryDeletionRequestsRepository";
-import type { PostHistoryChildInteractionsRepository } from "./storage/postHistoryChildInteractionsRepository";
+import type { ChildInteractionCachePurger } from "./postHistoryChildInteractionCache";
 import type {
     SavePostHistoryReactionLifecycleStateInput,
 } from "./storage/postHistoryReactionDeletionStateRepository";
@@ -37,13 +37,7 @@ export interface PostHistoryReactionDeletionConsistencyServiceDeps {
         PostHistoryDeletionRequestsRepository,
         "getDeletedTargets"
     >;
-    childInteractionsRepository?: Pick<
-        PostHistoryChildInteractionsRepository,
-        "deleteChildInteractionByEventId"
-    > & Partial<Pick<
-        PostHistoryChildInteractionsRepository,
-        "deleteChildInteractionsByEventIds"
-    >>;
+    childInteractionsRepository?: ChildInteractionCachePurger;
 }
 
 function buildFailedStatePatch(

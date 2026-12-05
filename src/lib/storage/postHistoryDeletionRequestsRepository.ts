@@ -32,6 +32,7 @@ import {
     type EHagakiDB,
     type PostHistoryDeletionRequestRecord,
     type PostHistoryRecord,
+    type SensitivePayloadRecord,
 } from "./ehagakiDb";
 
 export interface PostHistoryDeletionTarget {
@@ -318,9 +319,7 @@ export class DexiePostHistoryDeletionRequestsRepository implements PostHistoryDe
                     ? rawReference
                     : null;
                 const associatedPayloadId = reference?.eventId;
-                let payloadRecordToMarkDeleted: Awaited<
-                    ReturnType<ReturnType<typeof eventRecords<"sensitivePayloads">>["get"]>
-                > | undefined;
+                let payloadRecordToMarkDeleted: SensitivePayloadRecord | undefined;
                 const candidateRecords: PostHistoryDeletionRequestRecord[] = [];
                 for (const targetEventId of targetEventIds) {
                     let targetVerified = false;

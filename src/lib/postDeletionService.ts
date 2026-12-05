@@ -86,6 +86,13 @@ export interface PostDeletionServiceDeps {
 
 type SupportedPostKind = (typeof POST_DELETION_SUPPORTED_KINDS)[number];
 
+/** A verified kind:36 payload deleted together with its structure event. */
+interface AssociatedPayload {
+    id: string;
+    acceptedRelays?: string[];
+    fetchedRelays?: string[];
+}
+
 type DeletionRequestTemplate = {
     kind: 5;
     pubkey: string;
@@ -295,6 +302,9 @@ export class PostDeletionService {
         const candidateReference = isSignedNostrEvent(rawStructure)
             ? getSensitivePayloadReference(rawStructure)
             : null;
+        // Full signature verification runs at most once and only when needed:
+        // before publishing for a `c` payload reference, otherwise for the
+        // local save after publishing.
         let targetVerifiedResult: boolean | undefined;
         const getVerifiedTargetEvent = (): NostrEvent | undefined => {
             if (targetVerifiedResult === undefined) {
@@ -303,11 +313,7 @@ export class PostDeletionService {
             return targetVerifiedResult ? rawStructure : undefined;
         };
 
-        let associatedPayload: {
-            id: string;
-            acceptedRelays?: string[];
-            fetchedRelays?: string[];
-        } | undefined;
+        let associatedPayload: AssociatedPayload | undefined;
         let sensitivePayloadOmitted = false;
         if (candidateReference) {
             const verifiedStructure = getVerifiedTargetEvent();
@@ -436,11 +442,7 @@ export class PostDeletionService {
         rxNostr: RxNostr,
         structure: NostrEvent,
         reference: SensitivePayloadReference,
-    ): Promise<{
-        id: string;
-        acceptedRelays?: string[];
-        fetchedRelays?: string[];
-    } | undefined> {
+    ): Promise<AssociatedPayload | undefined> {
         if (structure.id !== post.eventId || structure.pubkey !== post.pubkeyHex) {
             return undefined;
         }

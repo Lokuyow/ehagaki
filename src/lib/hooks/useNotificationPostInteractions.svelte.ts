@@ -4,7 +4,11 @@ import type { NotificationDialogProps } from '../notificationDialogTypes';
 import type { PostHistoryRecord } from '../storage/ehagakiDb';
 import { usePostEventOperations } from './usePostEventOperations.svelte';
 import type { usePostHistoryEmojiState } from './usePostHistoryEmojiState.svelte';
-import { postHistoryDeletionRequestsRepository as deletions } from '../storage/postHistoryDeletionRequestsRepository';
+import {
+    postHistoryDeletionRequestsRepository as deletions,
+    type PostHistoryDeletionTarget,
+} from '../storage/postHistoryDeletionRequestsRepository';
+import { RefCountedTargetRegistry } from '../refCountedTargetRegistry';
 
 type DeletionTarget = Pick<PostHistoryRecord, 'eventId' | 'pubkeyHex'>;
 
@@ -29,19 +33,20 @@ export function useNotificationPostInteractions(props: () => NotificationDialogP
     let disposed = false;
     const activeInput = active; active = () => !disposed && activeInput();
     onDestroy(() => { disposed = true; });
-    const registrationsById = new Map<string, { targetKey: string; target: DeletionTarget }>();
-    const targetRefCounts = new Map<string, { count: number; target: { targetEventId: string; targetAuthorPubkey: string } }>();
+    const watchedTargets = new RefCountedTargetRegistry<PostHistoryDeletionTarget>();
+    // Bumped only when the set of distinct watched targets changes.
     let watchedTargetsVersion = $state(0);
     let previews = $state.raw<Record<string, NotificationPreviewEntry>>({});
     let preview: NotificationPreviewSupport | null = null;
+    // Keyed per event id so a deletion re-renders only the cards that read it.
     const deleted = $state<Record<string, true>>({});
     const operations = usePostEventOperations(() => props().rxNostr, active, () => `${props().pubkeyHex}:${JSON.stringify(props().relayConfig)}`);
     // Cards register as they come into view; the query only restarts when the
     // set of watched targets changes, not on every registration object.
     $effect(() => {
         watchedTargetsVersion;
-        if (!active() || targetRefCounts.size === 0) return;
-        const targets = untrack(() => Array.from(targetRefCounts.values(), entry => entry.target));
+        if (!active() || watchedTargets.size === 0) return;
+        const targets = untrack(() => watchedTargets.targets());
         let current = true;
         const sub = liveQuery(() => deletions.getDeletedTargets(targets)).subscribe(map => {
             if (!current) return;
@@ -62,47 +67,14 @@ export function useNotificationPostInteractions(props: () => NotificationDialogP
     const api = { operations, active, props,
         isDeleted: (id: string) => !!deleted[id],
         register(id: string, post: DeletionTarget) {
-            const nextKey = `${post.eventId}\n${post.pubkeyHex}`;
-            const previous = registrationsById.get(id);
-            if (previous?.targetKey === nextKey) return;
-            let targetsChanged = false;
-            if (previous) {
-                const prevEntry = targetRefCounts.get(previous.targetKey);
-                if (prevEntry) {
-                    if (prevEntry.count <= 1) {
-                        targetRefCounts.delete(previous.targetKey);
-                        targetsChanged = true;
-                    } else {
-                        prevEntry.count -= 1;
-                    }
-                }
-            }
-            registrationsById.set(id, { targetKey: nextKey, target: { eventId: post.eventId, pubkeyHex: post.pubkeyHex } });
-            const nextEntry = targetRefCounts.get(nextKey);
-            if (nextEntry) {
-                nextEntry.count += 1;
-            } else {
-                targetRefCounts.set(nextKey, {
-                    count: 1,
-                    target: { targetEventId: post.eventId, targetAuthorPubkey: post.pubkeyHex },
-                });
-                targetsChanged = true;
-            }
-            if (targetsChanged) watchedTargetsVersion += 1;
+            const changed = watchedTargets.register(id, `${post.eventId}\n${post.pubkeyHex}`, {
+                targetEventId: post.eventId,
+                targetAuthorPubkey: post.pubkeyHex,
+            });
+            if (changed) watchedTargetsVersion += 1;
         },
         unregister(id: string) {
-            const previous = registrationsById.get(id);
-            if (!previous) return;
-            registrationsById.delete(id);
-            const entry = targetRefCounts.get(previous.targetKey);
-            if (entry) {
-                if (entry.count <= 1) {
-                    targetRefCounts.delete(previous.targetKey);
-                    watchedTargetsVersion += 1;
-                } else {
-                    entry.count -= 1;
-                }
-            }
+            if (watchedTargets.unregister(id)) watchedTargetsVersion += 1;
         },
         deleted(id: string) { if (id && !deleted[id]) deleted[id] = true; },
         get previews() { return previews; },
