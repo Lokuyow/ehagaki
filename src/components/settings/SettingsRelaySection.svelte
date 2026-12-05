@@ -4,6 +4,7 @@
     import type { RelayConfig } from "../../lib/types";
     import { tryCopyToClipboard } from "../../lib/utils/clipboardUtils";
     import Button from "../Button.svelte";
+    import LoadingPlaceholder from "../LoadingPlaceholder.svelte";
     import type { FollowListUpdateResult } from "../../lib/followListService.svelte";
 
     interface RelayListItem {
@@ -89,11 +90,24 @@
                 onClick={refreshNostrData}
                 disabled={refreshing}
                 ariaLabel={refreshLabel}
+                aria-busy={refreshing ? "true" : undefined}
             >
-                <div
-                    class="rotate-right-icon svg-icon"
-                    aria-hidden="true"
-                ></div>
+                {#if refreshing}
+                    <span class="refresh-spinner-slot" aria-hidden="true">
+                        <LoadingPlaceholder
+                            variant="spinner"
+                            showLoader={true}
+                            loaderSize={20}
+                            ariaHidden={true}
+                            customClass="refresh-spinner"
+                        />
+                    </span>
+                {:else}
+                    <div
+                        class="rotate-right-icon svg-icon"
+                        aria-hidden="true"
+                    ></div>
+                {/if}
                 <span class="btn-text">
                     {$_('settingsDialog.refresh')}
                 </span>
@@ -207,6 +221,18 @@
     }
     .setting-control :global(.btn-text) {
         white-space: nowrap;
+    }
+    .refresh-spinner-slot {
+        display: flex;
+        width: 24px;
+        height: 24px;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .refresh-spinner-slot :global(.refresh-spinner) {
+        width: 20px;
+        color: currentColor;
     }
     .relay-refresh-setting-icon {
         mask-image: url("/icons/sync_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");

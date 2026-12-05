@@ -56,6 +56,7 @@ vi.mock('../../stores/staleAssetReloadStore.svelte', () => ({
 import '../../i18n';
 import SettingsDialog from '../../components/SettingsDialog.svelte';
 import SettingsCompressionSection from '../../components/settings/SettingsCompressionSection.svelte';
+import SettingsRelaySection from '../../components/settings/SettingsRelaySection.svelte';
 import {
     dbUpgradeBlocked,
     swNeedRefresh,
@@ -308,6 +309,42 @@ describe('SettingsDialog accessibility', () => {
         expect(
             document.querySelector('#external-nostr-client-label')?.textContent,
         ).toContain('Client for opening posts');
+    });
+
+    it('リレー再取得中はボタンのアイコンをスピナーにし、終わったら戻す', async () => {
+        let finishRefresh: () => void = () => {};
+        const onRefreshRelaysAndProfile = vi.fn(
+            () => new Promise<undefined>((resolve) => {
+                finishRefresh = () => resolve(undefined);
+            }),
+        );
+        render(SettingsRelaySection, {
+            props: { relayConfig: null, onRefreshRelaysAndProfile },
+        });
+        await tick();
+
+        const button = document.querySelector<HTMLButtonElement>('.refresh-relays-profile-btn');
+        expect(button).not.toBeNull();
+        expect(button!.querySelector('.rotate-right-icon')).not.toBeNull();
+        expect(button!.querySelector('.refresh-spinner')).toBeNull();
+
+        await fireEvent.click(button!);
+        await tick();
+
+        expect(onRefreshRelaysAndProfile).toHaveBeenCalledTimes(1);
+        expect(button!.disabled).toBe(true);
+        expect(button!.getAttribute('aria-busy')).toBe('true');
+        expect(button!.querySelector('.refresh-spinner .inline-spinner')).not.toBeNull();
+        expect(button!.querySelector('.rotate-right-icon')).toBeNull();
+
+        finishRefresh();
+        await Promise.resolve();
+        await tick();
+
+        expect(button!.disabled).toBe(false);
+        expect(button!.hasAttribute('aria-busy')).toBe(false);
+        expect(button!.querySelector('.refresh-spinner')).toBeNull();
+        expect(button!.querySelector('.rotate-right-icon')).not.toBeNull();
     });
 
     it('圧縮ラジオグループが表示ラベルをアクセシブルネームとして持つ', async () => {
