@@ -49,11 +49,13 @@
     }
 
     .post-preview-footer-container { container: post-footer / inline-size; width: 100%; min-width: 0; }
+    /* Without action buttons only the date and menu remain, so they stay on one row at any width. */
+    .post-preview-footer:has(> .post-preview-footer-actions:empty) { grid-template-columns: minmax(0, 1fr) 0 36px; }
     @container post-footer (width < 320px) {
-    .post-preview-footer:is(.post-preview-footer-compact, .post-preview-footer-regular) { height: 72px; padding-inline-start: 0; grid-template-columns: minmax(0, 1fr) 36px; grid-template-rows: 36px 36px; }
-    .post-preview-footer .post-preview-footer-left { grid-column: 1 / -1; }
-    .post-preview-footer .post-preview-footer-actions { grid-column: 1; min-width: 0; }
-    .post-preview-footer .post-preview-footer-right { grid-column: 2; }
+    .post-preview-footer:is(.post-preview-footer-compact, .post-preview-footer-regular):has(> .post-preview-footer-actions:not(:empty)) { height: 72px; padding-inline-start: 0; grid-template-columns: minmax(0, 1fr) 36px; grid-template-rows: 36px 36px; }
+    .post-preview-footer:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-left { grid-column: 1 / -1; }
+    .post-preview-footer:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-actions { grid-column: 1; min-width: 0; }
+    .post-preview-footer:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-right { grid-column: 2; }
     .post-preview-footer :global(.post-preview-action-buttons-group) { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); }
     .post-preview-footer :global(.post-preview-reply-action-cell), .post-preview-footer :global(.post-preview-reaction-action-cell:has(.reaction-compose-button)) { grid-template-columns: 36px minmax(0, 36px); }
     }

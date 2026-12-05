@@ -27,6 +27,17 @@ async function renderThrough(dialog: Locator, expectedCount: number) {
         }).toBe(true);
     }
 }
+/** Layout may still settle after scrolling (e.g. a clamped bottom offset), so measure only once it stops moving. */
+async function settledTop(locator: Locator) {
+    let last = Number.NaN, unchanged = 0;
+    await expect.poll(async () => {
+        const top = (await locator.boundingBox())!.y;
+        unchanged = Math.abs(top - last) < .01 ? unchanged + 1 : 0;
+        last = top;
+        return unchanged;
+    }, { intervals: [100] }).toBeGreaterThanOrEqual(3);
+    return last;
+}
 test('quote-only notification previews resume from the shared DB after visibility changes without new events', async ({ page }) => {
     await page.goto('post-history-dialog-playwright.html?notifications=1');
     await page.locator('.notification-btn').waitFor({ state: 'visible' });
@@ -165,7 +176,8 @@ for (const width of [360, 280]) test(`a saturated notification page loads more f
     await renderThrough(dialog, 99);
     const more = dialog.locator('.notification-load-more');
     await expect(more).toBeEnabled();
-    await more.click();
+    // Reaching the list end loads the saved local page by itself. Clicking "more" here would race
+    // that sentinel and fetch the pending interval early, so let scrolling load it.
     await renderThrough(dialog, 103);
     expect(await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').notificationRequests().length)).toBe(before.length);
     await expect(more).toBeEnabled();
@@ -332,6 +344,27 @@ for (const width of [360, 791]) test(`shared footer uses the available width at 
     }
 });
 
+for (const width of [360, 280]) test(`read-only footer keeps the date and menu on one row at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1&read-only=1');
+    await page.locator('.notification-btn').click();
+    const dialog = page.getByRole('dialog');
+    const footers = dialog.locator('.notification-post .post-preview-footer');
+    await expect(footers.first()).toBeVisible();
+    await expect(dialog.locator('.notification-post .post-preview-footer-actions button')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`read-only-footer-${width}.png`) });
+    for (const footer of await footers.all()) {
+        const layout = await footer.evaluate(node => {
+            const box = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
+            const date = box('.post-preview-date'), menu = box('.post-preview-footer-right button'), self = node.getBoundingClientRect();
+            return { height: self.height, sameRow: Math.abs(date.top + date.height / 2 - (menu.top + menu.height / 2)) <= 1,
+                menuInside: menu.right <= self.right + 1 && menu.left >= self.left - 1, dateBeforeMenu: date.right <= menu.left + 1 };
+        });
+        expect(layout).toEqual({ height: 36, sameRow: true, menuInside: true, dateBeforeMenu: true });
+    }
+    expect(await dialog.locator('.notification-list').evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test('post footers keep actions on their own events without related counts or lists', async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 844 });
     await page.goto('post-history-dialog-playwright.html?notifications=1');
@@ -405,21 +438,18 @@ test('notification headers omit labels and times and identify reposts and replie
     await expect(repost).toBeVisible(); await expect(reply).toBeVisible();
     expect(await repost.evaluate(node => getComputedStyle(node).maskImage)).toContain('repost.svg');
     await expect(reply).toHaveText('返信先');
-    const mention = dialog.locator('.notification-entry').filter({ hasText: 'A mention addressed to you' });
-    const mentionIcon = mention.locator('.notification-mention-icon');
-    await expect(mentionIcon).toBeVisible();
-    for (const pill of await dialog.locator('.notification-kind-label, .post-preview-reaction-chip').all()) {
+    for (const pill of await dialog.locator('.post-preview-reaction-chip').all()) {
         expect((await pill.boundingBox())!.height).toBeCloseTo(34, 0);
     }
-    expect(await mention.evaluate(node => node.querySelector('.notification-post')!.getBoundingClientRect().left - node.getBoundingClientRect().left)).toBeCloseTo(16, 0);
-    expect(await mentionIcon.evaluate(node => getComputedStyle(node).maskImage)).toContain('alternate_email_');
-    await expect(mention.getByText('メンション', { exact: true })).toBeVisible();
-    const quote = dialog.locator('.notification-entry').filter({ hasText: 'Quote notification text' });
-    const quoteIcon = quote.locator('.notification-quote-icon');
-    await expect(quoteIcon).toBeVisible();
-    expect(await quote.evaluate(node => node.querySelector('.notification-post')!.getBoundingClientRect().left - node.getBoundingClientRect().left)).toBeCloseTo(16, 0);
-    expect(await quoteIcon.evaluate(node => getComputedStyle(node).maskImage)).toContain('format_quote_');
-    await expect(quote.getByText('引用', { exact: true })).toBeVisible();
+    // Mentions and quotes show the post itself, without a kind badge above it.
+    for (const text of ['A mention addressed to you', 'Quote notification text']) {
+        const entry = dialog.locator('.notification-entry').filter({ hasText: text });
+        await expect(entry.getByText(text, { exact: true })).toBeVisible();
+        expect(await entry.evaluate(node => (node.firstElementChild as HTMLElement).classList.contains('notification-post'))).toBe(true);
+        expect(await entry.evaluate(node => node.querySelector('.notification-post')!.getBoundingClientRect().left - node.getBoundingClientRect().left)).toBeCloseTo(16, 0);
+    }
+    await expect(dialog.getByText('メンション', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByText('引用', { exact: true })).toHaveCount(0);
     await expect(dialog.getByText('Reply notification text', { exact: true })).toBeVisible();
     const replyEntry = dialog.locator('.notification-entry').filter({ hasText: 'Reply notification text' });
     await expect(replyEntry.getByRole('button', { name: '返信先を見る', exact: true })).toBeVisible();
@@ -770,7 +800,7 @@ for (const width of [360, 280]) test(`live notifications preserve reading positi
     await renderThrough(dialog, 99);
     const anchor = dialog.locator('.notification-entry').filter({ hasText: 'Older notification 95' });
     await anchor.scrollIntoViewIfNeeded();
-    const top = (await anchor.boundingBox())!.y;
+    const top = await settledTop(anchor);
     const requests = await content.locator('body').evaluate(node => Reflect.get(node.ownerDocument.defaultView!, '__NOTIFICATIONS__').requests().length);
     await content.locator('body').evaluate(node => Reflect.get(node.ownerDocument.defaultView!, '__NOTIFICATIONS__').addLive(1));
     // Wait for the local snapshot to reach the DOM before measuring its geometry.
@@ -833,6 +863,38 @@ for (const kind of [6, 7]) for (const multiple of [false, true]) test(`actor sel
     const pointer = nip19.decode((await input.inputValue()).replace(/^nostr:/, ''));
     expect(pointer.type).toBe('nevent');
     expect(pointer.data).toMatchObject({ id: source.id, author: source.pubkey, kind });
+});
+
+test('wraps many reaction and repost actors inside the chip at 360px', async ({ page }, info) => {
+    await page.setViewportSize({ width: 360, height: 844 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1');
+    await page.locator('.notification-btn').waitFor({ state: 'attached' });
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addManyActors(16));
+    await page.locator('.notification-btn').click();
+    const dialog = page.getByRole('dialog');
+    const entry = dialog.locator('.notification-entry:has(.notification-actor):has(.notification-reaction)').first();
+    await expect(entry.locator('.notification-reaction .post-preview-reaction-actor')).not.toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('many-actors.png') });
+    const overflow = await entry.evaluate(node => {
+        const bounds = node.getBoundingClientRect();
+        return [...node.querySelectorAll('.post-preview-reaction-chip')].map(chip => {
+            const box = chip.getBoundingClientRect();
+            const outside = [...chip.querySelectorAll('.post-preview-reaction-actor, .post-preview-reaction-summary, .notification-kind-icon')]
+                .filter(child => { const r = child.getBoundingClientRect(); return r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5 || r.left < box.left - 0.5 || r.right > box.right + 0.5; }).length;
+            return { outside, right: box.right - bounds.right, height: box.height,
+                summaryHeight: chip.querySelector('.post-preview-reaction-summary')?.getBoundingClientRect().height ?? 0,
+                countHeight: chip.querySelector('.post-preview-reaction-count')?.getBoundingClientRect().height ?? 0 };
+        });
+    });
+    for (const chip of overflow) {
+        expect(chip.outside).toBe(0);
+        expect(chip.right).toBeLessThanOrEqual(0.5);
+        expect(chip.summaryHeight).toBeLessThanOrEqual(26);
+        expect(chip.countHeight).toBeGreaterThan(0);
+        expect(chip.countHeight).toBeLessThanOrEqual(20);
+    }
+    expect(overflow.some(chip => chip.height > 34)).toBe(true);
+    expect(await dialog.locator('.notification-list').evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test('keeps an incompatible reaction separate without hiding the valid target', async ({ page }) => {

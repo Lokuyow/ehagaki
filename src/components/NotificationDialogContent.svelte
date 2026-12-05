@@ -1,7 +1,6 @@
 <script lang="ts">
     import { onDestroy, onMount, tick, untrack } from 'svelte';
     import { SvelteMap } from 'svelte/reactivity';
-    import { resolveAppAssetUrl } from '../lib/appAssetUrl';
     import { useNotificationViewport } from '../lib/hooks/useNotificationViewport.svelte';
     import { useNotificationRendering } from '../lib/hooks/useNotificationRendering.svelte';
     import { observeListEnd } from '../lib/listEdgeObserver';
@@ -450,18 +449,6 @@
                             controls={`${replyTargetPrefix}-${record.eventId}`}
                             onClick={() => toggleReplyParent(record)}
                         />
-                    {:else if type === 'mention'}
-                        <div class="notification-kind-label">
-                            <span class="notification-kind-icon notification-mention-icon svg-icon" style:mask-image={`url("${resolveAppAssetUrl('icons/alternate_email_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg')}")`} aria-hidden="true"></span>
-                            <span>{$_('notifications.mention')}</span>
-                        </div>
-                    {:else if type === 'quote'}
-                        <div class="notification-kind-label">
-                            <span class="notification-kind-icon notification-quote-icon svg-icon" style:mask-image={`url("${resolveAppAssetUrl('icons/format_quote_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg')}")`} aria-hidden="true"></span>
-                            <span>{$_('notifications.quote')}</span>
-                        </div>
-                    {:else}
-                        <span class="notification-type">{$_(`notifications.${type}`)}</span>
                     {/if}
                     <NotificationPost plain={true} event={record.event} profile={profiles.get(record.event.pubkey)} relayUrls={record.relayUrls} loadSensitiveBody={sensitiveBody(record.event, record.relayUrls)}
                         onImageOpen={openImage} />
@@ -507,13 +494,15 @@
     .notification-list :global(.notification-load-more) { margin-top: 8px; }
     .notification-entry { display: grid; min-width: 0; gap: 6px; padding-block: 8px; border-bottom: 1px solid var(--border-hr); }
     .notification-entry :global(.notification-post), .notification-entry :global(.post-history-quote-status-card), .notification-target-placeholder { margin-inline-start: 16px; }
-    .notification-type { font-size: .85rem; opacity: .8; }
     .notification-reply-parent { display: grid; gap: 6px; min-width: 0; margin-inline-start: 16px; }
     .notification-reply-parent p { margin: 0; }
     .notification-reply-parent :global(.notification-reply-retry) { height: 36px; justify-self: start; }
     .notification-reply-parent :global(.notification-post) { margin-inline-start: 0; }
-    .notification-kind-label { display: inline-flex; justify-self: start; align-items: center; gap: 6px; height: 34px; box-sizing: border-box; padding: 4px 8px; border-radius: 18px; background: color-mix(in srgb, var(--btn-bg), transparent 40%); }
-    .notification-entry :global(.post-preview-reaction-chip) { height: 34px; min-height: 34px; box-sizing: border-box; }
+    /* A chip keeps a 34px single row and grows when many avatars wrap, instead of overflowing its fixed height. */
+    .notification-entry :global(.post-preview-reaction-chip) { min-height: 34px; box-sizing: border-box; max-width: 100%; min-width: 0; }
+    .notification-entry :global(.post-preview-reaction-summary) { flex-shrink: 0; flex-wrap: nowrap; }
+    .notification-entry :global(.post-preview-reaction-actors) { min-width: 0; }
+    .notification-entry :global(.post-preview-reaction-count), .notification-repost-chip > .notification-kind-icon { flex-shrink: 0; white-space: nowrap; overflow-wrap: normal; }
     .notification-repost-chip { max-width: 100%; min-width: 0; font: inherit; }
     .notification-reposter { padding: 0; min-height: 0; border: 0; background: transparent; color: inherit; }
     button.notification-repost-chip > .post-preview-reaction-actors { flex-shrink: 0; }
@@ -521,7 +510,7 @@
     .notification-actor { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
     .notification-reaction { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
     .notification-actor + .notification-reaction { margin-top: -2px; }
-    .notification-reaction :global(.post-preview-reactions-panel) { padding: 0; }
+    .notification-reaction :global(.post-preview-reactions-panel) { padding: 0; min-width: 0; max-width: 100%; }
     .notification-reaction :global(.post-preview-reaction-symbol) { --icon-hover-color: rgb(249, 24, 128); --icon-selected-hover-color: rgb(249, 24, 128); }
     .notification-actor :global(.notification-avatar) {
         display: block;
@@ -538,6 +527,5 @@
         object-fit: cover;
     }
     .notification-kind-icon { --icon-size: 22px; --svg: currentColor; --icon-hover-color: var(--svg); --icon-selected-hover-color: var(--svg); width: 22px; height: 22px; flex: 0 0 22px; }
-    .notification-kind-label .notification-kind-icon { --icon-size: 26px; --svg: var(--accent-color); width: 26px; height: 26px; flex-basis: 26px; }
     .notification-repost-icon { --svg: var(--accent-color); mask-image: url('/icons/repost.svg'); }
 </style>
