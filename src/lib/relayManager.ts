@@ -456,6 +456,43 @@ export class RelayManager {
     }
 
     /**
+     * 別経路で受け取った本人の kind 10002 を、保存済みより新しい場合だけ反映する。
+     * 署名検証は呼び出し側で済ませておく。fetchUserRelays と違い、失敗してもフォールバックで上書きしない。
+     * @returns 反映した、保存済みが同じか新しい、または使えるリレーがなく反映しない場合 true
+     */
+    async applyKind10002Event(
+        pubkeyHex: string,
+        event: { kind: number; pubkey: string; created_at: number; tags: string[][] },
+    ): Promise<boolean> {
+        if (this.hostRelayConfig || event.kind !== 10002 || event.pubkey !== pubkeyHex) return false;
+        const cache = await this.storage.getCache(pubkeyHex);
+        if (cache?.source === 'kind10002' && typeof cache.updatedAtFromEvent === 'number'
+            && cache.updatedAtFromEvent >= event.created_at) {
+            return true;
+        }
+        const relayConfig = RelayConfigUtils.filterDecommissionedRelayConfig(
+            RelayConfigParser.parseKind10002Tags(event.tags),
+        );
+        // An empty list cannot replace working relays; it is handled without applying.
+        if (!RelayConfigUtils.hasRelayEntries(relayConfig)) return true;
+        this.rxNostr.setDefaultRelays(relayConfig);
+        await this.storage.save(pubkeyHex, relayConfig, {
+            source: 'kind10002',
+            updatedAtFromEvent: event.created_at,
+        });
+        return true;
+    }
+
+    /** 保存済みの本人 kind 10002 の created_at。kind 10002 以外から得たリレーなら undefined */
+    async getStoredKind10002CreatedAt(pubkeyHex: string): Promise<number | undefined> {
+        if (this.hostRelayConfig) return undefined;
+        const cache = await this.storage.getCache(pubkeyHex);
+        return cache?.source === 'kind10002' && typeof cache.updatedAtFromEvent === 'number'
+            ? cache.updatedAtFromEvent
+            : undefined;
+    }
+
+    /**
      * 保存済みリレー情報を取得し、プロフィール取得用のリレーリストを構築
      * @param pubkeyHex 公開鍵
      * @param bootstrapRelays マージするブートストラップリレー（デフォルト: BOOTSTRAP_RELAYS）

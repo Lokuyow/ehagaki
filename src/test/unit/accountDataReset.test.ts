@@ -32,6 +32,7 @@ describe("resetManagedAccountData", () => {
         storage.setItem(STORAGE_KEYS.NOSTR_PARENT_CLIENT_SESSION_PREFIX + "pubkey1", "{}");
         storage.setItem(STORAGE_KEYS.NOSTR_RELAYS + "pubkey1", "[]");
         storage.setItem(STORAGE_KEYS.NOSTR_PROFILE + "pubkey1", "{}");
+        storage.setItem(STORAGE_KEYS.OWN_REPLACEABLE_CHECK_PREFIX + "pubkey1", "{}");
         storage.setItem("external-app-key", "keep");
 
         await resetManagedAccountData({
@@ -48,6 +49,7 @@ describe("resetManagedAccountData", () => {
         expect(storage.getItem(STORAGE_KEYS.NOSTR_PARENT_CLIENT_SESSION_PREFIX + "pubkey1")).toBeNull();
         expect(storage.getItem(STORAGE_KEYS.NOSTR_RELAYS + "pubkey1")).toBeNull();
         expect(storage.getItem(STORAGE_KEYS.NOSTR_PROFILE + "pubkey1")).toBeNull();
+        expect(storage.getItem(STORAGE_KEYS.OWN_REPLACEABLE_CHECK_PREFIX + "pubkey1")).toBeNull();
         expect(storage.getItem("external-app-key")).toBe("keep");
     });
 

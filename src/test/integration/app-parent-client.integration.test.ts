@@ -371,6 +371,10 @@ vi.mock('../../lib/bootstrap/authBootstrap', () => ({
     syncAccountStores: mockState.syncAccountStores,
 }));
 
+vi.mock('../../lib/bootstrap/ownReplaceableSyncBootstrap', () => ({
+    startOwnReplaceableSync: vi.fn(),
+}));
+
 vi.mock('../../lib/appNip46Service', () => ({
     nip46Service: {
         disconnect: vi.fn().mockResolvedValue(undefined),
