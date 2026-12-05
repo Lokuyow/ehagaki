@@ -323,6 +323,15 @@ describe('AuthService: passkey-only storage', () => {
         expect(passkeys.unlock).toHaveBeenCalledTimes(unlocks);
         expect(tab.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))).toBeNull();
         expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('none');
+
+        // Saving it again, with another passkey, needs the nsec typed.
+        const beforeRetry = passkeys.register.mock.calls.length;
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'passkey' }))
+            .resolves.toEqual({ success: false, error: 'secret_key_required' });
+        expect(passkeys.register).toHaveBeenCalledTimes(beforeRetry);
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'passkey', secretKey: account.nsec }))
+            .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
+        expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
         expectConsoleCallsNotToContain(consoleSpies(tab.deps.console!), [account.nsec, PASSWORD]);
     });
 

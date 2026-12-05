@@ -325,8 +325,9 @@ export class AuthService {
      * in this tab's memory (signed in or unlocked). Replacing or removing an
      * encryption needs `currentPassword`; encrypting needs `password`. Leaving
      * a passkey-only protection for a saved key asks for the passkey first,
-     * and protecting with a passkey creates one unless an encrypted key
-     * already has one.
+     * and saving a key that is not saved needs the nsec as `secretKey`.
+     * Protecting with a passkey creates one unless an encrypted key already
+     * has one.
      */
     async changeSecretKeyStorage(
         pubkeyHex: string,
@@ -334,6 +335,8 @@ export class AuthService {
             storage: SecretKeyStorageMode;
             password?: string;
             currentPassword?: string;
+            /** The nsec typed again, when saving a key that is not saved now. */
+            secretKey?: string;
             /** Shown by the passkey manager when a passkey is created. */
             displayName?: string;
         },
@@ -366,6 +369,13 @@ export class AuthService {
             // Saving the key another way must not be a way around the passkey.
             if (current === 'passkey' && options.storage !== 'none') {
                 const confirmed = await this.confirmWithPasskey(pubkeyHex);
+                if (confirmed) return { success: false, error: confirmed };
+            }
+            // An unsaved key leaves nothing to check against, and a protected
+            // key may have just been unsaved: saving it again needs the nsec,
+            // so "not saved" is never a way around the password or passkey.
+            if (current === 'none' && options.storage !== 'none') {
+                const confirmed = this.confirmWithSecretKey(pubkeyHex, options.secretKey);
                 if (confirmed) return { success: false, error: confirmed };
             }
 
@@ -592,6 +602,15 @@ export class AuthService {
     private async confirmWithPasskey(pubkeyHex: string): Promise<string | undefined> {
         const unwrapped = await this.unwrapWithPasskey(pubkeyHex);
         return unwrapped.ok ? undefined : unwrapped.error;
+    }
+
+    /** Checks that a typed nsec is the account's key; an error code otherwise. */
+    private confirmWithSecretKey(pubkeyHex: string, secretKey: string | undefined): string | undefined {
+        const { keyManager } = this.runtime;
+        const typed = secretKey?.trim();
+        if (!typed) return 'secret_key_required';
+        if (!keyManager.isValidNsec(typed)) return 'invalid_secret';
+        return keyManager.derivePublicKey(typed).hex === pubkeyHex ? undefined : 'identity_mismatch';
     }
 
     /**

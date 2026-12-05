@@ -182,6 +182,8 @@
 
     let action = $state<Action | null>(null);
     let currentPassword = $state("");
+    /** The nsec typed again, when saving a key that is not saved now. */
+    let secretKeyInput = $state("");
     let password = $state("");
     let passwordConfirm = $state("");
     let showPassword = $state(false);
@@ -191,6 +193,12 @@
     let changedKey = $state<string | null>(null);
 
     let selected = $derived(action ? ACTIONS[action] : null);
+    // An unsaved key is saved again only with the nsec typed, so "not saved"
+    // is never a way around a password or passkey that protected it.
+    let needsSecretKey = $derived(
+        status?.storage === "none" && !!selected?.storage && selected.storage !== "none",
+    );
+    let needsPassword = $derived(!!selected && (selected.needsCurrentPassword || selected.needsNewPassword));
     let npub = $derived.by(() => {
         try {
             return nip19.npubEncode(pubkeyHex);
@@ -199,9 +207,10 @@
         }
     });
 
-    // A password never outlives the form it was typed into.
+    // A password or key never outlives the form it was typed into.
     function resetForm(): void {
         currentPassword = "";
+        secretKeyInput = "";
         password = "";
         passwordConfirm = "";
         showPassword = false;
@@ -217,6 +226,7 @@
 
     function validate(): string | null {
         if (!selected) return null;
+        if (needsSecretKey && !secretKeyInput.trim()) return $_("loginDialog.secret_key_required");
         if (selected.needsCurrentPassword && !currentPassword) {
             return $_("loginDialog.password_required");
         }
@@ -236,6 +246,10 @@
 
     function resolveCodeMessage(code: string): string {
         if (NIP49_ERROR_CODES.has(code)) return $_(`loginDialog.${code}`);
+        if (needsSecretKey) {
+            if (code === "secret_key_required" || code === "invalid_secret") return $_(`loginDialog.${code}`);
+            if (code === "identity_mismatch") return $_("unlockDialog.identity_mismatch");
+        }
         if (PASSKEY_CREATE_ERROR_CODES.has(code)) return $_(`passkeyCreate.${code}`);
         if (code === "passkey_unsupported") return $_("passkeyCreate.passkey_unsupported");
         if (code === "passkey_cancelled") return $_("unlockDialog.passkey_cancelled");
@@ -260,6 +274,7 @@
             storage: selection.storage,
             ...(selection.needsNewPassword ? { password } : {}),
             ...(selection.needsCurrentPassword ? { currentPassword } : {}),
+            ...(needsSecretKey ? { secretKey: secretKeyInput.trim() } : {}),
         });
     }
 
@@ -349,7 +364,22 @@
                 {#if selected.hintKey}
                     <p class="setting-description secret-key-storage-hint">{$_(selected.hintKey)}</p>
                 {/if}
-                {#if selected.needsCurrentPassword || selected.needsNewPassword}
+                {#if needsSecretKey}
+                    <label class="secret-key-field">
+                        <span>{$_("unlockDialog.secret_key_label")}</span>
+                        <input
+                            id="secretKeyNsec"
+                            name="secretKey"
+                            type={showPassword ? "text" : "password"}
+                            autocomplete="off"
+                            spellcheck={false}
+                            disabled={isSaving}
+                            bind:value={secretKeyInput}
+                            oninput={() => (errorMessage = "")}
+                        />
+                    </label>
+                {/if}
+                {#if needsPassword}
                     <!-- Lets password managers keep one password per account. -->
                     <input
                         class="visually-hidden-username"
@@ -402,10 +432,10 @@
                         />
                     </label>
                 {/if}
-                {#if selected.needsCurrentPassword || selected.needsNewPassword}
+                {#if needsPassword || needsSecretKey}
                     <label class="secret-key-show-password">
                         <input type="checkbox" bind:checked={showPassword} />
-                        {$_("loginDialog.show_password")}
+                        {needsPassword ? $_("loginDialog.show_password") : $_("unlockDialog.show_secret_key")}
                     </label>
                 {/if}
 

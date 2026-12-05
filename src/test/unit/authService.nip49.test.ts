@@ -220,6 +220,34 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
         expect(tab.keyManager.getUnlockedKey(account.pubkey)).toBe(account.nsec);
     });
 
+    it('saves an unsaved key again only with its nsec typed', async () => {
+        const tab = createTab();
+        const account = createAccount();
+        const other = createAccount();
+        await tab.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD });
+        const storageKey = getNsecStorageKey(account.pubkey);
+
+        // Not saving needs no password, but it must not lead around it.
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'none' }))
+            .resolves.toMatchObject({ success: true });
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'plain' }))
+            .resolves.toEqual({ success: false, error: 'secret_key_required' });
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'plain', secretKey: 'nsec1broken' }))
+            .resolves.toEqual({ success: false, error: 'invalid_secret' });
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'plain', secretKey: other.nsec }))
+            .resolves.toEqual({ success: false, error: 'identity_mismatch' });
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, {
+            storage: 'encrypted', password: 'new password',
+        })).resolves.toEqual({ success: false, error: 'secret_key_required' });
+        expect(tab.localStorage.getItem(storageKey)).toBeNull();
+
+        await expect(tab.service.changeSecretKeyStorage(account.pubkey, {
+            storage: 'encrypted', password: 'new password', secretKey: ` ${account.nsec} `,
+        })).resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
+        expect(tab.localStorage.getItem(storageKey)).toMatch(/^ncryptsec1/);
+        expectConsoleCallsNotToContain(consoleSpies(tab.deps.console!), [account.nsec, PASSWORD]);
+    });
+
     it('needs the key in memory to change how it is saved', async () => {
         const first = createTab();
         const account = createAccount();
