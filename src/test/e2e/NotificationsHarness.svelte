@@ -1,6 +1,6 @@
 <script lang="ts">
     import { onMount } from 'svelte';
-    import { finalizeEvent, generateSecretKey, getPublicKey, matchFilter } from 'nostr-tools';
+    import { finalizeEvent, generateSecretKey, getPublicKey, matchFilter, nip19 } from 'nostr-tools';
     import { Observable, Subject } from 'rxjs';
     import { liveQuery } from 'dexie';
     import type { RxNostr } from 'rx-nostr';
@@ -242,6 +242,22 @@
                 const invalid = finalizeEvent({ kind: 16, content: '', tags, created_at: now + 11 }, generateSecretKey());
                 await notificationRepository.upsert(owner, [invalid, valid].map(event => ({ event, relayUrls: [relay] })));
                 return { targetId: target.id, validId: valid.id, invalidId: invalid.id };
+            },
+            addNestedQuotes: async () => {
+                const sign = (content: string, tags: string[][], createdAt: number, kind = 1) =>
+                    finalizeEvent({ kind, content, tags, created_at: createdAt }, authorKey);
+                const level3 = sign('NESTED-THIRD-LEVEL', [], now - 5);
+                const level2 = sign(`NESTED-SECOND-LEVEL nostr:${nip19.noteEncode(level3.id)}`,
+                    [['q', level3.id, relay, level3.pubkey]], now - 4);
+                const level1 = sign(`NESTED-FIRST-LEVEL nostr:${nip19.noteEncode(level2.id)}`,
+                    [['q', level2.id, relay, level2.pubkey]], now - 3);
+                const reposted = sign('NESTED-REPOST-TARGET', [['q', level1.id, relay, level1.pubkey]], now - 2);
+                for (const event of [level1, level2, level3, reposted]) relayTargets.set(event.id, event);
+                const quote = sign('NESTED-QUOTE-NOTIFICATION', [['p', owner], ['q', level1.id, relay, level1.pubkey]], now + 13);
+                const repost = finalizeEvent({ kind: 6, content: '', created_at: now + 14,
+                    tags: [['p', owner], ['p', reposted.pubkey], ['e', reposted.id, relay]] }, generateSecretKey());
+                await notificationRepository.upsert(owner, [quote, repost].map(event => ({ event, relayUrls: [relay] })));
+                return { level3Id: level3.id };
             },
             addConflictingQuotes: async (includeInvalid = true) => {
                 relayTargets.set(quoteTarget.id, quoteTarget);

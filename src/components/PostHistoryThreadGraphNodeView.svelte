@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { ComponentProps } from "svelte";
+    import type { ComponentProps, Snippet } from "svelte";
     import { DropdownMenu } from "bits-ui";
     import { _ } from "svelte-i18n";
     import Button from "./Button.svelte";
@@ -31,6 +31,9 @@
     interface Props {
         state: PostHistoryThreadGraphNodeState;
         previewModelByEventId?: Record<string, PostContentRenderModel>;
+        /** Quote cards drawn inside each node's card. */
+        nodeQuotes?: Snippet<[NostrEvent]>;
+        hasNodeQuotes?: (eventId: string) => boolean;
         getSensitiveBodyLoader?: (event: NostrEvent) => (() => Promise<string | null>) | undefined;
         emojiLoadStateByUrl?: Record<
             string,
@@ -71,6 +74,8 @@
     let {
         state,
         previewModelByEventId = {},
+        nodeQuotes = undefined,
+        hasNodeQuotes = undefined,
         getSensitiveBodyLoader = undefined,
         emojiLoadStateByUrl = {},
         emojiImageMetaByUrl = {},
@@ -144,6 +149,10 @@
     }
 </script>
 
+{#snippet quotesOfNode()}
+    {@render nodeQuotes?.(state.node.event)}
+{/snippet}
+
 <div
     class="post-history-thread-node-view"
 >
@@ -153,6 +162,8 @@
                 <PostHistoryThreadGraphNodeView
                     state={state.parentNodeState}
                     {previewModelByEventId}
+                    {nodeQuotes}
+                    {hasNodeQuotes}
                     {getSensitiveBodyLoader}
                     {emojiLoadStateByUrl}
                     {emojiImageMetaByUrl}
@@ -212,6 +223,7 @@
             {emojiImageMetaByUrl}
             {scrollRoot}
             {onImageOpen}
+            afterContent={nodeQuotes && hasNodeQuotes?.(state.node.eventId) ? quotesOfNode : undefined}
         >
             {#snippet topActions()}
                 {#if state.parentTargetId && !state.parentAlreadyInPath && !(state.parentExpansion.visibleParent && state.parentExpansion.parentDeleted)}
@@ -312,6 +324,8 @@
                 <PostHistoryThreadGraphNodeView
                     state={replyState}
                     {previewModelByEventId}
+                    {nodeQuotes}
+                    {hasNodeQuotes}
                     {getSensitiveBodyLoader}
                     {emojiLoadStateByUrl}
                     {emojiImageMetaByUrl}

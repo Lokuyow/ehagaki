@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { ComponentProps } from "svelte";
+    import type { ComponentProps, Snippet } from "svelte";
     import { _ } from "svelte-i18n";
     import Button from "./Button.svelte";
     import PostHistoryThreadToggleButton from "./PostHistoryThreadToggleButton.svelte";
@@ -22,6 +22,9 @@ import type { PostHistoryReactionReadModel } from "../lib/postHistoryReactionRea
         state: PostHistoryThreadGraphAnchorState;
         section: "parent" | "children";
         previewModelByEventId?: Record<string, PostContentRenderModel>;
+        /** Quote cards drawn inside each node's card. */
+        nodeQuotes?: Snippet<[NostrEvent]>;
+        hasNodeQuotes?: (eventId: string) => boolean;
         getSensitiveBodyLoader?: (event: NostrEvent) => (() => Promise<string | null>) | undefined;
         emojiLoadStateByUrl?: Record<
             string,
@@ -62,6 +65,8 @@ import type { PostHistoryReactionReadModel } from "../lib/postHistoryReactionRea
         state,
         section,
         previewModelByEventId = {},
+        nodeQuotes = undefined,
+        hasNodeQuotes = undefined,
         getSensitiveBodyLoader = undefined,
         emojiLoadStateByUrl = {},
         emojiImageMetaByUrl = {},
@@ -139,6 +144,8 @@ import type { PostHistoryReactionReadModel } from "../lib/postHistoryReactionRea
             <PostHistoryThreadGraphNodeView
                 state={state.parentNodeState}
                 {previewModelByEventId}
+                {nodeQuotes}
+                {hasNodeQuotes}
                 {getSensitiveBodyLoader}
                 {emojiLoadStateByUrl}
                 {emojiImageMetaByUrl}
@@ -163,6 +170,8 @@ import type { PostHistoryReactionReadModel } from "../lib/postHistoryReactionRea
             <PostHistoryThreadGraphNodeView
                 state={fallbackParentNodeState}
                 {previewModelByEventId}
+                {nodeQuotes}
+                {hasNodeQuotes}
                 {getSensitiveBodyLoader}
                 {emojiLoadStateByUrl}
                 {emojiImageMetaByUrl}
@@ -228,6 +237,8 @@ import type { PostHistoryReactionReadModel } from "../lib/postHistoryReactionRea
                 <PostHistoryThreadGraphNodeView
                     state={replyState}
                     {previewModelByEventId}
+                    {nodeQuotes}
+                    {hasNodeQuotes}
                     {getSensitiveBodyLoader}
                     {emojiLoadStateByUrl}
                     {emojiImageMetaByUrl}

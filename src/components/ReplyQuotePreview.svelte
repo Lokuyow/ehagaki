@@ -1,5 +1,6 @@
 <script lang="ts">
     import { _ } from "svelte-i18n";
+    import type { Snippet } from "svelte";
     import { Tooltip } from "bits-ui";
     import Button from "./Button.svelte";
     import ComposerContextPreviewShell from "./ComposerContextPreviewShell.svelte";
@@ -38,6 +39,8 @@
             mediaList: FullscreenMediaItem[];
         }) => void;
         onClear: () => void;
+        /** Quote cards of the referenced event, shown with its content. */
+        quotes?: Snippet;
         quoteNotificationEnabled?: boolean;
         onToggleQuoteNotification?: (enabled: boolean) => void;
         onToggleReplyNotification?: (pubkey: string, enabled: boolean) => void;
@@ -55,6 +58,7 @@
         emojiImageMetaByUrl = {},
         onImageOpen = undefined,
         onClear,
+        quotes = undefined,
         quoteNotificationEnabled = undefined,
         onToggleQuoteNotification = undefined,
         onToggleReplyNotification = undefined,
@@ -103,7 +107,8 @@
     });
 
     let canToggleExpand = $derived(
-        resolvedModel.hasRenderableText || resolvedModel.hasRenderableMedia || !!resolvedModel.contentWarning,
+        resolvedModel.hasRenderableText || resolvedModel.hasRenderableMedia || !!resolvedModel.contentWarning
+            || !!quotes,
     );
 
     let showLoadingStatus = $derived(reference.loading && showDelayedLoading);
@@ -356,6 +361,7 @@
             {emojiLoadStateByUrl}
             {emojiImageMetaByUrl}
             {onImageOpen}
+            afterContentAndMedia={quotes}
         />
     {/snippet}
 </ComposerContextPreviewShell>

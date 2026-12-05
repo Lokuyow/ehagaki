@@ -32,6 +32,7 @@ import {
 import type { PostHistoryRecord } from "../storage/ehagakiDb";
 import type { NostrEvent, ProfileData, RelayConfig } from "../types";
 import type { PostHistoryProfileSyncCoordinator } from "../postHistoryProfileSync";
+import { repostTargetToPost } from "../postRepostUtils";
 
 let nextQuotePreviewResolverScopeId = 0;
 
@@ -85,9 +86,17 @@ export type PostHistoryQuotePreviewState =
     | PostHistoryQuotePreviewDeletedState
     | PostHistoryQuotePreviewErrorState;
 
+/** An event shown as a card of its own, outside the listed posts. */
+export interface PostHistoryQuoteSourceEvent {
+    event: NostrEvent;
+    relayHints: string[];
+}
+
 interface UsePostHistoryQuotePreviewsParams {
     getShow: () => boolean;
     getPosts: () => PostHistoryRecord[];
+    /** Further cards whose quotes are shown, such as repost targets or thread nodes. */
+    getSourceEvents?: () => PostHistoryQuoteSourceEvent[];
     getRxNostr: () => RxNostr | undefined;
     getRelayConfig: () => RelayConfig | null | undefined;
     postHistoryRepositoryImpl?: Pick<PostHistoryRepository, "getByEventId">;
@@ -171,6 +180,7 @@ function toQuotePreviewState(
 export function usePostHistoryQuotePreviews({
     getShow,
     getPosts,
+    getSourceEvents = undefined,
     getRxNostr,
     getRelayConfig,
     postHistoryRepositoryImpl = postHistoryRepository,
@@ -193,11 +203,33 @@ export function usePostHistoryQuotePreviews({
         });
     const ownsResolver = !relatedTargetResolver;
     const scopeKey = `post-history-quote-preview:${++nextQuotePreviewResolverScopeId}`;
+    // Quotes of quoted events resolve in their own scope, so either level can be
+    // invalidated without dropping the other.
+    const nestedScopeKey = `${scopeKey}:nested`;
+    // Source events (repost targets, thread nodes, ...) change as they resolve;
+    // their own scope keeps that from cancelling the listed posts' quote loads.
+    const sourceScopeKey = `${scopeKey}:sources`;
 
     let resolverRevision = $state(0);
     let indexedPosts: PostHistoryRecord[] | null = null;
+    let indexedSources: PostHistoryRecord[] = [];
     let quoteIndex = EMPTY_POST_HISTORY_QUOTE_TARGET_INDEX;
+    let sourceQuoteIndex = EMPTY_POST_HISTORY_QUOTE_TARGET_INDEX;
+    let nestedIndexKey = "";
+    let nestedIndex = EMPTY_POST_HISTORY_QUOTE_TARGET_INDEX;
     let loadGeneration = 0;
+    const nestedLoadGeneration = { value: 0 };
+    const sourceLoadGeneration = { value: 0 };
+    const sourceRecordByEvent = new WeakMap<NostrEvent, PostHistoryRecord>();
+
+    function toSourceRecord(event: NostrEvent, relayHints: string[]): PostHistoryRecord {
+        let record = sourceRecordByEvent.get(event);
+        if (!record) {
+            record = repostTargetToPost(event, relayHints);
+            sourceRecordByEvent.set(event, record);
+        }
+        return record;
+    }
 
     function getCurrentQuoteIndex() {
         const posts = getPosts();
@@ -208,16 +240,66 @@ export function usePostHistoryQuotePreviews({
         return getShow() ? quoteIndex : EMPTY_POST_HISTORY_QUOTE_TARGET_INDEX;
     }
 
+    function getCurrentSourceQuoteIndex() {
+        const listed = new Set(getPosts().map((post) => post.eventId));
+        const sources: PostHistoryRecord[] = [];
+        for (const source of getSourceEvents?.() ?? []) {
+            if (listed.has(source.event.id)) continue;
+            listed.add(source.event.id);
+            sources.push(toSourceRecord(source.event, source.relayHints));
+        }
+        if (sources.length !== indexedSources.length
+            || sources.some((source, index) => source !== indexedSources[index])) {
+            indexedSources = sources;
+            sourceQuoteIndex = sources.length > 0
+                ? postHistoryQuoteTargetDiscoveryAdapter.buildIndex(sources)
+                : EMPTY_POST_HISTORY_QUOTE_TARGET_INDEX;
+        }
+        return getShow() ? sourceQuoteIndex : EMPTY_POST_HISTORY_QUOTE_TARGET_INDEX;
+    }
+
+    /**
+     * Quotes of the resolved quoted events. Only first-level quoted events are
+     * sources here, so nothing beyond a quote of a quote is ever looked up.
+     */
+    function getCurrentNestedQuoteIndex(indexes: PostHistoryQuoteTargetIndex[]) {
+        const sources: PostHistoryRecord[] = [];
+        const seen = new Set<string>();
+        for (const index of indexes) {
+            for (const [eventId, context] of Object.entries(index.contextsByEventId)) {
+                if (seen.has(eventId)) continue;
+                const snapshot = resolver.getTargetSnapshot(eventId, context);
+                if (snapshot?.status === "resolved" && snapshot.event) {
+                    seen.add(eventId);
+                    sources.push(toSourceRecord(snapshot.event, snapshot.relayHints));
+                }
+            }
+        }
+        const key = sources.map((source) => source.eventId).join(",");
+        if (key !== nestedIndexKey) {
+            nestedIndexKey = key;
+            nestedIndex = sources.length > 0
+                ? postHistoryQuoteTargetDiscoveryAdapter.buildIndex(sources)
+                : EMPTY_POST_HISTORY_QUOTE_TARGET_INDEX;
+        }
+        return nestedIndex;
+    }
+
+    const currentQuoteIndex = $derived.by(getCurrentQuoteIndex);
+    const currentSourceQuoteIndex = $derived.by(getCurrentSourceQuoteIndex);
+    const currentNestedQuoteIndex = $derived.by(() =>
+        getCurrentNestedQuoteIndex([currentQuoteIndex, currentSourceQuoteIndex]));
+
     function resetState(): void {
         if (ownsResolver) {
             resolver.reset();
         }
     }
 
-    function getQuotePreviews(post: PostHistoryRecord): PostHistoryQuotePreviewState[] {
+    function toPreviewStates(references: PostHistoryQuoteTargetIndex["byPostId"][string] | undefined) {
         resolverRevision;
 
-        return (getCurrentQuoteIndex().byPostId[post.eventId] ?? []).map((reference) => {
+        return (references ?? []).map((reference) => {
             return toQuotePreviewState(
                 reference.eventId,
                 resolver.getTargetSnapshot(reference.eventId, reference),
@@ -225,19 +307,45 @@ export function usePostHistoryQuotePreviews({
         });
     }
 
-    function retryQuotePreview(eventId: string): void {
-        if (!getShow()) return;
-        void resolveQuoteTargets(getCurrentQuoteIndex(), true, eventId);
+    /** Quotes of a listed post or of a source event. */
+    function getQuotePreviewsByEventId(eventId: string): PostHistoryQuotePreviewState[] {
+        return toPreviewStates(currentQuoteIndex.byPostId[eventId]
+            ?? currentSourceQuoteIndex.byPostId[eventId]);
     }
 
-    function groupQuoteDescriptors(index: PostHistoryQuoteTargetIndex, eventId?: string) {
+    function getQuotePreviews(post: PostHistoryRecord): PostHistoryQuotePreviewState[] {
+        return getQuotePreviewsByEventId(post.eventId);
+    }
+
+    /** Quotes of a quoted event: the last level that is shown. */
+    function getNestedQuotePreviews(quoteEventId: string): PostHistoryQuotePreviewState[] {
+        return toPreviewStates(currentNestedQuoteIndex.byPostId[quoteEventId]);
+    }
+
+    function retryQuotePreview(eventId: string): void {
+        if (!getShow()) return;
+        const index = currentQuoteIndex;
+        if (index.contextsByEventId[eventId]) {
+            void resolveQuoteTargets(index, scopeKey, () => loadGeneration, true, eventId);
+        }
+        const sources = currentSourceQuoteIndex;
+        if (sources.contextsByEventId[eventId]) {
+            void resolveQuoteTargets(sources, sourceScopeKey, () => sourceLoadGeneration.value, true, eventId);
+        }
+        const nested = currentNestedQuoteIndex;
+        if (nested.contextsByEventId[eventId]) {
+            void resolveQuoteTargets(nested, nestedScopeKey, () => nestedLoadGeneration.value, true, eventId);
+        }
+    }
+
+    function groupQuoteDescriptors(index: PostHistoryQuoteTargetIndex, descriptorScopeKey: string, eventId?: string) {
         const byTarget = new Map<string, RelatedTargetDescriptor[]>();
         for (const [sourceEventId, references] of Object.entries(index.byPostId)) {
             for (const reference of references) {
                 if (eventId && reference.eventId !== eventId) continue;
                 const context = index.contextsByEventId[reference.eventId];
                 const descriptor = postHistoryQuoteTargetDiscoveryAdapter.toDescriptor({ ...context,
-                    sourceEventId, authorHint: reference.authorHint }, scopeKey);
+                    sourceEventId, authorHint: reference.authorHint }, descriptorScopeKey);
                 const group = byTarget.get(reference.eventId);
                 if (group) group.push(descriptor);
                 else byTarget.set(reference.eventId, [descriptor]);
@@ -246,11 +354,12 @@ export function usePostHistoryQuotePreviews({
         return byTarget;
     }
 
-    async function resolveQuoteTargets(index: PostHistoryQuoteTargetIndex, force = false, eventId?: string): Promise<void> {
-        const generation = loadGeneration;
-        await Promise.all([...groupQuoteDescriptors(index, eventId).values()].map(async candidates => {
+    async function resolveQuoteTargets(index: PostHistoryQuoteTargetIndex, descriptorScopeKey: string,
+        getGeneration: () => number, force = false, eventId?: string): Promise<void> {
+        const generation = getGeneration();
+        await Promise.all([...groupQuoteDescriptors(index, descriptorScopeKey, eventId).values()].map(async candidates => {
             for (let attempt = 0; attempt < candidates.length; attempt++) {
-                if (!getShow() || generation !== loadGeneration) return;
+                if (!getShow() || generation !== getGeneration()) return;
                 const descriptor = candidates[attempt];
                 const snapshot = resolver.getTargetSnapshot(descriptor.targetEventId);
                 const result = await resolver.ensureTarget(descriptor, { force: attempt === 0 ? force : snapshot?.status !== 'resolved' });
@@ -262,7 +371,8 @@ export function usePostHistoryQuotePreviews({
 
     async function refreshQuotePreviews(posts: PostHistoryRecord[]): Promise<void> {
         if (!getShow()) return;
-        await resolveQuoteTargets(postHistoryQuoteTargetDiscoveryAdapter.buildIndex(posts), true);
+        await resolveQuoteTargets(postHistoryQuoteTargetDiscoveryAdapter.buildIndex(posts), scopeKey,
+            () => loadGeneration, true);
     }
 
     $effect(() => {
@@ -270,7 +380,8 @@ export function usePostHistoryQuotePreviews({
             return;
         }
 
-        resolverRevision = resolver.getScopeRevision(scopeKey);
+        resolverRevision = resolver.getScopeRevision(scopeKey) + resolver.getScopeRevision(sourceScopeKey)
+            + resolver.getScopeRevision(nestedScopeKey);
     });
 
     $effect(() => {
@@ -280,24 +391,67 @@ export function usePostHistoryQuotePreviews({
 
         getRxNostr();
         getRelayConfig();
-        const index = getCurrentQuoteIndex();
+        const index = currentQuoteIndex;
         loadGeneration++;
-        untrack(() => { void resolveQuoteTargets(index); });
+        untrack(() => { void resolveQuoteTargets(index, scopeKey, () => loadGeneration); });
         return () => { loadGeneration++; resolver.invalidateScope(scopeKey); };
     });
 
-    onDestroy(() => {
+    /**
+     * Source events and first-level quotes resolve one by one, so these indexes
+     * grow while loads are pending. Growing must not cancel those loads: the
+     * scope is dropped only when the relay setup or visibility changes, and an
+     * index change just requests its targets (pending loads are reused).
+     */
+    function watchGrowingScope(getIndex: () => PostHistoryQuoteTargetIndex, descriptorScopeKey: string,
+        generation: { value: number }): void {
+        let epoch = $state(0);
+        $effect(() => {
+            if (!getShow()) {
+                return;
+            }
+
+            getRxNostr();
+            getRelayConfig();
+            untrack(() => { epoch++; });
+            return () => { generation.value++; resolver.invalidateScope(descriptorScopeKey); };
+        });
+        $effect(() => {
+            if (!getShow()) {
+                return;
+            }
+
+            epoch;
+            const index = getIndex();
+            untrack(() => { void resolveQuoteTargets(index, descriptorScopeKey, () => generation.value); });
+        });
+    }
+
+    watchGrowingScope(() => currentSourceQuoteIndex, sourceScopeKey, sourceLoadGeneration);
+    watchGrowingScope(() => currentNestedQuoteIndex, nestedScopeKey, nestedLoadGeneration);
+
+    function suspend(): void {
         loadGeneration++;
+        nestedLoadGeneration.value++;
+        sourceLoadGeneration.value++;
         resolver.invalidateScope(scopeKey);
+        resolver.invalidateScope(sourceScopeKey);
+        resolver.invalidateScope(nestedScopeKey);
+    }
+
+    onDestroy(() => {
+        suspend();
         resetState();
     });
 
     return {
         getQuotePreviews,
+        getQuotePreviewsByEventId,
+        getNestedQuotePreviews,
         collectLocalDescriptors: (posts: PostHistoryRecord[]) =>
-            [...groupQuoteDescriptors(postHistoryQuoteTargetDiscoveryAdapter.buildIndex(posts)).values()].flat(),
+            [...groupQuoteDescriptors(postHistoryQuoteTargetDiscoveryAdapter.buildIndex(posts), scopeKey).values()].flat(),
         retryQuotePreview,
         refreshQuotePreviews,
-        suspend: () => { loadGeneration++; resolver.invalidateScope(scopeKey); },
+        suspend,
     };
 }

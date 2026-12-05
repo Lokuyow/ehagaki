@@ -48,7 +48,11 @@
     import { usePostHistoryCopyNevent } from "../lib/hooks/usePostHistoryCopyNevent.svelte";
     import { usePostHistoryEmojiState } from "../lib/hooks/usePostHistoryEmojiState.svelte";
     import { usePostHistoryPostActionUiController } from "../lib/hooks/usePostHistoryPostActionUiController.svelte";
-    import { usePostHistoryQuotePreviews } from "../lib/hooks/usePostHistoryQuotePreviews.svelte";
+    import {
+        usePostHistoryQuotePreviews,
+        type PostHistoryQuotePreviewState,
+        type PostHistoryQuoteSourceEvent,
+    } from "../lib/hooks/usePostHistoryQuotePreviews.svelte";
     import { usePostHistoryListing } from "../lib/hooks/usePostHistoryListing.svelte";
     import { usePostHistoryDialogViewport } from "../lib/hooks/usePostHistoryDialogViewport.svelte";
     import { usePostHistoryAutoLoadRootHeight } from "../lib/hooks/usePostHistoryAutoLoadRootHeight.svelte";
@@ -83,7 +87,10 @@
         resolvePostHistoryRepliesActionLabelState,
         type PostHistoryDialogMessageState,
     } from "../lib/postHistoryDialogPresentation";
-    import { stripPostHistoryInlineQuoteUrisForDisplay } from "../lib/postHistoryQuoteUtils";
+    import {
+        buildQuoteSourceRenderModel,
+        stripPostHistoryInlineQuoteUrisForDisplay,
+    } from "../lib/postHistoryQuoteUtils";
     import { createPostHistoryRelatedTargetResolver } from "../lib/postHistoryRelatedTargetResolver.svelte";
     import { createPostHistoryProfileSyncCoordinator } from "../lib/postHistoryProfileSync";
     import { postHistoryQuoteTargetDiscoveryAdapter } from "../lib/postHistoryRelatedTargetDiscoveryAdapter";
@@ -357,6 +364,7 @@
     const quotePreviews = usePostHistoryQuotePreviews({
         getShow: () => !destroyed && show,
         getPosts: () => history.posts,
+        getSourceEvents: () => quoteSourceEvents,
         getRxNostr: () => destroyed ? undefined : rxNostr,
         getRelayConfig: () => destroyed ? null : relayConfig,
         relatedTargetResolver,
@@ -406,6 +414,60 @@
         return threadAnchorStateByEventId.get(post.eventId)
             ?? postHistoryThreadGraph.getAnchorState(post);
     }
+    /**
+     * Cards drawn for a listed post besides the post itself: its repost target
+     * and its loaded thread nodes. Their quotes are shown as well.
+     */
+    function getQuoteSourceEventsForPost(post: PostHistoryRecord): PostHistoryQuoteSourceEvent[] {
+        if (isRepostOuterKind(post.kind)) {
+            const repost = getRepostPreview(post);
+            return repost.status === "resolved" && repost.event
+                ? [{ event: repost.event, relayHints: repost.relayHints }] : [];
+        }
+        const sources: PostHistoryQuoteSourceEvent[] = [];
+        const visited = new Set<string>();
+        const addNode = (node: { eventId: string; event: NostrEvent; relayUrls: string[] }) => {
+            if (visited.has(node.eventId)) return false;
+            visited.add(node.eventId);
+            sources.push({ event: node.event, relayHints: node.relayUrls });
+            return true;
+        };
+        const visitNode = (nodeState: PostHistoryThreadGraphNodeState | null) => {
+            if (!nodeState || !addNode(nodeState.node)) return;
+            visitNode(nodeState.parentNodeState);
+            nodeState.replyNodeStates.forEach(visitNode);
+        };
+        const anchorState = getThreadAnchorState(post);
+        visitNode(anchorState.parentNodeState);
+        if (anchorState.parentNode) addNode(anchorState.parentNode);
+        anchorState.replyNodeStates.forEach(visitNode);
+        return sources;
+    }
+    let quoteSourceEventsByPostId = $derived(
+        new Map(history.posts.map((post) => [post.eventId, getQuoteSourceEventsForPost(post)])),
+    );
+    let quoteSourceEvents = $derived([...quoteSourceEventsByPostId.values()].flat());
+
+    function hasQuoteCards(eventId: string): boolean {
+        return quotePreviews.getQuotePreviewsByEventId(eventId).length > 0;
+    }
+
+    /** Every quote card a listed post shows, quotes of quotes included. */
+    function getPostQuoteCardStates(post: PostHistoryRecord): PostHistoryQuotePreviewState[] {
+        const states: PostHistoryQuotePreviewState[] = [];
+        const sourceIds = [post.eventId, ...(quoteSourceEventsByPostId.get(post.eventId) ?? [])
+            .map((source) => source.event.id)];
+        for (const sourceId of sourceIds) {
+            for (const quote of quotePreviews.getQuotePreviewsByEventId(sourceId)) {
+                states.push(quote);
+                if (quote.status === "resolved") {
+                    states.push(...quotePreviews.getNestedQuotePreviews(quote.event.id));
+                }
+            }
+        }
+        return states;
+    }
+
     function getRelatedReactionTargets() {
         const targets = new Map<string, PostHistoryRelatedReactionCardTarget>();
         const listedPostIds = new Set(history.posts.filter((post) => ![6, 16].includes(post.kind)).map((post) => post.eventId));
@@ -429,7 +491,7 @@
             const anchorState = getThreadAnchorState(post);
             visitNode(anchorState.parentNodeState);
             anchorState.replyNodeStates.forEach(visitNode);
-            for (const quote of quotePreviews.getQuotePreviews(post)) {
+            for (const quote of getPostQuoteCardStates(post)) {
                 if (quote.status === "resolved") addTarget(quote.event, quote.relayHints);
             }
         }
@@ -680,14 +742,15 @@
         }
         const posts = history.posts;
         const key = JSON.stringify(posts.map(post => {
+            const quotes = getPostQuoteCardStates(post).map(quote => [quote.eventId,
+                quote.status === "idle" ? "loading" : quote.status]);
             if (isRepostOuterKind(post.kind)) {
                 const preview = getRepostPreview(post);
                 return [preview.status, preview.event?.id, preview.saveFailed,
-                    preview.event?.kind === 42 ? getRepostChannelText(post) : null];
+                    preview.event?.kind === 42 ? getRepostChannelText(post) : null, quotes];
             }
             return [
-                quotePreviews.getQuotePreviews(post).map(quote => [quote.eventId,
-                    quote.status === "idle" ? "loading" : quote.status]),
+                quotes,
                 threadLayoutKey(getThreadAnchorState(post)),
             ];
         }));
@@ -850,13 +913,10 @@
             return;
         }
 
+        // Each of these cards shows its quotes beneath it, so their URIs leave the text.
         let model = relatedPreviewModelByEvent.get(event);
         if (!model) {
-            model = buildPostContentRenderModel({
-                kind: event.kind,
-                sourceContent: event.content,
-                tags: event.tags,
-            });
+            model = buildQuoteSourceRenderModel(event);
             relatedPreviewModelByEvent.set(event, model);
         }
         models[event.id] = model;
@@ -888,9 +948,15 @@
 
         for (const post of history.posts) {
             const visitedEventIds = new Set<string>();
-            for (const quotePreview of getQuotePreviewStates(post)) {
-                if (quotePreview.status === "resolved") {
-                    addRelatedPreviewModel(quotePreview.event, models);
+            for (const source of quoteSourceEventsByPostId.get(post.eventId) ?? []) {
+                addRelatedPreviewModel(source.event, models);
+            }
+            for (const sourceId of [post.eventId, ...(quoteSourceEventsByPostId.get(post.eventId) ?? [])
+                .map((source) => source.event.id)]) {
+                for (const quotePreview of quotePreviews.getQuotePreviewsByEventId(sourceId)) {
+                    if (quotePreview.status === "resolved") {
+                        addRelatedPreviewModel(quotePreview.event, models);
+                    }
                 }
             }
 
@@ -923,12 +989,45 @@
         return lastRelatedPreviewModelByEventId;
     });
 
+    // A quote of a quote is the last level shown, so its own quote URIs stay in the text.
+    const nestedQuoteModelByEvent = new WeakMap<NostrEvent, PostContentRenderModel>();
+    let lastNestedQuoteModelByEventId: Record<string, PostContentRenderModel> = {};
+    let nestedQuoteModelByEventId = $derived.by(() => {
+        const models: Record<string, PostContentRenderModel> = {};
+        for (const post of history.posts) {
+            const sourceIds = [post.eventId, ...(quoteSourceEventsByPostId.get(post.eventId) ?? [])
+                .map((source) => source.event.id)];
+            for (const sourceId of sourceIds) {
+                for (const quote of quotePreviews.getQuotePreviewsByEventId(sourceId)) {
+                    if (quote.status !== "resolved") continue;
+                    for (const nested of quotePreviews.getNestedQuotePreviews(quote.event.id)) {
+                        if (nested.status !== "resolved" || models[nested.event.id]) continue;
+                        let model = nestedQuoteModelByEvent.get(nested.event);
+                        if (!model) {
+                            model = buildPostContentRenderModel({ kind: nested.event.kind,
+                                sourceContent: nested.event.content, tags: nested.event.tags });
+                            nestedQuoteModelByEvent.set(nested.event, model);
+                        }
+                        models[nested.event.id] = model;
+                    }
+                }
+            }
+        }
+        const eventIds = Object.keys(models);
+        if (eventIds.length !== Object.keys(lastNestedQuoteModelByEventId).length
+            || eventIds.some((eventId) => models[eventId] !== lastNestedQuoteModelByEventId[eventId])) {
+            lastNestedQuoteModelByEventId = models;
+        }
+        return lastNestedQuoteModelByEventId;
+    });
+
     let dialogEmojiUrls = $derived.by(() => {
         const urls = new Set<string>();
 
         for (const previewModel of [
             ...Object.values(previewModelByEventId),
             ...Object.values(relatedPreviewModelByEventId),
+            ...Object.values(nestedQuoteModelByEventId),
         ]) {
             for (const url of previewModel.previewContent.emojiUrls) {
                 urls.add(url);
@@ -1835,9 +1934,6 @@
         return getPreviewModel(post).hasRenderableText;
     }
 
-    function getQuotePreviewStates(post: PostHistoryRecord) {
-        return quotePreviews.getQuotePreviews(post);
-    }
 
     function isDeletionSending(post: PostHistoryRecord): boolean {
         return deleteRequestState[post.eventId] === "sending";
@@ -2456,6 +2552,43 @@
     }
 </script>
 
+{#snippet quoteCards(sourceEventId: string)}
+    <PostHistoryRecordQuotePreviews
+        parentEventId={sourceEventId}
+        previews={quotePreviews.getQuotePreviewsByEventId(sourceEventId)}
+        emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
+        emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
+        scrollRoot={historyContainer}
+        getSensitiveBodyLoader={getSensitiveBodyLoader}
+        getModel={(eventId) => relatedPreviewModelByEventId[eventId]}
+        getNestedPreviews={(eventId) => quotePreviews.getNestedQuotePreviews(eventId)}
+        getNestedModel={(eventId) => nestedQuoteModelByEventId[eventId]}
+        onImageOpen={handleImageOpen}
+        onRetry={(eventId) => quotePreviews.retryQuotePreview(eventId)}
+        onReactionPost={onReactionPost ? handleReactionPost : undefined}
+        onReplyPost={onReplyPost ? handleReplyPost : undefined}
+        onQuotePost={onQuotePost ? handleQuotePost : undefined}
+        getReactionReadModel={getRelatedReactionReadModel}
+        isReactionExpanded={isReactionExpandedByEventId}
+        getReactionLabel={getRelatedReactionLabel}
+        onToggleReaction={toggleReactionsByEventId}
+        buildRecord={createTransientPostHistoryRecord}
+        buildMenuKey={buildQuotePreviewMenuKey}
+        isMenuOpen={(menuKey) => postActionUi.isPostMenuOpen(menuKey)}
+        onMenuOpenChange={setExclusivePostMenuOpen}
+        getActionItems={(record) =>
+            buildRecordActionItemProps(record, { externalClient: true })}
+    />
+{/snippet}
+
+{#snippet repostTargetQuoteCards(target: PostHistoryRecord)}
+    {@render quoteCards(target.eventId)}
+{/snippet}
+
+{#snippet threadNodeQuoteCards(event: NostrEvent)}
+    {@render quoteCards(event.id)}
+{/snippet}
+
 {#snippet repostReactionCount(post: PostHistoryRecord)}
     {@const model = getRelatedReactionReadModel(post.eventId)}
     {#if model && model.totalCount > 0}
@@ -2805,6 +2938,9 @@
                                         onReplyPost={onReplyPost ? handleReplyPost : undefined}
                                         onQuotePost={onQuotePost ? handleQuotePost : undefined}
                                         loadSensitiveBody={getSensitiveBodyLoader(getRepostPreview(post).event)}
+                                        model={getRepostPreview(post).event ? relatedPreviewModelByEventId[getRepostPreview(post).event!.id] : undefined}
+                                        targetQuotes={getRepostPreview(post).event && hasQuoteCards(getRepostPreview(post).event!.id)
+                                            ? repostTargetQuoteCards : undefined}
                                         scrollRoot={historyContainer} onImageOpen={handleImageOpen}
                                         emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
                                         emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl} />
@@ -2828,6 +2964,8 @@
                                     {...threadPanelSharedHandlers}
                                     {...threadPanelNodeHandlers}
                                     previewModelByEventId={relatedPreviewModelByEventId}
+                                    nodeQuotes={threadNodeQuoteCards}
+                                    hasNodeQuotes={hasQuoteCards}
                                     emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
                                     emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
                                     scrollRoot={historyContainer}
@@ -2894,30 +3032,7 @@
                                                 />
                                             {/snippet}
                                         {#snippet afterContentAndMedia()}
-                                            <PostHistoryRecordQuotePreviews
-                                                parentEventId={post.eventId}
-                                                previews={getQuotePreviewStates(post)}
-                                                emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
-                                                emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
-                                                scrollRoot={historyContainer}
-                                                getSensitiveBodyLoader={getSensitiveBodyLoader}
-                                                getModel={(eventId) => relatedPreviewModelByEventId[eventId]}
-                                                onImageOpen={handleImageOpen}
-                                                onRetry={(eventId) => quotePreviews.retryQuotePreview(eventId)}
-                                                onReactionPost={onReactionPost ? handleReactionPost : undefined}
-                                                onReplyPost={onReplyPost ? handleReplyPost : undefined}
-                                                onQuotePost={onQuotePost ? handleQuotePost : undefined}
-                                                getReactionReadModel={getRelatedReactionReadModel}
-                                                isReactionExpanded={isReactionExpandedByEventId}
-                                                getReactionLabel={getRelatedReactionLabel}
-                                                onToggleReaction={toggleReactionsByEventId}
-                                                buildRecord={createTransientPostHistoryRecord}
-                                                buildMenuKey={buildQuotePreviewMenuKey}
-                                                isMenuOpen={(menuKey) => postActionUi.isPostMenuOpen(menuKey)}
-                                                onMenuOpenChange={setExclusivePostMenuOpen}
-                                                getActionItems={(record) =>
-                                                    buildRecordActionItemProps(record, { externalClient: true })}
-                                            />
+                                            {@render quoteCards(post.eventId)}
                                         {/snippet}
                                         </PostContentPreview>
 
@@ -2951,6 +3066,8 @@
                                         {...threadPanelSharedHandlers}
                                         {...threadPanelNodeHandlers}
                                         previewModelByEventId={relatedPreviewModelByEventId}
+                                        nodeQuotes={threadNodeQuoteCards}
+                                        hasNodeQuotes={hasQuoteCards}
                                         emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
                                         emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
                                         scrollRoot={historyContainer}

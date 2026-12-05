@@ -12,6 +12,7 @@
     import PostHistoryReactionActionButton from "./PostHistoryReactionActionButton.svelte";
     import PostHistoryReactionDetails from "./PostHistoryReactionDetails.svelte";
     import PostHistoryRecordActionItems from "./PostHistoryRecordActionItems.svelte";
+    import PostHistoryRecordQuotePreviews from "./PostHistoryRecordQuotePreviews.svelte";
 
     type QuotePreviewProps = ComponentProps<typeof PostHistoryQuotePreview>;
     type PostActionsProps = ComponentProps<typeof PostHistoryPostActions>;
@@ -25,6 +26,13 @@
         scrollRoot: QuotePreviewProps["scrollRoot"];
         getSensitiveBodyLoader: (event: NostrEvent) => QuotePreviewProps["loadSensitiveBody"];
         getModel: (eventId: string) => PostContentRenderModel | undefined;
+        /**
+         * Quotes of each quoted event. Leave it out for the last level shown,
+         * so the cards stop at a quote of a quote.
+         */
+        getNestedPreviews?: (eventId: string) => PostHistoryQuotePreviewState[];
+        /** Model of a nested quoted event; its own quote URIs stay in the text. */
+        getNestedModel?: (eventId: string) => PostContentRenderModel | undefined;
         onImageOpen: QuotePreviewProps["onImageOpen"];
         onRetry: (eventId: string) => void;
         onReactionPost: PostActionsProps["onReactionPost"];
@@ -55,6 +63,8 @@
         scrollRoot,
         getSensitiveBodyLoader,
         getModel,
+        getNestedPreviews = undefined,
+        getNestedModel = undefined,
         onImageOpen,
         onRetry,
         onReactionPost,
@@ -75,6 +85,33 @@
 {#if previews.length > 0}
     <div class="post-preview-quotes">
         {#each previews as quotePreview (quotePreview.eventId)}
+            {#snippet nestedQuotes()}
+                {#if quotePreview.status === "resolved" && getNestedPreviews}
+                    <PostHistoryRecordQuotePreviews
+                        parentEventId={`${parentEventId}:${quotePreview.event.id}`}
+                        previews={getNestedPreviews(quotePreview.event.id)}
+                        {emojiLoadStateByUrl}
+                        {emojiImageMetaByUrl}
+                        {scrollRoot}
+                        {getSensitiveBodyLoader}
+                        getModel={getNestedModel ?? getModel}
+                        {onImageOpen}
+                        {onRetry}
+                        {onReactionPost}
+                        {onReplyPost}
+                        {onQuotePost}
+                        {getReactionReadModel}
+                        {isReactionExpanded}
+                        {getReactionLabel}
+                        {onToggleReaction}
+                        {buildRecord}
+                        {buildMenuKey}
+                        {isMenuOpen}
+                        {onMenuOpenChange}
+                        {getActionItems}
+                    />
+                {/if}
+            {/snippet}
             <PostHistoryQuotePreview
                 preview={quotePreview}
                 loadSensitiveBody={quotePreview.status === "resolved"
@@ -89,7 +126,11 @@
                 {scrollRoot}
                 {onImageOpen}
                 onRetry={() => onRetry(quotePreview.eventId)}
+                afterContent={quotePreview.status === "resolved"
+                    && (getNestedPreviews?.(quotePreview.event.id).length ?? 0) > 0
+                    ? nestedQuotes : undefined}
             >
+
                 {#snippet footerActions()}
                     {#if quotePreview.status === "resolved"}
                         {@const quoteActionPost = buildRecord(
@@ -165,10 +206,19 @@
     </div>
 {/if}
 <style>
-    :global(.post-preview-body) .post-preview-quotes {
+    .post-preview-quotes {
         display: flex;
         flex-direction: column;
         gap: 4px;
+        min-width: 0;
+    }
+
+    :global(.post-preview-body) .post-preview-quotes {
         margin-inline-start: -0.5rem;
+    }
+
+    /* A quote of a quote sits inside the quoted card's own padding. */
+    :global(.post-history-related-card) .post-preview-quotes {
+        margin-inline-start: 0;
     }
 </style>

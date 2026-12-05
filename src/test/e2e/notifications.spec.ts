@@ -38,6 +38,36 @@ async function settledTop(locator: Locator) {
     }, { intervals: [100] }).toBeGreaterThanOrEqual(3);
     return last;
 }
+test('notifications show quotes of quotes, including inside repost targets, and stop there at 360px', async ({ page }, info) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1');
+    await page.locator('.notification-btn').waitFor({ state: 'visible' });
+    const { level3Id } = await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addNestedQuotes());
+    await page.locator('.notification-btn').click();
+    const dialog = page.getByRole('dialog');
+    for (const [source, outer] of [['NESTED-QUOTE-NOTIFICATION', 'NESTED-QUOTE-NOTIFICATION'], ['NESTED-REPOST-TARGET', 'NESTED-REPOST-TARGET']]) {
+        const entry = dialog.locator('.notification-entry').filter({ hasText: outer });
+        await expect(entry.getByText(source, { exact: true })).toBeVisible();
+        const firstQuote = entry.locator('.post-history-related-card').filter({ hasText: 'NESTED-FIRST-LEVEL' }).last();
+        await expect(firstQuote).toBeVisible();
+        // The quote of a quote is drawn inside the first quoted card.
+        const nested = firstQuote.locator('.post-history-related-card').filter({ hasText: 'NESTED-SECOND-LEVEL' });
+        await expect(nested).toBeVisible();
+        await expect(firstQuote.locator('.post-history-related-content').first()).toContainText('NESTED-FIRST-LEVEL');
+        await expect(firstQuote.locator('.post-history-related-content').first()).not.toContainText('nostr:note1');
+        // The last level keeps its quote URI as text and draws nothing further.
+        await expect(nested).toContainText('nostr:note1');
+        await expect(nested.locator('.post-history-related-card, .post-history-quote-status-card')).toHaveCount(0);
+        await expect(entry).not.toContainText('NESTED-THIRD-LEVEL');
+    }
+    const thirdLevelRequests = await page.evaluate(id => Reflect.get(window, '__NOTIFICATIONS__').requests().flat()
+        .filter((filter: { ids?: string[] }) => filter.ids?.includes(id)).length, level3Id);
+    expect(thirdLevelRequests).toBe(0);
+    const overflow = await dialog.locator('.dialog-content').evaluate(node => node.scrollWidth - node.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath('notifications-nested-quotes-360.png') });
+});
+
 test('quote-only notification previews resume from the shared DB after visibility changes without new events', async ({ page }) => {
     await page.goto('post-history-dialog-playwright.html?notifications=1');
     await page.locator('.notification-btn').waitFor({ state: 'visible' });

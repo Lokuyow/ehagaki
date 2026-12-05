@@ -18,6 +18,8 @@
         author?: Snippet;
         channelText?: string | null;
         model?: PostContentRenderModel;
+        /** Quotes of the repost target, drawn inside its card. */
+        targetQuotes?: Snippet<[PostHistoryRecord]>;
         targetLabel?: string | null;
         onRetry: () => void;
         onReplyPost?: (post: PostHistoryRecord) => void | Promise<void>;
@@ -31,7 +33,7 @@
         emojiLoadStateByUrl?: Record<string, import("../lib/postContentPreview").PostContentEmojiLoadState | undefined>;
         emojiImageMetaByUrl?: Record<string, import("../lib/postContentPreview").PostContentEmojiImageMeta | undefined>;
     }
-    let { post, preview, menu, footerMenu, author, channelText = null, model, targetLabel = null, onRetry, onReplyPost, onQuotePost, onReactionPost, reactionExtras: renderReactionExtras, reactionDetails: renderReactionDetails, loadSensitiveBody,
+    let { post, preview, menu, footerMenu, author, channelText = null, model, targetQuotes, targetLabel = null, onRetry, onReplyPost, onQuotePost, onReactionPost, reactionExtras: renderReactionExtras, reactionDetails: renderReactionDetails, loadSensitiveBody,
         scrollRoot = null, onImageOpen, emojiLoadStateByUrl = {}, emojiImageMetaByUrl = {} }: Props = $props();
     const target = $derived(preview.event ? repostTargetToPost(preview.event, preview.relayHints) : null);
     const message = $derived(preview.status === "deleted" ? "repost.targetDeleted"
@@ -72,6 +74,7 @@
             {/snippet}
             {#snippet footerDetails()}{@render renderReactionDetails?.(target)}{/snippet}
             {#snippet footerMenu()}{@render menu?.(target, `repost-target:${post.eventId}:${target.eventId}`)}{/snippet}
+            {#snippet afterContent()}{@render targetQuotes?.(target)}{/snippet}
         </PostHistoryRelatedEventCard>
         {#if "saveFailed" in preview && preview.saveFailed}
             <p role="status">{$_("repost.targetSaveFailed")}</p>

@@ -54,6 +54,9 @@
   import ImageFullscreen from "./components/ImageFullscreen.svelte";
   import type PostComponentType from "./components/PostComponent.svelte";
   import ReplyQuotePreview from "./components/ReplyQuotePreview.svelte";
+  import QuotePreviewList from "./components/QuotePreviewList.svelte";
+  import { useEventQuotePreviews } from "./lib/hooks/useEventQuotePreviews.svelte";
+  import { stripPostHistoryInlineQuoteUrisForDisplay } from "./lib/postHistoryQuoteUtils";
   import {
     authState,
     clearAuthState,
@@ -643,16 +646,34 @@
 
       const content = resolveEventContentBody(event.content, event.tags);
 
+      // Its quotes are shown as cards beneath it, so their URIs leave the text.
       models[reference.eventId] = buildPostContentRenderModel({
         kind: event.kind,
         sourceContent: content,
-        displayContent: content,
+        displayContent: stripPostHistoryInlineQuoteUrisForDisplay({ content, tags: event.tags }),
         tags: event.tags,
       });
     }
 
     return models;
   });
+  let composerReferenceQuoteSources = $derived(
+    [replyQuoteState.value.reply, ...replyQuoteState.value.quotes].flatMap((reference) =>
+      reference?.referencedEvent
+        ? [{ event: reference.referencedEvent, relayHints: reference.relayHints }]
+        : []),
+  );
+  const composerReferenceQuotes = useEventQuotePreviews({
+    getShow: () => composerReferenceQuoteSources.length > 0,
+    getSourceEvents: () => composerReferenceQuoteSources,
+    getRxNostr: () => rxNostr,
+    getRelayConfig: () => relayConfigStore.value,
+    getOwner: () => authState.value.pubkey,
+  });
+  function hasComposerReferenceQuotes(reference: ReplyQuoteState): boolean {
+    return !!reference.referencedEvent
+      && composerReferenceQuotes.getQuotePreviews(reference.referencedEvent.id).length > 0;
+  }
   let composerReferenceEmojiUrls = $derived.by(() => {
     const urls = new Set<string>();
     const reaction = reactionComposerState.value;
@@ -666,6 +687,7 @@
         urls.add(url);
       }
     }
+    for (const url of composerReferenceQuotes.getEmojiUrls()) urls.add(url);
     return [...urls];
   });
   const composerReferenceEmojiState = usePostContentEmojiState({
@@ -2468,6 +2490,24 @@
                 <Button onClick={retryReactionSave}>{$_('reaction.retrySave')}</Button>
               </div>
             {/if}
+            {#snippet composerReferenceQuoteCards(eventId: string)}
+              <QuotePreviewList previews={composerReferenceQuotes.getQuotePreviews(eventId)}
+                getModel={composerReferenceQuotes.getModel}
+                getNestedPreviews={composerReferenceQuotes.getNestedQuotePreviews}
+                getNestedModel={composerReferenceQuotes.getNestedModel}
+                getSensitiveBodyLoader={(event, relayHints) => createLazySensitivePayloadBodyLoader({
+                  ownerPubkey: authState.value.pubkey, structure: event, relayHints, rxNostr,
+                  relayConfig: relayConfigStore.value })}
+                emojiLoadStateByUrl={composerReferenceEmojiState.emojiLoadStateByUrl}
+                emojiImageMetaByUrl={composerReferenceEmojiState.emojiImageMetaByUrl}
+                onImageOpen={handleReferenceImageOpen}
+                onRetry={composerReferenceQuotes.retryQuotePreview} />
+            {/snippet}
+            {#snippet replyReferenceQuoteCards()}
+              {#if replyQuoteState.value.reply?.referencedEvent}
+                {@render composerReferenceQuoteCards(replyQuoteState.value.reply.referencedEvent.id)}
+              {/if}
+            {/snippet}
             {#if replyQuoteState.value.reply}
               <div class="composer-block composer-reference-block">
                 <ReplyQuotePreview
@@ -2486,6 +2526,8 @@
                   emojiLoadStateByUrl={composerReferenceEmojiState.emojiLoadStateByUrl}
                   emojiImageMetaByUrl={composerReferenceEmojiState.emojiImageMetaByUrl}
                   onImageOpen={handleReferenceImageOpen}
+                  quotes={hasComposerReferenceQuotes(replyQuoteState.value.reply)
+                    ? replyReferenceQuoteCards : undefined}
                   onToggleReplyNotification={(pubkey, enabled) =>
                     setReplyNotificationRecipientEnabled(
                       replyQuoteState.value.reply!.eventId,
@@ -2553,6 +2595,11 @@
               </div>
             </div>
             {#each replyQuoteState.value.quotes as quote (quote.eventId)}
+              {#snippet quoteReferenceQuoteCards()}
+                {#if quote.referencedEvent}
+                  {@render composerReferenceQuoteCards(quote.referencedEvent.id)}
+                {/if}
+              {/snippet}
               <div class="composer-block composer-reference-block">
                 <ReplyQuotePreview
                   reference={quote}
@@ -2568,6 +2615,7 @@
                   emojiLoadStateByUrl={composerReferenceEmojiState.emojiLoadStateByUrl}
                   emojiImageMetaByUrl={composerReferenceEmojiState.emojiImageMetaByUrl}
                   onImageOpen={handleReferenceImageOpen}
+                  quotes={hasComposerReferenceQuotes(quote) ? quoteReferenceQuoteCards : undefined}
                   quoteNotificationEnabled={quote.quoteNotificationEnabled}
                   onToggleQuoteNotification={(enabled) =>
                     setQuoteNotificationEnabled(quote.eventId, enabled)}

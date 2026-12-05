@@ -59,3 +59,97 @@ it('stops alternate-author lookup after the quote scope closes', async () => {
         expect(fetchEventById).toHaveBeenCalledOnce();
     } finally { view.unmount(); resolver.reset(); }
 });
+
+function setupChain() {
+    const keys = Array.from({ length: 4 }, () => generateSecretKey());
+    const level3 = finalizeEvent({ kind: 1, content: 'third level', tags: [], created_at: 1 }, keys[3]);
+    const level2 = finalizeEvent({ kind: 1, content: 'quote of a quote',
+        tags: [['q', level3.id, 'wss://level3.example.com', level3.pubkey]], created_at: 2 }, keys[2]);
+    const level1 = finalizeEvent({ kind: 1, content: 'first quote',
+        tags: [['q', level2.id, 'wss://level2.example.com', level2.pubkey]], created_at: 3 }, keys[1]);
+    const source = finalizeEvent({ kind: 1, content: 'source',
+        tags: [['q', level1.id, '', level1.pubkey]], created_at: 4 }, keys[0]);
+    const events = new Map([level1, level2, level3].map(event => [event.id, event]));
+    const fetchEventById = vi.fn((_runtime: RxNostr, params: { eventId: string }) => ({ cancel: vi.fn(),
+        promise: Promise.resolve({ event: events.get(params.eventId) ?? null, relayUrl: null }) }));
+    const save = vi.fn(async () => undefined);
+    const runtime = {} as RxNostr;
+    const resolver = createPostHistoryRelatedTargetResolver({ getShow: () => true, getRxNostr: () => runtime,
+        getRelayConfig: () => null, requireFullVerification: true,
+        postHistoryRepositoryImpl: { getByEventId: async () => null }, contextFetchService: { fetchEventById },
+        eventRepositoryImpl: { get: async () => undefined, save, link: vi.fn(async () => undefined) } as never,
+        deletionRequestsRepositoryImpl: { getDeletedTargets: async () => new Map(), upsertValidDeletionRequests: vi.fn() },
+        deletionFetchService: { fetchDeletionRequests: () => ({ promise: Promise.resolve({ status: 'success' as const,
+            events: [], fetchedAt: 0, relayUrls: [] }), cancel: vi.fn() }) },
+        profileSyncCoordinator: { ensureProfile: vi.fn(), subscribe: () => () => undefined, reset: vi.fn(), dispose: vi.fn() },
+    });
+    return { source, level1, level2, level3, fetchEventById, save, runtime, resolver };
+}
+
+it('shows a quote of a quote and never looks up a third level', async () => {
+    const { source, level1, level2, level3, fetchEventById, save, runtime, resolver } = setupChain();
+    const posts = [repostTargetToPost(source)];
+    const view = render(QuotePreviewsHarness, { resolver, posts, runtime });
+    try {
+        const nested = await vi.waitFor(() => {
+            const element = screen.getByTestId(`nested-${level1.id}`);
+            expect(within(element).getByText('quote of a quote')).toBeTruthy();
+            return element;
+        });
+        expect(within(nested).getByTestId('third-level-count').textContent).toBe('0');
+        await tick();
+        const fetched = fetchEventById.mock.calls.map(([, params]) => params.eventId);
+        expect(fetched).toEqual([level1.id, level2.id]);
+        expect(fetched).not.toContain(level3.id);
+        // The quote of a quote is kept, linked to the quoted event that references it.
+        await vi.waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ id: level2.id }), expect.any(Array), expect.any(Function), level1.id));
+        const level2Request = fetchEventById.mock.calls.find(([, params]) => params.eventId === level2.id)?.[1] as
+            { relayHints: string[]; authorHint: string | null } | undefined;
+        expect(level2Request?.authorHint).toBe(level2.pubkey);
+        expect(level2Request?.relayHints).toContain('wss://level2.example.com/');
+    } finally { view.unmount(); resolver.reset(); }
+});
+
+it('treats source events such as repost targets as cards whose quotes are shown', async () => {
+    const { source, level1, level2, runtime, resolver } = setupChain();
+    const view = render(QuotePreviewsHarness, { resolver, posts: [], runtime,
+        sourceEvents: [{ event: source, relayHints: [] }] });
+    try {
+        await vi.waitFor(() => expect(within(screen.getByTestId(source.id)).getByText('first quote')).toBeTruthy());
+        await vi.waitFor(() => expect(within(screen.getByTestId(`nested-${level1.id}`)).getByText(level2.content)).toBeTruthy());
+    } finally { view.unmount(); resolver.reset(); }
+});
+
+it('keeps a pending quote load when another source event arrives', async () => {
+    const keys = Array.from({ length: 4 }, () => generateSecretKey());
+    const [firstTarget, secondTarget] = [0, 1].map(index =>
+        finalizeEvent({ kind: 1, content: `target ${index}`, tags: [], created_at: 1 }, keys[index]));
+    const [firstSource, secondSource] = [firstTarget, secondTarget].map((target, index) =>
+        finalizeEvent({ kind: 1, content: `source ${index}`, tags: [['q', target.id, '', target.pubkey]], created_at: 2 }, keys[index + 2]));
+    const held = createDeferred<{ event: NostrEvent | null; relayUrl: string | null }>();
+    const cancel = vi.fn();
+    const fetchEventById = vi.fn((_runtime: RxNostr, params: { eventId: string }) => ({
+        cancel: params.eventId === firstTarget.id ? cancel : vi.fn(),
+        promise: params.eventId === firstTarget.id ? held.promise : Promise.resolve({ event: secondTarget, relayUrl: null }) }));
+    const runtime = {} as RxNostr;
+    const resolver = createPostHistoryRelatedTargetResolver({ getShow: () => true, getRxNostr: () => runtime,
+        getRelayConfig: () => null, requireFullVerification: true,
+        postHistoryRepositoryImpl: { getByEventId: async () => null }, contextFetchService: { fetchEventById },
+        deletionRequestsRepositoryImpl: { getDeletedTargets: async () => new Map(), upsertValidDeletionRequests: vi.fn() },
+        deletionFetchService: { fetchDeletionRequests: () => ({ promise: Promise.resolve({ status: 'success' as const,
+            events: [], fetchedAt: 0, relayUrls: [] }), cancel: vi.fn() }) },
+        profileSyncCoordinator: { ensureProfile: vi.fn(), subscribe: () => () => undefined, reset: vi.fn(), dispose: vi.fn() },
+    });
+    const view = render(QuotePreviewsHarness, { resolver, posts: [], runtime,
+        sourceEvents: [{ event: firstSource, relayHints: [] }] });
+    try {
+        await vi.waitFor(() => expect(fetchEventById).toHaveBeenCalledOnce());
+        // A repost target or thread node resolving later adds a source; the first load stays.
+        await view.rerender({ sourceEvents: [{ event: firstSource, relayHints: [] }, { event: secondSource, relayHints: [] }] });
+        await vi.waitFor(() => expect(within(screen.getByTestId(secondSource.id)).getByText('target 1')).toBeTruthy());
+        expect(cancel).not.toHaveBeenCalled();
+        held.resolve({ event: firstTarget, relayUrl: null });
+        await vi.waitFor(() => expect(within(screen.getByTestId(firstSource.id)).getByText('target 0')).toBeTruthy());
+        expect(fetchEventById.mock.calls.filter(([, params]) => params.eventId === firstTarget.id)).toHaveLength(1);
+    } finally { view.unmount(); resolver.reset(); }
+});

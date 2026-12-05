@@ -1,4 +1,9 @@
 import { nip19 } from "nostr-tools";
+import {
+    buildPostContentRenderModel,
+    resolveEventContentBody,
+    type PostContentRenderModel,
+} from "./postContentPreview";
 import { RelayConfigUtils } from "./relayConfigUtils";
 import type { NostrEvent } from "./types";
 import { isHex64 } from "./utils/nostrHexUtils";
@@ -179,4 +184,20 @@ export function stripPostHistoryInlineQuoteUrisForDisplay(
     }
 
     return strippedLines.filter((line): line is string => line !== null).join("\n");
+}
+/**
+ * The render model of an event whose quotes are shown as cards beneath it:
+ * the quote URIs those cards stand for are left out of the text.
+ */
+export function buildQuoteSourceRenderModel(
+    event: Pick<NostrEvent, "kind" | "content" | "tags">,
+): PostContentRenderModel {
+    const content = resolveEventContentBody(event.content, event.tags);
+    return buildPostContentRenderModel({
+        kind: event.kind,
+        sourceContent: content,
+        displayContent: stripPostHistoryInlineQuoteUrisForDisplay({ content, tags: event.tags }),
+        tags: event.tags,
+        resolvedBody: true,
+    });
 }

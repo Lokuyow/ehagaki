@@ -38,6 +38,8 @@
         previewCollapseEventId?: string;
         previewContentId?: string;
         textOverlay?: Snippet;
+        /** Drawn inside the content, after text and media: quoted events. */
+        afterContent?: Snippet;
         onImageOpen?: (params: {
             index: number;
             mediaList: FullscreenMediaItem[];
@@ -63,6 +65,7 @@
         previewCollapseEventId = undefined,
         previewContentId = undefined,
         textOverlay = undefined,
+        afterContent = undefined,
         onImageOpen = undefined,
         topActions = undefined,
         footerLeftExtras = undefined,
@@ -116,6 +119,7 @@
             {previewCollapseEventId}
             {previewContentId}
             {textOverlay}
+            afterContentAndMedia={afterContent}
         />
         <PostHistoryPreviewFooter
             formattedDate={postedAt}

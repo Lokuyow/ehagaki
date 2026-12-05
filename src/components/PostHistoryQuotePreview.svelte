@@ -32,6 +32,7 @@
         footerActions?: Snippet;
         footerDetails?: Snippet;
         footerMenu?: Snippet;
+        afterContent?: Snippet;
     }
 
     let {
@@ -46,6 +47,7 @@
         footerActions = undefined,
         footerDetails = undefined,
         footerMenu = undefined,
+        afterContent = undefined,
     }: Props = $props();
 
     function getStatusMessage(): string {
@@ -75,6 +77,7 @@
         {footerActions}
         {footerDetails}
         {footerMenu}
+        {afterContent}
     />
 {:else}
     <article class="post-history-quote-status-card">
