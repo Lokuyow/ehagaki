@@ -513,7 +513,11 @@
     .notification-reply-parent :global(.notification-reply-retry) { height: 36px; justify-self: start; }
     .notification-reply-parent :global(.notification-post) { margin-inline-start: 0; }
     .notification-kind-label { display: inline-flex; justify-self: start; align-items: center; gap: 6px; height: 34px; box-sizing: border-box; padding: 4px 8px; border-radius: 18px; background: color-mix(in srgb, var(--btn-bg), transparent 40%); }
-    .notification-entry :global(.post-preview-reaction-chip) { height: 34px; min-height: 34px; box-sizing: border-box; }
+    /* A chip keeps a 34px single row and grows when many avatars wrap, instead of overflowing its fixed height. */
+    .notification-entry :global(.post-preview-reaction-chip) { min-height: 34px; box-sizing: border-box; max-width: 100%; min-width: 0; }
+    .notification-entry :global(.post-preview-reaction-summary) { flex-shrink: 0; flex-wrap: nowrap; }
+    .notification-entry :global(.post-preview-reaction-actors) { min-width: 0; }
+    .notification-entry :global(.post-preview-reaction-count), .notification-repost-chip > .notification-kind-icon { flex-shrink: 0; white-space: nowrap; overflow-wrap: normal; }
     .notification-repost-chip { max-width: 100%; min-width: 0; font: inherit; }
     .notification-reposter { padding: 0; min-height: 0; border: 0; background: transparent; color: inherit; }
     button.notification-repost-chip > .post-preview-reaction-actors { flex-shrink: 0; }
@@ -521,7 +525,7 @@
     .notification-actor { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
     .notification-reaction { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
     .notification-actor + .notification-reaction { margin-top: -2px; }
-    .notification-reaction :global(.post-preview-reactions-panel) { padding: 0; }
+    .notification-reaction :global(.post-preview-reactions-panel) { padding: 0; min-width: 0; max-width: 100%; }
     .notification-reaction :global(.post-preview-reaction-symbol) { --icon-hover-color: rgb(249, 24, 128); --icon-selected-hover-color: rgb(249, 24, 128); }
     .notification-actor :global(.notification-avatar) {
         display: block;

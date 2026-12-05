@@ -835,6 +835,38 @@ for (const kind of [6, 7]) for (const multiple of [false, true]) test(`actor sel
     expect(pointer.data).toMatchObject({ id: source.id, author: source.pubkey, kind });
 });
 
+test('wraps many reaction and repost actors inside the chip at 360px', async ({ page }, info) => {
+    await page.setViewportSize({ width: 360, height: 844 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1');
+    await page.locator('.notification-btn').waitFor({ state: 'attached' });
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addManyActors(16));
+    await page.locator('.notification-btn').click();
+    const dialog = page.getByRole('dialog');
+    const entry = dialog.locator('.notification-entry:has(.notification-actor):has(.notification-reaction)').first();
+    await expect(entry.locator('.notification-reaction .post-preview-reaction-actor')).not.toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('many-actors.png') });
+    const overflow = await entry.evaluate(node => {
+        const bounds = node.getBoundingClientRect();
+        return [...node.querySelectorAll('.post-preview-reaction-chip')].map(chip => {
+            const box = chip.getBoundingClientRect();
+            const outside = [...chip.querySelectorAll('.post-preview-reaction-actor, .post-preview-reaction-summary, .notification-kind-icon')]
+                .filter(child => { const r = child.getBoundingClientRect(); return r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5 || r.left < box.left - 0.5 || r.right > box.right + 0.5; }).length;
+            return { outside, right: box.right - bounds.right, height: box.height,
+                summaryHeight: chip.querySelector('.post-preview-reaction-summary')?.getBoundingClientRect().height ?? 0,
+                countHeight: chip.querySelector('.post-preview-reaction-count')?.getBoundingClientRect().height ?? 0 };
+        });
+    });
+    for (const chip of overflow) {
+        expect(chip.outside).toBe(0);
+        expect(chip.right).toBeLessThanOrEqual(0.5);
+        expect(chip.summaryHeight).toBeLessThanOrEqual(26);
+        expect(chip.countHeight).toBeGreaterThan(0);
+        expect(chip.countHeight).toBeLessThanOrEqual(20);
+    }
+    expect(overflow.some(chip => chip.height > 34)).toBe(true);
+    expect(await dialog.locator('.notification-list').evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test('keeps an incompatible reaction separate without hiding the valid target', async ({ page }) => {
     await page.goto('post-history-dialog-playwright.html?notifications=1');
     await expect(page.getByRole('button', { name: '通知（未読あり）' })).toBeVisible();
