@@ -218,8 +218,8 @@ export function usePostHistoryQuotePreviews({
     let nestedIndexKey = "";
     let nestedIndex = EMPTY_POST_HISTORY_QUOTE_TARGET_INDEX;
     let loadGeneration = 0;
-    let nestedLoadGeneration = 0;
-    let sourceLoadGeneration = 0;
+    const nestedLoadGeneration = { value: 0 };
+    const sourceLoadGeneration = { value: 0 };
     const sourceRecordByEvent = new WeakMap<NostrEvent, PostHistoryRecord>();
 
     function toSourceRecord(event: NostrEvent, relayHints: string[]): PostHistoryRecord {
@@ -330,11 +330,11 @@ export function usePostHistoryQuotePreviews({
         }
         const sources = currentSourceQuoteIndex;
         if (sources.contextsByEventId[eventId]) {
-            void resolveQuoteTargets(sources, sourceScopeKey, () => sourceLoadGeneration, true, eventId);
+            void resolveQuoteTargets(sources, sourceScopeKey, () => sourceLoadGeneration.value, true, eventId);
         }
         const nested = currentNestedQuoteIndex;
         if (nested.contextsByEventId[eventId]) {
-            void resolveQuoteTargets(nested, nestedScopeKey, () => nestedLoadGeneration, true, eventId);
+            void resolveQuoteTargets(nested, nestedScopeKey, () => nestedLoadGeneration.value, true, eventId);
         }
     }
 
@@ -397,36 +397,43 @@ export function usePostHistoryQuotePreviews({
         return () => { loadGeneration++; resolver.invalidateScope(scopeKey); };
     });
 
-    $effect(() => {
-        if (!getShow()) {
-            return;
-        }
+    /**
+     * Source events and first-level quotes resolve one by one, so these indexes
+     * grow while loads are pending. Growing must not cancel those loads: the
+     * scope is dropped only when the relay setup or visibility changes, and an
+     * index change just requests its targets (pending loads are reused).
+     */
+    function watchGrowingScope(getIndex: () => PostHistoryQuoteTargetIndex, descriptorScopeKey: string,
+        generation: { value: number }): void {
+        let epoch = $state(0);
+        $effect(() => {
+            if (!getShow()) {
+                return;
+            }
 
-        getRxNostr();
-        getRelayConfig();
-        const index = currentSourceQuoteIndex;
-        sourceLoadGeneration++;
-        untrack(() => { void resolveQuoteTargets(index, sourceScopeKey, () => sourceLoadGeneration); });
-        return () => { sourceLoadGeneration++; resolver.invalidateScope(sourceScopeKey); };
-    });
+            getRxNostr();
+            getRelayConfig();
+            untrack(() => { epoch++; });
+            return () => { generation.value++; resolver.invalidateScope(descriptorScopeKey); };
+        });
+        $effect(() => {
+            if (!getShow()) {
+                return;
+            }
 
-    $effect(() => {
-        if (!getShow()) {
-            return;
-        }
+            epoch;
+            const index = getIndex();
+            untrack(() => { void resolveQuoteTargets(index, descriptorScopeKey, () => generation.value); });
+        });
+    }
 
-        getRxNostr();
-        getRelayConfig();
-        const index = currentNestedQuoteIndex;
-        nestedLoadGeneration++;
-        untrack(() => { void resolveQuoteTargets(index, nestedScopeKey, () => nestedLoadGeneration); });
-        return () => { nestedLoadGeneration++; resolver.invalidateScope(nestedScopeKey); };
-    });
+    watchGrowingScope(() => currentSourceQuoteIndex, sourceScopeKey, sourceLoadGeneration);
+    watchGrowingScope(() => currentNestedQuoteIndex, nestedScopeKey, nestedLoadGeneration);
 
     function suspend(): void {
         loadGeneration++;
-        nestedLoadGeneration++;
-        sourceLoadGeneration++;
+        nestedLoadGeneration.value++;
+        sourceLoadGeneration.value++;
         resolver.invalidateScope(scopeKey);
         resolver.invalidateScope(sourceScopeKey);
         resolver.invalidateScope(nestedScopeKey);

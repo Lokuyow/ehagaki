@@ -119,3 +119,37 @@ it('treats source events such as repost targets as cards whose quotes are shown'
         await vi.waitFor(() => expect(within(screen.getByTestId(`nested-${level1.id}`)).getByText(level2.content)).toBeTruthy());
     } finally { view.unmount(); resolver.reset(); }
 });
+
+it('keeps a pending quote load when another source event arrives', async () => {
+    const keys = Array.from({ length: 4 }, () => generateSecretKey());
+    const [firstTarget, secondTarget] = [0, 1].map(index =>
+        finalizeEvent({ kind: 1, content: `target ${index}`, tags: [], created_at: 1 }, keys[index]));
+    const [firstSource, secondSource] = [firstTarget, secondTarget].map((target, index) =>
+        finalizeEvent({ kind: 1, content: `source ${index}`, tags: [['q', target.id, '', target.pubkey]], created_at: 2 }, keys[index + 2]));
+    const held = createDeferred<{ event: NostrEvent | null; relayUrl: string | null }>();
+    const cancel = vi.fn();
+    const fetchEventById = vi.fn((_runtime: RxNostr, params: { eventId: string }) => ({
+        cancel: params.eventId === firstTarget.id ? cancel : vi.fn(),
+        promise: params.eventId === firstTarget.id ? held.promise : Promise.resolve({ event: secondTarget, relayUrl: null }) }));
+    const runtime = {} as RxNostr;
+    const resolver = createPostHistoryRelatedTargetResolver({ getShow: () => true, getRxNostr: () => runtime,
+        getRelayConfig: () => null, requireFullVerification: true,
+        postHistoryRepositoryImpl: { getByEventId: async () => null }, contextFetchService: { fetchEventById },
+        deletionRequestsRepositoryImpl: { getDeletedTargets: async () => new Map(), upsertValidDeletionRequests: vi.fn() },
+        deletionFetchService: { fetchDeletionRequests: () => ({ promise: Promise.resolve({ status: 'success' as const,
+            events: [], fetchedAt: 0, relayUrls: [] }), cancel: vi.fn() }) },
+        profileSyncCoordinator: { ensureProfile: vi.fn(), subscribe: () => () => undefined, reset: vi.fn(), dispose: vi.fn() },
+    });
+    const view = render(QuotePreviewsHarness, { resolver, posts: [], runtime,
+        sourceEvents: [{ event: firstSource, relayHints: [] }] });
+    try {
+        await vi.waitFor(() => expect(fetchEventById).toHaveBeenCalledOnce());
+        // A repost target or thread node resolving later adds a source; the first load stays.
+        await view.rerender({ sourceEvents: [{ event: firstSource, relayHints: [] }, { event: secondSource, relayHints: [] }] });
+        await vi.waitFor(() => expect(within(screen.getByTestId(secondSource.id)).getByText('target 1')).toBeTruthy());
+        expect(cancel).not.toHaveBeenCalled();
+        held.resolve({ event: firstTarget, relayUrl: null });
+        await vi.waitFor(() => expect(within(screen.getByTestId(firstSource.id)).getByText('target 0')).toBeTruthy());
+        expect(fetchEventById.mock.calls.filter(([, params]) => params.eventId === firstTarget.id)).toHaveLength(1);
+    } finally { view.unmount(); resolver.reset(); }
+});

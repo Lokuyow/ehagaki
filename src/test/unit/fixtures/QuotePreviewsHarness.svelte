@@ -7,9 +7,12 @@
     interface Props { posts: PostHistoryRecord[]; resolver: PostHistoryRelatedTargetResolver; runtime: RxNostr; show?: boolean;
         sourceEvents?: PostHistoryQuoteSourceEvent[]; }
     let { posts, resolver, runtime, show = true, sourceEvents = [] }: Props = $props();
-    const quotes = usePostHistoryQuotePreviews({ getShow: () => show, getPosts: () => posts,
+    // rerender() replaces the whole props object; only real value changes should reach the hook.
+    const currentShow = $derived(show);
+    const currentRuntime = $derived(runtime);
+    const quotes = usePostHistoryQuotePreviews({ getShow: () => currentShow, getPosts: () => posts,
         getSourceEvents: () => sourceEvents,
-        getRxNostr: () => runtime, getRelayConfig: () => null, relatedTargetResolver: untrack(() => resolver) });
+        getRxNostr: () => currentRuntime, getRelayConfig: () => null, relatedTargetResolver: untrack(() => resolver) });
 </script>
 {#if show}
     {#each [...posts.map(post => post.eventId), ...sourceEvents.map(source => source.event.id)] as sourceId (sourceId)}
