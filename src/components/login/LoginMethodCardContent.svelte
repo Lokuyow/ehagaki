@@ -1,4 +1,6 @@
 <script lang="ts">
+    import IconTile from "../IconTile.svelte";
+
     interface Props {
         /** Which icon to show in the tile. */
         icon: "extension" | "passkey" | "remote-signer" | "parent-client";
@@ -11,9 +13,9 @@
     let { icon, title, description, showArrow = true }: Props = $props();
 </script>
 
-<span class="method-icon-tile" aria-hidden="true">
+<IconTile>
     <span class="method-icon svg-icon {icon}"></span>
-</span>
+</IconTile>
 <span class="method-text">
     <span class="btn-text">{title}</span>
     {#if description}
@@ -25,20 +27,6 @@
 {/if}
 
 <style>
-    .method-icon-tile {
-        flex: 0 0 44px;
-        display: grid;
-        place-items: center;
-        width: 44px;
-        height: 44px;
-        background: color-mix(in srgb, var(--theme) 16%, transparent);
-    }
-
-    .method-icon {
-        --svg: var(--theme);
-        --icon-size: 26px;
-    }
-
     .method-icon.extension {
         mask-image: url("/icons/extension_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
     }

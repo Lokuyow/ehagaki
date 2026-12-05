@@ -655,16 +655,16 @@
                             </Button>
                             <Button
                                 type="button"
-                                variant="secondary"
-                                className="nostrconnect-relay-action outlined"
+                                variant="outline"
+                                className="nostrconnect-relay-action"
                                 onClick={addNostrConnectRelayDraft}
                             >
                                 {$_("loginDialog.nostrconnect_add_relay")}
                             </Button>
                             <Button
                                 type="button"
-                                variant="secondary"
-                                className="nostrconnect-relay-action outlined"
+                                variant="outline"
+                                className="nostrconnect-relay-action"
                                 onClick={resetNostrConnectRelaysToDefault}
                                 data-testid="nostrconnect-reset-relays"
                             >
@@ -911,22 +911,6 @@
 
     :global(.nostrconnect-relay-editor-actions button.nostrconnect-relay-action) {
         min-height: 40px;
-    }
-
-    /* Quiet outlined buttons, so the green apply button stays the main one. */
-    :global(.ehagaki-app-root .nostrconnect-relay-editor-actions button.nostrconnect-relay-action.outlined) {
-        --btn-bg: transparent;
-        --text: var(--text);
-        border: 1px solid var(--border-hr);
-        color: var(--text);
-    }
-
-    @media (hover: hover) and (pointer: fine) {
-        :global(.ehagaki-app-root .nostrconnect-relay-editor-actions button.nostrconnect-relay-action.outlined:hover:not(:disabled)) {
-            border-color: var(--theme);
-            background: color-mix(in srgb, transparent, var(--theme) 8%);
-            color: var(--text);
-        }
     }
 
     .nostrconnect-relay-settings-title-row {

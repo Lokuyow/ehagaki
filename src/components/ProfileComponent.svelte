@@ -347,6 +347,7 @@
                 </div>
                 <Button
                     onClick={() => onAddAccount?.()}
+                    variant="outline"
                     className="add-account-btn"
                     shape="square"
                 >
@@ -676,7 +677,6 @@
 
     /* A dashed "add" row under the list, quieter than a filled button. */
     :global(.ehagaki-app-root button.add-account-btn) {
-        --btn-bg: transparent;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -684,18 +684,10 @@
         width: 100%;
         height: 52px;
         margin-top: 2px;
-        border: 1px dashed var(--border-hr);
-        color: var(--text);
+        border-style: dashed;
         transition:
             border-color 0.15s,
             background-color 0.15s;
-    }
-
-    @media (hover: hover) and (pointer: fine) {
-        :global(.ehagaki-app-root button.add-account-btn:hover:not(:disabled)) {
-            border-color: var(--theme);
-            background-color: color-mix(in srgb, transparent, var(--theme) 8%);
-        }
     }
 
     :global(.ehagaki-app-root button.add-account-btn .plus-icon) {

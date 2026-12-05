@@ -324,7 +324,7 @@
         opacity: 1;
     }
 
-    :global(.login-dialog button.login-method-card.unavailable .method-icon-tile) {
+    :global(.login-dialog button.login-method-card.unavailable .icon-tile) {
         background: var(--dialog-bg2);
     }
 
