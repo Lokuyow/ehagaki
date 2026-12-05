@@ -129,6 +129,23 @@ describe("customEmojiStore", () => {
         expect(customEmojiStore.loading).toBe(false);
     });
 
+    it("keeps a change found during a fetch for the next open", async () => {
+        const fetchDeferred = createDeferred<CustomEmojiItem[]>();
+        customEmojiMocks.readCachedCustomEmojiItems.mockResolvedValue([]);
+        customEmojiMocks.fetchCustomEmojiList.mockReturnValueOnce(fetchDeferred.promise)
+            .mockResolvedValue([createEmoji("changed", "https://example.com/changed.webp")]);
+
+        const first = customEmojiStore.load({ rxNostr: {} as never, pubkey: "pubkey" });
+        await vi.waitFor(() => expect(customEmojiMocks.fetchCustomEmojiList).toHaveBeenCalledTimes(1));
+        customEmojiStore.markRemoteChanged("pubkey");
+        fetchDeferred.resolve([createEmoji("old", "https://example.com/old.webp")]);
+        await first;
+
+        await customEmojiStore.load({ rxNostr: {} as never, pubkey: "pubkey" });
+        expect(customEmojiMocks.fetchCustomEmojiList).toHaveBeenCalledTimes(2);
+        expect(customEmojiStore.items.map(item => item.shortcode)).toEqual(["changed"]);
+    });
+
     it("writes fetched items to IndexedDB cache after a successful load", async () => {
         const fetchedItems: CustomEmojiItem[] = [
             createEmoji("party", "https://example.com/party.webp"),

@@ -123,4 +123,30 @@ describe("follow list", () => {
         await expect(db.followLists.get(owner)).resolves.toMatchObject({ event: { created_at: 10, tags: [["p", alice]] } });
         expect(transport).not.toHaveBeenCalled();
     });
+
+    it("lets a manual profile refresh finish before an applied list loads missing profiles", async () => {
+        const key = generateSecretKey();
+        const owner = getPublicKey(key);
+        const follow = (created_at: number, pubkey: string) =>
+            finalizeEvent({ kind: 3, created_at, tags: [["p", pubkey]], content: "" }, key);
+        serve([follow(10, alice)]);
+        let finishManual!: () => void;
+        const manualSignals: AbortSignal[] = [];
+        getProfiles.mockImplementationOnce((_pubkeys: string[], options: { signal: AbortSignal }) => {
+            manualSignals.push(options.signal);
+            return new Promise(resolve => { finishManual = () => resolve({}); });
+        });
+        const { service } = session(owner, createDatabase());
+
+        await expect(service.refresh(true)).resolves.toBe("updated");
+        await vi.waitFor(() => expect(manualSignals).toHaveLength(1));
+        await expect(service.applyEvent(follow(20, bob))).resolves.toBe(true);
+        await Promise.resolve();
+        expect(manualSignals[0]!.aborted).toBe(false);
+        expect(getProfiles).toHaveBeenCalledTimes(1);
+
+        finishManual();
+        await vi.waitFor(() => expect(getProfiles).toHaveBeenLastCalledWith([bob], expect.objectContaining({ forceRefresh: true })));
+        expect(getProfiles).toHaveBeenCalledTimes(2);
+    });
 });

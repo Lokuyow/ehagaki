@@ -458,7 +458,7 @@ export class RelayManager {
     /**
      * 別経路で受け取った本人の kind 10002 を、保存済みより新しい場合だけ反映する。
      * 署名検証は呼び出し側で済ませておく。fetchUserRelays と違い、失敗してもフォールバックで上書きしない。
-     * @returns 反映した、または保存済みが同じか新しい場合 true
+     * @returns 反映した、保存済みが同じか新しい、または使えるリレーがなく反映しない場合 true
      */
     async applyKind10002Event(
         pubkeyHex: string,
@@ -473,7 +473,8 @@ export class RelayManager {
         const relayConfig = RelayConfigUtils.filterDecommissionedRelayConfig(
             RelayConfigParser.parseKind10002Tags(event.tags),
         );
-        if (!RelayConfigUtils.hasRelayEntries(relayConfig)) return false;
+        // An empty list cannot replace working relays; it is handled without applying.
+        if (!RelayConfigUtils.hasRelayEntries(relayConfig)) return true;
         this.rxNostr.setDefaultRelays(relayConfig);
         await this.storage.save(pubkeyHex, relayConfig, {
             source: 'kind10002',

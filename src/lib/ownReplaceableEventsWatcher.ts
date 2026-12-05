@@ -25,6 +25,12 @@ export interface OwnReplaceableTarget {
     /** created_at of the locally stored event, when the owner records it. */
     getKnownCreatedAt?: () => Promise<number | undefined>;
     /**
+     * Without a known or handled created_at, ask for the current event instead of
+     * only those after the last check. For small single events (kind 0, 10002) so
+     * that changes made before the first check are still found.
+     */
+    fetchWithoutBaseline?: boolean;
+    /**
      * Receives the newest verified event newer than what was handled and updates
      * the owner, either by applying it or by running the owner's remote refresh.
      * Resolves true when the update completed; otherwise the next check retries.
@@ -107,16 +113,17 @@ export function createOwnReplaceableEventsWatcher(options: OwnReplaceableEventsW
         const plans = await Promise.all(targets.map(async target => {
             const known = await target.getKnownCreatedAt?.().catch(() => undefined);
             const handled = [known, state.seen[target.id]].filter(isTimestamp);
-            const since = handled.length
-                ? Math.max(...handled) + 1
-                : state.checkedAt !== undefined
-                    ? Math.max(0, Math.floor(state.checkedAt / 1_000) - OWN_REPLACEABLE_CHECK_OVERLAP_SECONDS)
-                    // Without any baseline a check would download the whole current list;
-                    // the owner's own startup load covers that case.
-                    : undefined;
-            return since === undefined ? null : { target, since };
+            if (handled.length) return { target, since: Math.max(...handled) + 1 };
+            if (target.fetchWithoutBaseline) return { target, since: undefined };
+            // Without any baseline a check would download the whole current list;
+            // the owner's own startup load covers that case.
+            if (state.checkedAt === undefined) return null;
+            return {
+                target,
+                since: Math.max(0, Math.floor(state.checkedAt / 1_000) - OWN_REPLACEABLE_CHECK_OVERLAP_SECONDS),
+            };
         }));
-        return plans.filter((plan): plan is { target: OwnReplaceableTarget; since: number } => plan !== null);
+        return plans.filter((plan): plan is { target: OwnReplaceableTarget; since: number | undefined } => plan !== null);
     }
 
     function query(relays: string[], filters: LazyFilter[]) {
@@ -160,14 +167,15 @@ export function createOwnReplaceableEventsWatcher(options: OwnReplaceableEventsW
         const { events, summary } = await query(relays, plans.map(({ target, since }) => ({
             authors: [pubkeyHex],
             kinds: [...target.kinds],
-            since,
+            ...(since === undefined ? {} : { since }),
         })));
         if (signal.aborted) return "skipped";
         if (!summary?.eoseRelays.length) return "failed";
 
         const latestAllowed = Math.floor(startedAt / 1_000) + FUTURE_TOLERANCE_SECONDS;
         const next: CheckState = { ...state, seen: { ...state.seen } };
-        for (const { target, since } of plans) {
+        let failed = false;
+        for (const { target, since = 0 } of plans) {
             const newest = events.reduce<NostrEvent | undefined>((current, event) => (
                 event.pubkey === pubkeyHex
                 && target.kinds.includes(event.kind)
@@ -179,8 +187,14 @@ export function createOwnReplaceableEventsWatcher(options: OwnReplaceableEventsW
             if (!newest) continue;
             const refreshed = await target.refresh(newest).catch(() => false);
             if (signal.aborted) return "skipped";
-            // A failed refresh is retried by the next check.
             if (refreshed) next.seen[target.id] = newest.created_at;
+            else failed = true;
+        }
+        // Keeping the previous check time keeps a failed update inside the next
+        // check's window, which may come after the retry delay instead of the interval.
+        if (failed) {
+            writeState(storage, storageKey, next);
+            return "failed";
         }
         next.checkedAt = startedAt;
         writeState(storage, storageKey, next);

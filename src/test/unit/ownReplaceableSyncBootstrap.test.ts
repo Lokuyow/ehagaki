@@ -19,13 +19,13 @@ vi.mock("../../lib/hostRelayRuntime", () => ({
 const pubkeyHex = "a".repeat(64);
 const event = (kind: number) => ({ kind, pubkey: pubkeyHex, created_at: 10, tags: [], content: "" }) as unknown as NostrEvent;
 
-function setup({ hostConfig = false, current = true } = {}) {
+function setup({ hostConfig = false, current = true, canApplyRelays = (): boolean => true, profileReady = Promise.resolve(), profileCreatedAt = 10 } = {}) {
     const relayManager = {
         hasHostRelayConfig: () => hostConfig,
         getStoredKind10002CreatedAt: vi.fn().mockResolvedValue(5),
         applyKind10002Event: vi.fn().mockResolvedValue(true),
     };
-    const profile = { name: "alice" } as ProfileData;
+    const profile = { name: "alice", updatedAtFromEvent: profileCreatedAt } as ProfileData;
     const deps = {
         pubkeyHex,
         relayProfileService: {
@@ -35,6 +35,8 @@ function setup({ hostConfig = false, current = true } = {}) {
         followList: { applyEvent: vi.fn().mockResolvedValue(true), getStoredCreatedAt: vi.fn().mockResolvedValue(7) },
         customEmoji: { markRemoteChanged: vi.fn() },
         applyProfile: vi.fn(),
+        canApplyRelays,
+        profileReady,
         isCurrent: () => current,
     };
     const targets = Object.fromEntries(createOwnReplaceableTargets(deps).map(target => [target.id, target]));
@@ -47,6 +49,10 @@ describe("own replaceable sync targets", () => {
         getCachedProfile.mockResolvedValue({ updatedAtFromEvent: 3 });
 
         expect(Object.keys(targets)).toEqual(["relays", "profile", "followList", "customEmoji"]);
+        expect(targets.relays!.fetchWithoutBaseline).toBe(true);
+        expect(targets.profile!.fetchWithoutBaseline).toBe(true);
+        expect(targets.followList!.fetchWithoutBaseline).toBeUndefined();
+        expect(targets.customEmoji!.fetchWithoutBaseline).toBeUndefined();
         await expect(targets.relays!.getKnownCreatedAt!()).resolves.toBe(5);
         await expect(targets.profile!.getKnownCreatedAt!()).resolves.toBe(3);
         await expect(targets.followList!.getKnownCreatedAt!()).resolves.toBe(7);
@@ -60,6 +66,28 @@ describe("own replaceable sync targets", () => {
         expect(deps.followList.applyEvent).toHaveBeenCalledWith(event(3));
         await expect(targets.customEmoji!.refresh(event(10030))).resolves.toBe(true);
         expect(deps.customEmoji.markRemoteChanged).toHaveBeenCalledWith(pubkeyHex);
+    });
+
+    it("retries instead of applying a stale profile or switching relays during a send", async () => {
+        const stale = setup({ profileCreatedAt: 9 });
+        await expect(stale.targets.profile!.refresh(event(0))).resolves.toBe(false);
+        expect(stale.deps.applyProfile).not.toHaveBeenCalled();
+
+        const sending = setup({ canApplyRelays: () => false });
+        await expect(sending.targets.relays!.refresh(event(10002))).resolves.toBe(false);
+        expect(sending.relayManager.applyKind10002Event).not.toHaveBeenCalled();
+    });
+
+    it("waits for the login's own profile load before applying a newer profile", async () => {
+        let settle!: () => void;
+        const { deps, targets } = setup({ profileReady: new Promise<void>(resolve => { settle = resolve; }) });
+
+        const refreshed = targets.profile!.refresh(event(0));
+        await Promise.resolve();
+        expect(deps.relayProfileService.fetchProfile).not.toHaveBeenCalled();
+        settle();
+        await expect(refreshed).resolves.toBe(true);
+        expect(deps.applyProfile).toHaveBeenCalledTimes(1);
     });
 
     it("leaves a host relay configuration alone and ignores a replaced session", async () => {

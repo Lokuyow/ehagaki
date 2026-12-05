@@ -20,6 +20,13 @@ export interface StartOwnReplaceableSyncParams {
     };
     customEmoji: { markRemoteChanged(pubkeyHex: string): void };
     applyProfile: (profile: ProfileData) => void;
+    /** False while switching the default relays would disturb a running publish. */
+    canApplyRelays?: () => boolean;
+    /**
+     * Settles when the login's own profile load finished, so that its result
+     * cannot replace a newer profile applied here.
+     */
+    profileReady?: Promise<void>;
     signal: AbortSignal;
     isCurrent: () => boolean;
 }
@@ -40,6 +47,8 @@ export function createOwnReplaceableTargets({
     followList,
     customEmoji,
     applyProfile,
+    canApplyRelays = () => true,
+    profileReady,
     isCurrent,
 }: Omit<StartOwnReplaceableSyncParams, "rxNostr" | "signal">): OwnReplaceableTarget[] {
     const relayManager: RelayManager = relayProfileService.getRelayManager();
@@ -50,8 +59,11 @@ export function createOwnReplaceableTargets({
         targets.push({
             id: "relays",
             kinds: [10002],
+            fetchWithoutBaseline: true,
             getKnownCreatedAt: () => relayManager.getStoredKind10002CreatedAt(pubkeyHex),
-            refresh: async event => isCurrent() && relayManager.applyKind10002Event(pubkeyHex, event),
+            // A deferred list is retried by a later check.
+            refresh: async event => isCurrent() && canApplyRelays()
+                && relayManager.applyKind10002Event(pubkeyHex, event),
         });
     }
 
@@ -59,13 +71,17 @@ export function createOwnReplaceableTargets({
         {
             id: "profile",
             kinds: [0],
+            fetchWithoutBaseline: true,
             getKnownCreatedAt: async () =>
                 (await profileMetadataCache.getCachedProfile(pubkeyHex))?.updatedAtFromEvent,
             // The shared profile cache owns kind 0 parsing, relay selection and persistence.
-            refresh: async () => {
+            refresh: async event => {
+                await profileReady;
                 if (!isCurrent()) return false;
                 const profile = await relayProfileService.fetchProfile(pubkeyHex, true);
                 if (!profile || !isCurrent()) return false;
+                // A fetch that could not reach the newer event returns the stored profile.
+                if ((profile.updatedAtFromEvent ?? -1) < event.created_at) return false;
                 applyProfile(profile);
                 return true;
             },

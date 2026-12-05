@@ -16,6 +16,8 @@ let loading = $state(false);
 let error = $state<string | null>(null);
 let lastLoadKey = $state<LoadKey | null>(null);
 let lastFetchedLoadKey: LoadKey | null = null;
+/** Counts changes found elsewhere, so a fetch that started before one does not count as fresh. */
+let remoteChangeCount = 0;
 let activeLoadKey: LoadKey | null = null;
 let ownerEpoch = 0;
 let loadGeneration = 0;
@@ -165,6 +167,7 @@ export const customEmojiStore = {
         loading = !hasCachedItems;
         error = null;
         lastLoadKey = loadKey;
+        const remoteChangesAtStart = remoteChangeCount;
 
         try {
             const nextItems = await fetchCustomEmojiList({
@@ -182,7 +185,7 @@ export const customEmojiStore = {
             }
 
             cacheCustomEmojiImages(nextItems.map((item) => item.src));
-            lastFetchedLoadKey = scope.loadKey;
+            if (remoteChangeCount === remoteChangesAtStart) lastFetchedLoadKey = scope.loadKey;
         } catch {
             if (!isCurrentLoad(scope)) {
                 return;
@@ -208,6 +211,7 @@ export const customEmojiStore = {
      * current items stay shown. Used when the emoji list changed elsewhere.
      */
     markRemoteChanged(pubkey: string): void {
+        remoteChangeCount += 1;
         if (lastFetchedLoadKey === pubkey) lastFetchedLoadKey = null;
     },
 

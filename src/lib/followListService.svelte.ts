@@ -100,6 +100,8 @@ export function createFollowListSession(
     let contacts = $state.raw<FollowedProfile[]>([]);
     let update: { manual: boolean; promise: Promise<FollowListUpdateResult> } | undefined;
     let metadata: AbortController | undefined;
+    /** A manual refresh of every contact's profile, which other loads must not cancel. */
+    let manualProfileLoad: Promise<void> | undefined;
     signal.addEventListener("abort", () => {
         contacts = [];
         metadata?.abort();
@@ -167,8 +169,14 @@ export function createFollowListSession(
         const saved = await store(verified.event);
         if (signal.aborted) return false;
         setContacts(saved);
-        if (saved) void loadProfiles(false, true).catch(() => undefined);
+        if (saved) loadMissingProfilesAfterManual();
         return true;
+    }
+
+    function loadMissingProfilesAfterManual(): void {
+        const pending = manualProfileLoad;
+        const run = () => signal.aborted ? undefined : loadProfiles(false, true);
+        void (pending ? pending.catch(() => undefined).then(run) : run())?.catch(() => undefined);
     }
 
     function refresh(manual: boolean): Promise<FollowListUpdateResult> {
@@ -191,7 +199,13 @@ export function createFollowListSession(
             const saved = await store(result.event);
             if (signal.aborted) return "cancelled";
             setContacts(saved);
-            if (saved) void loadProfiles(manual, true).catch(() => undefined);
+            if (saved && manual) {
+                const load = loadProfiles(true, true);
+                manualProfileLoad = load;
+                void load.catch(() => undefined).finally(() => {
+                    if (manualProfileLoad === load) manualProfileLoad = undefined;
+                });
+            } else if (saved) void loadProfiles(false, true).catch(() => undefined);
             return result.event ? "updated" : "not-found";
         })().catch((): FollowListUpdateResult => signal.aborted ? "cancelled" : "unavailable")
             .finally(() => { update = undefined; });

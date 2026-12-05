@@ -110,23 +110,56 @@ describe("own replaceable events watcher", () => {
         expect(refresh).not.toHaveBeenCalled();
     });
 
-    it("checks at most once per interval and retries a failed update on the next check", async () => {
-        const refresh = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
-        const profile: OwnReplaceableTarget = { id: "profile", kinds: [0], getKnownCreatedAt: async () => 100, refresh };
-        const requests = serve([event(0, 200)]);
-        const { watcher, clock, state } = setup([profile]);
+    it("checks at most once per interval", async () => {
+        const profile: OwnReplaceableTarget = { id: "profile", kinds: [0], getKnownCreatedAt: async () => 100, refresh: vi.fn() };
+        const requests = serve([]);
+        const { watcher, clock } = setup([profile]);
 
         await expect(watcher.check()).resolves.toBe("checked");
-        expect(state().seen).toEqual({});
         clock.now += OWN_REPLACEABLE_CHECK_INTERVAL_MS - 1;
         await expect(watcher.check()).resolves.toBe("skipped");
-        expect(requests).toHaveLength(1);
-
         clock.now += 1;
         await expect(watcher.check()).resolves.toBe("checked");
-        expect(requests[1]).toEqual([{ authors: [owner], kinds: [0], since: 101 }]);
+        expect(requests).toHaveLength(2);
+    });
+
+    it("retries a failed update after the retry delay, even without a stored created_at", async () => {
+        const refresh = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+        const emojiRefresh = vi.fn().mockResolvedValue(true);
+        const profile: OwnReplaceableTarget = { id: "profile", kinds: [0], refresh };
+        const emoji: OwnReplaceableTarget = { id: "customEmoji", kinds: [10030], refresh: emojiRefresh };
+        const { watcher, clock, storage, state } = setup([profile, emoji]);
+        const previousCheck = clock.now - OWN_REPLACEABLE_CHECK_INTERVAL_MS;
+        storage.setItem(getOwnReplaceableCheckStorageKey(owner), JSON.stringify({ checkedAt: previousCheck, seen: {} }));
+        const createdAt = previousCheck / 1_000 + 60;
+        const requests = serve([event(0, createdAt), event(10030, createdAt)]);
+
+        await expect(watcher.check()).resolves.toBe("failed");
+        expect(state()).toEqual({ checkedAt: previousCheck, seen: { customEmoji: createdAt } });
+
+        clock.now += OWN_REPLACEABLE_RETRY_INTERVAL_MS;
+        await expect(watcher.check()).resolves.toBe("checked");
+        const since = previousCheck / 1_000 - OWN_REPLACEABLE_CHECK_OVERLAP_SECONDS;
+        expect(requests[1]).toEqual([
+            { authors: [owner], kinds: [0], since },
+            { authors: [owner], kinds: [10030], since: createdAt + 1 },
+        ]);
         expect(refresh).toHaveBeenCalledTimes(2);
-        expect(state().seen).toEqual({ profile: 200 });
+        expect(emojiRefresh).toHaveBeenCalledTimes(1);
+        expect(state()).toEqual({ checkedAt: clock.now, seen: { profile: createdAt, customEmoji: createdAt } });
+    });
+
+    it("asks for the current small event when nothing is known yet", async () => {
+        const refresh = vi.fn().mockResolvedValue(true);
+        const relaysTarget: OwnReplaceableTarget = { id: "relays", kinds: [10002], fetchWithoutBaseline: true, refresh };
+        const requests = serve([event(10002, 50)]);
+        const { watcher, state } = setup([relaysTarget]);
+
+        await expect(watcher.check()).resolves.toBe("checked");
+
+        expect(requests).toEqual([[{ authors: [owner], kinds: [10002] }]]);
+        expect(refresh.mock.calls[0]![0]).toMatchObject({ kind: 10002, created_at: 50 });
+        expect(state().seen).toEqual({ relays: 50 });
     });
 
     it("keeps the previous baseline when no relay answered and waits before retrying", async () => {
@@ -142,9 +175,10 @@ describe("own replaceable events watcher", () => {
         clock.now += OWN_REPLACEABLE_RETRY_INTERVAL_MS - 1;
         await expect(watcher.check()).resolves.toBe("skipped");
         clock.now += 1;
-        serve([event(10002, 200)]);
+        const retryRequests = serve([event(10002, 200)]);
         await expect(watcher.check()).resolves.toBe("checked");
         expect(requests).toHaveLength(1);
+        expect(retryRequests).toEqual([[{ authors: [owner], kinds: [10002], since: 101 }]]);
         expect(refresh).toHaveBeenCalledTimes(1);
     });
 

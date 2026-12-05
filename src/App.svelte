@@ -1493,6 +1493,9 @@
     postAuthAbort?.abort();
     postAuthAbort = abort;
     let publishedSession: NostrSessionBootstrap | undefined;
+    let settleStartupProfile!: () => void;
+    const startupProfileSettled = new Promise<void>((resolve) => { settleStartupProfile = resolve; });
+    abort.signal.addEventListener("abort", () => settleStartupProfile(), { once: true });
     const isCurrent = () => !appDisposed && !abort.signal.aborted && postAuthAbort === abort
       && authState.value.pubkey === pubkeyHex && authState.value.type === authType
       && (!publishedSession || rxNostr === publishedSession.rxNostr);
@@ -1527,7 +1530,10 @@
       profileLoadMode: appRuntimeEnvironment.runtimeKind === "web-component" && isBootstrappingApp
         ? "blocking" : "background",
       signal: abort.signal,
-      onProfileFetchStatusChange: (pending) => { profileFetchPending = pending; },
+      onProfileFetchStatusChange: (pending) => {
+        profileFetchPending = pending;
+        if (!pending) settleStartupProfile();
+      },
     });
 
     if (!isCurrent()) {
@@ -1554,6 +1560,8 @@
         profileLoadedStore,
         accountProfileCacheStore,
       }),
+      canApplyRelays: () => !editorState.postStatus.sending,
+      profileReady: startupProfileSettled,
       signal: abort.signal,
       isCurrent,
     });

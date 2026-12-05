@@ -184,7 +184,7 @@ describe("RelayManager kind 10002 received elsewhere", () => {
 
         await expect(manager.applyKind10002Event(pubkey, { kind: 10002, pubkey, created_at: 10, tags: [["r", "wss://old.example"]] }))
             .resolves.toBe(true);
-        await expect(manager.applyKind10002Event(pubkey, { kind: 10002, pubkey, created_at: 30, tags: [] })).resolves.toBe(false);
+        await expect(manager.applyKind10002Event(pubkey, { kind: 10002, pubkey, created_at: 30, tags: [] })).resolves.toBe(true);
         await expect(manager.applyKind10002Event(pubkey, { kind: 10002, pubkey: "someone-else", created_at: 40, tags })).resolves.toBe(false);
         expect(rxNostr.setDefaultRelays).toHaveBeenCalledTimes(1);
         await expect(manager.getFromLocalStorage(pubkey)).resolves.toEqual(expected);
