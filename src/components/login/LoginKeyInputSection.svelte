@@ -8,6 +8,7 @@
 
 <script lang="ts">
     import { _ } from "svelte-i18n";
+    import IconTile from "../IconTile.svelte";
     import { isPublicKeyLoginInput } from "../../lib/utils/nostrUtils";
     import {
         isNcryptsec,
@@ -294,9 +295,9 @@
 
 <div class={publicKeyOnly ? "public-key-section" : "secret-key-section"}>
     <div class="secret-heading-row">
-        <span class="key-icon-tile" aria-hidden="true">
+        <IconTile>
             <span class={publicKeyOnly ? "public-key-icon svg-icon" : "secret-icon svg-icon"}></span>
-        </span>
+        </IconTile>
         <div class="secret-heading-text">
             <h3>{publicKeyOnly ? $_("loginDialog.input_public_key") : $_("loginDialog.login_with_secret")}</h3>
             <p class="secret-heading-hint">
@@ -481,20 +482,6 @@
         gap: 12px;
         align-items: center;
         width: 100%;
-    }
-
-    .key-icon-tile {
-        flex: 0 0 44px;
-        display: grid;
-        place-items: center;
-        width: 44px;
-        height: 44px;
-        background: color-mix(in srgb, var(--theme) 16%, transparent);
-
-        .svg-icon {
-            --svg: var(--theme);
-            --icon-size: 26px;
-        }
     }
 
     .secret-heading-text {

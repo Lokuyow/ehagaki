@@ -18,6 +18,7 @@
     import { nip19 } from "nostr-tools";
     import Button from "./Button.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
+    import IconTile from "./IconTile.svelte";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
     import { getAccountLoginMethodLabelKeys } from "../lib/accountLoginMethodLabel";
@@ -239,9 +240,9 @@
 
         <!-- The locked account, shown as a card like the login methods. -->
         <div class="account-card">
-            <span class="account-icon-tile" aria-hidden="true">
+            <IconTile>
                 <span class="lock-icon svg-icon"></span>
-            </span>
+            </IconTile>
             <div class="account-label">
                 {#if displayName}
                     <span class="account-name" title={displayName}>{displayName}</span>
@@ -321,7 +322,7 @@
             <p class="unlock-hint">{$_("unlockDialog.forgot_password")}</p>
         {/if}
         <Button
-            variant="secondary"
+            variant="outline"
             shape="square"
             className="another-method-btn"
             disabled={isUnlocking}
@@ -425,20 +426,6 @@
         padding: 10px 12px;
         background: var(--dialog-bg2);
         border: 1px solid var(--border-hr);
-    }
-
-    .account-icon-tile {
-        flex: 0 0 44px;
-        display: grid;
-        place-items: center;
-        width: 44px;
-        height: 44px;
-        background: color-mix(in srgb, var(--theme) 16%, transparent);
-
-        .svg-icon {
-            --svg: var(--theme);
-            --icon-size: 26px;
-        }
     }
 
     .xmark-icon {
@@ -677,21 +664,5 @@
         width: 100%;
         min-height: 50px;
         justify-content: center;
-    }
-
-    /* A quiet outlined button, so the green unlock action stays the main one. */
-    :global(.ehagaki-app-root .unlock-dialog button.another-method-btn) {
-        --btn-bg: transparent;
-        --text: var(--text);
-        border: 1px solid var(--border-hr);
-        color: var(--text);
-    }
-
-    @media (hover: hover) and (pointer: fine) {
-        :global(.ehagaki-app-root .unlock-dialog button.another-method-btn:hover:not(:disabled)) {
-            border-color: var(--theme);
-            background: color-mix(in srgb, transparent, var(--theme) 8%);
-            color: var(--text);
-        }
     }
 </style>

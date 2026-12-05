@@ -14,6 +14,7 @@
             | "primary"
             | "danger"
             | "secondary"
+            | "outline"
             | "warning"
             | "header"
             | "footer"
@@ -147,7 +148,7 @@
         background-color: var(--btn-bg);
     }
     /* --- Variant Styles --- */
-    :global(.ehagaki-app-root :where(.default, .primary, .secondary)) {
+    :global(.ehagaki-app-root :where(.default, .primary, .secondary, .outline)) {
         padding: 8px 12px;
     }
 
@@ -231,6 +232,21 @@
                     color-mix(in srgb, var(--text), black 6%),
                     black
                 );
+            }
+        }
+    }
+
+    /* A quiet bordered button, so a filled primary action next to it stays the main one. */
+    :global(.ehagaki-app-root :where(.outline)) {
+        --btn-bg: transparent;
+        border: 1px solid var(--border-hr);
+        color: var(--text);
+
+        @media (hover: hover) and (pointer: fine) {
+            &:hover:not(:disabled) {
+                border-color: var(--theme);
+                background: color-mix(in srgb, transparent, var(--theme) 8%);
+                color: var(--text);
             }
         }
     }
