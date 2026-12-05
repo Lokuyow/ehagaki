@@ -514,7 +514,7 @@
                             <Button
                                 type="button"
                                 variant="copy"
-                                shape="circle"
+                                shape="square"
                                 contentLayout="icon"
                                 onClick={handleCopyNostrConnectUri}
                                 floatingMessage={$_("common.copySuccess")}
@@ -621,7 +621,7 @@
                                     <Button
                                         type="button"
                                         variant="close"
-                                        shape="rounded"
+                                        shape="square"
                                         className="nostrconnect-remove-relay-btn"
                                         ariaLabel={$_(
                                             "loginDialog.nostrconnect_remove_relay",
@@ -646,6 +646,7 @@
                             <Button
                                 type="button"
                                 variant="primary"
+                                className="nostrconnect-relay-action"
                                 onClick={handleNostrConnectRegenerate}
                                 disabled={isNostrConnectRegenerateDisabled}
                                 data-testid="nostrconnect-regenerate"
@@ -655,6 +656,7 @@
                             <Button
                                 type="button"
                                 variant="secondary"
+                                className="nostrconnect-relay-action outlined"
                                 onClick={addNostrConnectRelayDraft}
                             >
                                 {$_("loginDialog.nostrconnect_add_relay")}
@@ -662,6 +664,7 @@
                             <Button
                                 type="button"
                                 variant="secondary"
+                                className="nostrconnect-relay-action outlined"
                                 onClick={resetNostrConnectRelaysToDefault}
                                 data-testid="nostrconnect-reset-relays"
                             >
@@ -776,14 +779,18 @@
         gap: 8px;
     }
 
+    /* Matches the login method cards: same surface and border. */
     .remote-signer-details {
         width: 100%;
+        box-sizing: border-box;
         background: var(--dialog-bg2);
+        border: 1px solid var(--border-hr);
     }
 
     .remote-signer-details summary {
-        padding: 12px;
+        padding: 12px 14px;
         cursor: pointer;
+        font-size: 0.95rem;
         font-weight: 600;
     }
 
@@ -794,8 +801,8 @@
     :global(.remote-signer-tabs) {
         display: flex;
         flex-direction: column;
-        padding: 8px;
-        gap: 8px;
+        padding: 0 12px 12px;
+        gap: 10px;
     }
 
     :global(.remote-signer-tab-list) {
@@ -803,14 +810,24 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    :global(.remote-signer-tab) {
+    /* A segmented switch: the chosen tab is tinted and underlined in the theme color. */
+    :global(.ehagaki-app-root .remote-signer-tab) {
+        --btn-bg: var(--dialog-bg);
         background: var(--btn-bg);
-        --btn-bg: var(--btn-bg2);
-        color: var(--text);
+        color: var(--text-light);
         padding: 12px 16px;
+        border: 1px solid var(--border-hr);
+        border-bottom: 2px solid var(--border-hr);
         font-size: 0.95rem;
         font-weight: 600;
         cursor: pointer;
+    }
+
+    :global(.ehagaki-app-root .remote-signer-tab[data-state="active"]) {
+        --btn-bg: color-mix(in srgb, var(--dialog-bg), var(--theme) 14%);
+        background: var(--btn-bg);
+        color: var(--text);
+        border-bottom-color: var(--theme);
     }
 
     .nostrconnect-qr-shell,
@@ -824,8 +841,7 @@
         align-items: center;
         justify-content: center;
         padding: 16px;
-        border-radius: 16px;
-        background: var(--btn-bg);
+        background: var(--dialog-bg);
         border: 1px solid var(--border-hr);
     }
 
@@ -839,10 +855,10 @@
         display: flex;
         align-items: center;
         position: relative;
-        height: 40px;
-        padding: 0 40px 0 12px;
-        background: var(--btn-bg2);
-        border-radius: 12px;
+        height: 44px;
+        padding: 0 48px 0 12px;
+        background: var(--dialog-bg);
+        border: 1px solid var(--border-hr);
         font-family: monospace;
         font-size: 0.9rem;
     }
@@ -860,13 +876,15 @@
         text-overflow: ellipsis;
     }
 
-    :global(button.nostrconnect-copy-btn.circle.copy) {
+    :global(button.nostrconnect-copy-btn.copy) {
         position: absolute;
-        inset: auto 2px 2px auto;
-        width: 34px;
-        min-width: 34px;
-        height: 34px;
-        flex: 0 0 34px;
+        inset: 0 0 0 auto;
+        width: 44px;
+        min-width: 44px;
+        height: 100%;
+        flex: 0 0 44px;
+        --btn-bg: transparent;
+        border-inline-start: 1px solid var(--border-hr);
         z-index: 1;
     }
 
@@ -885,10 +903,30 @@
     .nostrconnect-relay-settings {
         display: flex;
         flex-direction: column;
-        gap: 6px;
-        padding: 2px 12px 12px;
-        background: var(--dialog-bg3);
-        border-radius: 16px;
+        gap: 8px;
+        padding: 4px 12px 12px;
+        background: var(--dialog-bg);
+        border: 1px solid var(--border-hr);
+    }
+
+    :global(.nostrconnect-relay-editor-actions button.nostrconnect-relay-action) {
+        min-height: 40px;
+    }
+
+    /* Quiet outlined buttons, so the green apply button stays the main one. */
+    :global(.ehagaki-app-root .nostrconnect-relay-editor-actions button.nostrconnect-relay-action.outlined) {
+        --btn-bg: transparent;
+        --text: var(--text);
+        border: 1px solid var(--border-hr);
+        color: var(--text);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        :global(.ehagaki-app-root .nostrconnect-relay-editor-actions button.nostrconnect-relay-action.outlined:hover:not(:disabled)) {
+            border-color: var(--theme);
+            background: color-mix(in srgb, transparent, var(--theme) 8%);
+            color: var(--text);
+        }
     }
 
     .nostrconnect-relay-settings-title-row {
@@ -909,7 +947,7 @@
     .nostrconnect-relay-editor-list {
         display: flex;
         flex-direction: column;
-        gap: 4px;
+        gap: 6px;
     }
 
     .nostrconnect-relay-row {
@@ -920,7 +958,9 @@
         :global(.nostrconnect-remove-relay-btn) {
             width: auto;
             height: auto;
-            --btn-bg: var(--btn-bg3);
+            --btn-bg: var(--dialog-bg2);
+            border: 1px solid var(--border-hr);
+            border-inline-start: none;
             opacity: 1;
             aspect-ratio: 1;
 
@@ -936,9 +976,10 @@
         flex: 1;
         width: auto;
         height: auto;
+        min-width: 0;
         padding: 0 0.75rem;
-        background: var(--btn-bg3);
-        border: none;
+        background: var(--dialog-bg2);
+        border: 1px solid var(--border-hr);
         font-family: monospace;
         font-size: 0.95rem;
     }
