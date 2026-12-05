@@ -202,6 +202,12 @@
     .setting-label-with-icon {
         flex: 1 1 auto;
     }
+    .setting-control {
+        flex-shrink: 0;
+    }
+    .setting-control :global(.btn-text) {
+        white-space: nowrap;
+    }
     .relay-refresh-setting-icon {
         mask-image: url("/icons/sync_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
     }
