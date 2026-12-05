@@ -31,6 +31,7 @@
         footerActions?: Snippet;
         footerDetails?: Snippet;
         footerMenu?: Snippet;
+        afterContent?: Snippet;
     }
 
     let {
@@ -46,6 +47,7 @@
         footerActions = undefined,
         footerDetails = undefined,
         footerMenu = undefined,
+        afterContent = undefined,
     }: Props = $props();
 
 </script>
@@ -64,4 +66,5 @@
     {footerActions}
     {footerDetails}
     {footerMenu}
+    {afterContent}
 />

@@ -1711,6 +1711,53 @@ describe('PostHistoryDialog', () => {
         expect(document.querySelector('.post-history-related-card-footer')).toBeNull();
     });
 
+    it('[quote-preview-nested] 引用の中に引用の引用まで表示し、その先は取得しない', async () => {
+        const level3Id = '3'.repeat(64);
+        const level2Id = '2'.repeat(64);
+        const level1Id = '1'.repeat(64);
+        const level3Uri = createQuoteNoteUri(level3Id);
+        const level2Uri = createQuoteNoteUri(level2Id);
+        const quoteEvent = (id: string, pubkey: string, content: string, quotedId: string) => ({
+            id, pubkey, kind: 1, content, tags: [['q', quotedId, 'wss://quote.example.com/', 'd'.repeat(64)]],
+            created_at: 1_699_999_000, sig: '8'.repeat(128),
+        });
+        const level2 = quoteEvent(level2Id, 'd'.repeat(64), `引用の引用
+${level3Uri}`, level3Id);
+        const level1 = quoteEvent(level1Id, 'e'.repeat(64), `一段目の引用
+${level2Uri}`, level2Id);
+        const { post } = createQuoteContextRecords({ quoteId: level1Id });
+        const events = new Map([[level1Id, level1], [level2Id, level2]]);
+
+        repositoryMock.getPage.mockResolvedValue([post]);
+        repositoryMock.countForPubkey.mockResolvedValue(1);
+        repositoryMock.getByEventId.mockResolvedValue(null);
+        contextFetchServiceMock.fetchEventById.mockImplementation((_runtime: unknown, params: { eventId: string }) => ({
+            promise: Promise.resolve({ event: events.get(params.eventId) ?? null, relayUrl: 'wss://quote.example.com/' }),
+            cancel: vi.fn(),
+        }));
+
+        render(PostHistoryDialog, {
+            props: { show: true, onClose: vi.fn(), pubkeyHex: 'a'.repeat(64), rxNostr: {} as any },
+        });
+
+        const historyItem = await findHistoryItem(post.eventId);
+        const nestedCard = await waitFor(() => {
+            const card = historyItem.querySelector('.post-history-related-card .post-history-related-card');
+            expect(card?.textContent).toContain('引用の引用');
+            return card as HTMLElement;
+        });
+        const outerCard = nestedCard.parentElement!.closest('.post-history-related-card') as HTMLElement;
+        expect(outerCard.textContent).toContain('一段目の引用');
+        // The first-level card shows its quote as a card, so its URI leaves the text.
+        expect(outerCard.textContent).not.toContain(level2Uri);
+        // The last level keeps its own quote URI, and nothing beyond it is drawn or fetched.
+        expect(nestedCard.textContent).toContain(level3Uri);
+        expect(nestedCard.querySelector('.post-history-related-card, .post-history-quote-status-card')).toBeNull();
+        const fetchedIds = contextFetchServiceMock.fetchEventById.mock.calls.map(([, params]) => params.eventId);
+        expect(fetchedIds).toEqual(expect.arrayContaining([level1Id, level2Id]));
+        expect(fetchedIds).not.toContain(level3Id);
+    });
+
     it('[quote-preview-dedupe] 同じ引用先を複数投稿が参照しても1回だけ取得する', async () => {
         const quoteId = '6'.repeat(64);
         const { quotedRecord, post: firstPost } = createQuoteContextRecords({

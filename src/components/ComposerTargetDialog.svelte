@@ -14,6 +14,12 @@
     import PostContentPreview from "./PostContentPreview.svelte";
     import PostHistoryRelatedEventCard from "./PostHistoryRelatedEventCard.svelte";
     import PostHistoryRepostPreview from "./PostHistoryRepostPreview.svelte";
+    import QuotePreviewList from "./QuotePreviewList.svelte";
+    import { useEventQuotePreviews } from "../lib/hooks/useEventQuotePreviews.svelte";
+    import {
+        buildQuoteSourceRenderModel,
+        stripPostHistoryInlineQuoteUrisForDisplay,
+    } from "../lib/postHistoryQuoteUtils";
     import { usePostHistoryChannelDisplay } from "../lib/hooks/usePostHistoryChannelDisplay.svelte";
     import { useComposerTargetRelatedPreview } from "../lib/hooks/useComposerTargetRelatedPreview.svelte";
     import { buildComposerInteractionRenderModel } from "../lib/composerTargetRelatedPreview";
@@ -124,6 +130,7 @@
         profileService?: Pick<RelayProfileService, "fetchProfileRealtime">;
         resolver?: ComposerTargetResolver;
         relatedResolver?: PostHistoryRelatedTargetResolver;
+        quoteResolver?: PostHistoryRelatedTargetResolver;
         pubkeyHex?: string | null;
         readOnly?: boolean;
         onRepostPost?: RepostPostHandler;
@@ -145,6 +152,7 @@
         profileService = undefined,
         resolver = createComposerTargetResolver(),
         relatedResolver = undefined,
+        quoteResolver = undefined,
         pubkeyHex = null,
         readOnly = false,
         onRepostPost = undefined,
@@ -246,9 +254,29 @@
     let relatedRenderModel = $derived(relatedPreview?.event
         ? [6, 7, 16].includes(relatedPreview.event.kind)
             ? buildComposerInteractionRenderModel(relatedPreview.event)
-            : buildPostContentRenderModel({ kind: relatedPreview.event.kind,
-                sourceContent: relatedPreview.event.content, tags: relatedPreview.event.tags })
+            : buildQuoteSourceRenderModel(relatedPreview.event)
         : null);
+    // The target, or the event a repost/reaction target points to, shows its quotes.
+    let quoteSources = $derived.by(() => {
+        if (!target) return [];
+        if (![6, 7, 16, 40].includes(target.event.kind)) {
+            return [{ event: target.event, relayHints: target.relayHints }];
+        }
+        return relatedPreview?.status === "resolved" && relatedPreview.event
+            && ![6, 7, 16].includes(relatedPreview.event.kind)
+            ? [{ event: relatedPreview.event, relayHints: relatedPreview.relayHints }] : [];
+    });
+    const targetQuotes = useEventQuotePreviews({
+        getShow: () => show, getSourceEvents: () => quoteSources,
+        getRxNostr: () => rxNostr, getRelayConfig: () => relayConfig, getOwner: () => pubkeyHex,
+        resolver: untrack(() => quoteResolver),
+    });
+    function hasQuoteCards(eventId: string): boolean {
+        return targetQuotes.getQuotePreviews(eventId).length > 0;
+    }
+    function getQuoteSensitiveBodyLoader(event: ComposerResolvedTarget["event"], relayHints: string[]) {
+        return createSensitivePayloadBodyLoader({ ownerPubkey: pubkeyHex, structure: event, relayHints, rxNostr, relayConfig });
+    }
     function interactionLabelKey(kind: number): string {
         return kind === 6 ? "repost.entry" : kind === 16 ? "composerTarget.genericRepost" : "composerTarget.reaction";
     }
@@ -283,7 +311,11 @@
     });
     let rawPreviewContent = $derived.by(() => {
         if (!previewEvent || [6, 7, 16, 40].includes(previewEvent.kind)) return "";
-        return resolveEventContentBody(previewEvent.content, previewEvent.tags);
+        const content = resolveEventContentBody(previewEvent.content, previewEvent.tags);
+        // A resolved target shows its quotes as cards, so their URIs leave the text.
+        return previewEvent === target?.event
+            ? stripPostHistoryInlineQuoteUrisForDisplay({ content, tags: previewEvent.tags })
+            : content;
     });
     let collapsedContent = $derived(
         limitComposerTargetCollapsedContent(rawPreviewContent),
@@ -407,6 +439,7 @@
     let dialogEmojiUrls = $derived.by(() => {
         const urls = new Set(previewRenderModel.previewContent.emojiUrls);
         for (const url of relatedRenderModel?.previewContent.emojiUrls ?? []) urls.add(url);
+        for (const url of targetQuotes.getEmojiUrls()) urls.add(url);
         if (expandedReactionEventId) {
             for (const group of relatedReactions.getReadModel(expandedReactionEventId)?.groups ?? []) {
                 if (group.emojiUrl) urls.add(group.emojiUrl);
@@ -1152,6 +1185,31 @@
             </div>
         {/snippet}
 
+        {#snippet quoteCards(sourceEventId: string)}
+            <QuotePreviewList previews={targetQuotes.getQuotePreviews(sourceEventId)}
+                getModel={targetQuotes.getModel}
+                getNestedPreviews={targetQuotes.getNestedQuotePreviews}
+                getNestedModel={targetQuotes.getNestedModel}
+                getSensitiveBodyLoader={getQuoteSensitiveBodyLoader}
+                emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
+                emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
+                onImageOpen={(params) => handleImageOpen({ ...params,
+                    focusOrigin: document.activeElement instanceof HTMLElement ? document.activeElement : null })}
+                onRetry={targetQuotes.retryQuotePreview} />
+        {/snippet}
+
+        {#snippet relatedTargetQuotes(relatedTarget: PostHistoryRecord)}
+            {@render quoteCards(relatedTarget.eventId)}
+        {/snippet}
+
+        {#snippet relatedEventQuoteCards()}
+            {#if relatedPreview?.event}{@render quoteCards(relatedPreview.event.id)}{/if}
+        {/snippet}
+
+        {#snippet targetQuoteCards()}
+            {#if target}{@render quoteCards(target.event.id)}{/if}
+        {/snippet}
+
         {#snippet interactionAuthor()}
             <span class="interaction-author">
                 <ProfileAvatar
@@ -1174,6 +1232,7 @@
                     reactionExtras={reactionCount} reactionDetails={reactionDetails} preview={repostPreview}
                     author={interactionAuthor}
                     footerMenu={mainTargetMenu} channelText={relatedChannelText} model={relatedRenderModel ?? undefined}
+                    targetQuotes={repostPreview.event && hasQuoteCards(repostPreview.event.id) ? relatedTargetQuotes : undefined}
                     targetLabel={repostPreview.event && [6, 7, 16].includes(repostPreview.event.kind)
                         ? $_(interactionLabelKey(repostPreview.event.kind)) : null}
                     onRetry={relatedPreviewController.retry}
@@ -1198,7 +1257,9 @@
                 {#if relatedPreview.status === "resolved" && relatedPreview.event && relatedRenderModel}
                     {@const relatedEvent = relatedPreview.event}
                     <PostHistoryRelatedEventCard event={relatedEvent} profile={relatedPreview.profile}
-                        model={relatedRenderModel} onImageOpen={(params) => handleImageOpen({ ...params,
+                        model={relatedRenderModel}
+                        afterContent={hasQuoteCards(relatedEvent.id) ? relatedEventQuoteCards : undefined}
+                        onImageOpen={(params) => handleImageOpen({ ...params,
                             focusOrigin: document.activeElement instanceof HTMLElement ? document.activeElement : null })}
                         emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
                         emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
@@ -1288,6 +1349,8 @@
                     {previewCollapseAction}
                     previewCollapseEventId={previewEvent.id}
                     onImageOpen={handleImageOpen}
+                    afterContentAndMedia={target && previewEvent === target.event
+                        && hasQuoteCards(target.event.id) ? targetQuoteCards : undefined}
                 >
                     {#snippet betweenContentAndMedia()}
                         {#if previewCollapsePost && shouldCollapsePreviewText}

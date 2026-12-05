@@ -1733,3 +1733,91 @@ describe("ComposerTargetDialog", () => {
         expect(screen.queryByRole("button", { name: "再試行" })).toBeNull();
     });
 });
+
+describe("ComposerTargetDialog quote cards", () => {
+    beforeEach(() => { vi.useFakeTimers(); relatedReactionMock.records = []; });
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+    function quoteChain() {
+        const level3 = signInteraction(1, "third level");
+        const level2 = signInteraction(1, `quote of a quote nostr:${nip19.noteEncode(level3.id)}`,
+            [["q", level3.id, "", level3.pubkey]]);
+        const level1 = signInteraction(1, `first quote nostr:${nip19.noteEncode(level2.id)}`,
+            [["q", level2.id, "", level2.pubkey]]);
+        const events = new Map([level1, level2, level3].map((event) => [event.id, event]));
+        const fetchEventById = vi.fn((_runtime: unknown, params: { eventId: string }) => ({
+            promise: Promise.resolve({ event: events.get(params.eventId) ?? null, relayUrl: "wss://quote.example/" }),
+            cancel: vi.fn(),
+        }));
+        const runtime = {} as never;
+        const quoteResolver = createPostHistoryRelatedTargetResolver({ requireFullVerification: true,
+            getShow: () => true, getRxNostr: () => runtime, getRelayConfig: () => null,
+            postHistoryRepositoryImpl: { getByEventId: vi.fn(async () => null) },
+            contextFetchService: { fetchEventById },
+            deletionRequestsRepositoryImpl: { getDeletedTargets: vi.fn(async () => new Map()), upsertValidDeletionRequests: vi.fn() },
+            deletionFetchService: { fetchDeletionRequests: vi.fn(() => ({ promise: Promise.resolve({ status: "success" as const,
+                events: [], fetchedAt: 0, relayUrls: [] }), cancel: vi.fn() })) },
+            profileSyncCoordinator: { ensureProfile: () => null, subscribe: () => () => undefined, reset: vi.fn(), dispose: vi.fn() },
+        });
+        return { level1, level2, level3, fetchEventById, quoteResolver };
+    }
+
+    async function settle() {
+        for (let index = 0; index < 10; index++) {
+            await vi.advanceTimersByTimeAsync(10);
+            await vi.runAllTicks();
+        }
+    }
+
+    it("shows the target's quote and the quote of that quote, but nothing further", async () => {
+        const { level1, level2, level3, fetchEventById, quoteResolver } = quoteChain();
+        const quoteUri = `nostr:${nip19.noteEncode(level1.id)}`;
+        const target = { ...resolvedTarget(1, null, `target body ${quoteUri}`, [["q", level1.id, "", level1.pubkey]]) };
+        render(ComposerTargetDialog, { show: true, onClose: vi.fn(), onApply: vi.fn(() => true), rxNostr: {} as never,
+            resolver: createResolver({ status: "resolved", target }), quoteResolver });
+        await enterNote();
+        await settle();
+
+        const preview = screen.getByRole("region", { name: "イベントのプレビュー" });
+        await waitFor(() => expect(preview.textContent).toContain("quote of a quote"));
+        // The target and the first quote show their quotes as cards, so the URIs leave their text.
+        expect(preview.textContent).not.toContain(quoteUri);
+        expect(preview.textContent).not.toContain(`nostr:${nip19.noteEncode(level2.id)}`);
+        // The last level keeps its own URI and draws no card for it.
+        expect(preview.textContent).toContain(`nostr:${nip19.noteEncode(level3.id)}`);
+        expect(preview.textContent).not.toContain("third level");
+        const nestedCard = preview.querySelector(".post-history-related-card .post-history-related-card");
+        expect(nestedCard?.textContent).toContain("quote of a quote");
+        expect(fetchEventById.mock.calls.map(([, params]) => params.eventId)).not.toContain(level3.id);
+    });
+
+    it("shows quotes inside a repost target", async () => {
+        const { level1, quoteResolver } = quoteChain();
+        const reposted = signInteraction(1, "reposted post", [["q", level1.id, "", level1.pubkey]]);
+        const outer = signInteraction(6, "", [["e", reposted.id, "wss://related.example/"], ["p", reposted.pubkey]]);
+        const target = { ...resolvedTarget(6), event: outer };
+        const fetchEventById = vi.fn(() => ({ promise: Promise.resolve({ event: reposted, relayUrl: "wss://related.example/" }), cancel: vi.fn() }));
+        const runtime = {} as never;
+        const relatedResolver = createPostHistoryRelatedTargetResolver({ requireFullVerification: true,
+            getShow: () => true, getRxNostr: () => runtime, getRelayConfig: () => null,
+            postHistoryRepositoryImpl: { getByEventId: vi.fn(async () => null) },
+            contextFetchService: { fetchEventById },
+            deletionRequestsRepositoryImpl: { getDeletedTargets: vi.fn(async () => new Map()), upsertValidDeletionRequests: vi.fn() },
+            deletionFetchService: { fetchDeletionRequests: vi.fn(() => ({ promise: Promise.resolve({ status: "success" as const,
+                events: [], fetchedAt: 0, relayUrls: [] }), cancel: vi.fn() })) },
+            profileSyncCoordinator: { ensureProfile: () => null, subscribe: () => () => undefined, reset: vi.fn(), dispose: vi.fn() },
+        });
+        render(ComposerTargetDialog, { show: true, onClose: vi.fn(), onApply: vi.fn(() => true), rxNostr: {} as never,
+            resolver: createResolver({ status: "resolved", target }), relatedResolver, quoteResolver });
+        await enterNoteFor(outer.id);
+        await settle();
+
+        const preview = screen.getByRole("region", { name: "イベントのプレビュー" });
+        await waitFor(() => {
+            const repostCard = preview.querySelector(".post-history-repost .post-history-related-card");
+            expect(repostCard?.textContent).toContain("reposted post");
+            expect(repostCard?.querySelector(".post-history-related-card")?.textContent).toContain("first quote");
+            expect(repostCard?.textContent).toContain("quote of a quote");
+        });
+    });
+});

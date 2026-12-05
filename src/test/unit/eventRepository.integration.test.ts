@@ -75,6 +75,23 @@ describe('shared event storage', () => {
         expect(await new NotificationRepository(db).list(owner)).toHaveLength(1);
     });
 
+    it('keeps a quote of a quote saved under a notification after history is cleared', async () => {
+        const db = createDb(), unrelated = sign('unrelated', [], 1, sender);
+        const level2 = sign('quote of a quote', [], 1, sender);
+        const level1 = sign('first quote', [['q', level2.id]], 1, sender);
+        const mention = sign('mention', [['p', owner], ['q', level1.id]], 1, sender);
+        await new NotificationRepository(db).upsert(owner, [{ event: mention }]);
+        const events = new EventRepository(db);
+        // Quote cards save what they fetch, linked to the event that quotes it.
+        await events.save(level1, ['wss://quote.example/'], () => true, mention.id);
+        await events.save(level2, ['wss://quote.example/'], () => true, level1.id);
+        await events.save(unrelated, [], () => true);
+        await clearPostHistoryDisplayForPubkey(db, owner, Date.now);
+        expect(await db.events.get(level1.id)).toBeDefined();
+        expect(await db.events.get(level2.id)).toBeDefined();
+        expect(await db.events.get(unrelated.id)).toBeUndefined();
+    });
+
     it('keeps a notification target’s CW body readable after its authored history is cleared', async () => {
         const db = createDb(), payload = sign('cached CW body', [['k', '1']], 36);
         const structure = sign('', [['content-warning'], ['c', payload.id]]);

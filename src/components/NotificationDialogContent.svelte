@@ -13,7 +13,7 @@
     import PostRepostFeedback from './PostRepostFeedback.svelte';
     import Button from './Button.svelte';
     import NotificationPost from './NotificationPost.svelte';
-    import PostHistoryQuotePreview from './PostHistoryQuotePreview.svelte';
+    import NotificationQuoteList from './NotificationQuoteList.svelte';
     import PostHistoryThreadToggleButton from './PostHistoryThreadToggleButton.svelte';
     import ImageFullscreen from './ImageFullscreen.svelte';
     import ProfileAvatar from './ProfileAvatar.svelte';
@@ -149,7 +149,24 @@
         if (next.length !== previousPosts.length || next.some((post, index) => post !== previousPosts[index])) previousPosts = next;
         return previousPosts;
     });
+    // Reaction/repost targets and opened reply parents are cards too, so their quotes are shown.
+    const quoteSources = $derived.by(() => {
+        const sources: { event: NostrEvent; relayHints: string[] }[] = [];
+        for (const { group } of rendering.cards) {
+            const record = group.record;
+            if ([6, 7, 16].includes(record.event.kind)) {
+                const snapshot = targetSnapshot(record);
+                if (snapshot?.event) sources.push({ event: snapshot.event, relayHints: snapshot.relayHints });
+            } else if (expandedReplyTargets[record.eventId]) {
+                const parent = replyParentDescriptor(record);
+                const snapshot = parent ? resolver.getTargetSnapshot(parent.targetEventId, parent) : null;
+                if (snapshot?.status === 'resolved' && snapshot.event) sources.push({ event: snapshot.event, relayHints: snapshot.relayHints });
+            }
+        }
+        return sources;
+    });
     const quotes = usePostHistoryQuotePreviews({ getShow: () => show && visible && !invalidated, getPosts: () => posts,
+        getSourceEvents: () => quoteSources,
         getRxNostr: () => rxNostr, getRelayConfig: () => relayConfig, profileSyncCoordinator: profileSync, relatedTargetResolver: resolver });
 
     export function invalidateSession() {
@@ -364,6 +381,11 @@
     onDestroy(() => { invalidateSession(); unsubscribeProfile(); profileSync.dispose(); });
 </script>
 
+{#snippet quoteCards(sourceEventId: string)}
+    <NotificationQuoteList previews={quotes.getQuotePreviewsByEventId(sourceEventId)}
+        getNested={(eventId) => quotes.getNestedQuotePreviews(eventId)} sensitiveBody={sensitiveBody}
+        onRetry={(eventId) => quotes.retryQuotePreview(eventId)} onImageOpen={openImage} />
+{/snippet}
     <PostRepostFeedback result={null} saveFailure={repostSaveFailure} pending={repostPending} onRetrySave={onRetryRepostSave} />
     <div class="notification-list" bind:this={listElement} aria-busy={busy}>
         {#if loaded && !busy && !failed && !localReadFailed && !records.length}<p>{$_('notifications.empty')}</p>{/if}
@@ -417,6 +439,7 @@
                     {#if snapshot?.event}
                         <NotificationPost plain={true} relayUrls={snapshot.relayHints} event={snapshot.event} profile={snapshot.profile} onImageOpen={openImage}
                             loadSensitiveBody={sensitiveBody(snapshot.event, snapshot.relayHints)} />
+                        {@render quoteCards(snapshot.event.id)}
                     {:else}
                         {#if !snapshot || snapshot.status === 'loading'}
                             <div class="notification-target-placeholder" aria-hidden="true"></div>
@@ -433,6 +456,7 @@
                             {#if snapshot?.status === 'resolved' && snapshot.event}
                                 <NotificationPost event={snapshot.event} profile={snapshot.profile} relayUrls={snapshot.relayHints}
                                     loadSensitiveBody={sensitiveBody(snapshot.event, snapshot.relayHints)} onImageOpen={openImage} />
+                                {@render quoteCards(snapshot.event.id)}
                             {:else if snapshot?.status === 'deleted'}
                                 <p role="status">{$_('postHistory.replyTargetDeleted')}</p>
                             {:else if snapshot?.status === 'not-found' || snapshot?.status === 'error'}
@@ -452,14 +476,7 @@
                     {/if}
                     <NotificationPost plain={true} event={record.event} profile={profiles.get(record.event.pubkey)} relayUrls={record.relayUrls} loadSensitiveBody={sensitiveBody(record.event, record.relayUrls)}
                         onImageOpen={openImage} />
-                    {#each quotes.getQuotePreviews(recordPost(record)) as preview (preview.eventId)}
-                        {#if preview.status === 'resolved'}
-                            <NotificationPost relayUrls={preview.relayHints} event={preview.event} profile={preview.profile} onImageOpen={openImage}
-                                loadSensitiveBody={sensitiveBody(preview.event, preview.relayHints)} />
-                        {:else}
-                            <PostHistoryQuotePreview {preview} onImageOpen={openImage} onRetry={(eventId) => quotes.retryQuotePreview(eventId)} />
-                        {/if}
-                    {/each}
+                    {@render quoteCards(record.eventId)}
                 {/if}
             </article>
         {/each}

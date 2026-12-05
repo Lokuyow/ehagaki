@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { untrack } from 'svelte';
+    import { untrack, type Snippet } from 'svelte';
     import { _ } from 'svelte-i18n';
     import { getNotificationPostInteractions } from '../lib/hooks/useNotificationPostInteractions.svelte';
     import { inViewportAction } from '../lib/hooks/inViewportAction.svelte';
@@ -19,8 +19,13 @@
         plain?: boolean;
         loadSensitiveBody?: SensitiveBodyLoader;
         onImageOpen: (value: { index: number; mediaList: FullscreenMediaItem[] }) => void;
+        /** Keep quote URIs in the text: for the last quote level, whose quotes get no cards. */
+        keepQuoteUris?: boolean;
+        /** Quote cards drawn inside this card. */
+        afterContent?: Snippet;
     }
-    let { event, profile = null, relayUrls = [], plain = false, loadSensitiveBody, onImageOpen }: Props = $props();
+    let { event, profile = null, relayUrls = [], plain = false, loadSensitiveBody, onImageOpen,
+        keepQuoteUris = false, afterContent }: Props = $props();
     const componentId = $props.id();
     const previewId = `notification-preview-${componentId}`;
     const interactions = getNotificationPostInteractions();
@@ -31,7 +36,7 @@
     const deleted = $derived(interactions.isDeleted(event.id));
     const post = $derived(deleted ? { ...basePost, deletedAt: 1 } : basePost);
     const model = $derived(deleted ? buildPostContentRenderModel({ kind: event.kind, sourceContent: $_('postHistory.deleted'), tags: [] }) : [6, 7, 16].includes(event.kind) ? buildComposerInteractionRenderModel(event) : buildPostContentRenderModel({ kind: event.kind, sourceContent: event.content,
-        tags: event.tags, displayContent: stripPostHistoryInlineQuoteUrisForDisplay(event) }));
+        tags: event.tags, displayContent: keepQuoteUris ? undefined : stripPostHistoryInlineQuoteUrisForDisplay(event) }));
     const emojiUrls = $derived(model.previewContent.segments.flatMap(segment => segment.type === 'emoji' ? [segment.url] : []));
     $effect(() => {
         const entry = { eventId: previewId, content: event.content, emojiUrls };
@@ -53,7 +58,7 @@
 <PostHistoryRelatedEventCard {event} {profile} {model} {onImageOpen} {loadSensitiveBody}
     previewCollapseAction={preview.previewRef} previewCollapseEventId={previewId} previewContentId={previewId}
     isTextCollapsed={!preview.isPostExpanded(collapsePost)}
-    emojiLoadStateByUrl={preview.emojiLoadStateByUrl} emojiImageMetaByUrl={preview.emojiImageMetaByUrl}>
+    emojiLoadStateByUrl={preview.emojiLoadStateByUrl} emojiImageMetaByUrl={preview.emojiImageMetaByUrl} {afterContent}>
     {#snippet textOverlay()}
         <PostPreviewToggleButton placement="overlay" visible={preview.shouldCollapsePost(collapsePost)}
             expanded={preview.isPostExpanded(collapsePost)} controls={previewId}
