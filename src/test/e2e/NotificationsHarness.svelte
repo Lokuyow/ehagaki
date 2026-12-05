@@ -289,6 +289,7 @@
             onOpenNotificationDialog={(element) => { trigger = element; open = true; }} />
         {#if open}
             <NotificationDialog show={true} pubkeyHex={owner} rxNostr={runtime} relayConfig={config} returnFocus={trigger}
+                readOnly={new URLSearchParams(location.search).has('read-only')}
                 onOpenTarget={post => { targetInput = buildPostHistoryNevent(post, []); targetOpen = true; }}
                 onClose={() => open = false} onReplyPost={async post => { applied = `reply:${post.content}`; return true; }}
                 onQuotePost={post => { applied = `quote:${post.content}`; return true; }}

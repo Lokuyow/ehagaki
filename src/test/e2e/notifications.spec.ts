@@ -344,6 +344,27 @@ for (const width of [360, 791]) test(`shared footer uses the available width at 
     }
 });
 
+for (const width of [360, 280]) test(`read-only footer keeps the date and menu on one row at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1&read-only=1');
+    await page.locator('.notification-btn').click();
+    const dialog = page.getByRole('dialog');
+    const footers = dialog.locator('.notification-post .post-preview-footer');
+    await expect(footers.first()).toBeVisible();
+    await expect(dialog.locator('.notification-post .post-preview-footer-actions button')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`read-only-footer-${width}.png`) });
+    for (const footer of await footers.all()) {
+        const layout = await footer.evaluate(node => {
+            const box = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
+            const date = box('.post-preview-date'), menu = box('.post-preview-footer-right button'), self = node.getBoundingClientRect();
+            return { height: self.height, sameRow: Math.abs(date.top + date.height / 2 - (menu.top + menu.height / 2)) <= 1,
+                menuInside: menu.right <= self.right + 1 && menu.left >= self.left - 1, dateBeforeMenu: date.right <= menu.left + 1 };
+        });
+        expect(layout).toEqual({ height: 36, sameRow: true, menuInside: true, dateBeforeMenu: true });
+    }
+    expect(await dialog.locator('.notification-list').evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test('post footers keep actions on their own events without related counts or lists', async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 844 });
     await page.goto('post-history-dialog-playwright.html?notifications=1');
