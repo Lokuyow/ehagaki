@@ -1081,10 +1081,6 @@
     "retry": "Retry",
     "partialFailure": "Notifications could not be fully loaded. Please try again.",
     "targetUnavailable": "The original post is unavailable",
-    "mention": "Mention",
-    "reply": "Reply",
-    "quote": "Quote",
-    "reaction": "Reaction",
     "repost": "Repost"
   }
 }

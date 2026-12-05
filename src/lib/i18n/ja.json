@@ -1081,10 +1081,6 @@
     "retry": "再試行",
     "partialFailure": "通知の読み込みが完了しませんでした。再試行してください。",
     "targetUnavailable": "元の投稿を表示できません",
-    "mention": "メンション",
-    "reply": "リプライ",
-    "quote": "引用",
-    "reaction": "リアクション",
     "repost": "リポスト"
   }
 }

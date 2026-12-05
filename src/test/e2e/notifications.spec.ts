@@ -438,21 +438,18 @@ test('notification headers omit labels and times and identify reposts and replie
     await expect(repost).toBeVisible(); await expect(reply).toBeVisible();
     expect(await repost.evaluate(node => getComputedStyle(node).maskImage)).toContain('repost.svg');
     await expect(reply).toHaveText('返信先');
-    const mention = dialog.locator('.notification-entry').filter({ hasText: 'A mention addressed to you' });
-    const mentionIcon = mention.locator('.notification-mention-icon');
-    await expect(mentionIcon).toBeVisible();
-    for (const pill of await dialog.locator('.notification-kind-label, .post-preview-reaction-chip').all()) {
+    for (const pill of await dialog.locator('.post-preview-reaction-chip').all()) {
         expect((await pill.boundingBox())!.height).toBeCloseTo(34, 0);
     }
-    expect(await mention.evaluate(node => node.querySelector('.notification-post')!.getBoundingClientRect().left - node.getBoundingClientRect().left)).toBeCloseTo(16, 0);
-    expect(await mentionIcon.evaluate(node => getComputedStyle(node).maskImage)).toContain('alternate_email_');
-    await expect(mention.getByText('メンション', { exact: true })).toBeVisible();
-    const quote = dialog.locator('.notification-entry').filter({ hasText: 'Quote notification text' });
-    const quoteIcon = quote.locator('.notification-quote-icon');
-    await expect(quoteIcon).toBeVisible();
-    expect(await quote.evaluate(node => node.querySelector('.notification-post')!.getBoundingClientRect().left - node.getBoundingClientRect().left)).toBeCloseTo(16, 0);
-    expect(await quoteIcon.evaluate(node => getComputedStyle(node).maskImage)).toContain('format_quote_');
-    await expect(quote.getByText('引用', { exact: true })).toBeVisible();
+    // Mentions and quotes show the post itself, without a kind badge above it.
+    for (const text of ['A mention addressed to you', 'Quote notification text']) {
+        const entry = dialog.locator('.notification-entry').filter({ hasText: text });
+        await expect(entry.getByText(text, { exact: true })).toBeVisible();
+        expect(await entry.evaluate(node => (node.firstElementChild as HTMLElement).classList.contains('notification-post'))).toBe(true);
+        expect(await entry.evaluate(node => node.querySelector('.notification-post')!.getBoundingClientRect().left - node.getBoundingClientRect().left)).toBeCloseTo(16, 0);
+    }
+    await expect(dialog.getByText('メンション', { exact: true })).toHaveCount(0);
+    await expect(dialog.getByText('引用', { exact: true })).toHaveCount(0);
     await expect(dialog.getByText('Reply notification text', { exact: true })).toBeVisible();
     const replyEntry = dialog.locator('.notification-entry').filter({ hasText: 'Reply notification text' });
     await expect(replyEntry.getByRole('button', { name: '返信先を見る', exact: true })).toBeVisible();
