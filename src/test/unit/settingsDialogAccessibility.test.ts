@@ -193,7 +193,7 @@ describe('SettingsDialog accessibility', () => {
         await fireEvent.click(infoButton);
         await tick();
         expect(screen.getByText(/通常のNIP-36 Content Warningでは、CWに対応していないクライアントで本文がそのまま表示されます/)).toBeTruthy();
-        expect(screen.getByText(/CW本文を別のkind 36 eventに分けて送信し/)).toBeTruthy();
+        expect(screen.getByText(/CW本文を別のkind 36イベントに分けて送信し/)).toBeTruthy();
         expect(screen.getByText(/この形式に対応したクライアントだけが本文を取得して表示できる/)).toBeTruthy();
         expect(screen.getByText(/Nostrの全文検索で見つからないことがあります/)).toBeTruthy();
 

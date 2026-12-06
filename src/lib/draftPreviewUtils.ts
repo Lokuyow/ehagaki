@@ -85,13 +85,13 @@ export function generateDraftPreview(
         videoLabel = loc.startsWith('ja') ? '[動画]' : '[Video]';
     }
 
-    let replyLabel = '[リプライ]';
+    let replyLabel = '[返信]';
     let quoteLabel = '[引用]';
     try {
-        replyLabel = t('draft.media.reply') || (loc.startsWith('ja') ? '[リプライ]' : '[Reply]');
+        replyLabel = t('draft.media.reply') || (loc.startsWith('ja') ? '[返信]' : '[Reply]');
         quoteLabel = t('draft.media.quote') || (loc.startsWith('ja') ? '[引用]' : '[Quote]');
     } catch {
-        replyLabel = loc.startsWith('ja') ? '[リプライ]' : '[Reply]';
+        replyLabel = loc.startsWith('ja') ? '[返信]' : '[Reply]';
         quoteLabel = loc.startsWith('ja') ? '[引用]' : '[Quote]';
     }
 

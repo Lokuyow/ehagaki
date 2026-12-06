@@ -188,7 +188,7 @@ test('history header controls and sync footer coexist with Repost sending and su
     // The centered sync toast expires after one second; the footer represents
     // the held request throughout the Repost operation.
     const status = page.locator('.post-history-sync-footer');
-    await expect(status).toContainText('リレーと同期中...');
+    await expect(status).toContainText('リレーと同期中…');
     await expect(status).toBeVisible();
     await expect(heading.locator('.post-history-heading-calendar-button')).toBeVisible();
     await expect(heading.locator('.post-history-heading-search-button')).toBeVisible();
@@ -208,7 +208,7 @@ test('history header controls and sync footer coexist with Repost sending and su
     await expect(page.locator('.repost-message')).toBeVisible();
     const repostToast = page.locator('.floating-message.anchor-bottom-right').filter({ has: page.locator('.repost-message') });
     await expect.poll(async () => { const state = await read(page); return [state.signed, state.sends]; }).toEqual([1, 1]);
-    await expect(status).toContainText('リレーと同期中...');
+    await expect(status).toContainText('リレーと同期中…');
     await post.getByRole('button', { name: 'アクションを表示', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'リポスト送信中…', exact: true })).toBeDisabled();
     await page.keyboard.press('Escape');
@@ -218,7 +218,7 @@ test('history header controls and sync footer coexist with Repost sending and su
     await expect(page.locator('.repost-message')).toBeVisible();
     await expect(repostToast).toBeVisible();
     await expect(page.locator('.post-history-repost')).toContainText('original searchable post');
-    await expect(status).toContainText('リレーと同期中...');
+    await expect(status).toContainText('リレーと同期中…');
     const headingBox = await heading.boundingBox();
     const statusBox = await repostToast.boundingBox();
     expect(statusBox!.y).toBeCloseTo(headingBox!.y + headingBox!.height + 8, 0);
@@ -447,7 +447,7 @@ test("outer and self-target actions keep their own event IDs", async ({ page }) 
         [card.locator(':scope > .post-preview-footer-container'), outer.id],
         [card.locator('.post-history-related-card'), outer.targetId],
     ] as const) {
-        for (const action of ['リプライ', '引用', 'リアクションする']) {
+        for (const action of ['返信', '引用', 'リアクションする']) {
             await actions.getByRole('button', { name: action, exact: true }).click();
             await page.getByRole('button', { name: 'Open history' }).click();
         }
@@ -494,7 +494,7 @@ test("360px CW and media preserve the gate, footer placement and keyboard menu f
         await expect(card.locator('.content-warning-prompt')).toBeVisible();
         await expect(card.locator('.post-preview-media')).toHaveCount(0);
         const outerFooter = card.locator(':scope > .post-preview-footer-container');
-        for (const name of ['リプライ', '引用', 'リアクションする', 'リポストの操作']) {
+        for (const name of ['返信', '引用', 'リアクションする', 'リポストの操作']) {
             await expect(outerFooter.getByRole('button', { name, exact: true })).toBeVisible();
         }
         await card.getByRole('button', { name: '元投稿の操作', exact: true }).focus();
@@ -517,7 +517,7 @@ test("360px CW and media preserve the gate, footer placement and keyboard menu f
 for (const [outerKind, targetKind, message] of [
     [6, 42, '元投稿の参照情報を確認できませんでした'],
     [16, 1, '元投稿の参照情報を確認できませんでした'],
-    [16, 20, 'この元投稿のkindには対応していません'],
+    [16, 20, 'この種類の元投稿には対応していません'],
 ] as const) {
     test(`${outerKind} -> ${targetKind} preserves outer management without a target projection`, async ({ page }) => {
         await open(page, `&external=import&target-kind=${targetKind}&outer-kind=${outerKind}`);
@@ -534,7 +534,7 @@ for (const [outerKind, targetKind, message] of [
     });
 }
 
-for (const [targetKind, label] of [[6, 'リポスト'], [16, 'Generic Repost']] as const) {
+for (const [targetKind, label] of [[6, 'リポスト'], [16, 'リポスト（汎用）']] as const) {
     test(`16 -> ${targetKind} shows a Repost of a Repost as an opaque labelled target`, async ({ page }) => {
         await open(page, `&external=import&target-kind=${targetKind}`);
         const card = page.locator('.post-history-repost');

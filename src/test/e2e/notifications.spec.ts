@@ -264,7 +264,7 @@ for (const width of [360, 280]) test(`reply title toggles the direct parent from
     await toggle.focus(); await page.keyboard.press('Enter');
     await expect(entry.getByText('Direct reply parent', { exact: true })).toBeVisible();
     expect(await page.evaluate(id => Reflect.get(window, '__NOTIFICATIONS__').requests().flat().filter((filter: { ids?: string[] }) => filter.ids?.includes(id)).length, parentId)).toBe(0);
-    await entry.locator('.notification-reply-parent').getByRole('button', { name: 'リプライ', exact: true }).click();
+    await entry.locator('.notification-reply-parent').getByRole('button', { name: '返信', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId('applied')).toHaveText('reply:Direct reply parent');
 });
@@ -566,7 +566,7 @@ test('notification gallery reaches every image and loads offscreen images when s
     await expect(gallery.locator('.post-history-image-cell').last().locator('img')).toBeInViewport();
     expect(requested.some(url => url.endsWith('/article-7.png'))).toBe(true);
     await gallery.evaluate(element => { element.scrollLeft = 0; });
-    await expect(note.getByRole('button', { name: 'リプライ' })).toBeVisible();
+    await expect(note.getByRole('button', { name: '返信', exact: true })).toBeVisible();
     expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('notification-images-360.png') });
     await article.locator('.post-history-media-surface').first().click();
@@ -683,7 +683,7 @@ test('collapses and independently expands long kind 1 and NIP-23 notification po
     await article.getByRole('button', { name: '折りたたむ' }).click();
     await warning.getByRole('button', { name: '本文を表示' }).click();
     await expect(dialog.locator('.notification-entry').filter({ hasText: 'LONG-CW-START' }).getByRole('button', { name: 'もっと見る' })).toBeVisible();
-    await expect(note.getByRole('button', { name: 'リプライ' })).toBeVisible();
+    await expect(note.getByRole('button', { name: '返信', exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath('notification-long-posts-360.png') });
 });
 
@@ -1114,7 +1114,7 @@ test('notifications persist read state, render quotes, and hand reply/reaction t
     await expect(dialog.getByText('New incoming notification', { exact: true })).toBeVisible();
     await expect.poll(() => page.evaluate(() => (window as any).__NOTIFICATIONS__.unread())).toBe(false);
     const mention = dialog.locator('.notification-entry').filter({ hasText: 'A mention addressed to you' });
-    await mention.getByRole('button', { name: 'リプライ', exact: true }).click();
+    await mention.getByRole('button', { name: '返信', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByTestId('applied')).toHaveText('reply:A mention addressed to you');
     await page.getByRole('button', { name: '通知', exact: true }).click();

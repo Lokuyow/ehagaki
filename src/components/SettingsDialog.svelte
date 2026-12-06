@@ -732,7 +732,7 @@
                                 )}
                             >
                                 {$_("settingsDialog.reply_notification_note") ||
-                                    "リプライ時にリプライツリー内のほかの参加者をデフォルトで通知対象に含めます"}
+                                    "返信時、スレッド内のほかの参加者をデフォルトで通知対象に含めます"}
                             </InfoPopoverButton>
                         </div>
                     </div>

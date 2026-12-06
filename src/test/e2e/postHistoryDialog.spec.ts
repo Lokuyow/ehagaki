@@ -15,7 +15,7 @@ test.describe('history opening presentation', () => {
                         placeholder: !!dialog.querySelector('.history-opening-placeholder'), top: rect.top, left: rect.left,
                         contentOpacity: Number(getComputedStyle(dialog.querySelector('.history-tab-panels')!).opacity),
                         loading: [...dialog.querySelectorAll('.placeholder-text')].some(node =>
-                            node.textContent === '読み込み中...' && getComputedStyle(node).visibility !== 'hidden') });
+                            node.textContent === '読み込み中…' && getComputedStyle(node).visibility !== 'hidden') });
                 }
                 if (samples.length < 300) requestAnimationFrame(sample);
             }
@@ -1039,7 +1039,7 @@ function expectPostPositionStableAcrossFrames(
 async function getFooterActionPositions(page: Page, eventId: string) {
     const item = page.locator(`.post-history-item[data-post-history-event-id="${eventId}"]`);
     const repliesActionSlot = item.locator('.post-preview-footer-replies-slot');
-    const replyActionButton = item.getByRole('button', { name: 'リプライ' });
+    const replyActionButton = item.getByRole('button', { name: '返信', exact: true });
     const quoteActionButton = item.getByRole('button', { name: '引用' });
     const menuActionButton = item.getByRole('button', { name: 'アクションを表示' });
     const reactionActionButton = item.locator('.post-preview-reactions-button');
@@ -1083,7 +1083,7 @@ async function getActionColumnCenters(container: ReturnType<Page['locator']>) {
 
 async function getReplyAndQuoteButtonCenters(container: ReturnType<Page['locator']>) {
     const group = container.locator('.post-preview-action-buttons-group').first();
-    const replyButton = group.getByRole('button', { name: 'リプライ' });
+    const replyButton = group.getByRole('button', { name: '返信', exact: true });
     const quoteButton = group.getByRole('button', { name: '引用' });
     const [replyBox, quoteBox] = await Promise.all([
         replyButton.boundingBox(),
@@ -1220,7 +1220,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         // state, then assert success rather than treating progress as completion.
         await page.waitForFunction(() => {
             const status = document.querySelector('.post-history-import-dialog .import-progress-status');
-            return status && status.textContent?.trim() !== '読み込み中...';
+            return status && status.textContent?.trim() !== '読み込み中…';
         });
         await expect(dialog.getByText(partial ? '処理を完了しましたが、一部を取り込めませんでした' : '読み込みが完了しました', { exact: true })).toBeVisible();
         await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
@@ -1513,7 +1513,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         await page.evaluate(() => { (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.preparation.hold = true; });
         await fetchButton.click();
         await page.waitForFunction(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.preparation.entered);
-        const loadingButton = page.getByRole('button', { name: 'リレーから取得中...' });
+        const loadingButton = page.getByRole('button', { name: 'リレーから取得中…' });
         await expect(loadingButton).toBeVisible();
         await expect(loadingButton).toBeDisabled();
         await expect(loadingButton.locator('.loader-container')).toBeVisible();
@@ -1538,7 +1538,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         await page.goto('post-history-dialog-playwright.html?relay-coverage=empty-gap');
         await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
         await expect.poll(() => page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.headRequests)).toBe(4);
-        await expect(page.getByText('リレーと同期中...', { exact: true })).toHaveCount(0);
+        await expect(page.getByText('リレーと同期中…', { exact: true })).toHaveCount(0);
         const ids = await page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.eventIds);
         await expect.poll(() => historyEventIds(page)).toEqual(ids.slice(0, 50));
         await expect(page.locator('.status-loading-placeholder .loader-container')).toHaveCount(0);
@@ -1552,7 +1552,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         await page.waitForFunction(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.preparation.coveredGapReads > 0);
         await page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.preparation.release!());
         await expect.poll(() => historyEventIds(page)).toEqual([...ids.slice(0, 100), ...ids.slice(110, 160)]);
-        await expect(page.getByRole('button', { name: 'リレーから取得中...' })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'リレーから取得中…' })).toHaveCount(0);
         expect(await page.evaluate(() => ({
             checks: (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.preparation.checks,
             requests: (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.olderRequests.length,
@@ -1648,7 +1648,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         const ids = await page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.eventIds);
         const rows = () => historyEventIds(page);
         const fetchButton = page.getByRole('button', {
-            name: /^リレーから(?:続きを取得|取得中\.\.\.)$/,
+            name: /^リレーから(?:続きを取得|取得中…)$/,
         });
         await expect.poll(rows).toEqual(ids.slice(0, 50));
         await expect.poll(() => page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.headRequests)).toBe(4);
@@ -1664,7 +1664,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         expect(anchor).not.toBeNull();
         await fetchButton.click();
         await expect.poll(() => page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.olderRequests.length)).toBe(5);
-        await expect(fetchButton).toContainText('リレーから取得中...');
+        await expect(fetchButton).toContainText('リレーから取得中…');
         const frameSampling = startPostPositionFrameSampling(page, anchor!.eventId);
         await frameSampling.started;
         await page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.release());
@@ -1708,7 +1708,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         // a saved post without assuming that the visible window is unchanged.
         await expect.poll(() => historyEventIds(page)).toContain(ids[60]);
         await scrollHistoryToBottom(page);
-        await expect(footer.getByText('リレーと同期中...')).toBeVisible();
+        await expect(footer.getByText('リレーと同期中…')).toBeVisible();
         await expect(footer.locator('.inline-spinner')).toBeInViewport();
         await expect(page.getByRole('button', { name: 'リレーから続きを取得' })).toHaveCount(0);
         await expect(page.getByRole('button', { name: '保存済みの古い投稿を表示' })).toHaveCount(0);
@@ -2590,7 +2590,7 @@ test.describe('PostHistoryDialog Playwright', () => {
             }
             await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
             await expect.poll(() => gallery.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
-            await expect(page.locator('.history-tab-list [data-state="active"]')).toHaveText('ポスト');
+            await expect(page.locator('.history-tab-list [data-state="active"]')).toHaveText('投稿');
         } finally {
             await context.close();
         }
@@ -2860,7 +2860,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         await input.fill('alpha');
         await page.waitForFunction(() => (window as HarnessWindow).__POST_HISTORY_SEARCH_SCAN_GATE__?.entered);
         await expectVisiblePostCount(page, 25);
-        await expectSummaryLabel(page, '件数を確認中...');
+        await expectSummaryLabel(page, '件数を確認中…');
         await expect(input).toHaveAttribute('aria-busy', 'true');
         await expect(page.getByRole('button', { name: 'さらに古い検索結果を表示' })).toHaveCount(0);
         const first = page.locator('.post-history-item').first();
@@ -2891,7 +2891,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         const result = page.locator('.post-history-item').first();
         await result.getByRole('button', { name: '本文を表示' }).click();
         await expect(result.getByText('playwright sensitive preview body')).toBeVisible();
-        await expectSummaryLabel(page, '件数を確認中...');
+        await expectSummaryLabel(page, '件数を確認中…');
         await page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_SEARCH_SCAN_GATE__?.release?.());
         await expectSummary(page, 1);
         await expect(result.getByText('playwright sensitive preview body')).toBeVisible();
@@ -3314,7 +3314,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         await expect(quoteCard).toBeVisible();
         const reactionButton = quoteCard.locator('.post-preview-reactions-button');
         await expect(reactionButton).toHaveText(/1/);
-        await expect(quoteCard.getByRole('button', { name: 'リプライ', exact: true })).toBeVisible();
+        await expect(quoteCard.getByRole('button', { name: '返信', exact: true })).toBeVisible();
         await expect(quoteCard.getByRole('button', { name: '引用', exact: true })).toBeVisible();
         await expect(quoteCard.locator('.post-preview-footer-right button', { hasText: '' })).toHaveCount(1);
         await reactionButton.click();
@@ -3334,7 +3334,7 @@ test.describe('PostHistoryDialog Playwright', () => {
             .filter({ hasText: harness.quoteContent });
         const reopen = page.getByTestId('post-history-reopen');
 
-        for (const [label, action] of [['リプライ', 'replyEventId'], ['引用', 'quoteEventId']] as const) {
+        for (const [label, action] of [['返信', 'replyEventId'], ['引用', 'quoteEventId']] as const) {
             await threadHost.getByRole('button', { name: '返信先を見る', exact: true }).click();
             await expect(parentCard.getByRole('button', { name: 'アクションを表示', exact: true })).toBeVisible();
             await parentCard.getByRole('button', { name: label, exact: true }).click();
@@ -3777,7 +3777,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(cardBox!.x + cardBox!.width + 1);
         expect(width.scrollWidth).toBeLessThanOrEqual(width.clientWidth + 1);
 
-        const replyButton = footer.getByRole('button', { name: 'リプライ' });
+        const replyButton = footer.getByRole('button', { name: '返信', exact: true });
         const quoteButton = footer.getByRole('button', { name: '引用' });
         const [replyBox, quoteBox] = await Promise.all([
             replyButton.boundingBox(),
@@ -4246,7 +4246,7 @@ test('shared reply and quote actions use the event on each card', async ({ page 
         `.post-history-item[data-post-history-event-id="${harness.plainPostEventId}"]`,
     );
     await setReplyShouldReturnFalse(true);
-    await plainItem.getByRole('button', { name: 'リプライ' }).click();
+    await plainItem.getByRole('button', { name: '返信', exact: true }).click();
     await expect.poll(async () => (await readActionTargets())?.replyEventId)
         .toBe(harness.plainPostEventId);
     await expect(page.getByRole('dialog', { name: '履歴', exact: true })).toBeVisible();
@@ -4263,7 +4263,7 @@ test('shared reply and quote actions use the event on each card', async ({ page 
     const quoteCard = () => quoteHost.locator('.post-history-related-card')
         .filter({ hasText: harness.quoteContent });
     await runAndReopen(
-        quoteCard().getByRole('button', { name: 'リプライ' }),
+        quoteCard().getByRole('button', { name: '返信', exact: true }),
         'replyEventId',
         harness.quoteEventId,
     );
@@ -4284,7 +4284,7 @@ test('shared reply and quote actions use the event on each card', async ({ page 
     };
     await showParent();
     await runAndReopen(
-        parentCard().getByRole('button', { name: 'リプライ' }),
+        parentCard().getByRole('button', { name: '返信', exact: true }),
         'replyEventId',
         harness.quoteEventId,
     );
@@ -4306,7 +4306,7 @@ test('shared reply and quote actions use the event on each card', async ({ page 
     };
     await showChildren();
     await runAndReopen(
-        replyCard().getByRole('button', { name: 'リプライ' }),
+        replyCard().getByRole('button', { name: '返信', exact: true }),
         'replyEventId',
         '7'.repeat(64),
     );
@@ -4326,7 +4326,7 @@ test('shared reply and quote actions use the event on each card', async ({ page 
     };
     await showGrandchild();
     await runAndReopen(
-        grandchildCard().getByRole('button', { name: 'リプライ' }),
+        grandchildCard().getByRole('button', { name: '返信', exact: true }),
         'replyEventId',
         '8'.repeat(64),
     );

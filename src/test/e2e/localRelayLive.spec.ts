@@ -653,7 +653,7 @@ test("local-only first older scroll retains evidence when a stale browsing snaps
         await page.locator(".post-history-btn").click();
         await expect.poll(() => page.evaluate(() => window.__historyBrowsingSnapshotRace!.snapshotHeld)).toBe(true);
         await expect(page.getByText("Local pagination 49", { exact: true })).toBeVisible();
-        await expect(page.getByText("リレーと同期中...", { exact: true })).toHaveCount(0);
+        await expect(page.getByText("リレーと同期中…", { exact: true })).toHaveCount(0);
         await expect.poll(async () => (await posts(page)).length).toBe(150);
         await expect(page.locator(".post-history-item")).toHaveCount(50);
         // One approach only; no exit/reentry or manual retry after the rebase.
@@ -769,7 +769,7 @@ test("non-advancing saturated second stops local continuation without certifying
             created_at: f.now - 50, tags: [], content: `Dense unresolved ${i}` })));
         await setUrl(page, f.localUrl); await page.locator(".post-history-btn").click();
         await expect(page.getByText("Local pagination 49", { exact: true })).toBeVisible();
-        await expect(page.getByText("リレーと同期中...", { exact: true })).toHaveCount(0);
+        await expect(page.getByText("リレーと同期中…", { exact: true })).toHaveCount(0);
         const button = page.getByRole("button", { name: "リレーから続きを取得", exact: true });
         const authored = () => f.localRequests.filter(filter => filter.kinds?.includes(1));
         await expect(button).toBeEnabled(); await button.click();
@@ -786,7 +786,7 @@ test("non-advancing saturated second stops local continuation without certifying
         await page.keyboard.press("Escape"); await page.locator(".post-history-btn").click();
         await expect(page.getByText("Local pagination 49", { exact: true })).toBeVisible();
         await expect.poll(() => authored().some(filter => filter.limit === 30)).toBe(true);
-        await expect(page.getByText("リレーと同期中...", { exact: true })).toHaveCount(0);
+        await expect(page.getByText("リレーと同期中…", { exact: true })).toHaveCount(0);
         const olderBounds = () => authored().filter(filter => filter.until === f.now - 50 && filter.limit === 150);
         await expect(button).toBeEnabled(); await button.click(); await expect.poll(() => olderBounds().length).toBe(2);
         for (let i = 0; i < 2; i++) { await expect(button).toBeEnabled(); await button.click(); }

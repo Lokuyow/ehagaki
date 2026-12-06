@@ -178,7 +178,7 @@ for (const lang of ["ja", "en"] as const) {
             await root.getByRole("button", { name: lang === "ja" ? "管理" : "Manage", exact: true }).click();
             await root.getByRole("button", { name: lang === "ja" ? "追加" : "Add", exact: true }).click();
             const preset = root.getByRole("combobox", { name: lang === "ja" ? "プリセット" : "Preset", exact: true });
-            const protocol = root.getByRole("combobox", { name: "Protocol", exact: true });
+            const protocol = root.getByRole("combobox", { name: lang === "ja" ? "プロトコル" : "Protocol", exact: true });
             const input = root.getByLabel("URL", { exact: true });
             const save = root.getByRole("button", { name: lang === "ja" ? "保存" : "Save", exact: true });
             await expect(preset).toBeFocused();

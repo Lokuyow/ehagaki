@@ -120,9 +120,9 @@ test.describe("mobile tab swipes", () => {
                 await input.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
                 if (timing === "settling") {
                     await expect(dialog.locator(".history-tab-gesture")).toHaveClass(/is-offset/);
-                    await expect(dialog.getByRole("tab", { name: from === "posts" ? "ポスト" : "メディア", exact: true })).toHaveAttribute("aria-selected", "true");
+                    await expect(dialog.getByRole("tab", { name: from === "posts" ? "投稿" : "メディア", exact: true })).toHaveAttribute("aria-selected", "true");
                 } else {
-                    await expect(dialog.getByRole("tab", { name: from === "posts" ? "メディア" : "ポスト", exact: true })).toHaveAttribute("aria-selected", "true");
+                    await expect(dialog.getByRole("tab", { name: from === "posts" ? "メディア" : "投稿", exact: true })).toHaveAttribute("aria-selected", "true");
                 }
 
                 const button = await dialog.locator(".modal-close").boundingBox();
@@ -146,7 +146,7 @@ test.describe("mobile tab swipes", () => {
         }
         await input.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         await expect.poll(() => dialog.locator(".post-history-container").evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-        await expect(dialog.getByRole("tab", { name: "ポスト", exact: true })).toHaveAttribute("aria-selected", "true");
+        await expect(dialog.getByRole("tab", { name: "投稿", exact: true })).toHaveAttribute("aria-selected", "true");
         await expect(dialog.locator(".history-tab-gesture")).not.toHaveClass(/is-offset|is-swiping/);
     });
 });
@@ -155,7 +155,7 @@ test("saved Media survives refresh and activates Posts only after explicit selec
     await page.addInitScript(() => localStorage.setItem("historyActiveTab", "media"));
     await page.goto("post-history-dialog-playwright.html?history-tabs=1");
     const dialog = page.getByRole("dialog", { name: "履歴", exact: true });
-    const posts = dialog.getByRole("tab", { name: "ポスト", exact: true });
+    const posts = dialog.getByRole("tab", { name: "投稿", exact: true });
     const media = dialog.getByRole("tab", { name: "メディア", exact: true });
     await expect(media).toHaveAttribute("aria-selected", "true");
     await expect(dialog.locator(".media-management")).toBeVisible();
@@ -201,7 +201,7 @@ test("tab roundtrip retains post search and page; close keeps existing search re
     await page.waitForFunction(() => Reflect.get(window, "__POST_HISTORY_HARNESS__")?.ready);
     await page.waitForFunction(() => document.querySelector('.history-tab-viewport')?.getAttribute('aria-busy') === 'false');
     const dialog = page.getByRole("dialog", { name: "履歴", exact: true });
-    const posts = dialog.getByRole("tab", { name: "ポスト", exact: true });
+    const posts = dialog.getByRole("tab", { name: "投稿", exact: true });
     const media = dialog.getByRole("tab", { name: "メディア", exact: true });
     await expect(dialog.locator(".post-history-item").first()).toBeVisible();
     await dialog.getByRole("button", { name: "検索", exact: true }).click();
@@ -234,7 +234,7 @@ test("tab roundtrip retains post search and page; close keeps existing search re
 test("tab roundtrip preserves expanded text, date window and the visible scroll anchor", async ({ page }) => {
     await page.goto("post-history-dialog-playwright.html?history-tabs=1&long-preview=1");
     const dialog = page.getByRole("dialog", { name: "履歴", exact: true });
-    const posts = dialog.getByRole("tab", { name: "ポスト", exact: true });
+    const posts = dialog.getByRole("tab", { name: "投稿", exact: true });
     const media = dialog.getByRole("tab", { name: "メディア", exact: true });
     const expand = dialog.getByRole("button", { name: "もっと見る", exact: true }).first();
     const expandedId = await expand.locator("xpath=ancestor::li").getAttribute("data-post-history-event-id");
