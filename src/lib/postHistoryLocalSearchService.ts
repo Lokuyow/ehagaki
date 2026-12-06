@@ -139,7 +139,9 @@ function sortTokensBySelectivity(tokens: readonly string[]): string[] {
 function getSearchTarget(post: PostHistoryRecord) {
     if (!isRepostOuterKind(post.kind) || !post.repostTarget) return null;
     const reference = getRepostReference(post);
-    return reference ? verifySupportedRepostTarget(post.repostTarget.rawEvent, reference)?.event : null;
+    const target = reference ? verifySupportedRepostTarget(post.repostTarget.rawEvent, reference)?.event : null;
+    // A reposted repost's content is opaque (embedded JSON), so it is never searched.
+    return target && !isRepostOuterKind(target.kind) ? target : null;
 }
 
 function getSearchChannelId(post: PostHistoryRecord, target: NostrEvent | null | undefined) {

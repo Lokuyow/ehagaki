@@ -12,10 +12,10 @@ const snapshot = (event: NostrEvent): PostHistoryRelatedTargetSnapshot => ({ tar
     status: "resolved", event, profile: null, authorPubkey: event.pubkey, relayHints: [], errorCode: null, updatedAt: 0 });
 
 describe("shared Repost projection", () => {
-    it.each([6, 16])("permits Composer's target kind %s without expanding history support", kind => {
+    it.each([6, 16])("shows a Repost of a kind %s Repost in both previews", kind => {
         const target = sign(kind);
         const outer = sign(16, JSON.stringify(sign()), [["e", target.id], ["p", target.pubkey], ["k", String(kind)]]);
-        expect(resolveRepostPreview(outer, snapshot(target)).status).toBe("unsupported-target-kind");
+        expect(resolveRepostPreview(outer, snapshot(target))).toMatchObject({ status: "resolved", event: target });
         expect(resolveRepostPreview(outer, snapshot(target), COMPOSER_RELATED_PREVIEW_KINDS)).toMatchObject({ status: "resolved", event: target });
         expect(parseRepostReference(outer).reference?.eventId).toBe(target.id);
     });

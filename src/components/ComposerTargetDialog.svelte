@@ -189,7 +189,8 @@
         const result = await onRepostPost(post, (event, relayHints) =>
             getRepostResolver().prepareRepostTarget({ relationKind: "repost", scopeKey: "composer-repost",
                 targetEventId: event.id, authorHint: event.pubkey, relayHints }, event));
-        if (show && generation === repostGeneration && target?.event.id === eventId) repostResult = result;
+        if (show && generation === repostGeneration
+            && (target?.event.id === eventId || relatedPreview?.event?.id === eventId)) repostResult = result;
     }
     let inputValue = $state("");
     let inputElement: HTMLInputElement | null = $state(null);
@@ -665,11 +666,12 @@
         return applied;
     }
 
-    async function handleRelatedReaction(post: PostHistoryRecord): Promise<boolean> {
+    /** Apply an action to the event a repost/reaction target points to. */
+    async function handleRelatedApply(action: "reply" | "quote" | "reaction", post: PostHistoryRecord): Promise<boolean> {
         if (readOnly) return false;
         const startedGeneration = generation;
         const startedTarget = target;
-        const applied = await onApply('reaction', {
+        const applied = await onApply(action, {
             ...buildPostHistoryComposerEventTarget(post), source: 'manual',
             relayHints: [...(post.fetchedRelays ?? []), ...post.acceptedRelays, ...post.relayHints],
             isCurrent: () => show && generation === startedGeneration && target === startedTarget,
@@ -975,7 +977,8 @@
 </script>
 
 {#snippet mainTargetMenu(post: PostHistoryRecord)}
-    {#if post.eventId === targetPost?.eventId}
+    {@const isMainTarget = post.eventId === targetPost?.eventId}
+    {#if isMainTarget || (!!post.eventId && post.eventId === relatedPreview?.event?.id)}
         {@const actionsLabel = $_("common.showActions")}
         <PostHistoryActionMenu
             open={postActionUi.isPostMenuOpen(
@@ -1006,7 +1009,7 @@
                     ></div>
                     <span>{$_("postHistory.rawJson")}</span>
                 </DropdownMenu.Item>
-                {#if canBroadcastTargetPost}
+                {#if isMainTarget && canBroadcastTargetPost}
                     <DropdownMenu.Item
                         class="menu-action-button"
                         disabled={broadcastRequestState ===
@@ -1029,7 +1032,7 @@
                         <span>{$_("postHistory.broadcast")}</span>
                     </DropdownMenu.Item>
                 {/if}
-                {#if canDeleteTargetPost}
+                {#if isMainTarget && canDeleteTargetPost}
                     <DropdownMenu.Separator
                         class="post-history-menu-separator"
                     />
@@ -1056,6 +1059,7 @@
     {/if}
 {/snippet}
 
+{#snippet relatedTargetMenu(post: PostHistoryRecord, _menuKey: string)}{@render mainTargetMenu(post)}{/snippet}
 {#snippet reactionCount(post: PostHistoryRecord)}
     {@const model = relatedReactions.getReadModel(post.eventId)}
     {#if model && model.totalCount > 0}
@@ -1245,10 +1249,12 @@
         {#if repostPreview && targetPost}
             <section class="composer-target-repost-preview" aria-label={$_("composerTarget.preview")}>
                 <PostHistoryRepostPreview post={targetPost}
-                    onReactionPost={readOnly ? undefined : post => post.eventId === targetPost?.eventId ? handleApply('reaction') : handleRelatedReaction(post)}
+                    onReactionPost={readOnly ? undefined : post => post.eventId === targetPost?.eventId ? handleApply('reaction') : handleRelatedApply('reaction', post)}
+                    onReplyPost={readOnly ? undefined : async post => { await (post.eventId === targetPost?.eventId ? handleApply('reply') : handleRelatedApply('reply', post)); }}
+                    onQuotePost={readOnly ? undefined : post => { void (post.eventId === targetPost?.eventId ? handleApply('quote') : handleRelatedApply('quote', post)); }}
                     reactionExtras={reactionCount} reactionDetails={reactionDetails} preview={repostPreview}
                     author={interactionAuthor}
-                    footerMenu={mainTargetMenu} channelText={relatedChannelText} model={relatedRenderModel ?? undefined}
+                    footerMenu={mainTargetMenu} menu={relatedTargetMenu} channelText={relatedChannelText} model={relatedRenderModel ?? undefined}
                     targetQuotes={repostPreview.event && hasQuoteCards(repostPreview.event.id) ? relatedTargetQuotes : undefined}
                     targetLabel={repostPreview.event && [6, 7, 16].includes(repostPreview.event.kind)
                         ? $_(interactionLabelKey(repostPreview.event.kind)) : null}
@@ -1285,6 +1291,7 @@
                 </div>
                 {#if relatedPreview.status === "resolved" && relatedPreview.event && relatedRenderModel}
                     {@const relatedEvent = relatedPreview.event}
+                    {@const relatedPost = repostTargetToPost(relatedEvent, relatedPreview.relayHints)}
                     <PostHistoryRelatedEventCard event={relatedEvent} profile={relatedPreview.profile}
                         model={relatedRenderModel}
                         afterContent={hasQuoteCards(relatedEvent.id) ? relatedEventQuoteCards : undefined}
@@ -1305,11 +1312,15 @@
                             {/if}
                         {/snippet}
                         {#snippet footerActions()}
-                            <PostHistoryPostActions post={repostTargetToPost(relatedEvent, relatedPreview.relayHints)} onReactionPost={readOnly ? undefined : handleRelatedReaction}>
-                                {#snippet reactionExtras()}{@render reactionCount(repostTargetToPost(relatedEvent, relatedPreview.relayHints))}{/snippet}
+                            <PostHistoryPostActions post={relatedPost}
+                                onReactionPost={readOnly ? undefined : post => handleRelatedApply('reaction', post)}
+                                onReplyPost={readOnly ? undefined : post => handleRelatedApply('reply', post)}
+                                onQuotePost={readOnly ? undefined : post => { void handleRelatedApply('quote', post); }}>
+                                {#snippet reactionExtras()}{@render reactionCount(relatedPost)}{/snippet}
                             </PostHistoryPostActions>
                         {/snippet}
-                        {#snippet footerDetails()}{@render reactionDetails(repostTargetToPost(relatedEvent, relatedPreview.relayHints))}{/snippet}
+                        {#snippet footerMenu()}{@render mainTargetMenu(relatedPost)}{/snippet}
+                        {#snippet footerDetails()}{@render reactionDetails(relatedPost)}{/snippet}
                     </PostHistoryRelatedEventCard>
                 {:else}
                     <p role="status">{$_(relatedStatusKey)}</p>

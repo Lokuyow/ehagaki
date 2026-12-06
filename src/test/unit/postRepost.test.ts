@@ -9,7 +9,7 @@ import { PostRepostService, type PrepareRepostTarget } from "../../lib/postRepos
 import { EHagakiDB, ehagakiDb } from "../../lib/storage/ehagakiDb";
 import { DexiePostHistoryRepository, postHistoryRepository } from "../../lib/storage/postHistoryRepository";
 import { loadStoredRepostTarget } from "../../lib/hooks/usePostHistoryRepostPreviews.svelte";
-import { advancePostHistoryLocalRevision } from "../../lib/storage/postHistoryLocalWriteScope";
+import { advancePostHistoryLocalRevision, getPostHistoryLocalRevision } from "../../lib/storage/postHistoryLocalWriteScope";
 import { exportPostHistoryRecords } from "../../lib/postHistoryJsonlExportEngine";
 import { PostHistoryLocalSearchService } from "../../lib/postHistoryLocalSearchService";
 import { DexiePostHistoryAuthoredSyncStateRepository } from "../../lib/storage/postHistoryAuthoredSyncStateRepository";
@@ -21,8 +21,9 @@ import { createPlainNostrEventSnapshot } from "../../lib/postHistoryEventUtils";
 import { DexiePostHistoryVisibleRangeRepository } from "../../lib/storage/postHistoryVisibleRangeRepository";
 import { DexiePostHistoryImportedRangesRepository } from "../../lib/storage/postHistoryImportedRangesRepository";
 import { DexiePostHistoryRelayCoverageRepository } from "../../lib/storage/postHistoryRelayCoverageRepository";
-import { EventRepository } from "../../lib/storage/eventRepository";
+import { collectUnreferencedEvents, EventRepository } from "../../lib/storage/eventRepository";
 import { migrateEventStore } from "../../lib/storage/eventStoreMigration";
+import { EVENT_RECORD_TABLES } from "../../lib/storage/eventStorageModel";
 
 const relay = "wss://relay.example.com/";
 const sign = (kind = 1, content = "original searchable post", tags: string[][] = []) =>
@@ -79,6 +80,13 @@ describe("Generic Repost references and supported target projection", () => {
             tags: [["e", target.id, relay], ["p", target.pubkey], ["k", String(kind)], ["client", "eHagaki"]],
         });
     });
+    it.each([6, 16])("builds kind 16 with k %s for a repost of a repost", (kind) => {
+        const target = sign(kind, "", [["e", "b".repeat(64), relay], ["p", "c".repeat(64)], ...(kind === 16 ? [["k", "1111"]] : [])]);
+        expect(buildRepostEvent(target, "a".repeat(64), relay, 200)).toEqual({
+            kind: 16, content: "", pubkey: "a".repeat(64), created_at: 200,
+            tags: [["e", target.id, relay], ["p", target.pubkey], ["k", String(kind)]],
+        });
+    });
     it.each(["0", "1", "42", "1111", "65535"])("accepts canonical k %s and its duplicates", (value) => {
         const target = sign(Number(value));
         const ref = getRepostReference({ kind: 16, tags: [["e", target.id], ["k", value], ["k", value]] });
@@ -103,6 +111,7 @@ describe("Generic Repost references and supported target projection", () => {
         [6, 1, "supported"], [6, 7, "outer-target-kind-mismatch"], [6, 42, "outer-target-kind-mismatch"], [6, 1111, "outer-target-kind-mismatch"],
         [16, 1, "outer-target-kind-mismatch"], [16, 20, "unsupported-target-kind"],
         [16, 7, "supported"], [16, 42, "supported"], [16, 1111, "supported"],
+        [6, 6, "outer-target-kind-mismatch"], [6, 16, "outer-target-kind-mismatch"], [16, 6, "supported"], [16, 16, "supported"],
     ] as const)("separates integrity from classification for %s -> %s (%s)", async (outerKind, targetKind, classification) => {
         const { repo } = repository(); const target = sign(targetKind, "target-only-token");
         const event = sign(outerKind, JSON.stringify(target), [["e", target.id], ["p", target.pubkey], ...(outerKind === 16 ? [["k", String(targetKind)]] : [])]);
@@ -134,6 +143,15 @@ describe("Generic Repost references and supported target projection", () => {
         expect((await search.searchLocalPosts({ pubkeyHex: event.pubkey, query: "searchable", page: 1, pageSize: 50 })).items.map(post => post.eventId)).toEqual([event.id]);
         expect((await search.searchLocalPosts({ pubkeyHex: event.pubkey, query: "opaque-only-token", page: 1, pageSize: 50 })).total).toBe(0);
         expect((await exportPostHistoryRecords(event.pubkey, [record], [], { includeJsonl: true })).jsonl?.trim()).toBe(JSON.stringify(event));
+    });
+    it.each([6, 16])("persists a kind %s Repost target without searching its opaque content", async (kind) => {
+        const { repo } = repository(); const embedded = sign(1, "embedded-only-token");
+        const target = sign(kind, JSON.stringify(embedded), [["e", embedded.id, relay], ["p", embedded.pubkey], ...(kind === 16 ? [["k", "1"]] : [])]);
+        const event = sign(16, "", [["e", target.id, relay], ["p", target.pubkey], ["k", String(kind)]]);
+        await repo.putPostedEvent({ event, repostTarget: { event: target, relayHints: [relay] } });
+        expect((await repo.getByEventId(event.id))?.repostTarget?.rawEvent).toEqual(target);
+        const search = new PostHistoryLocalSearchService(repo);
+        expect((await search.searchLocalPosts({ pubkeyHex: event.pubkey, query: "embedded-only-token", page: 1, pageSize: 50 })).total).toBe(0);
     });
     it("enriches channel search through the target projection without channel fields on outer", async () => {
         const { repo } = repository(); const channelId = "b".repeat(64);
@@ -542,6 +560,42 @@ describe("single related-target resolver for Reposts", () => {
             expect(bodyReads).toHaveBeenCalledOnce();
             expect(getAll).not.toHaveBeenCalled();
         } finally { bodyReads.mockRestore(); getAll.mockRestore(); }
+    });
+
+    it.each([6, 16])("recovers a kind %s target offline after an older tab drops the projection pointer", async kind => {
+        const { db, repo } = repository();
+        const target = sign(kind, "", [["e", "b".repeat(64), relay], ["p", "c".repeat(64)], ...(kind === 16 ? [["k", "7"]] : [])]);
+        const key = generateSecretKey();
+        const event = createPlainNostrEventSnapshot(finalizeEvent({ kind: 16, created_at: 200, content: "",
+            tags: [["e", target.id, relay], ["p", target.pubkey], ["k", String(kind)]] }, key));
+        await repo.putPostedEvent({ event, repostTarget: { event: target, relayHints: [relay] } });
+        // An older bundle rejects 6/16 targets and rewrites the row without its snapshot pointer.
+        await db.postHistory.update(event.id, { repostTarget: undefined });
+        expect((await repo.getByEventId(event.id))?.repostTarget).toBeUndefined();
+        // The body stays in the shared store, rooted by the outer's merged related IDs.
+        await db.transaction("rw", [db.events, ...EVENT_RECORD_TABLES.map(name => db[name])], () => collectUnreferencedEvents(db));
+        expect(await db.events.get(target.id)).toMatchObject({ rawEvent: target });
+        const fetchEventById = vi.fn();
+        const runtime = {} as never;
+        const resolver = createPostHistoryRelatedTargetResolver({ getShow: () => true, getRxNostr: () => runtime,
+            getRelayConfig: () => null, eventRepositoryImpl: new EventRepository(db), loadRepostTarget: vi.fn(async () => null),
+            postHistoryRepositoryImpl: { getByEventId: vi.fn(async () => null) }, contextFetchService: { fetchEventById },
+            deletionRequestsRepositoryImpl: { getDeletedTargets: async () => new Map(), upsertValidDeletionRequests: vi.fn() },
+            deletionFetchService: { fetchDeletionRequests: () => ({ promise: Promise.resolve({ status: 'success' as const,
+                events: [], fetchedAt: 0, relayUrls: [] }), cancel: vi.fn() }) },
+            profileSyncCoordinator: { ensureProfile: () => null, subscribe: () => () => undefined, reset: vi.fn(), dispose: vi.fn() },
+        });
+        try {
+            const snapshot = await resolver.ensureTarget({ targetEventId: target.id, relationKind: 'repost', scopeKey: 'stale-tab',
+                authorHint: target.pubkey, sourceEventId: event.id });
+            expect(snapshot).toMatchObject({ status: 'resolved', event: target });
+            expect(fetchEventById).not.toHaveBeenCalled();
+            // The history preview then re-attaches the snapshot with no network.
+            const expectedRevision = await getPostHistoryLocalRevision(db, event.pubkey);
+            await repo.attachRepostTarget({ outerEventId: event.id, target: snapshot!.event!, relayHints: snapshot!.relayHints,
+                localWriteScope: { ownerPubkeyHex: event.pubkey, expectedRevision, isActive: () => true } });
+            expect((await repo.getByEventId(event.id))?.repostTarget?.rawEvent).toEqual(target);
+        } finally { resolver.reset(); }
     });
 
     it.each([false, true])("uses the shared event cache before any repost snapshot scan (deleted=%s)", async deleted => {

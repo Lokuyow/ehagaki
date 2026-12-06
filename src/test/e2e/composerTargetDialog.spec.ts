@@ -114,7 +114,9 @@ test.describe("composer target dialog fixture", () => {
         const harness = await gotoHarness(page);
         await openDialog(page);
         await page.getByLabel('イベントID').fill(harness.inputs.reaction7);
-        await page.getByRole('button', { name: 'アクションを表示', exact: true }).click();
+        // The related card has its own menu; the dialog target's menu is in the outer footer.
+        const targetFooter = page.locator('.composer-target-reaction-preview > .post-preview-footer-container');
+        await targetFooter.getByRole('button', { name: 'アクションを表示', exact: true }).click();
         await expect(page.getByRole('menuitem', { name: '削除', exact: true })).toHaveCount(0);
         await page.getByRole('menuitem', { name: 'リポスト', exact: true }).click();
         const pointer = nip19.decode(harness.inputs.reaction7);
@@ -124,7 +126,7 @@ test.describe("composer target dialog fixture", () => {
         await page.evaluate(() => (window as unknown as {
             __COMPOSER_TARGET_HARNESS__: { useReactionOwner: (owner: boolean) => void };
         }).__COMPOSER_TARGET_HARNESS__.useReactionOwner(true));
-        await page.getByRole('button', { name: 'アクションを表示', exact: true }).click();
+        await targetFooter.getByRole('button', { name: 'アクションを表示', exact: true }).click();
         await page.getByRole('menuitem', { name: '削除', exact: true }).click();
         await expect(page.getByRole('alertdialog')).toBeVisible();
         await page.getByRole('alertdialog').getByRole('button', { name: 'キャンセル', exact: true }).click();
@@ -155,13 +157,16 @@ test.describe("composer target dialog fixture", () => {
             await expect(main).not.toContainText("Nested JSON must stay hidden");
             await expect(related).not.toContainText("Nested JSON must stay hidden");
             await expect(related.locator("a, .post-preview-media-item")).toHaveCount(0);
-            await expect(main.getByRole("button", { name: "リプライ", exact: true })).toHaveCount(reaction ? 1 : 0);
-            await expect(main.getByRole("button", { name: "引用", exact: true })).toHaveCount(reaction ? 1 : 0);
+            // The target and its related event both use the common action bar.
+            await expect(main.getByRole("button", { name: "リプライ", exact: true })).toHaveCount(2);
+            await expect(main.getByRole("button", { name: "引用", exact: true })).toHaveCount(2);
+            await expect(related.locator(".post-history-related-card").getByRole("button", { name: "リプライ", exact: true })).toHaveCount(1);
             if (reaction) await expect(main.locator(".composer-target-reaction-label .composer-target-reaction-content")).toHaveText("👍");
             else await expect(main).toContainText("リポスト");
             if (key === "reaction7" || key === "markerReaction") await expect(related).toContainText("👀");
             if (key === "repost16" || key === "channelReaction") await expect(main.locator(".repost-channel-row, .related-channel-row")).toContainText("Related fixture channel");
-            const menu = main.locator(".post-preview-footer-right").getByRole("button", { name: "アクションを表示" });
+            // The related card renders its own menu first; the dialog target's menu is the last footer.
+            const menu = main.locator(".post-preview-footer-right").last().getByRole("button", { name: "アクションを表示" });
             await menu.focus();
             await expect(menu).toBeFocused();
             await menu.press("Enter");
@@ -212,7 +217,8 @@ test.describe("composer target dialog fixture", () => {
             }
             await page.getByRole("dialog", { name: "宛先を指定" }).screenshot({ path: testInfo.outputPath(`composer-reaction-history-style-${width}.png`) });
         }
-        await page.getByRole("button", { name: "アクションを表示" }).click();
+        await page.locator('.composer-target-reaction-preview > .post-preview-footer-container')
+            .getByRole("button", { name: "アクションを表示" }).click();
         await page.getByRole("menuitem", { name: "イベントJSONを表示" }).click();
         const raw = page.getByRole("dialog", { name: "イベントJSON" });
         await expect(raw).toContainText('"kind": 7');
