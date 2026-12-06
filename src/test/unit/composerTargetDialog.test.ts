@@ -295,9 +295,10 @@ function makeReactionRecord(
     };
 }
 
+/** Opens the dialog target's own menu: related cards render theirs earlier. */
 async function openActionMenu(): Promise<void> {
     await fireEvent.click(
-        screen.getByRole("button", { name: "アクションを表示" }),
+        screen.getAllByRole("button", { name: "アクションを表示" }).at(-1)!,
     );
     await vi.runAllTicks();
 }
@@ -319,8 +320,38 @@ describe("ComposerTargetDialog", () => {
             }));
             expect(onClose).not.toHaveBeenCalled();
         }
-        await fireEvent.click(screen.getByRole('button', { name: 'リプライ' }));
+        await fireEvent.click(screen.getAllByRole('button', { name: 'リプライ' }).at(-1)!);
         expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it('offers the common action bar on a kind 6 Repost and the post it reposts', async () => {
+        const related = signInteraction(1, 'Reposted note');
+        const outer = signInteraction(6, '', [['e', related.id, 'wss://related.example/'], ['p', related.pubkey]]);
+        const { onApply, rerender } = renderRelatedTarget(outer, related);
+        const onRepostPost = vi.fn(async () => ({ success: true }));
+        await rerender({ onRepostPost });
+        await enterNoteFor(outer.id);
+        await vi.advanceTimersByTimeAsync(0);
+        const preview = document.querySelector('.post-history-repost') as HTMLElement;
+        const card = preview.querySelector('.post-history-related-card') as HTMLElement;
+        const outerFooter = preview.querySelector(':scope > .post-preview-footer-container') as HTMLElement;
+        for (const [action, label] of [['reply', 'リプライ'], ['quote', '引用'], ['reaction', 'reaction.action']] as const) {
+            onApply.mockReturnValueOnce(false);
+            await fireEvent.click(within(outerFooter).getByRole('button', { name: label }));
+            expect(onApply).toHaveBeenLastCalledWith(action, expect.objectContaining({ kind: 6, eventId: outer.id, event: outer }));
+            onApply.mockReturnValueOnce(false);
+            await fireEvent.click(within(card).getByRole('button', { name: label }));
+            expect(onApply).toHaveBeenLastCalledWith(action, expect.objectContaining({ kind: 1, eventId: related.id }));
+        }
+        await fireEvent.click(within(card).getByRole('button', { name: 'アクションを表示' }));
+        expect(screen.queryByRole('menuitem', { name: 'ブロードキャスト' })).toBeNull();
+        await fireEvent.click(screen.getByRole('menuitem', { name: 'repost.action' }));
+        expect(onRepostPost).toHaveBeenLastCalledWith(expect.objectContaining({ eventId: related.id, kind: 1 }), expect.any(Function));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(screen.queryByRole('menuitem', { name: 'repost.action' })).toBeNull();
+        await openActionMenu();
+        await fireEvent.click(screen.getByRole('menuitem', { name: 'repost.action' }));
+        expect(onRepostPost).toHaveBeenLastCalledWith(expect.objectContaining({ eventId: outer.id, kind: 6, rawEvent: outer }), expect.any(Function));
     });
 
     it.each([true, false])('reposts kind 7 and only offers deletion to its author (owner: %s)', async owner => {
@@ -509,8 +540,9 @@ describe("ComposerTargetDialog", () => {
         expect(customEmojiMock.preloadCustomEmojiImageWithMeta).not.toHaveBeenCalled();
         expect(fetchEventById).toHaveBeenCalledOnce();
         expect(fetchEventById).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventId: related.id }));
-        expect(!!screen.queryByRole("button", { name: "リプライ" })).toBe(outerKind === 7);
-        expect(!!screen.queryByRole("button", { name: "引用" })).toBe(outerKind === 7);
+        // The outer target and the related interaction share the common action bar.
+        expect(screen.getAllByRole("button", { name: "リプライ" })).toHaveLength(2);
+        expect(screen.getAllByRole("button", { name: "引用" })).toHaveLength(2);
         expect(onApply).not.toHaveBeenCalled();
         await openActionMenu();
         await fireEvent.click(screen.getByRole("menuitem", { name: "イベントJSONを表示" }));

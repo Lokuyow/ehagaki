@@ -375,9 +375,11 @@ test("history menu publishes empty-content Repost and retains the snapshot after
     await context.setOffline(false);
     await page.reload();
     await expect(page.locator('.post-history-repost')).toContainText('original searchable post');
+    // A Repost can itself be reposted (as kind 16).
     await page.locator('.post-history-repost').getByRole('button', { name: 'リポストの操作', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'リポスト', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'リポスト', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem', { name: 'リポスト', exact: true })).toHaveCount(0);
     await page.locator('.post-history-repost').getByRole('button', { name: '元投稿の操作', exact: true }).click();
     await expect(page.getByRole('menuitem', { name: 'リポスト', exact: true })).toBeVisible();
 });
@@ -529,6 +531,19 @@ for (const [outerKind, targetKind, message] of [
         await page.getByRole('menuitem', { name: 'イベントJSONを表示', exact: true }).click();
         const raw = JSON.parse(await page.locator('.raw-json-content').innerText());
         expect(raw).toMatchObject({ kind: outerKind, content: 'opaque content must never appear' });
+    });
+}
+
+for (const [targetKind, label] of [[6, 'リポスト'], [16, 'Generic Repost']] as const) {
+    test(`16 -> ${targetKind} shows a Repost of a Repost as an opaque labelled target`, async ({ page }) => {
+        await open(page, `&external=import&target-kind=${targetKind}`);
+        const card = page.locator('.post-history-repost');
+        await expect(card.locator('.repost-target-label')).toHaveText(label);
+        await expect(card).not.toContainText('original searchable post');
+        await expect(card).not.toContainText('opaque content must never appear');
+        await expect.poll(async () => (await read(page)).rows[0]?.targetKind).toBe(targetKind);
+        await card.getByRole('button', { name: '元投稿の操作', exact: true }).click();
+        await expect(page.getByRole('menuitem', { name: 'リポスト', exact: true })).toBeVisible();
     });
 }
 

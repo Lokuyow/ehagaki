@@ -79,6 +79,13 @@ describe("Generic Repost references and supported target projection", () => {
             tags: [["e", target.id, relay], ["p", target.pubkey], ["k", String(kind)], ["client", "eHagaki"]],
         });
     });
+    it.each([6, 16])("builds kind 16 with k %s for a repost of a repost", (kind) => {
+        const target = sign(kind, "", [["e", "b".repeat(64), relay], ["p", "c".repeat(64)], ...(kind === 16 ? [["k", "1111"]] : [])]);
+        expect(buildRepostEvent(target, "a".repeat(64), relay, 200)).toEqual({
+            kind: 16, content: "", pubkey: "a".repeat(64), created_at: 200,
+            tags: [["e", target.id, relay], ["p", target.pubkey], ["k", String(kind)]],
+        });
+    });
     it.each(["0", "1", "42", "1111", "65535"])("accepts canonical k %s and its duplicates", (value) => {
         const target = sign(Number(value));
         const ref = getRepostReference({ kind: 16, tags: [["e", target.id], ["k", value], ["k", value]] });
@@ -103,6 +110,7 @@ describe("Generic Repost references and supported target projection", () => {
         [6, 1, "supported"], [6, 7, "outer-target-kind-mismatch"], [6, 42, "outer-target-kind-mismatch"], [6, 1111, "outer-target-kind-mismatch"],
         [16, 1, "outer-target-kind-mismatch"], [16, 20, "unsupported-target-kind"],
         [16, 7, "supported"], [16, 42, "supported"], [16, 1111, "supported"],
+        [6, 6, "outer-target-kind-mismatch"], [6, 16, "outer-target-kind-mismatch"], [16, 6, "supported"], [16, 16, "supported"],
     ] as const)("separates integrity from classification for %s -> %s (%s)", async (outerKind, targetKind, classification) => {
         const { repo } = repository(); const target = sign(targetKind, "target-only-token");
         const event = sign(outerKind, JSON.stringify(target), [["e", target.id], ["p", target.pubkey], ...(outerKind === 16 ? [["k", String(targetKind)]] : [])]);
@@ -134,6 +142,15 @@ describe("Generic Repost references and supported target projection", () => {
         expect((await search.searchLocalPosts({ pubkeyHex: event.pubkey, query: "searchable", page: 1, pageSize: 50 })).items.map(post => post.eventId)).toEqual([event.id]);
         expect((await search.searchLocalPosts({ pubkeyHex: event.pubkey, query: "opaque-only-token", page: 1, pageSize: 50 })).total).toBe(0);
         expect((await exportPostHistoryRecords(event.pubkey, [record], [], { includeJsonl: true })).jsonl?.trim()).toBe(JSON.stringify(event));
+    });
+    it.each([6, 16])("persists a kind %s Repost target without searching its opaque content", async (kind) => {
+        const { repo } = repository(); const embedded = sign(1, "embedded-only-token");
+        const target = sign(kind, JSON.stringify(embedded), [["e", embedded.id, relay], ["p", embedded.pubkey], ...(kind === 16 ? [["k", "1"]] : [])]);
+        const event = sign(16, "", [["e", target.id, relay], ["p", target.pubkey], ["k", String(kind)]]);
+        await repo.putPostedEvent({ event, repostTarget: { event: target, relayHints: [relay] } });
+        expect((await repo.getByEventId(event.id))?.repostTarget?.rawEvent).toEqual(target);
+        const search = new PostHistoryLocalSearchService(repo);
+        expect((await search.searchLocalPosts({ pubkeyHex: event.pubkey, query: "embedded-only-token", page: 1, pageSize: 50 })).total).toBe(0);
     });
     it("enriches channel search through the target projection without channel fields on outer", async () => {
         const { repo } = repository(); const channelId = "b".repeat(64);
