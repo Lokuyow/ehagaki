@@ -2125,7 +2125,10 @@ export function usePostHistoryListing({
 
         state.hasNewerLocal = newerPosts.length > 0;
         state.hasOlderLocal = olderPosts.length > 0;
-        isOlderLocalAvailabilityKnown = true;
+        // Leave isOlderLocalAvailabilityKnown to refreshTimelineAvailability below.
+        // Setting it here lets the bottom edge start a relay continuation before
+        // the open refresh starts; that refresh then supersedes the continuation
+        // and discards its result, wasting a relay request.
         if (!await waitForFirstPostPaint(
             pubkeyHex,
             () => isCurrentPostHistoryLoad(pubkeyHex, requestId),

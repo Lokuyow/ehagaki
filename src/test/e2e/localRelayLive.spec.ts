@@ -614,9 +614,12 @@ test("local-only first older scroll retains evidence when a stale browsing snaps
 
         await page.evaluate(async () => {
             const moduleUrl = (path: string) => new URL(`src/lib/${path}.ts`, location.href).href;
-            const { postHistoryRelayCoverageRepository: coverage } = await import(/* @vite-ignore */ moduleUrl("storage/postHistoryRelayCoverageRepository"));
             const { postHistoryRepository: repository } = await import(/* @vite-ignore */ moduleUrl("storage/postHistoryRepository"));
-            const revision = coverage.getLocalRevision.bind(coverage);
+            // Dexie.liveQuery from the app's own Dexie instance, so the patched
+            // Observable prototype is the one the listing subscribes through.
+            const { EHagakiDB } = await import(/* @vite-ignore */ moduleUrl("storage/ehagakiDb"));
+            const observable = Object.getPrototypeOf(EHagakiDB.liveQuery(() => 0));
+            const subscribe = observable.subscribe;
             const count = repository.countVisibleForPubkey.bind(repository);
             let releaseSnapshot!: () => void, releaseValidationCount!: () => void;
             const snapshotGate = new Promise<void>(resolve => { releaseSnapshot = resolve; });
@@ -625,18 +628,25 @@ test("local-only first older scroll retains evidence when a stale browsing snaps
                 snapshotHeld: false, validationCountHeld: false, releaseSnapshot, releaseValidationCount,
                 restore() {
                     releaseSnapshot(); releaseValidationCount();
-                    coverage.getLocalRevision = revision;
+                    observable.subscribe = subscribe;
                     repository.countVisibleForPubkey = count;
                 },
             };
-            // The real liveQuery has already read a same-revision empty record.
-            // Hold only its async revision check while the newer page commits.
-            coverage.getLocalRevision = (...args: unknown[]) => {
-                const result = revision(...args);
-                if (!probe.snapshotHeld && new Error().stack?.includes("next")) return result.then(async (value: number) => {
-                    probe.snapshotHeld = true; await snapshotGate; return value;
-                });
-                return result;
+            // The reopened listing's liveQuery first reads a same-revision empty
+            // record. Hold only that delivery while the newer page commits, so it
+            // reaches the listing after the newer snapshot, as a stale one would.
+            const isContinuitySnapshot = (value: unknown) => Array.isArray(value) && value.length === 5
+                && typeof value[2] === "number" && typeof value[1]?.localRevision === "number";
+            observable.subscribe = function (this: unknown, observer: unknown, ...rest: unknown[]) {
+                if (!observer || typeof observer !== "object" || typeof (observer as { next?: unknown }).next !== "function") {
+                    return subscribe.call(this, observer, ...rest);
+                }
+                const target = observer as { next: (value: unknown) => unknown };
+                return subscribe.call(this, { ...target, next: (value: unknown) => {
+                    if (probe.snapshotHeld || !isContinuitySnapshot(value)) return target.next(value);
+                    probe.snapshotHeld = true;
+                    void snapshotGate.then(() => target.next(value));
+                } }, ...rest);
             };
             // Capture the first reveal's valid progress count before delivering
             // that older snapshot. Native DB reads and the observer remain real.

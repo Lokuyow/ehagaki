@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
+    import { finalizeEvent, generateSecretKey, getPublicKey, nip19 } from "nostr-tools";
     import type { RxNostr } from "rx-nostr";
     import { onMount } from "svelte";
     import { PostManager } from "../../lib/postManager";
@@ -10,6 +10,8 @@
 
     const secretKey = generateSecretKey();
     const pubkey = getPublicKey(secretKey);
+    // The signer resolver only accepts a stored key that belongs to the session pubkey.
+    const storedSecretKey = nip19.nsecEncode(secretKey);
     const relayUrl = "wss://sensitive-harness.example.com/";
     const sentEvents: Array<{ event: NostrEvent; targetRelays: string[] }> = [];
     const historyEvents: NostrEvent[] = [];
@@ -66,8 +68,8 @@
         contentWarningStore,
         contentWarningReasonStore,
         keyManager: {
-            getFromStore: () => "playwright-test-key",
-            loadFromStorage: () => "playwright-test-key",
+            getFromStore: () => storedSecretKey,
+            loadFromStorage: () => storedSecretKey,
             isWindowNostrAvailable: () => false,
         },
         seckeySignerFn: () => ({ signEvent: (template: any) => finalizeEvent(template, secretKey) }),
