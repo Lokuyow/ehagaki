@@ -388,8 +388,12 @@ describe("ComposerTargetDialog", () => {
         const label = preview.querySelector(".composer-target-reaction-label") as HTMLElement;
         const card = preview.querySelector(".post-history-related-card")!;
         expect(preview.getAttribute("data-reaction-event-id")).toBe(outer.id);
-        expect(label.querySelector(".favorite-icon.svg-icon")).toBeTruthy();
-        expect(label.textContent).toContain("composerTarget.reaction");
+        if (content === "" || content === "+") {
+            expect(label.querySelector(".favorite-icon.svg-icon")?.getAttribute("aria-label")).toBe("composerTarget.reaction");
+        } else {
+            expect(label.querySelector(".favorite-icon")).toBeNull();
+            expect(label.querySelector(".composer-target-reaction-content")?.textContent).toBe(content === "通常のリアクション" ? "通" : "👍");
+        }
         expect(within(preview.querySelector(":scope > .post-preview-footer-container .post-preview-footer .post-preview-footer-right") as HTMLElement)
             .getByRole("button", { name: "アクションを表示" })).toBeTruthy();
         expect(preview.querySelector(".related-channel-row")?.textContent).toContain("Related channel");
@@ -479,9 +483,25 @@ describe("ComposerTargetDialog", () => {
         renderRelatedTarget(outer, related);
         await enterNoteFor(outer.id);
         await vi.advanceTimersByTimeAsync(0);
-        expect(document.querySelector(".composer-target-reaction-label .favorite-icon")).toBeTruthy();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(document.querySelector(".composer-target-reaction-label .favorite-icon")).toBeNull();
+        expect(document.querySelector(".composer-target-reaction-label .composer-target-reaction-content")?.textContent).toBe(":party:");
         expect(document.querySelector('.composer-target-reaction-label img[src="https://example.com/failing-party.png"]')).toBeNull();
         expect(screen.getByText("Related body")).toBeTruthy();
+    });
+
+    it("shows a main Reaction's custom emoji instead of the heart label", async () => {
+        customEmojiMock.preloadCustomEmojiImageWithMeta.mockResolvedValue({ ready: true, aspectRatio: 2 });
+        const related = signInteraction(1, "Related body");
+        const outer = signInteraction(7, ":party:", [["e", related.id], ["emoji", "party", "https://example.com/party.png"]]);
+        renderRelatedTarget(outer, related);
+        await enterNoteFor(outer.id);
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(1);
+        const slot = document.querySelector(".composer-target-reaction-label .composer-target-reaction-emoji-slot") as HTMLElement;
+        expect(slot.getAttribute("aria-label")).toBe(":party:");
+        expect(slot.querySelector('img[src="https://example.com/party.png"]')).toBeTruthy();
+        expect(document.querySelector(".composer-target-reaction-label .favorite-icon")).toBeNull();
     });
     it("preserves the related post's CW gate and shared media/emoji rendering", async () => {
         const observe = vi.fn();
@@ -559,7 +579,7 @@ describe("ComposerTargetDialog", () => {
         const { fetchEventById } = renderRelatedTarget(outer, related);
         await enterNoteFor(outer.id);
         await vi.advanceTimersByTimeAsync(0);
-        expect(document.querySelector(".composer-target-reaction-label .favorite-icon")).toBeTruthy();
+        expect(document.querySelector(".composer-target-reaction-label .composer-target-reaction-content")?.textContent).toBe("👍");
         expect(document.querySelector(".composer-target-reaction-preview .post-history-related-card")!.textContent).toContain("👀");
         expect(fetchEventById).toHaveBeenCalledOnce();
         expect(screen.queryByText("next-level-hidden")).toBeNull();
@@ -603,7 +623,7 @@ describe("ComposerTargetDialog", () => {
         const { fetchEventById } = renderRelatedTarget(outer, null);
         await enterNoteFor(outer.id);
         expect(screen.getByText("composerTarget.relatedInvalid")).toBeTruthy();
-        expect(document.querySelector(".composer-target-reaction-label .favorite-icon")).toBeTruthy();
+        expect(document.querySelector(".composer-target-reaction-label .composer-target-reaction-content")?.textContent).toBe("👍");
         expect(fetchEventById).not.toHaveBeenCalled();
     });
 
@@ -616,7 +636,7 @@ describe("ComposerTargetDialog", () => {
         // Emoji load results are applied together in a following task;
         // a zero-delay timer set during a fake-timer tick runs 1ms later.
         await vi.advanceTimersByTimeAsync(1);
-        expect(document.querySelector(".composer-target-reaction-label .favorite-icon")).toBeTruthy();
+        expect(document.querySelector('.composer-target-reaction-label img[src="https://example.com/main-emoji.png"]')).toBeTruthy();
         expect(document.querySelector('.composer-target-reaction-preview .post-history-related-card img[src="https://example.com/related-emoji.png"]')).toBeTruthy();
     });
     it("verified channel pictureを共通proxy componentで表示する", async () => {

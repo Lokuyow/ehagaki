@@ -146,7 +146,7 @@ test.describe("composer target dialog fixture", () => {
             await expect(main.locator(".interaction-author .composer-target-avatar")).toBeVisible();
             await expect(page.locator(".target-preview, .composer-target-related-preview")).toHaveCount(0);
             if (reaction) {
-                await expect(main.locator(".composer-target-reaction-label")).toContainText("リアクション");
+                await expect(main.locator(".composer-target-reaction-label")).toContainText("👍");
                 await expect(main.locator("h3, .related-kind")).toHaveCount(0);
             } else {
                 await expect(main.locator(".post-history-repost-label")).toContainText("リポスト");
@@ -161,7 +161,7 @@ test.describe("composer target dialog fixture", () => {
             await expect(main.getByRole("button", { name: "リプライ", exact: true })).toHaveCount(2);
             await expect(main.getByRole("button", { name: "引用", exact: true })).toHaveCount(2);
             await expect(related.locator(".post-history-related-card").getByRole("button", { name: "リプライ", exact: true })).toHaveCount(1);
-            if (reaction) await expect(main.locator(".composer-target-reaction-label .favorite-icon")).toHaveCount(1);
+            if (reaction) await expect(main.locator(".composer-target-reaction-label .composer-target-reaction-content")).toHaveText("👍");
             else await expect(main).toContainText("リポスト");
             if (key === "reaction7" || key === "markerReaction") await expect(related).toContainText("👀");
             if (key === "repost16" || key === "channelReaction") await expect(main.locator(".repost-channel-row, .related-channel-row")).toContainText("Related fixture channel");
@@ -197,7 +197,7 @@ test.describe("composer target dialog fixture", () => {
             await page.screenshot({ path: testInfo.outputPath(`composer-repost-history-style-${width}.png`) });
         }
         await page.getByLabel("イベントID").fill(harness.inputs.reaction7);
-        await expect(page.locator(".composer-target-reaction-label .favorite-icon")).toHaveCount(1);
+        await expect(page.locator(".composer-target-reaction-label .composer-target-reaction-content")).toHaveText("👍");
         for (const width of [360, 320]) {
             await page.setViewportSize({ width, height: 720 });
             const overflow = await page.locator(".composer-target-reaction-preview").evaluate(element =>
@@ -234,7 +234,7 @@ test.describe("composer target dialog fixture", () => {
         await openDialog(page);
         await page.getByLabel("イベントID").fill(harness.inputs.heldReaction);
         await expect(page.locator(".composer-target-reaction-preview")).toContainText("参照先を取得中");
-        await expect(page.locator(".composer-target-reaction-label .favorite-icon")).toHaveCount(1);
+        await expect(page.locator(".composer-target-reaction-label .composer-target-reaction-content")).toHaveText("👍");
         await page.getByLabel("イベントID").fill(harness.inputs.invalidReaction);
         await expect(page.locator(".composer-target-reaction-preview")).toContainText("検証できませんでした");
         await page.evaluate(() => (window as HarnessWindow).__COMPOSER_TARGET_HARNESS__!.releaseRelated());
@@ -273,7 +273,7 @@ test.describe("composer target dialog fixture", () => {
         const harness = await gotoHarness(page);
         await openDialog(page);
         await page.getByLabel("イベントID").fill(harness.inputs.emojiReaction);
-        await expect(page.locator(".composer-target-reaction-label .favorite-icon")).toHaveCount(1);
+        await expect(page.locator(".composer-target-reaction-label .composer-target-reaction-emoji-slot img")).toHaveAttribute("src", "https://example.com/reaction-party.png");
         await expect(page.locator(".composer-target-reaction-preview")).toContainText("Related fixture body");
         for (const width of [360, 320]) {
             await page.setViewportSize({ width, height: 720 });
