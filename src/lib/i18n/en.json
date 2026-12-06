@@ -1,11 +1,11 @@
 {
   "nosskey": {
-    "login": "Log in with Nosskey (passkey)",
+    "login": "Log in with Nosskey",
     "login_hint": "Create and manage your passkey at nosskey.app",
     "limits_title": "Nosskey login limitations",
     "limit_relay_auth": "Relays that require authentication can ask for approval for each relay.",
     "limit_approvals": "Uploading several files or loading more media can ask for approval each time.",
-    "badge": "Nosskey (passkey)",
+    "badge": "Nosskey",
     "standalone_only": "Nosskey (standalone app only)",
     "preparing": "Connecting to Nosskey…",
     "cancel": "Cancel",
