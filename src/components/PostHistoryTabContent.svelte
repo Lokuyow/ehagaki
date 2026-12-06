@@ -92,6 +92,7 @@
         stripPostHistoryInlineQuoteUrisForDisplay,
     } from "../lib/postHistoryQuoteUtils";
     import { createPostHistoryRelatedTargetResolver } from "../lib/postHistoryRelatedTargetResolver.svelte";
+    import { buildComposerInteractionRenderModel } from "../lib/composerTargetRelatedPreview";
     import { createPostHistoryProfileSyncCoordinator } from "../lib/postHistoryProfileSync";
     import { postHistoryQuoteTargetDiscoveryAdapter } from "../lib/postHistoryRelatedTargetDiscoveryAdapter";
     import { POST_HISTORY_PAGE_SIZE } from "../lib/postHistoryRelayFetchService";
@@ -282,6 +283,9 @@
             ? [[post.eventId, repostPreviews.getPreview(post)] as const]
             : [])),
     );
+    function getRepostTargetLabel(kind: number | undefined): string | null {
+        return kind === 6 ? $_("repost.entry") : kind === 16 ? $_("composerTarget.genericRepost") : null;
+    }
     function getRepostPreview(post: PostHistoryRecord) {
         return repostPreviewByEventId.get(post.eventId)
             ?? repostPreviews.getPreview(post);
@@ -421,7 +425,8 @@
     function getQuoteSourceEventsForPost(post: PostHistoryRecord): PostHistoryQuoteSourceEvent[] {
         if (isRepostOuterKind(post.kind)) {
             const repost = getRepostPreview(post);
-            return repost.status === "resolved" && repost.event
+            // A reposted repost is opaque: its content never yields quote cards.
+            return repost.status === "resolved" && repost.event && !isRepostOuterKind(repost.event.kind)
                 ? [{ event: repost.event, relayHints: repost.relayHints }] : [];
         }
         const sources: PostHistoryQuoteSourceEvent[] = [];
@@ -916,7 +921,9 @@
         // Each of these cards shows its quotes beneath it, so their URIs leave the text.
         let model = relatedPreviewModelByEvent.get(event);
         if (!model) {
-            model = buildQuoteSourceRenderModel(event);
+            model = isRepostOuterKind(event.kind)
+                ? buildComposerInteractionRenderModel(event)
+                : buildQuoteSourceRenderModel(event);
             relatedPreviewModelByEvent.set(event, model);
         }
         models[event.id] = model;
@@ -948,6 +955,8 @@
 
         for (const post of history.posts) {
             const visitedEventIds = new Set<string>();
+            const repostTarget = isRepostOuterKind(post.kind) ? getRepostPreview(post).event : null;
+            if (repostTarget) addRelatedPreviewModel(repostTarget, models);
             for (const source of quoteSourceEventsByPostId.get(post.eventId) ?? []) {
                 addRelatedPreviewModel(source.event, models);
             }
@@ -2948,6 +2957,7 @@
                                         onQuotePost={onQuotePost ? handleQuotePost : undefined}
                                         loadSensitiveBody={getSensitiveBodyLoader(getRepostPreview(post).event)}
                                         model={getRepostPreview(post).event ? relatedPreviewModelByEventId[getRepostPreview(post).event!.id] : undefined}
+                                        targetLabel={getRepostTargetLabel(getRepostPreview(post).event?.kind)}
                                         targetQuotes={getRepostPreview(post).event && hasQuoteCards(getRepostPreview(post).event!.id)
                                             ? repostTargetQuoteCards : undefined}
                                         scrollRoot={historyContainer} onImageOpen={handleImageOpen}
@@ -3444,7 +3454,7 @@
 
 {#snippet repostRecordMenu(record: PostHistoryRecord, menuKey: string)}
     <PostEventMenu {readOnly} open={postActionUi.isPostMenuOpen(menuKey)} onOpenChange={(open) => setExclusivePostMenuOpen(menuKey, open)} post={record} owner={pubkeyHex} {rxNostr} {relayConfig} operations={eventOperations} active={() => show && !destroyed}
-        triggerLabel={$_(isRepostOuterKind(record.kind) ? "repost.outerActions" : "repost.targetActions")} onDelete={() => openDeleteConfirm(record)} onRequestRepost={() => void handleRepost(record)} onRefresh={() => postHistoryThreadGraph.refreshRelatedEvents(record)}
+        triggerLabel={$_(menuKey.startsWith("repost-target:") ? "repost.targetActions" : "repost.outerActions")} onDelete={() => openDeleteConfirm(record)} onRequestRepost={() => void handleRepost(record)} onRefresh={() => postHistoryThreadGraph.refreshRelatedEvents(record)}
         onBroadcastPointerDown={(event) => captureBroadcastPointerPosition(record, event)}
         onBroadcastPost={(event) => void handleBroadcastPost(record, event)}
         onRepost={onRepostPost} {repostPending} />

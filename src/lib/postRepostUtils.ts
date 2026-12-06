@@ -21,11 +21,15 @@ export function isRepostOuterKind(kind: number): kind is 6 | 16 {
     return kind === 6 || kind === 16;
 }
 
-export function isRepostTargetKind(kind: number): kind is 1 | 7 | 42 | 1111 {
-    return kind === 1 || kind === 7 || kind === 42 || kind === 1111;
+/** Kinds that can be reposted; a repost of a repost is a generic kind 16 (NIP-18). */
+export const REPOST_TARGET_KINDS = [1, 6, 7, 16, 42, 1111] as const;
+export type RepostTargetKind = typeof REPOST_TARGET_KINDS[number];
+
+export function isRepostTargetKind(kind: number): kind is RepostTargetKind {
+    return (REPOST_TARGET_KINDS as readonly number[]).includes(kind);
 }
 
-export function classifyRepostTargetKind(outerKind: 6 | 16, targetKind: number, supportedKinds: readonly number[] = [1, 7, 42, 1111]) {
+export function classifyRepostTargetKind(outerKind: 6 | 16, targetKind: number, supportedKinds: readonly number[] = REPOST_TARGET_KINDS) {
     if (outerKind === 6) return targetKind === 1 ? "supported" : "outer-target-kind-mismatch";
     if (targetKind === 1) return "outer-target-kind-mismatch";
     return supportedKinds.includes(targetKind) ? "supported" : "unsupported-target-kind";
