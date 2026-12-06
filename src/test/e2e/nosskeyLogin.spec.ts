@@ -71,7 +71,7 @@ test("Nosskey approval supports keyboard and pointer and stays lazy on reload @a
     });
     await page.goto("/ehagaki/");
     await page.locator(".login-btn").click();
-    const login = page.getByRole("button", { name: "Log in with Nosskey (passkey)" });
+    const login = page.getByRole("button", { name: "Log in with Nosskey" });
     await expect(login).toBeVisible();
     expect(requests).toBe(0);
     await login.click();
@@ -220,7 +220,7 @@ test("Nosskey signs NIP-42 AUTH only when a relay requires it", async ({ page })
         </script>` }));
     await page.goto("/ehagaki/");
     await page.locator(".login-btn").click();
-    await page.getByRole("button", { name: "Log in with Nosskey (passkey)" }).click();
+    await page.getByRole("button", { name: "Log in with Nosskey" }).click();
     const iframe = page.frameLocator(".nosskey-approval-frame iframe");
     const approve = iframe.getByRole("button", { name: "Approve" });
     await approve.click();
