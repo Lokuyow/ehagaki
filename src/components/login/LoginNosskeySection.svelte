@@ -90,7 +90,8 @@
         align-items: center;
     }
 
-    :global(.login-dialog .nosskey-card-row button.nosskey-login-button) {
+    /* Must outrank LoginDialog's card padding, so the hint never runs under the info button. */
+    :global(.ehagaki-app-root .login-dialog .nosskey-card-row button.nosskey-login-button) {
         padding-inline-end: 52px;
     }
 
