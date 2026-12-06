@@ -47,6 +47,10 @@
                 <div class="nosskey-limits-popover">
                     <div>{$_("nosskey.limit_relay_auth")}</div>
                     <div>{$_("nosskey.limit_approvals")}</div>
+                    <a class="nosskey-site-link" href="https://nosskey.app/" target="_blank" rel="noopener noreferrer">
+                        <span>{$_("nosskey.open_site")}</span>
+                        <span class="open-icon svg-icon" aria-hidden="true"></span>
+                    </a>
                 </div>
             </InfoPopoverButton>
         </span>
@@ -105,6 +109,24 @@
         flex-direction: column;
         gap: 6px;
         max-width: min(320px, calc(100vw - 48px));
+    }
+
+    .nosskey-site-link {
+        display: inline-flex;
+        align-items: center;
+        align-self: flex-start;
+        gap: 4px;
+        min-height: 40px;
+        color: inherit;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+
+    .open-icon {
+        --icon-size: 18px;
+        background-color: currentColor;
+        mask-image: url("/icons/open_in_new_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
     :global(.nosskey-login-button.loading) {
