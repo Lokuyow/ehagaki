@@ -75,7 +75,7 @@ async function openDialog(page: Page, language: "ja" | "en" = "ja"): Promise<voi
 async function choose(
     page: Page,
     value: string,
-    action: "リプライ" | "引用" | "投稿する",
+    action: "返信" | "引用" | "投稿する",
 ): Promise<void> {
     await page.getByLabel("イベントID").fill(value);
     await page.getByRole("button", { name: action }).click();
@@ -93,7 +93,7 @@ async function expectTooltip(
 
 test.describe("composer target dialog fixture", () => {
     for (const key of ['reaction7', 'missingReaction', 'invalidReaction'] as const) {
-        for (const [action, label] of [['reply', 'リプライ'], ['quote', '引用'], ['reaction', 'リアクションする']] as const) {
+        for (const [action, label] of [['reply', '返信'], ['quote', '引用'], ['reaction', 'リアクションする']] as const) {
             test(`kind 7 applies ${action} to the input event with ${key}`, async ({ page }) => {
                 const harness = await gotoHarness(page);
                 await openDialog(page);
@@ -158,9 +158,9 @@ test.describe("composer target dialog fixture", () => {
             await expect(related).not.toContainText("Nested JSON must stay hidden");
             await expect(related.locator("a, .post-preview-media-item")).toHaveCount(0);
             // The target and its related event both use the common action bar.
-            await expect(main.getByRole("button", { name: "リプライ", exact: true })).toHaveCount(2);
+            await expect(main.getByRole("button", { name: "返信", exact: true })).toHaveCount(2);
             await expect(main.getByRole("button", { name: "引用", exact: true })).toHaveCount(2);
-            await expect(related.locator(".post-history-related-card").getByRole("button", { name: "リプライ", exact: true })).toHaveCount(1);
+            await expect(related.locator(".post-history-related-card").getByRole("button", { name: "返信", exact: true })).toHaveCount(1);
             if (reaction) await expect(main.locator(".composer-target-reaction-label .composer-target-reaction-content")).toHaveText("👍");
             else await expect(main).toContainText("リポスト");
             if (key === "reaction7" || key === "markerReaction") await expect(related).toContainText("👀");
@@ -204,7 +204,7 @@ test.describe("composer target dialog fixture", () => {
                 element.scrollWidth > element.clientWidth + 1 || document.documentElement.scrollWidth > window.innerWidth);
             expect(overflow).toBe(false);
             const footer = page.locator('.composer-target-reaction-preview > .post-preview-footer-container > .post-preview-footer');
-            for (const name of ['リプライ', '引用', 'リアクションする', 'アクションを表示']) {
+            for (const name of ['返信', '引用', 'リアクションする', 'アクションを表示']) {
                 const button = footer.getByRole('button', { name, exact: true });
                 await expect(button).toBeVisible();
                 const bounds = await button.boundingBox();
@@ -316,7 +316,7 @@ test.describe("composer target dialog fixture", () => {
 
         await page.getByLabel("イベントID").fill(harness.inputs.kind1);
         await expect(reactionButton("表示")).toBeVisible();
-        await expect(page.getByRole("button", { name: "リプライ" })).toBeVisible();
+        await expect(page.getByRole("button", { name: "返信", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "引用" })).toBeVisible();
         await expectNoHorizontalOverflow();
         const widthBeforeExpand = await targetPreview.evaluate((element) => element.clientWidth);
@@ -346,7 +346,7 @@ test.describe("composer target dialog fixture", () => {
         await expect(details.locator(".post-preview-reaction-symbol")).toBeVisible();
         await expect(details.getByRole("img", { name: ":party:" })).toBeVisible();
         await expect(details.locator(".post-preview-reaction-actor")).toHaveCount(2);
-        await expect(page.getByRole("button", { name: "リプライ" })).toBeVisible();
+        await expect(page.getByRole("button", { name: "返信", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "引用" })).toBeVisible();
         await expectNoHorizontalOverflow();
 
@@ -389,10 +389,10 @@ test.describe("composer target dialog fixture", () => {
         await expect(headerButtons.last()).toHaveAttribute("aria-label", "宛先を指定");
 
         const cases = [
-            [harness.inputs.kind1, "リプライ"],
+            [harness.inputs.kind1, "返信"],
             [harness.inputs.kind1, "引用"],
             [harness.inputs.kind40, "投稿する"],
-            [harness.inputs.kind42, "リプライ"],
+            [harness.inputs.kind42, "返信"],
             [harness.inputs.kind42, "引用"],
         ] as const;
         for (const [input, action] of cases) {
@@ -407,7 +407,7 @@ test.describe("composer target dialog fixture", () => {
 
     test("Sensitive Structureのreply/quoteはStructure IDを使い、kind 36 payloadはtargetにしない", async ({ page }) => {
         const harness = await gotoHarness(page);
-        for (const action of ["リプライ", "引用"] as const) {
+        for (const action of ["返信", "引用"] as const) {
             await openDialog(page);
             await page.getByLabel("イベントID").fill(harness.inputs.sensitive);
             await expect(page.getByRole("button", { name: action })).toBeVisible();
@@ -418,7 +418,7 @@ test.describe("composer target dialog fixture", () => {
                 (window as any).__COMPOSER_TARGET_HARNESS__.applications.at(-1),
             );
             expect(lastApplication).toEqual({
-                action: action === "リプライ" ? "reply" : "quote",
+                action: action === "返信" ? "reply" : "quote",
                 kind: 1,
                 eventId: "d".repeat(64),
             });
@@ -427,7 +427,7 @@ test.describe("composer target dialog fixture", () => {
         await openDialog(page);
         await page.getByLabel("イベントID").fill(harness.inputs.sensitivePayload);
         await expect(page.getByText("この種類のイベントはまだ宛先に指定できません")).toBeVisible();
-        await expect(page.getByRole("button", { name: "リプライ" })).toBeHidden();
+        await expect(page.getByRole("button", { name: "返信", exact: true })).toBeHidden();
         await expect(page.getByRole("button", { name: "引用" })).toBeHidden();
         await expect(page.getByLabel("適用結果")).toHaveText("1:reply,1:quote");
     });
@@ -463,7 +463,7 @@ test.describe("composer target dialog fixture", () => {
             (window as HarnessWindow).__COMPOSER_TARGET_HARNESS__!.releaseStaleResolver(),
         );
         await expect(publishButton).toBeVisible();
-        await expect(page.getByRole("button", { name: "リプライ" })).toBeHidden();
+        await expect(page.getByRole("button", { name: "返信", exact: true })).toBeHidden();
     });
 
     test("フッターメニューからJSON子ダイアログを開閉して親を維持する", async ({
@@ -474,7 +474,7 @@ test.describe("composer target dialog fixture", () => {
         await page.getByLabel("イベントID").fill(harness.inputs.kind1);
 
         await expect(page.locator(".post-preview-date")).not.toBeEmpty();
-        await expect(page.getByRole("button", { name: "リプライ" })).toBeVisible();
+        await expect(page.getByRole("button", { name: "返信", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "引用" })).toBeVisible();
         await page.getByRole("button", { name: "アクションを表示" }).click();
         await expect(page.getByRole("menuitem", { name: "イベントJSONを表示" }))
@@ -498,7 +498,7 @@ test.describe("composer target dialog fixture", () => {
         await openDialog(page);
         await page.getByLabel("イベントID").fill(harness.inputs.kind1);
 
-        await expectTooltip(page, page.getByRole("button", { name: "リプライ" }), "リプライ");
+        await expectTooltip(page, page.getByRole("button", { name: "返信", exact: true }), "返信");
         await expectTooltip(page, page.getByRole("button", { name: "引用" }), "引用");
         const menu = page.getByRole("button", { name: "アクションを表示" });
         await menu.focus();
@@ -537,7 +537,7 @@ test.describe("composer target dialog fixture", () => {
         await openDialog(page);
         for (const input of [harness.inputs.kind1, harness.inputs.kind42]) {
             await page.getByLabel("イベントID").fill(input);
-            await expect(page.getByRole("button", { name: "リプライ" }))
+            await expect(page.getByRole("button", { name: "返信", exact: true }))
                 .toBeVisible();
 
             const geometry = await page.locator(".target-preview").evaluate((card) => {
@@ -559,7 +559,7 @@ test.describe("composer target dialog fixture", () => {
                     ":scope > .post-preview-reaction-action-cell",
                 )!;
                 const reply = replyCell.querySelector<HTMLElement>(
-                    "button[aria-label='リプライ']",
+                    "button[aria-label='返信']",
                 )!;
                 const repliesSlot = replyCell.querySelector<HTMLElement>(
                     ".post-preview-footer-replies-slot",

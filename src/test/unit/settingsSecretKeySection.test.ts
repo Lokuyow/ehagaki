@@ -254,7 +254,7 @@ describe('SettingsSecretKeySection', () => {
             setInputValue(container.querySelector('#secretKeyNsec') as HTMLInputElement, 'nsec1typed');
             await submit(container);
             expect((await screen.findByRole('alert')).textContent)
-                .toBe('パスキーを作成できませんでした。別の保存先を選ぶか、もう一度お試しください（create:NotReadableError）');
+                .toBe('パスキーを作成できませんでした。別の保存先を選ぶか、再試行してください（create:NotReadableError）');
         });
 
         it('drops the password only after the current password is typed', async () => {
@@ -280,7 +280,7 @@ describe('SettingsSecretKeySection', () => {
 
             expect(change).toHaveBeenCalledWith(PUBKEY, { storage: 'encrypted', password: 'new password' });
             expect((await screen.findByRole('alert')).textContent)
-                .toBe('パスキーで確かめられませんでした。もう一度お試しください');
+                .toBe('パスキーで確かめられませんでした。再試行してください');
         });
     });
 });

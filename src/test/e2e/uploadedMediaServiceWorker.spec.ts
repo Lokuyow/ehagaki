@@ -268,7 +268,7 @@ for (const base of ["/", "/ehagaki/"] as const) {
                 await expect(dialog.getByText("このサーバーから削除しました。", { exact: true })).toHaveCount(0);
                 if (width === 360) {
                     await page.screenshot({ path: testInfo.outputPath("media-feedback-360.png") });
-                    await dialog.getByRole("tab", { name: "ポスト", exact: true }).click();
+                    await dialog.getByRole("tab", { name: "投稿", exact: true }).click();
                     await expect(notice).toHaveCount(0);
                     await dialog.getByRole("tab", { name: "メディア", exact: true }).click();
                     await expect(notice).toHaveCount(0);
@@ -361,7 +361,7 @@ for (const base of ["/", "/ehagaki/"] as const) {
                 await listingAction(() => refresh.click()); await expect(dialog.locator("article")).toHaveCount(24);
                 await loadMore(); await expect(dialog.locator("article")).toHaveCount(48);
                 const beforeTabs = requests();
-                await dialog.getByRole("tab", { name: "ポスト", exact: true }).click();
+                await dialog.getByRole("tab", { name: "投稿", exact: true }).click();
                 await dialog.getByRole("tab", { name: "メディア", exact: true }).click();
                 await expect(dialog.locator("article")).toHaveCount(48);
                 expect(requests()).toBe(beforeTabs);
@@ -644,7 +644,7 @@ for (const base of ["/", "/ehagaki/"] as const) {
                 .reduce((total, [, count]) => total + count, 0);
             const listsBeforeSuspend = listRequests();
             expect(listsBeforeSuspend).toBeGreaterThan(0);
-            await dialog.getByRole("tab", { name: "ポスト", exact: true }).click();
+            await dialog.getByRole("tab", { name: "投稿", exact: true }).click();
             await expect(dialog.locator(".media-management")).toHaveCount(0);
             expect(await suspendedVideo!.evaluate((node: HTMLVideoElement) => node.paused && !node.hasAttribute("src"))).toBe(true);
             await dialog.getByRole("tab", { name: "メディア", exact: true }).click();
@@ -665,7 +665,7 @@ for (const base of ["/", "/ehagaki/"] as const) {
             f.holdDelete();
             await remove.click(); await confirm.getByRole("button", { name: "削除" }).click();
             await expect.poll(() => f.counts.get("DELETE /" + imageHash)).toBe(1);
-            await expect(dialog.getByRole("tab", { name: "ポスト", exact: true })).toBeDisabled();
+            await expect(dialog.getByRole("tab", { name: "投稿", exact: true })).toBeDisabled();
             await expect(footerClose).toBeDisabled();
             await expect(dialog.getByRole("combobox")).toBeDisabled();
             await page.keyboard.press("Escape"); await expect(confirm).toBeVisible();

@@ -67,7 +67,7 @@
     function getDraftDisplayLabels(): DraftContextLabels {
         return {
             channel: $_("channelComposer.selected_label") || "チャンネル",
-            reply: $_("replyQuote.reply_label") || "リプライ",
+            reply: $_("replyQuote.reply_label") || "返信",
             quote: $_("replyQuote.quote_label") || "引用",
             image: $_("draft.media.image") || "[画像]",
             video: $_("draft.media.video") || "[動画]",

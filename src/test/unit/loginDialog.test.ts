@@ -502,7 +502,7 @@ describe('LoginDialog', () => {
 
         expect(onParentClientLogin).toHaveBeenCalledTimes(1);
         expect(
-            await screen.findByText('親ページ側でログインしてから再度お試しください'),
+            await screen.findByText('親ページ側でログインしてから再試行してください'),
         ).toBeTruthy();
     });
 
@@ -753,7 +753,7 @@ describe('LoginDialog', () => {
             },
         });
 
-        expect(screen.getAllByText('接続コードを準備しています...').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getAllByText('接続コードを準備しています…').length).toBeGreaterThanOrEqual(1);
         expect(screen.queryByTestId('nostrconnect-qr-code')).toBeNull();
         expect(
             (screen.getByTestId('nostrconnect-copy-button') as HTMLButtonElement)
@@ -765,7 +765,7 @@ describe('LoginDialog', () => {
         ).toBe(true);
         expect(
             screen.getByTestId('nostrconnect-open-button').textContent,
-        ).toContain('接続コードを準備しています...');
+        ).toContain('接続コードを準備しています…');
     });
 
     it('QR 待機だけでは接続中 loader を表示しない', () => {
@@ -778,7 +778,7 @@ describe('LoginDialog', () => {
             },
         });
 
-        expect(screen.queryByText('接続中...')).toBeNull();
+        expect(screen.queryByText('接続中…')).toBeNull();
         expect(
             screen.getByText((content) =>
                 content.includes('接続を待機しています') ||
@@ -801,10 +801,10 @@ describe('LoginDialog', () => {
             },
         });
 
-        expect(screen.getAllByText('接続中...').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getAllByText('接続中…').length).toBeGreaterThanOrEqual(1);
         expect(
             screen.getByTestId('nostrconnect-open-button').textContent,
-        ).toContain('接続中...');
+        ).toContain('接続中…');
     });
 
     it('URI 表示経由の接続でも handshake-started では接続中表示になる', () => {
@@ -821,7 +821,7 @@ describe('LoginDialog', () => {
         });
 
         expect(screen.getByDisplayValue(uri)).toBeTruthy();
-        expect(screen.getAllByText('接続中...').length).toBeGreaterThanOrEqual(1);
+        expect(screen.getAllByText('接続中…').length).toBeGreaterThanOrEqual(1);
     });
 
     it('待受準備中でも bunker タブ切替で待受は cancel しない', async () => {
@@ -901,7 +901,7 @@ describe('LoginDialog', () => {
         expect(assign).toHaveBeenCalledWith(uri);
         expect(
             screen.getByTestId('nostrconnect-open-button').textContent,
-        ).toContain('リモートサイナーを開いています...');
+        ).toContain('リモートサイナーを開いています…');
 
         await vi.advanceTimersByTimeAsync(1200);
 
@@ -927,7 +927,7 @@ describe('LoginDialog', () => {
 
         expect(
             screen.getByTestId('nostrconnect-open-button').textContent,
-        ).toContain('リモートサイナーを開いています...');
+        ).toContain('リモートサイナーを開いています…');
 
         await rerender({
             ...defaultProps,
@@ -938,8 +938,8 @@ describe('LoginDialog', () => {
 
         expect(
             screen.getByTestId('nostrconnect-open-button').textContent,
-        ).toContain('接続中...');
-        expect(screen.queryByText('リモートサイナーを開いています...')).toBeNull();
+        ).toContain('接続中…');
+        expect(screen.queryByText('リモートサイナーを開いています…')).toBeNull();
     });
 
     it('direct-open 後にページがバックグラウンドへ移った場合は案内 toast を表示しない', async () => {
@@ -993,7 +993,7 @@ describe('LoginDialog', () => {
         await fireEvent.click(screen.getByTestId('nostrconnect-open-button'));
         expect(
             screen.getByTestId('nostrconnect-open-button').textContent,
-        ).toContain('リモートサイナーを開いています...');
+        ).toContain('リモートサイナーを開いています…');
 
         await rerender({
             ...defaultProps,
@@ -1051,16 +1051,16 @@ describe('LoginDialog', () => {
             screen.getByLabelText('Nostr Connect接続リレー設定の説明'),
         );
         expect(
-            await screen.findByText('接続に使用する relay の候補を設定します。'),
+            await screen.findByText('接続に使用するリレーの候補を設定します。'),
         ).toBeTruthy();
         expect(
             screen.getByText(
-                '利用可能な relay が接続 URI と QR コードに使用されます。候補を変更したら「変更を反映」で再生成してください。',
+                '利用可能なリレーが接続 URI と QR コードに使用されます。候補を変更したら「変更を反映」で再生成してください。',
             ),
         ).toBeTruthy();
         expect(
             screen.getByText(
-                'リモートサイナーが relay 切替に対応している場合、接続後に別の relay へ切り替わることがあります。',
+                'リモートサイナーがリレーの切り替えに対応している場合、接続後に別のリレーへ切り替わることがあります。',
             ),
         ).toBeTruthy();
         const relayInputs = screen.getAllByPlaceholderText('wss://relay.example.com');
@@ -1159,7 +1159,7 @@ describe('LoginDialog', () => {
         });
 
         expect(
-            await screen.findByText('relay の形式が正しくありません。'),
+            await screen.findByText('リレーの形式が正しくありません。'),
         ).toBeTruthy();
         expect(onNostrConnectCancel).toHaveBeenCalledTimes(0);
         expect(onNostrConnectStart).toHaveBeenCalledTimes(1);
@@ -1190,7 +1190,7 @@ describe('LoginDialog', () => {
         }
 
         expect(
-            await screen.findByText('NIP-46 接続には1件以上の relay が必要です。'),
+            await screen.findByText('NIP-46 接続には1件以上のリレーが必要です。'),
         ).toBeTruthy();
         expect(onNostrConnectCancel).toHaveBeenCalledTimes(0);
     });
@@ -1312,7 +1312,7 @@ describe('LoginDialog', () => {
 
         expect(
             screen.getByText(
-                'リモートサイナーとの接続に失敗しました。接続 relay またはリモートサイナーの状態を確認してください。',
+                'リモートサイナーとの接続に失敗しました。接続リレーまたはリモートサイナーの状態を確認してください。',
             ),
         ).toBeTruthy();
     });
@@ -1320,15 +1320,15 @@ describe('LoginDialog', () => {
     it.each([
         [
             'Remote signer did not return any usable connection relay',
-            'リモートサイナーが利用可能な接続 relay を返しませんでした。ブラウザから接続するには、リモートサイナー側の NIP-46 relay 設定に wss:// relay、または同じ端末内で利用できる local relay が必要です。',
+            'リモートサイナーが利用可能な接続リレーを返しませんでした。ブラウザから接続するには、リモートサイナー側の NIP-46 リレー設定に wss:// のリレー、または同じ端末内で利用できるローカルリレーが必要です。',
         ],
         [
             'Could not connect to the local relay specified by the remote signer',
-            'リモートサイナーが指定した local relay に接続できませんでした。同じ端末内の local relay を使用する場合は、Citrine などの relay アプリが起動していることを確認してください。iframe 内で開いている場合は、親フレームで local/loopback network access の許可が必要になることがあります。別端末のリモートサイナーを使用する場合は、共有可能な wss:// relay を設定してください。',
+            'リモートサイナーが指定したローカルリレーに接続できませんでした。同じ端末内のローカルリレーを使用する場合は、Citrine などのリレーアプリが起動していることを確認してください。iframe 内で開いている場合は、親フレームでローカルネットワークへのアクセスの許可が必要になることがあります。別端末のリモートサイナーを使用する場合は、共有可能な wss:// のリレーを設定してください。',
         ],
         [
             'Communication could not be verified on the relay selected by the remote signer',
-            'リモートサイナーが指定した接続 relay では通信を確認できませんでした。relay の状態とリモートサイナーの設定を確認してください。',
+            'リモートサイナーが指定した接続リレーでは通信を確認できませんでした。リレーの状態とリモートサイナーの設定を確認してください。',
         ],
     ])('final relay failure reason %s を専用メッセージへ変換する', async (errorMessage, expectedText) => {
         render(LoginDialog, {
