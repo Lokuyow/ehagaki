@@ -1,0 +1,1 @@
+import{_t as e,ot as t,vt as n,yt as r}from"./vendor-svelte-bridge-BULvK9MS.js";var i=r(e({name:``,displayName:``,picture:``,npub:``,nprofile:``})),a=r(!1),o=r(!1),s={get value(){return t(i)},set:e=>{n(i,e,!0)}},c={get value(){return t(a)},set:e=>{n(a,e,!0)}},l={get value(){return t(o)},set:e=>{n(o,e,!0)}};export{s as n,c as r,l as t};

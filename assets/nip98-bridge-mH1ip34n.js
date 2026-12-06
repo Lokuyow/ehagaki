@@ -1,0 +1,1 @@
+export{R as getToken}from"./vendor-nostr-bridge-B_ptc-nn.js";

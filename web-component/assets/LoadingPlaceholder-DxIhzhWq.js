@@ -1,0 +1,40 @@
+import { Ct as e, D as t, Dt as n, E as r, J as i, K as a, L as o, M as s, Ot as c, Pt as l, V as u, ft as d, ht as f, it as p, lt as m, o as h, r as g, s as _, x as v } from "./index-client-CqCiFHFs.js";
+import { Y as y } from "./create-id-Cd4xXLEB.js";
+function b(e) {
+	return e.split("<wbr>").map((e) => e.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")).join("<wbr>");
+}
+var x = i("<div class=\"loader-container svelte-1yk1wr7\"><div class=\"square svelte-1yk1wr7\"></div> <div class=\"square svelte-1yk1wr7\"></div> <div class=\"square svelte-1yk1wr7\"></div> <div class=\"square svelte-1yk1wr7\"></div> <div class=\"square svelte-1yk1wr7\"></div></div>"), S = i("<span class=\"inline-spinner svelte-1yk1wr7\" aria-hidden=\"true\"></span>"), C = i("<span></span>"), w = i("<div><!> <!> <!></div>"), T = {
+	hash: "svelte-1yk1wr7",
+	code: "button:disabled.loading {opacity:1;}.loading-placeholder.svelte-1yk1wr7 {display:flex;flex-wrap:wrap;align-items:center;justify-content:center;column-gap:4px;position:relative;width:100%;}.placeholder-text.svelte-1yk1wr7 {padding:0 4px;color:var(--text);opacity:0.8;font-size:0.875rem;font-weight:500;}.primary .loading-placeholder .placeholder-text {color:whitesmoke;opacity:0.9;font-size:inherit;}.loading-text.svelte-1yk1wr7 {\n        animation: svelte-1yk1wr7-pulse-text 1.5s ease-in-out infinite;}\n\n    @keyframes svelte-1yk1wr7-pulse-text {\n        0%,\n        100% {\n            opacity: 0.9;\n        }\n        50% {\n            opacity: 0.6;\n        }\n    }\n    /* shimmer animation for button loading (if needed) */.shimmer {position:absolute;top:0;left:-100%;width:100%;height:100%;background:linear-gradient(\n            90deg,\n            transparent,\n            rgba(255, 255, 255, 0.2),\n            transparent\n        );\n        animation: svelte-1yk1wr7-shimmer 1.5s infinite;pointer-events:none;}\n    @keyframes svelte-1yk1wr7-shimmer {\n        0% {\n            left: -100%;\n        }\n        100% {\n            left: 100%;\n        }\n    }\n    /* 正方形たちをまとめるコンテナ */.loader-container.svelte-1yk1wr7 {position:relative;width:var(--loader-size);height:var(--loader-size);}.inline-spinner.svelte-1yk1wr7 {--spinner-width: clamp(\n            3.5px,\n            calc(var(--loader-size) * 0.16),\n            6px\n        );--spinner-track-opacity: 0.12;--spinner-arc-opacity: 0.64;position:relative;display:block;width:var(--loader-size);height:var(--loader-size);flex:0 0 auto;color:currentColor;border-radius:50%;box-sizing:border-box;}.inline-spinner.svelte-1yk1wr7::before {content:\"\";position:absolute;inset:0;border-radius:inherit;border:var(--spinner-width) solid currentColor;opacity:var(--spinner-track-opacity);box-sizing:border-box;}.inline-spinner.svelte-1yk1wr7::after {content:\"\";position:absolute;inset:0;border-radius:inherit;background:conic-gradient(\n            from -80deg,\n            transparent 0deg,\n            transparent 210deg,\n            currentColor 300deg,\n            currentColor 360deg\n        );-webkit-mask:radial-gradient(\n            farthest-side,\n            transparent calc(100% - var(--spinner-width)),\n            #000 calc(100% - var(--spinner-width) + 0.5px)\n        );mask:radial-gradient(\n            farthest-side,\n            transparent calc(100% - var(--spinner-width)),\n            #000 calc(100% - var(--spinner-width) + 0.5px)\n        );opacity:var(--spinner-arc-opacity);\n        animation: svelte-1yk1wr7-inline-spinner-rotate\n            900ms\n            cubic-bezier(0.55, 0.15, 0.45, 0.85)\n            infinite;transform-origin:center;}:root.dark .ehagaki-app-root .inline-spinner.svelte-1yk1wr7,\n    :host(.dark) .ehagaki-app-root .inline-spinner.svelte-1yk1wr7 {--spinner-track-opacity: 0.14;--spinner-arc-opacity: 0.72;}.ehagaki-app-root :where(.primary, .danger) .inline-spinner.svelte-1yk1wr7 {--spinner-track-opacity: 0.18;--spinner-arc-opacity: 0.82;}.ehagaki-app-root :where(.secondary, .warning) .inline-spinner.svelte-1yk1wr7,\n    :root.light .ehagaki-app-root :where(.header) .inline-spinner.svelte-1yk1wr7,\n    :host(.light) .ehagaki-app-root :where(.header) .inline-spinner.svelte-1yk1wr7 {--spinner-track-opacity: 0.12;--spinner-arc-opacity: 0.64;}\n\n    @keyframes svelte-1yk1wr7-inline-spinner-rotate {\n        to {\n            transform: rotate(360deg);\n        }\n    }\n    /* 正方形の基本スタイル */.square.svelte-1yk1wr7 {position:absolute;top:25%;left:25%;border:none;border-radius:20%;opacity:1;background-color:var(--theme);\n        animation: svelte-1yk1wr7-compactFloatAndRotate 4s infinite ease-in-out;}.primary.loading .loader-container .square {background-color:whitesmoke;}\n\n    /* アニメーションの定義 */\n    @keyframes svelte-1yk1wr7-compactFloatAndRotate {\n        0% {\n            transform: translate(-25%, -25%) scale(1) rotate(0deg);\n        }\n        20% {\n            transform: translate(\n                    calc(var(--loader-size) * 0.3),\n                    calc(var(--loader-size) * 0.25)\n                )\n                scale(0.6) rotate(-170deg);\n        }\n        40% {\n            transform: translate(\n                    calc(var(--loader-size) * 0.2),\n                    calc(var(--loader-size) * -0.05)\n                )\n                scale(1.05) rotate(200deg);\n        }\n        60% {\n            transform: translate(\n                    calc(var(--loader-size) * -0.05),\n                    calc(var(--loader-size) * -0.1)\n                )\n                scale(0.9) rotate(-220deg);\n        }\n        80% {\n            transform: translate(0, calc(var(--loader-size) * 0.3)) scale(0.5)\n                rotate(0deg);\n        }\n        100% {\n            transform: translate(-25%, -25%) scale(1) rotate(360deg);\n        }\n    }\n    /* 各正方形のサイズとアニメーション開始タイミングを個別に設定 */.square.svelte-1yk1wr7:nth-child(1) {width:calc(var(--loader-size) * 0.2);height:calc(var(--loader-size) * 0.2);animation-delay:-4s;}.square.svelte-1yk1wr7:nth-child(2) {width:calc(var(--loader-size) * 0.3);height:calc(var(--loader-size) * 0.3);animation-delay:-3s;}.square.svelte-1yk1wr7:nth-child(3) {width:calc(var(--loader-size) * 0.35);height:calc(var(--loader-size) * 0.35);animation-delay:-1s;}.square.svelte-1yk1wr7:nth-child(4) {width:calc(var(--loader-size) * 0.45);height:calc(var(--loader-size) * 0.45);animation-delay:-2s;}\n\n    @media (prefers-reduced-motion: reduce) {.loading-text.svelte-1yk1wr7 {\n            animation: none;opacity:0.8;}.shimmer {\n            animation: none;left:0;}.square.svelte-1yk1wr7 {\n            animation: none;transform:translate(-25%, -25%) scale(1) rotate(0deg);}.inline-spinner.svelte-1yk1wr7::after {\n            animation: none;transform:rotate(35deg);}\n    }"
+};
+function E(i, E) {
+	c(E, !0), s(i, T);
+	let D = () => _(y, "$_", O), [O, k] = h(), A = g(E, "text", 3, !1), j = g(E, "showLoader", 3, !1), M = g(E, "customClass", 3, ""), N = g(E, "state", 3, void 0), P = g(E, "loaderSize", 3, 40), F = g(E, "variant", 3, "loader"), I = g(E, "ariaHidden", 3, !1), L = e(() => typeof A() == "string" ? A() : A() === !0 ? D()("loadingPlaceholder.loading") : ""), R = e(() => b(p(L))), z = e(() => N() ? N() === "loading" : j()), B = e(() => typeof P() == "number" ? `${P()}px` : P());
+	var V = w(), H = d(V), U = (e) => {
+		var t = x();
+		let n;
+		m(() => n = r(t, "", n, { "--loader-size": p(B) })), a(e, t);
+	};
+	u(H, (e) => {
+		p(z) && F() === "loader" && e(U);
+	});
+	var W = f(H, 2), G = (e) => {
+		var t = S();
+		let n;
+		m(() => n = r(t, "", n, { "--loader-size": p(B) })), a(e, t);
+	};
+	u(W, (e) => {
+		p(z) && F() === "spinner" && e(G);
+	});
+	var K = f(W, 2), q = (e) => {
+		var n = C();
+		let r;
+		o(n, () => p(R), !0), l(n), m(() => r = t(n, 1, "placeholder-text svelte-1yk1wr7", null, r, { "loading-text": p(z) })), a(e, n);
+	};
+	u(K, (e) => {
+		p(L) && e(q);
+	}), l(V), m(() => {
+		t(V, 1, `loading-placeholder ${M() ?? ""}`, "svelte-1yk1wr7"), v(V, "aria-label", p(L)), v(V, "aria-hidden", I() ? "true" : void 0);
+	}), a(i, V), n(), k();
+}
+export { b as n, E as t };

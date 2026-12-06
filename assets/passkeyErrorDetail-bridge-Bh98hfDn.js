@@ -1,0 +1,1 @@
+var e=/^[A-Za-z:-]{1,80}$/;function t(t,n){return n&&e.test(n)?`${t}#${n}`:t}function n(t){let n=t.indexOf(`#`);if(n<0)return{code:t,detail:null};let r=t.slice(n+1);return{code:t.slice(0,n),detail:e.test(r)?r:null}}function r(e,t){return t?`${e}（${t}）`:e}export{n,t as r,r as t};
