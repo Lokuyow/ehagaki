@@ -549,6 +549,11 @@
     let activeUtilityPanel = $state<PostHistoryUtilityPanel>("none");
     let isExplicitNavigation = $state(false);
     let surroundingPostsNavigationRequestId = 0;
+    /** The post whose "show surrounding posts" was chosen, highlighted until the next search or reset. */
+    let surroundingPostsFocusEventId = $state<string | null>(null);
+    $effect(() => {
+        if (history.isSearchMode) surroundingPostsFocusEventId = null;
+    });
     let jumpDateValue = $state<DateValue | undefined>(createTodayDateValue());
     let jumpDatePlaceholder = $state<DateValue | undefined>(
         createTodayDateValue(),
@@ -1069,6 +1074,7 @@
 
     function resetDialogState(): void {
         surroundingPostsNavigationRequestId += 1;
+        surroundingPostsFocusEventId = null;
         profileSyncCoordinator.reset();
         copyNeventUi.resetState();
         hideBroadcastFloatingMessage();
@@ -2349,6 +2355,8 @@
     ): Promise<void> {
         const requestId = ++surroundingPostsNavigationRequestId;
         isExplicitNavigation = true;
+        // Measure before the jump: the search results are still on screen now.
+        const viewportTop = historyViewport.captureHistoryEventViewportTop(post.eventId);
         const changed = await history.jumpToEventId(post.eventId);
         if (requestId !== surroundingPostsNavigationRequestId || !show) {
             return;
@@ -2361,7 +2369,8 @@
         historyViewport.clearAllSessionScrollAnchorsForCurrentPubkey();
         activeUtilityPanel = "none";
         history.resetSearchState();
-        historyViewport.scrollHistoryEventToTopSoon(post.eventId);
+        surroundingPostsFocusEventId = post.eventId;
+        historyViewport.scrollHistoryEventToViewportTopSoon(post.eventId, viewportTop);
     }
 
     function toggleJumpDate(): void {
@@ -2947,6 +2956,7 @@
                         data-post-history-event-id={post.eventId}
                         data-post-history-posted-at={post.postedAt}
                         class:post-history-item-deleted={!!post.deletedAt}
+                        class:post-history-item-focused={post.eventId === surroundingPostsFocusEventId}
                     >
                         <div class="post-history-main">
                             <div class="post-preview">
@@ -3848,6 +3858,17 @@
 
     .post-history-item:last-child {
         border-bottom: none;
+    }
+
+    .post-history-item-focused {
+        /* Opaque, so the footer can reuse it as the surface its buttons and badges cut out of. */
+        --post-history-focused-bg: color-mix(in srgb, var(--theme) 14%, var(--dialog-bg));
+        background-color: var(--post-history-focused-bg);
+        box-shadow: inset 3px 0 0 var(--theme);
+    }
+
+    .post-history-item-focused :global(.post-preview-footer.post-preview-footer-regular) {
+        --post-history-preview-footer-surface: var(--post-history-focused-bg);
     }
 
     .post-history-item-deleted .post-preview-body {

@@ -1991,29 +1991,40 @@ test.describe('PostHistoryDialog Playwright', () => {
         await expect(page.getByText(harness.sparseVisiblePostContent, { exact: true })).toBeVisible();
     });
 
-    test('search result jumps to the exact saved post and aligns it to the viewport top', async ({ page }) => {
+    test('search result jumps to the exact saved post, keeps its screen position and highlights it', async ({ page }) => {
         const harness = await gotoSparseHarness(page);
 
         await page.getByRole('button', { name: '検索' }).click();
         await page.getByRole('searchbox', { name: '検索' }).fill('alpha');
+        // Let the search settle first: a finished search page resets the list scroll.
+        await expect(page.locator('.post-history-search-active')).toHaveCount(1);
+        await expect(page.locator('.post-history-search-spinner')).toHaveCount(0);
+        await expect(page.locator('.post-history-container')).toHaveAttribute('aria-busy', 'false');
 
         const targetItem = page.locator(
             `.post-history-item[data-post-history-event-id="${harness.sparseStoredPostEventId}"]`,
         );
+        await targetItem.scrollIntoViewIfNeeded();
         await expect(targetItem).toBeVisible();
+        await expect(targetItem).not.toHaveClass(/post-history-item-focused/);
         await targetItem.getByRole('button', { name: 'アクションを表示' }).click();
+        const topBeforeJump = await targetItem.evaluate((element) => element.getBoundingClientRect().top);
         await page.getByRole('menuitem', { name: '前後の投稿を表示' }).click();
 
         await expect(page.getByRole('searchbox', { name: '検索' })).toHaveCount(0);
         await expect(targetItem).toBeVisible();
+        await expect(targetItem).toHaveClass(/post-history-item-focused/);
         await expect.poll(async () => {
-            const snapshot = await getPostSnapshotByEventId(
-                page,
-                harness.sparseStoredPostEventId,
-            );
-            return snapshot?.offsetTop ?? Number.POSITIVE_INFINITY;
+            const top = await targetItem.evaluate((element) => element.getBoundingClientRect().top);
+            return Math.abs(top - topBeforeJump);
         }).toBeLessThanOrEqual(1);
         await expect(page.getByRole('button', { name: '最新へ戻る' })).toBeVisible();
+
+        // A new search clears the highlight.
+        await page.getByRole('button', { name: '検索' }).click();
+        await page.getByRole('searchbox', { name: '検索' }).fill('alpha');
+        await expect(targetItem).toBeVisible();
+        await expect(targetItem).not.toHaveClass(/post-history-item-focused/);
     });
 
     test('saved sparse pages can jump to the absolute local oldest and scroll to the bottom', async ({

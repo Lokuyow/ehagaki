@@ -33,6 +33,8 @@ interface UsePostHistoryDialogViewportParams {
 const HISTORY_SCROLL_VISIBLE_EDGE_TOLERANCE_PX = 1;
 const HISTORY_SCROLL_BOTTOM_TOLERANCE_PX = 2;
 const HISTORY_MONTH_LABEL_OFFSET_PX = 12;
+/** Keeps a re-anchored item's top edge at least this far above the list bottom. */
+const HISTORY_EVENT_MIN_VISIBLE_PX = 48;
 
 export function canRestoreAutoLoadWindowScroll(
     direction: "older" | "newer",
@@ -336,7 +338,29 @@ export function usePostHistoryDialogViewport({
         });
     }
 
-    function scrollHistoryEventToTopSoon(eventId: string): void {
+    function findHistoryItem(container: HTMLElement, eventId: string): HTMLElement | null {
+        return Array.from(
+            container.querySelectorAll<HTMLElement>(
+                "[data-post-history-event-id]",
+            ),
+        ).find((item) => item.dataset.postHistoryEventId === eventId) ?? null;
+    }
+
+    /** Reads an item's top edge in viewport coordinates, so it survives the container moving when panels close. */
+    function captureHistoryEventViewportTop(eventId: string): number | null {
+        const container = getContainer();
+        if (!container) return null;
+        return findHistoryItem(container, eventId)?.getBoundingClientRect().top ?? null;
+    }
+
+    /**
+     * Places an item at a viewport position after the list re-renders.
+     * Without a position, the item goes to the top of the list.
+     */
+    function scrollHistoryEventToViewportTopSoon(
+        eventId: string,
+        viewportTop: number | null = null,
+    ): void {
         pendingScrollReset = null;
         const owned = capture();
         void tick().then(() => {
@@ -344,9 +368,18 @@ export function usePostHistoryDialogViewport({
                 return;
             }
 
+            const container = getContainer();
+            if (!container) return;
+            const containerTop = container.getBoundingClientRect().top;
+            const offsetTop = viewportTop === null
+                ? 0
+                : Math.min(
+                    Math.max(viewportTop - containerTop, 0),
+                    Math.max(container.clientHeight - HISTORY_EVENT_MIN_VISIBLE_PX, 0),
+                );
             restoreHistoryScrollAnchor({
                 eventId,
-                offsetTop: 0,
+                offsetTop,
             });
         });
     }
@@ -402,11 +435,7 @@ export function usePostHistoryDialogViewport({
             flushSync();
         }
 
-        const anchoredItem = Array.from(
-            container.querySelectorAll<HTMLElement>(
-                "[data-post-history-event-id]",
-            ),
-        ).find((item) => item.dataset.postHistoryEventId === anchor.eventId);
+        const anchoredItem = findHistoryItem(container, anchor.eventId);
         if (!anchoredItem) {
             return false;
         }
@@ -724,7 +753,8 @@ export function usePostHistoryDialogViewport({
         handleHistoryScroll,
         resetHistoryScrollSoon,
         resetHistoryScrollToBottomSoon,
-        scrollHistoryEventToTopSoon,
+        captureHistoryEventViewportTop,
+        scrollHistoryEventToViewportTopSoon,
         captureHistoryScrollAnchor,
         canCommitAutoLoadWindowChange,
         restoreHistoryScrollAnchor,
