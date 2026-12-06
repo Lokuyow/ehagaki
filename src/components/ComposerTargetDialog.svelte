@@ -36,6 +36,8 @@
     import PostHistoryReactionActionButton from "./PostHistoryReactionActionButton.svelte";
     import PostHistoryReactionDetails from "./PostHistoryReactionDetails.svelte";
     import { isReactionTargetKind } from '../lib/postReactionUtils';
+    import { isPostHistoryFavoriteReactionContent } from "../lib/postHistoryDialogPresentation";
+    import { buildPostHistoryReactionReadModel } from "../lib/postHistoryReactionReadModel";
     import PostHistoryRawJsonDialog from "./PostHistoryRawJsonDialog.svelte";
     import PostPreviewFooterActionButton from "./PostPreviewFooterActionButton.svelte";
     import PostPreviewToggleButton from "./PostPreviewToggleButton.svelte";
@@ -366,6 +368,18 @@
             ? relatedReactions.getReadModel(target.event.id)
             : null,
     );
+    // The target reaction itself, shown in place of the generic heart label.
+    let targetOwnReaction = $derived.by(() => {
+        if (target?.event.kind !== 7) return null;
+        const { event } = target;
+        return buildPostHistoryReactionReadModel([{ kind: 7, content: event.content, tags: event.tags,
+            eventId: event.id, authorPubkey: event.pubkey, createdAt: event.created_at }]).groups[0] ?? null;
+    });
+    function targetReactionEmojiSlotStyle(url: string): string {
+        const ratio = emojiState.emojiImageMetaByUrl[url]?.aspectRatio;
+        const width = typeof ratio === "number" && Number.isFinite(ratio) && ratio > 0 ? 22 * ratio : 22;
+        return `width:${width}px;height:22px;`;
+    }
     let isTargetReactionsExpanded = $derived(
         !!target && expandedReactionEventId === target.event.id,
     );
@@ -1253,8 +1267,20 @@
                 <div class="composer-target-reaction-label">
                     <div class="composer-target-reaction-title">
                         {@render interactionAuthor()}
-                        <div class="composer-target-reaction-symbol favorite-icon svg-icon" aria-hidden="true"></div>
-                        <span>{$_("composerTarget.reaction")}</span>
+                        {#if !targetOwnReaction || isPostHistoryFavoriteReactionContent(targetOwnReaction.content)}
+                            <div class="composer-target-reaction-symbol favorite-icon svg-icon" role="img"
+                                aria-label={$_("composerTarget.reaction")} title={$_("composerTarget.reaction")}></div>
+                        {:else if targetOwnReaction.emojiUrl && emojiState.emojiLoadStateByUrl[targetOwnReaction.emojiUrl] !== "failed"}
+                            <span class="composer-target-reaction-emoji-slot" style={targetReactionEmojiSlotStyle(targetOwnReaction.emojiUrl)}
+                                role="img" aria-label={targetOwnReaction.content} title={targetOwnReaction.content}>
+                                {#if emojiState.emojiLoadStateByUrl[targetOwnReaction.emojiUrl] === "ready"}
+                                    <img src={targetOwnReaction.emojiUrl} alt="" class="composer-target-reaction-emoji"
+                                        draggable="false" decoding="async" />
+                                {/if}
+                            </span>
+                        {:else}
+                            <span class="composer-target-reaction-content" title={targetOwnReaction.content}>{targetOwnReaction.content}</span>
+                        {/if}
                     </div>
                 </div>
                 {#if relatedPreview.status === "resolved" && relatedPreview.event && relatedRenderModel}
@@ -1761,6 +1787,12 @@
     }
     .composer-target-reaction-title { display: flex; align-items: center; gap: 6px; min-width: 0; padding-left: 6px; }
     .composer-target-reaction-title > span { flex-shrink: 0; white-space: nowrap; }
+    .composer-target-reaction-content {
+        min-width: 0; max-width: 12em; overflow: hidden; text-overflow: ellipsis;
+        color: var(--text); font-size: 1.15rem; line-height: 1.2;
+    }
+    .composer-target-reaction-emoji-slot { display: inline-flex; align-items: center; justify-content: center; max-width: 88px; }
+    .composer-target-reaction-emoji { display: block; width: 100%; height: 100%; object-fit: contain; }
     .composer-target-reaction-title > .interaction-author { flex-shrink: 1; }
     .composer-target-reaction-symbol {
         flex-shrink: 0;
