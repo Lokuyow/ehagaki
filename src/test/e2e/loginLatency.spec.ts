@@ -458,7 +458,9 @@ test('searches saved mentions and delivers a tagged post to the recipient notifi
     await page.getByRole('button', { name: '通知（未読あり）' }).click();
     const notifications = page.getByRole('dialog', { name: '通知' });
     const row = notifications.locator('.notification-entry').filter({ hasText: '直接貼り付け' });
-    await expect(row.getByText('メンション', { exact: true })).toBeVisible();
+    // Mention notifications show the post itself, without a kind badge.
+    await expect(row).toBeVisible();
+    await expect(row.getByText('メンション', { exact: true })).toHaveCount(0);
     const notificationMention = row.getByRole('link', { name: shortLabel, exact: true }).first();
     await expect(notificationMention).toBeVisible();
     await expect(notificationMention).toHaveAttribute('title', `@${longName}`);

@@ -583,7 +583,7 @@ test("Sensitive CW Footer shortcut and SettingsDialog share the canonical settin
     const infoButton = page.getByRole("button", { name: "CW設定の詳細" });
     await infoButton.click();
     await expect(page.getByText(/通常のNIP-36 Content Warningでは、CWに対応していないクライアントで本文がそのまま表示されます/)).toBeVisible();
-    await expect(page.getByText(/CW本文を別のkind 36 eventに分けて送信し/)).toBeVisible();
+    await expect(page.getByText(/CW本文を別のkind 36イベントに分けて送信し/)).toBeVisible();
     await expect(page.getByText(/全文検索で見つからないことがあります/)).toBeVisible();
     await page.keyboard.press("Escape");
 
