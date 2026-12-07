@@ -603,6 +603,7 @@
     "secret_key_export_copied": "Copied",
     "secret_key_export_copy_failed": "Could not copy",
     "secret_key_export_close": "Close",
+    "secret_key_export_unavailable": "Unlock the secret key before exporting",
     "secret_key_export_failed": "Could not export the ncryptsec",
     "info_header_setting": "Setting",
     "language": "Language",

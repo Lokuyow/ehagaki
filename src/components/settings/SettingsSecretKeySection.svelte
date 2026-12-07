@@ -298,6 +298,10 @@
             if (code === "secret_key_required" || code === "invalid_secret") return $_(`loginDialog.${code}`);
             if (code === "identity_mismatch") return $_("unlockDialog.identity_mismatch");
         }
+        // Exporting an encrypted key checks a password, not a passkey.
+        if (isExport && needsCurrentPassword && code === "identity_mismatch") {
+            return $_("unlockDialog.identity_mismatch");
+        }
         if (PASSKEY_CREATE_ERROR_CODES.has(code)) return $_(`passkeyCreate.${code}`);
         if (code === "passkey_unsupported") return $_("passkeyCreate.passkey_unsupported");
         if (code === "passkey_cancelled") return $_("unlockDialog.passkey_cancelled");
@@ -305,7 +309,9 @@
         if (code === "password_too_short") {
             return $_("loginDialog.password_too_short", { values: { min: NIP49_MIN_PASSWORD_LENGTH } });
         }
-        if (code === "secret_key_unavailable") return $_("settingsDialog.secret_key_unavailable");
+        if (code === "secret_key_unavailable") {
+            return $_(isExport ? "settingsDialog.secret_key_export_unavailable" : "settingsDialog.secret_key_unavailable");
+        }
         return $_(isExport ? "settingsDialog.secret_key_export_failed" : "settingsDialog.secret_key_change_failed");
     }
 
@@ -414,14 +420,13 @@
         {/if}
 
         {#if exportedNcryptsec}
-            <div class="secret-key-export-result">
+            <div class="secret-key-export-result" role="group" aria-labelledby="secret-key-exported-label">
                 <span id="secret-key-exported-label" class="setting-label">
                     {$_("settingsDialog.secret_key_exported")}
                 </span>
                 <p
                     class="secret-key-exported-value"
                     class:hidden-value={!showExported}
-                    aria-labelledby="secret-key-exported-label"
                 >
                     {showExported ? exportedNcryptsec : $_("settingsDialog.secret_key_exported_hidden")}
                 </p>

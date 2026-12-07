@@ -238,6 +238,29 @@ describe('SettingsSecretKeySection', () => {
             }
         });
 
+        it.each([
+            ['identity_mismatch', 'このアカウントの秘密鍵ではありません'],
+            ['secret_key_unavailable', '秘密鍵のロックを解除してから書き出してください'],
+        ])('reports %s from an encrypted export in export terms', async (code, message) => {
+            const { container } = renderSection(
+                { storage: 'encrypted', available: true },
+                undefined,
+                vi.fn<SettingsSecretKeyStorage['exportNcryptsec']>(async () => ({ error: code })),
+            );
+            await fireEvent.click(exportAction());
+            setInputValue(container.querySelector('#secretKeyCurrentPassword') as HTMLInputElement, 'old password');
+            await submit(container);
+            expect((await screen.findByRole('alert')).textContent).toBe(message);
+        });
+
+        it('labels the exported value as a group', async () => {
+            const { container } = renderSection({ storage: 'encrypted', available: true });
+            await fireEvent.click(exportAction());
+            setInputValue(container.querySelector('#secretKeyCurrentPassword') as HTMLInputElement, 'old password');
+            await submit(container);
+            expect(await screen.findByRole('group', { name: '書き出した ncryptsec' })).toBeTruthy();
+        });
+
         it('asks for the nsec again for a key that is not saved and reports errors', async () => {
             const { container, secretKeyStorage } = renderSection(
                 { storage: 'none', available: true },

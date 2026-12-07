@@ -603,6 +603,7 @@
     "secret_key_export_copied": "コピーしました",
     "secret_key_export_copy_failed": "コピーできませんでした",
     "secret_key_export_close": "閉じる",
+    "secret_key_export_unavailable": "秘密鍵のロックを解除してから書き出してください",
     "secret_key_export_failed": "ncryptsec を書き出せませんでした",
     "info_header_setting": "設定",
     "language": "言語",
