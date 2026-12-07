@@ -60,6 +60,12 @@ describe('SettingsSecretKeySection', () => {
         expect(screen.queryByRole('button', { name: 'パスワードで保護する' })).toBeNull();
     });
 
+    it('lists stronger protection first and removing the saved key last', () => {
+        const { container } = renderSection({ storage: 'encrypted', available: true });
+        const labels = [...container.querySelectorAll('.secret-key-action-label')].map((el) => el.textContent);
+        expect(labels).toEqual(['パスワードを変更する', '保護を外す', 'この端末に保存しない', 'ncryptsec を書き出す']);
+    });
+
     it('checks the new password before encrypting and then shows the new status', async () => {
         const { container, secretKeyStorage } = renderSection({ storage: 'plain', available: true });
         await fireEvent.click(action('パスワードで保護する'));

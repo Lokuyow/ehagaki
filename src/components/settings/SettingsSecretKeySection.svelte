@@ -128,13 +128,6 @@
         },
     };
 
-    const ACTIONS_BY_STORAGE: Record<string, Action[]> = {
-        plain: ["encrypt", "forget"],
-        encrypted: ["change-password", "decrypt", "forget"],
-        passkey: ["add-password", "passkey-decrypt", "forget"],
-        none: ["encrypt", "save-plain"],
-    };
-
     /** Actions that drop a saved key or a way to unlock it. */
     const DANGER_ACTIONS = new Set<Action>(["forget", "passkey-disable"]);
 
@@ -177,14 +170,30 @@
         storageActions.length > 0 ? [...storageActions, "export"] : storageActions,
     );
 
+    // Ordered from protecting the key more, through changing the protection,
+    // to weakening it, with removing the saved key last.
     function storageChangeActions(): Action[] {
-        const base = status ? (ACTIONS_BY_STORAGE[status.storage] ?? []) : [];
-        if (status?.storage === "plain" || status?.storage === "none") {
-            return passkeySupported ? [...base, "protect-passkey"] : base;
+        const withPasskey = (item: Action): Action[] => (passkeySupported ? [item] : []);
+        switch (status?.storage) {
+            case "plain":
+                return ["encrypt", ...withPasskey("protect-passkey"), "forget"];
+            case "none":
+                return ["encrypt", ...withPasskey("protect-passkey"), "save-plain"];
+            case "passkey":
+                return ["add-password", "passkey-decrypt", "forget"];
+            case "encrypted":
+                return hasPasskey
+                    ? ["change-password", "passkey-only", "passkey-disable", "decrypt", "forget"]
+                    : [
+                        "change-password",
+                        ...withPasskey("passkey-enable"),
+                        ...withPasskey("passkey-only"),
+                        "decrypt",
+                        "forget",
+                    ];
+            default:
+                return [];
         }
-        if (status?.storage !== "encrypted") return base;
-        if (hasPasskey) return [...base, "passkey-only", "passkey-disable"];
-        return passkeySupported ? [...base, "passkey-enable", "passkey-only"] : base;
     }
 
     onMount(() => {
