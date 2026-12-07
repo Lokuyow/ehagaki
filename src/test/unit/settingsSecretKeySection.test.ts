@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import '../../i18n';
 import { locale, waitLocale } from 'svelte-i18n';
 import SettingsSecretKeySection from '../../components/settings/SettingsSecretKeySection.svelte';
@@ -60,10 +60,130 @@ describe('SettingsSecretKeySection', () => {
         expect(screen.queryByRole('button', { name: 'パスワードで保護する' })).toBeNull();
     });
 
-    it('lists stronger protection first and removing the saved key last', () => {
-        const { container } = renderSection({ storage: 'encrypted', available: true });
-        const labels = [...container.querySelectorAll('.secret-key-action-label')].map((el) => el.textContent);
-        expect(labels).toEqual(['パスワードを変更する', '保護を外す', 'この端末に保存しない', 'ncryptsec を書き出す']);
+    describe('action order', () => {
+        function renderOrdered(status: SecretKeyStatus, passkey?: { supported: boolean; registered: boolean }) {
+            const secretKeyStorage: SettingsSecretKeyStorage = {
+                getStatus: vi.fn(() => status),
+                change: vi.fn(async () => undefined),
+                exportNcryptsec: vi.fn(async () => ({ ncryptsec: EXPORTED })),
+                ...(passkey ? {
+                    passkey: {
+                        isSupported: vi.fn(async () => passkey.supported),
+                        has: vi.fn(() => passkey.registered),
+                        enable: vi.fn(async () => undefined),
+                        disable: vi.fn(() => undefined),
+                    },
+                } : {}),
+            };
+            return render(SettingsSecretKeySection, { props: { pubkeyHex: PUBKEY, secretKeyStorage } });
+        }
+
+        const labels = async (container: HTMLElement) => {
+            await screen.findByRole('button', { name: 'ncryptsec を書き出す' });
+            return [...container.querySelectorAll('.secret-key-action-label')].map((el) => el.textContent);
+        };
+
+        it.each([
+            ['encrypted', undefined, ['パスワードを変更する', '保護を外す', 'この端末に保存しない']],
+            ['encrypted', { supported: true, registered: false }, [
+                'パスワードを変更する',
+                'パスキーで解除できるようにする',
+                'パスワードをやめてパスキーだけにする',
+                '保護を外す',
+                'この端末に保存しない',
+            ]],
+            ['encrypted', { supported: true, registered: true }, [
+                'パスワードを変更する',
+                'パスワードをやめてパスキーだけにする',
+                'パスキーでの解除をやめる',
+                '保護を外す',
+                'この端末に保存しない',
+            ]],
+            ['plain', { supported: true, registered: false }, ['パスワードで保護する', 'パスキーで保護する', 'この端末に保存しない']],
+            ['none', { supported: true, registered: false }, ['パスワードで保護する', 'パスキーで保護する', '暗号化せずに保存する']],
+            ['passkey', { supported: true, registered: true }, ['パスワードでも解除できるようにする', '保護を外す', 'この端末に保存しない']],
+        ] as const)('lists %s (%o) from stronger protection to removing the key', async (storage, passkey, expected) => {
+            const { container } = renderOrdered({ storage, available: true }, passkey);
+            expect(await labels(container)).toEqual([...expected, 'ncryptsec を書き出す']);
+        });
+
+        it('waits for the passkey check so rows never move under an open form', async () => {
+            let answer!: (supported: boolean) => void;
+            const secretKeyStorage: SettingsSecretKeyStorage = {
+                getStatus: vi.fn(() => ({ storage: 'encrypted' as const, available: true })),
+                change: vi.fn(async () => undefined),
+                exportNcryptsec: vi.fn(async () => ({ ncryptsec: EXPORTED })),
+                passkey: {
+                    isSupported: vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve; })),
+                    has: vi.fn(() => false),
+                    enable: vi.fn(async () => undefined),
+                    disable: vi.fn(() => undefined),
+                },
+            };
+            const { container } = render(SettingsSecretKeySection, { props: { pubkeyHex: PUBKEY, secretKeyStorage } });
+            expect(container.querySelector('.secret-key-action')).toBeNull();
+
+            answer(true);
+            expect(await screen.findByRole('button', { name: 'パスキーで解除できるようにする' })).toBeTruthy();
+        });
+
+        it('shows the rows without the passkey ones when the check does not answer, and ignores a late answer', async () => {
+            vi.useFakeTimers();
+            try {
+                let answer!: (supported: boolean) => void;
+                const secretKeyStorage: SettingsSecretKeyStorage = {
+                    getStatus: vi.fn(() => ({ storage: 'encrypted' as const, available: true })),
+                    change: vi.fn(async () => undefined),
+                    exportNcryptsec: vi.fn(async () => ({ ncryptsec: EXPORTED })),
+                    passkey: {
+                        isSupported: vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve; })),
+                        has: vi.fn(() => false),
+                        enable: vi.fn(async () => undefined),
+                        disable: vi.fn(() => undefined),
+                    },
+                };
+                const { container } = render(SettingsSecretKeySection, { props: { pubkeyHex: PUBKEY, secretKeyStorage } });
+                await vi.advanceTimersByTimeAsync(1500);
+                const before = [...container.querySelectorAll('.secret-key-action-label')].map((el) => el.textContent);
+                expect(before).toEqual(['パスワードを変更する', '保護を外す', 'この端末に保存しない', 'ncryptsec を書き出す']);
+
+                answer(true);
+                await vi.advanceTimersByTimeAsync(0);
+                expect([...container.querySelectorAll('.secret-key-action-label')].map((el) => el.textContent)).toEqual(before);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+    });
+
+    describe('focus', () => {
+        it('returns focus to the row when the form is cancelled', async () => {
+            renderSection({ storage: 'encrypted', available: true });
+            await fireEvent.click(action('保護を外す'));
+            await fireEvent.click(action('キャンセル'));
+            await waitFor(() => expect(document.activeElement).toBe(action('保護を外す')));
+        });
+
+        it('moves focus to the message after a change', async () => {
+            const { container } = renderSection({ storage: 'plain', available: true });
+            await fireEvent.click(action('この端末に保存しない'));
+            await submit(container);
+            const message = await screen.findByRole('status');
+            await waitFor(() => expect(document.activeElement).toBe(message));
+        });
+
+        it('moves focus to the exported ncryptsec, and back to its row when closed', async () => {
+            const { container } = renderSection({ storage: 'plain', available: true });
+            await fireEvent.click(action('ncryptsec を書き出す'));
+            setInputValue(container.querySelector('#secretKeyNewPassword') as HTMLInputElement, 'new password');
+            setInputValue(container.querySelector('#secretKeyNewPasswordConfirm') as HTMLInputElement, 'new password');
+            await submit(container);
+            const result = await screen.findByRole('group', { name: '書き出した ncryptsec' });
+            await waitFor(() => expect(document.activeElement).toBe(result));
+
+            await fireEvent.click(action('閉じる'));
+            await waitFor(() => expect(document.activeElement).toBe(action('ncryptsec を書き出す')));
+        });
     });
 
     it('checks the new password before encrypting and then shows the new status', async () => {
@@ -332,7 +452,7 @@ describe('SettingsSecretKeySection', () => {
         it('stops unlocking with the passkey without a password', async () => {
             const { container, passkey } = renderWithPasskey(true);
             expect(screen.getByText('パスキーでも解除できます')).toBeTruthy();
-            await fireEvent.click(action('パスキーでの解除をやめる'));
+            await fireEvent.click(await screen.findByRole('button', { name: 'パスキーでの解除をやめる' }));
             expect(container.querySelector('#secretKeyCurrentPassword')).toBeNull();
             await submit(container);
 
@@ -407,7 +527,7 @@ describe('SettingsSecretKeySection', () => {
                 { storage: 'passkey', available: true },
                 vi.fn<SettingsSecretKeyStorage['change']>(async () => 'passkey_failed'),
             );
-            await fireEvent.click(action('パスワードでも解除できるようにする'));
+            await fireEvent.click(await screen.findByRole('button', { name: 'パスワードでも解除できるようにする' }));
             setInputValue(container.querySelector('#secretKeyNewPassword') as HTMLInputElement, 'new password');
             setInputValue(container.querySelector('#secretKeyNewPasswordConfirm') as HTMLInputElement, 'new password');
             await submit(container);

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount } from "svelte";
+    import { onMount, tick } from "svelte";
     import { _ } from "svelte-i18n";
     import { nip19 } from "nostr-tools";
     import Button from "../Button.svelte";
@@ -196,13 +196,33 @@
         }
     }
 
+    /** How long the list waits for the passkey check before showing without it. */
+    const PASSKEY_CHECK_WAIT_MS = 1500;
+    // The passkey rows sit between other rows, so the list waits for the check
+    // rather than moving a form the user may already have opened.
+    let passkeyChecked = $state(false);
+
     onMount(() => {
         let active = true;
-        void secretKeyStorage.passkey?.isSupported().then((supported) => {
-            if (active) passkeySupported = supported;
-        }).catch(() => undefined);
+        const showAnyway = setTimeout(() => {
+            passkeyChecked = true;
+        }, PASSKEY_CHECK_WAIT_MS);
+        const finish = (supported: boolean) => {
+            if (!active) return;
+            clearTimeout(showAnyway);
+            // A late answer is dropped instead of inserting rows under an open form.
+            if (!passkeyChecked) passkeySupported = supported;
+            passkeyChecked = true;
+        };
+        if (secretKeyStorage.passkey) {
+            void secretKeyStorage.passkey.isSupported().then(finish, () => finish(false));
+        } else {
+            clearTimeout(showAnyway);
+            passkeyChecked = true;
+        }
         return () => {
             active = false;
+            clearTimeout(showAnyway);
         };
     });
 
@@ -274,6 +294,27 @@
         clearExported();
         changedKey = null;
         action = next;
+    }
+
+    let rowButtons = $state<Partial<Record<Action, HTMLButtonElement>>>({});
+    let changedMessage = $state<HTMLElement | null>(null);
+    let exportResult = $state<HTMLElement | null>(null);
+
+    /** Moves focus off a control that is about to disappear, once it has. */
+    async function focusAfterUpdate(target: () => HTMLElement | null | undefined): Promise<void> {
+        await tick();
+        target()?.focus();
+    }
+
+    function closeForm(): void {
+        const closing = action;
+        selectAction(null);
+        if (closing) void focusAfterUpdate(() => rowButtons[closing]);
+    }
+
+    function closeExported(): void {
+        clearExported();
+        void focusAfterUpdate(() => rowButtons.export);
     }
 
     async function copyExported(): Promise<void> {
@@ -380,6 +421,7 @@
                 // The saved key did not change; only the result is shown.
                 resetForm();
                 action = null;
+                void focusAfterUpdate(() => exportResult);
                 return;
             }
             const error = await applyAction(selected);
@@ -393,6 +435,7 @@
             resetForm();
             action = null;
             statusVersion += 1;
+            void focusAfterUpdate(() => changedMessage);
         } catch {
             errorMessage = $_(isExport ? "settingsDialog.secret_key_export_failed" : "settingsDialog.secret_key_change_failed");
         } finally {
@@ -426,7 +469,7 @@
         </div>
 
         {#if changedKey}
-            <p class="secret-key-storage-changed" role="status">
+            <p class="secret-key-storage-changed" role="status" tabindex="-1" bind:this={changedMessage}>
                 {$_(changedKey)}
             </p>
         {/if}
@@ -541,7 +584,7 @@
                             shape="rounded"
                             className="secret-key-cancel"
                             disabled={isSaving}
-                            onClick={() => selectAction(null)}
+                            onClick={closeForm}
                         >
                             {$_("common.cancel")}
                         </Button>
@@ -566,6 +609,7 @@
         {#snippet actionRow(item: Action)}
             <li class="secret-key-action-item" class:expanded={action === item}>
                 <button
+                    bind:this={rowButtons[item]}
                     type="button"
                     class="secret-key-action secret-key-action-{item}"
                     class:danger={DANGER_ACTIONS.has(item)}
@@ -585,7 +629,7 @@
 
         {#if !status.available}
             <p class="setting-description">{$_("settingsDialog.secret_key_unavailable")}</p>
-        {:else}
+        {:else if passkeyChecked}
             {#if storageActions.length > 0}
                 <div class="secret-key-group">
                     <span id="secret-key-change-heading" class="secret-key-group-title">
@@ -604,7 +648,13 @@
                         {$_("settingsDialog.secret_key_backup_heading")}
                     </span>
                     {#if exportedNcryptsec}
-                        <div class="secret-key-export-result" role="group" aria-labelledby="secret-key-exported-label">
+                        <div
+                            class="secret-key-export-result"
+                            role="group"
+                            aria-labelledby="secret-key-exported-label"
+                            tabindex="-1"
+                            bind:this={exportResult}
+                        >
                             <span id="secret-key-exported-label" class="setting-label">
                                 {$_("settingsDialog.secret_key_exported")}
                             </span>
@@ -637,7 +687,7 @@
                                     variant="default"
                                     shape="rounded"
                                     className="secret-key-export-close"
-                                    onClick={clearExported}
+                                    onClick={closeExported}
                                 >
                                     {$_("settingsDialog.secret_key_export_close")}
                                 </Button>
@@ -684,6 +734,11 @@
     .secret-key-storage-changed {
         margin: 0;
         font-size: 0.875rem;
+    }
+
+    .secret-key-storage-changed:focus,
+    .secret-key-export-result:focus {
+        outline: none;
     }
 
     .secret-key-storage-buttons {
