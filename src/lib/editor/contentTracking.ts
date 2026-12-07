@@ -162,6 +162,7 @@ function collectBlockChanges(
     }> = [];
     let fullText = '';
     let hasExistingLinkMark = false;
+    let hasImageReplacement = false;
 
     block.node.forEach((node, relativePos) => {
         if (!node.isText || !node.text) {
@@ -210,16 +211,23 @@ function collectBlockChanges(
         const startDocPos = block.pos + 1 + matchStart;
         const endDocPos = block.pos + 1 + matchEnd;
 
-        if (enableImageConversion) {
+        if (enableImageConversion && imageNodeType) {
             const normalizedImageUrl = validateAndNormalizeImageUrl(cleanUrl);
-            if (normalizedImageUrl && imageNodeType) {
-                changes.push({
-                    type: 'replaceImage',
-                    from: startDocPos,
-                    to: endDocPos,
-                    imageUrl: normalizedImageUrl,
-                });
-                break;
+            if (normalizedImageUrl) {
+                // Convert at most one image URL per block per pass. Later
+                // image URLs stay plain text, but later ordinary URLs must
+                // still be linked: their existing link marks were already
+                // scheduled for removal above.
+                if (!hasImageReplacement) {
+                    hasImageReplacement = true;
+                    changes.push({
+                        type: 'replaceImage',
+                        from: startDocPos,
+                        to: endDocPos,
+                        imageUrl: normalizedImageUrl,
+                    });
+                }
+                continue;
             }
         }
 
