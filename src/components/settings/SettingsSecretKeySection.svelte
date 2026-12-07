@@ -776,6 +776,16 @@
         justify-content: flex-end;
     }
 
+    /* Button pads only some variants (not "danger"), and caps "default" at
+       100px: give every button here room for its label. */
+    .secret-key-storage-buttons :global(button) {
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: 100%;
+        padding: 8px 16px;
+        overflow-wrap: anywhere;
+    }
+
     .secret-key-storage-form {
         display: flex;
         flex-direction: column;
