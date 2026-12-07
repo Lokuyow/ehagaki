@@ -97,6 +97,35 @@ describe('live post eligibility on real documents', () => {
         expect(resolveLivePostEligibility(editorFor(document), false)).toBe(expected);
     });
 
+    it.each(cases)('descendants だけを持つドキュメントは正規のシリアライザと同値: %s', (_label, build) => {
+        const document = build();
+        const descendantsOnly = {
+            descendants: document.descendants.bind(document),
+        } as unknown as PMNode;
+        expect(resolveLivePostEligibility(editorFor(descendantsOnly), false)).toBe(
+            hasMedia(document) || Boolean(extractPostContentFromDoc(descendantsOnly).content.trim()),
+        );
+    });
+
+    it('段落以外のブロックに入れ子になったメディアでも投稿可能', () => {
+        const nestedSchema = new Schema({
+            nodes: {
+                doc: { content: 'block+' },
+                paragraph: { group: 'block', content: 'inline*' },
+                blockquote: { group: 'block', content: 'block+' },
+                text: { group: 'inline' },
+                image: { group: 'block', attrs: { src: { default: null } } },
+            },
+        });
+        const nested = nestedSchema.nodes.doc.create(null, [
+            nestedSchema.nodes.paragraph.create(),
+            nestedSchema.nodes.blockquote.create(null, [
+                nestedSchema.nodes.image.create({ src: 'https://example.com/a.png' }),
+            ]),
+        ]);
+        expect(resolveLivePostEligibility(editorFor(nested), false)).toBe(true);
+    });
+
     it('ギャラリーにメディアがあれば空ドキュメントでも投稿可能', () => {
         expect(resolveLivePostEligibility(editorFor(doc(p())), true)).toBe(true);
     });

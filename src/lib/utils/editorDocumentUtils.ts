@@ -376,6 +376,15 @@ function hasNonWhitespaceText(value: unknown): boolean {
     return typeof value === 'string' && /\S/.test(value);
 }
 
+function isMediaNode(node: PMNode): boolean {
+    return node.type.name === 'image' || node.type.name === 'video';
+}
+
+function hasSerializableEmojiShortcode(node: PMNode): boolean {
+    return normalizeEmojiShortcode(node.attrs?.shortcode).length > 0;
+}
+
+/** Short-circuiting child scan; `forEach` keeps lightweight test doubles working. */
 function someChildNode(node: PMNode, predicate: (child: PMNode) => boolean): boolean {
     if (typeof node.childCount === 'number' && typeof node.child === 'function') {
         for (let i = 0; i < node.childCount; i += 1) {
@@ -397,54 +406,35 @@ function someChildNode(node: PMNode, predicate: (child: PMNode) => boolean): boo
     return matched;
 }
 
+/*
+ * The predicates below answer "would extractPostContentFromDoc(doc).content
+ * contain a non-whitespace character?" without serializing the document.
+ * Keep them in step with extractInlineFragmentsWithEmoji / renderPostBlocks;
+ * src/test/unit/livePostEligibility.test.ts checks the equivalence.
+ */
 function isPostableInlineNode(child: PMNode): boolean {
-    if (child.isText) {
-        return hasNonWhitespaceText(child.text);
-    }
-
-    if (child.type.name === 'customEmoji') {
-        return normalizeEmojiShortcode(child.attrs?.shortcode).length > 0;
-    }
-
-    if (child.type.name === PROFILE_MENTION_NODE) {
-        return parseProfileMentionUri(child.attrs?.uri) !== null;
-    }
-
-    if (child.type.name === 'image' || child.type.name === 'video') {
-        return true;
-    }
-
+    if (child.isText) return hasNonWhitespaceText(child.text);
+    // A non-empty shortcode serializes as `:shortcode:` even when src is invalid.
+    if (child.type.name === 'customEmoji') return hasSerializableEmojiShortcode(child);
+    // serializeProfileMentionText emits the URI whenever it parses.
+    if (child.type.name === PROFILE_MENTION_NODE) return parseProfileMentionUri(child.attrs?.uri) !== null;
+    // Inline media is not serialized, but media anywhere makes a post eligible.
+    if (isMediaNode(child)) return true;
     return hasNonWhitespaceText(child.textContent);
 }
 
 function isPostableTopLevelNode(node: PMNode): boolean {
-    if (node.type.name === 'image' || node.type.name === 'video') {
-        return true;
-    }
-
-    if (node.type.name === 'paragraph') {
-        if (typeof node.childCount === 'number' || typeof node.forEach === 'function') {
-            return someChildNode(node, isPostableInlineNode);
-        }
-        return hasNonWhitespaceText(node.textContent);
-    }
-
-    if (node.type.name === 'customEmoji') {
-        return normalizeEmojiShortcode(node.attrs?.shortcode).length > 0;
-    }
-
+    if (isMediaNode(node)) return true;
+    if (node.type.name === 'paragraph') return someChildNode(node, isPostableInlineNode);
+    if (node.type.name === 'customEmoji') return hasSerializableEmojiShortcode(node);
     return false;
 }
 
 function documentHasMedia(doc: PMNode): boolean {
-    if (typeof doc.descendants !== 'function') {
-        return false;
-    }
-
     let hasEditorMedia = false;
     doc.descendants((node: PMNode) => {
         if (hasEditorMedia) return false;
-        if (node.type.name === 'image' || node.type.name === 'video') {
+        if (isMediaNode(node)) {
             hasEditorMedia = true;
             return false;
         }
@@ -453,34 +443,17 @@ function documentHasMedia(doc: PMNode): boolean {
     return hasEditorMedia;
 }
 
-function resolveEligibilityFromDescendants(doc: PMNode): boolean {
-    let eligible = false;
-    doc.descendants((node: PMNode) => {
-        if (eligible) return false;
-        if (node.type.name === 'image' || node.type.name === 'video') {
-            eligible = true;
-            return false;
-        }
-        if (node.type.name === 'paragraph' && hasNonWhitespaceText(node.textContent)) {
-            eligible = true;
-            return false;
-        }
-        if (node.type.name === 'customEmoji' && normalizeEmojiShortcode(node.attrs?.shortcode).length > 0) {
-            eligible = true;
-            return false;
-        }
-        return undefined;
-    });
-    return eligible;
-}
-
 function resolveDocumentPostEligibility(doc: PMNode): boolean {
     const cached = documentEligibilityCache.get(doc);
     if (cached !== undefined) return cached;
 
-    const eligible = (typeof doc.childCount !== 'number' && typeof doc.forEach !== 'function' && typeof doc.descendants === 'function')
-        ? resolveEligibilityFromDescendants(doc)
-        : (someChildNode(doc, isPostableTopLevelNode) || documentHasMedia(doc));
+    const canScanChildren = typeof doc.childCount === 'number' || typeof doc.forEach === 'function';
+    const eligible = canScanChildren
+        // Top-level scan first: typical text posts stop at the first paragraph.
+        // documentHasMedia then only catches media nested in other blocks.
+        ? someChildNode(doc, isPostableTopLevelNode) || documentHasMedia(doc)
+        // Documents exposing only descendants() use the canonical serializer.
+        : documentHasMedia(doc) || Boolean(extractPostContentFromDoc(doc).content.trim());
     documentEligibilityCache.set(doc, eligible);
     return eligible;
 }

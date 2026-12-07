@@ -255,6 +255,53 @@ describe('composer typing hot-path optimization', () => {
             expect(tracker.getCount()).toBe(0);
         });
 
+        it('太字で複数テキストノードに分割されたリンクでも、後続入力で余分な appendTransaction を発行しない', () => {
+            editor = createEditor({ content: '<p>https://example.com/<strong>bold</strong>/tail end</p>' });
+            expect(collectLinks(editor)).toEqual([
+                {
+                    text: 'https://example.com/bold/tail',
+                    href: 'https://example.com/bold/tail',
+                    from: 1,
+                    to: 30,
+                },
+            ]);
+            const tracker = trackNormalizedAppends(editor);
+
+            setCursor(editor, editor.state.doc.content.size - 1);
+            typeText(editor, 'ing');
+            expect(tracker.getCount()).toBe(0);
+            expect(collectLinks(editor)[0]?.href).toBe('https://example.com/bold/tail');
+        });
+
+        it('2 つのリンクの間の空白を消して 1 つの URL になると、1 つのリンクへまとめ直す', () => {
+            editor = createEditor({ content: '<p>https://a.example.com/x https://b.example.com</p>' });
+            expect(collectLinks(editor)).toHaveLength(2);
+            const space = 1 + 'https://a.example.com/x'.length;
+            editor.view.dispatch(editor.state.tr.delete(space, space + 1));
+
+            expect(collectLinks(editor)).toEqual([
+                {
+                    text: 'https://a.example.com/xhttps://b.example.com',
+                    href: 'https://a.example.com/xhttps://b.example.com',
+                    from: 1,
+                    to: 45,
+                },
+            ]);
+        });
+
+        it('URL の途中に空白を入れて短くなった場合、前半だけリンクし後半は再判定する', () => {
+            editor = createEditor({ content: '<p>https://example.com/abc</p>' });
+            const tracker = trackNormalizedAppends(editor);
+            const pos = 1 + 'https://example.com/'.length;
+            editor.view.dispatch(editor.state.tr.insertText(' ', pos));
+
+            expect(tracker.getCount()).toBe(1);
+            expect(collectLinks(editor)).toEqual([
+                { text: 'https://example.com/', href: 'https://example.com/', from: 1, to: 21 },
+            ]);
+            expect(editor.getText()).toBe('https://example.com/ abc');
+        });
+
         it('enableAutoLink が false でも画像 URL 変換は動作する', () => {
             editor = createEditor({ enableAutoLink: false, imageConversion: true, content: '<p></p>' });
             typeText(editor, 'https://example.com/pic.png');

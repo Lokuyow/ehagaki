@@ -146,65 +146,56 @@ interface LinkSpan {
     mark: PMMark;
 }
 
-interface BlockChanges {
+/** Changes collected for all affected blocks before one transaction applies them. */
+interface PendingLinkAndImageChanges {
     removeMarks: Array<{ from: number; to: number }>;
     addMarks: LinkSpan[];
     replaceImages: Array<{ from: number; to: number; imageUrl: string }>;
 }
 
-function appendLinkSpanDiff(
+function linkSpanKey(span: LinkSpan): string {
+    return `${span.from}:${span.to}`;
+}
+
+/**
+ * Schedules only the link mark changes that differ between the block's
+ * current links and the URLs detected in its text. Unchanged links produce
+ * no steps, so typing next to a URL does not dispatch a follow-up transaction.
+ *
+ * Existing spans never overlap (adjacent equal marks are merged), so a range
+ * identifies at most one existing span.
+ */
+function collectLinkSpanDiff(
     existingLinks: LinkSpan[],
     desiredLinks: LinkSpan[],
-    target: BlockChanges
+    target: PendingLinkAndImageChanges
 ): void {
-    let existingIndex = 0;
-    let desiredIndex = 0;
+    const existingByRange = new Map(existingLinks.map((span) => [linkSpanKey(span), span]));
+    const kept = new Set<LinkSpan>();
 
-    while (existingIndex < existingLinks.length && desiredIndex < desiredLinks.length) {
-        const existing = existingLinks[existingIndex]!;
-        const desired = desiredLinks[desiredIndex]!;
-
-        if (
-            existing.from === desired.from &&
-            existing.to === desired.to &&
-            existing.mark.eq(desired.mark)
-        ) {
-            existingIndex += 1;
-            desiredIndex += 1;
-            continue;
-        }
-
-        if (
-            existing.from < desired.from ||
-            (existing.from === desired.from && existing.to <= desired.to)
-        ) {
-            target.removeMarks.push({ from: existing.from, to: existing.to });
-            existingIndex += 1;
+    for (const desired of desiredLinks) {
+        const existing = existingByRange.get(linkSpanKey(desired));
+        if (existing && existing.mark.eq(desired.mark)) {
+            kept.add(existing);
         } else {
             target.addMarks.push(desired);
-            desiredIndex += 1;
         }
     }
 
-    while (existingIndex < existingLinks.length) {
-        const existing = existingLinks[existingIndex]!;
-        target.removeMarks.push({ from: existing.from, to: existing.to });
-        existingIndex += 1;
-    }
-
-    while (desiredIndex < desiredLinks.length) {
-        target.addMarks.push(desiredLinks[desiredIndex]!);
-        desiredIndex += 1;
+    for (const existing of existingLinks) {
+        if (!kept.has(existing)) {
+            target.removeMarks.push({ from: existing.from, to: existing.to });
+        }
     }
 }
 
-function collectBlockChanges(
+function collectPendingLinkAndImageChanges(
     block: TextBlockRange,
     linkMark: NonNullable<import('@tiptap/pm/model').Schema['marks']['link']>,
     imageNodeType: import('@tiptap/pm/model').NodeType | undefined,
     enableAutoLink: boolean,
     enableImageConversion: boolean,
-    target: BlockChanges
+    target: PendingLinkAndImageChanges
 ): void {
     const existingLinks: LinkSpan[] = [];
     const desiredLinks: LinkSpan[] = [];
@@ -319,7 +310,7 @@ function collectBlockChanges(
     }
 
     if (enableAutoLink) {
-        appendLinkSpanDiff(existingLinks, desiredLinks, target);
+        collectLinkSpanDiff(existingLinks, desiredLinks, target);
     }
 }
 
@@ -370,7 +361,8 @@ function processImageUrl(
  * テキスト中のURLと画像URLを検出し、動的にリンク化・画像ノード変換を行う関数
  * 
  * 機能:
- * 1. 既存のリンクマークを削除（動的な再評価を可能にする）
+ * 1. 既存のリンクマークと検出したURLを比較し、差分だけリンクを解除・追加する
+ *    （URLの編集による動的な再評価。差分がなければ null を返す）
  * 2. URLパターンを検出してリンクマークを追加（Tiptap Link拡張の検証ルールを使用）
  * 3. 画像URLを画像ノードに変換
  * 
@@ -389,14 +381,14 @@ function processUrlsAndImages(
 
     // ProseMirror重要仕様: 走査中にドキュメント構造を変更すると
     // 位置がずれるため、まず変更内容を収集してから一括適用する
-    const changes: BlockChanges = {
+    const changes: PendingLinkAndImageChanges = {
         removeMarks: [],
         addMarks: [],
         replaceImages: [],
     };
 
     for (const block of affectedBlocks) {
-        collectBlockChanges(
+        collectPendingLinkAndImageChanges(
             block,
             linkMark,
             imageNodeType,
@@ -451,8 +443,7 @@ function processUrlsAndImages(
  * 責務:
  * 1. ハッシュタグの装飾 (HashtagDecorationPlugin)
  * 2. URL/画像URLの動的変換 (LinkAndImageConversionPlugin)
- *    - 既存のリンクマークを削除して動的に再評価（URL判定解除）
- *    - URLをリンクマークに変換（動的なURL判定）
+ *    - 既存のリンクマークと検出URLの差分だけを更新（URL判定・判定解除）
  *    - 画像URLを画像ノードに変換
  * 3. コンテンツ変更の追跡・通知 (ContentUpdatePlugin)
  * 
@@ -538,8 +529,7 @@ export const ContentTrackingExtension = Extension.create<ContentTrackingOptions>
             ] : []),
 
             // Plugin 2: URL/画像URLの動的変換
-            // - 既存のリンクマークを削除して動的に再評価（URL判定解除）
-            // - URLをリンクマークに変換（動的なURL判定）
+            // - 既存のリンクマークと検出URLの差分だけを更新（URL判定・判定解除）
             // - 画像URLを画像ノードに変換
             // ProseMirror appendTransaction: 他のトランザクション後に追加処理を実行
             ...(options.enableAutoLink || options.enableImageConversion ? [
@@ -576,8 +566,7 @@ export const ContentTrackingExtension = Extension.create<ContentTrackingOptions>
                         const enableImageConversionForThisTr = !isPaste;
 
                         // URL/画像URL処理を実行
-                        // - 既存のリンクマークを削除して動的に再評価
-                        // - URLをリンクマークに変換（Tiptap Link拡張の検証ルールを適用）
+                        // - 既存リンクと検出URLの差分だけを更新（Tiptap Link拡張の検証ルールを適用）
                         // - 画像URLを画像ノードに変換（ペースト時はスキップ）
                         const resultTr = processUrlsAndImages(
                             newState,
