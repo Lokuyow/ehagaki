@@ -9,6 +9,7 @@
         NIP49_MIN_PASSWORD_LENGTH,
     } from "../../lib/auth/nip49";
     import { appendPasskeyErrorDetail, splitPasskeyErrorDetail } from "../../lib/auth/passkeyErrorDetail";
+    import { tryCopyToClipboard } from "../../lib/utils/clipboardUtils";
     import type {
         SettingsSecretKeyStorage,
         SettingsSecretKeyStorageChange,
@@ -33,7 +34,8 @@
         | "add-password"
         | "passkey-decrypt"
         | "passkey-enable"
-        | "passkey-disable";
+        | "passkey-disable"
+        | "export";
 
     const ACTIONS: Record<Action, {
         labelKey: string;
@@ -118,6 +120,12 @@
             needsNewPassword: false,
             hintKey: "settingsDialog.secret_key_passkey_disable_hint",
         },
+        // The passwords and the hint depend on how the key is saved; see below.
+        export: {
+            labelKey: "settingsDialog.secret_key_export",
+            needsCurrentPassword: false,
+            needsNewPassword: true,
+        },
     };
 
     const ACTIONS_BY_STORAGE: Record<string, Action[]> = {
@@ -160,7 +168,13 @@
         return status?.storage === "encrypted" && (secretKeyStorage.passkey?.has(pubkeyHex) ?? false);
     });
     let passkeySupported = $state(false);
+    // Exporting does not change the storage, so it comes after the changes.
     let actions = $derived.by((): Action[] => {
+        const storageActions = storageChangeActions();
+        return storageActions.length > 0 ? [...storageActions, "export"] : storageActions;
+    });
+
+    function storageChangeActions(): Action[] {
         const base = status ? (ACTIONS_BY_STORAGE[status.storage] ?? []) : [];
         if (status?.storage === "plain" || status?.storage === "none") {
             return passkeySupported ? [...base, "protect-passkey"] : base;
@@ -168,7 +182,7 @@
         if (status?.storage !== "encrypted") return base;
         if (hasPasskey) return [...base, "passkey-only", "passkey-disable"];
         return passkeySupported ? [...base, "passkey-enable", "passkey-only"] : base;
-    });
+    }
 
     onMount(() => {
         let active = true;
@@ -191,14 +205,32 @@
     let errorMessage = $state("");
     /** The message shown after the last change, if any. */
     let changedKey = $state<string | null>(null);
+    /** Exporting an encrypted key: encrypt it with another password instead of returning it as saved. */
+    let exportWithOtherPassword = $state(false);
+    /** The ncryptsec written out last; kept only while its result is shown. */
+    let exportedNcryptsec = $state("");
+    let showExported = $state(false);
+    let copyMessageKey = $state<string | null>(null);
 
     let selected = $derived(action ? ACTIONS[action] : null);
+    let isExport = $derived(action === "export");
+    // Exporting is checked like changing the storage: the saved ncryptsec's
+    // password, the passkey, or the nsec typed again for an unsaved key.
+    let needsCurrentPassword = $derived(
+        isExport ? status?.storage === "encrypted" : !!selected?.needsCurrentPassword,
+    );
+    let needsNewPassword = $derived(
+        isExport ? status?.storage !== "encrypted" || exportWithOtherPassword : !!selected?.needsNewPassword,
+    );
+    let hintKey = $derived(
+        isExport ? `settingsDialog.secret_key_export_hint_${status?.storage}` : selected?.hintKey,
+    );
     // An unsaved key is saved again only with the nsec typed, so "not saved"
     // is never a way around a password or passkey that protected it.
     let needsSecretKey = $derived(
-        status?.storage === "none" && !!selected?.storage && selected.storage !== "none",
+        status?.storage === "none" && (isExport || (!!selected?.storage && selected.storage !== "none")),
     );
-    let needsPassword = $derived(!!selected && (selected.needsCurrentPassword || selected.needsNewPassword));
+    let needsPassword = $derived(!!selected && (needsCurrentPassword || needsNewPassword));
     let npub = $derived.by(() => {
         try {
             return nip19.npubEncode(pubkeyHex);
@@ -215,22 +247,38 @@
         passwordConfirm = "";
         showPassword = false;
         errorMessage = "";
+        exportWithOtherPassword = false;
+    }
+
+    function clearExported(): void {
+        exportedNcryptsec = "";
+        showExported = false;
+        copyMessageKey = null;
     }
 
     function selectAction(next: Action | null): void {
         if (isSaving) return;
         resetForm();
+        clearExported();
         changedKey = null;
         action = next;
+    }
+
+    async function copyExported(): Promise<void> {
+        if (!exportedNcryptsec) return;
+        const copied = await tryCopyToClipboard(exportedNcryptsec, "ncryptsec");
+        copyMessageKey = copied
+            ? "settingsDialog.secret_key_export_copied"
+            : "settingsDialog.secret_key_export_copy_failed";
     }
 
     function validate(): string | null {
         if (!selected) return null;
         if (needsSecretKey && !secretKeyInput.trim()) return $_("loginDialog.secret_key_required");
-        if (selected.needsCurrentPassword && !currentPassword) {
+        if (needsCurrentPassword && !currentPassword) {
             return $_("loginDialog.password_required");
         }
-        if (!selected.needsNewPassword) return null;
+        if (!needsNewPassword) return null;
         if (!password) return $_("loginDialog.password_required");
         if (!isNip49PasswordLongEnough(password)) {
             return $_("loginDialog.password_too_short", { values: { min: NIP49_MIN_PASSWORD_LENGTH } });
@@ -258,7 +306,7 @@
             return $_("loginDialog.password_too_short", { values: { min: NIP49_MIN_PASSWORD_LENGTH } });
         }
         if (code === "secret_key_unavailable") return $_("settingsDialog.secret_key_unavailable");
-        return $_("settingsDialog.secret_key_change_failed");
+        return $_(isExport ? "settingsDialog.secret_key_export_failed" : "settingsDialog.secret_key_change_failed");
     }
 
     async function applyAction(selection: NonNullable<typeof selected>): Promise<string | undefined> {
@@ -272,10 +320,25 @@
         if (!selection.storage) return "error_saving";
         return secretKeyStorage.change(pubkeyHex, {
             storage: selection.storage,
-            ...(selection.needsNewPassword ? { password } : {}),
-            ...(selection.needsCurrentPassword ? { currentPassword } : {}),
-            ...(needsSecretKey ? { secretKey: secretKeyInput.trim() } : {}),
+            ...credentials(),
         });
+    }
+
+    function credentials(): { password?: string; currentPassword?: string; secretKey?: string } {
+        return {
+            ...(needsNewPassword ? { password } : {}),
+            ...(needsCurrentPassword ? { currentPassword } : {}),
+            ...(needsSecretKey ? { secretKey: secretKeyInput.trim() } : {}),
+        };
+    }
+
+    async function exportKey(): Promise<string | undefined> {
+        const result = await secretKeyStorage.exportNcryptsec(pubkeyHex, credentials());
+        if ("error" in result) return result.error;
+        exportedNcryptsec = result.ncryptsec;
+        showExported = false;
+        copyMessageKey = null;
+        return undefined;
     }
 
     async function handleSubmit(event: Event): Promise<void> {
@@ -290,6 +353,17 @@
         isSaving = true;
         errorMessage = "";
         try {
+            if (isExport) {
+                const error = await exportKey();
+                if (error) {
+                    errorMessage = resolveErrorMessage(error);
+                    return;
+                }
+                // The saved key did not change; only the result is shown.
+                resetForm();
+                action = null;
+                return;
+            }
             const error = await applyAction(selected);
             if (error) {
                 errorMessage = resolveErrorMessage(error);
@@ -302,7 +376,7 @@
             action = null;
             statusVersion += 1;
         } catch {
-            errorMessage = $_("settingsDialog.secret_key_change_failed");
+            errorMessage = $_(isExport ? "settingsDialog.secret_key_export_failed" : "settingsDialog.secret_key_change_failed");
         } finally {
             isSaving = false;
         }
@@ -339,6 +413,52 @@
             </p>
         {/if}
 
+        {#if exportedNcryptsec}
+            <div class="secret-key-export-result">
+                <span id="secret-key-exported-label" class="setting-label">
+                    {$_("settingsDialog.secret_key_exported")}
+                </span>
+                <p
+                    class="secret-key-exported-value"
+                    class:hidden-value={!showExported}
+                    aria-labelledby="secret-key-exported-label"
+                >
+                    {showExported ? exportedNcryptsec : $_("settingsDialog.secret_key_exported_hidden")}
+                </p>
+                <p class="setting-description">{$_("settingsDialog.secret_key_export_password_warning")}</p>
+                <div class="secret-key-storage-buttons">
+                    <Button
+                        variant="default"
+                        shape="rounded"
+                        className="secret-key-export-toggle"
+                        aria-pressed={showExported}
+                        onClick={() => (showExported = !showExported)}
+                    >
+                        {$_(showExported ? "settingsDialog.secret_key_export_hide" : "settingsDialog.secret_key_export_show")}
+                    </Button>
+                    <Button
+                        variant="default"
+                        shape="rounded"
+                        className="secret-key-export-copy"
+                        onClick={() => void copyExported()}
+                    >
+                        {$_("settingsDialog.secret_key_export_copy")}
+                    </Button>
+                    <Button
+                        variant="default"
+                        shape="rounded"
+                        className="secret-key-export-close"
+                        onClick={clearExported}
+                    >
+                        {$_("settingsDialog.secret_key_export_close")}
+                    </Button>
+                </div>
+                {#if copyMessageKey}
+                    <p class="secret-key-export-copy-status" role="status">{$_(copyMessageKey)}</p>
+                {/if}
+            </div>
+        {/if}
+
         {#if !status.available}
             <p class="setting-description">{$_("settingsDialog.secret_key_unavailable")}</p>
         {:else if actions.length > 0}
@@ -361,8 +481,8 @@
 
         {#if selected && status.available}
             <form class="secret-key-storage-form" novalidate onsubmit={handleSubmit}>
-                {#if selected.hintKey}
-                    <p class="setting-description secret-key-storage-hint">{$_(selected.hintKey)}</p>
+                {#if hintKey}
+                    <p class="setting-description secret-key-storage-hint">{$_(hintKey)}</p>
                 {/if}
                 {#if needsSecretKey}
                     <label class="secret-key-field">
@@ -392,7 +512,7 @@
                         aria-hidden="true"
                     />
                 {/if}
-                {#if selected.needsCurrentPassword}
+                {#if needsCurrentPassword}
                     <label class="secret-key-field">
                         <span>{$_("settingsDialog.secret_key_current_password")}</span>
                         <input
@@ -406,7 +526,26 @@
                         />
                     </label>
                 {/if}
-                {#if selected.needsNewPassword}
+                {#if isExport && status.storage === "encrypted"}
+                    <label class="secret-key-show-password">
+                        <input
+                            type="checkbox"
+                            class="secret-key-export-other-password"
+                            disabled={isSaving}
+                            bind:checked={exportWithOtherPassword}
+                            onchange={() => {
+                                password = "";
+                                passwordConfirm = "";
+                                errorMessage = "";
+                            }}
+                        />
+                        {$_("settingsDialog.secret_key_export_other_password")}
+                    </label>
+                {/if}
+                {#if needsNewPassword}
+                    {#if isExport}
+                        <p class="setting-description">{$_("settingsDialog.secret_key_export_password_warning")}</p>
+                    {/if}
                     <label class="secret-key-field">
                         <span>{$_("settingsDialog.secret_key_new_password")}</span>
                         <input
@@ -544,6 +683,36 @@
         display: flex;
         align-items: center;
         gap: 6px;
+    }
+
+    .secret-key-export-result {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+        padding: 10px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+    }
+
+    .secret-key-exported-value {
+        margin: 0;
+        font-family: monospace;
+        font-size: 0.875rem;
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+        user-select: all;
+    }
+
+    .secret-key-exported-value.hidden-value {
+        color: var(--text-muted);
+        font-family: inherit;
+        user-select: none;
+    }
+
+    .secret-key-export-copy-status {
+        margin: 0;
+        font-size: 0.875rem;
     }
 
     .visually-hidden-username {

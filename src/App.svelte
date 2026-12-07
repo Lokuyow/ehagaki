@@ -1160,6 +1160,10 @@
       });
       return result.success ? undefined : (result.error ?? "error_saving");
     },
+    exportNcryptsec: async (pubkeyHex, options) => {
+      const result = await authService.exportNcryptsec(pubkeyHex, options);
+      return result.success ? { ncryptsec: result.ncryptsec } : { error: result.error };
+    },
     passkey: {
       isSupported: () => authService.isPasskeyUnlockSupported(),
       has: (pubkeyHex) => authService.hasPasskeyUnlock(pubkeyHex),

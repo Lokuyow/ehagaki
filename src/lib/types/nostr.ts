@@ -69,6 +69,11 @@ export interface AuthResult {
     pubkeyHex?: string;
 }
 
+/** The account's key written out as an ncryptsec, or why it could not be. */
+export type NcryptsecExportResult =
+    | { success: true; ncryptsec: string }
+    | { success: false; error: string };
+
 export interface PublicKeyData {
     hex: string;
     npub: string;

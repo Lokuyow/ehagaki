@@ -281,6 +281,77 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
         expect(first.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBe(stored);
     });
 
+    it('exports the saved ncryptsec after checking the current password, or re-encrypts it', async () => {
+        const tab = createTab();
+        const account = createAccount();
+        await tab.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD });
+        const stored = tab.localStorage.getItem(getNsecStorageKey(account.pubkey))!;
+
+        await expect(tab.service.exportNcryptsec(account.pubkey, {}))
+            .resolves.toEqual({ success: false, error: 'wrong_password' });
+        await expect(tab.service.exportNcryptsec(account.pubkey, { currentPassword: 'wrong password' }))
+            .resolves.toEqual({ success: false, error: 'wrong_password' });
+        await expect(tab.service.exportNcryptsec(account.pubkey, { currentPassword: PASSWORD }))
+            .resolves.toEqual({ success: true, ncryptsec: stored });
+
+        const reencrypted = await tab.service.exportNcryptsec(account.pubkey, {
+            currentPassword: PASSWORD,
+            password: 'other password',
+        });
+        if (!reencrypted.success) throw new Error(reencrypted.error);
+        expect(reencrypted.ncryptsec).not.toBe(stored);
+        expect(readNcryptsecParams(reencrypted.ncryptsec)?.keySecurityByte).toBe(readNcryptsecParams(stored)?.keySecurityByte);
+        expect(nip19.nsecEncode(await tab.codec.decrypt(reencrypted.ncryptsec, 'other password'))).toBe(account.nsec);
+        // Exporting never changes the saved key.
+        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBe(stored);
+        expectConsoleCallsNotToContain(consoleSpies(tab.deps.console!), [account.nsec, stored, PASSWORD]);
+    });
+
+    it('exports a plain key encrypted with a new password and keeps it saved as it was', async () => {
+        const tab = createTab();
+        const account = createAccount();
+        await tab.service.authenticateWithNsec(account.nsec);
+
+        await expect(tab.service.exportNcryptsec(account.pubkey, { password: 'short' }))
+            .resolves.toEqual({ success: false, error: 'password_too_short' });
+        const exported = await tab.service.exportNcryptsec(account.pubkey, { password: PASSWORD });
+        if (!exported.success) throw new Error(exported.error);
+        expect(exported.ncryptsec).toMatch(/^ncryptsec1/);
+        expect(readNcryptsecParams(exported.ncryptsec)?.keySecurityByte).toBe(0x00);
+        expect(nip19.nsecEncode(await tab.codec.decrypt(exported.ncryptsec, PASSWORD))).toBe(account.nsec);
+        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBe(account.nsec);
+        expect(tab.service.getSecretKeyStatus(account.pubkey)).toEqual({ storage: 'plain', available: true });
+    });
+
+    it('exports an unsaved key only with its nsec typed, so "not saved" is no way around a password', async () => {
+        const tab = createTab();
+        const account = createAccount();
+        const other = createAccount();
+        await tab.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD });
+        await tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'none' });
+
+        await expect(tab.service.exportNcryptsec(account.pubkey, { password: 'new password' }))
+            .resolves.toEqual({ success: false, error: 'secret_key_required' });
+        await expect(tab.service.exportNcryptsec(account.pubkey, { password: 'new password', secretKey: other.nsec }))
+            .resolves.toEqual({ success: false, error: 'identity_mismatch' });
+        const exported = await tab.service.exportNcryptsec(account.pubkey, {
+            password: 'new password',
+            secretKey: account.nsec,
+        });
+        expect(exported).toMatchObject({ success: true });
+        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+    });
+
+    it('needs the key in memory to export it', async () => {
+        const first = createTab();
+        const account = createAccount();
+        await first.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD });
+
+        const reloaded = createTab(first.localStorage);
+        await expect(reloaded.service.exportNcryptsec(account.pubkey, { currentPassword: PASSWORD }))
+            .resolves.toEqual({ success: false, error: 'secret_key_unavailable' });
+    });
+
     it('refuses NIP-49 logins without a codec', async () => {
         const deps = createMockDependencies();
         const service = new AuthService({ ...deps, keyManager: new KeyManager({ localStorage: deps.localStorage! }) as never });
