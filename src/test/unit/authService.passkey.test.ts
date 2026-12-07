@@ -237,6 +237,24 @@ describe('AuthService: passkey-only storage', () => {
         expectConsoleCallsNotToContain(consoleSpies(tab.deps.console!), [account.nsec]);
     });
 
+    it('asks for the passkey before exporting a passkey-only key', async () => {
+        const passkeys = createFakePasskeys();
+        const tab = createTab(undefined, passkeys);
+        const account = createAccount();
+        await tab.service.authenticateWithNsec(account.nsec, { storage: 'passkey' });
+
+        passkeys.unlock.mockResolvedValueOnce({ ok: false, error: 'passkey_cancelled' } as never);
+        await expect(tab.service.exportNcryptsec(account.pubkey, { password: PASSWORD }))
+            .resolves.toEqual({ success: false, error: 'passkey_cancelled' });
+
+        const exported = await tab.service.exportNcryptsec(account.pubkey, { password: PASSWORD });
+        expect(passkeys.unlock).toHaveBeenCalledTimes(2);
+        if (!exported.success) throw new Error(exported.error);
+        expect(nip19.nsecEncode(await createTestCodec().decrypt(exported.ncryptsec, PASSWORD))).toBe(account.nsec);
+        expect(tab.service.getSecretKeyStatus(account.pubkey)).toEqual({ storage: 'passkey', available: true });
+        expectConsoleCallsNotToContain(consoleSpies(tab.deps.console!), [account.nsec, PASSWORD]);
+    });
+
     it('takes the typed nsec instead of the passkey without changing the storage', async () => {
         const passkeys = createFakePasskeys();
         const first = createTab(undefined, passkeys);

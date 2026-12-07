@@ -5,7 +5,7 @@ description: nsec を平文で localStorage に保存している現状を見直
 
 # 秘密鍵の保存方式の設計（NIP-49）
 
-nsec でログインしたときの秘密鍵の保存方式を見直す設計メモです。[ログイン処理の構成と切り出し方針](AUTH_ARCHITECTURE.md#この後の手順)の「監査と改善」の1項目にあたります。まだ実装していません。
+nsec でログインしたときの秘密鍵の保存方式を見直す設計メモです。[ログイン処理の構成と切り出し方針](AUTH_ARCHITECTURE.md#この後の手順)の「監査と改善」の1項目にあたります。実装の段階は[段階](#段階)を見てください。
 
 次の3つを加えます。
 
@@ -251,6 +251,21 @@ PRF に対応するかは、ブラウザ、OS、パスキーの保存先の組�
 - パスワードの入力欄には、ログインダイアログと同じく `autocomplete`（`new-password` / `current-password`）と、npub を値に持つ見えない username の入力を付ける。
 - 変更した後と、取り消した後は、入力したパスワードを消す。
 
+#### ncryptsec の書き出し
+
+どの方式でも「ncryptsec を書き出す」を出し、バックアップやほかのクライアントへの移行のために `ncryptsec1…` を取り出せるようにします。この端末での保存方式は変えません。書き出しで保護を回り道できないよう、確かめ方は保存方式の変更と同じにします。
+
+| 今の方式 | 確かめ方 | 書き出すもの |
+| --- | --- | --- |
+| 暗号化して保存 | 今のパスワード | 保存している ncryptsec をそのまま。「別のパスワードで暗号化して書き出す」を選んだときは、新しいパスワードで暗号化し直す（`KEY_SECURITY_BYTE` は元の値を引き継ぐ） |
+| 暗号化せずに保存 | なし（鍵は平文で保存している） | 新しいパスワードで暗号化したもの（`KEY_SECURITY_BYTE` は `0x00`） |
+| パスキーで保護して保存 | 先にパスキー | 同上 |
+| 保存していない | nsec を入力し直す | 同上 |
+
+- 書き出した ncryptsec は、覗き見を防ぐため初めは隠し、「表示する」を押したときだけ表示する。「コピーする」は表示しなくても使える。
+- 別の操作を選んだときや「閉じる」を押したときは、書き出した ncryptsec を画面から消す。入力したパスワードは書き出した後に消す。
+- パスワードを忘れると取り出せないこと、ncryptsec とパスワードを別々に保管することを案内する。
+
 ### アカウント一覧
 
 nsec のアカウントの表示の横に、暗号化したアカウントには「暗号化して保存」を、パスキーだけで保護したアカウントには「パスキーで保護」を、鍵を保存していないアカウントには「鍵を保存していません」を表示します。
@@ -284,6 +299,7 @@ type SecretKeyStorageMode = 'encrypted' | 'plain' | 'passkey' | 'none';
 - `unlockAccount(pubkey, password)`：復号した鍵をこのタブに覚えるだけで、セッションは変えない。そのあと復元か切り替えをすると、その鍵でログインする。
 - `changeSecretKeyStorage(pubkey, { storage, password?, currentPassword?, displayName? })`：保護する、変更する、外す、保存しない、パスキーだけにするをまとめる。
 - `unlockAccountWithSecretKey(pubkey, nsec)`：パスキーだけで保護したアカウントに、入力した nsec を覚える。保存方式は変えない。
+- `exportNcryptsec(pubkey, { password?, currentPassword?, secretKey? })`：鍵を ncryptsec として返す。保存方式は変えない（[ncryptsec の書き出し](#ncryptsec-の書き出し)）。
 
 失敗の理由（`AuthResult.error`）は、`wrong_password`、`invalid_ncryptsec`、`ncryptsec_cost_too_high`、`identity_mismatch`、`nip49_failed`、`nip49_unavailable`、`password_too_short`、`secret_key_unavailable`、`not_locked`、`error_saving` です。
 
@@ -296,7 +312,8 @@ type SecretKeyStorageMode = 'encrypted' | 'plain' | 'passkey' | 'none';
 | 3（実装済み） | 設定画面の操作（保護する、変更する、外す、保存しない） |
 | 4（実装済み） | パスキー（WebAuthn の PRF 拡張）でのロック解除。PRF の出力から鍵を包む鍵を作り、ncryptsec とは別に包んだ鍵を保存する。パスワードでの解除も残す（[パスキーでの解除](#パスキーでの解除)） |
 | 5（実装済み） | パスキーだけでの保護。ログインダイアログと設定から選ぶ |
-| 後で | ncryptsec の書き出し（バックアップ用）、一定時間でロックし直す機能 |
+| 6（実装済み） | ncryptsec の書き出し（バックアップ用）。設定画面から、今のパスワードかパスキー、または nsec で確かめてから書き出す |
+| 後で | 一定時間でロックし直す機能 |
 
 ## テスト
 

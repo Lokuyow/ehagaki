@@ -18,6 +18,11 @@ export interface SettingsSecretKeyStorage {
     getStatus(pubkeyHex: string): import("../appSecretKeyUnlockController").SecretKeyStatus;
     /** Resolves with an error code, or undefined once the change is saved. */
     change(pubkeyHex: string, options: SettingsSecretKeyStorageChange): Promise<string | undefined>;
+    /** Writes the key out as an ncryptsec without changing how it is saved. */
+    exportNcryptsec(
+        pubkeyHex: string,
+        options: Omit<SettingsSecretKeyStorageChange, "storage">,
+    ): Promise<{ ncryptsec: string } | { error: string }>;
     /** Passkey protection of the key, with or without a password; absent where it is not offered. */
     passkey?: {
         /** False when this browser clearly cannot use the PRF extension. */

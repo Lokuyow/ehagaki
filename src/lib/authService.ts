@@ -1,6 +1,6 @@
 import { buildManagedRestoreCandidates } from './authManagedRestoreUtils';
 import { isHex64, isLowerHex64 } from './utils/nostrHexUtils';
-import type { AuthResult, AuthServiceDependencies } from './types';
+import type { AuthResult, AuthServiceDependencies, NcryptsecExportResult } from './types';
 import type { AccountManager } from './accountManager';
 import {
     ACTIVE_NIP07_STARTUP_IDENTITY_READ_TIMEOUT_MS,
@@ -439,6 +439,75 @@ export class AuthService {
                 reason: 'unexpected',
             });
             return { success: false, error: 'error_saving' };
+        }
+    }
+
+    /**
+     * Writes the account's key out as an ncryptsec for a backup or another
+     * client. The key must be in this tab's memory, and the saved key does not
+     * change. The same checks as {@link changeSecretKeyStorage} apply, so a
+     * backup with a new password is never a way around the protection: an
+     * encrypted key needs `currentPassword` (and is returned as saved unless
+     * `password` is given), a passkey-only key asks for the passkey, and a key
+     * that is not saved needs the nsec as `secretKey`. Other keys are
+     * encrypted with `password`.
+     */
+    async exportNcryptsec(
+        pubkeyHex: string,
+        options: {
+            /** The password to encrypt with; for an encrypted key, only to use another one. */
+            password?: string;
+            /** The password of the saved ncryptsec. */
+            currentPassword?: string;
+            /** The nsec typed again, when the key is not saved. */
+            secretKey?: string;
+        },
+    ): Promise<NcryptsecExportResult> {
+        if (!this.runtime.localNsecAuthEnabled) {
+            return { success: false, error: 'local-nsec-auth-disabled' };
+        }
+        if (this.accountManager?.getAccountType(pubkeyHex) !== 'nsec') {
+            return { success: false, error: 'account_not_found' };
+        }
+
+        const { keyManager } = this.runtime;
+        try {
+            const secretKey = this.readKeyInMemory(pubkeyHex);
+            if (!secretKey) return { success: false, error: 'secret_key_unavailable' };
+
+            const stored = keyManager.readStoredKey(pubkeyHex);
+            if (stored.status === 'error') return { success: false, error: 'credential_read_failed' };
+            const current = this.storedKeyStorageMode(pubkeyHex, stored);
+
+            let keySecurityByte: Nip49KeySecurityByte = NIP49_KEY_SECURITY_BYTE_INSECURE;
+            if (stored.status === 'encrypted') {
+                const confirmed = await this.decryptForAccount(
+                    pubkeyHex,
+                    stored.ncryptsec,
+                    options.currentPassword ?? '',
+                );
+                if (!confirmed.ok) return { success: false, error: confirmed.error };
+                if (!options.password) return { success: true, ncryptsec: stored.ncryptsec };
+                const previous = readNcryptsecParams(stored.ncryptsec)?.keySecurityByte;
+                if (isKeySecurityByte(previous)) keySecurityByte = previous;
+            } else if (current === 'passkey') {
+                const confirmed = await this.confirmWithPasskey(pubkeyHex);
+                if (confirmed) return { success: false, error: confirmed };
+            } else if (current === 'none') {
+                const confirmed = this.confirmWithSecretKey(pubkeyHex, options.secretKey);
+                if (confirmed) return { success: false, error: confirmed };
+            }
+
+            const encrypted = await this.encryptSecretKey(secretKey, options.password, keySecurityByte);
+            return encrypted.ok
+                ? { success: true, ncryptsec: encrypted.ncryptsec }
+                : { success: false, error: encrypted.error };
+        } catch {
+            this.runtime.console.error('ncryptsec の書き出し中にエラー', {
+                stage: 'export-ncryptsec',
+                reason: 'unexpected',
+            });
+            return { success: false, error: 'nip49_failed' };
         }
     }
 
