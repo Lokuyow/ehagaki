@@ -588,6 +588,8 @@
     "secret_key_passkey_enable_hint": "この端末でパスキーを作り、再読み込みの後にパスキーで解除できるようにします。パスワードでの解除も残ります。",
     "secret_key_passkey_disable_hint": "パスキーでの解除をやめます。パスワードでの解除は残ります。作ったパスキーが不要なら、パスキーの管理画面から削除してください。",
     "secret_key_passkey_changed": "パスキーでの解除の設定を変更しました",
+    "secret_key_change_heading": "保存方式を変える",
+    "secret_key_backup_heading": "バックアップ",
     "secret_key_export": "ncryptsec を書き出す",
     "secret_key_export_hint_encrypted": "保存している ncryptsec を書き出します。今のパスワードで確かめます。この端末での保存方式は変わりません。",
     "secret_key_export_hint_plain": "秘密鍵をパスワードで暗号化した ncryptsec を書き出します。バックアップや、ほかのクライアントへの移行に使えます。この端末での保存方式は変わりません。",
