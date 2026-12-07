@@ -140,28 +140,75 @@ function getChangedTextBlocks(
     return Array.from(blocks.values()).sort((left, right) => left.from - right.from);
 }
 
+interface LinkSpan {
+    from: number;
+    to: number;
+    mark: PMMark;
+}
+
+interface BlockChanges {
+    removeMarks: Array<{ from: number; to: number }>;
+    addMarks: LinkSpan[];
+    replaceImages: Array<{ from: number; to: number; imageUrl: string }>;
+}
+
+function appendLinkSpanDiff(
+    existingLinks: LinkSpan[],
+    desiredLinks: LinkSpan[],
+    target: BlockChanges
+): void {
+    let existingIndex = 0;
+    let desiredIndex = 0;
+
+    while (existingIndex < existingLinks.length && desiredIndex < desiredLinks.length) {
+        const existing = existingLinks[existingIndex]!;
+        const desired = desiredLinks[desiredIndex]!;
+
+        if (
+            existing.from === desired.from &&
+            existing.to === desired.to &&
+            existing.mark.eq(desired.mark)
+        ) {
+            existingIndex += 1;
+            desiredIndex += 1;
+            continue;
+        }
+
+        if (
+            existing.from < desired.from ||
+            (existing.from === desired.from && existing.to <= desired.to)
+        ) {
+            target.removeMarks.push({ from: existing.from, to: existing.to });
+            existingIndex += 1;
+        } else {
+            target.addMarks.push(desired);
+            desiredIndex += 1;
+        }
+    }
+
+    while (existingIndex < existingLinks.length) {
+        const existing = existingLinks[existingIndex]!;
+        target.removeMarks.push({ from: existing.from, to: existing.to });
+        existingIndex += 1;
+    }
+
+    while (desiredIndex < desiredLinks.length) {
+        target.addMarks.push(desiredLinks[desiredIndex]!);
+        desiredIndex += 1;
+    }
+}
+
 function collectBlockChanges(
     block: TextBlockRange,
     linkMark: NonNullable<import('@tiptap/pm/model').Schema['marks']['link']>,
     imageNodeType: import('@tiptap/pm/model').NodeType | undefined,
     enableAutoLink: boolean,
-    enableImageConversion: boolean
-): Array<{
-    type: 'removeMark' | 'addMark' | 'replaceImage';
-    from: number;
-    to: number;
-    mark?: PMMark;
-    imageUrl?: string;
-}> {
-    const changes: Array<{
-        type: 'removeMark' | 'addMark' | 'replaceImage';
-        from: number;
-        to: number;
-        mark?: PMMark;
-        imageUrl?: string;
-    }> = [];
+    enableImageConversion: boolean,
+    target: BlockChanges
+): void {
+    const existingLinks: LinkSpan[] = [];
+    const desiredLinks: LinkSpan[] = [];
     let fullText = '';
-    let hasExistingLinkMark = false;
     let hasImageReplacement = false;
 
     block.node.forEach((node, relativePos) => {
@@ -177,12 +224,16 @@ function collectBlockChanges(
         if (enableAutoLink) {
             const linkMarkInNode = node.marks.find((mark) => mark.type === linkMark);
             if (linkMarkInNode) {
-                hasExistingLinkMark = true;
-                changes.push({
-                    type: 'removeMark',
-                    from: absoluteFrom,
-                    to: absoluteTo,
-                });
+                const last = existingLinks[existingLinks.length - 1];
+                if (last && last.to === absoluteFrom && last.mark.eq(linkMarkInNode)) {
+                    last.to = absoluteTo;
+                } else {
+                    existingLinks.push({
+                        from: absoluteFrom,
+                        to: absoluteTo,
+                        mark: linkMarkInNode,
+                    });
+                }
             }
         }
 
@@ -190,12 +241,15 @@ function collectBlockChanges(
     });
 
     if (!fullText) {
-        return changes;
+        return;
     }
 
     const mayContainUrl = fullText.includes('http://') || fullText.includes('https://');
-    if (!mayContainUrl && !hasExistingLinkMark) {
-        return changes;
+    if (!mayContainUrl) {
+        for (const existing of existingLinks) {
+            target.removeMarks.push({ from: existing.from, to: existing.to });
+        }
+        return;
     }
 
     for (const candidate of scanHttpUrlCandidates(fullText)) {
@@ -215,13 +269,11 @@ function collectBlockChanges(
             const normalizedImageUrl = validateAndNormalizeImageUrl(cleanUrl);
             if (normalizedImageUrl) {
                 // Convert at most one image URL per block per pass. Later
-                // image URLs stay plain text, but later ordinary URLs must
-                // still be linked: their existing link marks were already
-                // scheduled for removal above.
+                // image URLs stay plain text, and later ordinary URLs keep
+                // their link diff evaluated independently.
                 if (!hasImageReplacement) {
                     hasImageReplacement = true;
-                    changes.push({
-                        type: 'replaceImage',
+                    target.replaceImages.push({
                         from: startDocPos,
                         to: endDocPos,
                         imageUrl: normalizedImageUrl,
@@ -255,8 +307,7 @@ function collectBlockChanges(
             const tld = parts[parts.length - 1];
 
             if (tld && tld.length >= 2) {
-                changes.push({
-                    type: 'addMark',
+                desiredLinks.push({
                     from: startDocPos,
                     to: endDocPos,
                     mark: linkMark.create({ href: cleanUrl }),
@@ -267,7 +318,9 @@ function collectBlockChanges(
         }
     }
 
-    return changes;
+    if (enableAutoLink) {
+        appendLinkSpanDiff(existingLinks, desiredLinks, target);
+    }
 }
 
 /**
@@ -334,60 +387,62 @@ function processUrlsAndImages(
 
     if (!linkMark) return null;
 
-    let tr = newState.tr;
-    let hasChanges = false;
-
-    // ProseMirror重要仕様: descendants走査中にドキュメント構造を変更すると
+    // ProseMirror重要仕様: 走査中にドキュメント構造を変更すると
     // 位置がずれるため、まず変更内容を収集してから一括適用する
-    const changes: Array<{
-        type: 'removeMark' | 'addMark' | 'replaceImage';
-        from: number;
-        to: number;
-        mark?: PMMark;
-        imageUrl?: string;
-    }> = [];
+    const changes: BlockChanges = {
+        removeMarks: [],
+        addMarks: [],
+        replaceImages: [],
+    };
 
     for (const block of affectedBlocks) {
-        changes.push(
-            ...collectBlockChanges(
-                block,
-                linkMark,
-                imageNodeType,
-                enableAutoLink,
-                enableImageConversion
-            )
+        collectBlockChanges(
+            block,
+            linkMark,
+            imageNodeType,
+            enableAutoLink,
+            enableImageConversion,
+            changes
         );
     }
 
-    // 変更を後ろから適用（位置のずれを防ぐ）
-    changes.sort((a, b) => b.from - a.from);
+    if (
+        changes.removeMarks.length === 0 &&
+        changes.addMarks.length === 0 &&
+        changes.replaceImages.length === 0
+    ) {
+        return null;
+    }
 
-    for (const change of changes) {
-        if (change.type === 'removeMark') {
-            tr = tr.removeMark(change.from, change.to, linkMark);
-            hasChanges = true;
-        } else if (change.type === 'addMark' && change.mark) {
-            tr = tr.addMark(change.from, change.to, change.mark);
-            hasChanges = true;
-        } else if (change.type === 'replaceImage' && change.imageUrl) {
-            if (!mediaFreePlacementStore.value) {
-                // ギャラリーモード: 画像をギャラリーに追加し、URLテキストを削除
-                mediaGalleryStore.addItem({
-                    id: generateMediaItemId(),
-                    type: 'image',
-                    src: change.imageUrl,
-                    isPlaceholder: false
-                });
-                tr = tr.delete(change.from, change.to);
-            } else {
-                tr = processImageUrl(tr, newState, imageNodeType, change.imageUrl, change.from, change.to);
-            }
-            hasChanges = true;
+    let tr = newState.tr;
+
+    for (const removal of changes.removeMarks) {
+        tr = tr.removeMark(removal.from, removal.to, linkMark);
+    }
+
+    for (const addition of changes.addMarks) {
+        tr = tr.addMark(addition.from, addition.to, addition.mark);
+    }
+
+    // 構造置換は後ろから適用して先行位置のずれを防ぐ
+    changes.replaceImages.sort((a, b) => b.from - a.from);
+    for (const replacement of changes.replaceImages) {
+        if (!mediaFreePlacementStore.value) {
+            // ギャラリーモード: 画像をギャラリーに追加し、URLテキストを削除
+            mediaGalleryStore.addItem({
+                id: generateMediaItemId(),
+                type: 'image',
+                src: replacement.imageUrl,
+                isPlaceholder: false
+            });
+            tr = tr.delete(replacement.from, replacement.to);
+        } else {
+            tr = processImageUrl(tr, newState, imageNodeType, replacement.imageUrl, replacement.from, replacement.to);
         }
     }
 
-    // トランザクションに変更があり、かつドキュメントが変更された場合のみ返す
-    return (hasChanges && tr.docChanged) ? tr : null;
+    // トランザクションでドキュメントが実際に変化した場合のみ返す
+    return tr.docChanged ? tr : null;
 }
 
 /**

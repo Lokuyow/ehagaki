@@ -6,7 +6,11 @@ import {
     normalizeEmojiShortcode,
     normalizeEmojiShortcodeForLookup,
 } from '../customEmoji';
-import { PROFILE_MENTION_NODE, serializeProfileMentionText } from '../profileMention';
+import {
+    PROFILE_MENTION_NODE,
+    parseProfileMentionUri,
+    serializeProfileMentionText,
+} from '../profileMention';
 
 export function isDocumentEmpty(doc: PMNode): boolean {
     if (doc.childCount === 1) {
@@ -368,7 +372,75 @@ export function extractPostContentWithEmojiTags(editor: TipTapEditor | null): Ex
 // changes. Selection-only and repeated notifications reuse the same document.
 const documentEligibilityCache = new WeakMap<PMNode, boolean>();
 
+function hasNonWhitespaceText(value: unknown): boolean {
+    return typeof value === 'string' && /\S/.test(value);
+}
+
+function someChildNode(node: PMNode, predicate: (child: PMNode) => boolean): boolean {
+    if (typeof node.childCount === 'number' && typeof node.child === 'function') {
+        for (let i = 0; i < node.childCount; i += 1) {
+            if (predicate(node.child(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    let matched = false;
+    if (typeof node.forEach === 'function') {
+        node.forEach((child: PMNode) => {
+            if (!matched && predicate(child)) {
+                matched = true;
+            }
+        });
+    }
+    return matched;
+}
+
+function isPostableInlineNode(child: PMNode): boolean {
+    if (child.isText) {
+        return hasNonWhitespaceText(child.text);
+    }
+
+    if (child.type.name === 'customEmoji') {
+        return normalizeEmojiShortcode(child.attrs?.shortcode).length > 0;
+    }
+
+    if (child.type.name === PROFILE_MENTION_NODE) {
+        return parseProfileMentionUri(child.attrs?.uri) !== null;
+    }
+
+    if (child.type.name === 'image' || child.type.name === 'video') {
+        return true;
+    }
+
+    return hasNonWhitespaceText(child.textContent);
+}
+
+function isPostableTopLevelNode(node: PMNode): boolean {
+    if (node.type.name === 'image' || node.type.name === 'video') {
+        return true;
+    }
+
+    if (node.type.name === 'paragraph') {
+        if (typeof node.childCount === 'number' || typeof node.forEach === 'function') {
+            return someChildNode(node, isPostableInlineNode);
+        }
+        return hasNonWhitespaceText(node.textContent);
+    }
+
+    if (node.type.name === 'customEmoji') {
+        return normalizeEmojiShortcode(node.attrs?.shortcode).length > 0;
+    }
+
+    return false;
+}
+
 function documentHasMedia(doc: PMNode): boolean {
+    if (typeof doc.descendants !== 'function') {
+        return false;
+    }
+
     let hasEditorMedia = false;
     doc.descendants((node: PMNode) => {
         if (hasEditorMedia) return false;
@@ -381,12 +453,34 @@ function documentHasMedia(doc: PMNode): boolean {
     return hasEditorMedia;
 }
 
+function resolveEligibilityFromDescendants(doc: PMNode): boolean {
+    let eligible = false;
+    doc.descendants((node: PMNode) => {
+        if (eligible) return false;
+        if (node.type.name === 'image' || node.type.name === 'video') {
+            eligible = true;
+            return false;
+        }
+        if (node.type.name === 'paragraph' && hasNonWhitespaceText(node.textContent)) {
+            eligible = true;
+            return false;
+        }
+        if (node.type.name === 'customEmoji' && normalizeEmojiShortcode(node.attrs?.shortcode).length > 0) {
+            eligible = true;
+            return false;
+        }
+        return undefined;
+    });
+    return eligible;
+}
+
 function resolveDocumentPostEligibility(doc: PMNode): boolean {
     const cached = documentEligibilityCache.get(doc);
     if (cached !== undefined) return cached;
 
-    const eligible = documentHasMedia(doc)
-        || Boolean(extractPostContentFromDoc(doc).content.trim());
+    const eligible = (typeof doc.childCount !== 'number' && typeof doc.forEach !== 'function' && typeof doc.descendants === 'function')
+        ? resolveEligibilityFromDescendants(doc)
+        : (someChildNode(doc, isPostableTopLevelNode) || documentHasMedia(doc));
     documentEligibilityCache.set(doc, eligible);
     return eligible;
 }
