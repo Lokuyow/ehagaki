@@ -317,6 +317,99 @@ describe("BlurhashPlaceholder パフォーマンス最適化 (#663)", () => {
         expect(blurhashMock.decode).toHaveBeenCalledWith(hashes[1], 32, 32);
     });
 
+    it("フレーム待機中に A→B→A と切り替えても最終的に A を表示し、A のデコードは1回だけ", async () => {
+        const rafQueue: FrameRequestCallback[] = [];
+        vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+            rafQueue.push(cb);
+            return rafQueue.length;
+        });
+
+        const fillers = Array.from({ length: BLURHASH_DECODE_BATCH_SIZE }, () =>
+            uniqueHash("switch-filler"),
+        );
+        const mountedFillers = fillers.map((hash) =>
+            render(BlurhashPlaceholder, { blurhash: hash }),
+        );
+        const hashA = uniqueHash("switch-queued-a");
+        const hashB = uniqueHash("switch-queued-b");
+        const { container, rerender, unmount } = render(BlurhashPlaceholder, {
+            blurhash: hashA,
+        });
+        await rerender({ blurhash: hashB });
+        await rerender({ blurhash: hashA });
+
+        await flushMicrotasks();
+        const element = getPlaceholder(container);
+        expect(element.classList.contains("blurhash-placeholder-ready")).toBe(false);
+
+        while (rafQueue.length > 0) {
+            for (const cb of rafQueue.splice(0, rafQueue.length)) {
+                cb(performance.now());
+            }
+            await flushMicrotasks();
+        }
+
+        expect(
+            element.style.getPropertyValue("--blurhash-placeholder-image"),
+        ).toBe(`url("${dataUrlFor(hashA)}")`);
+        expect(
+            blurhashMock.decode.mock.calls.filter(([hash]) => hash === hashA),
+        ).toHaveLength(1);
+
+        unmount();
+        for (const m of mountedFillers) {
+            m.unmount();
+        }
+    });
+
+    it("デコード待ちの間に LRU で破棄されても待機中インスタンスは表示され、破棄済みエントリは再登録しない", async () => {
+        const rafQueue: FrameRequestCallback[] = [];
+        vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+            rafQueue.push(cb);
+            return rafQueue.length;
+        });
+
+        const fillers = Array.from({ length: BLURHASH_DECODE_BATCH_SIZE }, () =>
+            uniqueHash("evict-filler"),
+        );
+        const mountedFillers = fillers.map((hash) =>
+            render(BlurhashPlaceholder, { blurhash: hash }),
+        );
+        const evictedHash = uniqueHash("evicted-pending");
+        const waiting = render(BlurhashPlaceholder, { blurhash: evictedHash });
+        // evictedHash より新しいエントリで上限を埋め、デコード待ちのまま破棄させる
+        const overflow = Array.from({ length: BLURHASH_DATA_URL_CACHE_LIMIT }, () =>
+            uniqueHash("evict-overflow"),
+        );
+        const mountedOverflow = overflow.map((hash) =>
+            render(BlurhashPlaceholder, { blurhash: hash }),
+        );
+
+        await flushMicrotasks();
+        while (rafQueue.length > 0) {
+            for (const cb of rafQueue.splice(0, rafQueue.length)) {
+                cb(performance.now());
+            }
+            await flushMicrotasks();
+        }
+
+        expect(
+            getPlaceholder(waiting.container).style.getPropertyValue(
+                "--blurhash-placeholder-image",
+            ),
+        ).toBe(`url("${dataUrlFor(evictedHash)}")`);
+
+        for (const m of [...mountedFillers, waiting, ...mountedOverflow]) {
+            m.unmount();
+        }
+
+        blurhashMock.decode.mockClear();
+        render(BlurhashPlaceholder, { blurhash: evictedHash }).unmount();
+        await flushMicrotasks();
+        expect(blurhashMock.decode).toHaveBeenCalledTimes(1);
+        expect(blurhashMock.decode).toHaveBeenCalledWith(evictedHash, 32, 32);
+    });
+
     it("requestAnimationFrame が利用できない環境でも setTimeout フォールバックで残りをデコードする", async () => {
         vi.stubGlobal("requestAnimationFrame", undefined);
         vi.useFakeTimers();
