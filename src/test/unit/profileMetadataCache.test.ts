@@ -1264,6 +1264,28 @@ describe("profileMetadataCache", () => {
         ]);
     });
 
+    it("puts pubkey-specific relays before batch-wide relays and gives other pubkeys only the batch relays", async () => {
+        const batchRelay = "wss://batch.example.com/";
+        const ownRelay = "wss://own.example.com/";
+        const rxNostr = createTieredRxNostr(() => []);
+        repositoryMock.bulkGetRecords.mockResolvedValue([null, null]);
+
+        const pending = profileMetadataCache.getProfiles([pubkey, otherPubkey], {
+            rxNostr: rxNostr as never,
+            additionalRelays: [batchRelay, batchRelay],
+            relayOptionsByPubkey: {
+                [pubkey]: { additionalRelays: [ownRelay, batchRelay] },
+            },
+        });
+        await flushProfileBatch();
+        await pending;
+
+        expect(rxNostr.calls).toEqual(expect.arrayContaining([
+            { relays: [ownRelay, batchRelay], authors: [pubkey] },
+            { relays: [batchRelay], authors: [otherPubkey] },
+        ]));
+    });
+
     it("chunks hundreds of notification pubkeys and releases all pending entries", async () => {
         const pubkeys = Array.from(
             { length: 120 },

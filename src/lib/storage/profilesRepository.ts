@@ -52,6 +52,11 @@ export interface ProfilesRepository {
         pubkeyHex: string,
         candidate: ProfileEventCandidate,
     ): Promise<ProfileUpsertResult>;
+    /**
+     * Applies the same decisions as `upsertCandidate` to many candidates in one transaction.
+     * Results are in input order, and the batch is all-or-nothing: on rejection nothing was written.
+     * Optional so that lightweight repositories can omit it; callers then upsert one by one.
+     */
     upsertCandidates?(
         entries: ReadonlyArray<ProfileCandidateEntry>,
     ): Promise<ProfileUpsertResult[]>;
@@ -155,6 +160,7 @@ function toUpsertResult(
     };
 }
 
+/** Decides how a candidate changes the stored record without touching IndexedDB; the caller writes `recordToWrite`. */
 function evaluateCandidateUpsert(
     pubkeyHex: string,
     candidate: ProfileEventCandidate,
@@ -245,6 +251,11 @@ function readLegacyProfile(
 }
 
 export class DexieProfilesRepository implements ProfilesRepository {
+    /**
+     * Legacy import marker ids already known to need no localStorage lookup in this session:
+     * a done marker was read or written, the import succeeded, or localStorage had no entry.
+     * Failed reads and writes are never memoized, so they are retried on the next get.
+     */
     private readonly legacyImportDoneIds = new Set<string>();
 
     constructor(

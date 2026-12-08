@@ -76,7 +76,7 @@ function createRxNostrForPubkeys(pubkeys: string[], createdAt = 100, eventIdPref
     return { use };
 }
 
-describe("profileMetadataCache Step 2 reactivity and batch persistence", () => {
+describe("profileMetadataCache key-level reactivity and batch persistence", () => {
     beforeEach(async () => {
         profileMetadataCacheInternals.resetForTests();
         await ehagakiStartupDb.open();
@@ -207,6 +207,53 @@ describe("profileMetadataCache Step 2 reactivity and batch persistence", () => {
             expect(profileMetadataCache.getReactiveEntry(pubkeyHex)?.persistence)
                 .toBe(pubkeyHex === failingPubkey ? "temporary" : "persisted");
         });
+    });
+
+    it("falls back to per-pubkey upserts when the batch returns a mismatched result count", async () => {
+        const pubkeys = Array.from({ length: 5 }, (_, index) => pubkeyAt(index));
+        vi.spyOn(profilesRepository, "upsertCandidates").mockResolvedValueOnce([]);
+        const upsertCandidateSpy = vi.spyOn(profilesRepository, "upsertCandidate");
+
+        const rxNostr = createRxNostrForPubkeys(pubkeys);
+        const result = await profileMetadataCache.getProfiles(pubkeys, { rxNostr: rxNostr as never });
+
+        expect(upsertCandidateSpy).toHaveBeenCalledTimes(5);
+        pubkeys.forEach((pubkeyHex, index) => {
+            expect(result[pubkeyHex]).toMatchObject({ name: `Network ${index}` });
+            expect(profileMetadataCache.getReactiveEntry(pubkeyHex)?.persistence).toBe("persisted");
+        });
+    });
+
+    it("resolves an aborted consumer to null while the shared batch write is in flight, without affecting others", async () => {
+        const [abortedPubkey, livePubkey] = [pubkeyAt(0), pubkeyAt(1)];
+        const originalUpsertCandidates = profilesRepository.upsertCandidates.bind(profilesRepository);
+        let releaseBatch!: () => void;
+        const batchGate = new Promise<void>((resolve) => { releaseBatch = resolve; });
+        let markBatchStarted!: () => void;
+        const batchStarted = new Promise<void>((resolve) => { markBatchStarted = resolve; });
+        vi.spyOn(profilesRepository, "upsertCandidates").mockImplementation(async (entries) => {
+            markBatchStarted();
+            await batchGate;
+            return originalUpsertCandidates(entries);
+        });
+        const rxNostr = createRxNostrForPubkeys([abortedPubkey, livePubkey]);
+        const abort = new AbortController();
+
+        const aborted = profileMetadataCache.getProfile(abortedPubkey, {
+            rxNostr: rxNostr as never,
+            forceRefresh: true,
+            signal: abort.signal,
+        });
+        const live = profileMetadataCache.getProfile(livePubkey, { rxNostr: rxNostr as never, forceRefresh: true });
+        await batchStarted;
+        abort.abort();
+        releaseBatch();
+
+        await expect(aborted).resolves.toBeNull();
+        await expect(live).resolves.toMatchObject({ name: "Network 1" });
+        expect(profileMetadataCache.getReactiveEntry(livePubkey)?.persistence).toBe("persisted");
+        expect(profileMetadataCache.getReactiveEntry(abortedPubkey)).toBeNull();
+        expect(profileMetadataCacheInternals.getPendingProfileCountForTests()).toBe(0);
     });
 
     it("restores 500 stored profiles in one bulk read with reactive entries and subscriber notifications", async () => {

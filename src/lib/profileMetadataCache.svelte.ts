@@ -889,8 +889,8 @@ async function applyTierNetworkResult(
     pubkey: string,
     result: BatchNetworkResult,
     requests: PendingBatchRequest[],
+    candidate: ProfileEventCandidate | null = toProfileEventCandidate(pubkey, result),
 ): Promise<ProfileTierResolution> {
-    const candidate = toProfileEventCandidate(pubkey, result);
     if (!candidate) {
         return toEmptyTierResolution(pubkey, result, requests);
     }
@@ -903,53 +903,51 @@ async function applyTierNetworkResult(
     }
 }
 
-interface TierTargetItem {
+/** One pubkey's network result within a relay tier, ready to be persisted and applied. */
+interface FetchedTierItem {
     pubkey: string;
     result: BatchNetworkResult;
     requests: PendingBatchRequest[];
     candidate: ProfileEventCandidate | null;
 }
 
-async function resolveFetchedTierItems(
-    items: TierTargetItem[],
-): Promise<ProfileTierResolution[]> {
-    const persistableItems = items.filter(
-        (item): item is TierTargetItem & { candidate: ProfileEventCandidate } => item.candidate !== null,
-    );
-
-    let batchedResults: Map<TierTargetItem, ProfileUpsertResult> | null = null;
-    if (persistableItems.length > 0 && typeof profilesRepository.upsertCandidates === "function") {
-        try {
-            const upsertResults = await profilesRepository.upsertCandidates(
-                persistableItems.map((item) => ({
-                    pubkeyHex: item.pubkey,
-                    candidate: item.candidate,
-                })),
-            );
-            if (upsertResults.length === persistableItems.length) {
-                batchedResults = new Map(
-                    persistableItems.map((item, index) => [item, upsertResults[index]] as const),
-                );
-            }
-        } catch {
-            // Fall back to per-pubkey upserts so a single failure stays isolated to its temporary entry.
-        }
+/**
+ * Persists every candidate of a tier in one repository transaction.
+ * Returns results keyed by pubkey, or null when the batch is unavailable or failed; callers then
+ * fall back to per-pubkey upserts so that one bad record only degrades its own entry.
+ */
+async function upsertTierCandidatesInOneTransaction(
+    items: FetchedTierItem[],
+): Promise<Map<string, ProfileUpsertResult> | null> {
+    const entries = items.flatMap((item) => item.candidate
+        ? [{ pubkeyHex: item.pubkey, candidate: item.candidate }]
+        : []);
+    if (entries.length === 0 || !profilesRepository.upsertCandidates) {
+        return null;
     }
+
+    try {
+        const upsertResults = await profilesRepository.upsertCandidates(entries);
+        if (upsertResults.length !== entries.length) {
+            return null;
+        }
+        return new Map(entries.map((entry, index) => [entry.pubkeyHex, upsertResults[index]]));
+    } catch {
+        return null;
+    }
+}
+
+async function resolveFetchedTierItems(
+    items: FetchedTierItem[],
+): Promise<ProfileTierResolution[]> {
+    const batchedResults = await upsertTierCandidatesInOneTransaction(items);
 
     const resolutions: ProfileTierResolution[] = [];
     for (const item of items) {
-        if (!item.candidate) {
-            resolutions.push(toEmptyTierResolution(item.pubkey, item.result, item.requests));
-            continue;
-        }
-        const batchedUpsertResult = batchedResults?.get(item);
-        if (batchedUpsertResult) {
-            resolutions.push(
-                resolveAcceptedTierResult(item.pubkey, item.result, item.requests, batchedUpsertResult),
-            );
-            continue;
-        }
-        resolutions.push(await applyTierNetworkResult(item.pubkey, item.result, item.requests));
+        const batchedUpsertResult = item.candidate ? batchedResults?.get(item.pubkey) : undefined;
+        resolutions.push(batchedUpsertResult
+            ? resolveAcceptedTierResult(item.pubkey, item.result, item.requests, batchedUpsertResult)
+            : await applyTierNetworkResult(item.pubkey, item.result, item.requests, item.candidate));
     }
 
     return resolutions;
@@ -1084,7 +1082,7 @@ async function flushPendingBatch(): Promise<void> {
                     },
                 );
 
-                const tierItems: TierTargetItem[] = [];
+                const tierItems: FetchedTierItem[] = [];
                 for (const fetchedGroup of fetchedGroups) {
                     if (!fetchedGroup) {
                         continue;
@@ -1379,6 +1377,16 @@ async function getCachedProfile(pubkey: string): Promise<ProfileData | null> {
     return getProfileInternal(pubkey, { allowBackgroundRefresh: false }, false);
 }
 
+/**
+ * Puts a pubkey's own relays ahead of the already-normalized batch-wide relays.
+ * Without per-pubkey relays the normalized base list is shared as-is: relay lists are never mutated in place.
+ */
+function prependPubkeyRelays(pubkeyRelays: string[] | undefined, normalizedBaseRelays: string[]): string[] {
+    return pubkeyRelays?.length
+        ? normalizeRelaysPreservingOrder([...pubkeyRelays, ...normalizedBaseRelays])
+        : normalizedBaseRelays;
+}
+
 async function getProfiles(
     pubkeys: string[],
     options: GetProfilesOptions = {},
@@ -1420,6 +1428,7 @@ async function getProfiles(
         }
     }
 
+    // Normalize the shared relay lists once; only pubkeys with their own relay context pay for a merge.
     const baseAdditionalRelays = normalizeRelaysPreservingOrder(options.additionalRelays ?? []);
     const baseFallbackRelays = normalizeRelaysPreservingOrder(options.fallbackRelays ?? []);
     const baseWriteRelays = normalizeRelaysPreservingOrder(options.writeRelays ?? []);
@@ -1430,24 +1439,9 @@ async function getProfiles(
             const profile = await getProfileInternal(pubkey, {
                 rxNostr: options.rxNostr,
                 signal: options.signal,
-                additionalRelays: relayOptions?.additionalRelays?.length
-                    ? normalizeRelaysPreservingOrder([
-                        ...relayOptions.additionalRelays,
-                        ...baseAdditionalRelays,
-                    ])
-                    : baseAdditionalRelays,
-                fallbackRelays: relayOptions?.fallbackRelays?.length
-                    ? normalizeRelaysPreservingOrder([
-                        ...relayOptions.fallbackRelays,
-                        ...baseFallbackRelays,
-                    ])
-                    : baseFallbackRelays,
-                writeRelays: relayOptions?.writeRelays?.length
-                    ? normalizeRelaysPreservingOrder([
-                        ...relayOptions.writeRelays,
-                        ...baseWriteRelays,
-                    ])
-                    : baseWriteRelays,
+                additionalRelays: prependPubkeyRelays(relayOptions?.additionalRelays, baseAdditionalRelays),
+                fallbackRelays: prependPubkeyRelays(relayOptions?.fallbackRelays, baseFallbackRelays),
+                writeRelays: prependPubkeyRelays(relayOptions?.writeRelays, baseWriteRelays),
                 forceRefresh: options.forceRefresh,
                 allowBackgroundRefresh: options.allowBackgroundRefresh,
             }, !options.forceRefresh);
