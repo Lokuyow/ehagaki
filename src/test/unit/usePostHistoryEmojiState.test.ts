@@ -266,4 +266,53 @@ describe("usePostHistoryEmojiState", () => {
         expect(emojiState?.emojiLoadStateByUrl[URL_A]).toBeUndefined();
         expect(emojiState?.emojiImageMetaByUrl[URL_A]).toBeUndefined();
     });
+
+    it("onStateChanged に更新された URL のみを渡し、他 URL の購読者を再評価しない", async () => {
+        const stored = deferred<Record<string, { url: string; width: number; height: number; aspectRatio: number }>>();
+        const loadA = deferred<PreloadedCustomEmojiImageResult>();
+        const loadB = deferred<PreloadedCustomEmojiImageResult>();
+        mocks.getMany.mockReturnValue(stored.promise);
+        mocks.preload.mockImplementation((url: string) => url === URL_A ? loadA.promise : loadB.promise);
+        const onStateChanged = vi.fn();
+        const onObservedUrlRead = vi.fn();
+        render(PostHistoryEmojiStateHarness, {
+            props: {
+                urls: [URL_A, URL_B],
+                observeUrl: URL_B,
+                onObservedUrlRead,
+                onStateChanged,
+                onReady: () => undefined,
+            },
+        });
+        await settle();
+        expect(onStateChanged).toHaveBeenCalledTimes(1);
+        expect(onStateChanged).toHaveBeenLastCalledWith([URL_A, URL_B]);
+        expect(onObservedUrlRead).toHaveBeenCalledTimes(1);
+
+        // Hydration for URL_A only notifies URL_A and does not re-evaluate URL_B subscriber.
+        stored.resolve({ [URL_A]: { url: URL_A, width: 40, height: 20, aspectRatio: 2 } });
+        await settle();
+        expect(onStateChanged).toHaveBeenCalledTimes(2);
+        expect(onStateChanged).toHaveBeenLastCalledWith([URL_A]);
+        expect(onObservedUrlRead).toHaveBeenCalledTimes(1);
+
+        // Load completion for URL_A only notifies URL_A and does not re-evaluate URL_B subscriber.
+        loadA.resolve({ ready: true, width: 40, height: 20, aspectRatio: 2 });
+        await settle();
+        runBatch();
+        await settle();
+        expect(onStateChanged).toHaveBeenCalledTimes(3);
+        expect(onStateChanged).toHaveBeenLastCalledWith([URL_A]);
+        expect(onObservedUrlRead).toHaveBeenCalledTimes(1);
+
+        // Load completion for URL_B notifies URL_B and updates URL_B subscriber.
+        loadB.resolve({ ready: true, width: 30, height: 10, aspectRatio: 3 });
+        await settle();
+        runBatch();
+        await settle();
+        expect(onStateChanged).toHaveBeenCalledTimes(4);
+        expect(onStateChanged).toHaveBeenLastCalledWith([URL_B]);
+        expect(onObservedUrlRead).toHaveBeenCalledTimes(2);
+        expect(onObservedUrlRead).toHaveBeenLastCalledWith({ state: "ready", aspectRatio: 3 });
+    });
 });

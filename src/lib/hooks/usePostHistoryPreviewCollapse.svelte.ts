@@ -155,6 +155,23 @@ export function usePostHistoryPreviewCollapse<
         return scheduleMeasurement();
     }
 
+    function remeasure(eventIds?: Iterable<string>): Promise<void> {
+        if (eventIds === undefined) {
+            return requestMeasurement();
+        }
+        let added = false;
+        for (const eventId of eventIds) {
+            if (eventId) {
+                dirtyPostEventIds.add(eventId);
+                added = true;
+            }
+        }
+        if (!added) {
+            return scheduledMeasurement ?? Promise.resolve();
+        }
+        return scheduleMeasurement();
+    }
+
     function setupResizeObserver(): void {
         const historyContainer = getContainer();
         if (typeof ResizeObserver === "undefined" || !historyContainer) {
@@ -261,7 +278,7 @@ export function usePostHistoryPreviewCollapse<
         suspend,
         previewRef,
         isPostExpanded,
-        remeasure: () => requestMeasurement(),
+        remeasure,
         togglePostExpanded,
         shouldCollapsePost,
     };

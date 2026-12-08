@@ -4,18 +4,37 @@
     interface Props {
         urls: string[];
         show?: boolean;
-        onStateChanged?: () => void;
+        observeUrl?: string;
+        onObservedUrlRead?: (snapshot: {
+            state: string | undefined;
+            aspectRatio: number | undefined;
+        }) => void;
+        onStateChanged?: (changedUrls: readonly string[]) => void;
         onReady: (state: ReturnType<typeof usePostHistoryEmojiState>) => void;
     }
 
-    let { urls, show = true, onStateChanged, onReady }: Props = $props();
+    let {
+        urls,
+        show = true,
+        observeUrl = undefined,
+        onObservedUrlRead = undefined,
+        onStateChanged,
+        onReady,
+    }: Props = $props();
 
     const emojiState = usePostHistoryEmojiState({
         getShow: () => show,
         getEmojiUrls: () => urls,
-        onStateChanged: () => onStateChanged?.(),
+        onStateChanged: (changedUrls) => onStateChanged?.(changedUrls),
     });
     $effect.pre(() => {
         onReady(emojiState);
+    });
+    $effect(() => {
+        if (!observeUrl || !onObservedUrlRead) return;
+        onObservedUrlRead({
+            state: emojiState.emojiLoadStateByUrl[observeUrl],
+            aspectRatio: emojiState.emojiImageMetaByUrl[observeUrl]?.aspectRatio,
+        });
     });
 </script>

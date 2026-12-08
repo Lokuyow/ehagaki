@@ -261,4 +261,106 @@ describe("PostContentPreview Content Warning", () => {
         expect(view.container.querySelector("script, b")).toBeNull();
         expect((window as Window & { pwned?: boolean }).pwned).toBeUndefined();
     });
+
+    function createTrackedMap<T extends Record<string, unknown>>(target: T) {
+        let ownKeysCount = 0;
+        let stringGetCount = 0;
+        const proxy = new Proxy(target, {
+            ownKeys(obj) {
+                ownKeysCount += 1;
+                return Reflect.ownKeys(obj);
+            },
+            get(obj, prop, receiver) {
+                if (typeof prop === "string") {
+                    stringGetCount += 1;
+                }
+                return Reflect.get(obj, prop, receiver);
+            },
+        });
+        return {
+            proxy,
+            get ownKeysCount() {
+                return ownKeysCount;
+            },
+            get stringGetCount() {
+                return stringGetCount;
+            },
+        };
+    }
+
+    it("does not read or spread emoji props when a preview has no emoji", async () => {
+        const model = buildPostContentRenderModel({
+            sourceContent: "plain post without custom emoji",
+            tags: [],
+        });
+        const initialStates = createTrackedMap({ "https://example.com/a.webp": "loading" as const });
+        const initialMeta = createTrackedMap({});
+        const view = render(PostContentPreview, {
+            props: {
+                model,
+                emojiLoadStateByUrl: initialStates.proxy,
+                emojiImageMetaByUrl: initialMeta.proxy,
+            },
+        });
+        await tick();
+
+        expect(initialStates.ownKeysCount).toBe(0);
+        expect(initialStates.stringGetCount).toBe(0);
+        expect(initialMeta.ownKeysCount).toBe(0);
+        expect(initialMeta.stringGetCount).toBe(0);
+
+        const updatedStates = createTrackedMap({ "https://example.com/a.webp": "ready" as const });
+        const updatedMeta = createTrackedMap({ "https://example.com/a.webp": { aspectRatio: 2 } });
+        await view.rerender({
+            model,
+            emojiLoadStateByUrl: updatedStates.proxy,
+            emojiImageMetaByUrl: updatedMeta.proxy,
+        });
+        await tick();
+
+        expect(updatedStates.ownKeysCount).toBe(0);
+        expect(updatedStates.stringGetCount).toBe(0);
+        expect(updatedMeta.ownKeysCount).toBe(0);
+        expect(updatedMeta.stringGetCount).toBe(0);
+    });
+
+    it("does not spread parent emoji props when CW payload emoji maps are empty and updates non-square width", async () => {
+        const url = "https://example.com/banner.webp";
+        const model = buildPostContentRenderModel({
+            sourceContent: "wide :banner:",
+            tags: [["emoji", "banner", url]],
+        });
+        const initialStates = createTrackedMap({ [url]: "loading" as const });
+        const initialMeta = createTrackedMap({});
+        const view = render(PostContentPreview, {
+            props: {
+                model,
+                emojiLoadStateByUrl: initialStates.proxy,
+                emojiImageMetaByUrl: initialMeta.proxy,
+            },
+        });
+        await tick();
+
+        expect(initialStates.ownKeysCount).toBe(0);
+        expect(initialMeta.ownKeysCount).toBe(0);
+        expect(
+            view.container.querySelector(".post-history-custom-emoji-slot")?.getAttribute("style"),
+        ).toContain("width: 30px");
+
+        const updatedStates = createTrackedMap({ [url]: "ready" as const });
+        const updatedMeta = createTrackedMap({ [url]: { aspectRatio: 2.5 } });
+        await view.rerender({
+            model,
+            emojiLoadStateByUrl: updatedStates.proxy,
+            emojiImageMetaByUrl: updatedMeta.proxy,
+        });
+        await tick();
+
+        expect(updatedStates.ownKeysCount).toBe(0);
+        expect(updatedMeta.ownKeysCount).toBe(0);
+        expect(view.container.querySelector(`img[src="${url}"]`)).toBeTruthy();
+        expect(
+            view.container.querySelector(".post-history-custom-emoji-slot")?.getAttribute("style"),
+        ).toContain("width: 75px");
+    });
 });

@@ -72,6 +72,15 @@
         textOverlay = undefined,
     }: Props = $props();
 
+    const EMPTY_EMOJI_LOAD_STATE: Record<
+        string,
+        PostContentEmojiLoadState | undefined
+    > = {};
+    const EMPTY_EMOJI_IMAGE_META: Record<
+        string,
+        PostContentEmojiImageMeta | undefined
+    > = {};
+
     let contentWarningRevealedForEventId = $state<string | null>(null);
     let contentWarningRevealedWithoutEventId = $state(false);
     let sensitiveBody = $state<string | undefined>(undefined);
@@ -81,6 +90,8 @@
     let bodyLoadController: AbortController | undefined;
     let payloadEmojiStates = $state<Record<string, PostContentEmojiLoadState>>({});
     let payloadEmojiMeta = $state<Record<string, PostContentEmojiImageMeta>>({});
+    let hasPayloadEmojiStates = $state(false);
+    let hasPayloadEmojiMeta = $state(false);
     let isContentWarningRevealed = $derived(
         contentWarningEventId === undefined
             ? contentWarningRevealedWithoutEventId
@@ -97,6 +108,8 @@
         sensitiveBodyFailed = false;
         payloadEmojiStates = {};
         payloadEmojiMeta = {};
+        hasPayloadEmojiStates = false;
+        hasPayloadEmojiMeta = false;
     }
     let previousEventId: string | undefined;
     let previousLoader: SensitiveBodyLoader | undefined;
@@ -147,15 +160,19 @@
         for (const url of urls) {
             if (untrack(() => payloadEmojiStates[url]) || emojiLoadStateByUrl[url] === "ready") continue;
             payloadEmojiStates = { ...untrack(() => payloadEmojiStates), [url]: "loading" };
+            hasPayloadEmojiStates = true;
             void loadEmoji(url).then((result) => {
                 if (generation !== sensitiveBodyLoadGeneration) return;
                 payloadEmojiStates = { ...payloadEmojiStates, [url]: result.ready ? "ready" : "failed" };
+                hasPayloadEmojiStates = true;
                 if (result.ready && result.aspectRatio) {
                     payloadEmojiMeta = { ...payloadEmojiMeta, [url]: { aspectRatio: result.aspectRatio } };
+                    hasPayloadEmojiMeta = true;
                 }
             }).catch(() => {
                 if (generation === sensitiveBodyLoadGeneration) {
                     payloadEmojiStates = { ...payloadEmojiStates, [url]: "failed" };
+                    hasPayloadEmojiStates = true;
                 }
             });
         }
@@ -192,6 +209,24 @@
             contentWarningRevealedForEventId = contentWarningEventId;
         }
     }
+
+    const hasPreviewEmoji = $derived(
+        displayModel.previewContent.emojiUrls.length > 0,
+    );
+    const effectiveEmojiLoadStateByUrl = $derived(
+        !hasPreviewEmoji
+            ? EMPTY_EMOJI_LOAD_STATE
+            : hasPayloadEmojiStates
+              ? { ...emojiLoadStateByUrl, ...payloadEmojiStates }
+              : emojiLoadStateByUrl,
+    );
+    const effectiveEmojiImageMetaByUrl = $derived(
+        !hasPreviewEmoji
+            ? EMPTY_EMOJI_IMAGE_META
+            : hasPayloadEmojiMeta
+              ? { ...emojiImageMetaByUrl, ...payloadEmojiMeta }
+              : emojiImageMetaByUrl,
+    );
 
     const presentation = $derived.by(() => {
         switch (density) {
@@ -259,8 +294,8 @@
                 <div class="post-preview-content">
                     <PostHistoryPreviewContent
                         previewContent={displayModel.previewContent}
-                        emojiLoadStateByUrl={{ ...emojiLoadStateByUrl, ...payloadEmojiStates }}
-                        emojiImageMetaByUrl={{ ...emojiImageMetaByUrl, ...payloadEmojiMeta }}
+                        emojiLoadStateByUrl={effectiveEmojiLoadStateByUrl}
+                        emojiImageMetaByUrl={effectiveEmojiImageMetaByUrl}
                         {previewCollapseAction}
                         {previewCollapseEventId}
                         {previewContentId}

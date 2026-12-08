@@ -123,8 +123,30 @@
         ...Object.values(interactions.previews).flatMap(entry => entry.emojiUrls),
     ])].join('\n'));
     const emojiUrls = $derived(emojiUrlKey ? emojiUrlKey.split('\n') : []);
+    const previewEventIdsByEmojiUrl = $derived.by(() => {
+        const index = new Map<string, string[]>();
+        for (const entry of Object.values(interactions.previews)) {
+            for (const url of entry.emojiUrls) {
+                let eventIds = index.get(url);
+                if (!eventIds) {
+                    eventIds = [];
+                    index.set(url, eventIds);
+                }
+                eventIds.push(entry.eventId);
+            }
+        }
+        return index;
+    });
     const emoji = usePostHistoryEmojiState({ getShow: () => show && !invalidated, getEmojiUrls: () => emojiUrls,
-        onStateChanged: () => previewCollapse.remeasure() });
+        onStateChanged: (changedUrls) => {
+            const affectedEventIds = new Set<string>();
+            for (const url of changedUrls) {
+                const eventIds = previewEventIdsByEmojiUrl.get(url);
+                if (!eventIds) continue;
+                for (const eventId of eventIds) affectedEventIds.add(eventId);
+            }
+            if (affectedEventIds.size > 0) void previewCollapse.remeasure(affectedEventIds);
+        } });
     interactions.setPreviewSupport({ previewRef: previewCollapse.previewRef, isPostExpanded: previewCollapse.isPostExpanded,
         shouldCollapsePost: previewCollapse.shouldCollapsePost, togglePostExpanded: previewCollapse.togglePostExpanded,
         get emojiLoadStateByUrl() { return emoji.emojiLoadStateByUrl; }, get emojiImageMetaByUrl() { return emoji.emojiImageMetaByUrl; } });

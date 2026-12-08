@@ -11,9 +11,17 @@
         content?: string;
         forceCollapsible?: boolean;
         items?: PreviewItem[];
+        onReady?: (
+            collapse: ReturnType<typeof usePostHistoryPreviewCollapse<PreviewItem>>,
+        ) => void;
     }
 
-    let { content = "", forceCollapsible = false, items: inputItems }: Props = $props();
+    let {
+        content = "",
+        forceCollapsible = false,
+        items: inputItems,
+        onReady = undefined,
+    }: Props = $props();
     let container = $state<HTMLElement | null>(null);
     let items = $derived(
         inputItems ?? [
@@ -28,6 +36,9 @@
         getShow: () => true,
         getPosts: () => items,
         getContainer: () => container,
+    });
+    $effect.pre(() => {
+        onReady?.(collapse);
     });
     const previewRef = collapse.previewRef;
     const getContentId = (eventId: string) =>

@@ -129,7 +129,6 @@
         y: number;
     };
 
-    const POST_HISTORY_REACTION_CUSTOM_EMOJI_SIZE = 18;
     const POST_HISTORY_LIST_LOADING_DELAY_MS = 200;
 
     import type { PostHistoryDialogProps } from "../lib/postHistoryDialogTypes";
@@ -718,7 +717,6 @@
         })),
         getContainer: () => historyContainer,
     });
-    const reactionEmojiSlotWidthByUrl = new Map<string, number>();
     const historyViewport = usePostHistoryDialogViewport({
         getShow: () => !destroyed && show,
         getPubkeyHex: () => destroyed ? null : pubkeyHex,
@@ -779,7 +777,19 @@
         getShow: () => !destroyed && show,
         getSessionOpen: () => sessionOpen ?? active,
         getEmojiUrls: () => dialogEmojiUrls,
-        onStateChanged: () => previewCollapse.remeasure(),
+        onStateChanged: (changedUrls) => {
+            const affectedEventIds = new Set<string>();
+            for (const url of changedUrls) {
+                const eventIds = postEventIdsByEmojiUrl.get(url);
+                if (!eventIds) continue;
+                for (const eventId of eventIds) {
+                    affectedEventIds.add(eventId);
+                }
+            }
+            if (affectedEventIds.size > 0) {
+                void previewCollapse.remeasure(affectedEventIds);
+            }
+        },
     });
 
     // Listing updates retain existing records when paging and replace changed records.
@@ -822,44 +832,6 @@
         });
     }
 
-    function isReactionEmojiReady(url: string): boolean {
-        return emojiState.emojiLoadStateByUrl[url] === "ready";
-    }
-
-    function hasReactionEmojiFailed(url: string): boolean {
-        return emojiState.emojiLoadStateByUrl[url] === "failed";
-    }
-
-    function formatReactionEmojiPixelValue(value: number): string {
-        return Number.isInteger(value)
-            ? `${value}`
-            : value
-                  .toFixed(6)
-                  .replace(/\.0+$/, "")
-                  .replace(/(\.\d*?)0+$/, "$1");
-    }
-
-    function getReactionEmojiSlotStyle(url: string): string {
-        let slotWidth = reactionEmojiSlotWidthByUrl.get(url);
-        if (slotWidth === undefined) {
-            const aspectRatio = emojiState.emojiImageMetaByUrl[url]?.aspectRatio;
-            const hasAspectRatio =
-                typeof aspectRatio === "number" &&
-                Number.isFinite(aspectRatio) &&
-                aspectRatio > 0;
-            slotWidth = hasAspectRatio
-                ? POST_HISTORY_REACTION_CUSTOM_EMOJI_SIZE * aspectRatio
-                : POST_HISTORY_REACTION_CUSTOM_EMOJI_SIZE;
-            reactionEmojiSlotWidthByUrl.set(url, slotWidth);
-        }
-
-        return [
-            `width: ${formatReactionEmojiPixelValue(slotWidth)}px;`,
-            `height: ${POST_HISTORY_REACTION_CUSTOM_EMOJI_SIZE}px;`,
-            "vertical-align: bottom;",
-        ].join(" ");
-    }
-
     let previewModelByEventId = $derived.by(() => {
         const nextContent: Record<string, PostContentRenderModel> = {};
 
@@ -868,6 +840,20 @@
         }
 
         return nextContent;
+    });
+    const postEventIdsByEmojiUrl = $derived.by(() => {
+        const index = new Map<string, string[]>();
+        for (const [eventId, previewModel] of Object.entries(previewModelByEventId)) {
+            for (const url of previewModel.previewContent.emojiUrls) {
+                let eventIds = index.get(url);
+                if (!eventIds) {
+                    eventIds = [];
+                    index.set(url, eventIds);
+                }
+                eventIds.push(eventId);
+            }
+        }
+        return index;
     });
     let headingStatusMessageKey = $derived(
         history.isRefetchingAroundCurrentView

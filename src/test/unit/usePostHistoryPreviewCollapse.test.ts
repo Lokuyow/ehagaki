@@ -373,4 +373,60 @@ describe("usePostHistoryPreviewCollapse", () => {
         expect(forcePreview.classList).not.toContain("event-content-collapsed");
         expect(forceButton.getAttribute("aria-expanded")).toBe("true");
     });
+
+    it("対象 ID を指定した remeasure(eventIds) で 150 件中 K 件のみ scrollHeight を計測し、他件を保持する", async () => {
+        stubLineHeight("20px");
+        const items = createItems(150);
+        const heights: Record<string, number> = {};
+        for (let i = 0; i < 150; i++) {
+            heights[`preview-preview-${i}`] = i % 2 === 0 ? 40 : 200;
+        }
+        const scrollHeightSpy = mockScrollHeights(heights);
+        let collapseApi:
+            | { remeasure: (eventIds?: Iterable<string>) => Promise<void> }
+            | undefined;
+
+        const view = render(PostHistoryPreviewCollapseHarness, {
+            items,
+            onReady: (api) => {
+                collapseApi = api;
+            },
+        });
+
+        await waitFor(() => {
+            expect(scrollHeightSpy).toHaveBeenCalledTimes(150);
+        });
+        expect(view.getByTestId("preview-preview-0").classList).not.toContain(
+            "event-content-collapsed",
+        );
+        expect(view.getByTestId("preview-preview-1").classList).toContain(
+            "event-content-collapsed",
+        );
+
+        scrollHeightSpy.mockClear();
+        await collapseApi?.remeasure([]);
+        await tick();
+        expect(scrollHeightSpy).not.toHaveBeenCalled();
+
+        // Simulate height growth on preview-0 and shrinkage on preview-1.
+        heights["preview-preview-0"] = 200;
+        heights["preview-preview-1"] = 40;
+        await collapseApi?.remeasure(["preview-0", "preview-1"]);
+
+        await waitFor(() => {
+            expect(view.getByTestId("preview-preview-0").classList).toContain(
+                "event-content-collapsed",
+            );
+            expect(
+                view.getByTestId("preview-preview-1").classList,
+            ).not.toContain("event-content-collapsed");
+        });
+        expect(scrollHeightSpy).toHaveBeenCalledTimes(2);
+        expect(view.getByTestId("preview-preview-2").classList).not.toContain(
+            "event-content-collapsed",
+        );
+        expect(view.getByTestId("preview-preview-3").classList).toContain(
+            "event-content-collapsed",
+        );
+    });
 });
