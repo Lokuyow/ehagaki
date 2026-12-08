@@ -86,7 +86,7 @@
         resolveBroadcastEvent,
     } from "../lib/postBroadcastService";
     import {
-        formatPostedAt,
+        formatPostedAtCompact,
         formatPostedAtExact,
     } from "../lib/postHistoryDialogUtils";
     import { calculateContextMenuPosition } from "../lib/utils/appUtils";
@@ -1080,7 +1080,7 @@
 {/snippet}
 {#snippet interactionFooter()}
     {#if targetPost}
-        <PostHistoryPreviewFooter formattedDate={formatPostedAt(targetPost.postedAt)}>
+        <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(targetPost.postedAt)}>
             {#snippet actions()}
                 <PostHistoryPostActions post={targetPost} onReactionPost={readOnly ? undefined : () => handleApply('reaction')} onZapPost={zapPost}
                     onReplyPost={!readOnly && targetActions.includes('reply') ? () => handleApply('reply') : undefined}
@@ -1430,7 +1430,7 @@
                 </div>
 
                 <PostHistoryPreviewFooter
-                    formattedDate={formatPostedAt(previewPostedAt)}
+                    formattedDate={formatPostedAtCompact(previewPostedAt)}
                 >
                     {#snippet actions()}
                         {#if target}

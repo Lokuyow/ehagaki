@@ -93,7 +93,7 @@
             {#each posts as post (post.id)}
                 <article class="zap-harness-post" data-testid={post.pubkeyHex === user ? 'own-post' : 'other-post'}>
                     <p>{post.content}</p>
-                    <PostHistoryPreviewFooter formattedDate="2026/12/08 12:34">
+                    <PostHistoryPreviewFooter formattedDate="12:34">
                         {#snippet actions()}
                             <PostHistoryPostActions {post} onReplyPost={() => true} onQuotePost={() => undefined}
                                 onReactionPost={() => true} onZapPost={(value) => { zapTarget = value.rawEvent as NostrEvent; }}>

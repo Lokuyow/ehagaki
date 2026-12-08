@@ -9,7 +9,7 @@
     import PostHistoryRelatedEventCard from "./PostHistoryRelatedEventCard.svelte";
     import PostHistoryPostActions from "./PostHistoryPostActions.svelte";
     import PostHistoryPreviewFooter from './PostHistoryPreviewFooter.svelte';
-    import { formatPostedAt } from '../lib/postHistoryDialogUtils';
+    import { formatPostedAtCompact } from '../lib/postHistoryDialogUtils';
     import Button from "./Button.svelte";
     interface Props {
         post: PostHistoryRecord; preview: Omit<RepostPreviewState, "saveFailed"> & { saveFailed?: boolean };
@@ -88,7 +88,7 @@
         {/if}
     {/if}
     {#if post.deletedAt === undefined && (onReplyPost || onQuotePost || onReactionPost || footerMenu || menu)}
-        <PostHistoryPreviewFooter formattedDate={formatPostedAt(post.postedAt)}>
+        <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(post.postedAt)}>
             {#snippet actions()}
                 <PostHistoryPostActions {post} {onReplyPost} {onQuotePost} {onReactionPost} {onZapPost}>
                     {#snippet reactionExtras()}{@render renderReactionExtras?.(post)}{/snippet}

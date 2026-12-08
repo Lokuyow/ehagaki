@@ -3,7 +3,7 @@
     import { DropdownMenu } from "bits-ui";
     import { _, locale } from "svelte-i18n";
     import {
-        formatPostedAt,
+        formatPostedAtCompact,
         formatPostedAtExact,
     } from "../lib/postHistoryDialogUtils";
     import type { PostHistoryRecord } from "../lib/storage/ehagakiDb";
@@ -75,7 +75,7 @@
 </script>
 
 <PostHistoryPreviewFooter
-        formattedDate={showTimestampMenu ? formatPostedAt(post.postedAt) : ""}
+        formattedDate={showTimestampMenu ? formatPostedAtCompact(post.postedAt) : ""}
         dimmed={!!post.deletedAt}
     >
         {#snippet actions()}

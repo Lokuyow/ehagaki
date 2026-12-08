@@ -3,7 +3,7 @@
     import ProfileAvatar from "./ProfileAvatar.svelte";
     import PostContentPreview from "./PostContentPreview.svelte";
     import PostHistoryPreviewFooter from "./PostHistoryPreviewFooter.svelte";
-    import { formatPostedAt } from "../lib/postHistoryDialogUtils";
+    import { formatPostedAtCompact } from "../lib/postHistoryDialogUtils";
     import {
         buildPostContentRenderModel,
         type PostContentEmojiImageMeta,
@@ -92,7 +92,7 @@
                 media,
             }),
     );
-    let postedAt = $derived(formatPostedAt(event.created_at * 1000));
+    let postedAt = $derived(formatPostedAtCompact(event.created_at * 1000));
 </script>
 
 <article class="post-history-related-card">
