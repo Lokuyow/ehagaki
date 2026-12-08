@@ -140,28 +140,67 @@ function getChangedTextBlocks(
     return Array.from(blocks.values()).sort((left, right) => left.from - right.from);
 }
 
-function collectBlockChanges(
+interface LinkSpan {
+    from: number;
+    to: number;
+    mark: PMMark;
+}
+
+/** Changes collected for all affected blocks before one transaction applies them. */
+interface PendingLinkAndImageChanges {
+    removeMarks: Array<{ from: number; to: number }>;
+    addMarks: LinkSpan[];
+    replaceImages: Array<{ from: number; to: number; imageUrl: string }>;
+}
+
+function linkSpanKey(span: LinkSpan): string {
+    return `${span.from}:${span.to}`;
+}
+
+/**
+ * Schedules only the link mark changes that differ between the block's
+ * current links and the URLs detected in its text. Unchanged links produce
+ * no steps, so typing next to a URL does not dispatch a follow-up transaction.
+ *
+ * Existing spans never overlap (adjacent equal marks are merged), so a range
+ * identifies at most one existing span.
+ */
+function collectLinkSpanDiff(
+    existingLinks: LinkSpan[],
+    desiredLinks: LinkSpan[],
+    target: PendingLinkAndImageChanges
+): void {
+    const existingByRange = new Map(existingLinks.map((span) => [linkSpanKey(span), span]));
+    const kept = new Set<LinkSpan>();
+
+    for (const desired of desiredLinks) {
+        const existing = existingByRange.get(linkSpanKey(desired));
+        if (existing && existing.mark.eq(desired.mark)) {
+            kept.add(existing);
+        } else {
+            target.addMarks.push(desired);
+        }
+    }
+
+    for (const existing of existingLinks) {
+        if (!kept.has(existing)) {
+            target.removeMarks.push({ from: existing.from, to: existing.to });
+        }
+    }
+}
+
+function collectPendingLinkAndImageChanges(
     block: TextBlockRange,
     linkMark: NonNullable<import('@tiptap/pm/model').Schema['marks']['link']>,
     imageNodeType: import('@tiptap/pm/model').NodeType | undefined,
     enableAutoLink: boolean,
-    enableImageConversion: boolean
-): Array<{
-    type: 'removeMark' | 'addMark' | 'replaceImage';
-    from: number;
-    to: number;
-    mark?: PMMark;
-    imageUrl?: string;
-}> {
-    const changes: Array<{
-        type: 'removeMark' | 'addMark' | 'replaceImage';
-        from: number;
-        to: number;
-        mark?: PMMark;
-        imageUrl?: string;
-    }> = [];
+    enableImageConversion: boolean,
+    target: PendingLinkAndImageChanges
+): void {
+    const existingLinks: LinkSpan[] = [];
+    const desiredLinks: LinkSpan[] = [];
     let fullText = '';
-    let hasExistingLinkMark = false;
+    let hasImageReplacement = false;
 
     block.node.forEach((node, relativePos) => {
         if (!node.isText || !node.text) {
@@ -176,12 +215,16 @@ function collectBlockChanges(
         if (enableAutoLink) {
             const linkMarkInNode = node.marks.find((mark) => mark.type === linkMark);
             if (linkMarkInNode) {
-                hasExistingLinkMark = true;
-                changes.push({
-                    type: 'removeMark',
-                    from: absoluteFrom,
-                    to: absoluteTo,
-                });
+                const last = existingLinks[existingLinks.length - 1];
+                if (last && last.to === absoluteFrom && last.mark.eq(linkMarkInNode)) {
+                    last.to = absoluteTo;
+                } else {
+                    existingLinks.push({
+                        from: absoluteFrom,
+                        to: absoluteTo,
+                        mark: linkMarkInNode,
+                    });
+                }
             }
         }
 
@@ -189,12 +232,15 @@ function collectBlockChanges(
     });
 
     if (!fullText) {
-        return changes;
+        return;
     }
 
     const mayContainUrl = fullText.includes('http://') || fullText.includes('https://');
-    if (!mayContainUrl && !hasExistingLinkMark) {
-        return changes;
+    if (!mayContainUrl) {
+        for (const existing of existingLinks) {
+            target.removeMarks.push({ from: existing.from, to: existing.to });
+        }
+        return;
     }
 
     for (const candidate of scanHttpUrlCandidates(fullText)) {
@@ -210,16 +256,21 @@ function collectBlockChanges(
         const startDocPos = block.pos + 1 + matchStart;
         const endDocPos = block.pos + 1 + matchEnd;
 
-        if (enableImageConversion) {
+        if (enableImageConversion && imageNodeType) {
             const normalizedImageUrl = validateAndNormalizeImageUrl(cleanUrl);
-            if (normalizedImageUrl && imageNodeType) {
-                changes.push({
-                    type: 'replaceImage',
-                    from: startDocPos,
-                    to: endDocPos,
-                    imageUrl: normalizedImageUrl,
-                });
-                break;
+            if (normalizedImageUrl) {
+                // Convert at most one image URL per block per pass. Later
+                // image URLs stay plain text, and later ordinary URLs keep
+                // their link diff evaluated independently.
+                if (!hasImageReplacement) {
+                    hasImageReplacement = true;
+                    target.replaceImages.push({
+                        from: startDocPos,
+                        to: endDocPos,
+                        imageUrl: normalizedImageUrl,
+                    });
+                }
+                continue;
             }
         }
 
@@ -247,8 +298,7 @@ function collectBlockChanges(
             const tld = parts[parts.length - 1];
 
             if (tld && tld.length >= 2) {
-                changes.push({
-                    type: 'addMark',
+                desiredLinks.push({
                     from: startDocPos,
                     to: endDocPos,
                     mark: linkMark.create({ href: cleanUrl }),
@@ -259,7 +309,9 @@ function collectBlockChanges(
         }
     }
 
-    return changes;
+    if (enableAutoLink) {
+        collectLinkSpanDiff(existingLinks, desiredLinks, target);
+    }
 }
 
 /**
@@ -309,7 +361,8 @@ function processImageUrl(
  * テキスト中のURLと画像URLを検出し、動的にリンク化・画像ノード変換を行う関数
  * 
  * 機能:
- * 1. 既存のリンクマークを削除（動的な再評価を可能にする）
+ * 1. 既存のリンクマークと検出したURLを比較し、差分だけリンクを解除・追加する
+ *    （URLの編集による動的な再評価。差分がなければ null を返す）
  * 2. URLパターンを検出してリンクマークを追加（Tiptap Link拡張の検証ルールを使用）
  * 3. 画像URLを画像ノードに変換
  * 
@@ -326,60 +379,62 @@ function processUrlsAndImages(
 
     if (!linkMark) return null;
 
-    let tr = newState.tr;
-    let hasChanges = false;
-
-    // ProseMirror重要仕様: descendants走査中にドキュメント構造を変更すると
+    // ProseMirror重要仕様: 走査中にドキュメント構造を変更すると
     // 位置がずれるため、まず変更内容を収集してから一括適用する
-    const changes: Array<{
-        type: 'removeMark' | 'addMark' | 'replaceImage';
-        from: number;
-        to: number;
-        mark?: PMMark;
-        imageUrl?: string;
-    }> = [];
+    const changes: PendingLinkAndImageChanges = {
+        removeMarks: [],
+        addMarks: [],
+        replaceImages: [],
+    };
 
     for (const block of affectedBlocks) {
-        changes.push(
-            ...collectBlockChanges(
-                block,
-                linkMark,
-                imageNodeType,
-                enableAutoLink,
-                enableImageConversion
-            )
+        collectPendingLinkAndImageChanges(
+            block,
+            linkMark,
+            imageNodeType,
+            enableAutoLink,
+            enableImageConversion,
+            changes
         );
     }
 
-    // 変更を後ろから適用（位置のずれを防ぐ）
-    changes.sort((a, b) => b.from - a.from);
+    if (
+        changes.removeMarks.length === 0 &&
+        changes.addMarks.length === 0 &&
+        changes.replaceImages.length === 0
+    ) {
+        return null;
+    }
 
-    for (const change of changes) {
-        if (change.type === 'removeMark') {
-            tr = tr.removeMark(change.from, change.to, linkMark);
-            hasChanges = true;
-        } else if (change.type === 'addMark' && change.mark) {
-            tr = tr.addMark(change.from, change.to, change.mark);
-            hasChanges = true;
-        } else if (change.type === 'replaceImage' && change.imageUrl) {
-            if (!mediaFreePlacementStore.value) {
-                // ギャラリーモード: 画像をギャラリーに追加し、URLテキストを削除
-                mediaGalleryStore.addItem({
-                    id: generateMediaItemId(),
-                    type: 'image',
-                    src: change.imageUrl,
-                    isPlaceholder: false
-                });
-                tr = tr.delete(change.from, change.to);
-            } else {
-                tr = processImageUrl(tr, newState, imageNodeType, change.imageUrl, change.from, change.to);
-            }
-            hasChanges = true;
+    let tr = newState.tr;
+
+    for (const removal of changes.removeMarks) {
+        tr = tr.removeMark(removal.from, removal.to, linkMark);
+    }
+
+    for (const addition of changes.addMarks) {
+        tr = tr.addMark(addition.from, addition.to, addition.mark);
+    }
+
+    // 構造置換は後ろから適用して先行位置のずれを防ぐ
+    changes.replaceImages.sort((a, b) => b.from - a.from);
+    for (const replacement of changes.replaceImages) {
+        if (!mediaFreePlacementStore.value) {
+            // ギャラリーモード: 画像をギャラリーに追加し、URLテキストを削除
+            mediaGalleryStore.addItem({
+                id: generateMediaItemId(),
+                type: 'image',
+                src: replacement.imageUrl,
+                isPlaceholder: false
+            });
+            tr = tr.delete(replacement.from, replacement.to);
+        } else {
+            tr = processImageUrl(tr, newState, imageNodeType, replacement.imageUrl, replacement.from, replacement.to);
         }
     }
 
-    // トランザクションに変更があり、かつドキュメントが変更された場合のみ返す
-    return (hasChanges && tr.docChanged) ? tr : null;
+    // トランザクションでドキュメントが実際に変化した場合のみ返す
+    return tr.docChanged ? tr : null;
 }
 
 /**
@@ -388,8 +443,7 @@ function processUrlsAndImages(
  * 責務:
  * 1. ハッシュタグの装飾 (HashtagDecorationPlugin)
  * 2. URL/画像URLの動的変換 (LinkAndImageConversionPlugin)
- *    - 既存のリンクマークを削除して動的に再評価（URL判定解除）
- *    - URLをリンクマークに変換（動的なURL判定）
+ *    - 既存のリンクマークと検出URLの差分だけを更新（URL判定・判定解除）
  *    - 画像URLを画像ノードに変換
  * 3. コンテンツ変更の追跡・通知 (ContentUpdatePlugin)
  * 
@@ -475,8 +529,7 @@ export const ContentTrackingExtension = Extension.create<ContentTrackingOptions>
             ] : []),
 
             // Plugin 2: URL/画像URLの動的変換
-            // - 既存のリンクマークを削除して動的に再評価（URL判定解除）
-            // - URLをリンクマークに変換（動的なURL判定）
+            // - 既存のリンクマークと検出URLの差分だけを更新（URL判定・判定解除）
             // - 画像URLを画像ノードに変換
             // ProseMirror appendTransaction: 他のトランザクション後に追加処理を実行
             ...(options.enableAutoLink || options.enableImageConversion ? [
@@ -513,8 +566,7 @@ export const ContentTrackingExtension = Extension.create<ContentTrackingOptions>
                         const enableImageConversionForThisTr = !isPaste;
 
                         // URL/画像URL処理を実行
-                        // - 既存のリンクマークを削除して動的に再評価
-                        // - URLをリンクマークに変換（Tiptap Link拡張の検証ルールを適用）
+                        // - 既存リンクと検出URLの差分だけを更新（Tiptap Link拡張の検証ルールを適用）
                         // - 画像URLを画像ノードに変換（ペースト時はスキップ）
                         const resultTr = processUrlsAndImages(
                             newState,
