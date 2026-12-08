@@ -1,3 +1,4 @@
+import { SvelteMap } from "svelte/reactivity";
 import { useRelayQuery } from "./relay/query";
 import {
     createRxBackwardReq,
@@ -15,6 +16,7 @@ import { RelayConfigUtils } from "./relayConfigUtils";
 import {
     profileRecordToProfileData,
     profilesRepository,
+    type ProfileEventCandidate,
     type ProfileUpsertResult,
 } from "./storage/profilesRepository";
 import type { ProfileData } from "./types";
@@ -107,7 +109,7 @@ interface BatchNetworkResult {
     timedOut: boolean;
 }
 
-let entriesByPubkey = $state.raw<Record<string, ProfileMetadataCacheEntry>>({});
+const entriesByPubkey = new SvelteMap<string, ProfileMetadataCacheEntry>();
 
 const pendingByPubkey = new Map<string, Promise<ProfileData | null>>();
 const pendingOptionsByPubkey = new Map<string, GetProfileOptions>();
@@ -239,10 +241,7 @@ function setEntry(
     entry: ProfileMetadataCacheEntry,
     notifySubscribers = true,
 ): void {
-    entriesByPubkey = {
-        ...entriesByPubkey,
-        [pubkey]: entry,
-    };
+    entriesByPubkey.set(pubkey, entry);
 
     if (!notifySubscribers) {
         return;
@@ -340,13 +339,13 @@ function resolveExistingSnapshot(
     pubkey: string,
     requests: PendingBatchRequest[],
 ): ProfileData | null {
-    return entriesByPubkey[pubkey]?.profile
+    return entriesByPubkey.get(pubkey)?.profile
         ?? requests.find((request) => request.existingSnapshot)?.existingSnapshot
         ?? null;
 }
 
 function restoreSnapshotEntry(pubkey: string, snapshot: ProfileData): ProfileData {
-    const current = entriesByPubkey[pubkey];
+    const current = entriesByPubkey.get(pubkey);
     if (current?.profile) {
         return current.profile;
     }
@@ -361,7 +360,7 @@ function restoreSnapshotEntry(pubkey: string, snapshot: ProfileData): ProfileDat
         sourceRelay: null,
         fetchedAtMs,
     });
-    return entriesByPubkey[pubkey]?.profile ?? snapshot;
+    return entriesByPubkey.get(pubkey)?.profile ?? snapshot;
 }
 
 function applyAcceptedProfile(
@@ -377,7 +376,7 @@ function applyAcceptedProfile(
         return null;
     }
 
-    const current = entriesByPubkey[pubkey];
+    const current = entriesByPubkey.get(pubkey);
     const acceptedRecord = upsertResult.acceptedRecord;
     const observationMatchesAccepted = !!observation.sourceEventId
         && observation.sourceEventId === acceptedRecord?.sourceEventId;
@@ -407,7 +406,7 @@ function applyAcceptedProfile(
         notifySubscribers: !areDisplayedProfilesEqual(current?.profile ?? null, normalizedAcceptedProfile),
     });
 
-    return entriesByPubkey[pubkey]?.profile ?? acceptedProfile;
+    return entriesByPubkey.get(pubkey)?.profile ?? acceptedProfile;
 }
 
 interface TemporaryEntryPersistenceResult {
@@ -420,7 +419,7 @@ interface TemporaryEntryPersistenceResult {
 async function persistTemporaryEntryIfPossible(
     pubkey: string,
 ): Promise<TemporaryEntryPersistenceResult> {
-    const entry = entriesByPubkey[pubkey];
+    const entry = entriesByPubkey.get(pubkey);
     if (
         entry?.persistence !== "temporary"
         || !entry.profile
@@ -498,7 +497,7 @@ function setTemporaryNetworkProfile(
         persistence: "temporary",
     });
 
-    return entriesByPubkey[pubkey]?.profile ?? temporaryProfile;
+    return entriesByPubkey.get(pubkey)?.profile ?? temporaryProfile;
 }
 
 function markEntryStatus(
@@ -506,7 +505,7 @@ function markEntryStatus(
     status: ProfileMetadataCacheStatus,
     notifySubscribers = true,
 ): void {
-    const current = entriesByPubkey[pubkey];
+    const current = entriesByPubkey.get(pubkey);
     if (!current) {
         return;
     }
@@ -521,12 +520,11 @@ function markEntryStatus(
 
 function gcExpiredEntries(): void {
     const now = nowMs();
-    const active = Object.entries(entriesByPubkey).filter(([, entry]) => !isEntryExpired(entry, now));
-    if (active.length === Object.keys(entriesByPubkey).length) {
-        return;
+    for (const [pubkey, entry] of entriesByPubkey.entries()) {
+        if (isEntryExpired(entry, now)) {
+            entriesByPubkey.delete(pubkey);
+        }
     }
-
-    entriesByPubkey = Object.fromEntries(active);
 }
 
 function toProfileFromEvent(params: {
@@ -802,52 +800,81 @@ export interface ProfileTierResolution {
     transientFailure: boolean;
 }
 
-async function applyTierNetworkResult(
+function toProfileEventCandidate(
+    pubkey: string,
+    result: BatchNetworkResult,
+): ProfileEventCandidate | null {
+    if (
+        !result.profile
+        || result.sourceEventId === null
+        || result.sourceEventCreatedAtSec === null
+    ) {
+        return null;
+    }
+
+    return {
+        pubkeyHex: pubkey,
+        profile: result.profile,
+        sourceEventId: result.sourceEventId,
+        updatedAtFromEvent: result.sourceEventCreatedAtSec,
+        observedRelays: result.observedRelays,
+        fetchedAt: resolveProfileFetchedAtMs(result.profile, nowMs()),
+    };
+}
+
+function toUnavailableTierResolution(
     pubkey: string,
     result: BatchNetworkResult,
     requests: PendingBatchRequest[],
-): Promise<ProfileTierResolution> {
-    if (
-        result.profile
-        && result.sourceEventId !== null
-        && result.sourceEventCreatedAtSec !== null
-    ) {
-        try {
-            const upsertResult = await profilesRepository.upsertCandidate(pubkey, {
-                pubkeyHex: pubkey,
-                profile: result.profile,
-                sourceEventId: result.sourceEventId,
-                updatedAtFromEvent: result.sourceEventCreatedAtSec,
-                observedRelays: result.observedRelays,
-                fetchedAt: resolveProfileFetchedAtMs(result.profile, nowMs()),
-            });
-            if (!requests.some(requestAlive)) return { profile: null, stopReason: "persistence-unavailable", parseError: false, rejectedFutureTimestamp: false, networkError: false, transientFailure: true };
-            const acceptedProfile = applyAcceptedProfile(pubkey, upsertResult, result);
-            return {
-                profile: acceptedProfile,
-                stopReason: upsertResult.currentEventConfirmed && acceptedProfile !== null
-                    ? "current-event-confirmed"
-                    : null,
-                parseError: false,
-                rejectedFutureTimestamp: false,
-                networkError: false,
-                transientFailure: result.networkError || result.timedOut,
-            };
-        } catch {
-            const snapshot = resolveExistingSnapshot(pubkey, requests);
-            return {
-                profile: snapshot
-                    ? restoreSnapshotEntry(pubkey, snapshot)
-                    : setTemporaryNetworkProfile(pubkey, result),
-                stopReason: "persistence-unavailable",
-                parseError: false,
-                rejectedFutureTimestamp: false,
-                networkError: false,
-                transientFailure: result.networkError || result.timedOut,
-            };
-        }
+): ProfileTierResolution {
+    const snapshot = resolveExistingSnapshot(pubkey, requests);
+    return {
+        profile: snapshot
+            ? restoreSnapshotEntry(pubkey, snapshot)
+            : setTemporaryNetworkProfile(pubkey, result),
+        stopReason: "persistence-unavailable",
+        parseError: false,
+        rejectedFutureTimestamp: false,
+        networkError: false,
+        transientFailure: result.networkError || result.timedOut,
+    };
+}
+
+function resolveAcceptedTierResult(
+    pubkey: string,
+    result: BatchNetworkResult,
+    requests: PendingBatchRequest[],
+    upsertResult: ProfileUpsertResult,
+): ProfileTierResolution {
+    if (!requests.some(requestAlive)) {
+        return {
+            profile: null,
+            stopReason: "persistence-unavailable",
+            parseError: false,
+            rejectedFutureTimestamp: false,
+            networkError: false,
+            transientFailure: true,
+        };
     }
 
+    const acceptedProfile = applyAcceptedProfile(pubkey, upsertResult, result);
+    return {
+        profile: acceptedProfile,
+        stopReason: upsertResult.currentEventConfirmed && acceptedProfile !== null
+            ? "current-event-confirmed"
+            : null,
+        parseError: false,
+        rejectedFutureTimestamp: false,
+        networkError: false,
+        transientFailure: result.networkError || result.timedOut,
+    };
+}
+
+function toEmptyTierResolution(
+    pubkey: string,
+    result: BatchNetworkResult,
+    requests: PendingBatchRequest[],
+): ProfileTierResolution {
     return {
         profile: resolveExistingSnapshot(pubkey, requests),
         stopReason: null,
@@ -856,6 +883,74 @@ async function applyTierNetworkResult(
         networkError: result.networkError,
         transientFailure: result.networkError || result.timedOut,
     };
+}
+
+async function applyTierNetworkResult(
+    pubkey: string,
+    result: BatchNetworkResult,
+    requests: PendingBatchRequest[],
+    candidate: ProfileEventCandidate | null = toProfileEventCandidate(pubkey, result),
+): Promise<ProfileTierResolution> {
+    if (!candidate) {
+        return toEmptyTierResolution(pubkey, result, requests);
+    }
+
+    try {
+        const upsertResult = await profilesRepository.upsertCandidate(pubkey, candidate);
+        return resolveAcceptedTierResult(pubkey, result, requests, upsertResult);
+    } catch {
+        return toUnavailableTierResolution(pubkey, result, requests);
+    }
+}
+
+/** One pubkey's network result within a relay tier, ready to be persisted and applied. */
+interface FetchedTierItem {
+    pubkey: string;
+    result: BatchNetworkResult;
+    requests: PendingBatchRequest[];
+    candidate: ProfileEventCandidate | null;
+}
+
+/**
+ * Persists every candidate of a tier in one repository transaction.
+ * Returns results keyed by pubkey, or null when the batch is unavailable or failed; callers then
+ * fall back to per-pubkey upserts so that one bad record only degrades its own entry.
+ */
+async function upsertTierCandidatesInOneTransaction(
+    items: FetchedTierItem[],
+): Promise<Map<string, ProfileUpsertResult> | null> {
+    const entries = items.flatMap((item) => item.candidate
+        ? [{ pubkeyHex: item.pubkey, candidate: item.candidate }]
+        : []);
+    if (entries.length === 0 || !profilesRepository.upsertCandidates) {
+        return null;
+    }
+
+    try {
+        const upsertResults = await profilesRepository.upsertCandidates(entries);
+        if (upsertResults.length !== entries.length) {
+            return null;
+        }
+        return new Map(entries.map((entry, index) => [entry.pubkeyHex, upsertResults[index]]));
+    } catch {
+        return null;
+    }
+}
+
+async function resolveFetchedTierItems(
+    items: FetchedTierItem[],
+): Promise<ProfileTierResolution[]> {
+    const batchedResults = await upsertTierCandidatesInOneTransaction(items);
+
+    const resolutions: ProfileTierResolution[] = [];
+    for (const item of items) {
+        const batchedUpsertResult = item.candidate ? batchedResults?.get(item.pubkey) : undefined;
+        resolutions.push(batchedUpsertResult
+            ? resolveAcceptedTierResult(item.pubkey, item.result, item.requests, batchedUpsertResult)
+            : await applyTierNetworkResult(item.pubkey, item.result, item.requests, item.candidate));
+    }
+
+    return resolutions;
 }
 
 async function flushPendingBatch(): Promise<void> {
@@ -987,33 +1082,41 @@ async function flushPendingBatch(): Promise<void> {
                     },
                 );
 
+                const tierItems: FetchedTierItem[] = [];
                 for (const fetchedGroup of fetchedGroups) {
                     if (!fetchedGroup) {
                         continue;
                     }
                     for (const pubkey of fetchedGroup.activeTargets) {
                         if (!alive(pubkey)) { unresolvedPubkeys.delete(pubkey); continue; }
+                        const result = fetchedGroup.results[pubkey];
                         const requests = groupedByPubkey.get(pubkey) ?? [];
-                        const resolution = await applyTierNetworkResult(
+                        tierItems.push({
                             pubkey,
-                            fetchedGroup.results[pubkey],
+                            result,
                             requests,
-                        );
-                        resolvedProfiles[pubkey] = resolution.profile;
-                        if (resolution.parseError) {
-                            parseErrors.add(pubkey);
-                        }
-                        if (resolution.rejectedFutureTimestamp) {
-                            rejectedFutureTimestamps.add(pubkey);
-                        }
-                        if (resolution.transientFailure) {
-                            transientFailures.add(pubkey);
-                        }
-                        if (resolution.stopReason !== null) {
-                            unresolvedPubkeys.delete(pubkey);
-                        }
+                            candidate: toProfileEventCandidate(pubkey, result),
+                        });
                     }
                 }
+
+                const resolutions = await resolveFetchedTierItems(tierItems);
+                tierItems.forEach((item, index) => {
+                    const resolution = resolutions[index];
+                    resolvedProfiles[item.pubkey] = resolution.profile;
+                    if (resolution.parseError) {
+                        parseErrors.add(item.pubkey);
+                    }
+                    if (resolution.rejectedFutureTimestamp) {
+                        rejectedFutureTimestamps.add(item.pubkey);
+                    }
+                    if (resolution.transientFailure) {
+                        transientFailures.add(item.pubkey);
+                    }
+                    if (resolution.stopReason !== null) {
+                        unresolvedPubkeys.delete(item.pubkey);
+                    }
+                });
             }
 
             for (const pubkey of unresolvedPubkeys) {
@@ -1148,7 +1251,7 @@ async function ensureFreshProfileRequest(
         const temporaryPersistence = await persistTemporaryEntryIfPossible(pubkey);
         if (options.signal?.aborted) return null;
         const existingSnapshot = temporaryPersistence.profile
-            ?? entriesByPubkey[pubkey]?.profile
+            ?? entriesByPubkey.get(pubkey)?.profile
             ?? persistedProfile;
         const contextualRelays = normalizeRelaysPreservingOrder([
             ...(options.additionalRelays ?? []),
@@ -1189,7 +1292,7 @@ async function getProfileInternal(
 ): Promise<ProfileData | null> {
     if (options.signal?.aborted) return null;
     const now = nowMs();
-    const entry = entriesByPubkey[pubkey];
+    const entry = entriesByPubkey.get(pubkey);
 
     if (!options.forceRefresh && entry && !isEntryExpired(entry, now)) {
         if (isNegativeEntryActive(entry, now)) {
@@ -1240,7 +1343,7 @@ async function getProfileInternal(
                 fetchedAtMs: cachedFetchedAtMs,
             });
 
-            const restoredEntry = entriesByPubkey[pubkey];
+            const restoredEntry = entriesByPubkey.get(pubkey);
             if (
                 restoredEntry
                 && isEntryStale(restoredEntry, now)
@@ -1261,7 +1364,7 @@ async function getProfileInternal(
     return await ensureFreshProfile(
         pubkey,
         options,
-        repositoryLookupCompleted ? (entriesByPubkey[pubkey]?.profile ?? null) : undefined,
+        repositoryLookupCompleted ? (entriesByPubkey.get(pubkey)?.profile ?? null) : undefined,
     );
 }
 
@@ -1272,6 +1375,16 @@ async function getProfile(pubkey: string, options: GetProfileOptions = {}): Prom
 async function getCachedProfile(pubkey: string): Promise<ProfileData | null> {
     if (!pubkey) return null;
     return getProfileInternal(pubkey, { allowBackgroundRefresh: false }, false);
+}
+
+/**
+ * Puts a pubkey's own relays ahead of the already-normalized batch-wide relays.
+ * Without per-pubkey relays the normalized base list is shared as-is: relay lists are never mutated in place.
+ */
+function prependPubkeyRelays(pubkeyRelays: string[] | undefined, normalizedBaseRelays: string[]): string[] {
+    return pubkeyRelays?.length
+        ? normalizeRelaysPreservingOrder([...pubkeyRelays, ...normalizedBaseRelays])
+        : normalizedBaseRelays;
 }
 
 async function getProfiles(
@@ -1287,7 +1400,7 @@ async function getProfiles(
     if (!options.forceRefresh) {
         const now = nowMs();
         const repositoryPubkeys = uniquePubkeys.filter((pubkey) => {
-            const entry = entriesByPubkey[pubkey];
+            const entry = entriesByPubkey.get(pubkey);
             return !entry || isEntryExpired(entry, now);
         });
         if (repositoryPubkeys.length > 0) {
@@ -1315,24 +1428,20 @@ async function getProfiles(
         }
     }
 
+    // Normalize the shared relay lists once; only pubkeys with their own relay context pay for a merge.
+    const baseAdditionalRelays = normalizeRelaysPreservingOrder(options.additionalRelays ?? []);
+    const baseFallbackRelays = normalizeRelaysPreservingOrder(options.fallbackRelays ?? []);
+    const baseWriteRelays = normalizeRelaysPreservingOrder(options.writeRelays ?? []);
+
     const entries = await Promise.all(
         uniquePubkeys.map(async (pubkey) => {
             const relayOptions = options.relayOptionsByPubkey?.[pubkey];
             const profile = await getProfileInternal(pubkey, {
                 rxNostr: options.rxNostr,
                 signal: options.signal,
-                additionalRelays: normalizeRelaysPreservingOrder([
-                    ...(relayOptions?.additionalRelays ?? []),
-                    ...(options.additionalRelays ?? []),
-                ]),
-                fallbackRelays: normalizeRelaysPreservingOrder([
-                    ...(relayOptions?.fallbackRelays ?? []),
-                    ...(options.fallbackRelays ?? []),
-                ]),
-                writeRelays: normalizeRelaysPreservingOrder([
-                    ...(relayOptions?.writeRelays ?? []),
-                    ...(options.writeRelays ?? []),
-                ]),
+                additionalRelays: prependPubkeyRelays(relayOptions?.additionalRelays, baseAdditionalRelays),
+                fallbackRelays: prependPubkeyRelays(relayOptions?.fallbackRelays, baseFallbackRelays),
+                writeRelays: prependPubkeyRelays(relayOptions?.writeRelays, baseWriteRelays),
                 forceRefresh: options.forceRefresh,
                 allowBackgroundRefresh: options.allowBackgroundRefresh,
             }, !options.forceRefresh);
@@ -1352,7 +1461,7 @@ function subscribe(pubkey: string, callback: (profile: ProfileData | null) => vo
     current.add(callback);
     subscribersByPubkey.set(pubkey, current);
 
-    const entry = entriesByPubkey[pubkey];
+    const entry = entriesByPubkey.get(pubkey);
     if (entry) {
         callback(entry.profile);
     }
@@ -1371,7 +1480,7 @@ function subscribe(pubkey: string, callback: (profile: ProfileData | null) => vo
 }
 
 function getReactiveEntry(pubkey: string): ProfileMetadataCacheEntry | null {
-    return entriesByPubkey[pubkey] ?? null;
+    return entriesByPubkey.get(pubkey) ?? null;
 }
 
 function subscribeProfiles(
@@ -1397,7 +1506,7 @@ function resetForTests(): void {
 
     for (const owner of requestOwners.values()) owner.abort.abort();
     requestOwners.clear();
-    entriesByPubkey = {};
+    entriesByPubkey.clear();
     pendingByPubkey.clear();
     pendingOptionsByPubkey.clear();
     pendingRelayFollowupsByPubkey.clear();
