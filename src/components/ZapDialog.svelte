@@ -664,6 +664,6 @@
         width: 48px;
         height: 48px;
         --svg: var(--accent-color);
-        mask-image: url("/icons/bolt_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+        mask-image: url("/icons/bolt_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
     }
 </style>
