@@ -72,6 +72,7 @@
     let pickerWidth = $state(800);
     let renderItemsFrameId: number | null = null;
     let layoutFrameId: number | null = null;
+    let stopActiveResizeListeners: (() => void) | null = null;
     let pickerElement: HTMLDivElement | null = null;
     let usageSectionsHeight = $state(0);
     let lastLoadRxNostr: RxNostr | null | undefined = undefined;
@@ -250,6 +251,8 @@
         );
 
         return () => {
+            // ドラッグ中にピッカーが閉じられても window リスナーを残さない。
+            stopActiveResize();
             if (layoutFrameId !== null) {
                 cancelAnimationFrame(layoutFrameId);
                 layoutFrameId = null;
@@ -381,8 +384,17 @@
         onInsertLineBreak?.();
     }
 
+    function stopActiveResize(): void {
+        const cleanup = stopActiveResizeListeners;
+        stopActiveResizeListeners = null;
+        cleanup?.();
+    }
+
     function startResize(event: PointerEvent): void {
         event.preventDefault();
+        // 前回のドラッグが pointerup を受け取らずに残っていても、
+        // window リスナーを二重登録しないよう先に解除する。
+        stopActiveResize();
         updatePickerLayout();
         const startY = event.clientY;
         const startVisibleHeight = effectivePickerHeight;
@@ -396,12 +408,16 @@
         };
 
         const stop = () => {
+            if (stopActiveResizeListeners === stop) {
+                stopActiveResizeListeners = null;
+            }
             resizing = false;
             window.removeEventListener("pointermove", move);
             window.removeEventListener("pointerup", stop);
             window.removeEventListener("pointercancel", stop);
         };
 
+        stopActiveResizeListeners = stop;
         window.addEventListener("pointermove", move);
         window.addEventListener("pointerup", stop);
         window.addEventListener("pointercancel", stop);
