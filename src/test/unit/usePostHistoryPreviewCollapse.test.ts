@@ -166,6 +166,179 @@ describe("usePostHistoryPreviewCollapse", () => {
         });
     });
 
+    function mockScrollHeights(heightByTestId: Record<string, number>) {
+        return vi
+            .spyOn(HTMLElement.prototype, "scrollHeight", "get")
+            .mockImplementation(function (this: HTMLElement) {
+                return heightByTestId[this.dataset.testid ?? ""] ?? 0;
+            });
+    }
+
+    function stubLineHeight(lineHeight: string) {
+        const original = window.getComputedStyle.bind(window);
+        return vi.spyOn(window, "getComputedStyle").mockImplementation(
+            (element, pseudo) => {
+                const style = original(element, pseudo);
+                return new Proxy(style, {
+                    get(target, property) {
+                        if (property === "lineHeight") return lineHeight;
+                        const value = Reflect.get(target, property);
+                        return typeof value === "function" ? value.bind(target) : value;
+                    },
+                });
+            },
+        );
+    }
+
+    it("再測定で高さが変わった投稿の折りたたみ判定を増減どちらにも更新する", async () => {
+        stubLineHeight("20px");
+        const heights: Record<string, number> = {
+            "preview-grows": 40,
+            "preview-shrinks": 200,
+        };
+        mockScrollHeights(heights);
+        const view = render(PostHistoryPreviewCollapseHarness, {
+            items: [
+                { eventId: "grows", content: "short" },
+                { eventId: "shrinks", content: "short" },
+            ],
+        });
+
+        await waitFor(() => {
+            expect(view.getByTestId("preview-shrinks").classList).toContain(
+                "event-content-collapsed",
+            );
+        });
+        expect(view.getByTestId("preview-grows").classList).not.toContain(
+            "event-content-collapsed",
+        );
+
+        // e.g. a tall emoji finished loading in one post and a wide one
+        // shrank the wrapped text in the other.
+        heights["preview-grows"] = 200;
+        heights["preview-shrinks"] = 40;
+        await fireEvent.click(screen.getByTestId("remeasure"));
+
+        await waitFor(() => {
+            expect(view.getByTestId("preview-grows").classList).toContain(
+                "event-content-collapsed",
+            );
+        });
+        expect(view.getByTestId("preview-shrinks").classList).not.toContain(
+            "event-content-collapsed",
+        );
+    });
+
+    it("最大行数ちょうどの高さは折りたたまず、0.5px を超えたら折りたたむ", async () => {
+        stubLineHeight("20px");
+        const heights: Record<string, number> = { "preview-edge": 100.5 };
+        mockScrollHeights(heights);
+        const view = render(PostHistoryPreviewCollapseHarness, {
+            items: [{ eventId: "edge", content: "x" }],
+        });
+        await tick();
+        await tick();
+        expect(view.getByTestId("preview-edge").classList).not.toContain(
+            "event-content-collapsed",
+        );
+
+        heights["preview-edge"] = 100.6;
+        await fireEvent.click(screen.getByTestId("remeasure"));
+        await waitFor(() => {
+            expect(view.getByTestId("preview-edge").classList).toContain(
+                "event-content-collapsed",
+            );
+        });
+    });
+
+    it("scrollHeight が 0 の要素は改行数で判定する", async () => {
+        mockScrollHeights({});
+        const view = render(PostHistoryPreviewCollapseHarness, {
+            items: [
+                { eventId: "five", content: "1\n2\n3\n4\n5" },
+                { eventId: "six", content: "1\n2\n3\n4\n5\n6" },
+            ],
+        });
+
+        await waitFor(() => {
+            expect(view.getByTestId("preview-six").classList).toContain(
+                "event-content-collapsed",
+            );
+        });
+        expect(view.getByTestId("preview-five").classList).not.toContain(
+            "event-content-collapsed",
+        );
+    });
+
+    it("内容が変わった投稿だけを再測定し、他の投稿の判定は保持する", async () => {
+        const scrollHeightSpy = mockScrollHeights({});
+        const items = createItems(20);
+        const view = render(PostHistoryPreviewCollapseHarness, { items });
+
+        await waitFor(() => {
+            expect(scrollHeightSpy).toHaveBeenCalledTimes(20);
+        });
+        await waitFor(() => {
+            expect(
+                view.getByTestId("preview-preview-0").classList,
+            ).toContain("event-content-collapsed");
+        });
+
+        scrollHeightSpy.mockClear();
+        await view.rerender({
+            items: items.map((item, index) =>
+                index === 3 ? { ...item, content: "now short" } : item,
+            ),
+        });
+
+        await waitFor(() => {
+            expect(
+                view.getByTestId("preview-preview-3").classList,
+            ).not.toContain("event-content-collapsed");
+        });
+        expect(scrollHeightSpy).toHaveBeenCalledTimes(1);
+        expect(view.getByTestId("preview-preview-0").classList).toContain(
+            "event-content-collapsed",
+        );
+        expect(view.getByTestId("preview-preview-19").classList).toContain(
+            "event-content-collapsed",
+        );
+    });
+
+    it("連続した再測定要求は 1 回の測定にまとめる", async () => {
+        const scrollHeightSpy = mockScrollHeights({});
+        render(PostHistoryPreviewCollapseHarness, { items: createItems(10) });
+        await waitFor(() => {
+            expect(scrollHeightSpy).toHaveBeenCalledTimes(10);
+        });
+
+        scrollHeightSpy.mockClear();
+        const remeasure = screen.getByTestId("remeasure");
+        remeasure.click();
+        remeasure.click();
+        remeasure.click();
+        await tick();
+        await tick();
+
+        expect(scrollHeightSpy).toHaveBeenCalledTimes(10);
+    });
+
+    it("削除された投稿の判定は再測定後に残さない", async () => {
+        mockScrollHeights({});
+        const items = createItems(2);
+        const view = render(PostHistoryPreviewCollapseHarness, { items });
+        await waitFor(() => {
+            expect(screen.getAllByRole("button", { name: "もっと見る" })).toHaveLength(2);
+        });
+
+        await view.rerender({ items: [items[1]] });
+        await fireEvent.click(screen.getByTestId("remeasure"));
+        await tick();
+
+        expect(view.queryByTestId("preview-preview-0")).toBeNull();
+        expect(screen.getAllByRole("button", { name: "もっと見る" })).toHaveLength(1);
+    });
+
     it("forceCollapsible は測定せず、展開状態は維持する", async () => {
         const getComputedStyleSpy = vi.spyOn(window, "getComputedStyle");
         const forceContent = Array.from(
