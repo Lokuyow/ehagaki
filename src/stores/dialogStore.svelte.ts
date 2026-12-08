@@ -15,6 +15,7 @@ let showAddAccount = $state(false);
 let showPostHistory = $state(false);
 let showNotifications = $state(false);
 let showComposerTarget = $state(false);
+let showZap = $state(false);
 
 export const showLoginDialogStore = createBooleanStore(() => showLogin, (value) => { showLogin = value; });
 
@@ -27,6 +28,7 @@ export const showWelcomeDialogStore = createBooleanStore(() => showWelcome, (val
 export const showPostHistoryDialogStore = createBooleanStore(() => showPostHistory, (value) => { showPostHistory = value; });
 export const showNotificationDialogStore = createBooleanStore(() => showNotifications, (value) => { showNotifications = value; });
 export const showComposerTargetDialogStore = createBooleanStore(() => showComposerTarget, (value) => { showComposerTarget = value; });
+export const showZapDialogStore = createBooleanStore(() => showZap, (value) => { showZap = value; });
 
 let showDraftList = $state(false);
 let showDraftLimitConfirm = $state(false);
@@ -52,6 +54,7 @@ export function isAnyDialogOpen(): boolean {
         showPostHistory ||
         showNotifications ||
         showComposerTarget ||
+        showZap ||
         showDraftList ||
         showDraftLimitConfirm;
 }

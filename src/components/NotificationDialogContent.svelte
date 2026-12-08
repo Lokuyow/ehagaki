@@ -46,7 +46,7 @@
         onInitialReady?: () => void;
     }
     let { show = $bindable(false), pubkeyHex, rxNostr, relayConfig,
-        readOnly = false, onClose, onReplyPost, onReactionPost, onOpenTarget, reconcileDirectReplyCandidates, onQuotePost, onRepostPost, repostPending, repostSaveFailure, onRetryRepostSave, presentationReady = false, onInitialReady }: Props = $props();
+        readOnly = false, onClose, onReplyPost, onReactionPost, onZapPost, onOpenTarget, reconcileDirectReplyCandidates, onQuotePost, onRepostPost, repostPending, repostSaveFailure, onRetryRepostSave, presentationReady = false, onInitialReady }: Props = $props();
     let listElement = $state<HTMLElement | null>(null);
     const replyTargetPrefix = $props.id();
     let expandedReplyTargets = $state<Record<string, boolean>>({});
@@ -66,7 +66,7 @@
     const interactions = useNotificationPostInteractions(() => ({ show, pubkeyHex, rxNostr, relayConfig, onClose, readOnly,
         onReplyPost: post => apply(post, false), onReactionPost: post => apply(post, true),
         onQuotePost: post => { const applied = onQuotePost?.(post) ?? false; if (applied) close(); return applied; },
-        onRepostPost, repostPending }), () => show && visible && !invalidated);
+        onZapPost, onRepostPost, repostPending }), () => show && visible && !invalidated);
     function openNotificationTarget(eventId: string) {
         const record = records.find(item => item.eventId === eventId);
         if (!record || !onOpenTarget) return;

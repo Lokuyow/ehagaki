@@ -58,6 +58,7 @@
     .post-preview-footer:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-right { grid-column: 2; }
     .post-preview-footer :global(.post-preview-action-buttons-group) { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); }
     .post-preview-footer :global(.post-preview-reply-action-cell), .post-preview-footer :global(.post-preview-reaction-action-cell:has(.reaction-compose-button)) { grid-template-columns: 36px minmax(0, 36px); }
+    .post-preview-footer :global(.post-preview-action-buttons-group:has(> .post-preview-zap-action-cell)) { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr) 36px; }
     }
     .post-preview-footer-regular {
         padding-inline-start: 1rem;
@@ -70,6 +71,15 @@
 
     :global(.post-preview-action-buttons-group:has(.reaction-compose-button)) {
         grid-template-columns: minmax(72px, 1fr) minmax(36px, 1fr) minmax(72px, 1fr);
+    }
+
+    /* The Zap cell is a fourth column. It is rendered, possibly empty, on every card of a signed-in view so columns line up. */
+    :global(.post-preview-action-buttons-group:has(> .post-preview-zap-action-cell)) {
+        grid-template-columns: minmax(72px, 1fr) repeat(3, minmax(36px, 1fr));
+    }
+
+    :global(.post-preview-action-buttons-group:has(.reaction-compose-button):has(> .post-preview-zap-action-cell)) {
+        grid-template-columns: minmax(72px, 1fr) minmax(36px, 1fr) minmax(72px, 1fr) minmax(36px, 1fr);
     }
 
     .post-preview-footer-compact {
@@ -181,7 +191,8 @@
     }
 
     :global(.post-preview-quote-action-cell),
-    :global(.post-preview-reaction-action-cell) {
+    :global(.post-preview-reaction-action-cell),
+    :global(.post-preview-zap-action-cell) {
         justify-content: center;
     }
 
@@ -203,7 +214,7 @@
         --svg: currentColor;
     }
 
-    :global(.post-preview-footer :is(.reply-icon, .quote-icon, .reaction-compose-icon).svg-icon) {
+    :global(.post-preview-footer :is(.reply-icon, .quote-icon, .reaction-compose-icon, .zap-action-icon).svg-icon) {
         width: var(--post-history-preview-action-icon-size);
         height: var(--post-history-preview-action-icon-size);
     }

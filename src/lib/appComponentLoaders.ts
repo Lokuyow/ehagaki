@@ -17,6 +17,7 @@ type DraftListDialogComponent = typeof import("../components/DraftListDialog.sve
 type NotificationDialogComponent = typeof import("../components/NotificationDialog.svelte").default;
 type PostHistoryDialogComponent = typeof import("../components/PostHistoryDialog.svelte").default;
 type ComposerTargetDialogComponent = typeof import("../components/ComposerTargetDialog.svelte").default;
+type ZapDialogComponent = typeof import("../components/ZapDialog.svelte").default;
 type CustomEmojiPickerComponent = typeof import("../components/CustomEmojiPicker.svelte").default;
 type ChannelContextPreviewComponent = typeof import("../components/ChannelContextPreview.svelte").default;
 type UnlockDialogComponent = typeof import("../components/UnlockDialog.svelte").default;
@@ -35,6 +36,7 @@ export type AppComponentKey =
     | "post-history-posts"
     | "post-history-media"
     | "composer-target"
+    | "zap"
     | "custom-emoji-picker"
     | "channel-context-preview";
 
@@ -57,6 +59,7 @@ export interface AppComponentLoaders {
     loadPostHistoryDialog(): Promise<void>;
     preloadPostHistoryDialog(): Promise<void>;
     loadComposerTargetDialog(): Promise<void>;
+    loadZapDialog(): Promise<void>;
     loadCustomEmojiPicker(): Promise<void>;
     loadChannelContextPreview(): Promise<void>;
 }
@@ -75,6 +78,7 @@ export interface AppComponentLoaderTargets {
     setNotificationDialogComponent?(component: NotificationDialogComponent): void;
     setPostHistoryDialogComponent(component: PostHistoryDialogComponent): void;
     setComposerTargetDialogComponent(component: ComposerTargetDialogComponent): void;
+    setZapDialogComponent?(component: ZapDialogComponent): void;
     setCustomEmojiPickerComponent(component: CustomEmojiPickerComponent): void;
     setChannelContextPreviewComponent?(component: ChannelContextPreviewComponent): void;
 }
@@ -158,6 +162,11 @@ export function createAppComponentLoaders(
     const loadComposerTargetDialogModule = createComponentLoader(
         "composer-target",
         () => import("../components/ComposerTargetDialog.svelte"),
+        commonOptions,
+    );
+    const loadZapDialogModule = createComponentLoader(
+        "zap",
+        () => import("../components/ZapDialog.svelte"),
         commonOptions,
     );
     const loadCustomEmojiPickerModule = createComponentLoader(
@@ -250,6 +259,13 @@ export function createAppComponentLoaders(
             applyLoadResult(
                 await loadComposerTargetDialogModule(),
                 targets.setComposerTargetDialogComponent,
+                targets.onLoadFailure,
+            );
+        },
+        async loadZapDialog() {
+            applyLoadResult(
+                await loadZapDialogModule(),
+                (component) => targets.setZapDialogComponent?.(component),
                 targets.onLoadFailure,
             );
         },

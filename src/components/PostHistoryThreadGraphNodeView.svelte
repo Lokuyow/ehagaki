@@ -56,6 +56,7 @@
         ) => boolean | void | Promise<boolean | void>;
         onQuotePost?: (post: PostHistoryRecord) => void;
         onReactionPost?: (post: PostHistoryRecord) => boolean | Promise<boolean>;
+        onZapPost?: (post: PostHistoryRecord) => void;
         getReactionReadModel?: (eventId: string) => PostHistoryReactionReadModel | null;
         isReactionExpanded?: (eventId: string) => boolean;
         getReactionLabel?: (eventId: string) => string;
@@ -85,6 +86,7 @@
         onReplyPost = undefined,
         onQuotePost = undefined,
         onReactionPost = undefined,
+        onZapPost = undefined,
         getReactionReadModel = undefined,
         isReactionExpanded = undefined,
         getReactionLabel = undefined,
@@ -172,7 +174,7 @@
                     {buildPostRecordForNode}
                     {onReplyPost}
                     {onQuotePost}
-                    {onReactionPost}
+                    {onReactionPost} {onZapPost}
                     {getReactionReadModel}
                     {isReactionExpanded}
                     {getReactionLabel}
@@ -247,7 +249,7 @@
 
             {#snippet footerActions()}
                 {#if buildPostRecordForNode}
-                    <PostHistoryPostActions {onReplyPost} {onQuotePost} {onReactionPost}
+                    <PostHistoryPostActions {onReplyPost} {onQuotePost} {onReactionPost} {onZapPost}
                         post={buildPostRecordForNode(state)}
                     >
                         {#snippet replyExtras()}
@@ -334,7 +336,7 @@
                     {buildPostRecordForNode}
                     {onReplyPost}
                     {onQuotePost}
-                    {onReactionPost}
+                    {onReactionPost} {onZapPost}
                     {getReactionReadModel}
                     {isReactionExpanded}
                     {getReactionLabel}

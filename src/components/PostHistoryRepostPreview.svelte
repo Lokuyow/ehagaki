@@ -25,6 +25,7 @@
         onReplyPost?: (post: PostHistoryRecord) => void | Promise<void>;
         onQuotePost?: (post: PostHistoryRecord) => void;
         onReactionPost?: (post: PostHistoryRecord) => boolean | Promise<boolean>;
+        onZapPost?: (post: PostHistoryRecord) => void;
         reactionExtras?: Snippet<[PostHistoryRecord]>;
         reactionDetails?: Snippet<[PostHistoryRecord]>;
         loadSensitiveBody?: () => Promise<string | null>;
@@ -33,7 +34,7 @@
         emojiLoadStateByUrl?: Record<string, import("../lib/postContentPreview").PostContentEmojiLoadState | undefined>;
         emojiImageMetaByUrl?: Record<string, import("../lib/postContentPreview").PostContentEmojiImageMeta | undefined>;
     }
-    let { post, preview, menu, footerMenu, author, channelText = null, model, targetQuotes, targetLabel = null, onRetry, onReplyPost, onQuotePost, onReactionPost, reactionExtras: renderReactionExtras, reactionDetails: renderReactionDetails, loadSensitiveBody,
+    let { post, preview, menu, footerMenu, author, channelText = null, model, targetQuotes, targetLabel = null, onRetry, onReplyPost, onQuotePost, onReactionPost, onZapPost, reactionExtras: renderReactionExtras, reactionDetails: renderReactionDetails, loadSensitiveBody,
         scrollRoot = null, onImageOpen, emojiLoadStateByUrl = {}, emojiImageMetaByUrl = {} }: Props = $props();
     const target = $derived(preview.event ? repostTargetToPost(preview.event, preview.relayHints) : null);
     const message = $derived(preview.status === "deleted" ? "repost.targetDeleted"
@@ -68,7 +69,7 @@
                 {/if}
             {/snippet}
             {#snippet footerActions()}
-                <PostHistoryPostActions post={target} {onReplyPost} {onQuotePost} {onReactionPost}>
+                <PostHistoryPostActions post={target} {onReplyPost} {onQuotePost} {onReactionPost} {onZapPost}>
                     {#snippet reactionExtras()}{@render renderReactionExtras?.(target)}{/snippet}
                 </PostHistoryPostActions>
             {/snippet}
@@ -89,7 +90,7 @@
     {#if post.deletedAt === undefined && (onReplyPost || onQuotePost || onReactionPost || footerMenu || menu)}
         <PostHistoryPreviewFooter formattedDate={formatPostedAt(post.postedAt)}>
             {#snippet actions()}
-                <PostHistoryPostActions {post} {onReplyPost} {onQuotePost} {onReactionPost}>
+                <PostHistoryPostActions {post} {onReplyPost} {onQuotePost} {onReactionPost} {onZapPost}>
                     {#snippet reactionExtras()}{@render renderReactionExtras?.(post)}{/snippet}
                 </PostHistoryPostActions>
             {/snippet}

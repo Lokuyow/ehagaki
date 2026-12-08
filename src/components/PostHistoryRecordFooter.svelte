@@ -26,6 +26,7 @@
         emojiLoadStateByUrl: ReactionDetailsProps["emojiLoadStateByUrl"];
         emojiImageMetaByUrl: ReactionDetailsProps["emojiImageMetaByUrl"];
         onReactionPost: PostActionsProps["onReactionPost"];
+        onZapPost?: PostActionsProps["onZapPost"];
         onReplyPost: PostActionsProps["onReplyPost"];
         onQuotePost: PostActionsProps["onQuotePost"];
         repliesActionLabel: string;
@@ -54,6 +55,7 @@
         emojiLoadStateByUrl,
         emojiImageMetaByUrl,
         onReactionPost,
+        onZapPost,
         onReplyPost,
         onQuotePost,
         repliesActionLabel,
@@ -77,7 +79,7 @@
         dimmed={!!post.deletedAt}
     >
         {#snippet actions()}
-            <PostHistoryPostActions {onReactionPost}
+            <PostHistoryPostActions {onReactionPost} {onZapPost}
                 {post}
                 {onReplyPost}
                 {onQuotePost}

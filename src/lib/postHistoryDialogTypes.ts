@@ -13,6 +13,7 @@ export interface PostHistoryDialogProps {
         ) => void | boolean | Promise<boolean>;
         onQuotePost?: (post: PostHistoryRecord) => void;
         onReactionPost?: (post: PostHistoryRecord) => boolean | Promise<boolean>;
+        onZapPost?: (post: PostHistoryRecord) => void;
         onRepostPost?: RepostPostHandler;
         repostPending?: boolean;
         onRetryRepostSave?: (result: PostRepostResult) => Promise<boolean>;

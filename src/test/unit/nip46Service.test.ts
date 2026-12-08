@@ -55,6 +55,11 @@ describe('NIP46_REQUESTED_PERMISSIONS', () => {
         expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:22242');
         expect(NIP46_REQUESTED_PERMS).toContain('sign_event:22242');
     });
+    it('NIP-57 Zap request の署名許可を要求し、Zap receipt は要求しない', () => {
+        expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:9734');
+        expect(NIP46_REQUESTED_PERMS.split(',')).toContain('sign_event:9734');
+        expect(NIP46_REQUESTED_PERMISSIONS).not.toContain('sign_event:9735');
+    });
 
     it('Sensitive Content PayloadとNIP-22 comment系の署名許可を要求する', () => {
         for (const kind of [36, 1111]) {

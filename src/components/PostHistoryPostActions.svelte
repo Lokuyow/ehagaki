@@ -6,6 +6,8 @@
     import type { PostHistoryRecord } from "../lib/storage/ehagakiDb";
     import PostPreviewFooterActionButton from "./PostPreviewFooterActionButton.svelte";
     import PostReactionActionButton from './PostReactionActionButton.svelte';
+    import PostZapActionButton from './PostZapActionButton.svelte';
+    import { isZapTargetKind } from '../lib/zap/zapCapability';
     import { isReactionTargetKind } from '../lib/postReactionUtils';
     import { extractPostHistoryChannelReference } from '../lib/postHistoryEventUtils';
 
@@ -17,6 +19,8 @@
             post: PostHistoryRecord,
         ) => boolean | void | Promise<boolean | void>;
         onQuotePost?: (post: PostHistoryRecord) => void;
+        /** Present only for signed-in views. The button is shown for other authors' posts. */
+        onZapPost?: (post: PostHistoryRecord) => void;
         replyExtras?: Snippet;
         reactionExtras?: Snippet;
     }
@@ -27,6 +31,7 @@
         onReactionPost = undefined,
         onReplyPost = undefined,
         onQuotePost = undefined,
+        onZapPost = undefined,
         replyExtras = undefined,
         reactionExtras = undefined,
     }: Props = $props();
@@ -34,6 +39,12 @@
     const isPublicKeyLogin = $derived(authState.value.type === "npub");
     const replyIcon = resolveAppAssetUrl("icons/chat_bubble_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     const reactionIcon = resolveAppAssetUrl("icons/favorite_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+
+    const canZap = $derived(
+        post.deletedAt === undefined
+            && isZapTargetKind(post.kind)
+            && post.pubkeyHex !== authState.value.pubkey,
+    );
 
     const canReplyOrQuote = $derived(
         post.deletedAt === undefined &&
@@ -93,6 +104,13 @@
             {@render reactionExtras?.()}
         </div>
     </div>
+    {#if onZapPost}
+        <div class="post-preview-action-cell post-preview-zap-action-cell">
+            {#if canZap}
+                <PostZapActionButton recipientPubkey={post.pubkeyHex} onZap={() => onZapPost?.(post)} />
+            {/if}
+        </div>
+    {/if}
 </div>
 
 <style>

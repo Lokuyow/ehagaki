@@ -36,6 +36,7 @@
         onImageOpen: QuotePreviewProps["onImageOpen"];
         onRetry: (eventId: string) => void;
         onReactionPost: PostActionsProps["onReactionPost"];
+        onZapPost?: PostActionsProps["onZapPost"];
         onReplyPost: PostActionsProps["onReplyPost"];
         onQuotePost: PostActionsProps["onQuotePost"];
         getReactionReadModel: (eventId: string) => ReactionReadModel | null | undefined;
@@ -68,6 +69,7 @@
         onImageOpen,
         onRetry,
         onReactionPost,
+        onZapPost,
         onReplyPost,
         onQuotePost,
         getReactionReadModel,
@@ -97,7 +99,7 @@
                         getModel={getNestedModel ?? getModel}
                         {onImageOpen}
                         {onRetry}
-                        {onReactionPost}
+                        {onReactionPost} {onZapPost}
                         {onReplyPost}
                         {onQuotePost}
                         {getReactionReadModel}
@@ -136,7 +138,7 @@
                         {@const quoteActionPost = buildRecord(
                             quotePreview.event,
                         )}
-                        <PostHistoryPostActions post={quoteActionPost} {onReplyPost} {onQuotePost} {onReactionPost}>
+                        <PostHistoryPostActions post={quoteActionPost} {onReplyPost} {onQuotePost} {onReactionPost} {onZapPost}>
                             {#snippet reactionExtras()}
                                 {@const reactionModel = getReactionReadModel(quotePreview.event.id)}
                                 {#if reactionModel && reactionModel.totalCount > 0}

@@ -20,5 +20,6 @@ import type { PostHistoryInboundInteractionsSyncRequest } from './postHistoryInb
         repostSaveFailure?: PostRepostResult | null;
         onRetryRepostSave?: (result: PostRepostResult) => Promise<boolean>;
         onReactionPost: (post: PostHistoryRecord) => Promise<boolean>;
+        onZapPost?: (post: PostHistoryRecord) => void;
         reconcileDirectReplyCandidates?: PostHistoryInboundInteractionsSyncRequest['reconcileDirectReplyCandidates'];
     }

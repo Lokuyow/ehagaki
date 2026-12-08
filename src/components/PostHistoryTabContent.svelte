@@ -147,6 +147,7 @@
         onReplyPost = undefined,
         onQuotePost = undefined,
         onReactionPost = undefined,
+        onZapPost = undefined,
         onRepostPost = undefined,
         repostPending = false,
         onRetryRepostSave = undefined,
@@ -2575,7 +2576,7 @@
         getNestedModel={(eventId) => nestedQuoteModelByEventId[eventId]}
         onImageOpen={handleImageOpen}
         onRetry={(eventId) => quotePreviews.retryQuotePreview(eventId)}
-        onReactionPost={onReactionPost ? handleReactionPost : undefined}
+        onReactionPost={onReactionPost ? handleReactionPost : undefined} {onZapPost}
         onReplyPost={onReplyPost ? handleReplyPost : undefined}
         onQuotePost={onQuotePost ? handleQuotePost : undefined}
         getReactionReadModel={getRelatedReactionReadModel}
@@ -2944,7 +2945,7 @@
                         <div class="post-history-main">
                             <div class="post-preview">
                                 {#if isRepostOuterKind(post.kind)}
-                                    <PostHistoryRepostPreview onReactionPost={onReactionPost ? handleReactionPost : undefined} reactionExtras={repostReactionCount} reactionDetails={repostReactionDetails} {post} preview={getRepostPreview(post)}
+                                    <PostHistoryRepostPreview onReactionPost={onReactionPost ? handleReactionPost : undefined} {onZapPost} reactionExtras={repostReactionCount} reactionDetails={repostReactionDetails} {post} preview={getRepostPreview(post)}
                                         channelText={getRepostChannelText(post)} menu={repostRecordMenu} onRetry={() => repostPreviews.retry(post)}
                                         onReplyPost={onReplyPost ? handleReplyPost : undefined}
                                         onQuotePost={onQuotePost ? handleQuotePost : undefined}
@@ -2981,7 +2982,7 @@
                                     emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
                                     emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
                                     scrollRoot={historyContainer}
-                                    onReactionPost={onReactionPost ? handleReactionPost : undefined}
+                                    onReactionPost={onReactionPost ? handleReactionPost : undefined} {onZapPost}
                                     onReplyPost={onReplyPost ? handleReplyPost : undefined}
                                     onQuotePost={onQuotePost ? handleQuotePost : undefined}
                                     onToggleParent={() =>
@@ -3055,7 +3056,7 @@
                                         {graphState}
                                         emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
                                         emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
-                                        onReactionPost={onReactionPost ? handleReactionPost : undefined}
+                                        onReactionPost={onReactionPost ? handleReactionPost : undefined} {onZapPost}
                                         onReplyPost={onReplyPost ? handleReplyPost : undefined}
                                         onQuotePost={onQuotePost ? handleQuotePost : undefined}
                                         repliesActionLabel={getRepliesActionLabel(post)}
@@ -3083,7 +3084,7 @@
                                         emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
                                         emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
                                         scrollRoot={historyContainer}
-                                        onReactionPost={onReactionPost ? handleReactionPost : undefined}
+                                        onReactionPost={onReactionPost ? handleReactionPost : undefined} {onZapPost}
                                         onReplyPost={onReplyPost ? handleReplyPost : undefined}
                                         onQuotePost={onQuotePost ? handleQuotePost : undefined}
                                         getReactionReadModel={getRelatedReactionReadModel}
