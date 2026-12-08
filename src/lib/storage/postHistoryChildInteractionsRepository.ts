@@ -19,7 +19,16 @@ import {
 import { getPostHistoryChildWriteGeneration } from "./postHistoryLocalWriteScope";
 
 export const POST_HISTORY_REPLY_EVENT_SCHEMA_VERSION = 1;
-export const SAVED_REACTION_REPAIR_RULE_VERSION = 1;
+// Bump when the saved Reaction repair rules change so every database is
+// repaired again. The verification rule version is part of the key for the
+// same reason.
+const SAVED_REACTION_REPAIR_RULE_VERSION = 1;
+/**
+ * Persistent marker in `legacyImportState` (no schema change) recording that
+ * the saved kind-7 cache satisfies the repair rules. After it is written, the
+ * only writer, `upsertChildInteractions`, applies the same NIP-25 routing and
+ * target checks, so later sessions skip the full scan and verification.
+ */
 export const SAVED_REACTION_REPAIR_CHECKPOINT_ID =
     `repaired.postHistory.savedReactions.v${SAVED_REACTION_REPAIR_RULE_VERSION}.rule${RAW_EVENT_VERIFICATION_RULE_VERSION}`;
 
@@ -156,22 +165,21 @@ export class DexiePostHistoryChildInteractionsRepository
         return this.reactionRepairPromise;
     }
 
+    private async isSavedReactionRepairCheckpointed(): Promise<boolean> {
+        return (await this.db.legacyImportState.get(SAVED_REACTION_REPAIR_CHECKPOINT_ID))?.done === true;
+    }
+
     private async repairSavedReactions(): Promise<void> {
-        if ((await this.db.legacyImportState.get(SAVED_REACTION_REPAIR_CHECKPOINT_ID))?.done === true) {
-            return;
-        }
+        // Read-only fast path: a repaired database takes no rw lock.
+        if (await this.isSavedReactionRepairCheckpointed()) return;
 
         // Refetch cannot repair offline/unavailable reactions or remove invalid
         // references. Reclassify the complete reaction cache before any reader
         // can observe it, including readers that start at the corrected parent.
         await this.db.transaction("rw", this.db.events, this.db.postHistoryChildInteractions, this.db.postHistory, this.db.legacyImportState, async () => {
-            if ((await this.db.legacyImportState.get(SAVED_REACTION_REPAIR_CHECKPOINT_ID))?.done === true) {
-                return;
-            }
+            // Another tab or repository instance may have finished meanwhile.
+            if (await this.isSavedReactionRepairCheckpointed()) return;
             const records = await this.db.postHistoryChildInteractions.where("kind").equals(7).toArray().then(rows => eventRecords(this.db, "postHistoryChildInteractions").hydrate(rows));
-            if (records.length === 0) {
-                return;
-            }
             const valid: Array<{ record: PostHistoryChildInteractionRecord; reference: RelatedEventReference }> = [];
             const invalidIds: string[] = [];
             for (const record of records) {
@@ -192,9 +200,7 @@ export class DexiePostHistoryChildInteractionsRepository
                 valid.push({ record, reference });
             }
             const parentIds = Array.from(new Set(valid.map(({ reference }) => reference.eventId)));
-            const parents = parentIds.length > 0
-                ? await eventRecords(this.db, "postHistory").bulkGet(parentIds)
-                : [];
+            const parents = await eventRecords(this.db, "postHistory").bulkGet(parentIds);
             const parentsById = new Map(parents.flatMap(parent => parent ? [[parent.eventId, parent] as const] : []));
             const updated: PostHistoryChildInteractionRecord[] = [];
             for (const { record, reference } of valid) {
@@ -209,6 +215,8 @@ export class DexiePostHistoryChildInteractionsRepository
             }
             if (invalidIds.length) await this.db.postHistoryChildInteractions.bulkDelete(invalidIds);
             if (updated.length) await eventRecords(this.db, "postHistoryChildInteractions").bulkPut(updated);
+            // Same transaction: a failed repair leaves no checkpoint and retries.
+            // An empty cache is checkpointed too; later rows come only from upserts.
             await this.db.legacyImportState.put({
                 id: SAVED_REACTION_REPAIR_CHECKPOINT_ID,
                 done: true,

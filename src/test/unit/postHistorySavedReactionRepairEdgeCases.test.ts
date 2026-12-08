@@ -152,14 +152,15 @@ describe("saved Reaction NIP-25 repair edge cases", () => {
         expect(await reloaded.getReactionInteractions(oldParent)).toEqual([]);
     });
 
-    it("deletes a Reaction whose shared event row was tampered with after it was stored", async () => {
+    it("deletes an unrepaired Reaction whose shared event row carries a tampered signature", async () => {
         const { db, repository } = setup();
         const event = sign(7, [["e", newParent]]);
-        await repository.upsertChildInteractions({ parentEventId: newParent, events: [{ event }] });
-        await db.events.update(event.id, { rawEvent: { ...event, sig: "0".repeat(128) } });
+        // Split storage (metadata row + shared events row), written before any repair.
+        await eventRecords(db, "postHistoryChildInteractions").put(
+            record({ ...event, sig: "0".repeat(128) }, newParent));
+        expect(await db.postHistoryChildInteractions.get(event.id)).not.toHaveProperty("rawEvent");
 
-        const reloaded = new DexiePostHistoryChildInteractionsRepository(db, () => 2000);
-        expect(await reloaded.getReactionInteractions(newParent)).toEqual([]);
+        expect(await repository.getReactionInteractions(newParent)).toEqual([]);
         expect(await db.postHistoryChildInteractions.get(event.id)).toBeUndefined();
     });
 

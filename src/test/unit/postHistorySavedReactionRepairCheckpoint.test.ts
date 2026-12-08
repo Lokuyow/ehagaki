@@ -236,6 +236,23 @@ describe("saved Reaction repair persistent checkpoint", () => {
         expect(await db.postHistoryChildInteractions.get(reaction.id)).toBeUndefined();
     });
 
+    it("checkpoints an empty cache so Reactions saved later are not rescanned after reload", async () => {
+        const { db, repository } = setup();
+        expect(await repository.getReactionInteractions(newParent)).toEqual([]);
+        expect(await db.legacyImportState.get(SAVED_REACTION_REPAIR_CHECKPOINT_ID)).toMatchObject({ done: true });
+
+        const event = sign(7, [["e", oldParent, "", "root"], ["e", newParent]]);
+        expect(await repository.upsertChildInteractions({ parentEventId: newParent, events: [{ event }] }))
+            .toMatchObject({ insertedCount: 1 });
+
+        verification.attest.mockClear();
+        const reloaded = new DexiePostHistoryChildInteractionsRepository(db, () => 2000);
+        const whereReloaded = vi.spyOn(db.postHistoryChildInteractions, "where");
+        expect((await reloaded.getReactionInteractions(newParent)).map((row) => row.id)).toEqual([event.id]);
+        expect(kindScans(whereReloaded)).toBe(0);
+        expect(verification.attest).not.toHaveBeenCalled();
+    });
+
     it("persists the checkpoint even when all cached kind-7 reactions are invalid and deleted", async () => {
         const { db, repository } = setup();
         const invalid = record(sign(7));
