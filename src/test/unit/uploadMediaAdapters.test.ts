@@ -30,7 +30,7 @@ describe("uploaded-media adapters", () => {
             .mockResolvedValueOnce(jsonMedia({ api_url: "https://media.example/api?existing=1" }))
             .mockResolvedValueOnce(jsonMedia({ page: 0, count: 2, total: 3, files: [
                 nipRecord([["m", " IMAGE/PNG ; charset=binary"], ["url", "https://media.example/p.png?q=1"], ["ox", mediaHash], ["x", "c".repeat(64)], ["size", "12"]]),
-                nipRecord([["m", "audio/ogg"], ["url", "https://media.example/a.png"]]),
+                nipRecord([["m", "application/pdf"], ["url", "https://media.example/a.png"]]),
             ] }))
             .mockResolvedValueOnce(jsonMedia({ page: 1, count: 2, total: 3, files: [nipRecord([["m", "video/mp4"], ["ox", mediaHash]])] }))
             .mockResolvedValueOnce(jsonMedia({ status: "success" }));
@@ -73,9 +73,9 @@ describe("uploaded-media adapters", () => {
         await expect(new Nip96UploadAdapter().deleteMedia({ ...p, context: page.context, item: page.items[0] }))
             .rejects.toMatchObject({ code: "invalidResponse" });
     });
-    it("uses the final raw Blossom descriptor as cursor even on a short audio-only page", async () => {
+    it("uses the final raw Blossom descriptor as cursor even on a short non-media-only page", async () => {
         const p = params("blossom");
-        const get = vi.fn().mockResolvedValueOnce(jsonMedia([{ sha256: mediaHash, type: "audio/ogg", url: "https://media.example/a.png" }]))
+        const get = vi.fn().mockResolvedValueOnce(jsonMedia([{ sha256: mediaHash, type: "application/pdf", url: "https://media.example/a.png" }]))
             .mockResolvedValueOnce(jsonMedia([]));
         p.fetch = get as typeof fetch;
         const adapter = new BlossomUploadAdapter(), page = await adapter.listMediaPage(p);
@@ -121,8 +121,12 @@ describe("uploaded-media adapters", () => {
         expect(p.fetch).toHaveBeenCalledWith("https://media.example/" + mediaHash, expect.objectContaining({ method: "DELETE", redirect: "error" }));
         expect(p.authService.createBlossomManagementAuthorization).toHaveBeenCalledWith(expect.objectContaining({ action: "delete", sha256: mediaHash, kind: "image" }));
     });
-    it.each([["image/png; Charset=UTF-8", "image"], ["VIDEO/MP4", "video"], ["audio/ogg", null], ["application/pdf", null], ["invalid", null], [123, null], [undefined, "image"]])("honors authoritative MIME %s", (mime, expected) => {
+    it.each([["image/png; Charset=UTF-8", "image"], ["VIDEO/MP4", "video"], ["audio/ogg", "audio"], ["application/pdf", null], ["invalid", null], [123, null], [undefined, "image"]])("honors authoritative MIME %s", (mime, expected) => {
         const item = normalizeListedMedia({ url: "https://media.example/a.png", mime, hash: mediaHash }, mediaContext(mediaDestination("nip96")), "one");
+        expect(item?.kind ?? null).toBe(expected);
+    });
+    it.each([["https://media.example/voice.mp3", "audio"], ["https://media.example/clip.opus", "audio"], ["https://media.example/doc.pdf", null]])("infers the kind of %s when MIME is absent", (url, expected) => {
+        const item = normalizeListedMedia({ url, hash: mediaHash }, mediaContext(mediaDestination("blossom")), "one");
         expect(item?.kind ?? null).toBe(expected);
     });
 });

@@ -216,7 +216,7 @@ export interface AuthService {
         action: "list" | "delete";
         expectedPubkey: string;
         sha256?: string;
-        kind?: "image" | "video";
+        kind?: "image" | "video" | "audio";
     }): Promise<{ authorization: string; assertSession: () => void }>;
     getBlossomSigner?(): Promise<Signer>;
     buildBlossomAuthorizationHeader?(params: {

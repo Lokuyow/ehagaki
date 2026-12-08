@@ -149,7 +149,7 @@ export class NostrAuthService implements AuthService {
 
     async createBlossomManagementAuthorization(params: {
         serverUrl: string; action: "list" | "delete"; expectedPubkey: string;
-        sha256?: string; kind?: "image" | "video";
+        sha256?: string; kind?: "image" | "video" | "audio";
     }): Promise<{ authorization: string; assertSession: () => void }> {
         this.assertOperationActive();
         const server = new URL(normalizeBlossomManagementServer(params.serverUrl));

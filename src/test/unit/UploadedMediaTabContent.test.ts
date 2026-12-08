@@ -137,8 +137,22 @@ describe("uploaded-media content", () => {
         expect((await screen.findByRole("alert")).textContent).toContain(`uploadedMedia.errors.${code}`);
         expect(screen.queryByRole("link", { name: "uploadedMedia.nostrBuild.account" })).toBeNull();
     });
-    it.each(["image", "video"] as const)("copies the original %s URL without opening media", async (kind) => {
+    it("lists audio with its file name and an on-demand native player", async () => {
+        const current = mocked.view.current!;
+        const audio = mediaItem(current.destination, "audio", "d".repeat(64));
+        current.items = [...current.items, audio];
+        render(UploadedMediaTabContent, { show: true });
+        const player = document.querySelector<HTMLAudioElement>("article[data-media-kind='audio'] audio")!;
+        expect(player.getAttribute("src")).toBe(audio.url);
+        expect(player.controls).toBe(true);
+        expect(player.getAttribute("preload")).toBe("none");
+        expect(document.querySelector("article[data-media-kind='audio'] .audio-name")?.textContent).toBe("d".repeat(64) + ".mp3");
+        expect(document.querySelector("article[data-media-kind='audio'] video")).toBeNull();
+        expect(screen.getByRole("button", { name: "audioContextMenu.copyUrl" })).toBeTruthy();
+    });
+    it.each(["image", "video", "audio"] as const)("copies the original %s URL without opening media", async (kind) => {
         if (kind === "image") vi.mocked(supportsUploadMediaImageCache).mockResolvedValue(true);
+        if (kind === "audio") mocked.view.current!.items.push(mediaItem(mocked.view.current!.destination, "audio", "d".repeat(64)));
         render(UploadedMediaTabContent, { show: true });
         const item = mocked.view.current!.items.find((entry) => entry.kind === kind)!;
         if (kind === "image") await waitFor(() => {

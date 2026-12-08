@@ -1,4 +1,4 @@
-import { UploadMediaError, type UploadMediaListParams, type UploadMediaDeleteParams, type UploadMediaContext, type UploadMediaPage } from "./mediaManagementTypes";
+import { UploadMediaError, type UploadMediaListParams, type UploadMediaDeleteParams, type UploadMediaContext, type UploadMediaPage, type UploadedMediaItem } from "./mediaManagementTypes";
 import {
     UPLOAD_MEDIA_PAGE_SIZE, assertMediaOperation, assertMediaContext, assertMediaDeleteItem,
     normalizeBlossomManagementServer, normalizeMediaHash, normalizeListedMedia,
@@ -38,7 +38,7 @@ async function listJson(response: Response, params: UploadMediaListParams): Prom
     }
 }
 
-async function authorize(params: UploadMediaListParams, action: "list" | "delete", sha256?: string, kind?: "image" | "video") {
+async function authorize(params: UploadMediaListParams, action: "list" | "delete", sha256?: string, kind?: UploadedMediaItem["kind"]) {
     let assertValid = () => {};
     const authorization = await mediaAuthorization(params, async () => {
         const create = params.authService.createBlossomManagementAuthorization;

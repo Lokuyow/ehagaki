@@ -47,7 +47,7 @@ describe("bounded Blossom media listing", () => {
     });
     it("keeps descriptor, MIME and URL validation in oversized lists", async () => {
         const data: unknown[] = Array.from({ length: 24 }, (_, i) => descriptor(i));
-        data.push(null, { ...descriptor(25), type: "audio/ogg" }, { ...descriptor(26), url: "https://127.0.0.1/bad.png" },
+        data.push(null, { ...descriptor(25), type: "application/pdf" }, { ...descriptor(26), url: "https://127.0.0.1/bad.png" },
             { ...descriptor(27), sha256: "bad" });
         const result = await listBlossomMediaPage(params(jsonMedia(data)));
         expect(result).toMatchObject({ localSnapshot: true, rawCount: 28, invalidCount: 3, excludedCount: 1 });
@@ -56,7 +56,7 @@ describe("bounded Blossom media listing", () => {
         expect(result.items.at(-1)).toMatchObject({ url: null, deleteId: null });
     });
     it.each([BLOSSOM_LIST_MAX_DESCRIPTORS, BLOSSOM_LIST_MAX_DESCRIPTORS + 1])("bounds raw descriptor count at %s", async (count) => {
-        const p = params(jsonMedia(Array.from({ length: count }, () => ({ sha256: mediaHash, type: "audio/ogg" }))));
+        const p = params(jsonMedia(Array.from({ length: count }, () => ({ sha256: mediaHash, type: "application/pdf" }))));
         if (count === BLOSSOM_LIST_MAX_DESCRIPTORS) {
             expect(await listBlossomMediaPage(p)).toMatchObject({ rawCount: count, localSnapshot: true, items: [] });
         } else await expect(listBlossomMediaPage(p)).rejects.toMatchObject({ code: "invalidResponse" });

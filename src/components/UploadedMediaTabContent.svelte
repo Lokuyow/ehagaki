@@ -315,9 +315,9 @@
                                 onOpenImage={(focusOrigin) => handleImageOpen(item, focusOrigin)}
                                 onOpenVideo={() => { activeVideo = item.id; }} onCloseVideo={() => { activeVideo = null; }} />
                             <Button variant="copy" shape="circle" contentLayout="icon" className="media-copy-button"
-                                ariaLabel={$_(`${item.kind === "video" ? "videoContextMenu" : "imageContextMenu"}.copyUrl`)}
-                                title={$_(`${item.kind === "video" ? "videoContextMenu" : "imageContextMenu"}.copyUrl`)}
-                                floatingMessage={$_(`${item.kind === "video" ? "videoContextMenu" : "imageContextMenu"}.copySuccess`)}
+                                ariaLabel={$_(`${item.kind}ContextMenu.copyUrl`)}
+                                title={$_(`${item.kind}ContextMenu.copyUrl`)}
+                                floatingMessage={$_(`${item.kind}ContextMenu.copySuccess`)}
                                 disabled={!item.url} onClick={(event) => copyUrl(item, event)}>
                                 <span class="svg-icon" aria-hidden="true" style:mask-image={`url("${copyIconUrl}")`}></span>
                             </Button>
