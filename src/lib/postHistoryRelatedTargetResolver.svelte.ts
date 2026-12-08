@@ -5,7 +5,7 @@ import { ehagakiDb } from "./storage/ehagakiDb";
 import { getPostHistoryLocalRevision } from "./storage/postHistoryLocalWriteScope";
 import { isRepostTargetKind, verifyRepostTarget } from "./postRepostUtils";
 import { createPlainNostrEventSnapshot, isSameSignedNostrEvent } from "./postHistoryEventUtils";
-import { verifyRelatedEvent } from "./relatedEventVerification";
+import { matchesRelatedEventHints, verifyRelatedEvent } from "./relatedEventVerification";
 import { EventRepository } from './storage/eventRepository';
 import { getPostHistoryAuthoredRelayScopeKey } from './postHistoryRelayResolver';
 import {
@@ -179,7 +179,14 @@ export function createPostHistoryRelatedTargetResolver({
     const deletionTasksByTarget = new Map<string, PostHistoryDeletionFetchTask>();
     const loadRequestIdsByTargetId = new Map<string, number>();
     const preparedTargetEvents = new WeakSet<NostrEvent>();
+    /**
+     * Verified signature proofs, kept per event object handed out in snapshots.
+     * The baseline is a private copy taken at verification time, so comparing
+     * the live event with it field by field detects in-place mutation without
+     * cloning and hashing the event on every read.
+     */
     const verifiedEventBaselineByEvent = new WeakMap<NostrEvent, NostrEvent>();
+    /** One stable rejected projection per snapshot, so repeated reads keep the same reference. */
     const rejectedProjectionBySnapshot = new WeakMap<PostHistoryRelatedTargetSnapshot, PostHistoryRelatedTargetSnapshot>();
     const notificationWork = notificationPreviews ? {
         local: createNotificationTargetWorkQueue(),
@@ -204,6 +211,18 @@ export function createPostHistoryRelatedTargetResolver({
         }
     }
 
+    /** Keeps `targetIdsByAuthorPubkey` in step with each snapshot's author. */
+    function reindexTargetAuthor(targetEventId: string, previous: string | null, next: string | null): void {
+        if (previous === next) return;
+        const previousTargets = previous ? targetIdsByAuthorPubkey.get(previous) : undefined;
+        previousTargets?.delete(targetEventId);
+        if (previous && previousTargets?.size === 0) targetIdsByAuthorPubkey.delete(previous);
+        if (!next) return;
+        const nextTargets = targetIdsByAuthorPubkey.get(next);
+        if (nextTargets) nextTargets.add(targetEventId);
+        else targetIdsByAuthorPubkey.set(next, new Set([targetEventId]));
+    }
+
     function updateSnapshot(
         targetEventId: string,
         updater: (
@@ -225,28 +244,7 @@ export function createPostHistoryRelatedTargetResolver({
             return current;
         }
 
-        const prevAuthorPubkey = current?.authorPubkey ?? null;
-        const nextAuthorPubkey = next.authorPubkey ?? null;
-        if (prevAuthorPubkey !== nextAuthorPubkey) {
-            if (prevAuthorPubkey) {
-                const prevTargets = targetIdsByAuthorPubkey.get(prevAuthorPubkey);
-                if (prevTargets) {
-                    prevTargets.delete(targetEventId);
-                    if (prevTargets.size === 0) {
-                        targetIdsByAuthorPubkey.delete(prevAuthorPubkey);
-                    }
-                }
-            }
-            if (nextAuthorPubkey) {
-                let nextTargets = targetIdsByAuthorPubkey.get(nextAuthorPubkey);
-                if (!nextTargets) {
-                    nextTargets = new Set<string>();
-                    targetIdsByAuthorPubkey.set(nextAuthorPubkey, nextTargets);
-                }
-                nextTargets.add(targetEventId);
-            }
-        }
-
+        reindexTargetAuthor(targetEventId, current?.authorPubkey ?? null, next.authorPubkey ?? null);
         snapshotsByTargetId.set(targetEventId, next);
         bumpTargetScopeRevisions(targetEventId);
         return next;
@@ -348,7 +346,7 @@ export function createPostHistoryRelatedTargetResolver({
         if (!requireFullVerification && descriptor.excludedKinds?.includes(event.kind)) {
             return false;
         }
-        verifiedEventBaselineByEvent.set(event, verified.event);
+        rememberVerifiedEvent(event, verified.event);
         return true;
     }
 
@@ -400,20 +398,10 @@ export function createPostHistoryRelatedTargetResolver({
             return;
         }
 
-        const targetIds = targetIdsByAuthorPubkey.get(pubkey);
-        if (!targetIds || targetIds.size === 0) {
-            return;
-        }
-
-        for (const targetEventId of [...targetIds]) {
-            const snapshot = snapshotsByTargetId.get(targetEventId);
-            if (!snapshot || snapshot.authorPubkey !== pubkey) {
-                continue;
-            }
-
-            applySnapshotUpdate(targetEventId, {
-                profile,
-            });
+        // A profile-only update keeps each target's author, so the index set is
+        // not changed while it is iterated.
+        for (const targetEventId of targetIdsByAuthorPubkey.get(pubkey) ?? []) {
+            applySnapshotUpdate(targetEventId, { profile });
         }
     }
 
@@ -760,7 +748,7 @@ export function createPostHistoryRelatedTargetResolver({
                     ? verifyRepostTarget(existingRecord.rawEvent)!.event
                     : toEventFromPostHistoryRecord(existingRecord));
                 if (verifiedRecord) {
-                    verifiedEventBaselineByEvent.set(storedEvent, createPlainNostrEventSnapshot(storedEvent));
+                    rememberVerifiedEvent(storedEvent, verifiedRecord.event);
                 }
                 const event = storedEvent;
                 const targetRelayHints = recordRelayHints;
@@ -891,7 +879,7 @@ export function createPostHistoryRelatedTargetResolver({
                 }
                 const resolvedEvent = verifiedResult?.event ?? result.event;
                 if (verifiedResult) {
-                    verifiedEventBaselineByEvent.set(resolvedEvent, createPlainNostrEventSnapshot(resolvedEvent));
+                    rememberVerifiedEvent(resolvedEvent, verifiedResult.event);
                 }
                 if (!requireFullVerification && descriptor.excludedKinds?.includes(resolvedEvent.kind)) {
                     return applySnapshotUpdate(descriptor.targetEventId, { status: "error", event: null,
@@ -1030,17 +1018,23 @@ export function createPostHistoryRelatedTargetResolver({
         });
     }
 
+    function rememberVerifiedEvent(event: NostrEvent, verifiedEvent: NostrEvent): void {
+        // A baseline that is the shared object itself would follow its mutations.
+        verifiedEventBaselineByEvent.set(event, verifiedEvent === event
+            ? createPlainNostrEventSnapshot(verifiedEvent)
+            : verifiedEvent);
+    }
+
+    /** The verified copy of `event`, re-verifying it unless it is unchanged since its last proof. */
     function getVerifiedEventBaseline(
         event: NostrEvent,
         targetEventId: string,
     ): NostrEvent | null {
-        const cached = verifiedEventBaselineByEvent.get(event);
-        if (cached) {
-            if (cached.id === targetEventId && isSameSignedNostrEvent(event, cached)) {
-                return cached;
-            }
-            verifiedEventBaselineByEvent.delete(event);
+        const baseline = verifiedEventBaselineByEvent.get(event);
+        if (baseline?.id === targetEventId && isSameSignedNostrEvent(event, baseline)) {
+            return baseline;
         }
+        verifiedEventBaselineByEvent.delete(event);
 
         const verified = verifyRelatedEvent(event, {
             eventId: targetEventId,
@@ -1051,7 +1045,7 @@ export function createPostHistoryRelatedTargetResolver({
             return null;
         }
 
-        verifiedEventBaselineByEvent.set(event, verified.event);
+        rememberVerifiedEvent(event, verified.event);
         return verified.event;
     }
 
@@ -1059,19 +1053,8 @@ export function createPostHistoryRelatedTargetResolver({
         event: NostrEvent,
         constraints: RelatedTargetConstraints,
     ): boolean {
-        if (constraints.authorHint && event.pubkey !== constraints.authorHint) {
-            return false;
-        }
-        if (constraints.authorHints?.length && !constraints.authorHints.includes(event.pubkey)) {
-            return false;
-        }
-        if (constraints.targetKindHint != null && event.kind !== constraints.targetKindHint) {
-            return false;
-        }
-        if (constraints.excludedKinds?.includes(event.kind)) {
-            return false;
-        }
-        return true;
+        return matchesRelatedEventHints(event, constraints)
+            && !constraints.excludedKinds?.includes(event.kind);
     }
 
     function getRejectedProjection(

@@ -50,12 +50,13 @@ function createFixture(options: { requireFullVerification?: boolean; show?: () =
         cancel: vi.fn(),
     }));
     const profiles = createControllableProfileSync();
+    const getByEventId = vi.fn().mockResolvedValue(null);
     const resolver = createPostHistoryRelatedTargetResolver({
         getShow: options.show ?? (() => true),
         getRxNostr: () => rxNostr,
         getRelayConfig: () => null,
         requireFullVerification: options.requireFullVerification,
-        postHistoryRepositoryImpl: { getByEventId: vi.fn().mockResolvedValue(null) },
+        postHistoryRepositoryImpl: { getByEventId },
         contextFetchService: { fetchEventById } as never,
         deletionRequestsRepositoryImpl: {
             getDeletedTargets: vi.fn().mockResolvedValue(new Map()),
@@ -69,7 +70,7 @@ function createFixture(options: { requireFullVerification?: boolean; show?: () =
         } as never,
         profileSyncCoordinator: profiles.coordinator,
     });
-    return { resolver, events, fetchEventById, profiles };
+    return { resolver, events, fetchEventById, profiles, getByEventId };
 }
 
 function signedEvent(content: string, kind = 1, key = generateSecretKey()): NostrEvent {
@@ -340,6 +341,28 @@ describe("constraint projection under full verification", () => {
 
         expect(resolver.getTargetSnapshot(target.id, constraints))
             .toMatchObject({ status: "error", event: null, errorCode: "invalid_event" });
+    });
+
+    it("rejects a locally stored target mutated in place after it was projected", async () => {
+        const { resolver, getByEventId, fetchEventById } = track(createFixture({ requireFullVerification: true }));
+        const target = signedEvent("stored target");
+        getByEventId.mockResolvedValue({
+            id: `post-history:${target.id}`, eventId: target.id, pubkeyHex: target.pubkey, kind: target.kind,
+            content: target.content, tags: target.tags, createdAt: target.created_at, postedAt: 1000,
+            relayHints: ["wss://relay.example.com/"], acceptedRelays: [], fetchedRelays: [], media: [],
+            rawEvent: target, updatedAt: 1000, schemaVersion: 1,
+        });
+        expect(await resolver.ensureTarget(descriptorFor(target))).toMatchObject({ status: "resolved" });
+        expect(fetchEventById).not.toHaveBeenCalled();
+        const constraints = { authorHint: target.pubkey };
+        expect(resolver.getTargetSnapshot(target.id, constraints)?.status).toBe("resolved");
+
+        resolver.getTargetSnapshot(target.id)!.event!.content = "tampered";
+
+        expect(resolver.getTargetSnapshot(target.id, constraints))
+            .toMatchObject({ status: "error", event: null, errorCode: "invalid_event" });
+        // The stored record itself is not the shared snapshot event.
+        expect(target.content).toBe("stored target");
     });
 
     it("projects the new event after a retry replaces the stored snapshot", async () => {

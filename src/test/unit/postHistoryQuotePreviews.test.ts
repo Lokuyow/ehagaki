@@ -213,3 +213,16 @@ it('drops the previews of a quote scope that closes and restores them when shown
         await vi.waitFor(() => expect(within(screen.getByTestId(quoting[1].eventId)).getByText(target.content)).toBeTruthy());
     } finally { view.unmount(); resolver.reset(); }
 });
+
+it('shows the quotes of a post that leaves the list and comes back', async () => {
+    const { target, posts, quoting, runtime, resolver } = setupShared(new Set());
+    const view = render(QuotePreviewsHarness, { resolver, posts, runtime });
+    try {
+        await vi.waitFor(() => expect(within(screen.getByTestId(quoting[0].eventId)).getByText(target.content)).toBeTruthy());
+        await view.rerender({ posts: posts.filter(post => post !== quoting[0]) });
+        expect(screen.queryByTestId(quoting[0].eventId)).toBeNull();
+        expect(within(screen.getByTestId(quoting[1].eventId)).getByText(target.content)).toBeTruthy();
+        await view.rerender({ posts });
+        await vi.waitFor(() => expect(within(screen.getByTestId(quoting[0].eventId)).getByText(target.content)).toBeTruthy());
+    } finally { view.unmount(); resolver.reset(); }
+});
