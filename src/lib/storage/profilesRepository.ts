@@ -38,6 +38,11 @@ export interface ProfileUpsertResult {
     currentEventConfirmed: boolean;
 }
 
+export interface ProfileCandidateEntry {
+    pubkeyHex: string;
+    candidate: ProfileEventCandidate;
+}
+
 export interface ProfilesRepository {
     get(pubkeyHex: string): Promise<ProfileData | null>;
     getRecord(pubkeyHex: string): Promise<ProfileRecord | null>;
@@ -47,6 +52,9 @@ export interface ProfilesRepository {
         pubkeyHex: string,
         candidate: ProfileEventCandidate,
     ): Promise<ProfileUpsertResult>;
+    upsertCandidates?(
+        entries: ReadonlyArray<ProfileCandidateEntry>,
+    ): Promise<ProfileUpsertResult[]>;
     delete(pubkeyHex: string): Promise<void>;
 }
 
@@ -147,6 +155,65 @@ function toUpsertResult(
     };
 }
 
+function evaluateCandidateUpsert(
+    pubkeyHex: string,
+    candidate: ProfileEventCandidate,
+    existing: ProfileRecord | null,
+    now: () => number,
+): { result: ProfileUpsertResult; recordToWrite: ProfileRecord | null } {
+    if (!isValidCandidate(pubkeyHex, candidate)) {
+        return { result: toUpsertResult("rejected-invalid", existing), recordToWrite: null };
+    }
+
+    if (!existing || !hasValidEventIdentity(existing)) {
+        const record = toCandidateRecord(pubkeyHex, candidate, now());
+        return {
+            result: toUpsertResult(existing ? "replaced" : "inserted", record),
+            recordToWrite: record,
+        };
+    }
+
+    const comparison = compareProfileEventIdentity(existing, candidate);
+
+    if (comparison === "candidate-older") {
+        return { result: toUpsertResult("rejected-older", existing), recordToWrite: null };
+    }
+
+    if (comparison === "candidate-loses-tie-break") {
+        return { result: toUpsertResult("rejected-tie-break", existing), recordToWrite: null };
+    }
+
+    if (comparison === "candidate-newer" || comparison === "candidate-wins-tie-break") {
+        const record = toCandidateRecord(pubkeyHex, candidate, now());
+        return { result: toUpsertResult("replaced", record), recordToWrite: record };
+    }
+
+    const profileRelays = normalizeProfileRelays(
+        existing.profileRelays,
+        candidate.profile.profileRelays,
+        candidate.observedRelays,
+    );
+    const fetchedAt = Math.max(existing.fetchedAt, candidate.fetchedAt);
+    const nip05 = existing.nip05 === undefined ? candidate.profile.nip05 : existing.nip05;
+    const changed = fetchedAt !== existing.fetchedAt
+        || nip05 !== existing.nip05
+        || !areStringArraysEqual(existing.profileRelays, profileRelays);
+
+    if (!changed) {
+        return { result: toUpsertResult("kept-existing", existing), recordToWrite: null };
+    }
+
+    const mergedRecord: ProfileRecord = {
+        ...existing,
+        ...(nip05 !== undefined && { nip05 }),
+        profileRelays,
+        fetchedAt,
+        updatedAt: now(),
+        schemaVersion: PROFILE_SCHEMA_VERSION,
+    };
+    return { result: toUpsertResult("merged-same-event", mergedRecord), recordToWrite: mergedRecord };
+}
+
 function readLegacyProfile(
     pubkeyHex: string,
     storage: Pick<Storage, "getItem">,
@@ -178,6 +245,8 @@ function readLegacyProfile(
 }
 
 export class DexieProfilesRepository implements ProfilesRepository {
+    private readonly legacyImportDoneIds = new Set<string>();
+
     constructor(
         private db: Pick<EHagakiDB, "profiles" | "legacyImportState" | "transaction"> = ehagakiStartupDb,
         private now: () => number = Date.now,
@@ -196,9 +265,13 @@ export class DexieProfilesRepository implements ProfilesRepository {
         }
         if (record) {
             // A marker write failure must not hide the profile that IndexedDB already returned.
-            await this.markLegacyProfileImported(markerId).catch(() => undefined);
+            if (!this.legacyImportDoneIds.has(markerId)) {
+                await this.markLegacyProfileImported(markerId).catch(() => undefined);
+            }
             return profileRecordToProfileData(record);
         }
+
+        if (this.legacyImportDoneIds.has(markerId)) return null;
 
         let legacyImportDone = false;
         try {
@@ -207,11 +280,15 @@ export class DexieProfilesRepository implements ProfilesRepository {
             // Without a readable marker, the localStorage source is still the only safe answer.
             return readLegacyProfile(pubkeyHex, this.getStorage());
         }
-        if (legacyImportDone) return null;
+        if (legacyImportDone) {
+            this.legacyImportDoneIds.add(markerId);
+            return null;
+        }
         const storage = this.getStorage();
         const raw = storage.getItem(STORAGE_KEYS.NOSTR_PROFILE + pubkeyHex);
         if (raw === null) {
-            await this.markLegacyProfileImported(markerId).catch(() => undefined);
+            // Avoid persisting legacyImportState records for unknown pubkeys; memoize for this session.
+            this.legacyImportDoneIds.add(markerId);
             return null;
         }
         const legacyProfile = readLegacyProfile(pubkeyHex, storage);
@@ -225,6 +302,7 @@ export class DexieProfilesRepository implements ProfilesRepository {
                 }
                 await this.db.legacyImportState.put({ id: markerId, done: true, updatedAt: this.now() });
             });
+            this.legacyImportDoneIds.add(markerId);
             try { storage.removeItem(STORAGE_KEYS.NOSTR_PROFILE + pubkeyHex); } catch { /* keep the source until a later success */ }
         } catch {
             return legacyProfile;
@@ -234,8 +312,13 @@ export class DexieProfilesRepository implements ProfilesRepository {
     }
 
     private async markLegacyProfileImported(markerId: string): Promise<void> {
-        if ((await this.db.legacyImportState.get(markerId))?.done === true) return;
+        if (this.legacyImportDoneIds.has(markerId)) return;
+        if ((await this.db.legacyImportState.get(markerId))?.done === true) {
+            this.legacyImportDoneIds.add(markerId);
+            return;
+        }
         await this.db.legacyImportState.put({ id: markerId, done: true, updatedAt: this.now() });
+        this.legacyImportDoneIds.add(markerId);
     }
 
     async getRecord(pubkeyHex: string): Promise<ProfileRecord | null> {
@@ -261,58 +344,60 @@ export class DexieProfilesRepository implements ProfilesRepository {
     ): Promise<ProfileUpsertResult> {
         return this.db.transaction("rw", this.db.profiles, async () => {
             const existing = (await this.db.profiles.get(pubkeyHex)) ?? null;
-
-            if (!isValidCandidate(pubkeyHex, candidate)) {
-                return toUpsertResult("rejected-invalid", existing);
-            }
-
-            if (!existing || !hasValidEventIdentity(existing)) {
-                const record = toCandidateRecord(pubkeyHex, candidate, this.now());
-                await this.db.profiles.put(record);
-                return toUpsertResult(existing ? "replaced" : "inserted", record);
-            }
-
-            const comparison = compareProfileEventIdentity(existing, candidate);
-
-            if (comparison === "candidate-older") {
-                return toUpsertResult("rejected-older", existing);
-            }
-
-            if (comparison === "candidate-loses-tie-break") {
-                return toUpsertResult("rejected-tie-break", existing);
-            }
-
-            if (comparison === "candidate-newer" || comparison === "candidate-wins-tie-break") {
-                const record = toCandidateRecord(pubkeyHex, candidate, this.now());
-                await this.db.profiles.put(record);
-                return toUpsertResult("replaced", record);
-            }
-
-            const profileRelays = normalizeProfileRelays(
-                existing.profileRelays,
-                candidate.profile.profileRelays,
-                candidate.observedRelays,
+            const { result, recordToWrite } = evaluateCandidateUpsert(
+                pubkeyHex,
+                candidate,
+                existing,
+                this.now,
             );
-            const fetchedAt = Math.max(existing.fetchedAt, candidate.fetchedAt);
-            const nip05 = existing.nip05 === undefined ? candidate.profile.nip05 : existing.nip05;
-            const changed = fetchedAt !== existing.fetchedAt
-                || nip05 !== existing.nip05
-                || !areStringArraysEqual(existing.profileRelays, profileRelays);
+            if (recordToWrite) {
+                await this.db.profiles.put(recordToWrite);
+            }
+            return result;
+        });
+    }
 
-            if (!changed) {
-                return toUpsertResult("kept-existing", existing);
+    async upsertCandidates(
+        entries: ReadonlyArray<ProfileCandidateEntry>,
+    ): Promise<ProfileUpsertResult[]> {
+        if (entries.length === 0) {
+            return [];
+        }
+
+        const uniquePubkeys = Array.from(
+            new Set(entries.map((entry) => entry.pubkeyHex).filter((pubkeyHex) => pubkeyHex.length > 0)),
+        );
+
+        return this.db.transaction("rw", this.db.profiles, async () => {
+            const currentByPubkey = new Map<string, ProfileRecord | null>();
+            if (uniquePubkeys.length > 0) {
+                const existingRecords = await this.db.profiles.bulkGet(uniquePubkeys);
+                uniquePubkeys.forEach((pubkeyHex, index) => {
+                    currentByPubkey.set(pubkeyHex, existingRecords[index] ?? null);
+                });
             }
 
-            const mergedRecord: ProfileRecord = {
-                ...existing,
-                ...(nip05 !== undefined && { nip05 }),
-                profileRelays,
-                fetchedAt,
-                updatedAt: this.now(),
-                schemaVersion: PROFILE_SCHEMA_VERSION,
-            };
-            await this.db.profiles.put(mergedRecord);
-            return toUpsertResult("merged-same-event", mergedRecord);
+            const pendingWrites = new Map<string, ProfileRecord>();
+            const results = entries.map(({ pubkeyHex, candidate }) => {
+                const existing = pubkeyHex ? (currentByPubkey.get(pubkeyHex) ?? null) : null;
+                const { result, recordToWrite } = evaluateCandidateUpsert(
+                    pubkeyHex,
+                    candidate,
+                    existing,
+                    this.now,
+                );
+                if (recordToWrite) {
+                    currentByPubkey.set(pubkeyHex, recordToWrite);
+                    pendingWrites.set(pubkeyHex, recordToWrite);
+                }
+                return result;
+            });
+
+            if (pendingWrites.size > 0) {
+                await this.db.profiles.bulkPut(Array.from(pendingWrites.values()));
+            }
+
+            return results;
         });
     }
 

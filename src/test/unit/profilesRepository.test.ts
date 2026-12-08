@@ -662,3 +662,193 @@ describe("DexieProfilesRepository.upsertCandidate across many pubkeys", () => {
         });
     });
 });
+
+describe("DexieProfilesRepository.upsertCandidates batch persistence", () => {
+    function pubkeyAt(index: number): string {
+        return index.toString(16).padStart(64, "0");
+    }
+
+    it("returns an empty array without opening an IndexedDB transaction", async () => {
+        const db = createTestDb();
+        const repository = new DexieProfilesRepository(db);
+        const transactionSpy = vi.spyOn(db, "transaction");
+
+        await expect(repository.upsertCandidates([])).resolves.toEqual([]);
+        expect(transactionSpy).not.toHaveBeenCalled();
+    });
+
+    it("processes 50 mixed candidates in a single rw transaction with one bulkGet and one bulkPut", async () => {
+        const db = createTestDb();
+        const repository = new DexieProfilesRepository(db, () => 3_000);
+        const pubkeys = Array.from({ length: 50 }, (_, index) => pubkeyAt(index + 1));
+        await db.profiles.bulkPut(pubkeys.filter((_, index) => index % 5 === 0).map((pubkeyHex) => createRecord({
+            pubkeyHex,
+            name: "newer",
+            sourceEventId: HIGHER_EVENT_ID,
+            updatedAtFromEvent: 500,
+        })));
+
+        const transactionSpy = vi.spyOn(db, "transaction");
+        const bulkGetSpy = vi.spyOn(db.profiles, "bulkGet");
+        const bulkPutSpy = vi.spyOn(db.profiles, "bulkPut");
+        const getSpy = vi.spyOn(db.profiles, "get");
+        const putSpy = vi.spyOn(db.profiles, "put");
+
+        const results = await repository.upsertCandidates(
+            pubkeys.map((pubkeyHex, index) => ({
+                pubkeyHex,
+                candidate: createCandidate({
+                    pubkeyHex: index === 7 ? PUBKEY : pubkeyHex,
+                    profile: { name: `batch-${index}` },
+                }),
+            })),
+        );
+
+        expect(transactionSpy).toHaveBeenCalledTimes(1);
+        expect(bulkGetSpy).toHaveBeenCalledTimes(1);
+        expect(bulkPutSpy).toHaveBeenCalledTimes(1);
+        expect(getSpy).not.toHaveBeenCalled();
+        expect(putSpy).not.toHaveBeenCalled();
+
+        results.forEach((result, index) => {
+            if (index === 7) {
+                expect(result.decision).toBe("rejected-invalid");
+                expect(result.acceptedRecord).toBeNull();
+            } else if (index % 5 === 0) {
+                expect(result.decision).toBe("rejected-older");
+                expect(result.acceptedProfile).toMatchObject({ name: "newer" });
+            } else {
+                expect(result.decision).toBe("inserted");
+                expect(result.acceptedProfile).toMatchObject({ name: `batch-${index}` });
+            }
+        });
+
+        const stored = await repository.bulkGetRecords(pubkeys);
+        expect(stored[7]).toBeNull();
+        expect(stored.filter((record) => record?.name === "newer")).toHaveLength(10);
+        expect(stored.filter((record) => record?.name.startsWith("batch-"))).toHaveLength(39);
+    });
+
+    it("skips bulkPut when every candidate in the batch is kept or rejected", async () => {
+        const db = createTestDb();
+        const repository = new DexieProfilesRepository(db, () => 3_000);
+        await repository.upsertCandidate(PUBKEY, createCandidate({
+            observedRelays: ["wss://one.example.com/"],
+            fetchedAt: 2_000,
+        }));
+        const bulkPutSpy = vi.spyOn(db.profiles, "bulkPut");
+
+        const results = await repository.upsertCandidates([
+            {
+                pubkeyHex: PUBKEY,
+                candidate: createCandidate({
+                    observedRelays: ["wss://one.example.com/"],
+                    fetchedAt: 1_500,
+                }),
+            },
+            {
+                pubkeyHex: OTHER_PUBKEY,
+                candidate: createCandidate({ pubkeyHex: PUBKEY }),
+            },
+        ]);
+
+        expect(results.map((r) => r.decision)).toEqual(["kept-existing", "rejected-invalid"]);
+        expect(bulkPutSpy).not.toHaveBeenCalled();
+    });
+
+    it("merges sequential duplicates for the same pubkey within a single batch", async () => {
+        const db = createTestDb();
+        const repository = new DexieProfilesRepository(db, () => 3_000);
+
+        const results = await repository.upsertCandidates([
+            {
+                pubkeyHex: PUBKEY,
+                candidate: createCandidate({
+                    observedRelays: ["wss://one.example.com/"],
+                    fetchedAt: 1_000,
+                }),
+            },
+            {
+                pubkeyHex: PUBKEY,
+                candidate: createCandidate({
+                    observedRelays: ["wss://two.example.com/"],
+                    fetchedAt: 2_000,
+                }),
+            },
+        ]);
+
+        expect(results.map((r) => r.decision)).toEqual(["inserted", "merged-same-event"]);
+        await expect(repository.getRecord(PUBKEY)).resolves.toMatchObject({
+            profileRelays: ["wss://one.example.com/", "wss://two.example.com/"],
+            fetchedAt: 2_000,
+        });
+    });
+
+    it("propagates transaction failures from upsertCandidates", async () => {
+        const db = createTestDb();
+        const repository = new DexieProfilesRepository(db, () => 3_000);
+        const failure = new Error("batch write failed");
+        vi.spyOn(db, "transaction").mockRejectedValueOnce(failure as never);
+
+        await expect(repository.upsertCandidates([
+            { pubkeyHex: PUBKEY, candidate: createCandidate() },
+        ])).rejects.toBe(failure);
+    });
+});
+
+describe("DexieProfilesRepository.get legacy import memoization", () => {
+    function createStorage(values: Record<string, string> = {}) {
+        const store = new Map(Object.entries(values));
+        return {
+            getItem: vi.fn((key: string) => store.get(key) ?? null),
+            removeItem: vi.fn((key: string) => { store.delete(key); }),
+        };
+    }
+
+    it("memoizes legacyImportState for repeated get calls on a saved pubkey", async () => {
+        const db = createTestDb();
+        const storage = createStorage();
+        const repository = new DexieProfilesRepository(db, () => 1_000, () => storage);
+        await db.profiles.put(createRecord({ name: "stored" }));
+        const markerGetSpy = vi.spyOn(db.legacyImportState, "get");
+        const markerPutSpy = vi.spyOn(db.legacyImportState, "put");
+
+        for (let i = 0; i < 10; i += 1) {
+            await expect(repository.get(PUBKEY)).resolves.toMatchObject({ name: "stored" });
+        }
+
+        expect(markerGetSpy).toHaveBeenCalledTimes(1);
+        expect(markerPutSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("memoizes existing done markers on repeated get calls", async () => {
+        const db = createTestDb();
+        const storage = createStorage();
+        const repository = new DexieProfilesRepository(db, () => 1_000, () => storage);
+        await db.legacyImportState.put({ id: legacyProfileImportId(PUBKEY), done: true, updatedAt: 1 });
+        const markerGetSpy = vi.spyOn(db.legacyImportState, "get");
+
+        for (let i = 0; i < 10; i += 1) {
+            await expect(repository.get(PUBKEY)).resolves.toBeNull();
+        }
+
+        expect(markerGetSpy).toHaveBeenCalledTimes(1);
+        expect(storage.getItem).not.toHaveBeenCalled();
+    });
+
+    it("does not write legacyImportState on unknown pubkey misses and memoizes the miss in memory", async () => {
+        const db = createTestDb();
+        const storage = createStorage();
+        const repository = new DexieProfilesRepository(db, () => 1_000, () => storage);
+        const markerGetSpy = vi.spyOn(db.legacyImportState, "get");
+        const markerPutSpy = vi.spyOn(db.legacyImportState, "put");
+
+        await expect(repository.get(PUBKEY)).resolves.toBeNull();
+        await expect(repository.get(PUBKEY)).resolves.toBeNull();
+
+        expect(markerPutSpy).not.toHaveBeenCalled();
+        expect(markerGetSpy).toHaveBeenCalledTimes(1);
+        expect(storage.getItem).toHaveBeenCalledTimes(1);
+        await expect(db.legacyImportState.get(legacyProfileImportId(PUBKEY))).resolves.toBeUndefined();
+    });
+});
