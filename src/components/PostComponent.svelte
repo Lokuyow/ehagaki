@@ -281,10 +281,7 @@
   );
 
   $effect(() => {
-    const instance = currentEditor;
-    const gallery = mediaGalleryStore.hasNonPlaceholderItems();
-    if (!instance) return;
-    syncPostEligibility(instance, gallery);
+    syncPostEligibility(currentEditor, mediaGalleryStore.hasNonPlaceholderItems());
   });
 
   function syncPostEligibility(instance: TipTapEditor | null, hasGalleryMedia: boolean): void {
@@ -1480,14 +1477,6 @@
     if (!mediaEnabled || isEditorMutationBlocked() || editorState.isSubmitPending || editorState.isUploading) return;
     fileInput?.click();
   }
-
-  // --- ギャラリーのメディア変更に応じてcanPostを再評価 ---
-  $effect(() => {
-    const hasGalleryMedia = mediaGalleryStore.items.some(
-      (item) => !item.isPlaceholder,
-    );
-    syncPostEligibility(currentEditor, hasGalleryMedia);
-  });
 
   // --- モード切替時の自動整理 ---
   let isFirstModeRender = true;

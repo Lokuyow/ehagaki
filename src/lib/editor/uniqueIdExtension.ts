@@ -4,9 +4,19 @@ import {
     splitExtensions,
     type Extensions,
 } from '@tiptap/core';
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import type { Fragment, Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { Transaction } from '@tiptap/pm/state';
+import {
+    AddMarkStep,
+    AddNodeMarkStep,
+    AttrStep,
+    DocAttrStep,
+    RemoveMarkStep,
+    RemoveNodeMarkStep,
+    ReplaceAroundStep,
+    ReplaceStep,
+} from '@tiptap/pm/transform';
 
 export type UniqueIDGenerationContext = {
     node: ProseMirrorNode;
@@ -52,6 +62,64 @@ function needsID(value: unknown): boolean {
     return value === null || value === undefined || value === '';
 }
 
+function fragmentContainsTrackedType(
+    fragment: Fragment,
+    typeSet: ReadonlySet<string>,
+): boolean {
+    for (let i = 0; i < fragment.childCount; i += 1) {
+        const child = fragment.child(i);
+        if (typeSet.has(child.type.name)) {
+            return true;
+        }
+        if (child.content.size > 0 && fragmentContainsTrackedType(child.content, typeSet)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function transactionsMayAffectTrackedNodes(
+    transactions: readonly Transaction[],
+    typeSet: ReadonlySet<string>,
+    attributeName: string,
+): boolean {
+    for (const transaction of transactions) {
+        if (!transaction.docChanged) {
+            continue;
+        }
+
+        for (const step of transaction.steps) {
+            if (
+                step instanceof AddMarkStep ||
+                step instanceof RemoveMarkStep ||
+                step instanceof AddNodeMarkStep ||
+                step instanceof RemoveNodeMarkStep ||
+                step instanceof DocAttrStep
+            ) {
+                continue;
+            }
+
+            if (step instanceof ReplaceStep || step instanceof ReplaceAroundStep) {
+                if (step.slice.size > 0 && fragmentContainsTrackedType(step.slice.content, typeSet)) {
+                    return true;
+                }
+                continue;
+            }
+
+            if (step instanceof AttrStep) {
+                if (step.attr === attributeName) {
+                    return true;
+                }
+                continue;
+            }
+
+            return true;
+        }
+    }
+
+    return false;
+}
+
 export const UniqueID = Extension.create<UniqueIDOptions>({
     name: 'uniqueID',
     priority: 10000,
@@ -94,12 +162,15 @@ export const UniqueID = Extension.create<UniqueIDOptions>({
         }
 
         const { state, view } = this.editor;
-        const types = resolveTypes(this.options.types, this.editor.extensionManager.extensions);
+        const typeSet = new Set(resolveTypes(this.options.types, this.editor.extensionManager.extensions));
+        if (typeSet.size === 0) {
+            return;
+        }
         const { attributeName, generateID } = this.options;
         const seen = new Set<unknown>();
         const tr = state.tr;
 
-        findChildren(state.doc, (node) => types.includes(node.type.name)).forEach(({ node, pos }) => {
+        findChildren(state.doc, (node) => typeSet.has(node.type.name)).forEach(({ node, pos }) => {
             const currentID = node.attrs[attributeName];
 
             if (needsID(currentID) || seen.has(currentID)) {
@@ -128,7 +199,7 @@ export const UniqueID = Extension.create<UniqueIDOptions>({
             return [];
         }
 
-        const types = resolveTypes(this.options.types, this.editor.extensionManager.extensions);
+        const typeSet = new Set(resolveTypes(this.options.types, this.editor.extensionManager.extensions));
 
         return [
             new Plugin({
@@ -140,15 +211,23 @@ export const UniqueID = Extension.create<UniqueIDOptions>({
                         ? transactions.some((transaction) => !this.options.filterTransaction?.(transaction))
                         : false;
 
-                    if (!hasDocChanges || isOwnTransaction || isFiltered || oldState.doc.eq(newState.doc)) {
+                    if (!hasDocChanges || isOwnTransaction || isFiltered || typeSet.size === 0) {
                         return;
                     }
 
                     const { attributeName, generateID } = this.options;
+                    if (!transactionsMayAffectTrackedNodes(transactions, typeSet, attributeName)) {
+                        return;
+                    }
+
+                    if (oldState.doc.eq(newState.doc)) {
+                        return;
+                    }
+
                     const seen = new Set<unknown>();
                     const tr = newState.tr;
 
-                    findChildren(newState.doc, (node) => types.includes(node.type.name)).forEach(({ node, pos }) => {
+                    findChildren(newState.doc, (node) => typeSet.has(node.type.name)).forEach(({ node, pos }) => {
                         const currentID = tr.doc.nodeAt(pos)?.attrs[attributeName];
 
                         if (needsID(currentID) || seen.has(currentID)) {

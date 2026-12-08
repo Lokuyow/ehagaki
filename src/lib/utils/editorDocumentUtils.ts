@@ -7,7 +7,11 @@ import {
     normalizeEmojiShortcode,
     normalizeEmojiShortcodeForLookup,
 } from '../customEmoji';
-import { PROFILE_MENTION_NODE, serializeProfileMentionText } from '../profileMention';
+import {
+    PROFILE_MENTION_NODE,
+    parseProfileMentionUri,
+    serializeProfileMentionText,
+} from '../profileMention';
 
 export function isDocumentEmpty(doc: PMNode): boolean {
     if (doc.childCount === 1) {
@@ -369,11 +373,69 @@ export function extractPostContentWithEmojiTags(editor: TipTapEditor | null): Ex
 // changes. Selection-only and repeated notifications reuse the same document.
 const documentEligibilityCache = new WeakMap<PMNode, boolean>();
 
+function hasNonWhitespaceText(value: unknown): boolean {
+    return typeof value === 'string' && /\S/.test(value);
+}
+
+function isMediaNode(node: PMNode): boolean {
+    return isEditorMediaNodeType(node.type.name);
+}
+
+function hasSerializableEmojiShortcode(node: PMNode): boolean {
+    return normalizeEmojiShortcode(node.attrs?.shortcode).length > 0;
+}
+
+/** Short-circuiting child scan; `forEach` keeps lightweight test doubles working. */
+function someChildNode(node: PMNode, predicate: (child: PMNode) => boolean): boolean {
+    if (typeof node.childCount === 'number' && typeof node.child === 'function') {
+        for (let i = 0; i < node.childCount; i += 1) {
+            if (predicate(node.child(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    let matched = false;
+    if (typeof node.forEach === 'function') {
+        node.forEach((child: PMNode) => {
+            if (!matched && predicate(child)) {
+                matched = true;
+            }
+        });
+    }
+    return matched;
+}
+
+/*
+ * The predicates below answer "would extractPostContentFromDoc(doc).content
+ * contain a non-whitespace character?" without serializing the document.
+ * Keep them in step with extractInlineFragmentsWithEmoji / renderPostBlocks;
+ * src/test/unit/livePostEligibility.test.ts checks the equivalence.
+ */
+function isPostableInlineNode(child: PMNode): boolean {
+    if (child.isText) return hasNonWhitespaceText(child.text);
+    // A non-empty shortcode serializes as `:shortcode:` even when src is invalid.
+    if (child.type.name === 'customEmoji') return hasSerializableEmojiShortcode(child);
+    // serializeProfileMentionText emits the URI whenever it parses.
+    if (child.type.name === PROFILE_MENTION_NODE) return parseProfileMentionUri(child.attrs?.uri) !== null;
+    // Inline media is not serialized, but media anywhere makes a post eligible.
+    if (isMediaNode(child)) return true;
+    return hasNonWhitespaceText(child.textContent);
+}
+
+function isPostableTopLevelNode(node: PMNode): boolean {
+    if (isMediaNode(node)) return true;
+    if (node.type.name === 'paragraph') return someChildNode(node, isPostableInlineNode);
+    if (node.type.name === 'customEmoji') return hasSerializableEmojiShortcode(node);
+    return false;
+}
+
 function documentHasMedia(doc: PMNode): boolean {
     let hasEditorMedia = false;
     doc.descendants((node: PMNode) => {
         if (hasEditorMedia) return false;
-        if (isEditorMediaNodeType(node.type.name)) {
+        if (isMediaNode(node)) {
             hasEditorMedia = true;
             return false;
         }
@@ -386,8 +448,13 @@ function resolveDocumentPostEligibility(doc: PMNode): boolean {
     const cached = documentEligibilityCache.get(doc);
     if (cached !== undefined) return cached;
 
-    const eligible = documentHasMedia(doc)
-        || Boolean(extractPostContentFromDoc(doc).content.trim());
+    const canScanChildren = typeof doc.childCount === 'number' || typeof doc.forEach === 'function';
+    const eligible = canScanChildren
+        // Top-level scan first: typical text posts stop at the first paragraph.
+        // documentHasMedia then only catches media nested in other blocks.
+        ? someChildNode(doc, isPostableTopLevelNode) || documentHasMedia(doc)
+        // Documents exposing only descendants() use the canonical serializer.
+        : documentHasMedia(doc) || Boolean(extractPostContentFromDoc(doc).content.trim());
     documentEligibilityCache.set(doc, eligible);
     return eligible;
 }
