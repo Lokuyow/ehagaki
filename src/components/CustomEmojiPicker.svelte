@@ -11,6 +11,7 @@
         CUSTOM_EMOJI_PICKER_RESIZE_HANDLE_OVERLAP,
         CUSTOM_EMOJI_PICKER_SEARCH_ROW_HEIGHT,
         cacheCustomEmojiImages,
+        clampCustomEmojiPickerHeight,
         readCustomEmojiPickerHeight,
         writeCustomEmojiPickerHeight,
         type CustomEmojiItem,
@@ -357,9 +358,18 @@
 
     $effect(() => {
         pickerStorageMaxHeight;
+        const viewportHeight = getPickerHeightClampViewport();
+        if (untrack(() => resizing)) {
+            pickerHeight = clampCustomEmojiPickerHeight(
+                untrack(() => pickerHeight),
+                viewportHeight,
+                pickerStorageMaxHeight,
+            );
+            return;
+        }
         pickerHeight = readCustomEmojiPickerHeight(
             appStorage,
-            getPickerHeightClampViewport(),
+            viewportHeight,
             pickerStorageMaxHeight,
         );
     });
@@ -398,29 +408,43 @@
         updatePickerLayout();
         const startY = event.clientY;
         const startVisibleHeight = effectivePickerHeight;
+        const dragViewportHeight = getPickerHeightClampViewport();
+        let hasResized = false;
         resizing = true;
 
         const move = (moveEvent: PointerEvent) => {
             moveEvent.preventDefault();
+            hasResized = true;
             const nextVisibleHeight =
                 startVisibleHeight + (startY - moveEvent.clientY);
-            updatePickerHeight(nextVisibleHeight);
+            pickerHeight = clampCustomEmojiPickerHeight(
+                nextVisibleHeight,
+                dragViewportHeight,
+                pickerStorageMaxHeight,
+            );
         };
 
-        const stop = () => {
-            if (stopActiveResizeListeners === stop) {
+        const detach = () => {
+            if (stopActiveResizeListeners === detach) {
                 stopActiveResizeListeners = null;
             }
             resizing = false;
             window.removeEventListener("pointermove", move);
-            window.removeEventListener("pointerup", stop);
-            window.removeEventListener("pointercancel", stop);
+            window.removeEventListener("pointerup", finish);
+            window.removeEventListener("pointercancel", finish);
         };
 
-        stopActiveResizeListeners = stop;
+        const finish = () => {
+            detach();
+            if (hasResized) {
+                updatePickerHeight(pickerHeight);
+            }
+        };
+
+        stopActiveResizeListeners = detach;
         window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", stop);
-        window.addEventListener("pointercancel", stop);
+        window.addEventListener("pointerup", finish);
+        window.addEventListener("pointercancel", finish);
     }
 
     function handleScroll(event: Event): void {

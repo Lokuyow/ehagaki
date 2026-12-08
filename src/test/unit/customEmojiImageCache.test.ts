@@ -193,5 +193,61 @@ describe('cacheCustomEmojiImages', () => {
 
     // Issue #666 の最適化目標（Step 2 で実装）: 1 URL ずつの連続呼び出しを
     // CUSTOM_EMOJI_CACHE_BATCH_SIZE 単位に集約し、50 件で postMessage 3 回にする。
-    it.todo('coalesces 50 single-url requests into ceil(50 / CUSTOM_EMOJI_CACHE_BATCH_SIZE) service worker messages');
+    it('coalesces 50 single-url requests into ceil(50 / CUSTOM_EMOJI_CACHE_BATCH_SIZE) service worker messages', () => {
+        const controller = installController();
+        const urls = emojiUrls(50, 'coalesce');
+
+        for (const url of urls) {
+            cacheCustomEmojiImages([url]);
+        }
+        vi.runAllTimers();
+
+        const messages = postedMessages(controller);
+        expect(messages).toHaveLength(Math.ceil(50 / CUSTOM_EMOJI_CACHE_BATCH_SIZE));
+        for (const message of messages) {
+            expect(message.action).toBe('cacheCustomEmojiImages');
+            expect(message.urls.length).toBeGreaterThan(0);
+            expect(message.urls.length).toBeLessThanOrEqual(CUSTOM_EMOJI_CACHE_BATCH_SIZE);
+        }
+        expect(messages.flatMap((message) => message.urls)).toEqual(urls);
+    });
+
+    it('coalesces staggered single-url image loads within the batching window into ceil(50 / CUSTOM_EMOJI_CACHE_BATCH_SIZE) messages', () => {
+        const controller = installController();
+        const urls = emojiUrls(50, 'staggered');
+
+        urls.forEach((url, index) => {
+            setTimeout(() => {
+                cacheCustomEmojiImages([url]);
+            }, Math.floor(index / 5) * 5);
+        });
+        vi.runAllTimers();
+
+        const messages = postedMessages(controller);
+        expect(messages).toHaveLength(Math.ceil(50 / CUSTOM_EMOJI_CACHE_BATCH_SIZE));
+        for (const message of messages) {
+            expect(message.urls.length).toBeLessThanOrEqual(CUSTOM_EMOJI_CACHE_BATCH_SIZE);
+        }
+        expect(messages.flatMap((message) => message.urls)).toEqual(urls);
+    });
+
+    it('deduplicates pending urls queued across separate calls before flushing', () => {
+        const controller = installController();
+
+        cacheCustomEmojiImages(['https://example.com/dup-1.webp']);
+        cacheCustomEmojiImages(['https://example.com/dup-1.webp']);
+        cacheCustomEmojiImages(['https://example.com/dup-2.webp']);
+        cacheCustomEmojiImages(['https://example.com/dup-1.webp']);
+        vi.runAllTimers();
+
+        expect(postedMessages(controller)).toEqual([
+            {
+                action: 'cacheCustomEmojiImages',
+                urls: [
+                    'https://example.com/dup-1.webp',
+                    'https://example.com/dup-2.webp',
+                ],
+            },
+        ]);
+    });
 });

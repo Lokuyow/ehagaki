@@ -635,14 +635,33 @@
     untrack(() => syncEditorTargetHeight());
   });
 
+  let postContainerResizeObserver: ResizeObserver | null = null;
+  const observedPostContainerChildren = new Set<Element>();
+
+  function syncObservedPostContainerChildren(): void {
+    if (!postContainerResizeObserver || !postContainerEl) return;
+
+    const currentChildren = new Set<Element>();
+    for (const child of Array.from(postContainerEl.children)) {
+      if (child !== editorContainerEl) {
+        currentChildren.add(child);
+        if (!observedPostContainerChildren.has(child)) {
+          postContainerResizeObserver.observe(child);
+          observedPostContainerChildren.add(child);
+        }
+      }
+    }
+
+    for (const child of Array.from(observedPostContainerChildren)) {
+      if (!currentChildren.has(child)) {
+        postContainerResizeObserver.unobserve?.(child);
+        observedPostContainerChildren.delete(child);
+      }
+    }
+  }
+
   $effect(() => {
     if (editorAutoGrow) return;
-
-    availableComposerHeight;
-    minEditorHeight;
-    currentEditor;
-    galleryVisible;
-    uploadErrorMessage;
 
     if (!postContainerEl || typeof ResizeObserver === "undefined") {
       return;
@@ -658,22 +677,35 @@
     };
 
     const resizeObserver = new ResizeObserver(scheduleEditorTargetHeightSync);
+    postContainerResizeObserver = resizeObserver;
     scheduleEditorTargetHeightSync();
 
     resizeObserver.observe(postContainerEl);
-
-    for (const child of Array.from(postContainerEl.children)) {
-      if (child !== editorContainerEl) {
-        resizeObserver.observe(child);
-      }
-    }
+    untrack(() => syncObservedPostContainerChildren());
 
     return () => {
+      if (postContainerResizeObserver === resizeObserver) {
+        postContainerResizeObserver = null;
+      }
+      observedPostContainerChildren.clear();
       resizeObserver.disconnect();
       if (resizeSyncRaf !== null) {
         window.cancelAnimationFrame(resizeSyncRaf);
       }
     };
+  });
+
+  $effect(() => {
+    if (editorAutoGrow) return;
+
+    galleryVisible;
+    if (galleryVisible) {
+      mediaGalleryStore.items.length;
+    }
+    Boolean(uploadErrorMessage);
+    mediaEnabled;
+
+    untrack(() => syncObservedPostContainerChildren());
   });
 
   // --- Editor初期化・クリーンアップ ---

@@ -660,3 +660,79 @@ describe('CustomEmojiPicker image cache', () => {
         });
     });
 });
+
+describe('CustomEmojiPicker pointer resize persistence batching', () => {
+    it('skips localStorage writes during 50 pointermove events and persists once on pointerup', async () => {
+        const { handle } = renderOpenPicker();
+        const initialHeight = Number(handle.getAttribute('aria-valuenow'));
+        const setItem = vi.spyOn(Storage.prototype, 'setItem');
+        onTestFinished(() => {
+            setItem.mockRestore();
+        });
+        setItem.mockClear();
+
+        dispatchPointer(handle, 'pointerdown', 400);
+        for (let step = 1; step <= 50; step += 1) {
+            dispatchPointer(window, 'pointermove', 400 - step);
+        }
+
+        const writesDuringDrag = setItem.mock.calls.filter(
+            ([key]) => key === PICKER_HEIGHT_KEY,
+        );
+        expect(writesDuringDrag).toHaveLength(0);
+
+        await vi.waitFor(() => {
+            expect(handle.getAttribute('aria-valuenow')).toBe(String(initialHeight + 50));
+        });
+
+        dispatchPointer(window, 'pointerup', 350);
+
+        const writesAfterUp = setItem.mock.calls.filter(
+            ([key]) => key === PICKER_HEIGHT_KEY,
+        );
+        expect(writesAfterUp).toHaveLength(1);
+        expect(window.localStorage.getItem(PICKER_HEIGHT_KEY)).toBe(String(initialHeight + 50));
+    });
+
+    it('persists once on pointercancel after multiple pointermove events', async () => {
+        const { handle } = renderOpenPicker();
+        const initialHeight = Number(handle.getAttribute('aria-valuenow'));
+        const setItem = vi.spyOn(Storage.prototype, 'setItem');
+        onTestFinished(() => {
+            setItem.mockRestore();
+        });
+        setItem.mockClear();
+
+        dispatchPointer(handle, 'pointerdown', 400);
+        for (let step = 1; step <= 10; step += 1) {
+            dispatchPointer(window, 'pointermove', 400 - step * 3);
+        }
+
+        expect(
+            setItem.mock.calls.filter(([key]) => key === PICKER_HEIGHT_KEY),
+        ).toHaveLength(0);
+
+        dispatchPointer(window, 'pointercancel', 370);
+
+        expect(
+            setItem.mock.calls.filter(([key]) => key === PICKER_HEIGHT_KEY),
+        ).toHaveLength(1);
+        expect(window.localStorage.getItem(PICKER_HEIGHT_KEY)).toBe(String(initialHeight + 30));
+    });
+
+    it('does not write to localStorage on pointerdown followed by pointerup without pointermove', () => {
+        const { handle } = renderOpenPicker();
+        const setItem = vi.spyOn(Storage.prototype, 'setItem');
+        onTestFinished(() => {
+            setItem.mockRestore();
+        });
+        setItem.mockClear();
+
+        dispatchPointer(handle, 'pointerdown', 400);
+        dispatchPointer(window, 'pointerup', 400);
+
+        expect(
+            setItem.mock.calls.filter(([key]) => key === PICKER_HEIGHT_KEY),
+        ).toHaveLength(0);
+    });
+});
