@@ -419,7 +419,105 @@ describe("投稿履歴ローカル検索のリポスト対象検証境界 (#664)
         });
 
         // Step 2 targets from #664: verify only candidates that can still match.
-        it.todo("1件のみヒットする検索では verifyEvent の呼び出しが 1 回になる");
-        it.todo("0件ヒットの検索では verifyEvent を呼び出さない");
+        it("1件のみヒットする検索では verifyEvent の呼び出しが 1 回になる", async () => {
+            const posts = createManyReposts();
+            const { search } = createService(posts);
+
+            verifyEventSpy.mockClear();
+            expect(await search("uniqueneedle")).toEqual([posts[37]!.eventId]);
+            expect(verifyEventSpy).toHaveBeenCalledTimes(1);
+        });
+
+        it("0件ヒットの検索では verifyEvent を呼び出さない", async () => {
+            const posts = createManyReposts();
+            const { search } = createService(posts);
+
+            verifyEventSpy.mockClear();
+            expect(await search("no-such-token-anywhere")).toEqual([]);
+            expect(verifyEventSpy).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("遅延検証の境界とキャッシュ整合性", () => {
+        it("参照 ID・作者・kind が不一致な対象は本文が一致しても verifyEvent を呼ばずに除外する", async () => {
+            const target = sign(targetKey, 1, "CandidateTargetText");
+            const substitute = sign(targetKey, 1, "CandidateTargetText substitute", [], 101);
+            const mismatchedKind = sign(targetKey, 42, "CandidateTargetText channel");
+            const posts = [
+                repostRecord(target, substitute),
+                repostRecord(target, target, {
+                    outerTags: [["e", target.id, RELAY], ["p", sign(otherKey, 1, "").pubkey]],
+                }),
+                repostRecord(target, mismatchedKind, {
+                    outerTags: [["e", mismatchedKind.id, RELAY], ["p", mismatchedKind.pubkey]],
+                }),
+            ];
+            const { search } = createService(posts);
+
+            verifyEventSpy.mockClear();
+            expect(await search("candidatetargettext")).toEqual([]);
+            expect(verifyEventSpy).not.toHaveBeenCalled();
+        });
+
+        it("outer のみ一致した親クエリから sensitive payload / channel metadata の絞り込み検索を行っても全走査と一致する", async () => {
+            const payload = sign(targetKey, 36, "LazyPayloadBody", [["k", "1"]]);
+            const structure = sign(targetKey, 1, "", [["content-warning", "cw"], ["c", payload.id]]);
+            const validSensitive = repostRecord(structure, structure, {
+                createdAt: 200,
+                record: { relayHints: ["wss://shared-hint.example.com/"] },
+            });
+            const tamperedSensitive = repostRecord(
+                structure,
+                { ...structure, sig: sign(otherKey, 1, "x").sig },
+                {
+                    createdAt: 190,
+                    record: { relayHints: ["wss://shared-hint.example.com/"] },
+                },
+            );
+
+            const channelTarget = sign(targetKey, 42, "channel body", [["e", CHANNEL_ID, "wss://channel.example.com/", "root"]]);
+            const validChannel = repostRecord(channelTarget, channelTarget, {
+                createdAt: 180,
+                record: { relayHints: ["wss://shared-hint.example.com/"] },
+            });
+            const tamperedChannel = repostRecord(
+                channelTarget,
+                { ...channelTarget, content: "tampered channel body" },
+                {
+                    createdAt: 170,
+                    record: { relayHints: ["wss://shared-hint.example.com/"] },
+                },
+            );
+
+            const allPosts = [validSensitive, tamperedSensitive, validChannel, tamperedChannel];
+            const options = { channels: [channelMetadata], payloads: [payloadRecord(payload)] };
+
+            const warm = createService(allPosts, options);
+            expect(await warm.search("shared-hint")).toEqual(allPosts.map((post) => post.eventId));
+            const scansAfterParent = warm.getSearchScanChunk.mock.calls.length;
+
+            expect(await warm.search("shared-hint lazypayloadbody")).toEqual([validSensitive.eventId]);
+            expect(await warm.search("shared-hint roomonlyname")).toEqual([validChannel.eventId]);
+            expect(warm.getSearchScanChunk.mock.calls.length).toBe(scansAfterParent);
+            expect(warm.getByIds).toHaveBeenCalledTimes(1);
+            expect(warm.getByIds).toHaveBeenCalledWith([payload.id]);
+            expect(warm.getMany).toHaveBeenCalledTimes(1);
+            expect(warm.getMany).toHaveBeenCalledWith([CHANNEL_ID]);
+        });
+
+        it("同一リビジョンでキャッシュ済みの kind 42 チャンネルメタデータでは非一致クエリ時に verifyEvent を呼ばない", async () => {
+            const channelTarget = sign(targetKey, 42, "channel body", [["e", CHANNEL_ID, "wss://channel.example.com/", "root"]]);
+            const post = repostRecord(channelTarget, channelTarget);
+            const { search, getMany } = createService([post], { channels: [channelMetadata] });
+
+            // Warm the channel metadata cache on the first scan.
+            expect(await search("roomonlyname")).toEqual([post.eventId]);
+            expect(getMany).toHaveBeenCalledTimes(1);
+
+            verifyEventSpy.mockClear();
+            expect(await search("no-such-channel-token")).toEqual([]);
+            expect(verifyEventSpy).not.toHaveBeenCalled();
+            expect(getMany).toHaveBeenCalledTimes(1);
+        });
     });
 });
