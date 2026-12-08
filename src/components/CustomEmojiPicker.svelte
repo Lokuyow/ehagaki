@@ -11,6 +11,7 @@
         CUSTOM_EMOJI_PICKER_RESIZE_HANDLE_OVERLAP,
         CUSTOM_EMOJI_PICKER_SEARCH_ROW_HEIGHT,
         cacheCustomEmojiImages,
+        clampCustomEmojiPickerHeight,
         readCustomEmojiPickerHeight,
         writeCustomEmojiPickerHeight,
         type CustomEmojiItem,
@@ -72,6 +73,7 @@
     let pickerWidth = $state(800);
     let renderItemsFrameId: number | null = null;
     let layoutFrameId: number | null = null;
+    let activeResizeEnd: (() => void) | null = null;
     let pickerElement: HTMLDivElement | null = null;
     let usageSectionsHeight = $state(0);
     let lastLoadRxNostr: RxNostr | null | undefined = undefined;
@@ -250,6 +252,9 @@
         );
 
         return () => {
+            // ドラッグ中にピッカーが閉じられても window リスナーを残さず、
+            // その時点の高さを保存する。
+            endActiveResize();
             if (layoutFrameId !== null) {
                 cancelAnimationFrame(layoutFrameId);
                 layoutFrameId = null;
@@ -354,9 +359,20 @@
 
     $effect(() => {
         pickerStorageMaxHeight;
+        const viewportHeight = getPickerHeightClampViewport();
+        // ドラッグ中はまだ保存していない高さを表示しているので、
+        // localStorage から読み直さず現在値を新しい上限でクランプする。
+        if (untrack(() => resizing)) {
+            pickerHeight = clampCustomEmojiPickerHeight(
+                untrack(() => pickerHeight),
+                viewportHeight,
+                pickerStorageMaxHeight,
+            );
+            return;
+        }
         pickerHeight = readCustomEmojiPickerHeight(
             appStorage,
-            getPickerHeightClampViewport(),
+            viewportHeight,
             pickerStorageMaxHeight,
         );
     });
@@ -381,30 +397,55 @@
         onInsertLineBreak?.();
     }
 
+    function endActiveResize(): void {
+        activeResizeEnd?.();
+    }
+
     function startResize(event: PointerEvent): void {
         event.preventDefault();
+        // 前回のドラッグが pointerup を受け取らずに残っていても、
+        // window リスナーを二重登録しないよう先に終了させる。
+        endActiveResize();
         updatePickerLayout();
         const startY = event.clientY;
         const startVisibleHeight = effectivePickerHeight;
+        const dragViewportHeight = getPickerHeightClampViewport();
+        let hasResized = false;
         resizing = true;
 
+        // ドラッグ中はメモリ上でクランプするだけにし、同期的な localStorage 書込や
+        // キーボード高さの読取は終了時の 1 回にまとめる。
         const move = (moveEvent: PointerEvent) => {
             moveEvent.preventDefault();
+            hasResized = true;
             const nextVisibleHeight =
                 startVisibleHeight + (startY - moveEvent.clientY);
-            updatePickerHeight(nextVisibleHeight);
+            pickerHeight = clampCustomEmojiPickerHeight(
+                nextVisibleHeight,
+                dragViewportHeight,
+                pickerStorageMaxHeight,
+            );
         };
 
-        const stop = () => {
+        // pointerup / pointercancel に加え、次のドラッグ開始やアンマウントでも
+        // 同じ経路で終了し、動かした高さを 1 回だけ保存する。
+        const end = () => {
+            if (activeResizeEnd === end) {
+                activeResizeEnd = null;
+            }
             resizing = false;
             window.removeEventListener("pointermove", move);
-            window.removeEventListener("pointerup", stop);
-            window.removeEventListener("pointercancel", stop);
+            window.removeEventListener("pointerup", end);
+            window.removeEventListener("pointercancel", end);
+            if (hasResized) {
+                updatePickerHeight(pickerHeight);
+            }
         };
 
+        activeResizeEnd = end;
         window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", stop);
-        window.addEventListener("pointercancel", stop);
+        window.addEventListener("pointerup", end);
+        window.addEventListener("pointercancel", end);
     }
 
     function handleScroll(event: Event): void {

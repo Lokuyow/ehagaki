@@ -581,39 +581,126 @@ function scheduleBackgroundTask(task: () => void): void {
     setTimeout(task, 0);
 }
 
-export function cacheCustomEmojiImages(urls: string[]): void {
-    if (
-        !getAppRuntimeEnvironment().serviceWorkerEnabled
-        || typeof navigator === "undefined"
-        || !navigator.serviceWorker?.controller
-    ) {
+/**
+ * ピッカーの `<img onload>` などで 1 件ずつ届く URL を、SW への postMessage 1 回あたり
+ * 最大 CUSTOM_EMOJI_CACHE_BATCH_SIZE 件に束ねる送信待ちキュー。
+ *
+ * - バッチ分の URL が溜まったら、待たずにバックグラウンドで送る。
+ * - それ未満なら COALESCE_DELAY_MS だけ待って後続の URL を束ねる
+ *   （requestIdleCallback が無い WebKit でも、少しずれて届く onload を 1 回にまとめる）。
+ */
+const CUSTOM_EMOJI_CACHE_COALESCE_DELAY_MS = 50;
+const pendingCustomEmojiCacheUrls = new Set<string>();
+let customEmojiCacheCoalesceTimer: ReturnType<typeof setTimeout> | null = null;
+let customEmojiCacheFlushScheduled = false;
+
+function canSendCustomEmojiCacheMessage(): boolean {
+    return (
+        getAppRuntimeEnvironment().serviceWorkerEnabled
+        && typeof navigator !== "undefined"
+        && Boolean(navigator.serviceWorker?.controller)
+    );
+}
+
+function cancelCustomEmojiCacheCoalesceTimer(): void {
+    if (customEmojiCacheCoalesceTimer !== null) {
+        clearTimeout(customEmojiCacheCoalesceTimer);
+        customEmojiCacheCoalesceTimer = null;
+    }
+}
+
+function clearPendingCustomEmojiCacheQueue(): void {
+    pendingCustomEmojiCacheUrls.clear();
+    cancelCustomEmojiCacheCoalesceTimer();
+    customEmojiCacheFlushScheduled = false;
+}
+
+function takeNextCustomEmojiCacheBatch(): string[] {
+    const batch: string[] = [];
+    for (const url of pendingCustomEmojiCacheUrls) {
+        batch.push(url);
+        pendingCustomEmojiCacheUrls.delete(url);
+        if (batch.length >= CUSTOM_EMOJI_CACHE_BATCH_SIZE) {
+            break;
+        }
+    }
+    return batch;
+}
+
+function requestCustomEmojiCacheFlush(): void {
+    if (pendingCustomEmojiCacheUrls.size === 0 || customEmojiCacheFlushScheduled) {
+        return;
+    }
+    cancelCustomEmojiCacheCoalesceTimer();
+    customEmojiCacheFlushScheduled = true;
+    scheduleBackgroundTask(flushNextCustomEmojiCacheBatch);
+}
+
+function scheduleCustomEmojiCacheFlush(): void {
+    if (pendingCustomEmojiCacheUrls.size >= CUSTOM_EMOJI_CACHE_BATCH_SIZE) {
+        requestCustomEmojiCacheFlush();
         return;
     }
 
-    const batches = getCustomEmojiCacheBatches(urls);
-    if (!batches.length) return;
+    if (customEmojiCacheCoalesceTimer !== null || customEmojiCacheFlushScheduled) {
+        return;
+    }
 
-    let batchIndex = 0;
-    const sendNextBatch = () => {
-        const batch = batches[batchIndex];
-        if (!batch) return;
+    customEmojiCacheCoalesceTimer = setTimeout(() => {
+        customEmojiCacheCoalesceTimer = null;
+        requestCustomEmojiCacheFlush();
+    }, CUSTOM_EMOJI_CACHE_COALESCE_DELAY_MS);
+}
 
-        try {
-            navigator.serviceWorker?.controller?.postMessage({
-                action: "cacheCustomEmojiImages",
-                urls: batch,
-            });
-        } catch {
-            // Service worker caching is an optimization.
+function flushNextCustomEmojiCacheBatch(): void {
+    customEmojiCacheFlushScheduled = false;
+
+    if (!canSendCustomEmojiCacheMessage()) {
+        clearPendingCustomEmojiCacheQueue();
+        return;
+    }
+
+    const batch = takeNextCustomEmojiCacheBatch();
+    if (!batch.length) {
+        return;
+    }
+
+    try {
+        navigator.serviceWorker?.controller?.postMessage({
+            action: "cacheCustomEmojiImages",
+            urls: batch,
+        });
+    } catch {
+        // Service worker caching is an optimization.
+    }
+
+    if (pendingCustomEmojiCacheUrls.size > 0) {
+        scheduleCustomEmojiCacheFlush();
+    }
+}
+
+export function cacheCustomEmojiImages(urls: string[]): void {
+    if (!canSendCustomEmojiCacheMessage()) {
+        return;
+    }
+
+    let added = false;
+    for (const url of urls) {
+        if (pendingCustomEmojiCacheUrls.size >= CUSTOM_EMOJI_CACHE_URL_LIMIT) {
+            break;
         }
-
-        batchIndex++;
-        if (batchIndex < batches.length) {
-            scheduleBackgroundTask(sendNextBatch);
+        if (!isValidCustomEmojiUrl(url) || pendingCustomEmojiCacheUrls.has(url)) {
+            continue;
         }
-    };
+        pendingCustomEmojiCacheUrls.add(url);
+        added = true;
+    }
 
-    scheduleBackgroundTask(sendNextBatch);
+    if (!added) {
+        return;
+    }
+
+    scheduleCustomEmojiCacheFlush();
 }
 
 export async function requestCustomEmojiImagesCache(

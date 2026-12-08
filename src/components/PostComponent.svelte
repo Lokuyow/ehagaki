@@ -635,14 +635,36 @@
     untrack(() => syncEditorTargetHeight());
   });
 
+  // ResizeObserver は editorAutoGrow の切り替えとアンマウント時だけ作り直し、
+  // 高さ変化のたびに再生成しない。.post-container の子要素の増減は
+  // 下の差分同期で同じインスタンスに observe / unobserve する。
+  let postContainerResizeObserver: ResizeObserver | null = null;
+  const observedPostContainerChildren = new Set<Element>();
+
+  function syncObservedPostContainerChildren(): void {
+    if (!postContainerResizeObserver || !postContainerEl) return;
+
+    const currentChildren = new Set<Element>();
+    for (const child of Array.from(postContainerEl.children)) {
+      if (child !== editorContainerEl) {
+        currentChildren.add(child);
+        if (!observedPostContainerChildren.has(child)) {
+          postContainerResizeObserver.observe(child);
+          observedPostContainerChildren.add(child);
+        }
+      }
+    }
+
+    for (const child of Array.from(observedPostContainerChildren)) {
+      if (!currentChildren.has(child)) {
+        postContainerResizeObserver.unobserve?.(child);
+        observedPostContainerChildren.delete(child);
+      }
+    }
+  }
+
   $effect(() => {
     if (editorAutoGrow) return;
-
-    availableComposerHeight;
-    minEditorHeight;
-    currentEditor;
-    galleryVisible;
-    uploadErrorMessage;
 
     if (!postContainerEl || typeof ResizeObserver === "undefined") {
       return;
@@ -658,22 +680,38 @@
     };
 
     const resizeObserver = new ResizeObserver(scheduleEditorTargetHeightSync);
+    postContainerResizeObserver = resizeObserver;
     scheduleEditorTargetHeightSync();
 
     resizeObserver.observe(postContainerEl);
-
-    for (const child of Array.from(postContainerEl.children)) {
-      if (child !== editorContainerEl) {
-        resizeObserver.observe(child);
-      }
-    }
+    untrack(() => syncObservedPostContainerChildren());
 
     return () => {
+      if (postContainerResizeObserver === resizeObserver) {
+        postContainerResizeObserver = null;
+      }
+      observedPostContainerChildren.clear();
       resizeObserver.disconnect();
       if (resizeSyncRaf !== null) {
         window.cancelAnimationFrame(resizeSyncRaf);
       }
     };
+  });
+
+  // テンプレートで .post-container 直下の子要素を出し入れする条件
+  // （ギャラリー・ファイル入力・アップロードエラー）と同じ値を購読する。
+  // 直下に条件付きの子要素を追加したら、その条件もここに加えること。
+  $effect(() => {
+    if (editorAutoGrow) return;
+
+    galleryVisible;
+    if (galleryVisible) {
+      mediaGalleryStore.items.length;
+    }
+    Boolean(uploadErrorMessage);
+    mediaEnabled;
+
+    untrack(() => syncObservedPostContainerChildren());
   });
 
   // --- Editor初期化・クリーンアップ ---

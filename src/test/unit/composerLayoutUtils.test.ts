@@ -115,4 +115,26 @@ describe('composerLayoutUtils', () => {
             }),
         ).toBe(152);
     });
+
+    it('post editor target height は境界値でも minHeight 以上の整数に丸める', () => {
+        const resolve = (availableComposerHeight: number, nonEditorHeight: number) =>
+            resolvePostEditorTargetHeight({
+                availableComposerHeight,
+                nonEditorHeight,
+                minHeight: 152,
+            });
+
+        // non-editor 要素だけで使える高さを超える（ギャラリー・エラー表示が大きい）
+        expect(resolve(300, 500)).toBe(152);
+        // 使える高さがまだ測れていない（0）
+        expect(resolve(0, 0)).toBe(152);
+        // ちょうど minHeight になる境界
+        expect(resolve(332, 180)).toBe(152);
+        expect(resolve(333, 180)).toBe(153);
+        // 小数の計測値はオーバーフローしないよう切り捨てる
+        expect(resolve(420.9, 180.2)).toBe(240);
+        // キーボード表示などで縮んだ時も、縮んだ分だけ即座に小さくなる
+        expect(resolve(600, 180)).toBe(420);
+        expect(resolve(400, 180)).toBe(220);
+    });
 });
