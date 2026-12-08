@@ -1,9 +1,10 @@
+import { SvelteMap } from "svelte/reactivity";
 import type { RxNostr } from "rx-nostr";
 import { postHistoryLocalRelayService } from "./postHistoryLocalRelayService";
 import { ehagakiDb } from "./storage/ehagakiDb";
 import { getPostHistoryLocalRevision } from "./storage/postHistoryLocalWriteScope";
 import { isRepostTargetKind, verifyRepostTarget } from "./postRepostUtils";
-import { attestFullyVerifiedPostHistoryRawEvent } from "./postHistoryRawEventVerification";
+import { createPlainNostrEventSnapshot, isSameSignedNostrEvent } from "./postHistoryEventUtils";
 import { verifyRelatedEvent } from "./relatedEventVerification";
 import { EventRepository } from './storage/eventRepository';
 import { getPostHistoryAuthoredRelayScopeKey } from './postHistoryRelayResolver';
@@ -165,18 +166,21 @@ export function createPostHistoryRelatedTargetResolver({
     const profileSync = profileSyncCoordinator
         ?? createPostHistoryProfileSyncCoordinator({ getShow, getRxNostr });
     const ownsProfileSync = !profileSyncCoordinator;
-    let snapshotsByTargetId = $state.raw<Record<string, PostHistoryRelatedTargetSnapshot>>({});
-    let scopeRevisionByKey = $state<Record<string, number>>({});
-    let scopeGenerationByKey = $state<Record<string, number>>({});
+    const snapshotsByTargetId = new SvelteMap<string, PostHistoryRelatedTargetSnapshot>();
+    const scopeRevisionByKey = new SvelteMap<string, number>();
+    const scopeGenerationByKey = new Map<string, number>();
 
     const targetIdsByScopeKey = new Map<string, Set<string>>();
     const scopeKeysByTargetId = new Map<string, Set<string>>();
+    const targetIdsByAuthorPubkey = new Map<string, Set<string>>();
     const pendingLoadsByTargetId = new Map<string, Promise<PostHistoryRelatedTargetSnapshot | null>>();
     const loadTasksByTargetId = new Map<string, PostHistoryContextFetchTask>();
     const pendingDeletionChecksByTarget = new Map<string, Promise<boolean>>();
     const deletionTasksByTarget = new Map<string, PostHistoryDeletionFetchTask>();
     const loadRequestIdsByTargetId = new Map<string, number>();
     const preparedTargetEvents = new WeakSet<NostrEvent>();
+    const verifiedEventBaselineByEvent = new WeakMap<NostrEvent, NostrEvent>();
+    const rejectedProjectionBySnapshot = new WeakMap<PostHistoryRelatedTargetSnapshot, PostHistoryRelatedTargetSnapshot>();
     const notificationWork = notificationPreviews ? {
         local: createNotificationTargetWorkQueue(),
         fetch: createNotificationTargetWorkQueue(),
@@ -186,10 +190,7 @@ export function createPostHistoryRelatedTargetResolver({
     let nextLoadRequestId = 0;
 
     function bumpScopeRevision(scopeKey: string): void {
-        scopeRevisionByKey = {
-            ...scopeRevisionByKey,
-            [scopeKey]: (scopeRevisionByKey[scopeKey] ?? 0) + 1,
-        };
+        scopeRevisionByKey.set(scopeKey, (scopeRevisionByKey.get(scopeKey) ?? 0) + 1);
     }
 
     function bumpTargetScopeRevisions(targetEventId: string): void {
@@ -209,7 +210,7 @@ export function createPostHistoryRelatedTargetResolver({
             current: PostHistoryRelatedTargetSnapshot | undefined,
         ) => PostHistoryRelatedTargetSnapshot,
     ): PostHistoryRelatedTargetSnapshot {
-        const current = snapshotsByTargetId[targetEventId];
+        const current = snapshotsByTargetId.get(targetEventId);
         const next = updater(current);
         if (
             current
@@ -224,10 +225,29 @@ export function createPostHistoryRelatedTargetResolver({
             return current;
         }
 
-        snapshotsByTargetId = {
-            ...snapshotsByTargetId,
-            [targetEventId]: next,
-        };
+        const prevAuthorPubkey = current?.authorPubkey ?? null;
+        const nextAuthorPubkey = next.authorPubkey ?? null;
+        if (prevAuthorPubkey !== nextAuthorPubkey) {
+            if (prevAuthorPubkey) {
+                const prevTargets = targetIdsByAuthorPubkey.get(prevAuthorPubkey);
+                if (prevTargets) {
+                    prevTargets.delete(targetEventId);
+                    if (prevTargets.size === 0) {
+                        targetIdsByAuthorPubkey.delete(prevAuthorPubkey);
+                    }
+                }
+            }
+            if (nextAuthorPubkey) {
+                let nextTargets = targetIdsByAuthorPubkey.get(nextAuthorPubkey);
+                if (!nextTargets) {
+                    nextTargets = new Set<string>();
+                    targetIdsByAuthorPubkey.set(nextAuthorPubkey, nextTargets);
+                }
+                nextTargets.add(targetEventId);
+            }
+        }
+
+        snapshotsByTargetId.set(targetEventId, next);
         bumpTargetScopeRevisions(targetEventId);
         return next;
     }
@@ -266,7 +286,7 @@ export function createPostHistoryRelatedTargetResolver({
     }
 
     function mergeDescriptorContext(descriptor: RelatedTargetDescriptor): boolean {
-        const current = snapshotsByTargetId[descriptor.targetEventId];
+        const current = snapshotsByTargetId.get(descriptor.targetEventId);
         const nextRelayHints = sanitizeRelayHints([
             ...(current?.relayHints ?? []),
             ...(descriptor.relayHints ?? []),
@@ -292,17 +312,11 @@ export function createPostHistoryRelatedTargetResolver({
         targetScopeKeys.add(descriptor.scopeKey);
         scopeKeysByTargetId.set(descriptor.targetEventId, targetScopeKeys);
 
-        if (!(descriptor.scopeKey in scopeGenerationByKey)) {
-            scopeGenerationByKey = {
-                ...scopeGenerationByKey,
-                [descriptor.scopeKey]: 0,
-            };
+        if (!scopeGenerationByKey.has(descriptor.scopeKey)) {
+            scopeGenerationByKey.set(descriptor.scopeKey, 0);
         }
-        if (!(descriptor.scopeKey in scopeRevisionByKey)) {
-            scopeRevisionByKey = {
-                ...scopeRevisionByKey,
-                [descriptor.scopeKey]: 0,
-            };
+        if (!scopeRevisionByKey.has(descriptor.scopeKey)) {
+            scopeRevisionByKey.set(descriptor.scopeKey, 0);
         }
     }
 
@@ -321,13 +335,21 @@ export function createPostHistoryRelatedTargetResolver({
     }
 
     function matchesStoredTarget(event: NostrEvent, descriptor: RelatedTargetDescriptor): boolean {
-        return !!verifyRelatedEvent(event, {
+        const verified = verifyRelatedEvent(event, {
             eventId: descriptor.targetEventId,
             authorHint: requireFullVerification ? null : descriptor.authorHint ?? null,
             authorHints: requireFullVerification ? undefined : descriptor.authorHints,
             targetKindHint: requireFullVerification ? undefined : descriptor.targetKindHint,
             relayHints: [],
-        }) && (requireFullVerification || !descriptor.excludedKinds?.includes(event.kind));
+        });
+        if (!verified) {
+            return false;
+        }
+        if (!requireFullVerification && descriptor.excludedKinds?.includes(event.kind)) {
+            return false;
+        }
+        verifiedEventBaselineByEvent.set(event, verified.event);
+        return true;
     }
 
     /** Stage verified local targets for the same synchronous commit as the next list window. */
@@ -336,14 +358,14 @@ export function createPostHistoryRelatedTargetResolver({
         const candidates = new Map<string, RelatedTargetDescriptor[]>();
         for (const descriptor of descriptors) {
             const id = descriptor.targetEventId;
-            const snapshot = snapshotsByTargetId[id];
+            const snapshot = snapshotsByTargetId.get(id);
             if (snapshot?.status === "deleted") continue;
             const group = candidates.get(id);
             if (group) group.push(descriptor);
             else candidates.set(id, [descriptor]);
         }
         if (!candidates.size) return;
-        const previous = new Map([...candidates.keys()].map(id => [id, snapshotsByTargetId[id]]));
+        const previous = new Map([...candidates.keys()].map(id => [id, snapshotsByTargetId.get(id)]));
         const records = (await eventRepositoryImpl.getMany([...candidates.keys()]))
             .filter(record => candidates.get(record.id)?.some(descriptor => matchesStoredTarget(record.rawEvent, descriptor)));
         if (!records.length || !isCurrent()) return;
@@ -356,7 +378,7 @@ export function createPostHistoryRelatedTargetResolver({
         return () => {
             if (!isCurrent()) return;
             for (const record of records) {
-                if (snapshotsByTargetId[record.id] !== previous.get(record.id)) continue;
+                if (snapshotsByTargetId.get(record.id) !== previous.get(record.id)) continue;
                 const event = record.rawEvent;
                 const deleted = record.deletedAt !== undefined || deletions.get(event.pubkey)?.has(record.id);
                 if (!deleted && previous.get(record.id)?.status === "resolved") continue;
@@ -378,8 +400,14 @@ export function createPostHistoryRelatedTargetResolver({
             return;
         }
 
-        for (const [targetEventId, snapshot] of Object.entries(snapshotsByTargetId)) {
-            if (snapshot.authorPubkey !== pubkey) {
+        const targetIds = targetIdsByAuthorPubkey.get(pubkey);
+        if (!targetIds || targetIds.size === 0) {
+            return;
+        }
+
+        for (const targetEventId of [...targetIds]) {
+            const snapshot = snapshotsByTargetId.get(targetEventId);
+            if (!snapshot || snapshot.authorPubkey !== pubkey) {
                 continue;
             }
 
@@ -550,15 +578,14 @@ export function createPostHistoryRelatedTargetResolver({
         repostPreparation?: { target: NostrEvent },
     ): Promise<PostHistoryRelatedTargetSnapshot | null> {
         registerDescriptor(descriptor);
-        const existingBeforeMerge = snapshotsByTargetId[descriptor.targetEventId];
+        const existingBeforeMerge = snapshotsByTargetId.get(descriptor.targetEventId);
         const contextChanged = mergeDescriptorContext(descriptor);
-        const mergedSnapshot = snapshotsByTargetId[descriptor.targetEventId]
+        const mergedSnapshot = snapshotsByTargetId.get(descriptor.targetEventId)
             ?? createInitialSnapshot(descriptor);
         const previewWork = repostPreparation ? null : notificationWork;
         const preserveResolvedState = !!options.background && existingBeforeMerge?.status === "resolved";
         if (requireFullVerification && existingBeforeMerge?.status === "resolved") {
-            if (!verifyRelatedEvent(existingBeforeMerge.event, { eventId: descriptor.targetEventId,
-                authorHint: null, relayHints: [] })) {
+            if (!existingBeforeMerge.event || !getVerifiedEventBaseline(existingBeforeMerge.event, descriptor.targetEventId)) {
                 options = { ...options, force: true };
             } else if (projectSnapshot(existingBeforeMerge, descriptor)?.status === 'error') {
                 // A conflicting reference cannot invalidate an independently verified ID.
@@ -568,12 +595,14 @@ export function createPostHistoryRelatedTargetResolver({
         // A signed event of another kind can still be valid for a quote/thread.
         // Let the Repost projection reject it without poisoning the shared ID cache.
         if ((descriptor.relationKind === "repost" || requireFullVerification) && existingBeforeMerge?.status === "resolved") {
-            const cached = attestFullyVerifiedPostHistoryRawEvent(existingBeforeMerge.event)?.event;
+            const cached = existingBeforeMerge.event
+                ? getVerifiedEventBaseline(existingBeforeMerge.event, descriptor.targetEventId)
+                : null;
             if (cached?.id === descriptor.targetEventId
                 && (requireFullVerification || !descriptor.excludedKinds?.includes(cached.kind))) {
-                const generation = scopeGenerationByKey[descriptor.scopeKey];
+                const generation = scopeGenerationByKey.get(descriptor.scopeKey);
                 const scopes = scopeKeysByTargetId.get(cached.id);
-                const isCurrent = () => getShow() && generation === scopeGenerationByKey[descriptor.scopeKey]
+                const isCurrent = () => getShow() && generation === scopeGenerationByKey.get(descriptor.scopeKey)
                     && scopes === scopeKeysByTargetId.get(cached.id) && scopes?.has(descriptor.scopeKey);
                 const check = () => isCurrent() ? isDeletedTarget(cached.pubkey, cached.id) : Promise.resolve(false);
                 const deleted = await (previewWork ? previewWork.local.run(cached.id, check) : check());
@@ -595,7 +624,7 @@ export function createPostHistoryRelatedTargetResolver({
                 if (existingBeforeMerge.status === "resolved" && existingBeforeMerge.authorPubkey) {
                     ensureProfileForTarget(
                         existingBeforeMerge.authorPubkey,
-                        snapshotsByTargetId[descriptor.targetEventId]?.relayHints
+                        snapshotsByTargetId.get(descriptor.targetEventId)?.relayHints
                             ?? existingBeforeMerge.relayHints,
                     );
                     // A listing refresh can replace the watching scope and cancel
@@ -603,20 +632,20 @@ export function createPostHistoryRelatedTargetResolver({
                     const event = existingBeforeMerge.event;
                     const prepared = !!event && preparedTargetEvents.has(event);
                     if (event && !repostPreparation) {
-                        const hints = snapshotsByTargetId[descriptor.targetEventId]?.relayHints ?? existingBeforeMerge.relayHints;
+                        const hints = snapshotsByTargetId.get(descriptor.targetEventId)?.relayHints ?? existingBeforeMerge.relayHints;
                         if (previewWork) schedulePreviewDeletionCheck(event, hints);
                         else if (descriptor.relationKind === "repost" || prepared) void runDeletionCheck(event, hints, { background: true });
                     }
                     if (prepared && descriptor.sourceEventId && eventRepositoryImpl) {
-                        const generation = scopeGenerationByKey[descriptor.scopeKey];
+                        const generation = scopeGenerationByKey.get(descriptor.scopeKey);
                         const owner = getOwner(), runtime = getRxNostr();
                         void eventRepositoryImpl.link(descriptor.sourceEventId, event.id, () =>
                             getShow() && owner === getOwner() && runtime === getRxNostr()
-                            && generation === scopeGenerationByKey[descriptor.scopeKey],
+                            && generation === scopeGenerationByKey.get(descriptor.scopeKey),
                         ).catch(() => undefined);
                     }
                 }
-                return snapshotsByTargetId[descriptor.targetEventId] ?? existingBeforeMerge;
+                return snapshotsByTargetId.get(descriptor.targetEventId) ?? existingBeforeMerge;
             }
 
             if (
@@ -625,20 +654,20 @@ export function createPostHistoryRelatedTargetResolver({
                 && pendingLoadsByTargetId.has(descriptor.targetEventId)
             ) {
                 return await pendingLoadsByTargetId.get(descriptor.targetEventId)
-                    ?? snapshotsByTargetId[descriptor.targetEventId]
+                    ?? snapshotsByTargetId.get(descriptor.targetEventId)
                     ?? existingBeforeMerge;
             }
 
             if (!contextChanged && !repostPreparation) {
                 if (existingBeforeMerge.status === "not-found" || existingBeforeMerge.status === "error") {
-                    return snapshotsByTargetId[descriptor.targetEventId] ?? existingBeforeMerge;
+                    return snapshotsByTargetId.get(descriptor.targetEventId) ?? existingBeforeMerge;
                 }
             }
         }
 
         if (!options.force && !repostPreparation && pendingLoadsByTargetId.has(descriptor.targetEventId)) {
             return await pendingLoadsByTargetId.get(descriptor.targetEventId)
-                ?? snapshotsByTargetId[descriptor.targetEventId]
+                ?? snapshotsByTargetId.get(descriptor.targetEventId)
                 ?? mergedSnapshot;
         }
 
@@ -699,7 +728,7 @@ export function createPostHistoryRelatedTargetResolver({
                 descriptor.targetEventId,
             );
             if (!canPersist()) {
-                return snapshotsByTargetId[descriptor.targetEventId] ?? null;
+                return snapshotsByTargetId.get(descriptor.targetEventId) ?? null;
             }
 
             const verifiedRecord = requireFullVerification && existingRecord
@@ -730,6 +759,9 @@ export function createPostHistoryRelatedTargetResolver({
                 const storedEvent = verifiedRecord?.event ?? (descriptor.relationKind === "repost"
                     ? verifyRepostTarget(existingRecord.rawEvent)!.event
                     : toEventFromPostHistoryRecord(existingRecord));
+                if (verifiedRecord) {
+                    verifiedEventBaselineByEvent.set(storedEvent, createPlainNostrEventSnapshot(storedEvent));
+                }
                 const event = storedEvent;
                 const targetRelayHints = recordRelayHints;
                 if (previewWork) return publishNotificationPreview(event, targetRelayHints, canPersist);
@@ -743,7 +775,7 @@ export function createPostHistoryRelatedTargetResolver({
                 });
                 ensureProfileForTarget(event.pubkey, targetRelayHints);
                 if (!repostPreparation) void runDeletionCheck(event, targetRelayHints, { background: true });
-                return snapshotsByTargetId[descriptor.targetEventId] ?? snapshot;
+                return snapshotsByTargetId.get(descriptor.targetEventId) ?? snapshot;
             }
             return null;
         }
@@ -769,11 +801,11 @@ export function createPostHistoryRelatedTargetResolver({
                         mergedSnapshot.relayHints,
                     );
                     if (!canPersist()) {
-                        return snapshotsByTargetId[descriptor.targetEventId] ?? null;
+                        return snapshotsByTargetId.get(descriptor.targetEventId) ?? null;
                     }
 
                     if (deletedByAuthorHint) {
-                        return snapshotsByTargetId[descriptor.targetEventId] ?? null;
+                        return snapshotsByTargetId.get(descriptor.targetEventId) ?? null;
                     }
                 }
 
@@ -790,7 +822,7 @@ export function createPostHistoryRelatedTargetResolver({
                         });
                     }
 
-                    return snapshotsByTargetId[descriptor.targetEventId] ?? mergedSnapshot;
+                    return snapshotsByTargetId.get(descriptor.targetEventId) ?? mergedSnapshot;
                 }
 
                 // A preview load may be waiting on deletion discovery. Repost
@@ -810,7 +842,7 @@ export function createPostHistoryRelatedTargetResolver({
                 const result = await (previewWork ? previewWork.fetch.run(descriptor.targetEventId, fetchTarget) : fetchTarget());
 
                 if (!canPersist() || !result) {
-                    return snapshotsByTargetId[descriptor.targetEventId] ?? null;
+                    return snapshotsByTargetId.get(descriptor.targetEventId) ?? null;
                 }
                 loadTasksByTargetId.delete(descriptor.targetEventId);
 
@@ -824,16 +856,16 @@ export function createPostHistoryRelatedTargetResolver({
                             mergedSnapshot.relayHints,
                         );
                         if (!canPersist()) {
-                            return snapshotsByTargetId[descriptor.targetEventId] ?? null;
+                            return snapshotsByTargetId.get(descriptor.targetEventId) ?? null;
                         }
 
                         if (deletedAfterFetch) {
-                            return snapshotsByTargetId[descriptor.targetEventId] ?? null;
+                            return snapshotsByTargetId.get(descriptor.targetEventId) ?? null;
                         }
                     }
 
                     if (preserveResolvedState) {
-                        return snapshotsByTargetId[descriptor.targetEventId] ?? mergedSnapshot;
+                        return snapshotsByTargetId.get(descriptor.targetEventId) ?? mergedSnapshot;
                     }
 
                     return applySnapshotUpdate(descriptor.targetEventId, {
@@ -858,6 +890,9 @@ export function createPostHistoryRelatedTargetResolver({
                         errorCode: "invalid_event", updatedAt: Date.now() });
                 }
                 const resolvedEvent = verifiedResult?.event ?? result.event;
+                if (verifiedResult) {
+                    verifiedEventBaselineByEvent.set(resolvedEvent, createPlainNostrEventSnapshot(resolvedEvent));
+                }
                 if (!requireFullVerification && descriptor.excludedKinds?.includes(resolvedEvent.kind)) {
                     return applySnapshotUpdate(descriptor.targetEventId, { status: "error", event: null,
                         errorCode: "invalid_event", updatedAt: Date.now() });
@@ -881,7 +916,7 @@ export function createPostHistoryRelatedTargetResolver({
                     { background: descriptor.relationKind === "repost" },
                 );
                 if (!canPersist()) {
-                    return snapshotsByTargetId[descriptor.targetEventId] ?? null;
+                    return snapshotsByTargetId.get(descriptor.targetEventId) ?? null;
                 }
 
                 if (deletedAfterResolve) {
@@ -895,11 +930,11 @@ export function createPostHistoryRelatedTargetResolver({
                             updatedAt: Date.now(),
                         });
                     }
-                    return snapshotsByTargetId[descriptor.targetEventId] ?? null;
+                    return snapshotsByTargetId.get(descriptor.targetEventId) ?? null;
                 }
 
                 if (eventRepositoryImpl) {
-                    const verified = verifyRelatedEvent(resolvedEvent, { eventId: descriptor.targetEventId,
+                    const verified = verifiedResult ?? verifyRelatedEvent(resolvedEvent, { eventId: descriptor.targetEventId,
                         authorHint: requireFullVerification ? null : descriptor.authorHint ?? null,
                         authorHints: requireFullVerification ? undefined : descriptor.authorHints,
                         targetKindHint: requireFullVerification ? undefined : descriptor.targetKindHint, relayHints: [] });
@@ -920,14 +955,14 @@ export function createPostHistoryRelatedTargetResolver({
                     resolvedEvent.pubkey,
                     resolvedRelayHints,
                 );
-                return snapshotsByTargetId[descriptor.targetEventId] ?? snapshot;
+                return snapshotsByTargetId.get(descriptor.targetEventId) ?? snapshot;
             } catch {
                 if (!canPersist()) {
-                    return snapshotsByTargetId[descriptor.targetEventId] ?? null;
+                    return snapshotsByTargetId.get(descriptor.targetEventId) ?? null;
                 }
 
                 if (preserveResolvedState) {
-                    return snapshotsByTargetId[descriptor.targetEventId] ?? mergedSnapshot;
+                    return snapshotsByTargetId.get(descriptor.targetEventId) ?? mergedSnapshot;
                 }
 
                 return applySnapshotUpdate(descriptor.targetEventId, {
@@ -961,11 +996,11 @@ export function createPostHistoryRelatedTargetResolver({
         if (descriptor.relationKind !== "repost" || !verified || !isRepostTargetKind(verified.event.kind) || !getShow() || !getRxNostr()) return null;
         registerDescriptor(descriptor);
         const scopes = scopeKeysByTargetId.get(descriptor.targetEventId);
-        const generation = scopeGenerationByKey[descriptor.scopeKey];
+        const generation = scopeGenerationByKey.get(descriptor.scopeKey);
         const runtime = getRxNostr();
         const isCurrent = () => getShow() && getRxNostr() === runtime
             && scopes === scopeKeysByTargetId.get(descriptor.targetEventId)
-            && scopes?.has(descriptor.scopeKey) && generation === scopeGenerationByKey[descriptor.scopeKey];
+            && scopes?.has(descriptor.scopeKey) && generation === scopeGenerationByKey.get(descriptor.scopeKey);
         const snapshot = await resolveTarget(descriptor, { requireRelayHint: true }, { target: verified.event });
         if (!isCurrent() || snapshot?.status !== "resolved" || !verifyRepostTarget(snapshot.event, {
             eventId: verified.event.id, authorHint: verified.event.pubkey, relayHints: [],
@@ -995,23 +1030,82 @@ export function createPostHistoryRelatedTargetResolver({
         });
     }
 
+    function getVerifiedEventBaseline(
+        event: NostrEvent,
+        targetEventId: string,
+    ): NostrEvent | null {
+        const cached = verifiedEventBaselineByEvent.get(event);
+        if (cached) {
+            if (cached.id === targetEventId && isSameSignedNostrEvent(event, cached)) {
+                return cached;
+            }
+            verifiedEventBaselineByEvent.delete(event);
+        }
+
+        const verified = verifyRelatedEvent(event, {
+            eventId: targetEventId,
+            authorHint: null,
+            relayHints: [],
+        });
+        if (!verified) {
+            return null;
+        }
+
+        verifiedEventBaselineByEvent.set(event, verified.event);
+        return verified.event;
+    }
+
+    function matchesRelatedTargetConstraints(
+        event: NostrEvent,
+        constraints: RelatedTargetConstraints,
+    ): boolean {
+        if (constraints.authorHint && event.pubkey !== constraints.authorHint) {
+            return false;
+        }
+        if (constraints.authorHints?.length && !constraints.authorHints.includes(event.pubkey)) {
+            return false;
+        }
+        if (constraints.targetKindHint != null && event.kind !== constraints.targetKindHint) {
+            return false;
+        }
+        if (constraints.excludedKinds?.includes(event.kind)) {
+            return false;
+        }
+        return true;
+    }
+
+    function getRejectedProjection(
+        snapshot: PostHistoryRelatedTargetSnapshot,
+    ): PostHistoryRelatedTargetSnapshot {
+        let rejected = rejectedProjectionBySnapshot.get(snapshot);
+        if (!rejected) {
+            rejected = {
+                ...snapshot,
+                status: "error",
+                event: null,
+                errorCode: "invalid_event",
+            };
+            rejectedProjectionBySnapshot.set(snapshot, rejected);
+        }
+        return rejected;
+    }
+
     function projectSnapshot(snapshot: PostHistoryRelatedTargetSnapshot | null, constraints?: RelatedTargetConstraints): PostHistoryRelatedTargetSnapshot | null {
         if (!constraints || !snapshot?.event
             || (!requireFullVerification && !preparedTargetEvents.has(snapshot.event))) return snapshot;
-        if (!verifyRelatedEvent(snapshot.event, { eventId: snapshot.targetEventId, authorHint: constraints.authorHint ?? null,
-            authorHints: constraints.authorHints, targetKindHint: constraints.targetKindHint, relayHints: [] })
-            || constraints.excludedKinds?.includes(snapshot.event.kind)) {
-            return { ...snapshot, status: 'error', event: null, errorCode: 'invalid_event' };
+        const verifiedEvent = getVerifiedEventBaseline(snapshot.event, snapshot.targetEventId);
+        if (!verifiedEvent || !matchesRelatedTargetConstraints(verifiedEvent, constraints)) {
+            return getRejectedProjection(snapshot);
         }
         return snapshot;
     }
 
     function getTargetSnapshot(targetEventId: string, constraints?: RelatedTargetConstraints): PostHistoryRelatedTargetSnapshot | null {
-        return projectSnapshot(snapshotsByTargetId[targetEventId] ?? null, constraints);
+        return projectSnapshot(snapshotsByTargetId.get(targetEventId) ?? null, constraints);
     }
 
     function getScopeRevision(scopeKey: string): number {
-        return scopeRevisionByKey[scopeKey] ?? 0;
+        return scopeRevisionByKey.get(scopeKey) ?? 0;
     }
 
     function invalidateScope(scopeKey: string): void {
@@ -1047,10 +1141,7 @@ export function createPostHistoryRelatedTargetResolver({
         }
 
         targetIdsByScopeKey.delete(scopeKey);
-        scopeGenerationByKey = {
-            ...scopeGenerationByKey,
-            [scopeKey]: (scopeGenerationByKey[scopeKey] ?? 0) + 1,
-        };
+        scopeGenerationByKey.set(scopeKey, (scopeGenerationByKey.get(scopeKey) ?? 0) + 1);
         bumpScopeRevision(scopeKey);
     }
 
@@ -1067,13 +1158,14 @@ export function createPostHistoryRelatedTargetResolver({
         pendingDeletionChecksByTarget.clear();
         targetIdsByScopeKey.clear();
         scopeKeysByTargetId.clear();
+        targetIdsByAuthorPubkey.clear();
         if (ownsProfileSync) {
             profileSync.reset();
         }
         loadRequestIdsByTargetId.clear();
-        snapshotsByTargetId = {};
-        scopeRevisionByKey = {};
-        scopeGenerationByKey = {};
+        snapshotsByTargetId.clear();
+        scopeRevisionByKey.clear();
+        scopeGenerationByKey.clear();
     }
 
     return {
