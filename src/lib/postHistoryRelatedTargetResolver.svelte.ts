@@ -243,14 +243,19 @@ export function createPostHistoryRelatedTargetResolver({
                 scopeKey: "",
             });
 
+            const authorPubkey = update.authorPubkey !== undefined
+                ? update.authorPubkey
+                : base.authorPubkey;
+            // A profile belongs to its author: one merged for an unverified
+            // author hint must not stay on a target resolved to another author.
+            const baseProfile = authorPubkey === base.authorPubkey ? base.profile : null;
+
             return {
                 targetEventId,
                 status: update.status ?? base.status,
                 event: update.event !== undefined ? update.event : base.event,
-                profile: update.profile !== undefined ? update.profile : base.profile,
-                authorPubkey: update.authorPubkey !== undefined
-                    ? update.authorPubkey
-                    : base.authorPubkey,
+                profile: update.profile !== undefined ? update.profile : baseProfile,
+                authorPubkey,
                 relayHints: update.relayHints
                     ? sanitizeRelayHints(update.relayHints)
                     : base.relayHints,

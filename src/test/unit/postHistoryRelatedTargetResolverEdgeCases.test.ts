@@ -7,6 +7,7 @@ import {
 } from "../../lib/postHistoryRelatedTargetResolver.svelte";
 import type { PostHistoryProfileSyncCoordinator } from "../../lib/postHistoryProfileSync";
 import type { NostrEvent, ProfileData } from "../../lib/types";
+import { createDeferred } from "../deferredTestUtils";
 import { createMockRxNostr } from "../helpers";
 
 /**
@@ -191,6 +192,30 @@ describe("profile fan-out", () => {
         const actual = createProfile("actual");
         profiles.emit(target.pubkey, actual);
         expect(resolver.getTargetSnapshot(target.id)?.profile).toBe(actual);
+    });
+
+    it.each([false, true])("drops a hinted author's profile when the target resolves to another author (full=%s)", async (requireFullVerification) => {
+        const { resolver, fetchEventById, profiles } = track(createFixture({ requireFullVerification }));
+        const target = signedEvent("resolved by another author");
+        const hinted = getPublicKey(generateSecretKey());
+        const pending = createDeferred<FetchResult>();
+        fetchEventById.mockReturnValue({ promise: pending.promise, cancel: vi.fn() });
+
+        const task = resolver.ensureTarget(descriptorFor(target, { authorHint: hinted }));
+        await vi.waitFor(() => expect(fetchEventById).toHaveBeenCalledOnce());
+        expect(resolver.getTargetSnapshot(target.id)).toMatchObject({ status: "loading", authorPubkey: hinted });
+        // Another card by the hinted author resolves its profile meanwhile.
+        profiles.emit(hinted, createProfile("hinted"));
+        expect(resolver.getTargetSnapshot(target.id)?.profile?.name).toBe("hinted");
+
+        pending.resolve({ event: target, relayUrl: null });
+        await task;
+
+        expect(resolver.getTargetSnapshot(target.id)).toMatchObject({
+            status: "resolved",
+            authorPubkey: target.pubkey,
+            profile: null,
+        });
     });
 });
 
