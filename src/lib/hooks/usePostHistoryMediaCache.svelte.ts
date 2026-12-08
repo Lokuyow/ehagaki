@@ -1,6 +1,6 @@
 import { onDestroy } from 'svelte';
 import type { PostMediaKind } from '../postMediaCacheUtils';
-import { inferPostMediaKind } from '../postMediaCacheUtils';
+import { inferPostMediaKind, isPreviewablePostMediaKind } from '../postMediaCacheUtils';
 import { postMediaCacheService } from '../postMediaCacheService';
 import type { PostHistoryMediaRecord } from '../storage/ehagakiDb';
 
@@ -96,10 +96,7 @@ export function usePostHistoryMediaCache(params: {
             };
         }
 
-        if (
-            descriptorSnapshot.kind !== 'image' &&
-            descriptorSnapshot.kind !== 'video'
-        ) {
+        if (!isPreviewablePostMediaKind(descriptorSnapshot.kind)) {
             return {
                 ...baseItem,
                 hasResolvedCache: true,
@@ -146,7 +143,7 @@ export function usePostHistoryMediaCache(params: {
     ): ResolvedPostHistoryMediaItem {
         const baseItem = buildResolvedPostHistoryMediaBaseItem(media);
 
-        if (baseItem.kind !== 'image' && baseItem.kind !== 'video') {
+        if (!isPreviewablePostMediaKind(baseItem.kind)) {
             return {
                 ...baseItem,
                 hasResolvedCache: true,
@@ -205,7 +202,7 @@ export function usePostHistoryMediaCache(params: {
             expectedResolutionVersion,
         } = params;
 
-        if (loadPreview && (descriptor.kind === 'image' || descriptor.kind === 'video')) {
+        if (loadPreview && isPreviewablePostMediaKind(descriptor.kind)) {
             updateItem(url, (item) => ({
                 ...item,
                 hasResolvedCache: true,
@@ -302,11 +299,11 @@ export function usePostHistoryMediaCache(params: {
             await applyCachedState({
                 url,
                 descriptor: cached,
-                loadPreview: cached.kind === 'image' || cached.kind === 'video',
+                loadPreview: isPreviewablePostMediaKind(cached.kind),
                 expectedResolutionVersion: requestResolutionVersion,
             });
         } catch {
-            if (target.kind === 'image' || target.kind === 'video') {
+            if (isPreviewablePostMediaKind(target.kind)) {
                 revokeTrackedObjectUrl(url);
                 updateItem(url, () => toDirectDisplayItem(target));
                 return;
@@ -393,9 +390,9 @@ export function usePostHistoryMediaCache(params: {
                         await applyCachedState({
                             url: media.url,
                             descriptor,
-                            loadPreview:
-                                descriptor.kind === 'image' ||
-                                descriptor.kind === 'video',
+                            loadPreview: isPreviewablePostMediaKind(
+                                descriptor.kind,
+                            ),
                             expectedResolutionVersion:
                                 currentResolutionVersion,
                         });
@@ -421,7 +418,7 @@ export function usePostHistoryMediaCache(params: {
                         return;
                     }
 
-                    if (descriptor.kind !== 'image' && descriptor.kind !== 'video') {
+                    if (!isPreviewablePostMediaKind(descriptor.kind)) {
                         updateItem(media.url, (item) => ({
                             ...item,
                             hasResolvedCache: true,

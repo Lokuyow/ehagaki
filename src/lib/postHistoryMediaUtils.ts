@@ -59,6 +59,13 @@ function inferMimeTypeFromUrl(url: string): string | undefined {
     if (pathname.endsWith(".mp4")) return "video/mp4";
     if (pathname.endsWith(".webm")) return "video/webm";
     if (pathname.endsWith(".mov")) return "video/quicktime";
+    if (pathname.endsWith(".mp3")) return "audio/mpeg";
+    if (pathname.endsWith(".m4a")) return "audio/mp4";
+    if (pathname.endsWith(".aac")) return "audio/aac";
+    if (pathname.endsWith(".ogg") || pathname.endsWith(".oga") || pathname.endsWith(".opus")) return "audio/ogg";
+    if (pathname.endsWith(".wav")) return "audio/wav";
+    if (pathname.endsWith(".flac")) return "audio/flac";
+    if (pathname.endsWith(".weba")) return "audio/webm";
     return undefined;
 }
 
@@ -73,7 +80,7 @@ function extractContentMedia(
         .filter((url) => url.length > 0)
         .filter((url) => {
             if (existingUrls.has(url)) return false;
-            return /\.(jpe?g|png|webp|gif|avif|mp4|webm|mov)(?:$|[?#])/i.test(url);
+            return /\.(jpe?g|png|webp|gif|avif|mp4|webm|mov|mp3|m4a|aac|ogg|oga|opus|wav|flac|weba)(?:$|[?#])/i.test(url);
         })
         .map((url) => ({
             url,

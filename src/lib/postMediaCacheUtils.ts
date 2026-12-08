@@ -1,5 +1,10 @@
 export type PostMediaKind = 'image' | 'video' | 'audio' | 'unknown';
 
+/** 投稿表示でキャッシュから再生・表示用の URL を用意するメディア種別 */
+export function isPreviewablePostMediaKind(kind: PostMediaKind): kind is 'image' | 'video' | 'audio' {
+    return kind === 'image' || kind === 'video' || kind === 'audio';
+}
+
 export function normalizeSafeExternalMediaUrl(url: string): string {
     const normalized = String(url ?? '').trim();
     if (!normalized) {
@@ -59,7 +64,7 @@ export function inferPostMediaKind(params: {
         return 'video';
     }
 
-    if (/\.(mp3|m4a|aac|ogg|oga|wav|flac)(?:$|[?#])/i.test(pathname)) {
+    if (/\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|weba)(?:$|[?#])/i.test(pathname)) {
         return 'audio';
     }
 

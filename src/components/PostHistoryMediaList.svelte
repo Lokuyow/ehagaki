@@ -91,6 +91,9 @@
         initialImageRatios.set(item.id, ratio);
         return ratio;
     }
+    const audioItems = $derived.by(() =>
+        resolvedMediaLayout.audios.map((item) => toDisplayMediaItem(item)),
+    );
     const otherItems = $derived.by(() =>
         resolvedMediaLayout.others.map((item) => toDisplayMediaItem(item)),
     );
@@ -134,8 +137,10 @@
 
     function getCopyKey(
         kind: PostHistoryDisplayMediaKind,
-    ): "imageContextMenu" | "videoContextMenu" {
-        return kind === "video" ? "videoContextMenu" : "imageContextMenu";
+    ): "imageContextMenu" | "videoContextMenu" | "audioContextMenu" {
+        if (kind === "video") return "videoContextMenu";
+        if (kind === "audio") return "audioContextMenu";
+        return "imageContextMenu";
     }
 
     function getCopyButtonLabel(
@@ -403,6 +408,68 @@
             {/snippet}
         </MediaGallery>
 
+        {#if audioItems.length > 0}
+            <div class="post-history-audio-media-list">
+                {#each audioItems as item (item.id)}
+                    {@const audioRenderState = getRenderState(item)}
+                    <div
+                        class="post-history-other-media-card post-history-audio-media-card"
+                        use:inViewportAction={{
+                            enabled: shouldAutoFetch(item),
+                            once: true,
+                            root: scrollRoot,
+                            rootMargin: AUTO_FETCH_ROOT_MARGIN,
+                            onEnterView: () => requestAutoFetch(item.url),
+                        }}
+                    >
+                        <div class="post-history-other-media-header">
+                            <span class="post-history-other-media-label"
+                                >{getLinkLabel(item)}</span
+                            >
+                            {@render mediaCopyButton(item, "")}
+                        </div>
+
+                        {#if item.previewObjectUrl}
+                            <audio
+                                class="post-history-audio-player"
+                                src={item.previewObjectUrl}
+                                controls
+                                preload="metadata"
+                                aria-label={getLinkLabel(item)}
+                            >
+                                {$_("audioNode.not_supported")}
+                            </audio>
+                        {:else if audioRenderState !== "cache-materializing"}
+                            <div
+                                class="post-history-media-placeholder post-history-audio-placeholder"
+                                class:post-history-media-placeholder-failed={item.hasFetchFailed}
+                                aria-label={getPlaceholderAriaLabel(item)}
+                                title={getLinkLabel(item)}
+                            >
+                                {#if item.hasFetchFailed}
+                                    <button
+                                        type="button"
+                                        class="post-history-media-retry-button"
+                                        onclick={() => handleRetry(item)}
+                                    >
+                                        {$_("postHistory.mediaFetchAndCache")}
+                                    </button>
+                                {:else if shouldShowPlaceholderLoader(item, audioRenderState)}
+                                    <div class="post-history-media-placeholder-loader">
+                                        <LoadingPlaceholder
+                                            showLoader={true}
+                                            text={false}
+                                            loaderSize={28}
+                                        />
+                                    </div>
+                                {/if}
+                            </div>
+                        {/if}
+                    </div>
+                {/each}
+            </div>
+        {/if}
+
         {#if otherItems.length > 0}
             <div class="post-history-other-media-list">
                 {#each otherItems as item (item.id)}
@@ -596,6 +663,24 @@
         display: flex;
         flex-direction: column;
         gap: 10px;
+    }
+
+    .post-history-audio-media-list {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .post-history-audio-player {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        min-width: 0;
+        padding: 0 8px 8px;
+    }
+
+    .post-history-audio-placeholder {
+        min-height: 54px;
     }
 
     .post-history-other-media-card {
