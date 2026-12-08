@@ -130,6 +130,79 @@ describe("PostContentPreview Content Warning", () => {
         expect(view.container.querySelector('img[src="https://example.com/party.webp"]')).toBeTruthy();
     });
 
+    it("sizes a revealed payload emoji from the aspect ratio its loader resolves later", async () => {
+        const emoji = createDeferred<{ ready: boolean; aspectRatio: number }>();
+        const loader: SensitiveBodyLoader = vi.fn(async () => "wide :banner:");
+        loader.loadEmoji = vi.fn(() => emoji.promise);
+        const model = buildPostContentRenderModel({ sourceContent: "", tags: [["content-warning"], ["emoji", "banner", "https://example.com/banner.webp"]] });
+        const view = render(PostContentPreview, { model, contentWarningEventId: "wide-emoji-id", loadSensitiveBody: loader });
+        await fireEvent.click(screen.getByRole("button", { name: "本文を表示" }));
+        const slot = () => view.container.querySelector(".post-history-custom-emoji-slot");
+        expect(slot()?.getAttribute("style")).toContain("width: 30px");
+
+        emoji.resolve({ ready: true, aspectRatio: 3 });
+        await tick();
+        await tick();
+
+        expect(view.container.querySelector('img[src="https://example.com/banner.webp"]')).toBeTruthy();
+        expect(slot()?.getAttribute("style")).toContain("width: 90px");
+    });
+
+    it("does not reload a payload emoji the parent already loaded and keeps the parent metadata", async () => {
+        const url = "https://example.com/party.webp";
+        const loader: SensitiveBodyLoader = vi.fn(async () => "reward :party:");
+        loader.loadEmoji = vi.fn(async () => ({ ready: true, aspectRatio: 1 }));
+        const model = buildPostContentRenderModel({ sourceContent: "", tags: [["content-warning"], ["emoji", "party", url]] });
+        const view = render(PostContentPreview, {
+            model,
+            contentWarningEventId: "parent-ready-id",
+            loadSensitiveBody: loader,
+            emojiLoadStateByUrl: { [url]: "ready" },
+            emojiImageMetaByUrl: { [url]: { aspectRatio: 2 } },
+        });
+        await fireEvent.click(screen.getByRole("button", { name: "本文を表示" }));
+        await tick();
+
+        expect(loader.loadEmoji).not.toHaveBeenCalled();
+        expect(view.container.querySelector(`img[src="${url}"]`)).toBeTruthy();
+        expect(view.container.querySelector(".post-history-custom-emoji-slot")?.getAttribute("style"))
+            .toContain("width: 60px");
+    });
+
+    it("lets a successful payload emoji load override a failed parent state", async () => {
+        const url = "https://example.com/party.webp";
+        const loader: SensitiveBodyLoader = vi.fn(async () => "reward :party:");
+        loader.loadEmoji = vi.fn(async () => ({ ready: true, aspectRatio: 1 }));
+        const model = buildPostContentRenderModel({ sourceContent: "", tags: [["content-warning"], ["emoji", "party", url]] });
+        const view = render(PostContentPreview, {
+            model,
+            contentWarningEventId: "parent-failed-id",
+            loadSensitiveBody: loader,
+            emojiLoadStateByUrl: { [url]: "failed" },
+        });
+        await fireEvent.click(screen.getByRole("button", { name: "本文を表示" }));
+        await tick();
+        await tick();
+
+        expect(loader.loadEmoji).toHaveBeenCalledOnce();
+        expect(view.container.querySelector(".post-history-custom-emoji-failed")).toBeNull();
+        expect(view.container.querySelector(`img[src="${url}"]`)).toBeTruthy();
+    });
+
+    it("shows the shortcode fallback when the payload emoji loader rejects", async () => {
+        const loader: SensitiveBodyLoader = vi.fn(async () => "reward :party:");
+        loader.loadEmoji = vi.fn(async () => { throw new Error("network"); });
+        const model = buildPostContentRenderModel({ sourceContent: "", tags: [["content-warning"], ["emoji", "party", "https://example.com/party.webp"]] });
+        const view = render(PostContentPreview, { model, contentWarningEventId: "reject-id", loadSensitiveBody: loader });
+        await fireEvent.click(screen.getByRole("button", { name: "本文を表示" }));
+        await tick();
+        await tick();
+
+        const failed = view.container.querySelector(".post-history-custom-emoji-failed");
+        expect(failed?.getAttribute("aria-label")).toBe(":party:");
+        expect(view.container.querySelector("img")).toBeNull();
+    });
+
     it("hides body and media until revealed, then resets when the preview event changes", async () => {
         const firstModel = buildPostContentRenderModel({
             sourceContent: "",

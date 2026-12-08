@@ -90,18 +90,16 @@ describe("PostHistoryPreviewContent", () => {
         expect(slot?.getAttribute("style")).toContain("30px");
     });
 
-    it("keeps the initial emoji slot width when dimensions resolve later", async () => {
+    it("resizes a non-square emoji slot when its aspect ratio arrives after the first render", async () => {
         const view = render(PostHistoryPreviewContent, {
             props: {
                 previewContent,
                 emojiLoadStateByUrl: { [emojiUrl]: "loading" },
             },
         });
-        const slot = view.container.querySelector(
-            ".post-history-custom-emoji-slot",
-        );
-        const initialStyle = slot?.getAttribute("style");
-        expect(initialStyle).toContain("width: 30px");
+        const getSlotStyle = (selector = ".post-history-custom-emoji-slot") =>
+            view.container.querySelector(selector)?.getAttribute("style");
+        expect(getSlotStyle()).toContain("width: 30px");
 
         await view.rerender({
             previewContent,
@@ -109,10 +107,8 @@ describe("PostHistoryPreviewContent", () => {
             emojiImageMetaByUrl: { [emojiUrl]: { aspectRatio: 2 } },
         });
 
-        expect(
-            view.container.querySelector(".post-history-custom-emoji-slot")
-                ?.getAttribute("style"),
-        ).toBe(initialStyle);
+        expect(getSlotStyle()).toContain("width: 60px");
+        expect(getSlotStyle()).toContain("height: 30px");
 
         await view.rerender({
             previewContent,
@@ -123,9 +119,140 @@ describe("PostHistoryPreviewContent", () => {
         const failedEmoji = view.container.querySelector(
             ".post-history-custom-emoji-failed",
         );
-        expect(failedEmoji?.getAttribute("style")).toBe(initialStyle);
+        expect(failedEmoji?.getAttribute("style")).toContain("width: 60px");
         expect(failedEmoji?.getAttribute("aria-label")).toBe(":blobcat:");
         expect(failedEmoji?.getAttribute("tabindex")).toBe("0");
+    });
+
+    it("keeps the resolved slot width stable across load state changes", async () => {
+        const view = render(PostHistoryPreviewContent, {
+            props: {
+                previewContent,
+                emojiLoadStateByUrl: { [emojiUrl]: "loading" },
+                emojiImageMetaByUrl: { [emojiUrl]: { aspectRatio: 1.5 } },
+            },
+        });
+        const slot = () =>
+            view.container.querySelector(".post-history-custom-emoji-slot");
+        const loadingStyle = slot()?.getAttribute("style");
+        expect(loadingStyle).toContain("width: 45px");
+
+        await view.rerender({
+            previewContent,
+            emojiLoadStateByUrl: { [emojiUrl]: "ready" },
+            emojiImageMetaByUrl: { [emojiUrl]: { aspectRatio: 1.5 } },
+        });
+
+        expect(slot()?.getAttribute("style")).toBe(loadingStyle);
+        expect(view.container.querySelector("img.post-history-custom-emoji")).toBeTruthy();
+    });
+
+    it("recomputes the slot width and height when emojiSize changes", async () => {
+        const view = render(PostHistoryPreviewContent, {
+            props: {
+                previewContent,
+                emojiLoadStateByUrl: { [emojiUrl]: "ready" },
+                emojiImageMetaByUrl: { [emojiUrl]: { aspectRatio: 2 } },
+                emojiSize: 30,
+            },
+        });
+        const slot = () =>
+            view.container.querySelector(".post-history-custom-emoji-slot");
+        expect(slot()?.getAttribute("style")).toContain("width: 60px");
+
+        await view.rerender({
+            previewContent,
+            emojiLoadStateByUrl: { [emojiUrl]: "ready" },
+            emojiImageMetaByUrl: { [emojiUrl]: { aspectRatio: 2 } },
+            emojiSize: 24,
+        });
+
+        expect(slot()?.getAttribute("style")).toContain("width: 48px");
+        expect(slot()?.getAttribute("style")).toContain("height: 24px");
+    });
+
+    it.each([
+        ["zero", 0],
+        ["negative", -2],
+        ["NaN", Number.NaN],
+        ["Infinity", Number.POSITIVE_INFINITY],
+    ])("falls back to a square slot for a %s aspect ratio", (_label, aspectRatio) => {
+        const { container } = render(PostHistoryPreviewContent, {
+            props: {
+                previewContent,
+                emojiLoadStateByUrl: { [emojiUrl]: "ready" },
+                emojiImageMetaByUrl: { [emojiUrl]: { aspectRatio } },
+            },
+        });
+
+        expect(
+            container.querySelector(".post-history-custom-emoji-slot")
+                ?.getAttribute("style"),
+        ).toContain("width: 30px");
+    });
+
+    it("formats fractional slot widths without trailing zeros", () => {
+        const { container } = render(PostHistoryPreviewContent, {
+            props: {
+                previewContent,
+                emojiLoadStateByUrl: { [emojiUrl]: "ready" },
+                emojiImageMetaByUrl: { [emojiUrl]: { aspectRatio: 1 / 3 } },
+            },
+        });
+
+        expect(
+            container.querySelector(".post-history-custom-emoji-slot")
+                ?.getAttribute("style"),
+        ).toContain("width: 10px");
+    });
+
+    it("sizes every occurrence of the same emoji URL from the shared metadata", async () => {
+        const repeatedContent = {
+            segments: [
+                previewContent.segments[1],
+                { type: "text" as const, text: " and " },
+                previewContent.segments[1],
+            ],
+            emojiUrls: [emojiUrl],
+        };
+        const view = render(PostHistoryPreviewContent, {
+            props: {
+                previewContent: repeatedContent,
+                emojiLoadStateByUrl: { [emojiUrl]: "loading" },
+            },
+        });
+
+        await view.rerender({
+            previewContent: repeatedContent,
+            emojiLoadStateByUrl: { [emojiUrl]: "ready" },
+            emojiImageMetaByUrl: { [emojiUrl]: { aspectRatio: 0.5 } },
+        });
+
+        const slots = view.container.querySelectorAll(
+            ".post-history-custom-emoji-slot",
+        );
+        expect(slots).toHaveLength(2);
+        for (const slot of slots) {
+            expect(slot.getAttribute("style")).toContain("width: 15px");
+        }
+    });
+
+    it("renders text without emoji slots when the preview has no emoji", () => {
+        const { container } = render(PostHistoryPreviewContent, {
+            props: {
+                previewContent: {
+                    segments: [{ type: "text" as const, text: "plain text" }],
+                    emojiUrls: [],
+                },
+                emojiLoadStateByUrl: { [emojiUrl]: "ready" },
+                emojiImageMetaByUrl: { [emojiUrl]: { aspectRatio: 2 } },
+            },
+        });
+
+        expect(container.textContent).toContain("plain text");
+        expect(
+            container.querySelector(".post-history-custom-emoji-slot"),
+        ).toBeNull();
     });
 
     it("renders the emoji image inside the same 30px high bottom-aligned slot when ready", () => {
