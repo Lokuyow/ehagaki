@@ -9,6 +9,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { SvelteNodeViewRenderer } from 'svelte-tiptap';
 import SvelteImageNode from '../../components/SvelteImageNode.svelte';
 import { Video } from './videoExtension';
+import { Audio } from './audioExtension';
 import { CustomEmoji } from './customEmojiExtension';
 import UniqueID from './uniqueIdExtension';
 import { ContentTrackingExtension, MediaPasteExtension, ImageDragDropExtension, CustomEmojiDragDropExtension, SmartBackspaceExtension, ClipboardExtension, AndroidCompositionFix, HashtagSuggestion, CustomEmojiSuggestion, ToolbarCaretExtension } from '.';
@@ -24,8 +25,8 @@ import type { SubmittedCompositionController } from './submittedComposition';
 import { ProfileMentionExtension } from './profileMentionExtension.svelte';
 import type { ProfileMentionCandidate, ProfileMentionSource } from '../profileMention';
 
-const MEDIA_NODE_TYPES = new Set(['image', 'video', 'customEmoji']);
-const MEDIA_FOCUS_SELECTOR = '.node-image.is-node-focused, .node-video.is-node-focused, .custom-emoji-wrapper.is-node-focused';
+const MEDIA_NODE_TYPES = new Set(['image', 'video', 'audio', 'customEmoji']);
+const MEDIA_FOCUS_SELECTOR = '.node-image.is-node-focused, .node-video.is-node-focused, .node-audio.is-node-focused, .custom-emoji-wrapper.is-node-focused';
 const EDITOR_AUXILIARY_SELECTOR = '.custom-emoji-picker';
 
 interface PlaceholderState {
@@ -96,9 +97,9 @@ const GapCursorFocusReset = Extension.create({
             MEDIA_NODE_TYPES.has(selection.node.type.name)
         ) {
             const dom = view.nodeDOM(selection.from) as HTMLElement | null;
-            const target = dom?.matches('.node-image, .node-video')
+            const target = dom?.matches('.node-image, .node-video, .node-audio')
                 ? dom
-                : (dom?.closest('.node-image, .node-video') as HTMLElement | null);
+                : (dom?.closest('.node-image, .node-video, .node-audio') as HTMLElement | null);
 
             if (target) {
                 clearFocus(target);
@@ -346,7 +347,7 @@ export function createEditorStore(options: EditorConfigOptions) {
             }),
             // UniqueID extension: 画像・動画ノードに自動的にIDを付与
             UniqueID.configure({
-                types: ['image', 'video'],
+                types: ['image', 'video', 'audio'],
                 attributeName: 'id',
             }),
             Focus.configure({
@@ -363,6 +364,7 @@ export function createEditorStore(options: EditorConfigOptions) {
                 canSuggest: () => !options.isReactionMode?.() && !options.isInputBlocked?.(),
             })] : []),
             Video,
+            Audio,
             CustomEmoji.configure({
                 getItems: getInputEmojiItems,
             }),

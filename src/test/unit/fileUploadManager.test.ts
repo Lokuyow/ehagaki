@@ -320,7 +320,75 @@ describe('FileUploadManager', () => {
         });
     });
 
+    describe('メディアファイルバリデーション', () => {
+        it.each([
+            ['photo.jpg', 'image/jpeg'],
+            ['movie.mp4', 'video/mp4'],
+            ['voice.mp3', 'audio/mpeg'],
+            ['voice.m4a', 'audio/mp4'],
+            ['voice.opus', 'audio/ogg'],
+            ['voice.wav', 'audio/wav'],
+        ])('%s (%s) を受け入れる', (name, type) => {
+            const result = uploadManager.validateMediaFile(createMockFile(name, type, 1000));
+            expect(result.isValid).toBe(true);
+        });
+
+        it('画像・動画・音声以外を拒否する', () => {
+            const result = uploadManager.validateMediaFile(createMockFile('doc.pdf', 'application/pdf', 1000));
+            expect(result).toEqual({ isValid: false, errorMessage: 'unsupported_media_type' });
+        });
+    });
+
     describe('ファイルアップロード', () => {
+        it('音声ファイルは圧縮サービスを通さず原本をアップロードする', async () => {
+            const file = new File([new Uint8Array([1, 2, 3])], 'voice.mp3', { type: 'audio/mpeg' });
+            const mockAuthService: AuthService = {
+                buildAuthHeader: vi.fn().mockResolvedValue('Bearer mock-token')
+            };
+            const mockImageCompression = {
+                compress: vi.fn(),
+                hasCompressionSettings: vi.fn().mockReturnValue(true),
+                setProgressCallback: vi.fn(),
+                abort: vi.fn(),
+            } as CompressionService & { hasCompressionSettings: () => boolean };
+            const mockVideoCompression = {
+                compress: vi.fn(),
+                hasCompressionSettings: vi.fn().mockReturnValue(true),
+                setProgressCallback: vi.fn(),
+                abort: vi.fn(),
+            } as CompressionService & { hasCompressionSettings: () => boolean };
+
+            uploadManager = new FileUploadManager(
+                mockDependencies,
+                mockAuthService,
+                mockImageCompression,
+                mockVideoCompression,
+            );
+
+            mockFetch.mockResolvedValue(createMockResponse(true, 200, {
+                status: 'success',
+                nip94_event: {
+                    tags: [['url', 'https://example.com/voice.mp3']]
+                }
+            }));
+
+            const result = await uploadManager.uploadFile(file);
+
+            expect(result.success).toBe(true);
+            expect(result.url).toBe('https://example.com/voice.mp3');
+            expect(result.dimensions).toBeUndefined();
+            expect(result.nip94?.dim).toBeUndefined();
+            expect(result.sizeInfo).toMatchObject({
+                originalSize: file.size,
+                compressedSize: file.size,
+                wasCompressed: false,
+            });
+            expect(mockImageCompression.compress).not.toHaveBeenCalled();
+            expect(mockVideoCompression.compress).not.toHaveBeenCalled();
+            const body = mockFetch.mock.calls[0][1]?.body as FormData;
+            expect(body.get('file')).toBe(file);
+        });
+
         it('注入された中止判定で圧縮と送信に進まずabortedを返す', async () => {
             const file = createMockFile('test.jpg', 'image/jpeg', 1000);
             const isUploadAborted = vi.fn(() => true);

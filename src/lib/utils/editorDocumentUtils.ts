@@ -1,4 +1,5 @@
 import type { Editor as TipTapEditor } from '@tiptap/core';
+import { isEditorMediaNodeType } from './mediaKind';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { EditorState } from '@tiptap/pm/state';
 import {
@@ -292,7 +293,7 @@ export function extractPostContentFromDoc(doc: PMNode): ExtractedPostContent {
                     type: 'inline',
                     parts: [{ type: 'text', text: node.textContent }],
                 });
-            } else if (node.type.name === 'image' || node.type.name === 'video') {
+            } else if (isEditorMediaNodeType(node.type.name)) {
                 const src = node.attrs?.src;
                 if (src) {
                     blocks.push({ type: 'media', text: src });
@@ -316,7 +317,7 @@ export function extractPostContentFromDoc(doc: PMNode): ExtractedPostContent {
             return;
         }
 
-        if (node.type.name === 'image' || node.type.name === 'video') {
+        if (isEditorMediaNodeType(node.type.name)) {
             const src = node.attrs?.src;
             if (src) {
                 blocks.push({ type: 'media', text: src });
@@ -372,7 +373,7 @@ function documentHasMedia(doc: PMNode): boolean {
     let hasEditorMedia = false;
     doc.descendants((node: PMNode) => {
         if (hasEditorMedia) return false;
-        if (node.type.name === 'image' || node.type.name === 'video') {
+        if (isEditorMediaNodeType(node.type.name)) {
             hasEditorMedia = true;
             return false;
         }

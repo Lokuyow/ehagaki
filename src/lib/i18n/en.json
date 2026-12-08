@@ -792,6 +792,12 @@
     "copySuccess": "URL copied",
     "copyFailed": "Copy failed"
   },
+  "audioContextMenu": {
+    "delete": "Delete",
+    "copyUrl": "Copy URL",
+    "copySuccess": "URL copied",
+    "copyFailed": "Copy failed"
+  },
   "fullscreenViewer": {
     "previous": "Previous media",
     "next": "Next media",
@@ -832,6 +838,12 @@
     "not_supported": "Your browser does not support the video tag.",
     "select": "Select video"
   },
+  "audioNode": {
+    "uploading": "Uploading<wbr> audio…",
+    "not_supported": "Your browser does not support audio playback.",
+    "select": "Select audio",
+    "label": "Audio"
+  },
   "videoQualityLabelSuffix": " Quality",
   "footerInfoDisplay": {
     "uploading": "Uploading",
@@ -871,6 +883,7 @@
     "media": {
       "image": "[Image]",
       "video": "[Video]",
+      "audio": "[Audio]",
       "reply": "[Reply]",
       "quote": "[Quote]"
     }

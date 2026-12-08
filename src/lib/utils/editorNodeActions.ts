@@ -1,4 +1,5 @@
 import type { Editor as TipTapEditor } from '@tiptap/core';
+import { isEditorMediaNodeType, type MediaKind } from './mediaKind';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { Transaction } from '@tiptap/pm/state';
@@ -239,7 +240,7 @@ export function updateImageSizeMap<TMap extends Record<string, unknown>>(
 
 export function removePlaceholderNode<TMap extends Record<string, unknown>>(
     placeholderId: string,
-    isVideo: boolean,
+    nodeType: MediaKind,
     currentEditor: TipTapEditor | null,
     imageSizeMapStore: { update: (fn: (map: TMap) => TMap) => void },
     devMode: boolean = false,
@@ -251,9 +252,7 @@ export function removePlaceholderNode<TMap extends Record<string, unknown>>(
     findAndExecuteOnNode(
         currentEditor,
         (node: PMNode) => {
-            const nodeType = node.type?.name;
-            const isSameNode = (isVideo && nodeType === 'video') || (!isVideo && nodeType === 'image');
-            return isSameNode && (node.attrs?.src === placeholderId || node.attrs?.id === placeholderId);
+            return node.type?.name === nodeType && (node.attrs?.src === placeholderId || node.attrs?.id === placeholderId);
         },
         (node: PMNode, pos: number) => {
             const tr = currentEditor.state.tr.delete(pos, pos + node.nodeSize);
@@ -282,7 +281,7 @@ export function removeAllPlaceholders(
         const nodeType = node.type?.name;
         const isPlaceholder = isMediaPlaceholder(node.attrs);
 
-        if ((nodeType === 'image' || nodeType === 'video') && isPlaceholder) {
+        if (isEditorMediaNodeType(nodeType) && isPlaceholder) {
             nodesToDelete.push({ pos, size: node.nodeSize });
         }
     });

@@ -792,6 +792,12 @@
     "copySuccess": "URLをコピーしました",
     "copyFailed": "コピーに失敗しました"
   },
+  "audioContextMenu": {
+    "delete": "削除",
+    "copyUrl": "URLをコピー",
+    "copySuccess": "URLをコピーしました",
+    "copyFailed": "コピーに失敗しました"
+  },
   "fullscreenViewer": {
     "previous": "前のメディア",
     "next": "次のメディア",
@@ -832,6 +838,12 @@
     "not_supported": "このブラウザでは動画を再生できません。",
     "select": "動画を選択"
   },
+  "audioNode": {
+    "uploading": "音声を<wbr>アップロード中…",
+    "not_supported": "このブラウザでは音声を再生できません。",
+    "select": "音声を選択",
+    "label": "音声"
+  },
   "videoQualityLabelSuffix": "品質",
   "footerInfoDisplay": {
     "uploading": "アップロード中",
@@ -871,6 +883,7 @@
     "media": {
       "image": "[画像]",
       "video": "[動画]",
+      "audio": "[音声]",
       "reply": "[返信]",
       "quote": "[引用]"
     }

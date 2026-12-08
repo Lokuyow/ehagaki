@@ -4,6 +4,7 @@ export { MediaPasteExtension } from './mediaPaste';
 export { ImageDragDropExtension } from './imageDragDrop';
 export { SmartBackspaceExtension } from './smartBackspace';
 export { Video } from './videoExtension';
+export { Audio } from './audioExtension';
 export { ClipboardExtension } from './clipboardExtension';
 export { AndroidCompositionFix } from './androidCompositionFix';
 export { HashtagSuggestion } from './hashtagSuggestion';

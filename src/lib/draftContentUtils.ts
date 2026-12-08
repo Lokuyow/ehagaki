@@ -267,6 +267,21 @@ export function extractMediaToGalleryHtml({
         removeMediaElement(video, tempDiv);
     });
 
+    tempDiv.querySelectorAll('audio').forEach((audio) => {
+        const src = audio.getAttribute('src');
+        if (!src || audio.getAttribute('isPlaceholder') === 'true') {
+            return;
+        }
+
+        addGalleryItem({
+            id: generateMediaItemId(),
+            type: 'audio',
+            src,
+            isPlaceholder: false,
+        });
+        removeMediaElement(audio, tempDiv);
+    });
+
     return tempDiv.innerHTML;
 }
 

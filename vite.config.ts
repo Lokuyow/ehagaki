@@ -169,7 +169,7 @@ export default defineConfig({
             files: [
               {
                 name: 'media',
-                accept: ['image/*', 'video/*', '.avif']
+                accept: ['image/*', 'video/*', 'audio/*', '.avif']
               }
             ]
           }

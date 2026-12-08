@@ -13,9 +13,10 @@
          * レイアウト種別: 各コンテナに応じたボタン配置・サイズを制御する
          * - editor-image: 画像エディタノード (40x40px, copy=bottom-right, delete=top-right)
          * - editor-video: 動画エディタノード (40x40px, copy=top:52px-right, delete=top-right)
+         * - editor-audio: 音声エディタノード (copy=delete の左, delete=top-right)
          * - gallery: ギャラリーアイテム (28x28px, copy=bottom-right, delete=top-right)
          */
-        layout?: "editor-image" | "editor-video" | "gallery";
+        layout?: "editor-image" | "editor-video" | "editor-audio" | "gallery";
     }
 
     let {
@@ -76,5 +77,10 @@
         z-index: 10;
         width: 50px;
         height: 50px;
+    }
+
+    /* 音声ノードは高さが低いため、コピーボタンを削除ボタンの左に並べる */
+    :global(button.media-copy-btn.media-copy-btn--editor-audio.circle.copy) {
+        inset: 6px 62px auto auto;
     }
 </style>

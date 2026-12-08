@@ -42,6 +42,19 @@ describe('draftHtmlSanitizer', () => {
         expect(container.querySelector('video')?.getAttribute('src')).toBe('https://example.com/video');
     });
 
+    it('audio は安全な src のみ残し controls を付与する', () => {
+        const container = createSanitizedDraftContainer([
+            '<audio src="javascript:alert(1)"></audio>',
+            '<audio src="https://example.com/voice.mp3" onplay="alert(1)"></audio>',
+        ].join(''));
+
+        const audios = container.querySelectorAll('audio');
+        expect(audios).toHaveLength(1);
+        expect(audios[0].getAttribute('src')).toBe('https://example.com/voice.mp3');
+        expect(audios[0].getAttribute('controls')).toBe('true');
+        expect(audios[0].hasAttribute('onplay')).toBe(false);
+    });
+
     it('カスタム絵文字の復元に必要な属性を保持する', () => {
         const sanitized = sanitizeDraftHtml([
             '<p>',

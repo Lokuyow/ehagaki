@@ -2,11 +2,13 @@ import { describe, it, expect } from 'vitest';
 import {
     cleanUrlEnd,
     extractTrailingPunctuation,
+    isValidAudioExtension,
     isValidImageExtension,
     isValidProtocol,
     isValidVideoExtension,
     isWordBoundary,
     normalizeUrl,
+    validateAndNormalizeAudioUrl,
     validateAndNormalizeImageUrl,
     validateAndNormalizeUrl,
     validateAndNormalizeVideoUrl,
@@ -59,6 +61,15 @@ describe('editorUrlUtils', () => {
             expect(
                 validateAndNormalizeImageUrl(' https://example.com/フォルダ/image.PNG?token=abc '),
             ).toBe('https://example.com/%E3%83%95%E3%82%A9%E3%83%AB%E3%83%80/image.PNG?token=abc');
+        });
+
+        it('should validate audio URLs', () => {
+            expect(isValidAudioExtension('/voice.MP3')).toBe(true);
+            expect(isValidAudioExtension('/voice.opus')).toBe(true);
+            expect(isValidAudioExtension('/movie.mp4')).toBe(false);
+            expect(validateAndNormalizeAudioUrl('https://example.com/voice.m4a?sig=1')).toBe('https://example.com/voice.m4a?sig=1');
+            expect(validateAndNormalizeAudioUrl('javascript:alert(1)//a.mp3')).toBeNull();
+            expect(validateAndNormalizeAudioUrl('https://example.com/image.png')).toBeNull();
         });
 
         it('should validate video URLs', () => {

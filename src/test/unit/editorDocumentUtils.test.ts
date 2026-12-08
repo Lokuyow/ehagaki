@@ -127,6 +127,26 @@ describe('editorDocumentUtils', () => {
             expect(result).toEqual(['Video content', 'https://example.com/video.mp4']);
         });
 
+        it('should extract audio fragments from document', () => {
+            const mockDoc = {
+                descendants: vi.fn((callback) => {
+                    [
+                        {
+                            type: { name: 'paragraph' },
+                            textContent: 'Voice memo',
+                        },
+                        {
+                            type: { name: 'audio' },
+                            attrs: { src: 'https://example.com/voice.mp3' },
+                        },
+                    ].forEach(node => callback(node));
+                }),
+            };
+
+            const result = extractFragmentsFromDoc(mockDoc as unknown as PMNode);
+            expect(result).toEqual(['Voice memo', 'https://example.com/voice.mp3']);
+        });
+
         it('should extract both image and video fragments', () => {
             const mockDoc = {
                 descendants: vi.fn((callback) => {

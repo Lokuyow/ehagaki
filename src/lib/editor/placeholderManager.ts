@@ -9,6 +9,7 @@ import { inferImageMimeTypeFromUrl } from '../tags/imetaTag';
 import { buildUploadFailureMessage } from '../uploadResultUtils';
 import { isDefaultUploadAborted, type UploadAbortChecker } from '../uploadAbortUtils';
 import { calculateImageDisplaySize, parseDimString } from '../utils/mediaNodeUtils';
+import { getFileMediaKind, type MediaKind } from '../utils/mediaKind';
 
 // ============================================================
 // 共通プライベートヘルパー
@@ -262,14 +263,14 @@ function validateAndBuildPlaceholderEntries(
     showUploadError: (msg: string, duration?: number) => void,
     FileUploadManager: new () => FileUploadManagerInterface,
     timestamp: number
-): Array<{ file: File; placeholderId: string; ox?: string; dimensions?: ImageDimensions; isVideo: boolean }> {
+): Array<{ file: File; placeholderId: string; ox?: string; dimensions?: ImageDimensions; mediaKind: MediaKind }> {
     const fileUploadManager = new FileUploadManager();
-    const entries: Array<{ file: File; placeholderId: string; ox?: string; dimensions?: ImageDimensions; isVideo: boolean }> = [];
+    const entries: Array<{ file: File; placeholderId: string; ox?: string; dimensions?: ImageDimensions; mediaKind: MediaKind }> = [];
 
     fileArray.forEach((file, index) => {
-        const isVideo = file.type.startsWith('video/');
+        const mediaKind = getFileMediaKind(file);
         const validation = fileUploadManager.validateMediaFile(file);
-        if (!validation.isValid) {
+        if (!validation.isValid || !mediaKind) {
             showUploadError(validation.errorMessage || 'postComponent.upload_failed');
             return;
         }
@@ -282,7 +283,7 @@ function validateAndBuildPlaceholderEntries(
             placeholderId,
             ox: processingResult?.ox,
             dimensions: processingResult?.dimensions,
-            isVideo,
+            mediaKind,
         });
     });
 
@@ -300,12 +301,14 @@ interface MediaReplacementSuccessStrategy {
     onBeforeReplace?: (context: {
         url: string;
         matched: PlaceholderEntry;
-        isVideo: boolean;
+        mediaKind: MediaKind;
     }) => void;
-    onVideoSuccess: (context: {
+    /** 動画・音声（画像固有のメタデータ処理を伴わないメディア）の置換 */
+    onPlayableMediaSuccess: (context: {
         url: string;
         matched: PlaceholderEntry;
         result: FileUploadResponse;
+        mediaKind: 'video' | 'audio';
     }) => Promise<void> | void;
     onImageSuccess: (context: {
         url: string;
@@ -324,16 +327,16 @@ function createMediaReplacementSuccessHandler(
             return;
         }
 
-        const isVideo = matched.file.type.startsWith('video/');
+        const mediaKind = getFileMediaKind(matched.file) ?? 'image';
 
         strategy.onBeforeReplace?.({
             url,
             matched,
-            isVideo,
+            mediaKind,
         });
 
-        if (isVideo) {
-            await strategy.onVideoSuccess({ url, matched, result });
+        if (mediaKind === 'video' || mediaKind === 'audio') {
+            await strategy.onPlayableMediaSuccess({ url, matched, result, mediaKind });
             return;
         }
 
@@ -489,12 +492,12 @@ export function insertPlaceholdersIntoEditor(
     const placeholderMap: PlaceholderEntry[] = [];
 
     validEntries.forEach((entry, index) => {
-        const { file, placeholderId, ox, dimensions, isVideo } = entry;
+        const { file, placeholderId, ox, dimensions, mediaKind } = entry;
 
         try {
             let node;
-            if (isVideo) {
-                node = state.schema.nodes.video.create({ src: placeholderId, isPlaceholder: true });
+            if (mediaKind === 'video' || mediaKind === 'audio') {
+                node = state.schema.nodes[mediaKind].create({ src: placeholderId, isPlaceholder: true });
             } else {
                 const imageAttrs: Record<string, string | boolean> = {
                     src: placeholderId,
@@ -519,11 +522,17 @@ export function insertPlaceholdersIntoEditor(
         } catch (error) {
             if (devMode) {
                 console.error('[uploadHelper] failed to insert media node', {
-                    placeholderId, file: file.name, isVideo, error,
+                    placeholderId, file: file.name, mediaKind, error,
                     insertPos: currentInsertPos, docSize: state.doc.content.size
                 });
             }
-            showUploadError(isVideo ? '動画の挿入に失敗しました' : '画像の挿入に失敗しました');
+            showUploadError(
+                mediaKind === 'video'
+                    ? '動画の挿入に失敗しました'
+                    : mediaKind === 'audio'
+                        ? '音声の挿入に失敗しました'
+                        : '画像の挿入に失敗しました',
+            );
         }
     });
 
@@ -551,7 +560,7 @@ export async function replacePlaceholdersWithResults(
     const removeEditorPlaceholder = async (entry: PlaceholderEntry) => {
         removePlaceholderNode(
             entry.placeholderId,
-            entry.file.type.startsWith('video/'),
+            getFileMediaKind(entry.file) ?? 'image',
             currentEditor,
             imageSizeMapStore,
             devMode,
@@ -564,19 +573,19 @@ export async function replacePlaceholdersWithResults(
         createReplacementResultHandlers(
             removeEditorPlaceholder,
             createMediaReplacementSuccessHandler({
-                onBeforeReplace: ({ url, matched, isVideo }) => {
+                onBeforeReplace: ({ url, matched, mediaKind }) => {
                     if (devMode) {
                         console.log('[uploadHelper] Replacing placeholder', {
                             placeholderId: matched.placeholderId,
                             url,
-                            isVideo,
+                            mediaKind,
                         });
                     }
                 },
-                onVideoSuccess: ({ url, matched, result }) => {
+                onPlayableMediaSuccess: ({ url, matched, result, mediaKind }) => {
                     findAndExecuteOnNode(
                         currentEditor,
-                        (node) => node.type.name === 'video' && node.attrs.src === matched.placeholderId,
+                        (node) => node.type.name === mediaKind && node.attrs.src === matched.placeholderId,
                         (node, pos) => {
                             const hostMetadata = result.hostOwnedMedia === true
                                 ? extractNip94Metadata(result.nip94 || {})
@@ -675,11 +684,11 @@ export function insertPlaceholdersIntoGallery(
     const placeholderMap: PlaceholderEntry[] = [];
 
     for (const entry of validEntries) {
-        const { file, placeholderId, ox, dimensions, isVideo } = entry;
+        const { file, placeholderId, ox, dimensions, mediaKind } = entry;
 
         const item: MediaGalleryItem = {
             id: placeholderId,
-            type: isVideo ? 'video' : 'image',
+            type: mediaKind,
             src: placeholderId,
             isPlaceholder: true,
             dimensions,
@@ -688,14 +697,14 @@ export function insertPlaceholdersIntoGallery(
 
         mediaGalleryStore.addItem(item);
 
-        if (!isVideo && dimensions) {
+        if (mediaKind === 'image' && dimensions) {
             imageSizeMapStore.update(map => ({ ...map, [placeholderId]: dimensions }));
         }
 
         placeholderMap.push({ file, placeholderId, ox, dimensions });
 
         if (devMode) {
-            console.log('[gallery] inserted placeholder:', placeholderId, isVideo ? 'video' : 'image');
+            console.log('[gallery] inserted placeholder:', placeholderId, mediaKind);
         }
     }
 
@@ -724,15 +733,19 @@ export async function replacePlaceholdersInGallery(
                 removeGalleryPlaceholder(entry.placeholderId, imageSizeMapStore);
             },
             createMediaReplacementSuccessHandler({
-                onVideoSuccess: ({ url, matched, result }) => {
+                onPlayableMediaSuccess: ({ url, matched, result, mediaKind }) => {
                     if (operation?.isCurrent && !operation.isCurrent()) return;
                     const hostMetadata = result.hostOwnedMedia === true
                         ? extractNip94Metadata(result.nip94 || {})
                         : null;
+                    // getMimeTypeFromUrl は画像拡張子のみを扱うため、音声は元ファイルの MIME type を使う
+                    const fallbackMimeType = mediaKind === 'audio' && matched.file.type
+                        ? matched.file.type
+                        : getMimeTypeFromUrl(url);
                     mediaGalleryStore.updateItem(matched.placeholderId, {
                         src: url,
                         isPlaceholder: false,
-                        mimeType: hostMetadata?.mFromServer ?? getMimeTypeFromUrl(url),
+                        mimeType: hostMetadata?.mFromServer ?? fallbackMimeType,
                         ...(hostMetadata?.altFromServer ? { alt: hostMetadata.altFromServer } : {}),
                         ...(hostMetadata?.serverBlurhash ? { blurhash: hostMetadata.serverBlurhash } : {}),
                         ...(hostMetadata?.dimFromServer ? { dim: hostMetadata.dimFromServer } : {}),

@@ -7,6 +7,7 @@
     import { _ } from "svelte-i18n";
     import { useLongPress } from "../lib/hooks/useLongPress.svelte";
     import { useMediaLoadState } from "../lib/hooks/useMediaLoadState.svelte";
+    import { getAudioDisplayName } from "../lib/utils/audioDisplayName";
 
     interface Props {
         item: MediaGalleryItem;
@@ -51,6 +52,14 @@
 
     let showActualVideo = $derived(
         !item.isPlaceholder && item.type === "video" && !!item.src,
+    );
+
+    let showActualAudio = $derived(
+        !item.isPlaceholder && item.type === "audio" && !!item.src,
+    );
+
+    let contextMenuKey = $derived(
+        item.type === "audio" ? "audioContextMenu" : "imageContextMenu",
     );
 
     let placeholderAspectRatio = $derived.by(() => {
@@ -125,7 +134,8 @@
     class="gallery-item"
     class:is-placeholder={item.isPlaceholder}
     class:is-disabled={disabled}
-    draggable={!disabled && (item.type !== "video" || item.isPlaceholder)}
+    draggable={!disabled &&
+        ((item.type !== "video" && item.type !== "audio") || item.isPlaceholder)}
     ondragstart={handleDragStartEvent}
     ondragover={handleDragOverEvent}
     ondrop={handleDropEvent}
@@ -155,7 +165,9 @@
             <LoadingPlaceholder
                 text={item.type === "video"
                     ? $_("videoNode.uploading")
-                    : $_("imageNode.uploading")}
+                    : item.type === "audio"
+                      ? $_("audioNode.uploading")
+                      : $_("imageNode.uploading")}
                 showLoader={true}
             />
         {/if}
@@ -199,6 +211,32 @@
                 ></div>
             </div>
         {/if}
+
+        {#if showActualAudio}
+            <div class="audio-card">
+                <!-- 音声コントロール以外の領域をドラッグハンドルにする -->
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div
+                    class="audio-drag-handle"
+                    draggable={!disabled}
+                    ondragstart={handleDragStartEvent}
+                >
+                    <span class="audio-badge">{$_("audioNode.label")}</span>
+                    <span class="audio-name" title={item.src}
+                        >{getAudioDisplayName(item.src)}</span
+                    >
+                </div>
+                <audio
+                    src={item.src}
+                    controls
+                    preload="metadata"
+                    class="gallery-audio"
+                    draggable="false"
+                >
+                    {$_("audioNode.not_supported")}
+                </audio>
+            </div>
+        {/if}
     </div>
 
     <!-- 削除・コピーボタン（プレースホルダー以外） -->
@@ -206,9 +244,9 @@
         <MediaActionButtons
             src={item.src}
             onDelete={() => onDelete(item.id)}
-            deleteAriaLabel={$_("imageContextMenu.delete")}
-            copyAriaLabel={$_("imageContextMenu.copyUrl")}
-            copySuccessMessage={$_("imageContextMenu.copySuccess")}
+            deleteAriaLabel={$_(`${contextMenuKey}.delete`)}
+            copyAriaLabel={$_(`${contextMenuKey}.copyUrl`)}
+            copySuccessMessage={$_(`${contextMenuKey}.copySuccess`)}
             layout="gallery"
             deleteDisabled={disabled}
         />
@@ -326,6 +364,52 @@
         position: absolute;
         inset: 0 0 50px;
         z-index: 1;
+    }
+
+    .audio-card {
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 8px;
+        width: var(--media-gallery-max-width, 180px);
+        height: 100%;
+        padding: 8px;
+        background-color: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
+    }
+
+    .audio-drag-handle {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+        min-width: 0;
+        min-height: 0;
+        /* 右上の削除ボタン・コピーボタンを避ける */
+        padding-right: 44px;
+        overflow: hidden;
+    }
+
+    .audio-badge {
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        line-height: 1.5;
+        background-color: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.15));
+    }
+
+    .audio-name {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 0.8125rem;
+    }
+
+    .gallery-audio {
+        display: block;
+        width: 100%;
+        min-width: 0;
     }
 
     @media (hover: none) and (pointer: coarse) {

@@ -21,7 +21,7 @@ export interface FullscreenMediaItem {
 // Media Gallery types
 export interface MediaGalleryItem {
     id: string;
-    type: 'image' | 'video';
+    type: 'image' | 'video' | 'audio';
     src: string;
     isPlaceholder: boolean;
     blurhash?: string;
