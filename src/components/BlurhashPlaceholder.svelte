@@ -1,20 +1,195 @@
-<script lang="ts">
+<script module lang="ts">
     import { decode } from "blurhash";
 
+    const BLURHASH_RENDER_SIZE = 32;
+
+    /** 全インスタンスで共有するデコード結果キャッシュの上限件数（超過時は LRU で破棄）。 */
+    export const BLURHASH_DATA_URL_CACHE_LIMIT = 256;
+
+    /** 1 タスク / 1 フレームあたりに実行する未キャッシュデコードの上限件数。 */
+    export const BLURHASH_DECODE_BATCH_SIZE = 4;
+
+    /** 解決済みは data URL（失敗時は `null`）、デコード待ちは `Promise`。 */
+    type BlurhashCacheEntry = Promise<string | null> | string | null;
+
+    interface DecodeJob {
+        hash: string;
+        pending: Promise<string | null>;
+        resolve: (dataUrl: string | null) => void;
+    }
+
+    /** Map の挿入順を LRU 順として使う（先頭が最も古い）。 */
+    const blurhashDataUrlCache = new Map<string, BlurhashCacheEntry>();
+
+    const decodeQueue: DecodeJob[] = [];
+    let isDecodeFlushScheduled = false;
+
+    let scratchCanvas: HTMLCanvasElement | null = null;
+    let scratchImageData: ImageData | null = null;
+    let scratchImageDataContext: CanvasRenderingContext2D | null = null;
+
+    function markCacheEntryRecentlyUsed(
+        hash: string,
+        entry: BlurhashCacheEntry,
+    ): void {
+        blurhashDataUrlCache.delete(hash);
+        blurhashDataUrlCache.set(hash, entry);
+    }
+
+    function setCacheEntry(hash: string, entry: BlurhashCacheEntry): void {
+        markCacheEntryRecentlyUsed(hash, entry);
+        while (blurhashDataUrlCache.size > BLURHASH_DATA_URL_CACHE_LIMIT) {
+            const oldestHash = blurhashDataUrlCache.keys().next().value;
+            if (oldestHash === undefined) {
+                break;
+            }
+            blurhashDataUrlCache.delete(oldestHash);
+        }
+    }
+
+    /** 解決済みのキャッシュ値を同期的に返す。未登録・デコード待ちは `undefined`。 */
+    function peekResolvedBlurhashDataUrl(
+        hash: string,
+    ): string | null | undefined {
+        if (!hash) {
+            return undefined;
+        }
+        const cached = blurhashDataUrlCache.get(hash);
+        return cached instanceof Promise ? undefined : cached;
+    }
+
+    function getScratchCanvas(): HTMLCanvasElement | null {
+        if (typeof document === "undefined") {
+            return null;
+        }
+        if (!scratchCanvas || scratchCanvas.ownerDocument !== document) {
+            scratchCanvas = document.createElement("canvas");
+            scratchCanvas.width = BLURHASH_RENDER_SIZE;
+            scratchCanvas.height = BLURHASH_RENDER_SIZE;
+            scratchImageData = null;
+            scratchImageDataContext = null;
+        }
+        return scratchCanvas;
+    }
+
+    function getScratchImageData(
+        context: CanvasRenderingContext2D,
+    ): ImageData {
+        if (!scratchImageData || scratchImageDataContext !== context) {
+            scratchImageData = context.createImageData(
+                BLURHASH_RENDER_SIZE,
+                BLURHASH_RENDER_SIZE,
+            );
+            scratchImageDataContext = context;
+        }
+        return scratchImageData;
+    }
+
+    /** 不正なハッシュや canvas 非対応環境では例外を投げずに `null` を返す。 */
+    function decodeBlurhashToDataUrl(hash: string): string | null {
+        try {
+            const canvas = getScratchCanvas();
+            const context = canvas?.getContext("2d");
+            if (!canvas || !context) {
+                return null;
+            }
+            const imageData = getScratchImageData(context);
+            imageData.data.set(
+                decode(hash, BLURHASH_RENDER_SIZE, BLURHASH_RENDER_SIZE),
+            );
+            context.putImageData(imageData, 0, 0);
+            return canvas.toDataURL("image/png");
+        } catch {
+            return null;
+        }
+    }
+
+    function scheduleDecodeFlush(nextFrame: boolean): void {
+        isDecodeFlushScheduled = true;
+        if (!nextFrame) {
+            queueMicrotask(flushDecodeQueue);
+        } else if (typeof requestAnimationFrame === "function") {
+            requestAnimationFrame(flushDecodeQueue);
+        } else {
+            setTimeout(flushDecodeQueue, 0);
+        }
+    }
+
+    /**
+     * キューの先頭から最大 BLURHASH_DECODE_BATCH_SIZE 件をデコードする。
+     * 残りがあれば次フレームに回し、1 タスクでメインスレッドを占有しないようにする。
+     */
+    function flushDecodeQueue(): void {
+        isDecodeFlushScheduled = false;
+
+        for (const job of decodeQueue.splice(0, BLURHASH_DECODE_BATCH_SIZE)) {
+            const dataUrl = decodeBlurhashToDataUrl(job.hash);
+            // デコード待ちの間に LRU で破棄されたエントリは再登録しない。
+            if (blurhashDataUrlCache.get(job.hash) === job.pending) {
+                blurhashDataUrlCache.set(job.hash, dataUrl);
+            }
+            job.resolve(dataUrl);
+        }
+
+        if (decodeQueue.length > 0) {
+            scheduleDecodeFlush(true);
+        }
+    }
+
+    /** 同一ハッシュのデコード待ちは同じ Promise を共有する。 */
+    function resolveBlurhashDataUrl(hash: string): Promise<string | null> {
+        if (!hash || typeof document === "undefined") {
+            return Promise.resolve(null);
+        }
+
+        const cached = blurhashDataUrlCache.get(hash);
+        if (cached !== undefined) {
+            markCacheEntryRecentlyUsed(hash, cached);
+            return Promise.resolve(cached);
+        }
+
+        let resolve!: (dataUrl: string | null) => void;
+        const pending = new Promise<string | null>((resolvePending) => {
+            resolve = resolvePending;
+        });
+        setCacheEntry(hash, pending);
+        decodeQueue.push({ hash, pending, resolve });
+
+        // 最初のバッチは描画前に処理し、少数マウント時の表示遅延を増やさない。
+        if (!isDecodeFlushScheduled) {
+            scheduleDecodeFlush(false);
+        }
+        return pending;
+    }
+</script>
+
+<script lang="ts">
     interface Props {
         blurhash?: string;
         className?: string;
     }
 
-    const BLURHASH_RENDER_SIZE = 32;
-    const blurhashDataUrlCache = new Map<
-        string,
-        Promise<string | null> | string | null
-    >();
-
     let { blurhash = undefined, className = "" }: Props = $props();
 
-    let previewDataUrl = $state<string | null>(null);
+    const normalizedBlurhash = $derived(blurhash?.trim() ?? "");
+    const syncCachedDataUrl = $derived(
+        peekResolvedBlurhashDataUrl(normalizedBlurhash),
+    );
+    let asyncDecoded = $state<{ hash: string; dataUrl: string | null } | null>(
+        null,
+    );
+
+    const previewDataUrl = $derived.by(() => {
+        if (!normalizedBlurhash) {
+            return null;
+        }
+        if (syncCachedDataUrl !== undefined) {
+            return syncCachedDataUrl;
+        }
+        return asyncDecoded?.hash === normalizedBlurhash
+            ? asyncDecoded.dataUrl
+            : null;
+    });
 
     const backgroundStyle = $derived.by(() =>
         previewDataUrl
@@ -22,73 +197,33 @@
             : "",
     );
 
-    async function resolveBlurhashDataUrl(
-        hash: string,
-    ): Promise<string | null> {
-        const normalizedHash = hash.trim();
-        if (!normalizedHash || typeof document === "undefined") {
-            return null;
-        }
-
-        const cached = blurhashDataUrlCache.get(normalizedHash);
-        if (cached instanceof Promise) {
-            return cached;
-        }
-
-        if (typeof cached === "string" || cached === null) {
-            return cached;
-        }
-
-        const pending = Promise.resolve()
-            .then(() => {
-                const canvas = document.createElement("canvas");
-                canvas.width = BLURHASH_RENDER_SIZE;
-                canvas.height = BLURHASH_RENDER_SIZE;
-                const context = canvas.getContext("2d");
-                if (!context) {
-                    return null;
-                }
-
-                const imageData = context.createImageData(
-                    BLURHASH_RENDER_SIZE,
-                    BLURHASH_RENDER_SIZE,
-                );
-                imageData.data.set(
-                    decode(
-                        normalizedHash,
-                        BLURHASH_RENDER_SIZE,
-                        BLURHASH_RENDER_SIZE,
-                    ),
-                );
-                context.putImageData(imageData, 0, 0);
-                return canvas.toDataURL("image/png");
-            })
-            .catch(() => null)
-            .then((dataUrl) => {
-                blurhashDataUrlCache.set(normalizedHash, dataUrl);
-                return dataUrl;
-            });
-
-        blurhashDataUrlCache.set(normalizedHash, pending);
-        return pending;
-    }
-
     $effect(() => {
-        let isActive = true;
-        const nextBlurhash = blurhash?.trim();
-
-        previewDataUrl = null;
-
+        const nextBlurhash = normalizedBlurhash;
         if (!nextBlurhash) {
+            asyncDecoded = null;
             return;
         }
+
+        const cachedDataUrl = peekResolvedBlurhashDataUrl(nextBlurhash);
+        if (cachedDataUrl !== undefined) {
+            // 表示は syncCachedDataUrl が同期的に担うため、LRU 順の更新だけ行う。
+            markCacheEntryRecentlyUsed(nextBlurhash, cachedDataUrl);
+            asyncDecoded = null;
+            return;
+        }
+
+        if (typeof document === "undefined") {
+            return;
+        }
+
+        let isActive = true;
 
         void resolveBlurhashDataUrl(nextBlurhash).then((dataUrl) => {
             if (!isActive) {
                 return;
             }
 
-            previewDataUrl = dataUrl;
+            asyncDecoded = { hash: nextBlurhash, dataUrl };
         });
 
         return () => {
