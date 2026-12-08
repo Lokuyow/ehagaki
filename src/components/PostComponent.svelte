@@ -635,6 +635,9 @@
     untrack(() => syncEditorTargetHeight());
   });
 
+  // ResizeObserver は editorAutoGrow の切り替えとアンマウント時だけ作り直し、
+  // 高さ変化のたびに再生成しない。.post-container の子要素の増減は
+  // 下の差分同期で同じインスタンスに observe / unobserve する。
   let postContainerResizeObserver: ResizeObserver | null = null;
   const observedPostContainerChildren = new Set<Element>();
 
@@ -695,6 +698,9 @@
     };
   });
 
+  // テンプレートで .post-container 直下の子要素を出し入れする条件
+  // （ギャラリー・ファイル入力・アップロードエラー）と同じ値を購読する。
+  // 直下に条件付きの子要素を追加したら、その条件もここに加えること。
   $effect(() => {
     if (editorAutoGrow) return;
 

@@ -406,6 +406,8 @@ describe('CustomEmojiPicker pointer resize edge cases', () => {
         const removedTypes = removeEventListener.mock.calls.map(([type]) => type);
         expect(removedTypes).toEqual(expect.arrayContaining(['pointermove', 'pointerup', 'pointercancel']));
         removeEventListener.mockRestore();
+        // 閉じられた時点で表示していた高さは保存され、次に開いた時に復元される
+        expect(window.localStorage.getItem(PICKER_HEIGHT_KEY)).toBe(String(initialHeight + 20));
 
         const setItem = vi.spyOn(Storage.prototype, 'setItem');
         dispatchPointer(window, 'pointermove', 100);
@@ -441,6 +443,8 @@ describe('CustomEmojiPicker pointer resize edge cases', () => {
         // pointerup を取りこぼしたまま次のドラッグが始まるケース
         dispatchPointer(handle, 'pointerdown', 500);
         expect(activeMoveListeners.size).toBe(1);
+        // 取りこぼした前回のドラッグ結果は次のドラッグ開始時に保存される
+        expect(window.localStorage.getItem(PICKER_HEIGHT_KEY)).toBe(String(initialHeight + 10));
         dispatchPointer(window, 'pointermove', 480);
 
         await vi.waitFor(() => {

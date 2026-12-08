@@ -250,4 +250,23 @@ describe('cacheCustomEmojiImages', () => {
             },
         ]);
     });
+
+    it('drops the pending queue when the controller is gone at flush time and starts fresh afterwards', () => {
+        installController();
+        cacheCustomEmojiImages(['https://example.com/stale.webp']);
+        Object.defineProperty(navigator, 'serviceWorker', {
+            value: { controller: null },
+            configurable: true,
+            writable: true,
+        });
+        vi.runAllTimers();
+
+        const controller = installController();
+        cacheCustomEmojiImages(['https://example.com/fresh.webp']);
+        vi.runAllTimers();
+
+        expect(postedMessages(controller)).toEqual([
+            { action: 'cacheCustomEmojiImages', urls: ['https://example.com/fresh.webp'] },
+        ]);
+    });
 });
