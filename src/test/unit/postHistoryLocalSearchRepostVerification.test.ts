@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { finalizeEvent, generateSecretKey, verifyEvent } from "nostr-tools";
+import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools";
 import {
     bumpPostHistorySearchRevision,
     resetPostHistoryLocalSearchRevisionsForTesting,
@@ -116,8 +116,10 @@ function createService(
     return { service, search, getMany, getByIds, getSearchScanChunk: repository.getSearchScanChunk };
 }
 
+const outerPubkeyHex = getPublicKey(outerKey);
+
 function outerPubkey(): string {
-    return sign(outerKey, 1, "").pubkey;
+    return outerPubkeyHex;
 }
 
 function payloadRecord(payload: NostrEvent): SensitivePayloadRecord {
@@ -518,6 +520,51 @@ describe("投稿履歴ローカル検索のリポスト対象検証境界 (#664)
             expect(await search("no-such-channel-token")).toEqual([]);
             expect(verifyEventSpy).not.toHaveBeenCalled();
             expect(getMany).toHaveBeenCalledTimes(1);
+        });
+
+        it("検索テキストのキャッシュ上限を超えた後、outer だけで一致するリポストは対象を検証せずに返す", async () => {
+            // Over 5,000 earlier matches drop the cached search texts, so later
+            // chunks no longer need verified targets for outer-only matches.
+            const pubkeyHex = outerPubkey();
+            const plainPosts: PostHistoryRecord[] = Array.from({ length: 6_000 }, (_, i) => ({
+                id: `plain-${i}`,
+                eventId: `plain-${i}`,
+                pubkeyHex,
+                kind: 1,
+                content: "plain",
+                tags: [],
+                createdAt: 20_000 - i,
+                postedAt: (20_000 - i) * 1000,
+                relayHints: ["wss://shared-hint.example.com/"],
+                acceptedRelays: [],
+                media: [],
+                rawEvent: {},
+                updatedAt: 0,
+                schemaVersion: 2,
+            }));
+            const target = sign(targetKey, 1, "LateTargetToken");
+            const record = { relayHints: ["wss://shared-hint.example.com/"] };
+            const verified = repostRecord(target, target, { createdAt: 2, record });
+            const tampered = repostRecord(target, { ...target, content: "LateTargetToken tampered" }, {
+                createdAt: 1,
+                record,
+            });
+            const { service } = createService([...plainPosts, verified, tampered]);
+            verifyEventSpy.mockClear();
+            const outerOnly = await service.searchLocalPosts({
+                pubkeyHex, query: "shared-hint", page: 121, pageSize: 50,
+            });
+            expect(outerOnly.total).toBe(6_002);
+            expect(outerOnly.items.map((post) => post.eventId)).toEqual([verified.eventId, tampered.eventId]);
+            expect(verifyEventSpy).not.toHaveBeenCalled();
+
+            service.clearCache();
+            verifyEventSpy.mockClear();
+            const targetToken = await service.searchLocalPosts({
+                pubkeyHex, query: "shared-hint latetargettoken", page: 1, pageSize: 50,
+            });
+            expect(targetToken.items.map((post) => post.eventId)).toEqual([verified.eventId]);
+            expect(verifyEventSpy).toHaveBeenCalledTimes(1);
         });
     });
 });

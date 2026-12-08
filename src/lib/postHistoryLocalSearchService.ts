@@ -151,6 +151,18 @@ type TargetInlineMatchCache = {
     media?: ReturnType<typeof extractPostHistoryMedia> | null;
 };
 
+/**
+ * How filterBatch treats a repost whose stored target passed the structural
+ * screen, decided from the query tokens before any signature verification.
+ * - skip: some token can match no field, so the post is excluded unverified.
+ * - match-outer-only: the outer's own fields match every token and no search
+ *   text is cached, so the target is neither verified nor used.
+ * - verify-for-match: some token needs the target; exclude it if unverified.
+ * - verify-for-external: some token may need the target's sensitive payload or
+ *   uncached channel metadata; verify before looking either up.
+ * - verify-for-search-text: the outer matches every token, but the cached search
+ *   text must include a verified target; keep the post even if unverified.
+ */
 type RepostPrefilterDecision =
     | "skip"
     | "match-outer-only"
@@ -175,6 +187,8 @@ function verifyRepostCandidateTarget(
     candidate: NostrEvent,
 ): NostrEvent | null {
     const reference = getRepostReference(post);
+    // verifySupportedRepostTarget checks these too, but only after hashing and
+    // Schnorr verification; rejecting mismatches first keeps them cheap.
     if (!reference || candidate.id !== reference.eventId || !matchesRelatedEventHints(candidate, reference)) {
         return null;
     }
@@ -273,7 +287,6 @@ function classifyRepostCandidate(
     const targetCache: TargetInlineMatchCache = {};
     let hasSensitiveRef: boolean | undefined;
     let allMatchedByOuter = true;
-    let needsExternalForMatch = false;
 
     for (let t = 0; t < searchTokens.length; t += 1) {
         const token = searchTokens[t];
@@ -295,22 +308,17 @@ function classifyRepostCandidate(
             continue;
         }
 
-        if (!hasUncachedChannelMeta && hasSensitiveRef === undefined) {
-            hasSensitiveRef =
-                getSensitivePayloadReference(candidate) !== null
-                && isPostHistoryRawEventConsistent(post.rawEvent, post);
-        }
-        if (hasUncachedChannelMeta || hasSensitiveRef) {
-            needsExternalForMatch = true;
-            break;
-        }
-        return "skip";
+        // Only data looked up after verification could still match this token.
+        if (hasUncachedChannelMeta) return "verify-for-external";
+        hasSensitiveRef ??= getSensitivePayloadReference(candidate) !== null
+            && isPostHistoryRawEventConsistent(post.rawEvent, post);
+        return hasSensitiveRef ? "verify-for-external" : "skip";
     }
 
     if (allMatchedByOuter) {
         return needsSearchText ? "verify-for-search-text" : "match-outer-only";
     }
-    return needsExternalForMatch ? "verify-for-external" : "verify-for-match";
+    return "verify-for-match";
 }
 
 function getSearchChannelId(post: PostHistoryRecord, target: NostrEvent | null | undefined) {
@@ -688,27 +696,36 @@ export class PostHistoryLocalSearchService {
         channelMetadataById: Map<string, CachedChannelMetadataText | null>,
         relayLowerCache: Map<string, string>,
     ): Promise<BatchMatchResult> {
-        let targets: Map<number, NostrEvent> | null = null;
-        let skippedIndices: Set<number> | null = null;
+        // Keyed by batch index: a verified target, or null to exclude the post.
+        // Reposts missing from the map are matched on their outer fields only.
+        let repostTargets: Map<number, NostrEvent | null> | null = null;
         const structures: SensitivePayloadCandidate[] = [];
         const uncachedChannelIds = new Set<string>();
         const needsSearchText = entry.searchTexts !== null;
 
+        /** Queue lookups for the post's own event, or for a repost's verified target. */
+        const queueLookups = (
+            post: PostHistoryRecord,
+            verifiedTarget: NostrEvent | null,
+            channelId: string | undefined,
+        ) => {
+            const reference = getSensitivePayloadReference(verifiedTarget ?? post);
+            if (reference && isPostHistoryRawEventConsistent(post.rawEvent, post)) {
+                structures.push({
+                    structure: verifiedTarget ?? post.rawEvent,
+                    payloadId: reference.eventId,
+                    historyEventId: post.eventId,
+                });
+            }
+            if (channelId && !channelMetadataById.has(channelId)) {
+                uncachedChannelIds.add(channelId);
+            }
+        };
+
         for (let i = 0; i < posts.length; i += 1) {
             const post = posts[i];
             if (!isRepostOuterKind(post.kind)) {
-                const reference = getSensitivePayloadReference(post);
-                if (reference && isPostHistoryRawEventConsistent(post.rawEvent, post)) {
-                    structures.push({
-                        structure: post.rawEvent as NostrEvent,
-                        payloadId: reference.eventId,
-                        historyEventId: post.eventId,
-                    });
-                }
-
-                if (post.channelEventId && !channelMetadataById.has(post.channelEventId)) {
-                    uncachedChannelIds.add(post.channelEventId);
-                }
+                queueLookups(post, null, post.channelEventId);
                 continue;
             }
 
@@ -723,41 +740,15 @@ export class PostHistoryLocalSearchService {
                 relayLowerCache,
                 needsSearchText,
             );
-            if (decision === "skip") {
-                if (!skippedIndices) skippedIndices = new Set();
-                skippedIndices.add(i);
-                continue;
-            }
-            if (decision === "match-outer-only") {
-                continue;
-            }
+            if (decision === "match-outer-only") continue;
 
-            const target = verifyRepostCandidateTarget(post, candidate);
-            if (!target) {
-                if (decision !== "verify-for-search-text") {
-                    if (!skippedIndices) skippedIndices = new Set();
-                    skippedIndices.add(i);
-                }
-                continue;
-            }
+            const target = decision === "skip" ? null : verifyRepostCandidateTarget(post, candidate);
+            if (!target && decision === "verify-for-search-text") continue;
+            repostTargets ??= new Map();
+            repostTargets.set(i, target);
 
-            if (!targets) targets = new Map();
-            targets.set(i, target);
-
-            if (decision === "verify-for-external" || needsSearchText) {
-                const reference = getSensitivePayloadReference(target);
-                if (reference && isPostHistoryRawEventConsistent(post.rawEvent, post)) {
-                    structures.push({
-                        structure: target,
-                        payloadId: reference.eventId,
-                        historyEventId: post.eventId,
-                    });
-                }
-
-                const channelId = extractPostHistoryChannelReference(target).channelEventId;
-                if (channelId && !channelMetadataById.has(channelId)) {
-                    uncachedChannelIds.add(channelId);
-                }
+            if (target && (decision === "verify-for-external" || needsSearchText)) {
+                queueLookups(post, target, extractPostHistoryChannelReference(target).channelEventId);
             }
         }
 
@@ -797,8 +788,7 @@ export class PostHistoryLocalSearchService {
             posts,
             searchTokens,
             channelMetadataById,
-            targets,
-            skippedIndices,
+            repostTargets,
             bodyByStructureId,
             relayLowerCache,
         );
@@ -809,17 +799,16 @@ export class PostHistoryLocalSearchService {
         posts: PostHistoryRecord[],
         searchTokens: readonly string[],
         channelMetadataById: Map<string, CachedChannelMetadataText | null>,
-        targets: Map<number, NostrEvent> | null,
-        skippedIndices: Set<number> | null,
+        repostTargets: Map<number, NostrEvent | null> | null,
         bodyByStructureId: Map<string, string> | null,
         relayLowerCache: Map<string, string>,
     ): BatchMatchResult {
         const matches: PostHistoryRecord[] = [];
         let matchSearchTexts: string[] | null = entry.searchTexts !== null ? [] : null;
         for (let i = 0; i < posts.length; i += 1) {
-            if (skippedIndices?.has(i)) continue;
+            const target = repostTargets?.get(i);
+            if (target === null) continue;
             const post = posts[i];
-            const target = targets ? targets.get(i) : undefined;
             const channelId = getSearchChannelId(post, target);
             const channelMetadata = channelId
                 ? channelMetadataById.get(channelId) ?? null
