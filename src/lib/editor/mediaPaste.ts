@@ -3,15 +3,15 @@ import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { getClipboardUploadFiles } from '../utils/clipboardUtils';
-import { validateAndNormalizeImageUrl, validateAndNormalizeVideoUrl } from '../utils/editorUrlUtils';
+import { validateAndNormalizeAudioUrl, validateAndNormalizeImageUrl, validateAndNormalizeVideoUrl } from '../utils/editorUrlUtils';
 import { mediaFreePlacementStore } from '../../stores/uploadStore.svelte';
 import { mediaGalleryStore } from '../../stores/mediaGalleryStore.svelte';
 import { generateMediaItemId } from '../utils/appUtils';
 
-// メディアURL（画像または動画）をテキストから抽出
+// メディアURL（画像・動画・音声）をテキストから抽出
 interface MediaUrl {
     url: string;
-    type: 'image' | 'video';
+    type: 'image' | 'video' | 'audio';
 }
 
 function extractMediaUrls(text: string): MediaUrl[] {
@@ -27,6 +27,10 @@ function extractMediaUrls(text: string): MediaUrl[] {
             const videoUrl = validateAndNormalizeVideoUrl(line);
             if (videoUrl) {
                 return { url: videoUrl, type: 'video' as const };
+            }
+            const audioUrl = validateAndNormalizeAudioUrl(line);
+            if (audioUrl) {
+                return { url: audioUrl, type: 'audio' as const };
             }
             return null;
         })
@@ -53,7 +57,7 @@ function getCurrentEmptyParagraphRange(state: EditorState): { start: number; end
     return null;
 }
 
-// メディアノード配列生成（画像または動画）
+// メディアノード配列生成（画像・動画・音声）
 function createMediaNodes(mediaUrls: MediaUrl[], schema: Schema): PMNode[] {
     return mediaUrls.map((media, index) => {
         const timestamp = Date.now();
@@ -61,6 +65,11 @@ function createMediaNodes(mediaUrls: MediaUrl[], schema: Schema): PMNode[] {
             return schema.nodes.image.create({
                 src: media.url,
                 alt: 'Pasted image'
+            });
+        } else if (media.type === 'audio') {
+            return schema.nodes.audio.create({
+                src: media.url,
+                id: `pasted-audio-${timestamp}-${index}`,
             });
         } else {
             // 動画ノードにはid属性を追加（削除機能のため）

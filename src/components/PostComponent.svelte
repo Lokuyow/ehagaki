@@ -35,6 +35,7 @@
     updateEditorUploadState,
   } from "../lib/postUploadUtils";
   import { isUntypedAvifFile } from "../lib/utils/avifFile";
+  import { MEDIA_FILE_ACCEPT_TYPES } from "../lib/utils/mediaKind";
   import FloatingMessage from "./FloatingMessage.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import ComposerMediaGallery from "./ComposerMediaGallery.svelte";
@@ -960,6 +961,15 @@
         const videoNode = schema.nodes.video.create({ src });
         transaction = transaction.insert(insertPos, videoNode);
         insertPos += videoNode.nodeSize;
+      } else if (item.type === "audio" && schema.nodes.audio) {
+        const audioNode = schema.nodes.audio.create({
+          src,
+          size: item.size ?? null,
+          uploadProtocol: item.uploadProtocol ?? null,
+          m: item.mimeType ?? null,
+        });
+        transaction = transaction.insert(insertPos, audioNode);
+        insertPos += audioNode.nodeSize;
       }
     });
 
@@ -1621,7 +1631,11 @@
   {#if mediaEnabled}
     <input
       type="file"
-      accept={reactionComposerState.value ? 'image/png,image/jpeg,image/webp,image/gif,image/avif,.avif' : 'image/*,video/*,.avif'}
+      accept={reactionComposerState.value
+        ? 'image/png,image/jpeg,image/webp,image/gif,image/avif,.avif'
+        : isHostOwned
+          ? 'image/*,video/*,.avif'
+          : MEDIA_FILE_ACCEPT_TYPES.join(',')}
       multiple={!reactionComposerState.value}
       onchange={handleFileSelect}
       bind:this={fileInput}

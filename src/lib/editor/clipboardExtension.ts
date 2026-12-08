@@ -22,6 +22,7 @@
  */
 
 import { Extension } from '@tiptap/core';
+import { isEditorMediaNodeType } from '../utils/mediaKind';
 import { Plugin, PluginKey } from 'prosemirror-state';
 import { Slice, Fragment } from 'prosemirror-model';
 import type { Node as PMNode, Schema } from 'prosemirror-model';
@@ -60,7 +61,7 @@ function createParagraphNodes(lines: string[], schema: Schema): PMNode[] {
  * 
  * ProseMirror仕様:
  * - paragraph: テキストブロック（空の場合もある）
- * - image/video: メディアノード（URLとして出力）
+ * - image/video/audio: メディアノード（URLとして出力）
  * - その他のtextblock: テキストコンテンツを抽出
  * 
  * @param slice - ProseMirror Slice（コピー範囲のコンテンツ）
@@ -86,7 +87,7 @@ function extractParagraphsFromSlice(slice: Slice): string[] {
                 }
             });
             paragraphs.push(text);
-        } else if (node.type.name === 'image' || node.type.name === 'video') {
+        } else if (isEditorMediaNodeType(node.type.name)) {
             // メディアノードはURLとして出力
             const src = node.attrs?.src;
             if (src) {

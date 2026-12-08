@@ -19,6 +19,7 @@ export interface DraftContextLabels {
     quote: string;
     image: string;
     video: string;
+    audio: string;
 }
 
 export interface DraftContextDisplayItem {
@@ -117,6 +118,9 @@ function createBodyPreview(
     }
     if (previewParts.hasVideo) {
         mediaLabels.push(labels.video);
+    }
+    if (previewParts.hasAudio) {
+        mediaLabels.push(labels.audio);
     }
 
     const mediaText = mediaLabels.join('');

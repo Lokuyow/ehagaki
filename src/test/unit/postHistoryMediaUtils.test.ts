@@ -214,6 +214,19 @@ describe("postHistoryMediaUtils", () => {
         expect(restoreAvifHistoryMedia(content, restored)).toBe(restored);
     });
 
+    it("extracts audio URLs from content with an inferred audio MIME type", () => {
+        expect(
+            extractPostHistoryMedia({
+                content: "voice https://example.com/a/voice.mp3 https://example.com/b.m4a?x=1 https://example.com/c.opus",
+                tags: [],
+            }),
+        ).toEqual([
+            { url: "https://example.com/a/voice.mp3", mimeType: "audio/mpeg" },
+            { url: "https://example.com/b.m4a?x=1", mimeType: "audio/mp4" },
+            { url: "https://example.com/c.opus", mimeType: "audio/ogg" },
+        ]);
+    });
+
     it("uses imeta MIME hints before extension fallback when classifying media", () => {
         expect(
             extractPostHistoryMedia({

@@ -71,6 +71,7 @@
             quote: $_("replyQuote.quote_label") || "引用",
             image: $_("draft.media.image") || "[画像]",
             video: $_("draft.media.video") || "[動画]",
+            audio: $_("draft.media.audio") || "[音声]",
         };
     }
 

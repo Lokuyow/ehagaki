@@ -10,6 +10,7 @@ const labels: DraftContextLabels = {
     quote: '引用',
     image: '[画像]',
     video: '[動画]',
+    audio: '[音声]',
 };
 
 function createEvent(content: string): NostrEvent {

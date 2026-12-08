@@ -30,6 +30,8 @@
     export function suspend() {
         if (current?.loading) lastRequestedPage = null;
         suspended = true; supportGeneration++; uiEpoch++; pending = null; activeVideo = null;
+        // The tab stays mounted while hidden, so stop any audio the user started.
+        scrollRoot?.querySelectorAll("audio").forEach((media) => media.pause());
         noticeExpired = true;
         closeFullscreen();
         management.controller.suspend();
@@ -315,9 +317,9 @@
                                 onOpenImage={(focusOrigin) => handleImageOpen(item, focusOrigin)}
                                 onOpenVideo={() => { activeVideo = item.id; }} onCloseVideo={() => { activeVideo = null; }} />
                             <Button variant="copy" shape="circle" contentLayout="icon" className="media-copy-button"
-                                ariaLabel={$_(`${item.kind === "video" ? "videoContextMenu" : "imageContextMenu"}.copyUrl`)}
-                                title={$_(`${item.kind === "video" ? "videoContextMenu" : "imageContextMenu"}.copyUrl`)}
-                                floatingMessage={$_(`${item.kind === "video" ? "videoContextMenu" : "imageContextMenu"}.copySuccess`)}
+                                ariaLabel={$_(`${item.kind}ContextMenu.copyUrl`)}
+                                title={$_(`${item.kind}ContextMenu.copyUrl`)}
+                                floatingMessage={$_(`${item.kind}ContextMenu.copySuccess`)}
                                 disabled={!item.url} onClick={(event) => copyUrl(item, event)}>
                                 <span class="svg-icon" aria-hidden="true" style:mask-image={`url("${copyIconUrl}")`}></span>
                             </Button>
@@ -452,8 +454,10 @@
     :global(.uploaded-media-dialog button.media-delete-button:focus-visible) { outline: 2px solid white; outline-offset: -2px; }
     .media-delete-icon { width: 24px; height: 24px; --svg: currentColor; }
     .server-url, .diagnostic { overflow-wrap: anywhere; font-size: .875rem; }
-    .media-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+    /* Full-row audio cards would otherwise leave a one-cell hole; let later tiles backfill it. */
+    .media-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; gap: 2px; }
     article { position: relative; min-width: 0; align-self: start; }
+    article[data-media-kind="audio"] { grid-column: 1 / -1; }
     :global(.uploaded-media-dialog button.media-copy-button) {
         position: absolute; top: 4px; right: 4px; z-index: 1;
         width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0;

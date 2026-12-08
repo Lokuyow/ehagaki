@@ -17,6 +17,10 @@ const translateMock = vi.hoisted(() => (key: string) => {
         'videoContextMenu.copySuccess': 'URLをコピーしました',
         'videoContextMenu.copyFailed': 'コピーに失敗しました',
         'videoNode.not_supported': 'video unsupported',
+        'audioNode.not_supported': 'audio unsupported',
+        'audioContextMenu.copyUrl': '音声URLをコピー',
+        'audioContextMenu.copySuccess': 'URLをコピーしました',
+        'audioContextMenu.copyFailed': 'コピーに失敗しました',
     };
 
     return translations[key] || key;
@@ -789,6 +793,67 @@ describe('PostHistoryMediaList', () => {
             expect(screen.getByText('URLをコピーしました')).toBeTruthy();
         });
         expect(onImageOpen).not.toHaveBeenCalled();
+    });
+
+    it('音声はキャッシュから作った object URL で再生プレーヤーを表示する', async () => {
+        vi.mocked(postMediaCacheServiceMock.getCachedMediaDescriptor)
+            .mockResolvedValue(null);
+        vi.mocked(postMediaCacheServiceMock.fetchAndCacheMedia)
+            .mockResolvedValue({
+                cacheKey: 'https://example.com/voice.mp3',
+                url: 'https://example.com/voice.mp3',
+                mimeType: 'audio/mpeg',
+                size: 6,
+                source: 'network',
+                kind: 'audio',
+            });
+        vi.mocked(postMediaCacheServiceMock.createCachedMediaObjectUrl)
+            .mockResolvedValue({
+                cacheKey: 'https://example.com/voice.mp3',
+                url: 'https://example.com/voice.mp3',
+                mimeType: 'audio/mpeg',
+                size: 6,
+                source: 'network',
+                kind: 'audio',
+                objectUrl: 'blob:voice-audio',
+            });
+
+        const { container } = render(PostHistoryMediaList, {
+            props: {
+                media: [
+                    {
+                        url: 'https://example.com/voice.mp3',
+                        mimeType: 'audio/mpeg',
+                    },
+                ],
+            },
+        });
+
+        await waitFor(() => {
+            expect(container.querySelector('audio')?.getAttribute('src')).toBe('blob:voice-audio');
+        });
+        const audio = screen.getByLabelText('voice.mp3');
+        expect(audio.tagName).toBe('AUDIO');
+        expect(audio.hasAttribute('controls')).toBe(true);
+        expect(container.querySelector('.post-history-other-media-list')).toBeNull();
+        expect(screen.getByRole('button', { name: '音声URLをコピー' })).toBeTruthy();
+    });
+
+    it('secure context でない場合は音声も元 URL を直接再生する', async () => {
+        vi.mocked(postMediaCacheServiceMock.canUsePersistentCache).mockReturnValue(false);
+
+        const { container } = render(PostHistoryMediaList, {
+            props: {
+                media: [{ url: 'https://example.com/direct.m4a', mimeType: 'audio/mp4' }],
+            },
+        });
+
+        await waitFor(() => {
+            expect(container.querySelector('audio')?.getAttribute('src')).toBe(
+                'https://example.com/direct.m4a',
+            );
+        });
+        expect(postMediaCacheServiceMock.fetchAndCacheMedia).not.toHaveBeenCalled();
     });
 
     it('secure context でない場合は Cache API を使わず直接 URL を描画する', async () => {

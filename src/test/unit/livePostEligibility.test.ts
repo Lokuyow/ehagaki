@@ -11,7 +11,7 @@ import {
  * Pins live post eligibility (canPost) on real ProseMirror documents.
  *
  * Contract: with no gallery media, a document is eligible when it contains an
- * image/video node or when its extracted post text is non-blank. Any faster
+ * image/video/audio node or when its extracted post text is non-blank. Any faster
  * implementation must keep these results identical.
  */
 const schema = new Schema({
@@ -22,6 +22,7 @@ const schema = new Schema({
         hardBreak: { group: 'inline', inline: true },
         image: { group: 'block', attrs: { src: { default: null }, id: { default: null } } },
         video: { group: 'block', attrs: { src: { default: null }, id: { default: null } } },
+        audio: { group: 'block', attrs: { src: { default: null }, id: { default: null } } },
         customEmoji: {
             group: 'inline',
             inline: true,
@@ -57,7 +58,7 @@ function editorFor(document: PMNode): TipTapEditor {
 function hasMedia(document: PMNode): boolean {
     let found = false;
     document.descendants((node) => {
-        if (node.type.name === 'image' || node.type.name === 'video') found = true;
+        if (['image', 'video', 'audio'].includes(node.type.name)) found = true;
         return !found;
     });
     return found;
@@ -72,6 +73,7 @@ const cases: Array<[string, () => PMNode, boolean]> = [
     ['通常テキスト', () => doc(p(text('hello'))), true],
     ['src付き画像のみ', () => doc(schema.nodes.image.create({ src: 'https://example.com/a.png' })), true],
     ['src付き動画のみ', () => doc(schema.nodes.video.create({ src: 'https://example.com/a.mp4' })), true],
+    ['src付き音声のみ', () => doc(schema.nodes.audio.create({ src: 'https://example.com/a.mp3' })), true],
     // Media nodes count even without src (current behavior: documentHasMedia).
     ['srcなし画像', () => doc(schema.nodes.image.create({ src: null })), true],
     ['空 shortcode のカスタム絵文字', () => doc(p(emoji({ shortcode: '', src: 'https://example.com/e.png' }))), false],

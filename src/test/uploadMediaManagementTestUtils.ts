@@ -14,10 +14,10 @@ export function mediaContext(destination = mediaDestination()): UploadMediaConte
     return { destinationId: destination.id, protocol: destination.protocol as "blossom" | "nip96",
         serverUrl: destination.serverUrl, endpoint: destination.protocol === "blossom" ? destination.serverUrl + "/" : destination.serverUrl + "/api?existing=1" };
 }
-export function mediaItem(destination = mediaDestination(), kind: "image" | "video" = "image", hash = mediaHash): UploadedMediaItem {
+export function mediaItem(destination = mediaDestination(), kind: UploadedMediaItem["kind"] = "image", hash = mediaHash): UploadedMediaItem {
     return { id: destination.id + ":" + hash, destinationId: destination.id,
         protocol: destination.protocol as "blossom" | "nip96", serverUrl: destination.serverUrl, kind,
-        url: destination.serverUrl + "/" + hash + (kind === "image" ? ".png" : ".mp4"),
+        url: destination.serverUrl + "/" + hash + ({ image: ".png", video: ".mp4", audio: ".mp3" } as const)[kind],
         deleteId: { protocol: destination.protocol as "blossom" | "nip96", sha256: hash } };
 }
 export function mediaPage(destination = mediaDestination(), items = [mediaItem(destination)]): UploadMediaPage {

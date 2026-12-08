@@ -5,6 +5,7 @@
  */
 
 import { extractContentWithImages } from "../utils/editorDocumentUtils";
+import { isEditorMediaNodeType } from "../utils/mediaKind";
 import { isImeCompositionKeydown } from "./imeCompositionKey";
 import type { Editor as TipTapEditor } from "@tiptap/core";
 import { domUtils } from "../utils/appDomUtils";
@@ -327,13 +328,12 @@ export function hasVideoInDoc(doc: PMNode | undefined | null): boolean {
     return found;
 }
 
-// ドキュメント内に画像または動画ノードが存在するか判定（1回の走査で完了）
+// ドキュメント内にメディア（画像・動画・音声）ノードが存在するか判定（1回の走査で完了）
 export function hasMediaInDoc(doc: PMNode | undefined | null): boolean {
     let found = false;
     doc?.descendants((node: PMNode) => {
         if (found) return false; // 早期終了
-        const name = node.type.name;
-        if (name === "image" || name === "video") found = true;
+        if (isEditorMediaNodeType(node.type.name)) found = true;
     });
     return found;
 }

@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify';
 import { normalizeUrl, validateAndNormalizeUrl } from './utils/editorUrlUtils';
 import { parseProfileMentionUri, PROFILE_MENTION_ATTRIBUTE, profileMentionUri, shortenProfileMentionLabel } from './profileMention';
 
-const ALLOWED_DRAFT_TAGS = ['a', 'img', 'p', 'span', 'video'];
+const ALLOWED_DRAFT_TAGS = ['a', 'audio', 'img', 'p', 'span', 'video'];
 const ALLOWED_DRAFT_ATTR = [
     'alt',
     'blurhash',
@@ -103,17 +103,17 @@ function buildSanitizedDraftContainer(
         image.setAttribute('src', normalizedSrc);
     });
 
-    container.querySelectorAll('video').forEach((video) => {
-        const src = video.getAttribute('src');
+    container.querySelectorAll('video, audio').forEach((media) => {
+        const src = media.getAttribute('src');
         const normalizedSrc = src ? validateAndNormalizeDraftMediaUrl(src) : null;
 
         if (!normalizedSrc) {
-            video.remove();
+            media.remove();
             return;
         }
 
-        video.setAttribute('src', normalizedSrc);
-        video.setAttribute('controls', 'true');
+        media.setAttribute('src', normalizedSrc);
+        media.setAttribute('controls', 'true');
     });
 
     return container;

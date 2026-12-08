@@ -44,15 +44,16 @@
   },
   "uploadedMedia": {
     "title": "Media",
-    "description": "View images and videos you uploaded to the selected server.",
+    "description": "View images, videos, and audio you uploaded to the selected server.",
     "server": "Server",
     "noServers": "Configure a NIP-96 or Blossom server to manage uploaded media.",
-    "empty": "No images or videos.",
-    "moreUnseen": "More records are available. Load the next page to check for images and videos.",
+    "empty": "No images, videos, or audio.",
+    "moreUnseen": "More records are available. Load the next page to check for images, videos, and audio.",
     "cacheUnavailable": "Image caching is unavailable. Images are displayed directly from the server.",
     "image": "Image",
     "openImage": "Open image",
     "video": "Video",
+    "audio": "Audio",
     "openVideo": "Open video",
     "closeVideo": "Close video",
     "previewUnavailable": "Preview unavailable",
@@ -767,6 +768,9 @@
     "clear_editor": "Clear editor",
     "upload_image": "Upload media",
     "upload_failed": "Upload failed",
+    "image_insert_failed": "Failed to insert the image",
+    "video_insert_failed": "Failed to insert the video",
+    "audio_insert_failed": "Failed to insert the audio",
     "media_not_supported": "Media upload is not available in this composer.",
     "nip96InvalidDestinationUrl": "The NIP-96 upload destination URL is invalid",
     "nip96UploadRequestBlocked": "The upload was stopped because the destination response could not be handled safely. Completion could not be confirmed. For a custom server, check its direct upload URL.",
@@ -787,6 +791,12 @@
     "copyFailed": "Copy failed"
   },
   "videoContextMenu": {
+    "delete": "Delete",
+    "copyUrl": "Copy URL",
+    "copySuccess": "URL copied",
+    "copyFailed": "Copy failed"
+  },
+  "audioContextMenu": {
     "delete": "Delete",
     "copyUrl": "Copy URL",
     "copySuccess": "URL copied",
@@ -832,6 +842,12 @@
     "not_supported": "Your browser does not support the video tag.",
     "select": "Select video"
   },
+  "audioNode": {
+    "uploading": "Uploading<wbr> audio…",
+    "not_supported": "Your browser does not support audio playback.",
+    "select": "Select audio",
+    "label": "Audio"
+  },
   "videoQualityLabelSuffix": " Quality",
   "footerInfoDisplay": {
     "uploading": "Uploading",
@@ -871,6 +887,7 @@
     "media": {
       "image": "[Image]",
       "video": "[Video]",
+      "audio": "[Audio]",
       "reply": "[Reply]",
       "quote": "[Quote]"
     }

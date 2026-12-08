@@ -131,9 +131,10 @@ export function normalizeListedMedia(fields: MediaFields, context: UploadMediaCo
     const rawUrl = typeof fields.url === "string" ? fields.url : "";
     // A provided non-media or malformed MIME must never be overridden by a suffix.
     const kind = mimeType ? (/^image\/[a-z0-9!#$&^_.+-]+$/.test(mimeType) ? "image"
-        : /^video\/[a-z0-9!#$&^_.+-]+$/.test(mimeType) ? "video" : "unknown")
+        : /^video\/[a-z0-9!#$&^_.+-]+$/.test(mimeType) ? "video"
+        : /^audio\/[a-z0-9!#$&^_.+-]+$/.test(mimeType) ? "audio" : "unknown")
         : fields.mime !== undefined ? "unknown" : inferPostMediaKind({ url: rawUrl });
-    if (kind !== "image" && kind !== "video") return null;
+    if (kind !== "image" && kind !== "video" && kind !== "audio") return null;
     const hash = normalizeMediaHash(fields.hash);
     let url: string | null = null;
     try {

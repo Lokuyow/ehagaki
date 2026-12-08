@@ -44,15 +44,16 @@
   },
   "uploadedMedia": {
     "title": "メディア",
-    "description": "選択したサーバーへ自分がアップロードした画像・動画を確認します。",
+    "description": "選択したサーバーへ自分がアップロードした画像・動画・音声を確認します。",
     "server": "サーバー",
     "noServers": "NIP-96またはBlossomのアップロード先を設定してください。",
-    "empty": "画像・動画がありません。",
-    "moreUnseen": "続きのデータがあります。さらに読み込むと画像・動画を確認できます。",
+    "empty": "画像・動画・音声がありません。",
+    "moreUnseen": "続きのデータがあります。さらに読み込むと画像・動画・音声を確認できます。",
     "cacheUnavailable": "画像キャッシュを利用できません。サーバーのURLから直接表示しています。",
     "image": "画像",
     "openImage": "画像を開く",
     "video": "動画",
+    "audio": "音声",
     "openVideo": "動画を開く",
     "closeVideo": "動画を閉じる",
     "previewUnavailable": "プレビューを表示できません",
@@ -767,6 +768,9 @@
     "clear_editor": "エディターをクリア",
     "upload_image": "メディアアップロード",
     "upload_failed": "アップロードに失敗しました",
+    "image_insert_failed": "画像の挿入に失敗しました",
+    "video_insert_failed": "動画の挿入に失敗しました",
+    "audio_insert_failed": "音声の挿入に失敗しました",
     "media_not_supported": "このコンポーザーではメディアアップロードを利用できません。",
     "nip96InvalidDestinationUrl": "NIP-96 のアップロード先 URL が無効です",
     "nip96UploadRequestBlocked": "アップロード先の応答を安全に処理できなかったため中止しました。アップロード完了は確認できません。カスタムサーバーでは直接アップロードできる URL を確認してください。",
@@ -787,6 +791,12 @@
     "copyFailed": "コピーに失敗しました"
   },
   "videoContextMenu": {
+    "delete": "削除",
+    "copyUrl": "URLをコピー",
+    "copySuccess": "URLをコピーしました",
+    "copyFailed": "コピーに失敗しました"
+  },
+  "audioContextMenu": {
     "delete": "削除",
     "copyUrl": "URLをコピー",
     "copySuccess": "URLをコピーしました",
@@ -832,6 +842,12 @@
     "not_supported": "このブラウザでは動画を再生できません。",
     "select": "動画を選択"
   },
+  "audioNode": {
+    "uploading": "音声を<wbr>アップロード中…",
+    "not_supported": "このブラウザでは音声を再生できません。",
+    "select": "音声を選択",
+    "label": "音声"
+  },
   "videoQualityLabelSuffix": "品質",
   "footerInfoDisplay": {
     "uploading": "アップロード中",
@@ -871,6 +887,7 @@
     "media": {
       "image": "[画像]",
       "video": "[動画]",
+      "audio": "[音声]",
       "reply": "[返信]",
       "quote": "[引用]"
     }

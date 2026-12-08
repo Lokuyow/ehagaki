@@ -8,7 +8,7 @@ export interface UploadedMediaItem {
     destinationId: string;
     protocol: ManagedUploadProtocol;
     serverUrl: string;
-    kind: "image" | "video";
+    kind: "image" | "video" | "audio";
     url: string | null;
     mimeType?: string;
     uploadedAt?: number;

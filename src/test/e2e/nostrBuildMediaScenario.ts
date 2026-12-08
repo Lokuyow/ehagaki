@@ -74,6 +74,6 @@ export async function checkNostrBuildMediaHelp(page: Page, testInfo: TestInfo, l
     listingSupported = true;
     await refresh.click();
     await expect(help).toHaveCount(0);
-    await expect(dialog.getByText(lang === "ja" ? "画像・動画がありません。" : "No images or videos.", { exact: true })).toBeVisible();
+    await expect(dialog.getByText(lang === "ja" ? "画像・動画・音声がありません。" : "No images, videos, or audio.", { exact: true })).toBeVisible();
     await expect(surface.getByRole("alert")).toHaveCount(0);
 }

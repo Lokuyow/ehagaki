@@ -17,6 +17,7 @@ import type {
   FileUploadManagerInterface,
   UploadDestination,
   FileSizeInfo,
+  VideoCompressionResult,
 } from "./types";
 import {
   DEFAULT_API_URL,
@@ -28,6 +29,7 @@ import { generateBlurhashForFile, createPlaceholderUrl } from "./tags/imetaTag";
 import { MimeTypeSupport } from './mimeTypeSupport';
 import { ImageCompressionService } from './imageCompressionService';
 import { createAppNostrAuthService } from './appNostrAuth';
+import { getFileMediaKind } from './utils/mediaKind';
 import { normalizeLocale } from './utils/settingsStorage';
 import { isDefaultUploadAborted } from './uploadAbortUtils';
 import { getUploadAdapter } from "./upload/uploadAdapterRegistry";
@@ -110,11 +112,8 @@ export class FileUploadManager implements FileUploadManagerInterface {
   }
 
   validateMediaFile(file: File): FileValidationResult {
-    const isImage = file.type.startsWith("image/");
-    const isVideo = file.type.startsWith("video/");
-
-    if (!isImage && !isVideo) {
-      return { isValid: false, errorMessage: "only_images_or_videos_allowed" };
+    if (!getFileMediaKind(file)) {
+      return { isValid: false, errorMessage: "unsupported_media_type" };
     }
 
     if (file.size > MAX_FILE_SIZE) {
@@ -174,7 +173,10 @@ export class FileUploadManager implements FileUploadManagerInterface {
       }
 
       // ファイルタイプに応じて適切な圧縮サービスを選択
-      const isVideo = file.type.startsWith('video/');
+      const mediaKind = getFileMediaKind(file);
+      const isVideo = mediaKind === 'video';
+      // 音声は圧縮・再エンコードせず原本をアップロードする
+      const isAudio = mediaKind === 'audio';
       const compressionService = isVideo ? this.videoCompressionService : this.imageCompressionService;
 
       // 動画圧縮の進捗コールバックを設定
@@ -183,15 +185,19 @@ export class FileUploadManager implements FileUploadManagerInterface {
       }
 
       // 画像圧縮の進捗コールバックを設定
-      if (!isVideo && callbacks?.onImageCompressionProgress) {
+      if (!isVideo && !isAudio && callbacks?.onImageCompressionProgress) {
         (this.imageCompressionService as ImageCompressionService).setProgressCallback(callbacks.onImageCompressionProgress);
       }
 
-      let compressionResult;
+      let compressionResult: VideoCompressionResult;
       try {
-        compressionResult = operation?.signal
-          ? await compressionService.compress(file, { signal: operation.signal })
-          : await compressionService.compress(file);
+        if (isAudio) {
+          compressionResult = { file, wasCompressed: false };
+        } else {
+          compressionResult = operation?.signal
+            ? await compressionService.compress(file, { signal: operation.signal })
+            : await compressionService.compress(file);
+        }
       } finally {
         if (isVideo) (this.videoCompressionService as VideoCompressionService).setProgressCallback(undefined);
         else (this.imageCompressionService as ImageCompressionService).setProgressCallback(undefined);
@@ -208,7 +214,7 @@ export class FileUploadManager implements FileUploadManagerInterface {
         return { success: false, error: 'Upload aborted by user', aborted: true };
       }
 
-      const uploadDimensions = !isVideo && (!operation?.headless || destination?.protocol === "blossom")
+      const uploadDimensions = !isVideo && !isAudio && (!operation?.headless || destination?.protocol === "blossom")
         ? await getImageDimensions(uploadFile)
         : null;
       if (this.isUploadAborted(operation?.signal)) {
@@ -218,9 +224,11 @@ export class FileUploadManager implements FileUploadManagerInterface {
       const compressedSize = uploadFile.size;
 
       // 型安全にアクセス
-      const hasCompressionSettings = isVideo
-        ? (this.videoCompressionService as VideoCompressionService).hasCompressionSettings()
-        : (this.imageCompressionService as ImageCompressionService).hasCompressionSettings();
+      const hasCompressionSettings = isAudio
+        ? false
+        : isVideo
+          ? (this.videoCompressionService as VideoCompressionService).hasCompressionSettings()
+          : (this.imageCompressionService as ImageCompressionService).hasCompressionSettings();
       sizeInfo = createFileSizeInfo(
         originalSize,
         compressedSize,

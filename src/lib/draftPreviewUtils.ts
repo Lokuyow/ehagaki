@@ -10,6 +10,7 @@ export interface DraftPreviewParts {
     firstLine: string;
     hasImage: boolean;
     hasVideo: boolean;
+    hasAudio: boolean;
 }
 
 function getCustomEmojiShortcode(element: Element): string {
@@ -36,7 +37,7 @@ function replaceCustomEmojiWithShortcodeText(container: HTMLElement, documentObj
         });
 }
 
-function hasGalleryMedia(galleryItems: MediaGalleryItem[] | undefined, type: 'image' | 'video'): boolean {
+function hasGalleryMedia(galleryItems: MediaGalleryItem[] | undefined, type: MediaGalleryItem['type']): boolean {
     return galleryItems?.some((item) => !item.isPlaceholder && item.type === type) ?? false;
 }
 
@@ -50,6 +51,7 @@ export function extractDraftPreviewParts(
 
     const hasEditorImage = container.querySelector('img:not([data-custom-emoji]):not(.custom-emoji-inline[alt])') !== null;
     const hasEditorVideo = container.querySelector('video') !== null;
+    const hasEditorAudio = container.querySelector('audio') !== null;
     const text = container.textContent || container.innerText || '';
     const firstLine = text.split('\n').filter((line) => line.trim())[0] ?? '';
 
@@ -57,6 +59,7 @@ export function extractDraftPreviewParts(
         firstLine,
         hasImage: hasEditorImage || hasGalleryMedia(galleryItems, 'image'),
         hasVideo: hasEditorVideo || hasGalleryMedia(galleryItems, 'video'),
+        hasAudio: hasEditorAudio || hasGalleryMedia(galleryItems, 'audio'),
     };
 }
 
@@ -66,7 +69,7 @@ export function generateDraftPreview(
     replyQuoteData?: DraftReplyQuoteData,
     channelData?: DraftChannelData,
 ): string {
-    const { firstLine, hasImage, hasVideo } = extractDraftPreviewParts(
+    const { firstLine, hasImage, hasVideo, hasAudio } = extractDraftPreviewParts(
         htmlContent,
         galleryItems,
         document,
@@ -77,12 +80,15 @@ export function generateDraftPreview(
 
     let imageLabel = '[画像]';
     let videoLabel = '[動画]';
+    let audioLabel = '[音声]';
     try {
         imageLabel = t('draft.media.image') || (loc.startsWith('ja') ? '[画像]' : '[Image]');
         videoLabel = t('draft.media.video') || (loc.startsWith('ja') ? '[動画]' : '[Video]');
+        audioLabel = t('draft.media.audio') || (loc.startsWith('ja') ? '[音声]' : '[Audio]');
     } catch {
         imageLabel = loc.startsWith('ja') ? '[画像]' : '[Image]';
         videoLabel = loc.startsWith('ja') ? '[動画]' : '[Video]';
+        audioLabel = loc.startsWith('ja') ? '[音声]' : '[Audio]';
     }
 
     let replyLabel = '[返信]';
@@ -113,6 +119,7 @@ export function generateDraftPreview(
     if (channelContext?.name) mediaLabels.push(`#${channelContext.name}`);
     if (hasImage) mediaLabels.push(imageLabel);
     if (hasVideo) mediaLabels.push(videoLabel);
+    if (hasAudio) mediaLabels.push(audioLabel);
     const mediaText = mediaLabels.join('');
 
     if (firstLine) {

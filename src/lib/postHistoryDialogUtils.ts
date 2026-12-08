@@ -58,7 +58,7 @@ export type PostHistoryPreviewContent = {
     emojiUrls: string[];
 };
 
-export type PostHistoryDisplayMediaKind = "image" | "video" | "other";
+export type PostHistoryDisplayMediaKind = "image" | "video" | "audio" | "other";
 
 export type PostHistoryResolvedMedia = PostHistoryRecord["media"][number] & {
     id: string;
@@ -70,6 +70,7 @@ export type PostHistoryMediaLayout = {
     items: PostHistoryResolvedMedia[];
     images: PostHistoryResolvedMedia[];
     videos: PostHistoryResolvedMedia[];
+    audios: PostHistoryResolvedMedia[];
     others: PostHistoryResolvedMedia[];
     fullscreenMediaItems: FullscreenMediaItem[];
 };
@@ -338,9 +339,7 @@ export function resolvePostHistoryMedia(
             url: normalizedUrl,
             id: normalizedUrl,
             normalizedUrl,
-            kind: inferredKind === "image" || inferredKind === "video"
-                ? inferredKind
-                : "other",
+            kind: inferredKind === "unknown" ? "other" : inferredKind,
         });
     }
 
@@ -430,12 +429,14 @@ export function buildPostHistoryMediaLayout(
     const items = resolvePostHistoryMedia(media);
     const images = items.filter((item) => item.kind === "image");
     const videos = items.filter((item) => item.kind === "video");
+    const audios = items.filter((item) => item.kind === "audio");
     const others = items.filter((item) => item.kind === "other");
 
     return {
         items,
         images,
         videos,
+        audios,
         others,
         fullscreenMediaItems: buildPostHistoryFullscreenMediaItems(images),
     };

@@ -6,6 +6,7 @@
     import { evictUploadMediaImages } from "../lib/uploadMediaImageCacheClient";
     import { inViewportAction } from "../lib/hooks/inViewportAction.svelte";
     import { resolveAppAssetUrl } from "../lib/appAssetUrl";
+    import { getAudioDisplayName } from "../lib/utils/audioDisplayName";
     import Button from "./Button.svelte";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
 
@@ -39,7 +40,7 @@
     onDestroy(() => { video?.pause(); });
 </script>
 
-<div class="preview" class:preview-active={item.kind === "video" && active}
+<div class="preview" class:preview-active={item.kind === "video" && active} class:preview-audio={item.kind === "audio"}
     class:preview-empty={!item.url || (item.kind === "image" && (failed || !visible || cacheSupported === null))}
     use:inViewportAction={{ enabled: true, rootMargin: "200px", onEnterView: () => { visible = true; } }}>
     {#if !item.url}
@@ -56,6 +57,11 @@
                 <img src={imageSrc} alt="" referrerpolicy="no-referrer" onerror={imageFailed} />
             </button>
         {/if}
+    {:else if item.kind === "audio"}
+        <div class="audio-preview">
+            <span class="audio-name">{getAudioDisplayName(item.url)}</span>
+            <audio src={item.url} controls preload="none" aria-label={getAudioDisplayName(item.url)}></audio>
+        </div>
     {:else if active}
         <video bind:this={video} use:releaseVideo src={item.url} controls playsinline preload="metadata" onended={onCloseVideo}>
             <track kind="captions" />
@@ -78,6 +84,8 @@
     .preview { position: relative; width: 100%; min-width: 0; aspect-ratio: 1; }
     /* Reserve room for close, copy, delete and native playback controls. */
     .preview-active { min-height: 204px; }
+    /* Audio spans the full row, so a short fixed height fits the name, player and overlay. */
+    .preview-audio { aspect-ratio: auto; height: 172px; }
     .preview-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
     img, video { display: block; width: 100%; height: 100%; }
     img { object-fit: cover; }
@@ -92,4 +100,15 @@
     .preview :global(button.media-video-button:hover:not(:disabled) .svg-icon) { background-color: white; }
     .preview :global(button.video-close) { position: absolute; top: 4px; right: 4px; }
     .preview :global(button.video-open) { width: 56px; height: 56px; }
+    /* Keep the name clear of the copy button and the player clear of the metadata overlay. */
+    .audio-preview {
+        position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center;
+        gap: 8px; padding: 52px 8px 64px; box-sizing: border-box; background: #181818; color: white;
+    }
+    .audio-name {
+        position: absolute; top: 8px; left: 8px; right: 52px;
+        font-size: .75rem; line-height: 1.4; overflow-wrap: anywhere;
+        display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    audio { display: block; width: 100%; min-width: 0; }
 </style>

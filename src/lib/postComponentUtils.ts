@@ -1,4 +1,5 @@
 import type { Editor as TipTapEditor } from '@tiptap/core';
+import { isEditorMediaNodeType } from './utils/mediaKind';
 
 import type {
     FullscreenMediaItem,
@@ -153,7 +154,9 @@ export function collectFullscreenMediaItems(params: {
 }): FullscreenMediaItem[] {
     if (!params.mediaFreePlacement) {
         return params.galleryItems
-            .filter((item) => !item.isPlaceholder)
+            // 音声は全画面ビューアーの対象外
+            .filter((item): item is MediaGalleryItem & { type: FullscreenMediaItem['type'] } =>
+                !item.isPlaceholder && item.type !== 'audio')
             .map((item) => {
                 const dimensions = resolveMediaDimensions({
                     dim: item.dim,
@@ -239,7 +242,7 @@ function collectTransferableEditorMediaNodes(
 
     currentEditor.state.doc.descendants((node, pos) => {
         if (
-            (node.type.name === 'image' || node.type.name === 'video') &&
+            isEditorMediaNodeType(node.type.name) &&
             !node.attrs.isPlaceholder
         ) {
             mediaNodes.push({ node, pos });
@@ -271,7 +274,7 @@ export function moveEditorMediaToGallery(params: {
 
         params.addGalleryItem({
             id: params.createMediaItemId(),
-            type: node.type.name as 'image' | 'video',
+            type: node.type.name as MediaGalleryItem['type'],
             src,
             isPlaceholder: false,
             blurhash: node.attrs.blurhash ?? undefined,
@@ -343,6 +346,18 @@ export function moveGalleryMediaToEditor(params: {
             const videoNode = schema.nodes.video.create({ src });
             transaction = transaction.insert(insertPos, videoNode);
             insertPos += videoNode.nodeSize;
+            movedItemIds.push(item.id);
+        } else if (item.type === 'audio' && schema.nodes.audio) {
+            const audioNode = schema.nodes.audio.create({
+                src,
+                size: item.size ?? null,
+                uploadProtocol: item.uploadProtocol ?? null,
+                m: item.mimeType ?? null,
+                ox: item.ox ?? null,
+                x: item.x ?? null,
+            });
+            transaction = transaction.insert(insertPos, audioNode);
+            insertPos += audioNode.nodeSize;
             movedItemIds.push(item.id);
         } else {
             return;

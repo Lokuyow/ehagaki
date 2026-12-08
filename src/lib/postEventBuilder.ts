@@ -1,7 +1,7 @@
 import { startRelayPublish, type RelayPublishTask } from "./relay/publish";
 import type { RelayOperation } from "./relay/operation";
 import { type EventSigner, type RxNostr } from "rx-nostr";
-import { ALLOWED_IMAGE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS } from "./constants";
+import { ALLOWED_AUDIO_EXTENSIONS, ALLOWED_IMAGE_EXTENSIONS, ALLOWED_VIDEO_EXTENSIONS } from "./constants";
 import { RelayConfigUtils } from "./relayConfigUtils";
 import type {
     ChannelContextState,
@@ -21,7 +21,7 @@ export function trimTrailingNewlineAfterMedia(content: string): string {
     if (!content.endsWith('\n')) return content;
 
     // メディア拡張子のパターンを作成
-    const mediaExtensions = [...ALLOWED_IMAGE_EXTENSIONS, ...ALLOWED_VIDEO_EXTENSIONS];
+    const mediaExtensions = [...ALLOWED_IMAGE_EXTENSIONS, ...ALLOWED_VIDEO_EXTENSIONS, ...ALLOWED_AUDIO_EXTENSIONS];
     const escapedExtensions = mediaExtensions.map(ext => ext.replace('.', '\\.'));
     const extensionPattern = escapedExtensions.join('|');
 

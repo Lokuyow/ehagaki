@@ -3,6 +3,7 @@ import {
     ALLOWED_PROTOCOLS,
     ALLOWED_IMAGE_EXTENSIONS,
     ALLOWED_VIDEO_EXTENSIONS,
+    ALLOWED_AUDIO_EXTENSIONS,
 } from '../constants';
 import {
     isHttpUrlOuterOpeningBracket,
@@ -25,6 +26,11 @@ export function isValidImageExtension(pathname: string): boolean {
 export function isValidVideoExtension(pathname: string): boolean {
     const lower = pathname.toLowerCase();
     return ALLOWED_VIDEO_EXTENSIONS.some(ext => lower.endsWith(ext));
+}
+
+export function isValidAudioExtension(pathname: string): boolean {
+    const lower = pathname.toLowerCase();
+    return ALLOWED_AUDIO_EXTENSIONS.some(ext => lower.endsWith(ext));
 }
 
 export function validateAndNormalizeUrl(url: string): string | null {
@@ -58,6 +64,19 @@ export function validateAndNormalizeVideoUrl(url: string): string | null {
     try {
         const u = new URL(baseUrl);
         if (!isValidVideoExtension(u.pathname)) return null;
+        return baseUrl;
+    } catch {
+        return null;
+    }
+}
+
+export function validateAndNormalizeAudioUrl(url: string): string | null {
+    const baseUrl = validateAndNormalizeUrl(url);
+    if (!baseUrl) return null;
+
+    try {
+        const u = new URL(baseUrl);
+        if (!isValidAudioExtension(u.pathname)) return null;
         return baseUrl;
     } catch {
         return null;
