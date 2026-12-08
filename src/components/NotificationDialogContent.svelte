@@ -20,6 +20,7 @@
     import PostHistoryReactionDetails from './PostHistoryReactionDetails.svelte';
     import { buildPostHistoryReactionReadModel, type PostHistoryReactionReadModel } from '../lib/postHistoryReactionReadModel';
     import { usePostHistoryEmojiState } from '../lib/hooks/usePostHistoryEmojiState.svelte';
+    import { buildEmojiUrlPreviewIndex, collectPreviewEventIdsForEmojiUrls } from '../lib/postPreviewEmojiIndex';
     import { usePostHistoryPreviewCollapse } from '../lib/hooks/usePostHistoryPreviewCollapse.svelte';
     import { notificationRepository, type NotificationRecord } from '../lib/storage/notificationRepository';
     import { notificationType } from '../lib/notification';
@@ -123,28 +124,10 @@
         ...Object.values(interactions.previews).flatMap(entry => entry.emojiUrls),
     ])].join('\n'));
     const emojiUrls = $derived(emojiUrlKey ? emojiUrlKey.split('\n') : []);
-    const previewEventIdsByEmojiUrl = $derived.by(() => {
-        const index = new Map<string, string[]>();
-        for (const entry of Object.values(interactions.previews)) {
-            for (const url of entry.emojiUrls) {
-                let eventIds = index.get(url);
-                if (!eventIds) {
-                    eventIds = [];
-                    index.set(url, eventIds);
-                }
-                eventIds.push(entry.eventId);
-            }
-        }
-        return index;
-    });
+    const previewEventIdsByEmojiUrl = $derived(buildEmojiUrlPreviewIndex(Object.values(interactions.previews)));
     const emoji = usePostHistoryEmojiState({ getShow: () => show && !invalidated, getEmojiUrls: () => emojiUrls,
         onStateChanged: (changedUrls) => {
-            const affectedEventIds = new Set<string>();
-            for (const url of changedUrls) {
-                const eventIds = previewEventIdsByEmojiUrl.get(url);
-                if (!eventIds) continue;
-                for (const eventId of eventIds) affectedEventIds.add(eventId);
-            }
+            const affectedEventIds = collectPreviewEventIdsForEmojiUrls(previewEventIdsByEmojiUrl, changedUrls);
             if (affectedEventIds.size > 0) void previewCollapse.remeasure(affectedEventIds);
         } });
     interactions.setPreviewSupport({ previewRef: previewCollapse.previewRef, isPostExpanded: previewCollapse.isPostExpanded,

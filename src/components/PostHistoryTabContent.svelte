@@ -47,6 +47,10 @@
     import { usePostHistoryChannelDisplay } from "../lib/hooks/usePostHistoryChannelDisplay.svelte";
     import { usePostHistoryCopyNevent } from "../lib/hooks/usePostHistoryCopyNevent.svelte";
     import { usePostHistoryEmojiState } from "../lib/hooks/usePostHistoryEmojiState.svelte";
+    import {
+        buildEmojiUrlPreviewIndex,
+        collectPreviewEventIdsForEmojiUrls,
+    } from "../lib/postPreviewEmojiIndex";
     import { usePostHistoryPostActionUiController } from "../lib/hooks/usePostHistoryPostActionUiController.svelte";
     import {
         usePostHistoryQuotePreviews,
@@ -778,14 +782,10 @@
         getSessionOpen: () => sessionOpen ?? active,
         getEmojiUrls: () => dialogEmojiUrls,
         onStateChanged: (changedUrls) => {
-            const affectedEventIds = new Set<string>();
-            for (const url of changedUrls) {
-                const eventIds = postEventIdsByEmojiUrl.get(url);
-                if (!eventIds) continue;
-                for (const eventId of eventIds) {
-                    affectedEventIds.add(eventId);
-                }
-            }
+            const affectedEventIds = collectPreviewEventIdsForEmojiUrls(
+                postEventIdsByEmojiUrl,
+                changedUrls,
+            );
             if (affectedEventIds.size > 0) {
                 void previewCollapse.remeasure(affectedEventIds);
             }
@@ -841,20 +841,15 @@
 
         return nextContent;
     });
-    const postEventIdsByEmojiUrl = $derived.by(() => {
-        const index = new Map<string, string[]>();
-        for (const [eventId, previewModel] of Object.entries(previewModelByEventId)) {
-            for (const url of previewModel.previewContent.emojiUrls) {
-                let eventIds = index.get(url);
-                if (!eventIds) {
-                    eventIds = [];
-                    index.set(url, eventIds);
-                }
-                eventIds.push(eventId);
-            }
-        }
-        return index;
-    });
+    // Only the post's own text is inside its collapse-measured element.
+    const postEventIdsByEmojiUrl = $derived(
+        buildEmojiUrlPreviewIndex(
+            Object.entries(previewModelByEventId).map(([eventId, previewModel]) => ({
+                eventId,
+                emojiUrls: previewModel.previewContent.emojiUrls,
+            })),
+        ),
+    );
     let headingStatusMessageKey = $derived(
         history.isRefetchingAroundCurrentView
             ? null

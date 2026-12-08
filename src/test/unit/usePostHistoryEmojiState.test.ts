@@ -245,6 +245,40 @@ describe("usePostHistoryEmojiState", () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    it("表示を保ったままの suspend 後も読み込み中だった URL を再同期する", async () => {
+        mocks.preload.mockReturnValue(new Promise(() => undefined));
+        let emojiState: EmojiState | undefined;
+        render(PostHistoryEmojiStateHarness, {
+            props: { urls: [URL_A], onReady: (state: EmojiState) => { emojiState = state; } },
+        });
+        await settle();
+        expect(mocks.preload).toHaveBeenCalledTimes(1);
+
+        emojiState?.suspend();
+        await settle();
+
+        expect(emojiState?.emojiLoadStateByUrl[URL_A]).toBe("loading");
+        expect(mocks.preload).toHaveBeenCalledTimes(2);
+    });
+
+    it("表示を保ったままの resetState 後も URL を読み込み直す", async () => {
+        mocks.preload.mockResolvedValue({ ready: true, width: 10, height: 10, aspectRatio: 1 });
+        let emojiState: EmojiState | undefined;
+        render(PostHistoryEmojiStateHarness, {
+            props: { urls: [URL_A], onReady: (state: EmojiState) => { emojiState = state; } },
+        });
+        await settle();
+        runBatch();
+        await settle();
+        expect(emojiState?.emojiLoadStateByUrl[URL_A]).toBe("ready");
+
+        emojiState?.resetState();
+        await settle();
+
+        expect(emojiState?.emojiLoadStateByUrl[URL_A]).toBe("loading");
+        expect(mocks.preload).toHaveBeenCalledTimes(2);
+    });
+
     it("保留中の結果は suspend で破棄する", async () => {
         const loadA = deferred<PreloadedCustomEmojiImageResult>();
         mocks.preload.mockReturnValue(loadA.promise);

@@ -90,8 +90,6 @@
     let bodyLoadController: AbortController | undefined;
     let payloadEmojiStates = $state<Record<string, PostContentEmojiLoadState>>({});
     let payloadEmojiMeta = $state<Record<string, PostContentEmojiImageMeta>>({});
-    let hasPayloadEmojiStates = $state(false);
-    let hasPayloadEmojiMeta = $state(false);
     let isContentWarningRevealed = $derived(
         contentWarningEventId === undefined
             ? contentWarningRevealedWithoutEventId
@@ -108,8 +106,6 @@
         sensitiveBodyFailed = false;
         payloadEmojiStates = {};
         payloadEmojiMeta = {};
-        hasPayloadEmojiStates = false;
-        hasPayloadEmojiMeta = false;
     }
     let previousEventId: string | undefined;
     let previousLoader: SensitiveBodyLoader | undefined;
@@ -160,19 +156,15 @@
         for (const url of urls) {
             if (untrack(() => payloadEmojiStates[url]) || emojiLoadStateByUrl[url] === "ready") continue;
             payloadEmojiStates = { ...untrack(() => payloadEmojiStates), [url]: "loading" };
-            hasPayloadEmojiStates = true;
             void loadEmoji(url).then((result) => {
                 if (generation !== sensitiveBodyLoadGeneration) return;
                 payloadEmojiStates = { ...payloadEmojiStates, [url]: result.ready ? "ready" : "failed" };
-                hasPayloadEmojiStates = true;
                 if (result.ready && result.aspectRatio) {
                     payloadEmojiMeta = { ...payloadEmojiMeta, [url]: { aspectRatio: result.aspectRatio } };
-                    hasPayloadEmojiMeta = true;
                 }
             }).catch(() => {
                 if (generation === sensitiveBodyLoadGeneration) {
                     payloadEmojiStates = { ...payloadEmojiStates, [url]: "failed" };
-                    hasPayloadEmojiStates = true;
                 }
             });
         }
@@ -210,22 +202,21 @@
         }
     }
 
-    const hasPreviewEmoji = $derived(
-        displayModel.previewContent.emojiUrls.length > 0,
-    );
+    // Cards without emoji never read the shared emoji maps, and the shared maps
+    // are passed through as-is unless a revealed CW payload loaded its own emoji.
+    function mergePayloadEmojiRecord<T>(
+        shared: Record<string, T | undefined>,
+        payload: Record<string, T>,
+        empty: Record<string, T | undefined>,
+    ): Record<string, T | undefined> {
+        if (displayModel.previewContent.emojiUrls.length === 0) return empty;
+        return Object.keys(payload).length > 0 ? { ...shared, ...payload } : shared;
+    }
     const effectiveEmojiLoadStateByUrl = $derived(
-        !hasPreviewEmoji
-            ? EMPTY_EMOJI_LOAD_STATE
-            : hasPayloadEmojiStates
-              ? { ...emojiLoadStateByUrl, ...payloadEmojiStates }
-              : emojiLoadStateByUrl,
+        mergePayloadEmojiRecord(emojiLoadStateByUrl, payloadEmojiStates, EMPTY_EMOJI_LOAD_STATE),
     );
     const effectiveEmojiImageMetaByUrl = $derived(
-        !hasPreviewEmoji
-            ? EMPTY_EMOJI_IMAGE_META
-            : hasPayloadEmojiMeta
-              ? { ...emojiImageMetaByUrl, ...payloadEmojiMeta }
-              : emojiImageMetaByUrl,
+        mergePayloadEmojiRecord(emojiImageMetaByUrl, payloadEmojiMeta, EMPTY_EMOJI_IMAGE_META),
     );
 
     const presentation = $derived.by(() => {

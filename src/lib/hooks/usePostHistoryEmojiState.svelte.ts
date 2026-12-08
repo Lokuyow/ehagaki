@@ -30,8 +30,9 @@ export function usePostHistoryEmojiState({
     const emojiImageMetaByUrl = $state<
         Record<string, EmojiImageMetaSnapshot | undefined>
     >({});
-    let resetRevision = $state(0);
-    let nextResetRevision = 0;
+    // The load-state sync effect reads the state untracked, so suspend() and
+    // resetState() bump this to make it re-sync the URLs they cleared.
+    let syncRevision = $state(0);
     let generation = 0;
     let abort = new AbortController();
     const loadingEmojiUrls = new Set<string>();
@@ -271,6 +272,14 @@ export function usePostHistoryEmojiState({
         pendingImageMeta = {};
     }
 
+    // Callers may invoke suspend()/resetState() from their own effects, so the
+    // increment must not subscribe them to syncRevision.
+    function requestResync(): void {
+        untrack(() => {
+            syncRevision++;
+        });
+    }
+
     function suspend(): void {
         generation++; abort.abort(); abort = new AbortController();
         discardPendingLoadResults();
@@ -283,6 +292,7 @@ export function usePostHistoryEmojiState({
                 }
             }
         });
+        requestResync();
     }
     function resetState(): void {
         generation++; abort.abort(); abort = new AbortController();
@@ -294,7 +304,7 @@ export function usePostHistoryEmojiState({
         });
         loadingEmojiUrls.clear();
         hydrationRequestedUrls.clear();
-        resetRevision = ++nextResetRevision;
+        requestResync();
     }
 
     $effect(() => {
@@ -312,7 +322,7 @@ export function usePostHistoryEmojiState({
             return;
         }
 
-        resetRevision;
+        syncRevision;
         const urls = emojiUrls;
         const { pendingUrls, changedUrls } = untrack(() =>
             syncEmojiLoadState(urls),
