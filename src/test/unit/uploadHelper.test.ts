@@ -1182,7 +1182,7 @@ describe("uploadHelper integration", () => {
                     true
                 );
                 expect(result).toEqual([]);
-                expect(showUploadError).toHaveBeenCalledWith("画像の挿入に失敗しました");
+                expect(showUploadError).toHaveBeenCalledWith("postComponent.image_insert_failed");
             });
 
             it("replaces empty paragraph with image if doc is only empty paragraph", () => {

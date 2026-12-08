@@ -17,6 +17,16 @@ import { getFileMediaKind, type MediaKind } from '../utils/mediaKind';
 // 共通プライベートヘルパー
 // ============================================================
 
+function translateInsertFailure(mediaKind: MediaKind): string {
+    const key = `postComponent.${mediaKind}_insert_failed`;
+    try {
+        return get(_)(key);
+    } catch {
+        // ロケール未初期化時はキーをそのまま返す
+        return key;
+    }
+}
+
 /** アップロード結果に対応するプレースホルダーを検索する */
 function findMatchedPlaceholder(
     remainingPlaceholders: PlaceholderEntry[],
@@ -528,7 +538,7 @@ export function insertPlaceholdersIntoEditor(
                     insertPos: currentInsertPos, docSize: state.doc.content.size
                 });
             }
-            showUploadError(get(_)(`postComponent.${mediaKind}_insert_failed`));
+            showUploadError(translateInsertFailure(mediaKind));
         }
     });
 

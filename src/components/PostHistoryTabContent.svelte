@@ -170,7 +170,7 @@
         if (!closing) historyViewport.saveCurrentSessionScrollAnchor();
         suspended = true;
         // The tab stays mounted while hidden, so stop any audio/video the user started.
-        historyContainer?.querySelectorAll("audio, video").forEach((media) => media.pause());
+        historyContainer?.querySelectorAll<HTMLMediaElement>("audio, video").forEach((media) => media.pause());
         activationEpoch++;
         surroundingPostsNavigationRequestId++;
         repostUiGeneration++;
