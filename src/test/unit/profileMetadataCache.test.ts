@@ -13,6 +13,7 @@ import type {
 import type { ProfileRecord } from "../../lib/storage/ehagakiDb";
 import type { ProfileData } from "../../lib/types";
 import { createProfileData } from "../profileTestUtils";
+import { observeReactiveProfileEntry } from "../helpers/profileMetadataCacheReactivityHarness.svelte";
 
 const repositoryMock = vi.hoisted(() => ({
     get: vi.fn(),
@@ -1829,5 +1830,183 @@ describe("profileMetadataCache", () => {
                 ],
             }),
         );
+    });
+
+    describe("edge cases locked before the reactivity and batch-persistence refactor", () => {
+        function pubkeyAt(index: number): string {
+            return (index + 1).toString(16).padStart(64, "0");
+        }
+
+        it("re-runs an effect reading one pubkey with the latest entry and keeps it stable for unrelated updates", async () => {
+            const observer = observeReactiveProfileEntry(pubkey, profileMetadataCache.getReactiveEntry);
+            try {
+                expect(observer.latest()).toBeNull();
+
+                repositoryMock.bulkGetRecords.mockResolvedValueOnce([createProfileRecord(pubkey, { name: "Stored A" })]);
+                await profileMetadataCache.getCachedProfiles([pubkey]);
+                const storedEntry = observer.latest();
+                expect(storedEntry).toMatchObject({ status: "hit", persistence: "persisted", profile: { name: "Stored A" } });
+
+                repositoryMock.bulkGetRecords.mockResolvedValueOnce([createProfileRecord(otherPubkey, { name: "Stored B" })]);
+                await profileMetadataCache.getCachedProfiles([otherPubkey]);
+                expect(profileMetadataCache.getReactiveEntry(otherPubkey)?.profile).toMatchObject({ name: "Stored B" });
+                expect(observer.latest()).toBe(storedEntry);
+
+                const rxNostr = createRxNostrReturningProfile({ content: { name: "Fresh A" }, createdAt: 200 });
+                const pending = profileMetadataCache.getProfile(pubkey, { rxNostr: rxNostr as never, forceRefresh: true });
+                await flushProfileBatch();
+                await pending;
+                expect(observer.latest()).toMatchObject({ status: "hit", profile: { name: "Fresh A" } });
+
+                profileMetadataCacheInternals.resetForTests();
+                expect(observer.latest()).toBeNull();
+            } finally {
+                observer.dispose();
+            }
+        });
+
+        it("returns an empty result without repository access for empty or blank pubkey lists", async () => {
+            await expect(profileMetadataCache.getProfiles([])).resolves.toEqual({});
+            await expect(profileMetadataCache.getProfiles(["", ""])).resolves.toEqual({});
+            const abort = new AbortController();
+            abort.abort();
+            await expect(profileMetadataCache.getProfiles([pubkey], { signal: abort.signal })).resolves.toEqual({});
+
+            expect(repositoryMock.bulkGetRecords).not.toHaveBeenCalled();
+            expect(repositoryMock.get).not.toHaveBeenCalled();
+        });
+
+        it("does not publish bulk-read records when the request is aborted during the read", async () => {
+            const read = createDeferred<Array<ProfileRecord | null>>();
+            repositoryMock.bulkGetRecords.mockReturnValueOnce(read.promise);
+            const listener = vi.fn();
+            const unsubscribe = profileMetadataCache.subscribe(pubkey, listener);
+            const abort = new AbortController();
+
+            const pending = profileMetadataCache.getProfiles([pubkey], { signal: abort.signal });
+            abort.abort();
+            read.resolve([createProfileRecord(pubkey)]);
+
+            await expect(pending).resolves.toEqual({});
+            expect(profileMetadataCache.getReactiveEntry(pubkey)).toBeNull();
+            expect(listener).not.toHaveBeenCalled();
+            unsubscribe();
+        });
+
+        it("resolves every pubkey to null without single reads when the bulk read fails and no relay is available", async () => {
+            repositoryMock.bulkGetRecords.mockRejectedValueOnce(new Error("bulk read failed"));
+
+            await expect(profileMetadataCache.getProfiles([pubkey, otherPubkey], {
+                allowBackgroundRefresh: false,
+            })).resolves.toEqual({ [pubkey]: null, [otherPubkey]: null });
+            expect(repositoryMock.get).not.toHaveBeenCalled();
+            expect(profileMetadataCache.getReactiveEntry(pubkey)).toBeNull();
+        });
+
+        it("restores 500 bulk records in one read, notifying each restored subscriber once", async () => {
+            const pubkeys = Array.from({ length: 500 }, (_, index) => pubkeyAt(index));
+            repositoryMock.bulkGetRecords.mockResolvedValueOnce(pubkeys.map((pubkeyHex, index) => (
+                index % 2 === 0 ? createProfileRecord(pubkeyHex, { name: `Stored ${index}` }) : null
+            )));
+            const listener = vi.fn();
+            const unsubscribe = profileMetadataCache.subscribeProfiles(pubkeys, listener);
+
+            const result = await profileMetadataCache.getProfiles(pubkeys, { allowBackgroundRefresh: false });
+
+            expect(repositoryMock.bulkGetRecords).toHaveBeenCalledOnce();
+            expect(repositoryMock.bulkGetRecords).toHaveBeenCalledWith(pubkeys);
+            expect(repositoryMock.get).not.toHaveBeenCalled();
+            pubkeys.forEach((pubkeyHex, index) => {
+                if (index % 2 === 0) {
+                    expect(result[pubkeyHex]).toMatchObject({ name: `Stored ${index}` });
+                    expect(profileMetadataCache.getReactiveEntry(pubkeyHex)).toMatchObject({
+                        status: "hit",
+                        persistence: "persisted",
+                    });
+                } else {
+                    expect(result[pubkeyHex]).toBeNull();
+                    expect(profileMetadataCache.getReactiveEntry(pubkeyHex)).toBeNull();
+                }
+            });
+            expect(listener).toHaveBeenCalledTimes(250);
+            expect(new Set(listener.mock.calls.map(([pubkeyHex]) => pubkeyHex)).size).toBe(250);
+            unsubscribe();
+            expect(profileMetadataCacheInternals.getSubscriberCountForTests()).toBe(0);
+        });
+
+        it("persists a 50-pubkey network batch per pubkey and isolates one repository failure", async () => {
+            const pubkeys = Array.from({ length: 50 }, (_, index) => pubkeyAt(index));
+            const failingPubkey = pubkeys[17];
+            repositoryMock.bulkGetRecords.mockResolvedValue(pubkeys.map(() => null));
+            repositoryMock.upsertCandidate.mockImplementation(async (pubkeyHex: string, candidate: ProfileEventCandidate) => {
+                if (pubkeyHex === failingPubkey) throw new Error("write failed");
+                return createUpsertResult(candidate, "inserted");
+            });
+            const rxNostr = createTieredRxNostr((_relays, callIndex) =>
+                rxNostr.calls[callIndex].authors.map((author) => ({
+                    pubkey: author,
+                    content: { name: `Network ${pubkeys.indexOf(author)}` },
+                    createdAt: 100,
+                    eventId: author,
+                })),
+            );
+            const listener = vi.fn();
+            const unsubscribe = profileMetadataCache.subscribeProfiles(pubkeys, listener);
+
+            const pending = profileMetadataCache.getProfiles(pubkeys, { rxNostr: rxNostr as never });
+            await flushProfileBatch();
+            const result = await pending;
+
+            expect(rxNostr.calls).toHaveLength(1);
+            expect(rxNostr.calls[0].authors).toHaveLength(50);
+            expect(repositoryMock.upsertCandidate).toHaveBeenCalledTimes(50);
+            for (const [pubkeyHex, candidate] of repositoryMock.upsertCandidate.mock.calls as Array<[string, ProfileEventCandidate]>) {
+                expect(candidate).toMatchObject({ pubkeyHex, sourceEventId: pubkeyHex, updatedAtFromEvent: 100 });
+            }
+            pubkeys.forEach((pubkeyHex, index) => {
+                expect(result[pubkeyHex]).toMatchObject({ name: `Network ${index}` });
+                expect(profileMetadataCache.getReactiveEntry(pubkeyHex)?.persistence)
+                    .toBe(pubkeyHex === failingPubkey ? "temporary" : "persisted");
+            });
+            expect(listener).toHaveBeenCalledTimes(50);
+            expect(profileMetadataCacheInternals.getPendingProfileCountForTests()).toBe(0);
+            unsubscribe();
+        });
+
+        it("does not re-notify subscribers when a refresh accepts the same displayed profile", async () => {
+            const listener = vi.fn();
+            const unsubscribe = profileMetadataCache.subscribe(pubkey, listener);
+            repositoryMock.upsertCandidate
+                .mockImplementationOnce(async (_pubkeyHex: string, candidate: ProfileEventCandidate) => createUpsertResult(candidate, "inserted"))
+                .mockImplementationOnce(async (_pubkeyHex: string, candidate: ProfileEventCandidate) => createUpsertResult(candidate, "kept-existing"));
+
+            for (let attempt = 0; attempt < 2; attempt += 1) {
+                const rxNostr = createRxNostrReturningProfile({ content: { name: "Same" }, createdAt: 100 });
+                const pending = profileMetadataCache.getProfile(pubkey, { rxNostr: rxNostr as never, forceRefresh: true });
+                await flushProfileBatch();
+                await pending;
+            }
+
+            expect(repositoryMock.upsertCandidate).toHaveBeenCalledTimes(2);
+            expect(listener).toHaveBeenCalledOnce();
+            expect(listener).toHaveBeenCalledWith(expect.objectContaining({ name: "Same" }));
+            unsubscribe();
+        });
+
+        it("drops expired entries on GC while other pubkeys stay readable", async () => {
+            repositoryMock.bulkGetRecords.mockResolvedValueOnce([createProfileRecord(pubkey, { name: "Expiring" })]);
+            await profileMetadataCache.getCachedProfiles([pubkey]);
+            vi.setSystemTime(Date.now() + profileMetadataCacheInternals.PROFILE_CACHE_GC_MS + 1);
+            repositoryMock.bulkGetRecords.mockResolvedValueOnce([createProfileRecord(otherPubkey, { name: "Fresh" })]);
+            await profileMetadataCache.getCachedProfiles([otherPubkey]);
+
+            const rxNostr = { use: vi.fn(() => { throw new Error("REQ setup failed"); }) };
+            const pending = profileMetadataCache.getProfile("c".repeat(64), { rxNostr: rxNostr as never, forceRefresh: true });
+            await flushProfileBatch();
+            await pending;
+
+            expect(profileMetadataCache.getReactiveEntry(pubkey)).toBeNull();
+            expect(profileMetadataCache.getReactiveEntry(otherPubkey)?.profile).toMatchObject({ name: "Fresh" });
+        });
     });
 });
