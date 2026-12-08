@@ -1,3 +1,27 @@
+<script module lang="ts">
+    /** 全インスタンスで共有するデコード結果キャッシュの上限件数（超過時は古い順に破棄）。 */
+    export const BLURHASH_DATA_URL_CACHE_LIMIT = 256;
+
+    const blurhashDataUrlCache = new Map<
+        string,
+        Promise<string | null> | string | null
+    >();
+
+    function setCachedBlurhashDataUrl(
+        hash: string,
+        value: Promise<string | null> | string | null,
+    ): void {
+        blurhashDataUrlCache.set(hash, value);
+        while (blurhashDataUrlCache.size > BLURHASH_DATA_URL_CACHE_LIMIT) {
+            const oldestHash = blurhashDataUrlCache.keys().next().value;
+            if (oldestHash === undefined) {
+                break;
+            }
+            blurhashDataUrlCache.delete(oldestHash);
+        }
+    }
+</script>
+
 <script lang="ts">
     import { decode } from "blurhash";
 
@@ -7,10 +31,6 @@
     }
 
     const BLURHASH_RENDER_SIZE = 32;
-    const blurhashDataUrlCache = new Map<
-        string,
-        Promise<string | null> | string | null
-    >();
 
     let { blurhash = undefined, className = "" }: Props = $props();
 
@@ -39,7 +59,7 @@
             return cached;
         }
 
-        const pending = Promise.resolve()
+        const pending: Promise<string | null> = Promise.resolve()
             .then(() => {
                 const canvas = document.createElement("canvas");
                 canvas.width = BLURHASH_RENDER_SIZE;
@@ -65,11 +85,14 @@
             })
             .catch(() => null)
             .then((dataUrl) => {
-                blurhashDataUrlCache.set(normalizedHash, dataUrl);
+                // 解決前に上限超過で破棄されたエントリは再登録しない。
+                if (blurhashDataUrlCache.get(normalizedHash) === pending) {
+                    blurhashDataUrlCache.set(normalizedHash, dataUrl);
+                }
                 return dataUrl;
             });
 
-        blurhashDataUrlCache.set(normalizedHash, pending);
+        setCachedBlurhashDataUrl(normalizedHash, pending);
         return pending;
     }
 
