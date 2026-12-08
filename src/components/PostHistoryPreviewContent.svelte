@@ -54,7 +54,6 @@
         kind = undefined,
     }: Props = $props();
 
-    const emojiSlotWidthByUrl = new Map<string, number>();
     const mentionProfiles = getProfileMentionPreview();
     const externalClient = $derived({
         client: settingsStore.externalNostrClient,
@@ -104,19 +103,18 @@
                   .replace(/(\.\d*?)0+$/, "$1");
     }
 
+    // Recomputed from the current metadata so a non-square emoji whose aspect
+    // ratio arrives after the first render (or an emojiSize change) resizes
+    // its slot instead of keeping the square fallback width.
     function getEmojiSlotStyle(url: string): string {
-        let slotWidth = emojiSlotWidthByUrl.get(url);
-        if (slotWidth === undefined) {
-            const aspectRatio = emojiImageMetaByUrl[url]?.aspectRatio;
-            const hasAspectRatio =
-                typeof aspectRatio === "number" &&
-                Number.isFinite(aspectRatio) &&
-                aspectRatio > 0;
-            slotWidth = hasAspectRatio
-                ? emojiSize * aspectRatio
-                : emojiSize;
-            emojiSlotWidthByUrl.set(url, slotWidth);
-        }
+        const aspectRatio = emojiImageMetaByUrl[url]?.aspectRatio;
+        const hasAspectRatio =
+            typeof aspectRatio === "number" &&
+            Number.isFinite(aspectRatio) &&
+            aspectRatio > 0;
+        const slotWidth = hasAspectRatio
+            ? emojiSize * aspectRatio
+            : emojiSize;
 
         return [
             `width: ${formatPixelValue(slotWidth)}px;`,

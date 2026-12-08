@@ -72,6 +72,15 @@
         textOverlay = undefined,
     }: Props = $props();
 
+    const EMPTY_EMOJI_LOAD_STATE: Record<
+        string,
+        PostContentEmojiLoadState | undefined
+    > = {};
+    const EMPTY_EMOJI_IMAGE_META: Record<
+        string,
+        PostContentEmojiImageMeta | undefined
+    > = {};
+
     let contentWarningRevealedForEventId = $state<string | null>(null);
     let contentWarningRevealedWithoutEventId = $state(false);
     let sensitiveBody = $state<string | undefined>(undefined);
@@ -193,6 +202,23 @@
         }
     }
 
+    // Cards without emoji never read the shared emoji maps, and the shared maps
+    // are passed through as-is unless a revealed CW payload loaded its own emoji.
+    function mergePayloadEmojiRecord<T>(
+        shared: Record<string, T | undefined>,
+        payload: Record<string, T>,
+        empty: Record<string, T | undefined>,
+    ): Record<string, T | undefined> {
+        if (displayModel.previewContent.emojiUrls.length === 0) return empty;
+        return Object.keys(payload).length > 0 ? { ...shared, ...payload } : shared;
+    }
+    const effectiveEmojiLoadStateByUrl = $derived(
+        mergePayloadEmojiRecord(emojiLoadStateByUrl, payloadEmojiStates, EMPTY_EMOJI_LOAD_STATE),
+    );
+    const effectiveEmojiImageMetaByUrl = $derived(
+        mergePayloadEmojiRecord(emojiImageMetaByUrl, payloadEmojiMeta, EMPTY_EMOJI_IMAGE_META),
+    );
+
     const presentation = $derived.by(() => {
         switch (density) {
             case "compact":
@@ -259,8 +285,8 @@
                 <div class="post-preview-content">
                     <PostHistoryPreviewContent
                         previewContent={displayModel.previewContent}
-                        emojiLoadStateByUrl={{ ...emojiLoadStateByUrl, ...payloadEmojiStates }}
-                        emojiImageMetaByUrl={{ ...emojiImageMetaByUrl, ...payloadEmojiMeta }}
+                        emojiLoadStateByUrl={effectiveEmojiLoadStateByUrl}
+                        emojiImageMetaByUrl={effectiveEmojiImageMetaByUrl}
                         {previewCollapseAction}
                         {previewCollapseEventId}
                         {previewContentId}

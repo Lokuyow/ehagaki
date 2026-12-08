@@ -15,7 +15,7 @@ interface UsePostHistoryEmojiStateParams {
     getShow: () => boolean;
     getSessionOpen?: () => boolean;
     getEmojiUrls: () => string[];
-    onStateChanged?: () => void | Promise<void>;
+    onStateChanged?: (changedUrls: readonly string[]) => void | Promise<void>;
 }
 
 export function usePostHistoryEmojiState({
@@ -24,12 +24,15 @@ export function usePostHistoryEmojiState({
     getEmojiUrls,
     onStateChanged = () => undefined,
 }: UsePostHistoryEmojiStateParams) {
-    let emojiLoadStateByUrl = $state<
+    const emojiLoadStateByUrl = $state<
         Record<string, "loading" | "ready" | "failed" | undefined>
     >({});
-    let emojiImageMetaByUrl = $state<
+    const emojiImageMetaByUrl = $state<
         Record<string, EmojiImageMetaSnapshot | undefined>
     >({});
+    // The load-state sync effect reads the state untracked, so suspend() and
+    // resetState() bump this to make it re-sync the URLs they cleared.
+    let syncRevision = $state(0);
     let generation = 0;
     let abort = new AbortController();
     const loadingEmojiUrls = new Set<string>();
@@ -45,35 +48,52 @@ export function usePostHistoryEmojiState({
     const emojiUrlKey = $derived(getEmojiUrls().join("\n"));
     const emojiUrls = $derived(emojiUrlKey ? emojiUrlKey.split("\n") : []);
 
-    function syncEmojiLoadState(urls: string[]): string[] {
-        const nextState: Record<
-            string,
-            "loading" | "ready" | "failed" | undefined
-        > = {};
+    function notifyStateChanged(changedUrls: string[]): void {
+        if (changedUrls.length === 0 || !getShow()) {
+            return;
+        }
 
+        untrack(() => {
+            void onStateChanged(changedUrls);
+        });
+    }
+
+    function syncEmojiLoadState(urls: string[]): {
+        pendingUrls: string[];
+        changedUrls: string[];
+    } {
+        const urlSet = new Set(urls);
+        const changedUrls: string[] = [];
+
+        for (const existingUrl of Object.keys(emojiLoadStateByUrl)) {
+            if (!urlSet.has(existingUrl)) {
+                delete emojiLoadStateByUrl[existingUrl];
+                changedUrls.push(existingUrl);
+            }
+        }
+
+        const pendingUrls: string[] = [];
         for (const url of urls) {
             if (loadingEmojiUrls.has(url)) {
-                nextState[url] = "loading";
+                if (emojiLoadStateByUrl[url] !== "loading") {
+                    emojiLoadStateByUrl[url] = "loading";
+                    changedUrls.push(url);
+                }
                 continue;
             }
 
             const currentState = emojiLoadStateByUrl[url];
             if (currentState === "ready" || currentState === "failed") {
-                nextState[url] = currentState;
+                continue;
             }
-        }
 
-        const pendingUrls = urls.filter((url) => !nextState[url]);
-        for (const url of pendingUrls) {
             loadingEmojiUrls.add(url);
-            nextState[url] = "loading";
+            emojiLoadStateByUrl[url] = "loading";
+            pendingUrls.push(url);
+            changedUrls.push(url);
         }
 
-        if (!hasSameEmojiLoadState(emojiLoadStateByUrl, nextState)) {
-            emojiLoadStateByUrl = nextState;
-        }
-
-        return pendingUrls;
+        return { pendingUrls, changedUrls };
     }
 
     function toEmojiImageMetaSnapshot(
@@ -109,12 +129,11 @@ export function usePostHistoryEmojiState({
 
     function upsertEmojiImageMetaSnapshots(
         snapshots: Record<string, EmojiImageMetaSnapshot>,
-    ): void {
-        let changed = false;
-        const nextState = { ...emojiImageMetaByUrl };
+    ): string[] {
+        const changedUrls: string[] = [];
 
         for (const [url, snapshot] of Object.entries(snapshots)) {
-            const current = nextState[url];
+            const current = emojiImageMetaByUrl[url];
             if (
                 current?.width === snapshot.width
                 && current?.height === snapshot.height
@@ -123,13 +142,11 @@ export function usePostHistoryEmojiState({
                 continue;
             }
 
-            nextState[url] = snapshot;
-            changed = true;
+            emojiImageMetaByUrl[url] = snapshot;
+            changedUrls.push(url);
         }
 
-        if (changed) {
-            emojiImageMetaByUrl = nextState;
-        }
+        return changedUrls;
     }
 
     async function hydratePostHistoryEmojiImageMeta(
@@ -157,7 +174,7 @@ export function usePostHistoryEmojiState({
                 return;
             }
 
-            upsertEmojiImageMetaSnapshots(
+            const changedUrls = upsertEmojiImageMetaSnapshots(
                 Object.fromEntries(
                     foundUrls.map((url) => [
                         url,
@@ -166,6 +183,7 @@ export function usePostHistoryEmojiState({
                 ) as Record<string, EmojiImageMetaSnapshot>,
             );
             void customEmojiImageMetaRepository.touchMany(foundUrls);
+            notifyStateChanged(changedUrls);
         } catch {
             // Metadata hydration is an optimization for layout stability.
             release();
@@ -216,23 +234,25 @@ export function usePostHistoryEmojiState({
 
     function flushLoadResults(): void {
         loadResultTimer = null;
+        const changedUrlSet = new Set<string>();
         const imageMeta = pendingImageMeta;
         pendingImageMeta = {};
         if (Object.keys(imageMeta).length > 0) {
-            upsertEmojiImageMetaSnapshots(imageMeta);
+            for (const url of upsertEmojiImageMetaSnapshots(imageMeta)) {
+                changedUrlSet.add(url);
+            }
         }
 
-        let nextState: Record<string, "loading" | "ready" | "failed" | undefined> | null = null;
         for (const [url, state] of pendingLoadStates) {
             loadingEmojiUrls.delete(url);
             if (emojiLoadStateByUrl[url] !== state) {
-                nextState ??= { ...emojiLoadStateByUrl };
-                nextState[url] = state;
+                emojiLoadStateByUrl[url] = state;
+                changedUrlSet.add(url);
             }
         }
         pendingLoadStates.clear();
-        if (nextState) {
-            emojiLoadStateByUrl = nextState;
+        if (changedUrlSet.size > 0) {
+            notifyStateChanged([...changedUrlSet]);
         }
     }
 
@@ -252,17 +272,12 @@ export function usePostHistoryEmojiState({
         pendingImageMeta = {};
     }
 
-    function hasSameEmojiLoadState(
-        left: Record<string, "loading" | "ready" | "failed" | undefined>,
-        right: Record<string, "loading" | "ready" | "failed" | undefined>,
-    ): boolean {
-        const leftKeys = Object.keys(left);
-        const rightKeys = Object.keys(right);
-        if (leftKeys.length !== rightKeys.length) {
-            return false;
-        }
-
-        return leftKeys.every((key) => left[key] === right[key]);
+    // Callers may invoke suspend()/resetState() from their own effects, so the
+    // increment must not subscribe them to syncRevision.
+    function requestResync(): void {
+        untrack(() => {
+            syncRevision++;
+        });
     }
 
     function suspend(): void {
@@ -270,14 +285,26 @@ export function usePostHistoryEmojiState({
         discardPendingLoadResults();
         loadingEmojiUrls.clear();
         hydrationRequestedUrls.clear();
-        emojiLoadStateByUrl = Object.fromEntries(Object.entries(emojiLoadStateByUrl).filter(([, state]) => state !== "loading"));
+        untrack(() => {
+            for (const url of Object.keys(emojiLoadStateByUrl)) {
+                if (emojiLoadStateByUrl[url] === "loading") {
+                    delete emojiLoadStateByUrl[url];
+                }
+            }
+        });
+        requestResync();
     }
     function resetState(): void {
         generation++; abort.abort(); abort = new AbortController();
         discardPendingLoadResults();
-        emojiLoadStateByUrl = {};
+        untrack(() => {
+            for (const url of Object.keys(emojiLoadStateByUrl)) {
+                delete emojiLoadStateByUrl[url];
+            }
+        });
         loadingEmojiUrls.clear();
         hydrationRequestedUrls.clear();
+        requestResync();
     }
 
     $effect(() => {
@@ -295,20 +322,15 @@ export function usePostHistoryEmojiState({
             return;
         }
 
-        const pendingUrls = syncEmojiLoadState(emojiUrls);
+        syncRevision;
+        const urls = emojiUrls;
+        const { pendingUrls, changedUrls } = untrack(() =>
+            syncEmojiLoadState(urls),
+        );
         for (const url of pendingUrls) {
             void loadPostHistoryEmoji(url);
         }
-    });
-
-    $effect(() => {
-        if (!getShow()) {
-            return;
-        }
-
-        emojiLoadStateByUrl;
-        emojiImageMetaByUrl;
-        void onStateChanged();
+        notifyStateChanged(changedUrls);
     });
 
     $effect(() => { if (!getSessionOpen()) untrack(resetState); });

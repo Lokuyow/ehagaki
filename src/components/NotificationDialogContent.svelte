@@ -20,6 +20,7 @@
     import PostHistoryReactionDetails from './PostHistoryReactionDetails.svelte';
     import { buildPostHistoryReactionReadModel, type PostHistoryReactionReadModel } from '../lib/postHistoryReactionReadModel';
     import { usePostHistoryEmojiState } from '../lib/hooks/usePostHistoryEmojiState.svelte';
+    import { buildEmojiUrlPreviewIndex, collectPreviewEventIdsForEmojiUrls } from '../lib/postPreviewEmojiIndex';
     import { usePostHistoryPreviewCollapse } from '../lib/hooks/usePostHistoryPreviewCollapse.svelte';
     import { notificationRepository, type NotificationRecord } from '../lib/storage/notificationRepository';
     import { notificationType } from '../lib/notification';
@@ -123,8 +124,12 @@
         ...Object.values(interactions.previews).flatMap(entry => entry.emojiUrls),
     ])].join('\n'));
     const emojiUrls = $derived(emojiUrlKey ? emojiUrlKey.split('\n') : []);
+    const previewEventIdsByEmojiUrl = $derived(buildEmojiUrlPreviewIndex(Object.values(interactions.previews)));
     const emoji = usePostHistoryEmojiState({ getShow: () => show && !invalidated, getEmojiUrls: () => emojiUrls,
-        onStateChanged: () => previewCollapse.remeasure() });
+        onStateChanged: (changedUrls) => {
+            const affectedEventIds = collectPreviewEventIdsForEmojiUrls(previewEventIdsByEmojiUrl, changedUrls);
+            if (affectedEventIds.size > 0) void previewCollapse.remeasure(affectedEventIds);
+        } });
     interactions.setPreviewSupport({ previewRef: previewCollapse.previewRef, isPostExpanded: previewCollapse.isPostExpanded,
         shouldCollapsePost: previewCollapse.shouldCollapsePost, togglePostExpanded: previewCollapse.togglePostExpanded,
         get emojiLoadStateByUrl() { return emoji.emojiLoadStateByUrl; }, get emojiImageMetaByUrl() { return emoji.emojiImageMetaByUrl; } });
