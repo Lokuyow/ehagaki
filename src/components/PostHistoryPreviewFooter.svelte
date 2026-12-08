@@ -40,7 +40,8 @@
 <style>
     .post-preview-footer {
         display: grid;
-        grid-template-columns: minmax(0, 80px) minmax(144px, 1fr) 36px;
+        /* The actions keep their intrinsic width (reply+count, quote, react+count, Zap); the short date shrinks first. */
+        grid-template-columns: minmax(0, 80px) minmax(min-content, 1fr) 36px;
         align-items: stretch;
         height: 36px;
         --post-history-preview-action-icon-size: 20px;
@@ -51,7 +52,8 @@
     .post-preview-footer-container { container: post-footer / inline-size; width: 100%; min-width: 0; }
     /* Without action buttons only the date and menu remain, so they stay on one row at any width. */
     .post-preview-footer:has(> .post-preview-footer-actions:empty) { grid-template-columns: minmax(0, 1fr) 0 36px; }
-    @container post-footer (width < 320px) {
+    /* One row fits the 4-column actions (216px) plus the menu and a short date such as "2025年" down to 316px; below that the date takes its own row. */
+    @container post-footer (width < 316px) {
     .post-preview-footer:is(.post-preview-footer-compact, .post-preview-footer-regular):has(> .post-preview-footer-actions:not(:empty)) { height: 72px; padding-inline-start: 0; grid-template-columns: minmax(0, 1fr) 36px; grid-template-rows: 36px 36px; }
     .post-preview-footer:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-left { grid-column: 1 / -1; }
     .post-preview-footer:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-actions { grid-column: 1; min-width: 0; }
@@ -62,11 +64,6 @@
     }
     .post-preview-footer-regular {
         padding-inline-start: 1rem;
-    }
-
-    /* React and the count share one cell. Reserve their intrinsic width before shrinking the date. */
-    :global(.post-preview-footer:has(.reaction-compose-button)) {
-        grid-template-columns: minmax(0, 80px) minmax(min-content, 1fr) 36px;
     }
 
     :global(.post-preview-action-buttons-group:has(.reaction-compose-button)) {
