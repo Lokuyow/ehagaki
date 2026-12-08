@@ -150,6 +150,16 @@ describe("uploaded-media content", () => {
         expect(document.querySelector("article[data-media-kind='audio'] video")).toBeNull();
         expect(screen.getByRole("button", { name: "audioContextMenu.copyUrl" })).toBeTruthy();
     });
+    it("pauses playing audio when the tab is suspended", async () => {
+        const current = mocked.view.current!;
+        current.items = [...current.items, mediaItem(current.destination, "audio", "d".repeat(64))];
+        const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+        const { component } = render(UploadedMediaTabContent, { show: true });
+        const player = document.querySelector<HTMLAudioElement>("article[data-media-kind='audio'] audio")!;
+        component.suspend();
+        expect(pause.mock.contexts).toContain(player);
+        pause.mockRestore();
+    });
     it.each(["image", "video", "audio"] as const)("copies the original %s URL without opening media", async (kind) => {
         if (kind === "image") vi.mocked(supportsUploadMediaImageCache).mockResolvedValue(true);
         if (kind === "audio") mocked.view.current!.items.push(mediaItem(mocked.view.current!.destination, "audio", "d".repeat(64)));

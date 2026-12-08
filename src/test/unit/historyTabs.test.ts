@@ -233,6 +233,23 @@ describe("history tabs", () => {
         expect(tab("media").getAttribute("aria-selected")).toBe("true");
         expect(counters.posts).toBe(1);
     });
+    it("pauses posts-tab playback when switching to the media tab", async () => {
+        open();
+        await waitFor(() => expect(counters.posts).toBe(1));
+        const container = await waitFor(() => {
+            const element = document.querySelector(".post-history-container");
+            expect(element).not.toBeNull();
+            return element!;
+        });
+        const player = container.appendChild(document.createElement("audio"));
+        const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+        try {
+            await fireEvent.click(tab("media"));
+            expect(pause.mock.contexts).toContain(player);
+        } finally {
+            pause.mockRestore();
+        }
+    });
     it("does not instantiate an inactive tab when its delayed import finishes", async () => {
         const gate = createDeferred<void>(); counters.hold = gate.promise;
         open();

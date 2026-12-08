@@ -1,5 +1,7 @@
 import type { Editor as TipTapEditor } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
+import { get } from 'svelte/store';
+import { _ } from 'svelte-i18n';
 import type { PlaceholderEntry, FileUploadResponse, ImageDimensions, MediaGalleryItem, FileUploadManagerInterface } from '../types';
 import { findAndExecuteOnNode, removePlaceholderNode } from '../utils/editorNodeActions';
 import { generateSimpleUUID } from '../utils/appUtils';
@@ -526,13 +528,7 @@ export function insertPlaceholdersIntoEditor(
                     insertPos: currentInsertPos, docSize: state.doc.content.size
                 });
             }
-            showUploadError(
-                mediaKind === 'video'
-                    ? '動画の挿入に失敗しました'
-                    : mediaKind === 'audio'
-                        ? '音声の挿入に失敗しました'
-                        : '画像の挿入に失敗しました',
-            );
+            showUploadError(get(_)(`postComponent.${mediaKind}_insert_failed`));
         }
     });
 

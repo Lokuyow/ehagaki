@@ -30,6 +30,8 @@
     export function suspend() {
         if (current?.loading) lastRequestedPage = null;
         suspended = true; supportGeneration++; uiEpoch++; pending = null; activeVideo = null;
+        // The tab stays mounted while hidden, so stop any audio the user started.
+        scrollRoot?.querySelectorAll("audio").forEach((media) => media.pause());
         noticeExpired = true;
         closeFullscreen();
         management.controller.suspend();
