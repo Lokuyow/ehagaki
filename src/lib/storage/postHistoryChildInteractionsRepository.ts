@@ -2,7 +2,10 @@ import { eventRecords } from "./eventRepository";
 import Dexie from "dexie";
 import { cloneNostrEvent, isPostHistoryRawEventConsistent, isSameSignedNostrEvent } from "../postHistoryEventUtils";
 import { parsePostHistoryThreadReferences } from "../postHistoryNip10Utils";
-import { attestFullyVerifiedPostHistoryRawEvent } from "../postHistoryRawEventVerification";
+import {
+    attestFullyVerifiedPostHistoryRawEvent,
+    RAW_EVENT_VERIFICATION_RULE_VERSION,
+} from "../postHistoryRawEventVerification";
 import { matchesReactionReferenceTarget, parseReactionReference, type ReactionReferenceTarget } from "../reactionReference";
 import type { RelatedEventReference } from "../relatedEventVerification";
 import { RelayConfigUtils } from "../relayConfigUtils";
@@ -16,6 +19,9 @@ import {
 import { getPostHistoryChildWriteGeneration } from "./postHistoryLocalWriteScope";
 
 export const POST_HISTORY_REPLY_EVENT_SCHEMA_VERSION = 1;
+export const SAVED_REACTION_REPAIR_RULE_VERSION = 1;
+export const SAVED_REACTION_REPAIR_CHECKPOINT_ID =
+    `repaired.postHistory.savedReactions.v${SAVED_REACTION_REPAIR_RULE_VERSION}.rule${RAW_EVENT_VERIFICATION_RULE_VERSION}`;
 
 export interface PostHistoryChildInteractionItem {
     event: NostrEvent;
@@ -151,11 +157,21 @@ export class DexiePostHistoryChildInteractionsRepository
     }
 
     private async repairSavedReactions(): Promise<void> {
+        if ((await this.db.legacyImportState.get(SAVED_REACTION_REPAIR_CHECKPOINT_ID))?.done === true) {
+            return;
+        }
+
         // Refetch cannot repair offline/unavailable reactions or remove invalid
         // references. Reclassify the complete reaction cache before any reader
         // can observe it, including readers that start at the corrected parent.
-        await this.db.transaction("rw", this.db.events, this.db.postHistoryChildInteractions, this.db.postHistory, async () => {
+        await this.db.transaction("rw", this.db.events, this.db.postHistoryChildInteractions, this.db.postHistory, this.db.legacyImportState, async () => {
+            if ((await this.db.legacyImportState.get(SAVED_REACTION_REPAIR_CHECKPOINT_ID))?.done === true) {
+                return;
+            }
             const records = await this.db.postHistoryChildInteractions.where("kind").equals(7).toArray().then(rows => eventRecords(this.db, "postHistoryChildInteractions").hydrate(rows));
+            if (records.length === 0) {
+                return;
+            }
             const valid: Array<{ record: PostHistoryChildInteractionRecord; reference: RelatedEventReference }> = [];
             const invalidIds: string[] = [];
             for (const record of records) {
@@ -176,7 +192,9 @@ export class DexiePostHistoryChildInteractionsRepository
                 valid.push({ record, reference });
             }
             const parentIds = Array.from(new Set(valid.map(({ reference }) => reference.eventId)));
-            const parents = await eventRecords(this.db, "postHistory").bulkGet(parentIds);
+            const parents = parentIds.length > 0
+                ? await eventRecords(this.db, "postHistory").bulkGet(parentIds)
+                : [];
             const parentsById = new Map(parents.flatMap(parent => parent ? [[parent.eventId, parent] as const] : []));
             const updated: PostHistoryChildInteractionRecord[] = [];
             for (const { record, reference } of valid) {
@@ -191,6 +209,11 @@ export class DexiePostHistoryChildInteractionsRepository
             }
             if (invalidIds.length) await this.db.postHistoryChildInteractions.bulkDelete(invalidIds);
             if (updated.length) await eventRecords(this.db, "postHistoryChildInteractions").bulkPut(updated);
+            await this.db.legacyImportState.put({
+                id: SAVED_REACTION_REPAIR_CHECKPOINT_ID,
+                done: true,
+                updatedAt: this.now(),
+            });
         });
     }
 
