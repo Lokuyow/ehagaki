@@ -40,7 +40,7 @@
     onDestroy(() => { video?.pause(); });
 </script>
 
-<div class="preview" class:preview-active={item.kind === "video" && active}
+<div class="preview" class:preview-active={item.kind === "video" && active} class:preview-audio={item.kind === "audio"}
     class:preview-empty={!item.url || (item.kind === "image" && (failed || !visible || cacheSupported === null))}
     use:inViewportAction={{ enabled: true, rootMargin: "200px", onEnterView: () => { visible = true; } }}>
     {#if !item.url}
@@ -84,6 +84,8 @@
     .preview { position: relative; width: 100%; min-width: 0; aspect-ratio: 1; }
     /* Reserve room for close, copy, delete and native playback controls. */
     .preview-active { min-height: 204px; }
+    /* Audio spans the full row, so a short fixed height fits the name, player and overlay. */
+    .preview-audio { aspect-ratio: auto; height: 172px; }
     .preview-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
     img, video { display: block; width: 100%; height: 100%; }
     img { object-fit: cover; }
@@ -101,7 +103,7 @@
     /* Keep the name clear of the copy button and the player clear of the metadata overlay. */
     .audio-preview {
         position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center;
-        gap: 8px; padding: 52px 8px 60px; box-sizing: border-box; background: #181818; color: white;
+        gap: 8px; padding: 52px 8px 64px; box-sizing: border-box; background: #181818; color: white;
     }
     .audio-name {
         position: absolute; top: 8px; left: 8px; right: 52px;

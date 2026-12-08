@@ -454,6 +454,7 @@
     .server-url, .diagnostic { overflow-wrap: anywhere; font-size: .875rem; }
     .media-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
     article { position: relative; min-width: 0; align-self: start; }
+    article[data-media-kind="audio"] { grid-column: 1 / -1; }
     :global(.uploaded-media-dialog button.media-copy-button) {
         position: absolute; top: 4px; right: 4px; z-index: 1;
         width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0;
