@@ -255,6 +255,7 @@
     title={$_("zap.title")}
     description={$_("zap.description")}
     contentClass="zap-dialog"
+    overlayClass="zap-dialog-overlay"
     footerVariant="close-button"
 >
     <div class="zap-dialog-body" data-testid="zap-dialog" data-phase={phase}>
@@ -435,8 +436,16 @@
         mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
-    :global(.zap-dialog) {
+    /* Zap opens from the history, notification and target dialogs, which are
+       separate dialog roots on the same base layer. Raise it above them so its
+       overlay dims the dialog underneath. */
+    :global(.dialog-overlay.zap-dialog-overlay) {
+        z-index: 120;
+    }
+
+    :global(.dialog.zap-dialog) {
         max-width: min(420px, calc(100% - 10px));
+        z-index: 121;
     }
 
     .zap-dialog-body {

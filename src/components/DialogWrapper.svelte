@@ -28,6 +28,8 @@
         description: string;
         /** Dialog.Contentに追加するCSSクラス */
         contentClass?: string;
+        /** Dialog.Overlayに追加するCSSクラス */
+        overlayClass?: string;
         /** フッターのバリエーション: "default" = シンプル, "close-button" = 閉じるボタン付き */
         footerVariant?: "default" | "close-button";
         /** フッターにページ送りを表示するか */
@@ -83,6 +85,7 @@
         title,
         description,
         contentClass = "",
+        overlayClass = "",
         footerVariant = "default",
         showPagination = false,
         paginationLabel = "",
@@ -150,7 +153,7 @@
 <Dialog.Root bind:open onOpenChange={handleOpenChange}>
     <Dialog.Portal to={overlayTarget}>
         <Dialog.Overlay
-            class={`dialog-overlay ${isContainerLayout ? "dialog-container-layout" : ""}`}
+            class={`dialog-overlay ${overlayClass} ${isContainerLayout ? "dialog-container-layout" : ""}`}
         />
         <Dialog.Content
             bind:ref={contentRef}
