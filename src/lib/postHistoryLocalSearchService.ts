@@ -15,8 +15,18 @@ import {
 } from "./postHistoryLocalSearchRevision";
 import { getSensitivePayloadReference, verifySensitivePayloadLink } from "./sensitiveContentPayload";
 import { sensitivePayloadRepository, type SensitivePayloadRepository } from "./storage/sensitivePayloadRepository";
-import { extractPostHistoryChannelReference, isPostHistoryRawEventConsistent } from "./postHistoryEventUtils";
-import { getRepostReference, isRepostOuterKind, verifySupportedRepostTarget } from "./postRepostUtils";
+import {
+    extractPostHistoryChannelReference,
+    isPostHistoryRawEventConsistent,
+    isSignedNostrEvent,
+} from "./postHistoryEventUtils";
+import {
+    classifyRepostTargetKind,
+    getRepostReference,
+    isRepostOuterKind,
+    verifySupportedRepostTarget,
+} from "./postRepostUtils";
+import { matchesRelatedEventHints } from "./relatedEventVerification";
 import { extractPostHistoryMedia } from "./postHistoryMediaUtils";
 import type { NostrEvent } from "./types";
 
@@ -136,12 +146,179 @@ function sortTokensBySelectivity(tokens: readonly string[]): string[] {
     return Array.from(new Set(tokens)).sort((left, right) => right.length - left.length);
 }
 
-function getSearchTarget(post: PostHistoryRecord) {
+type TargetInlineMatchCache = {
+    contentLower?: string;
+    media?: ReturnType<typeof extractPostHistoryMedia> | null;
+};
+
+/**
+ * How filterBatch treats a repost whose stored target passed the structural
+ * screen, decided from the query tokens before any signature verification.
+ * - skip: some token can match no field, so the post is excluded unverified.
+ * - match-outer-only: the outer's own fields match every token and no search
+ *   text is cached, so the target is neither verified nor used.
+ * - verify-for-match: some token needs the target; exclude it if unverified.
+ * - verify-for-external: some token may need the target's sensitive payload or
+ *   uncached channel metadata; verify before looking either up.
+ * - verify-for-search-text: the outer matches every token, but the cached search
+ *   text must include a verified target; keep the post even if unverified.
+ */
+type RepostPrefilterDecision =
+    | "skip"
+    | "match-outer-only"
+    | "verify-for-match"
+    | "verify-for-external"
+    | "verify-for-search-text";
+
+/**
+ * Lightweight structural screen before running getRepostReference or Schnorr
+ * verification. This never grants searchability on its own; every candidate
+ * must still pass verifyRepostCandidateTarget before matching or driving lookups.
+ */
+function getRepostCandidateTarget(post: PostHistoryRecord): NostrEvent | null {
     if (!isRepostOuterKind(post.kind) || !post.repostTarget) return null;
+    const rawTarget = post.repostTarget.rawEvent;
+    if (!isSignedNostrEvent(rawTarget) || isRepostOuterKind(rawTarget.kind)) return null;
+    return classifyRepostTargetKind(post.kind, rawTarget.kind) === "supported" ? rawTarget : null;
+}
+
+function verifyRepostCandidateTarget(
+    post: PostHistoryRecord,
+    candidate: NostrEvent,
+): NostrEvent | null {
     const reference = getRepostReference(post);
-    const target = reference ? verifySupportedRepostTarget(post.repostTarget.rawEvent, reference)?.event : null;
+    // verifySupportedRepostTarget checks these too, but only after hashing and
+    // Schnorr verification; rejecting mismatches first keeps them cheap.
+    if (!reference || candidate.id !== reference.eventId || !matchesRelatedEventHints(candidate, reference)) {
+        return null;
+    }
+    const target = verifySupportedRepostTarget(post.repostTarget?.rawEvent, reference)?.event ?? null;
     // A reposted repost's content is opaque (embedded JSON), so it is never searched.
     return target && !isRepostOuterKind(target.kind) ? target : null;
+}
+
+function matchesOuterMetadataToken(
+    post: PostHistoryRecord,
+    kindText: string,
+    token: string,
+    relayLowerCache: Map<string, string>,
+): boolean {
+    if (
+        includesLower(post.eventId, token)
+        || kindText.includes(token)
+        || includesTagList(post.tags, token)
+    ) {
+        return true;
+    }
+    if (post.media.length > 0) {
+        for (let i = 0; i < post.media.length; i += 1) {
+            const media = post.media[i];
+            if (
+                includesLower(media.url, token)
+                || (media.alt ? includesLower(media.alt, token) : false)
+            ) {
+                return true;
+            }
+        }
+    }
+    return includesRelayList(post.relayHints, token, relayLowerCache)
+        || includesRelayList(post.acceptedRelays, token, relayLowerCache)
+        || includesRelayList(post.fetchedRelays, token, relayLowerCache);
+}
+
+function matchesTargetCoreToken(
+    target: NostrEvent,
+    token: string,
+    channelId: string | undefined,
+    cache: TargetInlineMatchCache,
+): boolean {
+    if (target.content.length > 0) {
+        if (cache.contentLower === undefined) {
+            cache.contentLower = target.content.toLowerCase();
+        }
+        if (cache.contentLower.includes(token)) return true;
+    }
+    return includesLower(target.id, token)
+        || includesLower(target.pubkey, token)
+        || includesTagList(target.tags, token)
+        || (channelId !== undefined && includesLower(channelId, token));
+}
+
+function matchesTargetMediaToken(
+    target: NostrEvent,
+    token: string,
+    cache: TargetInlineMatchCache,
+): boolean {
+    if (cache.media === undefined) {
+        cache.media = (
+            target.content.includes("://")
+            || target.tags.some((tag) => tag[0] === "imeta")
+        )
+            ? extractPostHistoryMedia(target)
+            : null;
+    }
+    if (!cache.media) return false;
+    for (let i = 0; i < cache.media.length; i += 1) {
+        const media = cache.media[i];
+        if (
+            includesLower(media.url, token)
+            || (media.alt ? includesLower(media.alt, token) : false)
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function classifyRepostCandidate(
+    post: PostHistoryRecord,
+    candidate: NostrEvent,
+    searchTokens: readonly string[],
+    channelMetadataById: Map<string, CachedChannelMetadataText | null>,
+    relayLowerCache: Map<string, string>,
+    needsSearchText: boolean,
+): RepostPrefilterDecision {
+    const kindText = String(post.kind);
+    const candidateChannelId = extractPostHistoryChannelReference(candidate).channelEventId;
+    const hasUncachedChannelMeta =
+        candidateChannelId !== undefined && !channelMetadataById.has(candidateChannelId);
+    const cachedChannelMeta =
+        candidateChannelId !== undefined ? (channelMetadataById.get(candidateChannelId) ?? null) : null;
+    const targetCache: TargetInlineMatchCache = {};
+    let hasSensitiveRef: boolean | undefined;
+    let allMatchedByOuter = true;
+
+    for (let t = 0; t < searchTokens.length; t += 1) {
+        const token = searchTokens[t];
+        if (matchesOuterMetadataToken(post, kindText, token, relayLowerCache)) {
+            continue;
+        }
+        allMatchedByOuter = false;
+
+        if (matchesTargetCoreToken(candidate, token, candidateChannelId, targetCache)) {
+            continue;
+        }
+        if (
+            cachedChannelMeta !== null
+            && (cachedChannelMeta.nameLower.includes(token) || cachedChannelMeta.aboutLower.includes(token))
+        ) {
+            continue;
+        }
+        if (matchesTargetMediaToken(candidate, token, targetCache)) {
+            continue;
+        }
+
+        // Only data looked up after verification could still match this token.
+        if (hasUncachedChannelMeta) return "verify-for-external";
+        hasSensitiveRef ??= getSensitivePayloadReference(candidate) !== null
+            && isPostHistoryRawEventConsistent(post.rawEvent, post);
+        return hasSensitiveRef ? "verify-for-external" : "skip";
+    }
+
+    if (allMatchedByOuter) {
+        return needsSearchText ? "verify-for-search-text" : "match-outer-only";
+    }
+    return "verify-for-match";
 }
 
 function getSearchChannelId(post: PostHistoryRecord, target: NostrEvent | null | undefined) {
@@ -214,8 +391,7 @@ function matchesPost(
     const kindText = String(post.kind);
     let contentLower: string | undefined;
     let sensitiveBodyLower: string | undefined;
-    let targetContentLower: string | undefined;
-    let targetMedia: ReturnType<typeof extractPostHistoryMedia> | undefined;
+    const targetCache: TargetInlineMatchCache = {};
 
     for (let t = 0; t < searchTokens.length; t += 1) {
         const token = searchTokens[t];
@@ -230,39 +406,12 @@ function matchesPost(
             if (sensitiveBodyLower.includes(token)) matched = true;
         }
         if (!matched && target) {
-            if (target.content.length > 0) {
-                if (targetContentLower === undefined) targetContentLower = target.content.toLowerCase();
-                if (targetContentLower.includes(token)) matched = true;
-            }
-            if (!matched && (
-                includesLower(target.id, token)
-                || includesLower(target.pubkey, token)
-                || includesTagList(target.tags, token)
-            )) {
-                matched = true;
-            }
-        }
-        if (!matched && (
-            includesLower(post.eventId, token)
-            || kindText.includes(token)
-            || includesTagList(post.tags, token)
-        )) {
+            matched = matchesTargetCoreToken(target, token, channelId, targetCache);
+        } else if (!matched && channelId && includesLower(channelId, token)) {
             matched = true;
         }
-        if (!matched && post.media.length > 0) {
-            for (let i = 0; i < post.media.length; i += 1) {
-                const media = post.media[i];
-                if (
-                    includesLower(media.url, token)
-                    || (media.alt ? includesLower(media.alt, token) : false)
-                ) {
-                    matched = true;
-                    break;
-                }
-            }
-        }
-        if (!matched && channelId && includesLower(channelId, token)) {
-            matched = true;
+        if (!matched) {
+            matched = matchesOuterMetadataToken(post, kindText, token, relayLowerCache);
         }
         if (!matched && channelMetadata && (
             channelMetadata.nameLower.includes(token)
@@ -270,28 +419,8 @@ function matchesPost(
         )) {
             matched = true;
         }
-        if (!matched && (
-            includesRelayList(post.relayHints, token, relayLowerCache)
-            || includesRelayList(post.acceptedRelays, token, relayLowerCache)
-            || includesRelayList(post.fetchedRelays, token, relayLowerCache)
-        )) {
-            matched = true;
-        }
-        if (!matched && target && (
-            target.content.includes("://")
-            || target.tags.some((tag) => tag[0] === "imeta")
-        )) {
-            if (targetMedia === undefined) targetMedia = extractPostHistoryMedia(target);
-            for (let i = 0; i < targetMedia.length; i += 1) {
-                const media = targetMedia[i];
-                if (
-                    includesLower(media.url, token)
-                    || (media.alt ? includesLower(media.alt, token) : false)
-                ) {
-                    matched = true;
-                    break;
-                }
-            }
+        if (!matched && target) {
+            matched = matchesTargetMediaToken(target, token, targetCache);
         }
 
         if (!matched) return false;
@@ -567,37 +696,59 @@ export class PostHistoryLocalSearchService {
         channelMetadataById: Map<string, CachedChannelMetadataText | null>,
         relayLowerCache: Map<string, string>,
     ): Promise<BatchMatchResult> {
-        let targets: Map<string, NostrEvent | null | undefined> | null = null;
+        // Keyed by batch index: a verified target, or null to exclude the post.
+        // Reposts missing from the map are matched on their outer fields only.
+        let repostTargets: Map<number, NostrEvent | null> | null = null;
         const structures: SensitivePayloadCandidate[] = [];
         const uncachedChannelIds = new Set<string>();
+        const needsSearchText = entry.searchTexts !== null;
+
+        /** Queue lookups for the post's own event, or for a repost's verified target. */
+        const queueLookups = (
+            post: PostHistoryRecord,
+            verifiedTarget: NostrEvent | null,
+            channelId: string | undefined,
+        ) => {
+            const reference = getSensitivePayloadReference(verifiedTarget ?? post);
+            if (reference && isPostHistoryRawEventConsistent(post.rawEvent, post)) {
+                structures.push({
+                    structure: verifiedTarget ?? post.rawEvent,
+                    payloadId: reference.eventId,
+                    historyEventId: post.eventId,
+                });
+            }
+            if (channelId && !channelMetadataById.has(channelId)) {
+                uncachedChannelIds.add(channelId);
+            }
+        };
 
         for (let i = 0; i < posts.length; i += 1) {
             const post = posts[i];
-            const repost = isRepostOuterKind(post.kind);
-            const target = repost ? getSearchTarget(post) : undefined;
-            if (target) {
-                if (!targets) targets = new Map();
-                targets.set(post.eventId, target);
+            if (!isRepostOuterKind(post.kind)) {
+                queueLookups(post, null, post.channelEventId);
+                continue;
             }
 
-            const candidateStructure = repost ? target : post;
-            if (candidateStructure) {
-                const reference = getSensitivePayloadReference(candidateStructure);
-                if (reference && isPostHistoryRawEventConsistent(post.rawEvent, post)) {
-                    const structure = repost ? target! : (post.rawEvent as NostrEvent);
-                    structures.push({
-                        structure,
-                        payloadId: reference.eventId,
-                        historyEventId: post.eventId,
-                    });
-                }
-            }
+            const candidate = getRepostCandidateTarget(post);
+            if (!candidate) continue;
 
-            const channelId = repost
-                ? (target ? extractPostHistoryChannelReference(target).channelEventId : undefined)
-                : post.channelEventId;
-            if (channelId && !channelMetadataById.has(channelId)) {
-                uncachedChannelIds.add(channelId);
+            const decision = classifyRepostCandidate(
+                post,
+                candidate,
+                searchTokens,
+                channelMetadataById,
+                relayLowerCache,
+                needsSearchText,
+            );
+            if (decision === "match-outer-only") continue;
+
+            const target = decision === "skip" ? null : verifyRepostCandidateTarget(post, candidate);
+            if (!target && decision === "verify-for-search-text") continue;
+            repostTargets ??= new Map();
+            repostTargets.set(i, target);
+
+            if (target && (decision === "verify-for-external" || needsSearchText)) {
+                queueLookups(post, target, extractPostHistoryChannelReference(target).channelEventId);
             }
         }
 
@@ -637,7 +788,7 @@ export class PostHistoryLocalSearchService {
             posts,
             searchTokens,
             channelMetadataById,
-            targets,
+            repostTargets,
             bodyByStructureId,
             relayLowerCache,
         );
@@ -648,15 +799,16 @@ export class PostHistoryLocalSearchService {
         posts: PostHistoryRecord[],
         searchTokens: readonly string[],
         channelMetadataById: Map<string, CachedChannelMetadataText | null>,
-        targets: Map<string, NostrEvent | null | undefined> | null,
+        repostTargets: Map<number, NostrEvent | null> | null,
         bodyByStructureId: Map<string, string> | null,
         relayLowerCache: Map<string, string>,
     ): BatchMatchResult {
         const matches: PostHistoryRecord[] = [];
         let matchSearchTexts: string[] | null = entry.searchTexts !== null ? [] : null;
         for (let i = 0; i < posts.length; i += 1) {
+            const target = repostTargets?.get(i);
+            if (target === null) continue;
             const post = posts[i];
-            const target = targets ? targets.get(post.eventId) : undefined;
             const channelId = getSearchChannelId(post, target);
             const channelMetadata = channelId
                 ? channelMetadataById.get(channelId) ?? null
