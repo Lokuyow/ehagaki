@@ -7,7 +7,7 @@ import QuotePreviewsHarness from './fixtures/QuotePreviewsHarness.svelte';
 import { createPostHistoryRelatedTargetResolver } from '../../lib/postHistoryRelatedTargetResolver.svelte';
 import { repostTargetToPost } from '../../lib/postRepostUtils';
 import { createDeferred } from '../deferredTestUtils';
-import type { NostrEvent } from '../../lib/types';
+import type { NostrEvent, ProfileData } from '../../lib/types';
 
 afterEach(cleanup);
 
@@ -151,5 +151,78 @@ it('keeps a pending quote load when another source event arrives', async () => {
         held.resolve({ event: firstTarget, relayUrl: null });
         await vi.waitFor(() => expect(within(screen.getByTestId(firstSource.id)).getByText('target 0')).toBeTruthy());
         expect(fetchEventById.mock.calls.filter(([, params]) => params.eventId === firstTarget.id)).toHaveLength(1);
+    } finally { view.unmount(); resolver.reset(); }
+});
+
+function setupShared(profileListeners: Set<(pubkey: string, profile: ProfileData) => void>) {
+    const target = finalizeEvent({ kind: 1, content: 'shared quote target', tags: [], created_at: 1 }, generateSecretKey());
+    const quoting = [0, 1].map(index => repostTargetToPost(finalizeEvent({ kind: 1, content: `quote ${index}`,
+        tags: [['q', target.id, '', target.pubkey]], created_at: 3 - index }, generateSecretKey())));
+    const plain = repostTargetToPost(finalizeEvent({ kind: 1, content: 'no quote', tags: [], created_at: 4 }, generateSecretKey()));
+    const fetchEventById = vi.fn((_runtime: RxNostr, params: { eventId: string }) => ({ cancel: vi.fn(),
+        promise: Promise.resolve({ event: params.eventId === target.id ? target : null, relayUrl: null }) }));
+    const runtime = {} as RxNostr;
+    const resolver = createPostHistoryRelatedTargetResolver({ getShow: () => true, getRxNostr: () => runtime,
+        getRelayConfig: () => null, requireFullVerification: true,
+        postHistoryRepositoryImpl: { getByEventId: async () => null }, contextFetchService: { fetchEventById },
+        deletionRequestsRepositoryImpl: { getDeletedTargets: async () => new Map(), upsertValidDeletionRequests: vi.fn() },
+        deletionFetchService: { fetchDeletionRequests: () => ({ promise: Promise.resolve({ status: 'success' as const,
+            events: [], fetchedAt: 0, relayUrls: [] }), cancel: vi.fn() }) },
+        profileSyncCoordinator: { ensureProfile: vi.fn(() => null), reset: vi.fn(), dispose: vi.fn(),
+            subscribe: (listener) => { profileListeners.add(listener); return () => profileListeners.delete(listener); } },
+    });
+    return { target, posts: [plain, ...quoting], plain, quoting, fetchEventById, runtime, resolver };
+}
+
+it('keeps a post without quotes empty while other posts resolve a shared quote once', async () => {
+    const { target, posts, plain, quoting, fetchEventById, runtime, resolver } = setupShared(new Set());
+    const view = render(QuotePreviewsHarness, { resolver, posts, runtime });
+    try {
+        for (const post of quoting) {
+            await vi.waitFor(() => expect(within(screen.getByTestId(post.eventId)).getByText(target.content)).toBeTruthy());
+        }
+        expect(screen.getByTestId(`quote-count-${plain.eventId}`).textContent).toBe('0');
+        expect(screen.queryByTestId(plain.eventId)).toBeNull();
+        expect(fetchEventById.mock.calls.filter(([, params]) => params.eventId === target.id)).toHaveLength(1);
+    } finally { view.unmount(); resolver.reset(); }
+});
+
+it('shows a quoted author profile that arrives after the quote resolved', async () => {
+    const listeners = new Set<(pubkey: string, profile: ProfileData) => void>();
+    const { target, posts, quoting, runtime, resolver } = setupShared(listeners);
+    const view = render(QuotePreviewsHarness, { resolver, posts, runtime });
+    try {
+        await vi.waitFor(() => expect(within(screen.getByTestId(quoting[0].eventId)).getByText(target.content)).toBeTruthy());
+        const profile: ProfileData = { name: 'quoted author', displayName: '', picture: '', npub: '', nprofile: '' };
+        for (const listener of listeners) listener(target.pubkey, profile);
+        for (const post of quoting) {
+            await vi.waitFor(() => expect(within(screen.getByTestId(post.eventId)).getByTestId('quote-profile').textContent)
+                .toBe('quoted author'));
+        }
+    } finally { view.unmount(); resolver.reset(); }
+});
+
+it('drops the previews of a quote scope that closes and restores them when shown again', async () => {
+    const { target, posts, quoting, runtime, resolver } = setupShared(new Set());
+    const view = render(QuotePreviewsHarness, { resolver, posts, runtime });
+    try {
+        await vi.waitFor(() => expect(within(screen.getByTestId(quoting[0].eventId)).getByText(target.content)).toBeTruthy());
+        await view.rerender({ show: false });
+        expect(screen.queryByTestId(quoting[0].eventId)).toBeNull();
+        await view.rerender({ show: true });
+        await vi.waitFor(() => expect(within(screen.getByTestId(quoting[1].eventId)).getByText(target.content)).toBeTruthy());
+    } finally { view.unmount(); resolver.reset(); }
+});
+
+it('shows the quotes of a post that leaves the list and comes back', async () => {
+    const { target, posts, quoting, runtime, resolver } = setupShared(new Set());
+    const view = render(QuotePreviewsHarness, { resolver, posts, runtime });
+    try {
+        await vi.waitFor(() => expect(within(screen.getByTestId(quoting[0].eventId)).getByText(target.content)).toBeTruthy());
+        await view.rerender({ posts: posts.filter(post => post !== quoting[0]) });
+        expect(screen.queryByTestId(quoting[0].eventId)).toBeNull();
+        expect(within(screen.getByTestId(quoting[1].eventId)).getByText(target.content)).toBeTruthy();
+        await view.rerender({ posts });
+        await vi.waitFor(() => expect(within(screen.getByTestId(quoting[0].eventId)).getByText(target.content)).toBeTruthy());
     } finally { view.unmount(); resolver.reset(); }
 });

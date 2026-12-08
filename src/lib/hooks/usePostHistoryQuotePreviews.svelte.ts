@@ -36,6 +36,30 @@ import { repostTargetToPost } from "../postRepostUtils";
 
 let nextQuotePreviewResolverScopeId = 0;
 
+const EMPTY_QUOTE_PREVIEWS: PostHistoryQuotePreviewState[] = [];
+
+type QuoteReferences = PostHistoryQuoteTargetIndex["byPostId"][string];
+
+/** A preview state and the snapshot it was derived from. */
+interface CachedQuotePreview {
+    eventId: string;
+    snapshot: PostHistoryRelatedTargetSnapshot | null;
+    state: PostHistoryQuotePreviewState;
+}
+
+/** The last preview array of one card, reused while none of its snapshots change. */
+interface CachedQuotePreviews {
+    entries: CachedQuotePreview[];
+    states: PostHistoryQuotePreviewState[];
+}
+
+/** Drops cached previews of cards no longer in any of the indexes. */
+function retainIndexedPreviews(cache: Map<string, CachedQuotePreviews>, indexes: PostHistoryQuoteTargetIndex[]): void {
+    for (const eventId of cache.keys()) {
+        if (!indexes.some((index) => index.byPostId[eventId])) cache.delete(eventId);
+    }
+}
+
 export type PostHistoryQuotePreviewStatus =
     | "idle"
     | "loading"
@@ -210,7 +234,6 @@ export function usePostHistoryQuotePreviews({
     // their own scope keeps that from cancelling the listed posts' quote loads.
     const sourceScopeKey = `${scopeKey}:sources`;
 
-    let resolverRevision = $state(0);
     let indexedPosts: PostHistoryRecord[] | null = null;
     let indexedSources: PostHistoryRecord[] = [];
     let quoteIndex = EMPTY_POST_HISTORY_QUOTE_TARGET_INDEX;
@@ -221,6 +244,8 @@ export function usePostHistoryQuotePreviews({
     const nestedLoadGeneration = { value: 0 };
     const sourceLoadGeneration = { value: 0 };
     const sourceRecordByEvent = new WeakMap<NostrEvent, PostHistoryRecord>();
+    const quotePreviewsBySourceId = new Map<string, CachedQuotePreviews>();
+    const nestedQuotePreviewsBySourceId = new Map<string, CachedQuotePreviews>();
 
     function toSourceRecord(event: NostrEvent, relayHints: string[]): PostHistoryRecord {
         let record = sourceRecordByEvent.get(event);
@@ -236,6 +261,7 @@ export function usePostHistoryQuotePreviews({
         if (posts !== indexedPosts) {
             indexedPosts = posts;
             quoteIndex = postHistoryQuoteTargetDiscoveryAdapter.buildIndex(posts);
+            retainIndexedPreviews(quotePreviewsBySourceId, [quoteIndex, sourceQuoteIndex]);
         }
         return getShow() ? quoteIndex : EMPTY_POST_HISTORY_QUOTE_TARGET_INDEX;
     }
@@ -254,6 +280,7 @@ export function usePostHistoryQuotePreviews({
             sourceQuoteIndex = sources.length > 0
                 ? postHistoryQuoteTargetDiscoveryAdapter.buildIndex(sources)
                 : EMPTY_POST_HISTORY_QUOTE_TARGET_INDEX;
+            retainIndexedPreviews(quotePreviewsBySourceId, [quoteIndex, sourceQuoteIndex]);
         }
         return getShow() ? sourceQuoteIndex : EMPTY_POST_HISTORY_QUOTE_TARGET_INDEX;
     }
@@ -281,6 +308,7 @@ export function usePostHistoryQuotePreviews({
             nestedIndex = sources.length > 0
                 ? postHistoryQuoteTargetDiscoveryAdapter.buildIndex(sources)
                 : EMPTY_POST_HISTORY_QUOTE_TARGET_INDEX;
+            retainIndexedPreviews(nestedQuotePreviewsBySourceId, [nestedIndex]);
         }
         return nestedIndex;
     }
@@ -291,26 +319,51 @@ export function usePostHistoryQuotePreviews({
         getCurrentNestedQuoteIndex([currentQuoteIndex, currentSourceQuoteIndex]));
 
     function resetState(): void {
+        quotePreviewsBySourceId.clear();
+        nestedQuotePreviewsBySourceId.clear();
         if (ownsResolver) {
             resolver.reset();
         }
     }
 
-    function toPreviewStates(references: PostHistoryQuoteTargetIndex["byPostId"][string] | undefined) {
-        resolverRevision;
+    /**
+     * Preview states of one card. The array and each state keep their identity
+     * while the card's projected snapshots do, so unchanged cards are not
+     * re-rendered when another target resolves.
+     */
+    function toPreviewStates(
+        references: QuoteReferences | undefined,
+        cache: Map<string, CachedQuotePreviews>,
+        cacheKey: string,
+    ): PostHistoryQuotePreviewState[] {
+        if (!references || references.length === 0) {
+            cache.delete(cacheKey);
+            return EMPTY_QUOTE_PREVIEWS;
+        }
 
-        return (references ?? []).map((reference) => {
-            return toQuotePreviewState(
-                reference.eventId,
-                resolver.getTargetSnapshot(reference.eventId, reference),
-            );
+        const previous = cache.get(cacheKey);
+        let reusedAll = previous?.entries.length === references.length;
+        const entries = references.map((reference, index): CachedQuotePreview => {
+            const snapshot = resolver.getTargetSnapshot(reference.eventId, reference);
+            const prior = previous?.entries[index];
+            if (prior?.eventId === reference.eventId && prior.snapshot === snapshot) return prior;
+            reusedAll = false;
+            return { eventId: reference.eventId, snapshot, state: toQuotePreviewState(reference.eventId, snapshot) };
         });
+        if (reusedAll && previous) return previous.states;
+
+        const states = entries.map((entry) => entry.state);
+        cache.set(cacheKey, { entries, states });
+        return states;
     }
 
     /** Quotes of a listed post or of a source event. */
     function getQuotePreviewsByEventId(eventId: string): PostHistoryQuotePreviewState[] {
-        return toPreviewStates(currentQuoteIndex.byPostId[eventId]
-            ?? currentSourceQuoteIndex.byPostId[eventId]);
+        return toPreviewStates(
+            currentQuoteIndex.byPostId[eventId] ?? currentSourceQuoteIndex.byPostId[eventId],
+            quotePreviewsBySourceId,
+            eventId,
+        );
     }
 
     function getQuotePreviews(post: PostHistoryRecord): PostHistoryQuotePreviewState[] {
@@ -319,7 +372,11 @@ export function usePostHistoryQuotePreviews({
 
     /** Quotes of a quoted event: the last level that is shown. */
     function getNestedQuotePreviews(quoteEventId: string): PostHistoryQuotePreviewState[] {
-        return toPreviewStates(currentNestedQuoteIndex.byPostId[quoteEventId]);
+        return toPreviewStates(
+            currentNestedQuoteIndex.byPostId[quoteEventId],
+            nestedQuotePreviewsBySourceId,
+            quoteEventId,
+        );
     }
 
     function retryQuotePreview(eventId: string): void {
@@ -380,15 +437,6 @@ export function usePostHistoryQuotePreviews({
             return;
         }
 
-        resolverRevision = resolver.getScopeRevision(scopeKey) + resolver.getScopeRevision(sourceScopeKey)
-            + resolver.getScopeRevision(nestedScopeKey);
-    });
-
-    $effect(() => {
-        if (!getShow()) {
-            return;
-        }
-
         getRxNostr();
         getRelayConfig();
         const index = currentQuoteIndex;
@@ -434,6 +482,8 @@ export function usePostHistoryQuotePreviews({
         loadGeneration++;
         nestedLoadGeneration.value++;
         sourceLoadGeneration.value++;
+        quotePreviewsBySourceId.clear();
+        nestedQuotePreviewsBySourceId.clear();
         resolver.invalidateScope(scopeKey);
         resolver.invalidateScope(sourceScopeKey);
         resolver.invalidateScope(nestedScopeKey);

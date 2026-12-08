@@ -15,12 +15,16 @@
         getRxNostr: () => currentRuntime, getRelayConfig: () => null, relatedTargetResolver: untrack(() => resolver) });
 </script>
 {#if show}
+    {#each posts as post (post.eventId)}
+        <p data-testid={`quote-count-${post.eventId}`}>{quotes.getQuotePreviewsByEventId(post.eventId).length}</p>
+    {/each}
     {#each [...posts.map(post => post.eventId), ...sourceEvents.map(source => source.event.id)] as sourceId (sourceId)}
         {#each quotes.getQuotePreviewsByEventId(sourceId) as preview (preview.eventId)}
             <div data-testid={sourceId}>
                 <p>{preview.status}</p>
                 {#if preview.status === 'resolved'}
                     <p>{preview.event.content}</p>
+                    <p data-testid="quote-profile">{preview.profile?.name ?? ''}</p>
                     {#each quotes.getNestedQuotePreviews(preview.event.id) as nested (nested.eventId)}
                         <div data-testid={`nested-${preview.event.id}`}>
                             <p>{nested.status}</p>

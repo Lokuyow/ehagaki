@@ -150,6 +150,7 @@
         return previousPosts;
     });
     // Reaction/repost targets and opened reply parents are cards too, so their quotes are shown.
+    let previousQuoteSources: { event: NostrEvent; relayHints: string[] }[] = [];
     const quoteSources = $derived.by(() => {
         const sources: { event: NostrEvent; relayHints: string[] }[] = [];
         for (const { group } of rendering.cards) {
@@ -163,7 +164,7 @@
                 if (snapshot?.status === 'resolved' && snapshot.event) sources.push({ event: snapshot.event, relayHints: snapshot.relayHints });
             }
         }
-        return sources;
+        return previousQuoteSources = shareStructure(previousQuoteSources, sources);
     });
     const quotes = usePostHistoryQuotePreviews({ getShow: () => show && visible && !invalidated, getPosts: () => posts,
         getSourceEvents: () => quoteSources,
@@ -172,6 +173,7 @@
     export function invalidateSession() {
         viewport.reset(); invalidated = true; rendering.reset(); generation++; task?.cancel(); task = null; busy = false;
         records = []; profiles.clear(); media = []; mediaIndex = -1; sensitiveBodies.clear();
+        previousQuoteSources = [];
         expandedReplyTargets = {};
         resolver.reset(); profileSync.reset();
     }
