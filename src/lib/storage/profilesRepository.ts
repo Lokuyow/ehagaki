@@ -188,21 +188,30 @@ export class DexieProfilesRepository implements ProfilesRepository {
         if (!pubkeyHex) return null;
         const markerId = legacyProfileImportId(pubkeyHex);
 
+        let record: ProfileRecord | undefined;
         try {
-            const record = await this.db.profiles.get(pubkeyHex);
-            if (record) {
-                await this.markLegacyProfileImported(markerId);
-                return profileRecordToProfileData(record);
-            }
+            record = await this.db.profiles.get(pubkeyHex);
         } catch {
             return readLegacyProfile(pubkeyHex, this.getStorage());
         }
+        if (record) {
+            // A marker write failure must not hide the profile that IndexedDB already returned.
+            await this.markLegacyProfileImported(markerId).catch(() => undefined);
+            return profileRecordToProfileData(record);
+        }
 
-        if ((await this.db.legacyImportState.get(markerId))?.done === true) return null;
+        let legacyImportDone = false;
+        try {
+            legacyImportDone = (await this.db.legacyImportState.get(markerId))?.done === true;
+        } catch {
+            // Without a readable marker, the localStorage source is still the only safe answer.
+            return readLegacyProfile(pubkeyHex, this.getStorage());
+        }
+        if (legacyImportDone) return null;
         const storage = this.getStorage();
         const raw = storage.getItem(STORAGE_KEYS.NOSTR_PROFILE + pubkeyHex);
         if (raw === null) {
-            await this.markLegacyProfileImported(markerId);
+            await this.markLegacyProfileImported(markerId).catch(() => undefined);
             return null;
         }
         const legacyProfile = readLegacyProfile(pubkeyHex, storage);

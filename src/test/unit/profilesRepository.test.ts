@@ -11,6 +11,7 @@ import {
     DexieProfilesRepository,
     type ProfileEventCandidate,
 } from "../../lib/storage/profilesRepository";
+import { legacyProfileImportId } from "../../lib/storage/legacyImportMarkers";
 import type { ProfileData } from "../../lib/types";
 
 const PUBKEY = "1".repeat(64);
@@ -444,6 +445,15 @@ describe("DexieProfilesRepository compatibility APIs", () => {
         expect(getItem).not.toHaveBeenCalled();
     });
 
+    it("bulkGetRecords returns an empty list without touching IndexedDB", async () => {
+        const db = createTestDb();
+        const repository = new DexieProfilesRepository(db);
+        const bulkGet = vi.spyOn(db.profiles, "bulkGet");
+
+        await expect(repository.bulkGetRecords([])).resolves.toEqual([]);
+        expect(bulkGet).not.toHaveBeenCalled();
+    });
+
     it("propagates IndexedDB access failures from getRecord without reading legacy storage", async () => {
         const db = createTestDb();
         const getItem = vi.fn(() => JSON.stringify(createProfile()));
@@ -456,5 +466,199 @@ describe("DexieProfilesRepository compatibility APIs", () => {
 
         await expect(repository.getRecord(PUBKEY)).rejects.toBe(failure);
         expect(getItem).not.toHaveBeenCalled();
+    });
+});
+
+describe("DexieProfilesRepository.get legacy import edge cases", () => {
+    const legacyKey = STORAGE_KEYS.NOSTR_PROFILE + PUBKEY;
+    const markerId = legacyProfileImportId(PUBKEY);
+
+    function createStorage(values: Record<string, string> = {}) {
+        const store = new Map(Object.entries(values));
+        return {
+            getItem: vi.fn((key: string) => store.get(key) ?? null),
+            removeItem: vi.fn((key: string) => { store.delete(key); }),
+            has: (key: string) => store.has(key),
+        };
+    }
+
+    it("returns null for an empty pubkey without touching IndexedDB or legacy storage", async () => {
+        const db = createTestDb();
+        const storage = createStorage();
+        const repository = new DexieProfilesRepository(db, Date.now, () => storage);
+        const get = vi.spyOn(db.profiles, "get");
+
+        await expect(repository.get("")).resolves.toBeNull();
+        expect(get).not.toHaveBeenCalled();
+        expect(storage.getItem).not.toHaveBeenCalled();
+    });
+
+    it("returns the IndexedDB record and marks the legacy import as done", async () => {
+        const db = createTestDb();
+        const storage = createStorage({ [legacyKey]: JSON.stringify(createProfile({ name: "legacy" })) });
+        const repository = new DexieProfilesRepository(db, () => 5_000, () => storage);
+        await db.profiles.put(createRecord({ name: "stored" }));
+
+        await expect(repository.get(PUBKEY)).resolves.toMatchObject({ name: "stored" });
+        await expect(db.legacyImportState.get(markerId)).resolves.toMatchObject({ done: true });
+        expect(storage.getItem).not.toHaveBeenCalled();
+    });
+
+    it("still returns the IndexedDB record when the legacy marker cannot be written", async () => {
+        const db = createTestDb();
+        const storage = createStorage();
+        const repository = new DexieProfilesRepository(db, Date.now, () => storage);
+        await db.profiles.put(createRecord({ name: "stored" }));
+        vi.spyOn(db.legacyImportState, "put").mockRejectedValue(new Error("marker write failed"));
+
+        await expect(repository.get(PUBKEY)).resolves.toMatchObject({ name: "stored" });
+    });
+
+    it("falls back to legacy storage instead of rejecting when the marker cannot be read", async () => {
+        const db = createTestDb();
+        const legacyProfile = createProfile({ name: "legacy", fetchedAt: 1_000 });
+        const storage = createStorage({ [legacyKey]: JSON.stringify(legacyProfile) });
+        const repository = new DexieProfilesRepository(db, Date.now, () => storage);
+        vi.spyOn(db.legacyImportState, "get").mockRejectedValue(new Error("marker read failed"));
+
+        await expect(repository.get(PUBKEY)).resolves.toEqual(legacyProfile);
+        expect(storage.has(legacyKey)).toBe(true);
+    });
+
+    it("returns null for an unknown pubkey even when the miss marker cannot be written", async () => {
+        const db = createTestDb();
+        const storage = createStorage();
+        const repository = new DexieProfilesRepository(db, Date.now, () => storage);
+        vi.spyOn(db.legacyImportState, "put").mockRejectedValue(new Error("marker write failed"));
+
+        await expect(repository.get(PUBKEY)).resolves.toBeNull();
+    });
+
+    it("does not resurrect a legacy profile once the import marker is done", async () => {
+        const db = createTestDb();
+        const storage = createStorage({ [legacyKey]: JSON.stringify(createProfile({ name: "legacy" })) });
+        const repository = new DexieProfilesRepository(db, Date.now, () => storage);
+        await db.legacyImportState.put({ id: markerId, done: true, updatedAt: 1 });
+
+        await expect(repository.get(PUBKEY)).resolves.toBeNull();
+        expect(storage.getItem).not.toHaveBeenCalled();
+        await expect(repository.getRecord(PUBKEY)).resolves.toBeNull();
+    });
+
+    it("migrates a legacy profile once and serves later reads from IndexedDB", async () => {
+        const db = createTestDb();
+        const legacyProfile = createProfile({ name: "legacy", fetchedAt: 1_000 });
+        const storage = createStorage({ [legacyKey]: JSON.stringify(legacyProfile) });
+        const repository = new DexieProfilesRepository(db, () => 2_000, () => storage);
+
+        await expect(repository.get(PUBKEY)).resolves.toEqual(legacyProfile);
+        expect(storage.has(legacyKey)).toBe(false);
+        await expect(db.legacyImportState.get(markerId)).resolves.toMatchObject({ done: true });
+
+        storage.getItem.mockClear();
+        await expect(repository.get(PUBKEY)).resolves.toMatchObject({ name: "legacy", fetchedAt: 1_000 });
+        expect(storage.getItem).not.toHaveBeenCalled();
+    });
+
+    it("does not overwrite a record that appears while the legacy profile is being imported", async () => {
+        const db = createTestDb();
+        const storage = createStorage({ [legacyKey]: JSON.stringify(createProfile({ name: "legacy" })) });
+        const repository = new DexieProfilesRepository(db, Date.now, () => storage);
+        const originalGet = db.profiles.get.bind(db.profiles);
+        let calls = 0;
+        vi.spyOn(db.profiles, "get").mockImplementation(((key: string) => {
+            calls += 1;
+            // The first read (outside the transaction) misses; a concurrent writer then stores a record.
+            if (calls === 1) {
+                return db.profiles.put(createRecord({ name: "concurrent" })).then(() => undefined);
+            }
+            return originalGet(key);
+        }) as never);
+
+        await repository.get(PUBKEY);
+        await expect(repository.getRecord(PUBKEY)).resolves.toMatchObject({ name: "concurrent" });
+    });
+
+    it("keeps malformed legacy JSON in place and does not write a record or marker", async () => {
+        const db = createTestDb();
+        const storage = createStorage({ [legacyKey]: "{not json" });
+        const repository = new DexieProfilesRepository(db, Date.now, () => storage);
+
+        await expect(repository.get(PUBKEY)).resolves.toBeNull();
+        expect(storage.has(legacyKey)).toBe(true);
+        await expect(repository.getRecord(PUBKEY)).resolves.toBeNull();
+        await expect(db.legacyImportState.get(markerId)).resolves.toBeUndefined();
+    });
+
+    it("returns the legacy profile and keeps the source when the import transaction fails", async () => {
+        const db = createTestDb();
+        const legacyProfile = createProfile({ name: "legacy", fetchedAt: 1_000 });
+        const storage = createStorage({ [legacyKey]: JSON.stringify(legacyProfile) });
+        const repository = new DexieProfilesRepository(db, Date.now, () => storage);
+        vi.spyOn(db, "transaction").mockRejectedValue(new Error("transaction failed") as never);
+
+        await expect(repository.get(PUBKEY)).resolves.toEqual(legacyProfile);
+        expect(storage.has(legacyKey)).toBe(true);
+    });
+});
+
+describe("DexieProfilesRepository.upsertCandidate across many pubkeys", () => {
+    function pubkeyAt(index: number): string {
+        return index.toString(16).padStart(64, "0");
+    }
+
+    it("keeps per-pubkey decisions independent when 50 candidates are upserted together", async () => {
+        const db = createTestDb();
+        const repository = new DexieProfilesRepository(db, () => 3_000);
+        const pubkeys = Array.from({ length: 50 }, (_, index) => pubkeyAt(index + 1));
+        // Every fifth pubkey already has a newer event, so its candidate must be rejected.
+        await db.profiles.bulkPut(pubkeys.filter((_, index) => index % 5 === 0).map((pubkeyHex) => createRecord({
+            pubkeyHex,
+            name: "newer",
+            sourceEventId: HIGHER_EVENT_ID,
+            updatedAtFromEvent: 500,
+        })));
+
+        const results = await Promise.all(pubkeys.map((pubkeyHex, index) => repository.upsertCandidate(
+            pubkeyHex,
+            createCandidate({
+                pubkeyHex: index === 7 ? PUBKEY : pubkeyHex,
+                profile: { name: `candidate-${index}` },
+            }),
+        )));
+
+        results.forEach((result, index) => {
+            if (index === 7) {
+                expect(result.decision).toBe("rejected-invalid");
+                expect(result.acceptedRecord).toBeNull();
+            } else if (index % 5 === 0) {
+                expect(result.decision).toBe("rejected-older");
+                expect(result.acceptedProfile).toMatchObject({ name: "newer" });
+            } else {
+                expect(result.decision).toBe("inserted");
+                expect(result.acceptedProfile).toMatchObject({ name: `candidate-${index}` });
+            }
+        });
+        const stored = await repository.bulkGetRecords(pubkeys);
+        expect(stored[7]).toBeNull();
+        expect(stored.filter((record) => record?.name === "newer")).toHaveLength(10);
+        expect(stored.filter((record) => record?.name.startsWith("candidate-"))).toHaveLength(39);
+    });
+
+    it("merges relay URLs from duplicate candidates for the same event", async () => {
+        const db = createTestDb();
+        const repository = new DexieProfilesRepository(db, () => 3_000);
+
+        await repository.upsertCandidate(PUBKEY, createCandidate({ observedRelays: ["wss://one.example.com/"] }));
+        const second = await repository.upsertCandidate(PUBKEY, createCandidate({
+            observedRelays: ["wss://two.example.com/", "wss://one.example.com/"],
+            fetchedAt: 2_000,
+        }));
+
+        expect(second.decision).toBe("merged-same-event");
+        await expect(repository.getRecord(PUBKEY)).resolves.toMatchObject({
+            profileRelays: ["wss://one.example.com/", "wss://two.example.com/"],
+            fetchedAt: 2_000,
+        });
     });
 });
