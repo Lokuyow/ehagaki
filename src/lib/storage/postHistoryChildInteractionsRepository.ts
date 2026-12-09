@@ -298,8 +298,23 @@ export class DexiePostHistoryChildInteractionsRepository
         return filterReactionRecords(await this.getChildInteractions(parentEventId));
     }
 
-    async getZapInteractions(parentEventId: string): Promise<PostHistoryChildInteractionRecord[]> {
-        return filterZapRecords(await this.getChildInteractions(parentEventId));
+    /**
+     * Read-only (no saved-reaction repair writes), so it can run inside a Dexie
+     * `liveQuery`. Zap receipts are only written by `upsertChildInteractions`,
+     * which checks the receipt structure before saving.
+     */
+    async getZapInteractionsForParents(parentEventIds: string[]): Promise<PostHistoryChildInteractionRecord[]> {
+        const uniqueParentEventIds = Array.from(new Set(parentEventIds.filter((eventId) => !!eventId)));
+        if (uniqueParentEventIds.length === 0) {
+            return [];
+        }
+
+        const rows = await this.db.postHistoryChildInteractions
+            .where("parentEventId")
+            .anyOf(uniqueParentEventIds)
+            .filter((row) => row.kind === ZAP_RECEIPT_KIND)
+            .toArray();
+        return filterZapRecords(await eventRecords(this.db, "postHistoryChildInteractions").hydrate(rows));
     }
 
     async upsertChildInteractions(input: UpsertPostHistoryChildInteractionsInput): Promise<UpsertPostHistoryChildInteractionsResult> {

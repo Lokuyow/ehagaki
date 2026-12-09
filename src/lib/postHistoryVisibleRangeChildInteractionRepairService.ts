@@ -24,7 +24,10 @@ import { isSameSignedNostrEvent } from "./postHistoryEventUtils";
 import {
     parsePostHistoryThreadReferences,
 } from "./postHistoryNip10Utils";
-import { matchesReactionReferenceTarget, parseReactionReference, type ReactionReferenceTarget } from "./reactionReference";
+import { matchesReactionReferenceTarget, type ReactionReferenceTarget } from "./reactionReference";
+import { isPostReactionLikeKind, parseInteractionTargetReference } from "./interactionTargetReference";
+import { isZapTargetKind } from "./zap/zapCapability";
+import { ZAP_RECEIPT_KIND } from "./zap/zapReceipt";
 import {
     buildPostHistoryDirectReplyParentContext,
     validatePostHistoryDirectReplyRelation,
@@ -693,11 +696,11 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
     ): PostHistoryVisibleRangeChildInteractionItem[] {
         const targetsById = new Map(targets.map(target => [target.eventId, target]));
         return items.flatMap((item) => {
-            if (item.event.kind !== 7) {
+            if (!isPostReactionLikeKind(item.event.kind)) {
                 return [];
             }
 
-            const reference = parseReactionReference(item.event).reference;
+            const reference = parseInteractionTargetReference(item.event).reference;
             const target = reference ? targetsById.get(reference.eventId) : undefined;
             if (!reference || !target || !matchesReactionReferenceTarget(reference, target)
                 || item.event.id === reference.eventId) {
@@ -924,6 +927,9 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                 const kinds = Array.from(new Set([
                     ...replyKinds,
                     ...(options.includeReactions ? [7] : []),
+                    ...(options.includeReactions && posts.some((post) => isZapTargetKind(post.kind))
+                        ? [ZAP_RECEIPT_KIND]
+                        : []),
                 ])).sort((left, right) => left - right);
                 rxReq.emit({
                     kinds,
@@ -952,7 +958,7 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
         relayUrl: string | null,
     ): void {
         const event = packet.event;
-        if (!event?.id || ![1, 7, 42, 1111].includes(event.kind)) {
+        if (!event?.id || ![1, 7, 42, 1111, ZAP_RECEIPT_KIND].includes(event.kind)) {
             return;
         }
 

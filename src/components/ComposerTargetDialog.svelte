@@ -35,6 +35,9 @@
     import PostHistoryPreviewFooter from "./PostHistoryPreviewFooter.svelte";
     import PostHistoryReactionActionButton from "./PostHistoryReactionActionButton.svelte";
     import PostHistoryReactionDetails from "./PostHistoryReactionDetails.svelte";
+    import PostHistoryZapDetails from "./PostHistoryZapDetails.svelte";
+    import PostHistoryZapTotalButton from "./PostHistoryZapTotalButton.svelte";
+    import { usePostHistoryZapReadModels } from "../lib/hooks/usePostHistoryZapReadModels.svelte";
     import { isReactionTargetKind } from '../lib/postReactionUtils';
     import { isPostHistoryFavoriteReactionContent } from "../lib/postHistoryDialogPresentation";
     import { buildPostHistoryReactionReadModel } from "../lib/postHistoryReactionReadModel";
@@ -235,6 +238,7 @@
         { eventId: string; x: number; y: number } | undefined
     >(undefined);
     let expandedReactionEventId = $state<string | null>(null);
+    let expandedZapEventId = $state<string | null>(null);
 
     let targetActions = $derived(
         target
@@ -251,6 +255,8 @@
     });
     let relatedPreview = $derived(relatedPreviewController.getPreview());
     let repostPreview = $derived(target && [6, 16].includes(target.event.kind) ? relatedPreview : null);
+    let relatedZapTargetPost = $derived(relatedPreview?.status === "resolved" && relatedPreview.event
+        ? repostTargetToPost(relatedPreview.event, relatedPreview.relayHints) : null);
     let relatedChannelPosts = $derived(relatedPreview?.status === "resolved" && relatedPreview.event?.kind === 42
         ? [repostTargetToPost(relatedPreview.event, relatedPreview.relayHints)] : []);
     const relatedChannelDisplay = usePostHistoryChannelDisplay({
@@ -358,6 +364,13 @@
                 targetAuthorPubkey: relatedPreview.event.pubkey, targetKind: relatedPreview.event.kind });
         }
         return targets;
+    });
+    // Received zaps on the owner's own target or related post.
+    const zapReadModels = usePostHistoryZapReadModels({
+        getShow: () => show,
+        getOwnerPubkey: () => pubkeyHex,
+        getTargets: () => [targetPost, relatedZapTargetPost].filter((post): post is PostHistoryRecord => !!post),
+        getRxNostr: () => rxNostr,
     });
     const relatedReactions = usePostHistoryRelatedReactions({
         getShow: () => show,
@@ -1079,11 +1092,25 @@
             emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl} showSingleCount />
     {/if}
 {/snippet}
+{#snippet zapTotal(post: PostHistoryRecord)}
+    {@const model = zapReadModels.getReadModel(post.eventId)}
+    {#if model}
+        <PostHistoryZapTotalButton totalMsat={model.totalMsat} count={model.count} expanded={expandedZapEventId === post.eventId}
+            onToggle={() => expandedZapEventId = expandedZapEventId === post.eventId ? null : post.eventId} />
+    {/if}
+{/snippet}
+{#snippet zapDetails(post: PostHistoryRecord)}
+    {@const model = zapReadModels.getReadModel(post.eventId)}
+    {#if model && expandedZapEventId === post.eventId}
+        <PostHistoryZapDetails readModel={model} {rxNostr} />
+    {/if}
+{/snippet}
 {#snippet interactionFooter()}
     {#if targetPost}
         <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(targetPost.postedAt)}>
             {#snippet actions()}
                 <PostHistoryPostActions post={targetPost} onReactionPost={readOnly ? undefined : () => handleApply('reaction')} onZapPost={zapPost}
+                    zapExtras={zapReadModels.getReadModel(targetPost.eventId) ? zapTotal : undefined}
                     onReplyPost={!readOnly && targetActions.includes('reply') ? () => handleApply('reply') : undefined}
                     onQuotePost={!readOnly && targetActions.includes('quote') ? () => { void handleApply('quote'); } : undefined}>
                     {#snippet reactionExtras()}{@render reactionCount(targetPost)}{/snippet}
@@ -1092,6 +1119,7 @@
             {#snippet trailing()}{@render mainTargetMenu(targetPost)}{/snippet}
         </PostHistoryPreviewFooter>
         {@render reactionDetails(targetPost)}
+        {@render zapDetails(targetPost)}
     {/if}
 {/snippet}
 
@@ -1325,6 +1353,7 @@
                         {/snippet}
                         {#snippet footerActions()}
                             <PostHistoryPostActions post={relatedPost}
+                                zapExtras={zapReadModels.getReadModel(relatedPost.eventId) ? zapTotal : undefined}
                                 onReactionPost={readOnly ? undefined : post => handleRelatedApply('reaction', post)}
                                 onZapPost={zapPost}
                                 onReplyPost={readOnly ? undefined : post => handleRelatedApply('reply', post)}
@@ -1333,7 +1362,7 @@
                             </PostHistoryPostActions>
                         {/snippet}
                         {#snippet footerMenu()}{@render mainTargetMenu(relatedPost)}{/snippet}
-                        {#snippet footerDetails()}{@render reactionDetails(relatedPost)}{/snippet}
+                        {#snippet footerDetails()}{@render reactionDetails(relatedPost)}{@render zapDetails(relatedPost)}{/snippet}
                     </PostHistoryRelatedEventCard>
                 {:else}
                     <p role="status">{$_(relatedStatusKey)}</p>
@@ -1446,6 +1475,7 @@
                                 {#if targetPost}
                                     <PostHistoryPostActions onReactionPost={() => handleApply("reaction")} onZapPost={zapPost}
                                         post={targetPost}
+                                        zapExtras={zapReadModels.getReadModel(targetPost.eventId) ? zapTotal : undefined}
                                         resolvedChannelEventId={target.channelContext?.eventId}
                                         onReplyPost={targetActions.includes("reply")
                                             ? () => handleApply("reply")
@@ -1467,7 +1497,8 @@
                                     </PostHistoryPostActions>
                                 {/if}
                             {:else if !readOnly && targetActions.includes('reaction') && targetPost}
-                                <PostHistoryPostActions post={targetPost} onReactionPost={() => handleApply('reaction')} onZapPost={zapPost}>
+                                <PostHistoryPostActions post={targetPost} onReactionPost={() => handleApply('reaction')} onZapPost={zapPost}
+                                    zapExtras={zapReadModels.getReadModel(targetPost.eventId) ? zapTotal : undefined}>
                                     {#snippet reactionExtras()}{@render reactionCount(targetPost)}{/snippet}
                                 </PostHistoryPostActions>
                             {:else if !readOnly && targetActions.includes("channel")}
@@ -1502,6 +1533,7 @@
                         showSingleCount
                     />
                 {/if}
+                {#if targetPost}{@render zapDetails(targetPost)}{/if}
             </section>
         {/if}
 

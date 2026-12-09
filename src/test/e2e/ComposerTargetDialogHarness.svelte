@@ -42,7 +42,11 @@
     const missingSource = sign(1, "Recovered related fixture");
     const heldSource = sign(1, "Released related fixture");
     const refTags = (event: NostrEvent) => [["e", event.id, "wss://related.example/", event.pubkey], ["p", event.pubkey], ["k", String(event.kind)]];
+    const zapRequest = sign(9734, "Zap fixture comment", [["relays", "wss://related.example/"], ["p", relatedSource.pubkey],
+        ["e", relatedSource.id], ["k", "1"], ["amount", "21000"]]);
     const interactionEvents = {
+        zapReceipt: sign(9735, "", [["p", relatedSource.pubkey], ["e", relatedSource.id, "wss://related.example/"],
+            ["P", zapRequest.pubkey], ["bolt11", `lnbc210n1${"p".repeat(60)}`], ["description", JSON.stringify(zapRequest)]]),
         repost6: sign(6, JSON.stringify(relatedSource), [["e", relatedSource.id], ["p", relatedSource.pubkey]]),
         repost16: sign(16, "", refTags(related42)),
         repostTo6: sign(16, JSON.stringify(nested6), refTags(nested6)),

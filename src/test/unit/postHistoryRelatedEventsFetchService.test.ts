@@ -34,7 +34,7 @@ describe("bounded related event check", () => {
     it("uses separate reply/reaction filters and author-scoped known deletion filters, and finishes on EOSE", async () => {
         const task = start([{ event: reaction, relayUrls: [relay] }]);
         expect(requests[0].emit).toHaveBeenCalledWith({ kinds: [1, 1111], "#e": [parent.id], limit: 100 });
-        expect(requests[1].emit).toHaveBeenCalledWith({ kinds: [7], "#e": [parent.id], limit: 100 });
+        expect(requests[1].emit).toHaveBeenCalledWith({ kinds: [7, 9735], "#e": [parent.id], limit: 100 });
         expect(requests[2].emit).toHaveBeenCalledWith(expect.objectContaining({ kinds: [5], authors: [parent.pubkey], "#e": expect.arrayContaining([parent.id]) }));
         complete(0); complete(1); complete(2);
         expect((await task.promise).status).toBe("success");

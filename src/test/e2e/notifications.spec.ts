@@ -723,6 +723,23 @@ test('groups reactions to the same target with actor icons, counts, custom emoji
     await page.screenshot({ path: info.outputPath('reaction-360.png') });
 });
 
+test('groups received zaps on one target with the total, senders and comments at 360px', async ({ page }, info) => {
+    await page.setViewportSize({ width: 360, height: 844 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1');
+    await page.getByRole('button', { name: '通知（未読あり）' }).click();
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addZaps());
+    const dialog = page.getByRole('dialog');
+    const zaps = dialog.locator('.notification-entry:has(.notification-zaps)');
+    await expect(zaps).toHaveCount(1);
+    await expect(zaps.locator('.zap-receipt-summary')).toHaveCount(2);
+    await expect(zaps.getByText('Zap comment one', { exact: true })).toBeVisible();
+    await expect(zaps.getByText('Zap comment two', { exact: true })).toBeVisible();
+    await expect(zaps.locator('.notification-zaps')).toContainText('1,021 sats');
+    await expect(zaps.getByText('Original notification target', { exact: true })).toHaveCount(1);
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('zaps-360.png') });
+});
+
 for (const width of [360, 280]) test(`combines reposts and reactions in one target card at ${width}px`, async ({ page }, info) => {
     if (width === 280) {
         await page.setViewportSize({ width: 800, height: 850 });

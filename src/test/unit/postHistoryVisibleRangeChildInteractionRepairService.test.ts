@@ -354,7 +354,7 @@ describe("PostHistoryVisibleRangeChildInteractionRepairService", () => {
 
         expect(rxNostrMock.emittedFilters).toEqual([
             {
-                kinds: [1, 7, 1111],
+                kinds: [1, 7, 1111, 9735],
                 "#e": [kind1Parent],
                 limit: POST_HISTORY_VISIBLE_RANGE_CHILD_INTERACTION_REPAIR_FETCH_LIMIT,
             },
@@ -448,7 +448,7 @@ describe("PostHistoryVisibleRangeChildInteractionRepairService", () => {
 
         await expect(task.promise).resolves.toEqual({ status: "success", targetEventIds: [targetId] });
         expect(rxNostrMock.emittedFilters).toEqual([{
-            kinds: [7],
+            kinds: [7, 9735],
             "#e": [targetId],
             limit: POST_HISTORY_VISIBLE_RANGE_CHILD_INTERACTION_REPAIR_FETCH_LIMIT,
         }]);
