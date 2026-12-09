@@ -141,7 +141,7 @@
         </main>
         {#if zapTarget}
             {#key zapTarget}
-                <ZapDialog open={true} target={zapTarget} relayHints={['wss://hint.example/']} {rxNostr} {service}
+                <ZapDialog open={true} target={zapTarget} relayHints={['wss://hint.example/']} rxNostr={query.get('noRelay') === '1' ? undefined : rxNostr} {service}
                     onOpenChange={(open) => { if (!open) zapTarget = null; }} />
             {/key}
         {/if}

@@ -139,6 +139,17 @@ describe("ZapService.createInvoice", () => {
         expect(result.invoice).toBe(INVOICE_21_SATS);
     });
 
+    it("cuts the comment by code point, never inside an emoji", async () => {
+        const context = setup();
+        const preparation = await prepared(context);
+        // commentAllowed is 10: nine characters then two emoji (each two UTF-16 units).
+        const result = await context.service.createInvoice({
+            preparation, amountSats: 21, comment: "あいうえおかきくけ🎉🎉", isCurrent: () => true,
+        });
+        expect(result.zapRequest.content).toBe("あいうえおかきくけ🎉");
+        expect(result.zapRequest.content.isWellFormed()).toBe(true);
+    });
+
     it("rejects amounts outside the service range before signing", async () => {
         const context = setup();
         const preparation = await prepared(context);

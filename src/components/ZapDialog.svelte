@@ -69,7 +69,10 @@
     let receiptWatchEnded = $state(false);
     /** Paid (WebLN or the LUD-21 check), but the zap receipt has not been seen. */
     let paidWithoutReceipt = $state(false);
+    /** No relay runtime, so the receipt of the paid invoice was never watched. */
+    let receiptUnwatched = $state(false);
     let hintTimer: ReturnType<typeof setTimeout> | undefined;
+    let hintStartedFor: ZapInvoiceResult | null = null;
     /** The invoice that was paid. Once set, the dialog stays on the completion view. */
     let paidResult: ZapInvoiceResult | null = null;
 
@@ -80,6 +83,8 @@
      */
     interface InvoiceMonitor {
         stopReceipt: (() => void) | null;
+        /** Whether a receipt watch was started at all (it needs a relay runtime). */
+        watched: boolean;
         verifyTimer?: ReturnType<typeof setTimeout>;
         verifyController: AbortController | null;
     }
@@ -108,13 +113,14 @@
     const commentMaxLength = $derived(preparation?.lnurlPay.commentAllowed || ZAP_COMMENT_FALLBACK_MAX_LENGTH);
     const lightningUri = $derived(invoiceResult ? `lightning:${invoiceResult.invoice}` : "");
     /** Second step of the completion view. The payment itself is always done there. */
-    const receiptState = $derived<"pending" | "done" | "failed">(
-        !paidWithoutReceipt ? "done" : receiptWatchEnded || !rxNostr ? "failed" : "pending",
+    const receiptState = $derived<"pending" | "done" | "failed" | "unwatched">(
+        !paidWithoutReceipt ? "done" : receiptUnwatched ? "unwatched" : receiptWatchEnded ? "failed" : "pending",
     );
     const receiptStateLabel = $derived({
         pending: $_("zap.progress.statePending"),
         done: $_("zap.progress.stateDone"),
         failed: $_("zap.progress.stateFailed"),
+        unwatched: $_("zap.progress.stateUnwatched"),
     }[receiptState]);
     const formattedAmount = $derived(
         invoiceResult ? (invoiceResult.amountMsat / 1000).toLocaleString() : "",
@@ -160,7 +166,8 @@
             paidWithoutReceipt = false;
         } else if (paidResult !== result) {
             paidWithoutReceipt = true;
-            receiptWatchEnded = !monitor.stopReceipt;
+            receiptUnwatched = !monitor.watched;
+            receiptWatchEnded = monitor.watched && !monitor.stopReceipt;
         }
         paidResult = result;
         invoiceResult = result;
@@ -181,7 +188,7 @@
      * a wallet may pay without the service ever publishing a receipt.
      */
     function startMonitor(prepared: ZapPreparation, result: ZapInvoiceResult): void {
-        const monitor: InvoiceMonitor = { stopReceipt: null, verifyController: null };
+        const monitor: InvoiceMonitor = { stopReceipt: null, watched: !!rxNostr, verifyController: null };
         monitors.set(result, monitor);
         if (rxNostr) {
             monitor.stopReceipt = watchZapReceipt({
@@ -224,12 +231,26 @@
         monitor.verifyTimer = setTimeout(poll, INVOICE_VERIFY_INTERVAL_MS);
     }
 
-    /** Explains, after a while, that a payment made in a wallet may not be confirmed here. */
-    function startHintTimer(result: ZapInvoiceResult): void {
+    /** Resets the per-invoice view for a newly shown invoice. */
+    function resetInvoiceView(): void {
         stopHintTimer();
+        hintStartedFor = null;
         showPaidElsewhereHint = false;
         receiptWatchEnded = false;
+        receiptUnwatched = false;
         paidWithoutReceipt = false;
+    }
+
+    /**
+     * The user handed the invoice to a wallet (QR, wallet link, copy, WebLN). After a while,
+     * explain that a payment made there may not be confirmed here. Before any such action
+     * the hint would only invite closing an unpaid invoice.
+     */
+    function noteWalletAction(): void {
+        const result = invoiceResult;
+        if (!result || paidResult || hintStartedFor === result) return;
+        hintStartedFor = result;
+        stopHintTimer();
         hintTimer = setTimeout(() => {
             hintTimer = undefined;
             if (invoiceResult === result && !paidResult) showPaidElsewhereHint = true;
@@ -300,7 +321,7 @@
             invoiceResult = result;
             webLn = getWebLn();
             phase = "invoice";
-            startHintTimer(result);
+            resetInvoiceView();
             startMonitor(preparation, result);
         } catch (caught) {
             if (controller.signal.aborted || !isAlive()) return;
@@ -314,6 +335,7 @@
     async function payWithWallet(): Promise<void> {
         const result = invoiceResult;
         if (!webLn || !result || webLnPaying) return;
+        noteWalletAction();
         webLnPaying = true;
         error = null;
         try {
@@ -329,6 +351,7 @@
 
     async function copyInvoice(): Promise<boolean> {
         if (!invoiceResult) return false;
+        noteWalletAction();
         return tryCopyToClipboard(invoiceResult.invoice, "zap invoice");
     }
 
@@ -475,7 +498,7 @@
         {:else if phase === "invoice" && invoiceResult}
             <div class="zap-invoice" data-testid="zap-invoice">
                 <p class="zap-invoice-amount">{$_("zap.invoiceAmount", { values: { amount: formattedAmount } })}</p>
-                <a class="zap-qr-link" href={lightningUri} aria-label={$_("zap.openWallet")}>
+                <a class="zap-qr-link" href={lightningUri} aria-label={$_("zap.openWallet")} onclick={noteWalletAction} data-testid="zap-qr-link">
                     <QrCodeDisplay value={lightningUri} label={$_("zap.qrLabel")} />
                 </a>
                 <div class="zap-invoice-row">
@@ -515,7 +538,7 @@
                             {webLnPaying ? $_("zap.paying") : $_("zap.payWithWebln")}
                         </Button>
                     {/if}
-                    <a class="zap-open-wallet" href={lightningUri} data-testid="zap-open-wallet">{$_("zap.openWallet")}</a>
+                    <a class="zap-open-wallet" href={lightningUri} data-testid="zap-open-wallet" onclick={noteWalletAction}>{$_("zap.openWallet")}</a>
                 </div>
                 {#if error}
                     <div class="zap-error" role="alert" data-testid="zap-error"><p>{errorMessage(error)}</p></div>

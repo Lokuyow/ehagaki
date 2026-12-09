@@ -25,9 +25,9 @@ const read = (page: Page) => page.evaluate(() => (window as unknown as HarnessWi
 
 const VERIFY = 'https://pay.example/verify/abc';
 
-async function open(page: Page, payRequest: Record<string, unknown> = {}, invoiceExtras: Record<string, unknown> = {}) {
+async function open(page: Page, payRequest: Record<string, unknown> = {}, invoiceExtras: Record<string, unknown> = {}, search = '') {
     const callbacks: URL[] = [];
-    await page.goto('zap-playwright.html');
+    await page.goto(`zap-playwright.html${search}`);
     await page.waitForFunction(() => !!(window as unknown as HarnessWindow).__ZAP__);
     const { servicePubkey, invoice } = await page.evaluate(() => {
         const h = (window as unknown as HarnessWindow).__ZAP__;
@@ -231,7 +231,13 @@ test('explains that the dialog can be closed when the receipt does not arrive', 
     await dialog.getByTestId('zap-submit').click();
     await expect(dialog.getByTestId('zap-invoice')).toBeVisible();
     await expect(dialog.getByTestId('zap-paid-elsewhere')).toHaveCount(0);
+    // No wallet was used yet, so there is nothing that might have been paid elsewhere.
     await page.clock.runFor(21_000);
+    await expect(dialog.getByTestId('zap-paid-elsewhere')).toHaveCount(0);
+    await dialog.getByTestId('zap-copy-invoice').click();
+    await page.clock.runFor(19_000);
+    await expect(dialog.getByTestId('zap-paid-elsewhere')).toHaveCount(0);
+    await page.clock.runFor(2_000);
     await expect(dialog.getByTestId('zap-paid-elsewhere')).toBeVisible();
     await expect(dialog.getByText('支払いを待っています')).toBeVisible();
     await page.clock.runFor(10 * 60_000);
@@ -239,6 +245,20 @@ test('explains that the dialog can be closed when the receipt does not arrive', 
     expect((await read(page)).activeSubscriptions).toBe(0);
     await dialog.getByTestId('zap-close-after-paying').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('without a relay runtime, a WebLN payment shows the receipt as not checked rather than failed', async ({ page }) => {
+    await page.addInitScript(() => {
+        (window as unknown as { webln: unknown }).webln = { enable: async () => undefined, sendPayment: async () => ({ preimage: '00' }) };
+    });
+    await open(page, {}, {}, '?noRelay=1');
+    const dialog = await openDialog(page);
+    await dialog.getByTestId('zap-submit').click();
+    await expect(dialog.getByText('ウォレットで支払ってください')).toBeVisible();
+    await dialog.getByTestId('zap-webln-pay').click();
+    await expect(dialog.getByTestId('zap-paid')).toHaveAttribute('data-receipt-state', 'unwatched');
+    await expect(dialog.getByTestId('zap-step-receipt')).toContainText('確認していません');
+    await expect(dialog.getByTestId('zap-step-receipt')).not.toContainText('確認できず');
 });
 
 test('keeps watching the previous invoice after changing the amount, and completes when it is paid', async ({ page }) => {
