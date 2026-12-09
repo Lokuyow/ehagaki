@@ -24,7 +24,7 @@
         type ZapPreparation,
         type ZapService,
     } from "../lib/zap/zapService";
-    import { watchZapReceipt } from "../lib/zap/zapReceiptWatcher";
+    import { ZAP_RECEIPT_WATCH_TIMEOUT_MS, watchZapReceipt } from "../lib/zap/zapReceiptWatcher";
     import { getWebLnProvider, payWithWebLn, type WebLnProvider } from "../lib/zap/webln";
     import type { NostrEvent } from "../lib/types";
 
@@ -33,7 +33,7 @@
         target: NostrEvent;
         relayHints: string[];
         rxNostr?: RxNostr;
-        service?: Pick<ZapService, "prepare" | "createInvoice">;
+        service?: Pick<ZapService, "prepare" | "createInvoice"> & Partial<Pick<ZapService, "isInvoicePaid">>;
         getWebLn?: () => WebLnProvider | null;
         onOpenChange?: (open: boolean) => void;
     }
@@ -51,6 +51,10 @@
     type Phase = "loading" | "unavailable" | "input" | "invoicing" | "invoice" | "paid";
     interface DisplayError { code: ZapErrorCode | "webln_failed"; reason?: string; messageKey?: string }
 
+    /** After this, explain that a payment made in a wallet may not be confirmed here. */
+    const PAID_ELSEWHERE_HINT_DELAY_MS = 20_000;
+    const INVOICE_VERIFY_INTERVAL_MS = 4_000;
+
     const RETRYABLE_PREPARE_ERRORS = new Set<string>(["profile_not_found", "lnurl_fetch_failed", "lnurl_invalid_response", "zap_error"]);
 
     let phase = $state<Phase>("loading");
@@ -61,6 +65,13 @@
     let comment = $state("");
     let webLn = $state.raw<WebLnProvider | null>(null);
     let webLnPaying = $state(false);
+    let showPaidElsewhereHint = $state(false);
+    let receiptWatchEnded = $state(false);
+    /** Paid (WebLN or the LUD-21 check), but the zap receipt has not been seen. */
+    let paidWithoutReceipt = $state(false);
+    let hintTimer: ReturnType<typeof setTimeout> | undefined;
+    let verifyTimer: ReturnType<typeof setTimeout> | undefined;
+    let verifyController: AbortController | null = null;
 
     let destroyed = false;
     let operationController: AbortController | null = null;
@@ -98,6 +109,62 @@
         operationController = null;
         stopReceiptWatch?.();
         stopReceiptWatch = null;
+        stopPaymentChecks();
+    }
+
+    function stopPaymentChecks(): void {
+        if (hintTimer !== undefined) clearTimeout(hintTimer);
+        if (verifyTimer !== undefined) clearTimeout(verifyTimer);
+        hintTimer = undefined;
+        verifyTimer = undefined;
+        verifyController?.abort();
+        verifyController = null;
+    }
+
+    function markPaid(result: ZapInvoiceResult, viaReceipt: boolean): void {
+        if (!isAlive() || invoiceResult !== result) return;
+        stopPaymentChecks();
+        if (viaReceipt) {
+            paidWithoutReceipt = false;
+            stopReceiptWatch = null;
+        } else if (phase !== "paid") {
+            paidWithoutReceipt = true;
+        }
+        phase = "paid";
+    }
+
+    /** A wallet may pay without the service ever publishing a receipt; don't leave the dialog waiting forever. */
+    function startPaymentChecks(result: ZapInvoiceResult): void {
+        stopPaymentChecks();
+        showPaidElsewhereHint = false;
+        receiptWatchEnded = false;
+        paidWithoutReceipt = false;
+        hintTimer = setTimeout(() => {
+            hintTimer = undefined;
+            if (invoiceResult === result) showPaidElsewhereHint = true;
+        }, PAID_ELSEWHERE_HINT_DELAY_MS);
+        if (!result.verifyUrl || !service.isInvoicePaid) return;
+        const deadline = Date.now() + ZAP_RECEIPT_WATCH_TIMEOUT_MS;
+        const poll = async () => {
+            verifyTimer = undefined;
+            if (!isAlive() || invoiceResult !== result || phase !== "invoice") return;
+            const controller = new AbortController();
+            verifyController = controller;
+            const paid = await service.isInvoicePaid!(result, controller.signal).catch(() => false);
+            if (controller.signal.aborted) return;
+            verifyController = null;
+            if (paid) {
+                markPaid(result, false);
+                return;
+            }
+            if (Date.now() < deadline) verifyTimer = setTimeout(poll, INVOICE_VERIFY_INTERVAL_MS);
+        };
+        verifyTimer = setTimeout(poll, INVOICE_VERIFY_INTERVAL_MS);
+    }
+
+    function closeAfterPaying(): void {
+        open = false;
+        handleOpenChange(false);
     }
 
     function toDisplayError(caught: unknown): DisplayError {
@@ -160,6 +227,7 @@
             webLn = getWebLn();
             phase = "invoice";
             startReceiptWatch(preparation, result);
+            startPaymentChecks(result);
         } catch (caught) {
             if (controller.signal.aborted || !isAlive()) return;
             error = toDisplayError(caught);
@@ -184,10 +252,13 @@
             sinceSec: result.zapRequest.created_at,
             onPaid: () => {
                 stopReceiptWatch = null;
-                if (isAlive() && invoiceResult === result) phase = "paid";
+                markPaid(result, true);
             },
             onTimeout: () => {
                 stopReceiptWatch = null;
+                if (!isAlive() || invoiceResult !== result) return;
+                receiptWatchEnded = true;
+                showPaidElsewhereHint = true;
             },
         });
     }
@@ -199,10 +270,8 @@
         error = null;
         try {
             await payWithWebLn(webLn, result.invoice);
-            if (!isAlive() || invoiceResult !== result) return;
-            stopReceiptWatch?.();
-            stopReceiptWatch = null;
-            phase = "paid";
+            // The wallet confirmed the payment. Keep watching so a late receipt clears the note.
+            markPaid(result, false);
         } catch {
             if (isAlive() && invoiceResult === result) error = { code: "webln_failed" };
         } finally {
@@ -218,6 +287,9 @@
     function backToInput(): void {
         stopReceiptWatch?.();
         stopReceiptWatch = null;
+        stopPaymentChecks();
+        showPaidElsewhereHint = false;
+        receiptWatchEnded = false;
         invoiceResult = null;
         error = null;
         phase = "input";
@@ -402,12 +474,22 @@
                     <div class="zap-error" role="alert" data-testid="zap-error"><p>{errorMessage(error)}</p></div>
                 {/if}
                 <div class="zap-status" role="status">
-                    {#if rxNostr}
+                    {#if receiptWatchEnded}
+                        {$_("zap.receiptNotConfirmed")}
+                    {:else if rxNostr}
                         <LoadingPlaceholder text={$_("zap.waitingPayment")} showLoader={true} variant="spinner" loaderSize={18} />
                     {:else}
                         {$_("zap.payInWallet")}
                     {/if}
                 </div>
+                {#if showPaidElsewhereHint}
+                    <div class="zap-paid-elsewhere" data-testid="zap-paid-elsewhere">
+                        <p>{$_("zap.paidElsewhereHint")}</p>
+                        <Button type="button" variant="primary" shape="rounded" onClick={closeAfterPaying} data-testid="zap-close-after-paying">
+                            {$_("zap.closeAfterPaying")}
+                        </Button>
+                    </div>
+                {/if}
                 <Button type="button" variant="secondary" shape="rounded" className="zap-back-button" onClick={backToInput}>
                     {$_("zap.changeAmount")}
                 </Button>
@@ -416,6 +498,9 @@
             <div class="zap-paid" role="status" data-testid="zap-paid">
                 <div class="zap-paid-icon svg-icon" aria-hidden="true"></div>
                 <p>{$_("zap.paid", { values: { amount: formattedAmount } })}</p>
+                {#if paidWithoutReceipt}
+                    <p class="zap-paid-note" data-testid="zap-paid-without-receipt">{$_("zap.paidWithoutReceipt")}</p>
+                {/if}
             </div>
         {/if}
     </div>
@@ -657,6 +742,26 @@
     .zap-paid p {
         margin: 0;
         font-weight: 600;
+        text-align: center;
+    }
+
+    .zap-paid p.zap-paid-note {
+        color: var(--text-muted);
+        font-size: 0.875rem;
+        font-weight: 400;
+    }
+
+    .zap-paid-elsewhere {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
+
+    .zap-paid-elsewhere p {
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 0.875rem;
         text-align: center;
     }
 
