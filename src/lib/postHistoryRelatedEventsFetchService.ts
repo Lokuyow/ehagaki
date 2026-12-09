@@ -111,8 +111,9 @@ export function fetchPostHistoryRelatedEvents(rxNostr: RxNostr, params: {
     const promise = (async (): Promise<RelatedEventsResult> => {
         const knownTargets = [params.event, ...params.knownChildren.filter(x => isChild(x.event)).map(x => x.event)];
         const replyKinds = params.event.kind === 42 ? [42] : params.event.kind === 1111 ? [1111] : [1, 1111];
-        const reactionKinds = isZapTargetKind(params.event.kind) ? [7, ZAP_RECEIPT_KIND] : [7];
-        const statuses = await Promise.all([collect(replyKinds), collect(reactionKinds), deletionCheck(knownTargets, Math.max(0, 2_000 - (Date.now() - started)))]);
+        // Zap receipts get their own REQ: sharing the limit with reactions would let many zaps push reactions out.
+        const statuses = await Promise.all([collect(replyKinds), collect([7]), deletionCheck(knownTargets, Math.max(0, 2_000 - (Date.now() - started))),
+            isZapTargetKind(params.event.kind) ? collect([ZAP_RECEIPT_KIND]) : Promise.resolve<RelatedEventsStatus>("success")]);
         const knownIds = new Set(knownTargets.map(x => x.id));
         const newTargets = [...children.values()].map(x => x.event).filter(x => !knownIds.has(x.id));
         if (!cancelled) statuses.push(await deletionCheck(newTargets, Math.min(1_000, Math.max(0, 3_000 - (Date.now() - started)))));
