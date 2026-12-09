@@ -2,7 +2,9 @@ import { NOTIFICATION_KINDS } from './notification';
 import { notificationRepository, type NotificationRepository } from './storage/notificationRepository';
 import { createRxForwardReq, type RxNostr } from "rx-nostr";
 import { classifyPostHistoryInboundInteraction } from "./postHistoryInboundInteractionClassifier";
-import { matchesReactionReferenceTarget, parseReactionReference } from "./reactionReference";
+import { matchesReactionReferenceTarget } from "./reactionReference";
+import { parseInteractionTargetReference } from "./interactionTargetReference";
+import { ZAP_RECEIPT_KIND } from "./zap/zapReceipt";
 import { resolvePostHistoryRelayUrls } from "./postHistoryRelayResolver";
 import type {
     PostHistoryInboundDirectReplyCandidate,
@@ -204,6 +206,10 @@ export class PostHistoryInboundInteractionsRealtimeService {
                 kinds: [1111],
                 "#P": [params.ownerPubkeyHex],
                 since: subscribedSince,
+            }, {
+                kinds: [ZAP_RECEIPT_KIND],
+                "#p": [params.ownerPubkeyHex],
+                since: subscribedSince,
             }]);
         } catch (error) {
             active = false;
@@ -271,7 +277,7 @@ export class PostHistoryInboundInteractionsRealtimeService {
             }
 
             const parent = await this.postHistoryRepository.getByEventId(preliminary.targetEventId);
-            const reference = parseReactionReference(event).reference;
+            const reference = parseInteractionTargetReference(event).reference;
             if (!isActive() || !parent || !reference || !matchesReactionReferenceTarget(reference, {
                 eventId: parent.eventId, targetAuthorPubkey: params.ownerPubkeyHex, targetKind: parent.kind,
             })) return;

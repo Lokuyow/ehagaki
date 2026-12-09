@@ -120,7 +120,7 @@ describe("PostHistoryInboundInteractionsSyncService", () => {
             configureNotifications(false);
             await vi.waitFor(() => expect(observers).toHaveLength(2));
             expect(unsubscribe).toHaveBeenCalled();
-            expect(rxNostrMock.emittedFilters.map(filter => filter.kinds)).toEqual([[1, 6, 7, 16, 42, 1111], [1111], [1, 42, 1111, 7], [1111]]);
+            expect(rxNostrMock.emittedFilters.map(filter => filter.kinds)).toEqual([[1, 6, 7, 16, 42, 1111], [1111], [9735], [1, 42, 1111, 7], [1111], [9735]]);
             observers[0].next({ event: createEvent({ tags: [['p', OWNER_PUBKEY]] }) });
             observers[0].complete();
             observers[1].next({ event: createEvent(), from: 'wss://relay.example/' });
@@ -251,6 +251,12 @@ describe("PostHistoryInboundInteractionsSyncService", () => {
             {
                 kinds: [1111],
                 "#P": [OWNER_PUBKEY],
+                since: 1_699_395_200,
+                limit: 150,
+            },
+            {
+                kinds: [9735],
+                "#p": [OWNER_PUBKEY],
                 since: 1_699_395_200,
                 limit: 150,
             },

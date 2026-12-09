@@ -141,7 +141,7 @@ describe("PostHistoryInboundInteractionsRealtimeService", () => {
         const subscription = service.subscribe(rxNostrMock as any, { ownerPubkeyHex: OWNER_PUBKEY, includeNotifications: false });
         next({ event: createEvent(), from: 'wss://relay.example/' });
         await subscription.waitForIdle();
-        expect(rxNostrMock.emittedFilters.map(filter => filter.kinds)).toEqual([[1, 42, 1111, 7], [1111]]);
+        expect(rxNostrMock.emittedFilters.map(filter => filter.kinds)).toEqual([[1, 42, 1111, 7], [1111], [9735]]);
         expect(upsert).not.toHaveBeenCalled();
         expect(postHistoryChildInteractionsRepository.upsertChildInteractions).toHaveBeenCalledTimes(1);
         subscription.stop();
@@ -214,6 +214,11 @@ describe("PostHistoryInboundInteractionsRealtimeService", () => {
             {
                 kinds: [1111],
                 "#P": [OWNER_PUBKEY],
+                since: 1_699_999_940,
+            },
+            {
+                kinds: [9735],
+                "#p": [OWNER_PUBKEY],
                 since: 1_699_999_940,
             },
         ]);

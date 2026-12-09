@@ -8,6 +8,8 @@ import {
 } from "../postHistoryRawEventVerification";
 import { matchesReactionReferenceTarget, parseReactionReference, type ReactionReferenceTarget } from "../reactionReference";
 import type { RelatedEventReference } from "../relatedEventVerification";
+import { isPostReactionLikeKind, parseInteractionTargetReference } from "../interactionTargetReference";
+import { ZAP_RECEIPT_KIND } from "../zap/zapReceipt";
 import { RelayConfigUtils } from "../relayConfigUtils";
 import type { NostrEvent } from "../types";
 import { areStringArraysEqual } from "../utils/arrayEqualityUtils";
@@ -87,8 +89,8 @@ function areTagsEqual(left: string[][], right: string[][]): boolean {
         && left.every((tag, index) => areStringArraysEqual(tag, right[index]));
 }
 
-function isSupportedRelatedEventKind(kind: number): kind is 1 | 7 | 42 | 1111 {
-    return kind === 1 || kind === 7 || kind === 42 || kind === 1111;
+function isSupportedRelatedEventKind(kind: number): kind is 1 | 7 | 42 | 1111 | 9735 {
+    return kind === 1 || kind === 7 || kind === 42 || kind === 1111 || kind === ZAP_RECEIPT_KIND;
 }
 
 function resolveRelatedEventParentId(event: NostrEvent): string | null {
@@ -96,8 +98,8 @@ function resolveRelatedEventParentId(event: NostrEvent): string | null {
         return parsePostHistoryThreadReferences(event).parentId;
     }
 
-    if (event.kind === 7) {
-        return parseReactionReference(event).reference?.eventId ?? null;
+    if (isPostReactionLikeKind(event.kind)) {
+        return parseInteractionTargetReference(event).reference?.eventId ?? null;
     }
 
     return null;
@@ -112,7 +114,7 @@ function resolveRelatedEventRootId(event: NostrEvent): string | undefined {
 }
 
 function resolveRelatedEventDiscoveryKinds(event: NostrEvent): string[] {
-    return event.kind === 7 ? ["reaction"] : ["direct-reply"];
+    return event.kind === 7 ? ["reaction"] : event.kind === ZAP_RECEIPT_KIND ? ["zap"] : ["direct-reply"];
 }
 
 function filterDirectReplyRecords(
@@ -125,6 +127,12 @@ function filterReactionRecords(
     records: PostHistoryChildInteractionRecord[],
 ): PostHistoryChildInteractionRecord[] {
     return records.filter((record) => record.kind === 7);
+}
+
+function filterZapRecords(
+    records: PostHistoryChildInteractionRecord[],
+): PostHistoryChildInteractionRecord[] {
+    return records.filter((record) => record.kind === ZAP_RECEIPT_KIND);
 }
 
 function hasMaterialChildInteractionChanges(
@@ -233,8 +241,11 @@ export class DexiePostHistoryChildInteractionsRepository
         const invalidIds: string[] = [];
         const visible = records.filter(record => {
             const target = targetsById.get(record.parentEventId);
-            if (record.kind !== 7 || !target) return true;
-            const reference = parseReactionReference(record).reference;
+            if (!isPostReactionLikeKind(record.kind) || !target) return true;
+            const reference = parseInteractionTargetReference({
+                id: record.eventId, pubkey: record.authorPubkey, kind: record.kind, tags: record.tags,
+                content: record.content, created_at: record.createdAt, sig: "",
+            }).reference;
             if (reference && matchesReactionReferenceTarget(reference, target)) return true;
             invalidIds.push(record.id);
             return false;
@@ -285,6 +296,10 @@ export class DexiePostHistoryChildInteractionsRepository
 
     async getReactionInteractions(parentEventId: string): Promise<PostHistoryChildInteractionRecord[]> {
         return filterReactionRecords(await this.getChildInteractions(parentEventId));
+    }
+
+    async getZapInteractions(parentEventId: string): Promise<PostHistoryChildInteractionRecord[]> {
+        return filterZapRecords(await this.getChildInteractions(parentEventId));
     }
 
     async upsertChildInteractions(input: UpsertPostHistoryChildInteractionsInput): Promise<UpsertPostHistoryChildInteractionsResult> {
@@ -360,15 +375,15 @@ export class DexiePostHistoryChildInteractionsRepository
             ) {
                 return;
             }
-            const parent = items.some(item => item.event.kind === 7)
+            const parent = items.some(item => isPostReactionLikeKind(item.event.kind))
                 ? await eventRecords(this.db, "postHistory").get(input.parentEventId) : undefined;
             const reactionTargets: ReactionReferenceTarget[] = [
                 ...(input.reactionTarget ? [input.reactionTarget] : []),
                 ...(parent ? [{ eventId: parent.eventId, targetAuthorPubkey: parent.pubkeyHex, targetKind: parent.kind }] : []),
             ];
             const acceptedItems = items.filter(item => {
-                if (item.event.kind !== 7) return true;
-                const reference = parseReactionReference(item.event).reference;
+                if (!isPostReactionLikeKind(item.event.kind)) return true;
+                const reference = parseInteractionTargetReference(item.event).reference;
                 if (!reference || reactionTargets.some(target => !matchesReactionReferenceTarget(reference, target))) {
                     ignoredCount += 1;
                     return false;

@@ -5,6 +5,7 @@ import {
 import type { NostrEvent } from "./types";
 import { parseReactionReference } from "./reactionReference";
 import { eventMentionsProfile } from "./profileMention";
+import { ZAP_RECEIPT_KIND, parseZapReceipt, parseZapReceiptReference } from "./zap/zapReceipt";
 
 export type PostHistoryInboundInteractionType =
     | "direct-reply"
@@ -51,6 +52,23 @@ export function classifyPostHistoryInboundInteraction(input: {
             targetEventId: parsed.reference?.eventId ?? null,
             targetAuthorPubkey: parsed.reference?.authorHint ?? null,
             reason: parsed.reference ? "owner-post-reaction" : parsed.status,
+        };
+    }
+
+    // A zap receipt to one of the owner's posts is stored and counted like a reaction.
+    if (event.kind === ZAP_RECEIPT_KIND) {
+        const parsed = parseZapReceipt(event);
+        const reference = parsed?.recipientPubkey === ownerPubkeyHex && parsed.senderPubkey !== ownerPubkeyHex
+            ? parseZapReceiptReference(event).reference : null;
+        return {
+            type: reference ? "reaction" : "unsupported",
+            event,
+            references: null,
+            parentEventId: null,
+            rootEventId: null,
+            targetEventId: reference?.eventId ?? null,
+            targetAuthorPubkey: reference?.authorHint ?? null,
+            reason: reference ? "owner-post-zap" : "unsupported-zap-receipt",
         };
     }
 

@@ -7,7 +7,9 @@ import {
     classifyPostHistoryInboundInteraction,
     type PostHistoryInboundInteractionClassification,
 } from "./postHistoryInboundInteractionClassifier";
-import { matchesReactionReferenceTarget, parseReactionReference } from "./reactionReference";
+import { matchesReactionReferenceTarget } from "./reactionReference";
+import { parseInteractionTargetReference } from "./interactionTargetReference";
+import { ZAP_RECEIPT_KIND } from "./zap/zapReceipt";
 import type {
     PostHistoryInboundDirectReplyCandidate,
     PostHistoryInboundReplyReconciliationResult,
@@ -302,6 +304,14 @@ export class PostHistoryInboundInteractionsSyncService {
                         ...(params.until === undefined ? {} : { until: params.until }),
                         limit,
                     } as never);
+                    // Zap receipts get their own REQ so they never share a page limit with replies and reactions.
+                    rxReq.emit({
+                        kinds: [ZAP_RECEIPT_KIND],
+                        "#p": [params.ownerPubkeyHex],
+                        since,
+                        ...(params.until === undefined ? {} : { until: params.until }),
+                        limit,
+                    } as never);
                     rxReq.over();
 
 
@@ -490,7 +500,7 @@ export class PostHistoryInboundInteractionsSyncService {
                     continue;
                 }
 
-                const reference = parseReactionReference(item.event).reference;
+                const reference = parseInteractionTargetReference(item.event).reference;
                 const target = reactionTargetsById.get(classification.targetEventId);
                 if (!reference || !target || !matchesReactionReferenceTarget(reference, target)) continue;
 

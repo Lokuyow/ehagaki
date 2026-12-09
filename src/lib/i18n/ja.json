@@ -1166,7 +1166,7 @@
   "notifications": {
     "close": "閉じる",
     "title": "通知",
-    "description": "自分宛てのメンション、返信、引用、リアクション、リポストを確認します。",
+    "description": "自分宛てのメンション、返信、引用、リアクション、リポスト、Zap を確認します。",
     "open": "通知",
     "openUnread": "通知（未読あり）",
     "refresh": "更新",
