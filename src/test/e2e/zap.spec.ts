@@ -113,6 +113,8 @@ test('sends a signed zap request to the callback, shows the invoice and complete
     await expect(dialog.getByTestId('zap-invoice')).toBeVisible();
     await page.evaluate(() => (window as unknown as HarnessWindow).__ZAP__.emitReceipt());
     await expect(dialog.getByTestId('zap-paid')).toContainText('21 sats');
+    // Receipt first: both steps are done at once.
+    await expect(dialog.getByTestId('zap-paid')).toHaveAttribute('data-receipt-state', 'done');
     expect((await read(page)).activeSubscriptions).toBe(0);
 });
 
@@ -131,11 +133,18 @@ test('pays with WebLN when the browser provides it', async ({ page }) => {
     await dialog.getByTestId('zap-webln-pay').click();
     await expect(dialog.getByTestId('zap-paid')).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { __weblnCalls: string[] }).__weblnCalls)).toEqual(['enable', invoice]);
-    // Paid, but the receipt has not arrived: say so, and keep watching for it.
-    await expect(dialog.getByTestId('zap-paid-without-receipt')).toBeVisible();
+    // Paid, but the receipt has not arrived: the second step waits, and a late receipt completes it in place.
+    const paid = dialog.getByTestId('zap-paid');
+    await expect(paid).toHaveAttribute('data-receipt-state', 'pending');
+    await expect(dialog.getByTestId('zap-step-receipt')).toContainText('待っています');
     expect((await read(page)).activeSubscriptions).toBe(1);
+    const before = await page.getByRole('dialog').boundingBox();
     await page.evaluate(() => (window as unknown as HarnessWindow).__ZAP__.emitReceipt());
-    await expect(dialog.getByTestId('zap-paid-without-receipt')).toHaveCount(0);
+    await expect(paid).toHaveAttribute('data-receipt-state', 'done');
+    await expect(dialog.getByTestId('zap-step-receipt')).toContainText('完了');
+    const after = await page.getByRole('dialog').boundingBox();
+    expect(after?.height).toBeCloseTo(before?.height ?? 0, 0);
+    expect(after?.y).toBeCloseTo(before?.y ?? 0, 0);
     expect((await read(page)).activeSubscriptions).toBe(0);
 });
 
@@ -150,7 +159,7 @@ test('confirms a payment made outside the dialog with the LUD-21 verify URL when
     await dialog.getByTestId('zap-submit').click();
     await expect(dialog.getByTestId('zap-invoice')).toBeVisible();
     await expect(dialog.getByTestId('zap-paid')).toBeVisible({ timeout: 15_000 });
-    await expect(dialog.getByTestId('zap-paid-without-receipt')).toBeVisible();
+    await expect(dialog.getByTestId('zap-paid')).toHaveAttribute('data-receipt-state', 'pending');
     expect(checks).toBe(2);
 });
 

@@ -96,6 +96,15 @@
     );
     const commentMaxLength = $derived(preparation?.lnurlPay.commentAllowed || ZAP_COMMENT_FALLBACK_MAX_LENGTH);
     const lightningUri = $derived(invoiceResult ? `lightning:${invoiceResult.invoice}` : "");
+    /** Second step of the completion view. The payment itself is always done there. */
+    const receiptState = $derived<"pending" | "done" | "failed">(
+        !paidWithoutReceipt ? "done" : receiptWatchEnded || !rxNostr ? "failed" : "pending",
+    );
+    const receiptStateLabel = $derived({
+        pending: $_("zap.progress.statePending"),
+        done: $_("zap.progress.stateDone"),
+        failed: $_("zap.progress.stateFailed"),
+    }[receiptState]);
     const formattedAmount = $derived(
         invoiceResult ? (invoiceResult.amountMsat / 1000).toLocaleString() : "",
     );
@@ -495,12 +504,31 @@
                 </Button>
             </div>
         {:else if phase === "paid"}
-            <div class="zap-paid" role="status" data-testid="zap-paid">
+            <!-- One layout for every receipt state, so a late receipt only updates the second row in place. -->
+            <div class="zap-paid" data-testid="zap-paid" data-receipt-state={receiptState}>
                 <div class="zap-paid-icon svg-icon" aria-hidden="true"></div>
-                <p>{$_("zap.paid", { values: { amount: formattedAmount } })}</p>
-                {#if paidWithoutReceipt}
-                    <p class="zap-paid-note" data-testid="zap-paid-without-receipt">{$_("zap.paidWithoutReceipt")}</p>
-                {/if}
+                <p class="zap-paid-amount">{$_("zap.progress.sent", { values: { amount: formattedAmount } })}</p>
+                <ol class="zap-steps" aria-live="polite">
+                    <li class="zap-step" data-step="payment" data-state="done">
+                        <span class="zap-step-mark" aria-hidden="true"><span class="zap-step-check svg-icon"></span></span>
+                        <span class="zap-step-label">{$_("zap.progress.payment")}</span>
+                        <span class="zap-step-state">{$_("zap.progress.stateDone")}</span>
+                    </li>
+                    <li class="zap-step" data-step="receipt" data-state={receiptState} data-testid="zap-step-receipt">
+                        <span class="zap-step-mark" aria-hidden="true">
+                            {#if receiptState === "pending"}
+                                <LoadingPlaceholder text={false} showLoader={true} variant="spinner" loaderSize={14} ariaHidden={true} />
+                            {:else if receiptState === "done"}
+                                <span class="zap-step-check svg-icon"></span>
+                            {:else}
+                                <span class="zap-step-dash"></span>
+                            {/if}
+                        </span>
+                        <span class="zap-step-label">{$_("zap.progress.receipt")}</span>
+                        <span class="zap-step-state">{receiptStateLabel}</span>
+                    </li>
+                </ol>
+                <p class="zap-steps-note">{$_(`zap.progress.note.${receiptState}`)}</p>
             </div>
         {/if}
     </div>
@@ -739,16 +767,70 @@
         padding: 16px 0;
     }
 
-    .zap-paid p {
+    .zap-paid-amount {
         margin: 0;
         font-weight: 600;
         text-align: center;
     }
 
-    .zap-paid p.zap-paid-note {
+    .zap-steps {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        width: min(100%, 280px);
+        margin: 4px 0 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    .zap-step {
+        display: grid;
+        grid-template-columns: 20px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 8px;
+        min-height: 24px;
+    }
+
+    .zap-step-mark {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 20px;
+        height: 20px;
+    }
+
+    .zap-step-check {
+        width: 20px;
+        height: 20px;
+        --svg: var(--accent-color);
+        mask-image: url("/icons/check_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+    }
+
+    .zap-step-dash {
+        width: 10px;
+        height: 2px;
+        border-radius: 1px;
+        background: var(--text-muted);
+    }
+
+    .zap-step-state {
         color: var(--text-muted);
         font-size: 0.875rem;
-        font-weight: 400;
+        white-space: nowrap;
+    }
+
+    .zap-step[data-state="done"] .zap-step-state {
+        color: var(--accent-color);
+    }
+
+    /* Room for the longest note, so switching states does not move the dialog. */
+    .zap-steps-note {
+        width: min(100%, 280px);
+        min-height: calc(3 * 1.5em);
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 0.8125rem;
+        line-height: 1.5;
     }
 
     .zap-paid-elsewhere {
