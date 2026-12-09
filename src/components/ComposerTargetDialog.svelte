@@ -22,7 +22,7 @@
     } from "../lib/postHistoryQuoteUtils";
     import { usePostHistoryChannelDisplay } from "../lib/hooks/usePostHistoryChannelDisplay.svelte";
     import { useComposerTargetRelatedPreview } from "../lib/hooks/useComposerTargetRelatedPreview.svelte";
-    import { buildComposerInteractionRenderModel } from "../lib/composerTargetRelatedPreview";
+    import { buildComposerInteractionRenderModel, isComposerInteractionKind } from "../lib/composerTargetRelatedPreview";
     import type { PostHistoryRelatedTargetResolver } from "../lib/postHistoryRelatedTargetResolver.svelte";
     import PostRepostMenuItem from "./PostRepostMenuItem.svelte";
     import PostRepostFeedback from "./PostRepostFeedback.svelte";
@@ -94,6 +94,7 @@
     import { shortenMiddle } from "../lib/utils/textDisplayUtils";
     import { formatShortNpub } from "../lib/utils/nostrUtils";
     import { profileMetadataCache } from "../lib/profileMetadataCache.svelte";
+    import ZapReceiptSummary from "./ZapReceiptSummary.svelte";
     import { profileMentionLabel, shortenProfileMentionLabel, type ProfileMention, type ProfileMentionCandidate } from "../lib/profileMention";
     import { createSensitivePayloadBodyLoader } from "../lib/sensitiveContentPayloadReader";
 
@@ -266,7 +267,7 @@
     // The target, or the event a repost/reaction target points to, shows its quotes.
     let quoteSources = $derived.by(() => {
         if (!target) return [];
-        if (![6, 7, 16, 40].includes(target.event.kind)) {
+        if (![6, 7, 16, 40, 9735].includes(target.event.kind)) {
             return [{ event: target.event, relayHints: target.relayHints }];
         }
         return relatedPreview?.status === "resolved" && relatedPreview.event
@@ -317,7 +318,7 @@
         );
     });
     let rawPreviewContent = $derived.by(() => {
-        if (!previewEvent || [6, 7, 16, 40].includes(previewEvent.kind)) return "";
+        if (!previewEvent || [6, 7, 16, 40, 9735].includes(previewEvent.kind)) return "";
         const content = resolveEventContentBody(previewEvent.content, previewEvent.tags);
         // A resolved target shows its quotes as cards, so their URIs leave the text.
         return previewEvent === target?.event
@@ -424,7 +425,7 @@
             : collapsedContent.content,
     );
     let sourcePreviewRenderModel = $derived.by(() =>
-        previewEvent && [6, 7, 16].includes(previewEvent.kind)
+        previewEvent && isComposerInteractionKind(previewEvent.kind)
             ? buildComposerInteractionRenderModel(previewEvent)
             : previewEvent?.kind === 40
             ? buildPostContentRenderModel({
@@ -1271,9 +1272,13 @@
                         structure: repostPreview.event, relayHints: repostPreview.relayHints, rxNostr, relayConfig }) : undefined} />
                 {#if deleteRequestState === "failed"}<p class="delete-failed">{$_("postHistory.deleteFailed")}</p>{/if}
             </section>
-        {:else if relatedPreview && target?.event.kind === 7 && targetPost}
+        {:else if relatedPreview && (target?.event.kind === 7 || target?.event.kind === 9735) && targetPost}
             <section class="composer-target-reaction-preview" aria-label={$_("composerTarget.preview")}
-                data-reaction-event-id={target.event.id}>
+                data-reaction-event-id={target.event.kind === 7 ? target.event.id : undefined}
+                data-zap-receipt-event-id={target.event.kind === 9735 ? target.event.id : undefined}>
+                {#if target.event.kind === 9735}
+                    <ZapReceiptSummary event={target.event} {rxNostr} relayHints={target.relayHints} />
+                {:else}
                 <div class="composer-target-reaction-label">
                     <div class="composer-target-reaction-title">
                         {@render interactionAuthor()}
@@ -1293,7 +1298,10 @@
                         {/if}
                     </div>
                 </div>
-                {#if relatedPreview.status === "resolved" && relatedPreview.event && relatedRenderModel}
+                {/if}
+                {#if target.event.kind === 9735 && relatedPreview.status === "unsupported-reference"}
+                    <!-- Profile zap: no zapped event to show. -->
+                {:else if relatedPreview.status === "resolved" && relatedPreview.event && relatedRenderModel}
                     {@const relatedEvent = relatedPreview.event}
                     {@const relatedPost = repostTargetToPost(relatedEvent, relatedPreview.relayHints)}
                     <PostHistoryRelatedEventCard event={relatedEvent} profile={relatedPreview.profile}

@@ -15,9 +15,9 @@ import { prepareSignedEventTemplate, validateSignedEventResult } from "../signed
 import { verifyRelatedEvent } from "../relatedEventVerification";
 import { RelayConfigUtils } from "../relayConfigUtils";
 import { getNip65RelayDirectory } from "../nip65RelayDirectory";
-import { profileMetadataCache } from "../profileMetadataCache.svelte";
 import type { AuthState, KeyManagerInterface, NostrEvent } from "../types";
 import { extractLightningAddress, isZapTargetKind } from "./zapCapability";
+import { loadZapRecipientMetadataRaw } from "./zapRecipientMetadata";
 import {
     ZapError,
     fetchLnurlPayParams,
@@ -66,22 +66,6 @@ interface Deps {
     now?: () => number;
 }
 
-async function defaultLoadMetadataRaw(
-    pubkey: string,
-    options: { rxNostr?: RxNostr; relayHints: string[]; signal?: AbortSignal },
-): Promise<string | null> {
-    const cached = profileMetadataCache.getReactiveEntry(pubkey)?.metadataRaw;
-    if (cached) return cached;
-    // Entries restored from IndexedDB keep no raw content. Fetch the current kind 0 again.
-    await profileMetadataCache.getProfile(pubkey, {
-        rxNostr: options.rxNostr,
-        additionalRelays: options.relayHints,
-        forceRefresh: true,
-        signal: options.signal,
-    });
-    return profileMetadataCache.getReactiveEntry(pubkey)?.metadataRaw ?? null;
-}
-
 function defaultOwnReadRelays(): string[] {
     const config = relayConfigStore.value;
     return config ? RelayConfigUtils.extractReadRelays(config) : [];
@@ -115,7 +99,7 @@ export class ZapService {
             getNip46Signer: deps.getNip46Signer ?? ((pubkey: string) => nip46Service.getSignerForSession(pubkey)),
             getParentClientSigner: deps.getParentClientSigner ?? (() => parentClientAuthService.getSigner()),
             seckeySignerFn: deps.seckeySignerFn ?? seckeySigner,
-            loadMetadataRaw: deps.loadMetadataRaw ?? defaultLoadMetadataRaw,
+            loadMetadataRaw: deps.loadMetadataRaw ?? loadZapRecipientMetadataRaw,
             getOwnReadRelays: deps.getOwnReadRelays ?? defaultOwnReadRelays,
             lookupRecipientReadRelays: deps.lookupRecipientReadRelays ?? defaultLookupRecipientReadRelays,
             fetch: deps.fetch,

@@ -146,6 +146,20 @@
     "waitingPayment": "Waiting for payment",
     "payInWallet": "Pay in your wallet",
     "changeAmount": "Change amount",
+    "receipt": {
+      "label": "Zap",
+      "amount": "{amount} sats",
+      "to": "→ {name}",
+      "profileZap": "Zap to the profile",
+      "invalid": "This zap receipt is not valid",
+      "unverified": "Unverified",
+      "unverifiedTitle": "This receipt was not signed by the recipient's Lightning service",
+      "total": "Zaps totaling {amount} sats",
+      "count": "{count} zaps",
+      "showDetails": "Show zap details",
+      "hideDetails": "Hide zap details",
+      "detailsTitle": "Zap details"
+    },
     "paid": "Zapped {amount} sats",
     "errors": {
       "profile_not_found": "Couldn't load the author's profile.",

@@ -1,7 +1,7 @@
 <script lang="ts">
     import { _ } from 'svelte-i18n';
     import type { ReactionComposerState } from '../stores/reactionComposerStore.svelte';
-    import { buildComposerInteractionRenderModel } from '../lib/composerTargetRelatedPreview';
+    import { buildComposerInteractionRenderModel, isComposerInteractionKind } from '../lib/composerTargetRelatedPreview';
     import { buildPostContentRenderModel } from '../lib/postContentPreview';
     import { formatPostedAt } from '../lib/postHistoryDialogUtils';
     import { formatShortNpub } from '../lib/utils/nostrUtils';
@@ -18,7 +18,7 @@
     const author = useReactionTargetProfile({ getTarget: () => target, getProfileService: () => profileService });
     let authorDisplay = $derived(author.profile?.displayName?.trim() || author.profile?.name?.trim()
         || formatShortNpub(target.authorPubkey));
-    let model = $derived([6, 7, 16].includes(target.kind) ? buildComposerInteractionRenderModel(target.event)
+    let model = $derived(isComposerInteractionKind(target.kind) ? buildComposerInteractionRenderModel(target.event)
         : buildPostContentRenderModel({ kind: target.kind, sourceContent: target.event.content, tags: target.event.tags }));
     $effect(() => { target.ownerToken; expanded = false; });
 </script>
@@ -33,7 +33,7 @@
         {#snippet content()}
             <div class="target-meta">
                 <span>{target.kind === 6 ? $_('repost.entry') : target.kind === 16 ? $_('composerTarget.genericRepost')
-                    : target.kind === 7 ? $_('composerTarget.reaction') : `kind ${target.kind}`}</span>
+                    : target.kind === 7 ? $_('composerTarget.reaction') : target.kind === 9735 ? $_('zap.receipt.label') : `kind ${target.kind}`}</span>
                 <span>{formatPostedAt(target.event.created_at * 1000)}</span>
             </div>
             <PostContentPreview {model} contentWarningEventId={target.eventId} density="compact"

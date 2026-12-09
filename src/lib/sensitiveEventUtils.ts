@@ -8,8 +8,9 @@ export const NIP22_COMMENT_KIND = 1111;
 
 export type SensitivePostKind = 1 | 42 | typeof NIP22_COMMENT_KIND;
 
+/** Non-kind-1 events replied to with NIP-22 comments: reposts, reactions and zap receipts (9735). */
 function isNip22ReplyRootKind(kind: number | undefined): boolean {
-    return kind === 6 || kind === 7 || kind === 16;
+    return kind === 6 || kind === 7 || kind === 16 || kind === 9735;
 }
 
 export function resolveSubmissionKind(input: {

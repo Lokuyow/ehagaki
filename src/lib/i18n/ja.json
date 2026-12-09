@@ -146,6 +146,20 @@
     "waitingPayment": "支払いを待っています",
     "payInWallet": "ウォレットで支払ってください",
     "changeAmount": "金額を変更",
+    "receipt": {
+      "label": "Zap",
+      "amount": "{amount} sats",
+      "to": "→ {name}",
+      "profileZap": "プロフィールへの Zap",
+      "invalid": "この Zap レシートは正しくありません",
+      "unverified": "未確認",
+      "unverifiedTitle": "受取人の Lightning サービス以外が署名したレシートです",
+      "total": "{amount} sats の Zap",
+      "count": "{count} 件",
+      "showDetails": "Zap の明細を表示",
+      "hideDetails": "Zap の明細を閉じる",
+      "detailsTitle": "Zap の明細"
+    },
     "paid": "{amount} sats の Zap を送りました",
     "errors": {
       "profile_not_found": "投稿者のプロフィールを取得できませんでした。",

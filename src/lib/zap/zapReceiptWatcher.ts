@@ -1,7 +1,8 @@
 import { createRxForwardReq, type RxNostr } from "rx-nostr";
 import type { NostrEvent } from "../types";
+import { ZAP_RECEIPT_KIND, firstTagValue } from "./zapReceipt";
 
-export const ZAP_RECEIPT_KIND = 9735;
+export { ZAP_RECEIPT_KIND };
 export const ZAP_RECEIPT_WATCH_TIMEOUT_MS = 10 * 60_000;
 /** Receipts may be stamped slightly before our clock reached the request. */
 const ZAP_RECEIPT_SINCE_SLACK_SEC = 60;
@@ -13,11 +14,6 @@ export interface ZapReceiptMatchParams {
     receiptSignerPubkey: string;
     targetEventId: string;
     recipientPubkey: string;
-}
-
-function firstTagValue(event: NostrEvent, name: string): string | undefined {
-    const tag = event.tags.find((entry) => Array.isArray(entry) && entry[0] === name);
-    return typeof tag?.[1] === "string" ? tag[1] : undefined;
 }
 
 /**
