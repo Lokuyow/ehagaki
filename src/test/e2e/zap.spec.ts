@@ -95,6 +95,22 @@ for (const width of [320, 360]) {
         await expect(panel.locator('.zap-receipt-summary')).toHaveCount(2);
         await expect(panel.locator('.zap-receipt-comment')).toHaveText(['Big zap', 'Thanks for the post']);
         await expect(panel).toContainText('1,221 sats の Zap');
+        // One row per zap even with a long name: avatar, shortened name, amount; the comment goes below.
+        await panel.locator('.zap-receipt-name').first().evaluate((node) => {
+            node.textContent = '寿限無 寿限無 五劫の擦り切れ 海砂利水魚の 水行末 雲来末 風来末 食う寝る処に住む処';
+        });
+        const row = await panel.locator('.zap-receipt-summary').first().evaluate((node) => {
+            const box = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
+            const avatar = box('.zap-receipt-avatar'), name = box('.zap-receipt-name'), amount = box('.zap-receipt-amount');
+            const comment = box('.zap-receipt-comment'), summary = node.getBoundingClientRect();
+            return {
+                sameRow: Math.abs((avatar.top + avatar.bottom) / 2 - (amount.top + amount.bottom) / 2) < 2
+                    && Math.abs((name.top + name.bottom) / 2 - (amount.top + amount.bottom) / 2) < 2,
+                amountInside: amount.right <= summary.right + 0.5,
+                commentBelow: comment.top >= amount.bottom - 0.5,
+            };
+        });
+        expect(row).toEqual({ sameRow: true, amountInside: true, commentBelow: true });
 
         const layout = await page.evaluate(() => {
             const footer = document.querySelector('[data-testid="own-post"] .post-preview-footer')!;

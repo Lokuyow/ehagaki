@@ -67,7 +67,7 @@
                     src={sender?.picture ?? ""} alt="" rootClassName="zap-receipt-avatar"
                     imageClassName="zap-receipt-avatar-image" fallbackClassName="zap-receipt-avatar-fallback"
                     fallbackAriaLabel="" />
-                <span class="zap-receipt-name">{nameOf(sender, parsed.senderPubkey)}</span>
+                <span class="zap-receipt-name" title={nameOf(sender, parsed.senderPubkey)}>{nameOf(sender, parsed.senderPubkey)}</span>
             </span>
             <span class="zap-receipt-amount">
                 <span class="zap-receipt-icon svg-icon" aria-hidden="true"></span>
@@ -92,29 +92,30 @@
 {/if}
 
 <style>
+    /* Avatar, name and amount on one row (the name is shortened); the comment follows below, under the name. */
     .zap-receipt-summary {
         display: flex;
         flex-direction: column;
-        gap: 4px;
+        gap: 2px;
         min-width: 0;
         padding-inline-start: 6px;
     }
 
     .zap-receipt-row {
         display: flex;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         align-items: center;
-        gap: 4px 8px;
+        gap: 8px;
         min-width: 0;
         color: var(--btn-post-preview-action);
     }
 
     .zap-receipt-person {
         display: inline-flex;
+        flex: 0 1 auto;
         align-items: center;
         gap: 6px;
         min-width: 0;
-        max-width: 100%;
     }
 
     .zap-receipt-name {
@@ -143,6 +144,7 @@
 
     .zap-receipt-amount {
         display: inline-flex;
+        flex: none;
         align-items: center;
         gap: 2px;
         color: var(--text);
@@ -157,12 +159,16 @@
     }
 
     .zap-receipt-to {
+        flex: 0 1 auto;
         min-width: 0;
+        overflow: hidden;
         color: var(--text-muted);
-        overflow-wrap: anywhere;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     .zap-receipt-unverified {
+        flex: none;
         padding: 0 6px;
         border: 1px solid currentColor;
         border-radius: 4px;
@@ -172,9 +178,14 @@
 
     .zap-receipt-comment {
         margin: 0;
+        padding-inline-start: 30px;
         color: var(--text);
         overflow-wrap: anywhere;
         white-space: pre-wrap;
+    }
+
+    .zap-receipt-profile-zap {
+        padding-inline-start: 30px;
     }
 
     .zap-receipt-profile-zap,
