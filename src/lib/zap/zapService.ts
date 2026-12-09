@@ -213,7 +213,8 @@ export class ZapService {
                 throw new ZapError("amount_out_of_range");
             }
             const maxCommentLength = preparation.lnurlPay.commentAllowed || ZAP_COMMENT_FALLBACK_MAX_LENGTH;
-            const comment = params.comment.trim().slice(0, maxCommentLength);
+            // Cut by code point so an emoji at the limit is not split into a lone surrogate.
+            const comment = Array.from(params.comment.trim()).slice(0, maxCommentLength).join("");
 
             const template: EventTemplate = {
                 ...makeZapRequest({

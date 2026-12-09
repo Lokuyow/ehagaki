@@ -156,10 +156,12 @@
       "statePending": "Waiting",
       "stateDone": "Done",
       "stateFailed": "Not confirmed",
+      "stateUnwatched": "Not checked",
       "note": {
         "pending": "Other clients show it as a zap once the recipient's service publishes a zap receipt. You can close this now.",
         "done": "Other clients will show it as a zap.",
-        "failed": "The payment went through, but without a zap receipt it may not show as a zap."
+        "failed": "The payment went through, but without a zap receipt it may not show as a zap.",
+        "unwatched": "Not connected to relays, so the zap receipt was not checked. Other clients show it as a zap once the recipient's service publishes one."
       }
     },
     "errors": {
