@@ -2053,9 +2053,20 @@ export function usePostHistoryListing({
         const requestId = ++loadRequestId;
         const revisionBeforeQuery = getPostHistorySearchRevision(pubkeyHex);
         const visibleUntil = await refreshVisibleUntil(pubkeyHex);
-        const isSparseContext = isSparseListingContext(visibleUntil, currentPosts);
-        // A sparse window is not bounded by the contiguous display floor.
+        // Only a window that is sparse itself ignores the display floor. Jump
+        // cache anchors elsewhere must not let a contiguous window read across
+        // an uncovered gap.
+        const oldestCreatedAt = currentPosts[currentPosts.length - 1]?.createdAt;
+        const isSparseContext = state.listingMode === "sparse"
+            || (typeof visibleUntil === "number"
+                && typeof oldestCreatedAt === "number"
+                && oldestCreatedAt < visibleUntil);
         const windowVisibleUntil = isSparseContext ? null : visibleUntil;
+        // Newer posts only fill free room, so the posts below the viewport are
+        // never trimmed; anything beyond stays behind the newer affordance.
+        const newerLimit = includeNewer
+            ? Math.min(pageSize, Math.max(0, maxVisiblePosts - currentPosts.length))
+            : 0;
         const [reloadedNewest, olderPosts, newerPosts] = await Promise.all([
             reloadLoadedPostsByIds(pubkeyHex, [newestPost]),
             currentPosts.length > 1
@@ -2066,12 +2077,12 @@ export function usePostHistoryListing({
                     limit: currentPosts.length - 1,
                 })
                 : Promise.resolve([]),
-            includeNewer
+            newerLimit > 0
                 ? postHistoryRepository.getNewerVisibleChunk({
                     pubkeyHex,
                     visibleUntil,
                     cursor: newestCursor,
-                    limit: pageSize,
+                    limit: newerLimit,
                 })
                 : Promise.resolve([]),
         ]);
@@ -2082,10 +2093,7 @@ export function usePostHistoryListing({
 
         const topPosts = reloadedNewest.filter((post) =>
             windowVisibleUntil === null || post.createdAt >= windowVisibleUntil);
-        const nextPosts = trimVisiblePosts(
-            [...newerPosts, ...topPosts, ...olderPosts],
-            "newer",
-        );
+        const nextPosts = [...newerPosts, ...topPosts, ...olderPosts];
         if (nextPosts.length === 0) {
             await loadLatestVisiblePosts({ skipTotalCountRefresh });
             return;
@@ -2104,7 +2112,7 @@ export function usePostHistoryListing({
         }
         // The window starts at the newest visible post only when the newer read
         // came back short; contiguous progress counts from there.
-        if (includeNewer && !isSparseContext && newerPosts.length < pageSize) {
+        if (newerLimit > 0 && !isSparseContext && newerPosts.length < newerLimit) {
             await establishContiguousProgress(
                 pubkeyHex,
                 requestId,

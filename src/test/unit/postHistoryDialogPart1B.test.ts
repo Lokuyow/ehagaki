@@ -7,6 +7,7 @@ import {
     relayFetchServiceMock,
     repairServiceMock,
     repositoryMock,
+    jumpCacheAnchorRepositoryMock,
     resetPostHistoryDialogHarness,
     visibleRangeRepositoryMock,
     waitForSearchDebounce,
@@ -445,23 +446,25 @@ describe('PostHistoryDialog', () => {
 
     async function refetchAfterShowingSurroundingPosts({
         visibleUntil,
+        windowSize = 60,
         newerPostsAtTop = [],
         refreshedPosts = {},
     }: {
         visibleUntil: number;
+        windowSize?: number;
         newerPostsAtTop?: ReturnType<typeof createRecord>[];
         refreshedPosts?: Record<string, ReturnType<typeof createRecord>>;
     }) {
         const pubkeyHex = 'a'.repeat(64);
         // The jump window starts at the newest post, so no newer local post exists.
-        const windowPosts = Array.from({ length: 60 }, (_, index) => createRecord({
+        const windowPosts = Array.from({ length: windowSize }, (_, index) => createRecord({
             eventId: index === 10 ? 'search-hit' : `window-${index}`,
             content: index === 10 ? '検索ヒット' : `前後の投稿 ${index}`,
             createdAt: SURROUNDING_BASE_CREATED_AT - index,
         }));
         let refetched = false;
 
-        repositoryMock.countForPubkey.mockResolvedValue(60);
+        repositoryMock.countForPubkey.mockResolvedValue(windowSize);
         visibleRangeRepositoryMock.get.mockResolvedValue({
             pubkeyHex,
             kindsKey: '1,42,1111',
@@ -533,7 +536,7 @@ describe('PostHistoryDialog', () => {
         await fireEvent.click(await screen.findByRole('menuitem', { name: '前後の投稿を表示' }));
         await waitFor(() => {
             expect(screen.queryByRole('searchbox', { name: '検索' })).toBeNull();
-            expect(screen.getByText('前後の投稿 59')).toBeTruthy();
+            expect(screen.getByText(`前後の投稿 ${windowSize - 1}`)).toBeTruthy();
         });
         await waitFor(() => {
             expect(repairButton.hasAttribute('disabled')).toBe(false);
@@ -550,7 +553,7 @@ describe('PostHistoryDialog', () => {
         await waitFor(() => {
             expect(repositoryMock.getOlderVisibleChunk).toHaveBeenCalledWith(expect.objectContaining({
                 cursor: expect.objectContaining({ eventId: 'window-0' }),
-                limit: 59,
+                limit: windowSize - 1,
             }));
         });
         await waitFor(() => {
@@ -560,7 +563,7 @@ describe('PostHistoryDialog', () => {
         expect(repositoryMock.getLatestVisibleChunk.mock.calls.length).toBe(latestCallCountBeforeRepair);
         expect(screen.queryByText('最新ページの投稿')).toBeNull();
         expect(screen.getByText('検索ヒット')).toBeTruthy();
-        expect(screen.getByText('前後の投稿 59')).toBeTruthy();
+        expect(screen.getByText(`前後の投稿 ${windowSize - 1}`)).toBeTruthy();
     }
 
     it('[repair-keeps-surrounding-window] 前後の投稿を表示した後の再取得は最新ページへ戻さず表示中の範囲を読み直す', async () => {
@@ -624,6 +627,39 @@ describe('PostHistoryDialog', () => {
             cursor: expect.objectContaining({ eventId: 'window-0' }),
             visibleUntil: null,
         }));
+    });
+
+    it('[repair-surrounding-window-anchors-keep-floor] ジャンプキャッシュアンカーがあっても contiguous 範囲は表示下限を守って読み直す', async () => {
+        jumpCacheAnchorRepositoryMock.getForPubkey.mockResolvedValue([{
+            pubkeyHex: 'a'.repeat(64),
+            centerCreatedAt: 1_600_000_000,
+            radiusSec: 60,
+            fetchedAt: 1,
+        }]);
+
+        await refetchAfterShowingSurroundingPosts({
+            visibleUntil: SURROUNDING_BASE_CREATED_AT - 1_000,
+        });
+
+        expect(repositoryMock.getOlderVisibleChunk).toHaveBeenCalledWith(expect.objectContaining({
+            cursor: expect.objectContaining({ eventId: 'window-0' }),
+            visibleUntil: SURROUNDING_BASE_CREATED_AT - 1_000,
+        }));
+    });
+
+    it('[repair-surrounding-full-window-keeps-tail] 表示上限いっぱいの範囲では新着で末尾を切らずに読み直す', async () => {
+        await refetchAfterShowingSurroundingPosts({
+            visibleUntil: SURROUNDING_BASE_CREATED_AT - 1_000,
+            windowSize: 150,
+            newerPostsAtTop: [createRecord({
+                eventId: 'refetched-newer',
+                content: '再取得で見つかった新しい投稿',
+                createdAt: SURROUNDING_BASE_CREATED_AT + 10,
+            })],
+        });
+
+        expect(screen.getByText('前後の投稿 0')).toBeTruthy();
+        expect(screen.queryByText('再取得で見つかった新しい投稿')).toBeNull();
     });
 
 });
