@@ -224,15 +224,51 @@ export function getBolt11AmountMsat(invoice: string): number {
     return Math.round(getSatoshisAmountFromBolt11(invoice) * 1000);
 }
 
-export async function requestZapInvoice(
+export interface ZapInvoiceResponse {
+    invoice: string;
+    /** LUD-21 `verify` URL, when the service offers one. https only. */
+    verifyUrl: string | null;
+}
+
+export async function requestZapInvoiceWithVerify(
     callback: string,
     params: { amountMsat: number; zapRequestJson: string; fetch?: FetchLike; signal?: AbortSignal; timeoutMs?: number },
-): Promise<string> {
+): Promise<ZapInvoiceResponse> {
     const url = buildZapCallbackUrl(callback, params.amountMsat, params.zapRequestJson);
     const body = await fetchLnurlJson(url, params, "invoice_failed");
     if (typeof body.pr !== "string") throw new ZapError("invoice_failed");
     const invoice = body.pr.trim().toLowerCase();
     if (!/^lnbc[0-9a-z]+$/.test(invoice)) throw new ZapError("invoice_failed");
     if (getBolt11AmountMsat(invoice) !== params.amountMsat) throw new ZapError("invoice_mismatch");
-    return invoice;
+    const verify = typeof body.verify === "string" ? toSafeHttpsUrl(body.verify.trim()) : null;
+    return { invoice, verifyUrl: verify ? verify.toString() : null };
+}
+
+export async function requestZapInvoice(
+    callback: string,
+    params: { amountMsat: number; zapRequestJson: string; fetch?: FetchLike; signal?: AbortSignal; timeoutMs?: number },
+): Promise<string> {
+    return (await requestZapInvoiceWithVerify(callback, params)).invoice;
+}
+
+/**
+ * LUD-21: asks the LNURL service whether the invoice was paid. This confirms
+ * payments made outside eHagaki (a wallet extension handling the QR link, a
+ * phone wallet) when the service is slow or fails to publish the zap receipt.
+ * Returns false for "not yet", a mismatching invoice or any failure.
+ */
+export async function isLnurlInvoiceSettled(
+    verifyUrl: string,
+    invoice: string,
+    options: { fetch?: FetchLike; signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<boolean> {
+    const url = toSafeHttpsUrl(verifyUrl);
+    if (!url) return false;
+    try {
+        const body = await fetchLnurlJson(url.toString(), options, "lnurl_fetch_failed");
+        if (body.settled !== true) return false;
+        return typeof body.pr !== "string" || body.pr.trim().toLowerCase() === invoice;
+    } catch {
+        return false;
+    }
 }

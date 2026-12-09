@@ -7,6 +7,8 @@ import {
     fetchLnurlPayParams,
     getSendableSatsRange,
     requestZapInvoice,
+    requestZapInvoiceWithVerify,
+    isLnurlInvoiceSettled,
     resolveLnurlPayUrl,
     type FetchLike,
 } from "../../lib/zap/lnurlPay";
@@ -199,6 +201,32 @@ describe("requestZapInvoice", () => {
             "invoice_failed",
         );
         expect(error.reason).toBe("Amount too small");
+    });
+
+    it("returns an https LUD-21 verify URL and drops any other", async () => {
+        const withVerify: FetchLike = async () => jsonResponse({ pr: INVOICE_210_SATS, verify: "https://pay.example/verify/1" });
+        await expect(requestZapInvoiceWithVerify("https://pay.example/cb", { amountMsat: 210_000, zapRequestJson: "{}", fetch: withVerify }))
+            .resolves.toEqual({ invoice: INVOICE_210_SATS, verifyUrl: "https://pay.example/verify/1" });
+        for (const verify of ["http://pay.example/verify/1", "javascript:alert(1)", 42]) {
+            const fetch: FetchLike = async () => jsonResponse({ pr: INVOICE_210_SATS, verify });
+            await expect(requestZapInvoiceWithVerify("https://pay.example/cb", { amountMsat: 210_000, zapRequestJson: "{}", fetch }))
+                .resolves.toEqual({ invoice: INVOICE_210_SATS, verifyUrl: null });
+        }
+    });
+
+    it("reports an invoice as settled only for settled: true and the same invoice", async () => {
+        const check = (body: unknown) => isLnurlInvoiceSettled("https://pay.example/verify/1", INVOICE_210_SATS,
+            { fetch: async () => jsonResponse(body as Record<string, unknown>) });
+        await expect(check({ status: "OK", settled: true, pr: INVOICE_210_SATS.toUpperCase() })).resolves.toBe(true);
+        await expect(check({ status: "OK", settled: true })).resolves.toBe(true);
+        await expect(check({ status: "OK", settled: false })).resolves.toBe(false);
+        await expect(check({ status: "OK", settled: "true" })).resolves.toBe(false);
+        await expect(check({ status: "OK", settled: true, pr: `lnbc10n1${"q".repeat(60)}` })).resolves.toBe(false);
+        await expect(check({ status: "ERROR", reason: "not found" })).resolves.toBe(false);
+        await expect(isLnurlInvoiceSettled("https://pay.example/verify/1", INVOICE_210_SATS,
+            { fetch: async () => { throw new Error("offline"); } })).resolves.toBe(false);
+        await expect(isLnurlInvoiceSettled("http://pay.example/verify/1", INVOICE_210_SATS,
+            { fetch: async () => jsonResponse({ settled: true }) })).resolves.toBe(false);
     });
 
     it("refuses a non-https callback", () => {

@@ -23,7 +23,9 @@ const cors = { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/
 
 const read = (page: Page) => page.evaluate(() => (window as unknown as HarnessWindow).__ZAP__.read());
 
-async function open(page: Page, payRequest: Record<string, unknown> = {}) {
+const VERIFY = 'https://pay.example/verify/abc';
+
+async function open(page: Page, payRequest: Record<string, unknown> = {}, invoiceExtras: Record<string, unknown> = {}) {
     const callbacks: URL[] = [];
     await page.goto('zap-playwright.html');
     await page.waitForFunction(() => !!(window as unknown as HarnessWindow).__ZAP__);
@@ -37,7 +39,7 @@ async function open(page: Page, payRequest: Record<string, unknown> = {}) {
     }) }));
     await page.route(`${CALLBACK}?**`, (route: Route) => {
         callbacks.push(new URL(route.request().url()));
-        return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ pr: invoice, routes: [] }) });
+        return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ pr: invoice, routes: [], ...invoiceExtras }) });
     });
     return { callbacks, invoice, servicePubkey };
 }
@@ -129,7 +131,55 @@ test('pays with WebLN when the browser provides it', async ({ page }) => {
     await dialog.getByTestId('zap-webln-pay').click();
     await expect(dialog.getByTestId('zap-paid')).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { __weblnCalls: string[] }).__weblnCalls)).toEqual(['enable', invoice]);
+    // Paid, but the receipt has not arrived: say so, and keep watching for it.
+    await expect(dialog.getByTestId('zap-paid-without-receipt')).toBeVisible();
+    expect((await read(page)).activeSubscriptions).toBe(1);
+    await page.evaluate(() => (window as unknown as HarnessWindow).__ZAP__.emitReceipt());
+    await expect(dialog.getByTestId('zap-paid-without-receipt')).toHaveCount(0);
     expect((await read(page)).activeSubscriptions).toBe(0);
+});
+
+test('confirms a payment made outside the dialog with the LUD-21 verify URL when no receipt arrives', async ({ page }) => {
+    let checks = 0;
+    await page.route(VERIFY, (route: Route) => {
+        checks += 1;
+        return route.fulfill({ status: 200, headers: cors, body: JSON.stringify({ status: 'OK', settled: checks >= 2, preimage: null }) });
+    });
+    await open(page, {}, { verify: VERIFY });
+    const dialog = await openDialog(page);
+    await dialog.getByTestId('zap-submit').click();
+    await expect(dialog.getByTestId('zap-invoice')).toBeVisible();
+    await expect(dialog.getByTestId('zap-paid')).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByTestId('zap-paid-without-receipt')).toBeVisible();
+    expect(checks).toBe(2);
+});
+
+test('ignores a non-https verify URL and still waits for the receipt', async ({ page }) => {
+    let checks = 0;
+    await page.route('**/verify/**', (route: Route) => { checks += 1; return route.fulfill({ status: 200, headers: cors, body: '{"settled":true}' }); });
+    await open(page, {}, { verify: 'http://pay.example/verify/abc' });
+    const dialog = await openDialog(page);
+    await dialog.getByTestId('zap-submit').click();
+    await page.waitForTimeout(5_000);
+    await expect(dialog.getByTestId('zap-invoice')).toBeVisible();
+    expect(checks).toBe(0);
+});
+
+test('explains that the dialog can be closed when the receipt does not arrive', async ({ page }) => {
+    await page.clock.install();
+    await open(page);
+    const dialog = await openDialog(page);
+    await dialog.getByTestId('zap-submit').click();
+    await expect(dialog.getByTestId('zap-invoice')).toBeVisible();
+    await expect(dialog.getByTestId('zap-paid-elsewhere')).toHaveCount(0);
+    await page.clock.runFor(21_000);
+    await expect(dialog.getByTestId('zap-paid-elsewhere')).toBeVisible();
+    await expect(dialog.getByText('支払いを待っています')).toBeVisible();
+    await page.clock.runFor(10 * 60_000);
+    await expect(dialog.getByText('Zap レシートを確認できませんでした')).toBeVisible();
+    expect((await read(page)).activeSubscriptions).toBe(0);
+    await dialog.getByTestId('zap-close-after-paying').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('closing the dialog stops watching for the receipt', async ({ page }) => {

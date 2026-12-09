@@ -22,7 +22,8 @@ import {
     ZapError,
     fetchLnurlPayParams,
     isAmountWithinRange,
-    requestZapInvoice,
+    requestZapInvoiceWithVerify,
+    isLnurlInvoiceSettled,
     resolveLnurlPayUrl,
     type FetchLike,
     type LnurlPayParams,
@@ -49,6 +50,8 @@ export interface ZapInvoiceResult {
     invoice: string;
     amountMsat: number;
     zapRequest: NostrEvent;
+    /** LUD-21 payment check, when the LNURL service offers one. */
+    verifyUrl?: string | null;
 }
 
 interface Deps {
@@ -227,14 +230,14 @@ export class ZapService {
             assertCurrent();
             const zapRequest = validateSignedEventResult(prepared.expectedTemplate, signed, pubkey) as NostrEvent;
 
-            const invoice = await requestZapInvoice(preparation.lnurlPay.callback, {
+            const { invoice, verifyUrl } = await requestZapInvoiceWithVerify(preparation.lnurlPay.callback, {
                 amountMsat,
                 zapRequestJson: JSON.stringify(zapRequest),
                 fetch: this.deps.fetch,
                 signal: params.signal,
             });
             assertCurrent();
-            return { invoice, amountMsat, zapRequest };
+            return { invoice, amountMsat, zapRequest, verifyUrl };
         } catch (error) {
             if (error instanceof ZapError) throw error;
             const nosskeyFailure = nosskeyErrorMessage(error);
@@ -243,6 +246,12 @@ export class ZapService {
         } finally {
             if (this.pending === operation) this.pending = null;
         }
+    }
+
+    /** LUD-21 check for an invoice from `createInvoice`. False when the service has no `verify` URL. */
+    async isInvoicePaid(result: Pick<ZapInvoiceResult, "invoice" | "verifyUrl">, signal?: AbortSignal): Promise<boolean> {
+        if (!result.verifyUrl) return false;
+        return isLnurlInvoiceSettled(result.verifyUrl, result.invoice, { fetch: this.deps.fetch, signal });
     }
 }
 
