@@ -208,7 +208,10 @@
                         receiptWatchEnded = true;
                         if (!paidResult) showPaidElsewhereHint = true;
                     }
-                    if (monitor.verifyTimer === undefined && !monitor.verifyController) monitors.delete(result);
+                    // The invoice on screen stays known: a WebLN payment after the timeout must still complete.
+                    if (result !== invoiceResult && monitor.verifyTimer === undefined && !monitor.verifyController) {
+                        monitors.delete(result);
+                    }
                 },
             });
         }

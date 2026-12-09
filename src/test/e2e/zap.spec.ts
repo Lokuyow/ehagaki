@@ -211,6 +211,21 @@ test('without a relay runtime, a WebLN payment shows the receipt as not checked 
     await expect(dialog.getByTestId('zap-step-receipt')).not.toContainText('確認できず');
 });
 
+test('a WebLN payment after the receipt watch timed out still completes', async ({ page }) => {
+    await page.addInitScript(() => {
+        (window as unknown as { webln: unknown }).webln = { enable: async () => undefined, sendPayment: async () => ({ preimage: '00' }) };
+    });
+    await page.clock.install();
+    await open(page);
+    const dialog = await openDialog(page);
+    await dialog.getByTestId('zap-submit').click();
+    await expect(dialog.getByTestId('zap-invoice')).toBeVisible();
+    await page.clock.runFor(10 * 60_000 + 1_000);
+    await expect(dialog.getByText('Zap レシートを確認できませんでした')).toBeVisible();
+    await dialog.getByTestId('zap-webln-pay').click();
+    await expect(dialog.getByTestId('zap-paid')).toHaveAttribute('data-receipt-state', 'failed');
+});
+
 test('keeps watching the previous invoice after changing the amount, and completes when it is paid', async ({ page }) => {
     await open(page);
     const dialog = await openDialog(page);
