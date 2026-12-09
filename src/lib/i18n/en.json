@@ -146,7 +146,6 @@
     "receiptNotConfirmed": "The zap receipt could not be confirmed",
     "paidElsewhereHint": "If your wallet already paid, you can close this. The payment can only be confirmed here once the recipient's service publishes a zap receipt.",
     "closeAfterPaying": "I've paid, close",
-    "paidWithoutReceipt": "The payment went through, but no zap receipt has arrived yet. It may take a while, or never, to show as a zap in other clients.",
     "waitingPayment": "Waiting for payment",
     "payInWallet": "Pay in your wallet",
     "changeAmount": "Change amount",
@@ -164,7 +163,19 @@
       "hideDetails": "Hide zap details",
       "detailsTitle": "Zap details"
     },
-    "paid": "Zapped {amount} sats",
+    "progress": {
+      "sent": "Sent {amount} sats",
+      "payment": "Payment",
+      "receipt": "Zap record",
+      "statePending": "Waiting",
+      "stateDone": "Done",
+      "stateFailed": "Not confirmed",
+      "note": {
+        "pending": "Other clients show it as a zap once the recipient's service publishes a zap receipt. You can close this now.",
+        "done": "Other clients will show it as a zap.",
+        "failed": "The payment went through, but without a zap receipt it may not show as a zap."
+      }
+    },
     "errors": {
       "profile_not_found": "Couldn't load the author's profile.",
       "no_lightning_address": "This author has no Lightning address.",
