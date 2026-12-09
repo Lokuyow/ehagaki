@@ -32,7 +32,6 @@ export interface PostHistoryListingRepairState {
     readonly searchQuery: string;
     readonly searchPage: number;
     readonly loadedPosts: PostHistoryRecord[];
-    readonly hasNewerLocal: boolean;
 }
 
 export interface PostHistoryListingRepairControllerDeps {
@@ -54,6 +53,12 @@ export interface PostHistoryListingRepairControllerDeps {
         isCurrentRepairTask: () => boolean,
     ) => Promise<unknown>;
     rebuildSearchResultsThroughPage: (page: number, query: string) => Promise<unknown>;
+    /**
+     * True only while the listing shows the plain latest page. Any other window
+     * (a jump, a sparse range, or older pages loaded below the latest page) is
+     * reloaded in place so the refetch keeps the posts the user is looking at.
+     */
+    isShowingLatestPage: () => boolean;
     loadLatestVisiblePosts: (options: { skipTotalCountRefresh: boolean }) => Promise<unknown>;
     reloadVisibleWindowFromCurrentNewest: (
         options: { skipTotalCountRefresh: boolean },
@@ -259,7 +264,7 @@ export function createPostHistoryListingRepairController(
                         state.searchPage,
                         state.searchQuery,
                     );
-                } else if (state.loadedPosts.length === 0 || !state.hasNewerLocal) {
+                } else if (deps.isShowingLatestPage()) {
                     await deps.loadLatestVisiblePosts({ skipTotalCountRefresh: true });
                 } else {
                     await deps.reloadVisibleWindowFromCurrentNewest({ skipTotalCountRefresh: true });
