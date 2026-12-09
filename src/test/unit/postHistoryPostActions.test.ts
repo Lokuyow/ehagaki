@@ -6,6 +6,22 @@ vi.mock("svelte-i18n", () => ({
     _: readable((key: string) => key),
 }));
 
+const zapMocks = vi.hoisted(() => ({
+    auth: { type: "nsec", pubkey: "f".repeat(64) } as { type: string; pubkey: string },
+    metadataRawByPubkey: new Map<string, string>(),
+}));
+vi.mock("../../stores/authStore.svelte", () => ({
+    authState: { get value() { return zapMocks.auth; } },
+}));
+vi.mock("../../lib/profileMetadataCache.svelte", () => ({
+    profileMetadataCache: {
+        getReactiveEntry: (pubkey: string) => {
+            const metadataRaw = zapMocks.metadataRawByPubkey.get(pubkey);
+            return metadataRaw === undefined ? null : { metadataRaw };
+        },
+    },
+}));
+
 import PostHistoryPostActions from "../../components/PostHistoryPostActions.svelte";
 import type { PostHistoryRecord } from "../../lib/storage/ehagakiDb";
 
@@ -83,5 +99,46 @@ describe("PostHistoryPostActions", () => {
         for (const name of ["replyQuote.reply_label", "replyQuote.quote_label"]) {
             expect(screen.queryAllByRole("button", { name })).toHaveLength(visible ? 1 : 0);
         }
+    });
+
+    describe("Zap", () => {
+        it("calls onZapPost with the post of another author", async () => {
+            zapMocks.metadataRawByPubkey.clear();
+            const post = createPost("4".repeat(64));
+            const onZapPost = vi.fn();
+            const { container } = render(PostHistoryPostActions, { props: { post, onZapPost } });
+
+            const zap = screen.getByRole("button", { name: "zap.action" });
+            expect(zap.querySelector(".zap-action-icon")).toBeTruthy();
+            expect(container.querySelector(".post-preview-zap-action-cell")).toBeTruthy();
+            await fireEvent.click(zap);
+            expect(onZapPost).toHaveBeenCalledWith(post);
+        });
+
+        it.each([
+            { label: "own posts", patch: { pubkeyHex: "f".repeat(64) } },
+            { label: "deleted posts", patch: { deletedAt: 1 } },
+            { label: "reposts", patch: { kind: 6 } },
+            { label: "reactions", patch: { kind: 7 } },
+        ])("keeps the column but shows no button for $label", ({ patch }) => {
+            const post = { ...createPost("5".repeat(64)), ...patch };
+            const { container } = render(PostHistoryPostActions, { props: { post, onZapPost: vi.fn() } });
+            expect(container.querySelector(".post-preview-zap-action-cell")).toBeTruthy();
+            expect(screen.queryByRole("button", { name: "zap.action" })).toBeNull();
+        });
+
+        it("renders no Zap column without a handler", () => {
+            const { container } = render(PostHistoryPostActions, { props: { post: createPost("6".repeat(64)) } });
+            expect(container.querySelector(".post-preview-zap-action-cell")).toBeNull();
+        });
+
+        it("disables the button when the cached profile has no Lightning address", () => {
+            const post = createPost("7".repeat(64));
+            zapMocks.metadataRawByPubkey.set(post.pubkeyHex, JSON.stringify({ name: "alice" }));
+            render(PostHistoryPostActions, { props: { post, onZapPost: vi.fn() } });
+            const zap = screen.getByRole("button", { name: "zap.noLightningAddress" }) as HTMLButtonElement;
+            expect(zap.disabled).toBe(true);
+            zapMocks.metadataRawByPubkey.clear();
+        });
     });
 });

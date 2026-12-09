@@ -71,6 +71,7 @@
     showPostHistoryDialogStore,
     showNotificationDialogStore,
     showComposerTargetDialogStore,
+    showZapDialogStore,
     showDraftListDialogStore,
     showDraftLimitConfirmStore,
     showAddAccountDialogStore,
@@ -343,6 +344,8 @@
     typeof import("./components/PostHistoryDialog.svelte").default;
   type ComposerTargetDialogComponent =
     typeof import("./components/ComposerTargetDialog.svelte").default;
+  type ZapDialogComponent =
+    typeof import("./components/ZapDialog.svelte").default;
   type CustomEmojiPickerComponent =
     typeof import("./components/CustomEmojiPicker.svelte").default;
   type ChannelContextPreviewComponent =
@@ -383,6 +386,7 @@
     $state(null);
   let ComposerTargetDialogComponent: ComposerTargetDialogComponent | null =
     $state(null);
+  let ZapDialogComponent: ZapDialogComponent | null = $state(null);
   let CustomEmojiPickerComponent: CustomEmojiPickerComponent | null =
     $state(null);
   let ChannelContextPreviewComponent: ChannelContextPreviewComponent | null =
@@ -423,6 +427,9 @@
         break;
       case "composer-target":
         showComposerTargetDialogStore.set(false);
+        break;
+      case "zap":
+        closeZapDialog();
         break;
       case "custom-emoji-picker":
         customEmojiPickerOpen = false;
@@ -500,6 +507,7 @@
     preloadNotificationDialog,
     preloadPostHistoryDialog,
     loadComposerTargetDialog,
+    loadZapDialog,
     loadCustomEmojiPicker,
     loadChannelContextPreview,
   } = createAppComponentLoaders({
@@ -535,6 +543,9 @@
     },
     setComposerTargetDialogComponent: (component) => {
       ComposerTargetDialogComponent = component;
+    },
+    setZapDialogComponent: (component) => {
+      ZapDialogComponent = component;
     },
     setCustomEmojiPickerComponent: (component) => {
       CustomEmojiPickerComponent = component;
@@ -997,6 +1008,7 @@
     showAddAccountDialogStore,
   );
   function invalidatePendingAccountScopedAsyncState(): void {
+    closeZapDialog();
     notificationDialogRef?.invalidateSession();
     showNotificationDialogStore.set(false);
     postHistoryDialogRef?.invalidateSession();
@@ -1466,6 +1478,7 @@
     { isOpen: () => showDraftListDialogStore.value, getComponent: () => DraftListDialogComponent, close: () => showDraftListDialogStore.set(false), load: loadDraftListDialog },
     { isOpen: () => showPostHistoryDialogStore.value, getComponent: () => PostHistoryDialogComponent, close: () => showPostHistoryDialogStore.set(false), load: loadPostHistoryDialog },
     { isOpen: () => showComposerTargetDialogStore.value, getComponent: () => ComposerTargetDialogComponent, close: () => showComposerTargetDialogStore.set(false), load: loadComposerTargetDialog },
+    { isOpen: () => showZapDialogStore.value, getComponent: () => ZapDialogComponent, close: closeZapDialog, load: loadZapDialog },
     {
       isOpen: () => customEmojiPickerOpen,
       getComponent: () => CustomEmojiPickerComponent,
@@ -2285,6 +2298,22 @@
     return applied;
   }
 
+  // The Zap dialog opens over the history, notification or target dialog and leaves it open.
+  let zapTarget = $state.raw<{ event: NostrEvent; relayHints: string[] } | null>(null);
+  function handlePostHistoryZap(post: PostHistoryRecord): void {
+    if (post.deletedAt !== undefined || !post.rawEvent || typeof post.rawEvent !== "object") return;
+    zapTarget = {
+      event: post.rawEvent as NostrEvent,
+      relayHints: [...(post.fetchedRelays ?? []), ...post.acceptedRelays, ...post.relayHints],
+    };
+    showZapDialogStore.set(true);
+  }
+  function closeZapDialog(): void {
+    showZapDialogStore.set(false);
+    zapTarget = null;
+  }
+  const zapPostHandler = $derived(isPublicKeyLogin ? undefined : handlePostHistoryZap);
+
   function handleReactionResult(result: PostReactionResult): void {
     resetUploadDisplayState();
     if (result.cacheSaved && result.targetEventId) notifyInboundInteractionsSaved([result.targetEventId]);
@@ -2859,7 +2888,7 @@
           pubkeyHex={authState.value?.pubkey ?? null} {rxNostr} relayConfig={relayConfigStore.value}
           returnFocus={notificationReturnFocus} onClose={notificationDialog.close}
           onLoadFailure={handleAppComponentLoadFailure} isStaleAssetReloadRequired={() => staleAssetReloadRequired}
-          onReplyPost={handlePostHistoryReply} onReactionPost={handlePostHistoryReaction}
+          onReplyPost={handlePostHistoryReply} onReactionPost={handlePostHistoryReaction} onZapPost={zapPostHandler}
           onOpenTarget={(post) => { notificationTargetInput = buildPostHistoryNevent(post, []); composerTargetDialog.open(); }}
           onQuotePost={handlePostHistoryQuote} onRepostPost={repostOperation.execute} repostPending={repostOperation.pending}
           repostSaveFailure={repostOperation.saveFailure} onRetryRepostSave={repostOperation.retrySave}
@@ -2875,6 +2904,7 @@
           onClose={postHistoryDialog.close}
           onReplyPost={isPublicKeyLogin ? undefined : handlePostHistoryReply}
           onReactionPost={isPublicKeyLogin ? undefined : handlePostHistoryReaction}
+          onZapPost={zapPostHandler}
           onQuotePost={isPublicKeyLogin ? undefined : handlePostHistoryQuote}
           pubkeyHex={authState.value?.pubkey ?? null}
           {rxNostr}
@@ -2903,7 +2933,19 @@
           relayConfig={relayConfigStore.value}
           profileService={relayProfileService}
           pubkeyHex={authState.value?.pubkey ?? null}
+          onZapPost={zapPostHandler}
         />
+      {/if}
+      {#if showZapDialogStore.value && zapTarget && ZapDialogComponent}
+        {#key zapTarget}
+          <ZapDialogComponent
+            open={true}
+            target={zapTarget.event}
+            relayHints={zapTarget.relayHints}
+            {rxNostr}
+            onOpenChange={(open) => { if (!open) closeZapDialog(); }}
+          />
+        {/key}
       {/if}
       {#if showDraftLimitConfirmStore.value}
         <ConfirmDialog

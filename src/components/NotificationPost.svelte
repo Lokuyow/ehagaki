@@ -67,7 +67,8 @@
     {#snippet footerActions()}
         {#if !callbacks.readOnly}
             <PostHistoryPostActions {post} onReplyPost={!post.deletedAt && event.kind !== 42 ? callbacks.onReplyPost : undefined}
-                onQuotePost={!post.deletedAt && event.kind !== 42 ? callbacks.onQuotePost : undefined} onReactionPost={callbacks.onReactionPost} />
+                onQuotePost={!post.deletedAt && event.kind !== 42 ? callbacks.onQuotePost : undefined} onReactionPost={callbacks.onReactionPost}
+                onZapPost={callbacks.onZapPost} />
         {/if}
     {/snippet}
     {#snippet footerMenu()}

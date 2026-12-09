@@ -19,6 +19,7 @@
  * - sign_event:22242 — NIP-42 Relay Authentication（リレー認証）
  * - sign_event:27235 — NIP-98 HTTP認証（ファイルアップロード）
  * - sign_event:24242 — Blossom / BUD-11 HTTP認証（ファイルアップロード）
+ * - sign_event:9734 — NIP-57 Zap request（LNURL callback に渡す。リレーには publish しない）
  */
 export const NIP46_REQUESTED_PERMISSIONS = [
     'get_public_key',
@@ -35,6 +36,7 @@ export const NIP46_REQUESTED_PERMISSIONS = [
     'sign_event:22242',
     'sign_event:27235',
     'sign_event:24242',
+    'sign_event:9734',
 ] as const;
 
 export const NIP46_REQUESTED_PERMS = NIP46_REQUESTED_PERMISSIONS.join(',');

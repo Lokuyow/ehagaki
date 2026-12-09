@@ -86,7 +86,7 @@
         resolveBroadcastEvent,
     } from "../lib/postBroadcastService";
     import {
-        formatPostedAt,
+        formatPostedAtCompact,
         formatPostedAtExact,
     } from "../lib/postHistoryDialogUtils";
     import { calculateContextMenuPosition } from "../lib/utils/appUtils";
@@ -140,6 +140,7 @@
         repostPending?: boolean;
         onRetryRepostSave?: (result: PostRepostResult) => Promise<boolean>;
         repostSaveFailure?: PostRepostResult | null;
+        onZapPost?: (post: PostHistoryRecord) => void;
     }
 
     let {
@@ -162,7 +163,9 @@
         repostPending = false,
         onRetryRepostSave = undefined,
         repostSaveFailure = null,
+        onZapPost = undefined,
     }: Props = $props();
+    const zapPost = $derived(readOnly ? undefined : onZapPost);
 
     let profileTarget = $state.raw<ProfileMention | null>(null);
     const profileTargetLabel = $derived(profileTarget
@@ -1077,9 +1080,9 @@
 {/snippet}
 {#snippet interactionFooter()}
     {#if targetPost}
-        <PostHistoryPreviewFooter formattedDate={formatPostedAt(targetPost.postedAt)}>
+        <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(targetPost.postedAt)}>
             {#snippet actions()}
-                <PostHistoryPostActions post={targetPost} onReactionPost={readOnly ? undefined : () => handleApply('reaction')}
+                <PostHistoryPostActions post={targetPost} onReactionPost={readOnly ? undefined : () => handleApply('reaction')} onZapPost={zapPost}
                     onReplyPost={!readOnly && targetActions.includes('reply') ? () => handleApply('reply') : undefined}
                     onQuotePost={!readOnly && targetActions.includes('quote') ? () => { void handleApply('quote'); } : undefined}>
                     {#snippet reactionExtras()}{@render reactionCount(targetPost)}{/snippet}
@@ -1250,6 +1253,7 @@
             <section class="composer-target-repost-preview" aria-label={$_("composerTarget.preview")}>
                 <PostHistoryRepostPreview post={targetPost}
                     onReactionPost={readOnly ? undefined : post => post.eventId === targetPost?.eventId ? handleApply('reaction') : handleRelatedApply('reaction', post)}
+                    onZapPost={zapPost}
                     onReplyPost={readOnly ? undefined : async post => { await (post.eventId === targetPost?.eventId ? handleApply('reply') : handleRelatedApply('reply', post)); }}
                     onQuotePost={readOnly ? undefined : post => { void (post.eventId === targetPost?.eventId ? handleApply('quote') : handleRelatedApply('quote', post)); }}
                     reactionExtras={reactionCount} reactionDetails={reactionDetails} preview={repostPreview}
@@ -1314,6 +1318,7 @@
                         {#snippet footerActions()}
                             <PostHistoryPostActions post={relatedPost}
                                 onReactionPost={readOnly ? undefined : post => handleRelatedApply('reaction', post)}
+                                onZapPost={zapPost}
                                 onReplyPost={readOnly ? undefined : post => handleRelatedApply('reply', post)}
                                 onQuotePost={readOnly ? undefined : post => { void handleRelatedApply('quote', post); }}>
                                 {#snippet reactionExtras()}{@render reactionCount(relatedPost)}{/snippet}
@@ -1425,13 +1430,13 @@
                 </div>
 
                 <PostHistoryPreviewFooter
-                    formattedDate={formatPostedAt(previewPostedAt)}
+                    formattedDate={formatPostedAtCompact(previewPostedAt)}
                 >
                     {#snippet actions()}
                         {#if target}
                             {#if !readOnly && (targetActions.includes("reply") || targetActions.includes("quote"))}
                                 {#if targetPost}
-                                    <PostHistoryPostActions onReactionPost={() => handleApply("reaction")}
+                                    <PostHistoryPostActions onReactionPost={() => handleApply("reaction")} onZapPost={zapPost}
                                         post={targetPost}
                                         resolvedChannelEventId={target.channelContext?.eventId}
                                         onReplyPost={targetActions.includes("reply")
@@ -1454,7 +1459,7 @@
                                     </PostHistoryPostActions>
                                 {/if}
                             {:else if !readOnly && targetActions.includes('reaction') && targetPost}
-                                <PostHistoryPostActions post={targetPost} onReactionPost={() => handleApply('reaction')}>
+                                <PostHistoryPostActions post={targetPost} onReactionPost={() => handleApply('reaction')} onZapPost={zapPost}>
                                     {#snippet reactionExtras()}{@render reactionCount(targetPost)}{/snippet}
                                 </PostHistoryPostActions>
                             {:else if !readOnly && targetActions.includes("channel")}

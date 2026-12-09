@@ -344,7 +344,7 @@
     .history-opening-post { padding: 6px; border-bottom: 1px solid var(--border-hr-light); }
     .history-opening-post:last-child { border-bottom: none; }
     .history-opening-post-body { display: grid; gap: 12px; padding: 6px 16px 6px; }
-    .history-opening-post-footer { display: grid; grid-template-columns: minmax(0, 120px) minmax(0, 1fr) 36px; align-items: center; height: 36px; padding-inline-start: 16px; }
+    .history-opening-post-footer { display: grid; grid-template-columns: minmax(0, 80px) minmax(0, 1fr) 36px; align-items: center; height: 36px; padding-inline-start: 16px; }
     .history-opening-date { width: min(48px, 100%); height: 10px; }
     .history-opening-post-actions { display: flex; justify-content: space-around; min-width: 0; }
     .history-opening-menu { width: 4px; height: 14px; justify-self: center; }

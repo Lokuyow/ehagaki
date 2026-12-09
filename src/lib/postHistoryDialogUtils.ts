@@ -176,6 +176,13 @@ const YEAR_MONTH_DAY_FORMAT: Intl.DateTimeFormatOptions = {
     month: "numeric",
     day: "numeric",
 };
+const MONTH_DAY_FORMAT: Intl.DateTimeFormatOptions = {
+    month: "numeric",
+    day: "numeric",
+};
+const YEAR_FORMAT: Intl.DateTimeFormatOptions = {
+    year: "numeric",
+};
 const EXACT_TIMESTAMP_FORMAT: Intl.DateTimeFormatOptions = {
     year: "numeric",
     month: "2-digit",
@@ -243,6 +250,33 @@ export function formatPostedAt(
     return getDateTimeFormat(undefined, YEAR_MONTH_DAY_FORMAT).format(
         postedDate,
     );
+}
+
+/**
+ * Footer variant of {@link formatPostedAt}: the same today / this year / older
+ * buckets, but each shows a single unit (time, month/day, year) so the post
+ * preview footer leaves more width to its action buttons.
+ */
+export function formatPostedAtCompact(
+    postedAt: number,
+    now: number = Date.now(),
+): string {
+    const postedDate = new Date(postedAt);
+    const nowDate = new Date(now);
+
+    if (isSameLocalDate(postedDate, nowDate)) {
+        return getDateTimeFormat(undefined, MINUTE_TIME_FORMAT).format(
+            postedDate,
+        );
+    }
+
+    if (postedDate.getFullYear() === nowDate.getFullYear()) {
+        return getDateTimeFormat(undefined, MONTH_DAY_FORMAT).format(
+            postedDate,
+        );
+    }
+
+    return getDateTimeFormat(undefined, YEAR_FORMAT).format(postedDate);
 }
 
 export function formatPostedAtExact(

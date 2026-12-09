@@ -47,6 +47,7 @@ import type { PostHistoryReactionReadModel } from "../lib/postHistoryReactionRea
         ) => boolean | void | Promise<boolean | void>;
         onQuotePost?: (post: PostHistoryRecord) => void;
         onReactionPost?: (post: PostHistoryRecord) => boolean | Promise<boolean>;
+        onZapPost?: (post: PostHistoryRecord) => void;
         getReactionReadModel?: (eventId: string) => PostHistoryReactionReadModel | null;
         isReactionExpanded?: (eventId: string) => boolean;
         getReactionLabel?: (eventId: string) => string;
@@ -76,6 +77,7 @@ import type { PostHistoryReactionReadModel } from "../lib/postHistoryReactionRea
         onReplyPost = undefined,
         onQuotePost = undefined,
         onReactionPost = undefined,
+        onZapPost = undefined,
         getReactionReadModel = undefined,
         isReactionExpanded = undefined,
         getReactionLabel = undefined,
@@ -154,7 +156,7 @@ import type { PostHistoryReactionReadModel } from "../lib/postHistoryReactionRea
                 {buildPostRecordForNode}
                 {onReplyPost}
                 {onQuotePost}
-                    {onReactionPost}
+                    {onReactionPost} {onZapPost}
                 {getReactionReadModel}
                 {isReactionExpanded}
                 {getReactionLabel}
@@ -180,7 +182,7 @@ import type { PostHistoryReactionReadModel } from "../lib/postHistoryReactionRea
                 {buildPostRecordForNode}
                 {onReplyPost}
                 {onQuotePost}
-                    {onReactionPost}
+                    {onReactionPost} {onZapPost}
                 {getReactionReadModel}
                 {isReactionExpanded}
                 {getReactionLabel}
@@ -247,7 +249,7 @@ import type { PostHistoryReactionReadModel } from "../lib/postHistoryReactionRea
                     {buildPostRecordForNode}
                     {onReplyPost}
                     {onQuotePost}
-                    {onReactionPost}
+                    {onReactionPost} {onZapPost}
                     {getReactionReadModel}
                     {isReactionExpanded}
                     {getReactionLabel}

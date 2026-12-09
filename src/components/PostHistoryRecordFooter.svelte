@@ -3,7 +3,7 @@
     import { DropdownMenu } from "bits-ui";
     import { _, locale } from "svelte-i18n";
     import {
-        formatPostedAt,
+        formatPostedAtCompact,
         formatPostedAtExact,
     } from "../lib/postHistoryDialogUtils";
     import type { PostHistoryRecord } from "../lib/storage/ehagakiDb";
@@ -26,6 +26,7 @@
         emojiLoadStateByUrl: ReactionDetailsProps["emojiLoadStateByUrl"];
         emojiImageMetaByUrl: ReactionDetailsProps["emojiImageMetaByUrl"];
         onReactionPost: PostActionsProps["onReactionPost"];
+        onZapPost?: PostActionsProps["onZapPost"];
         onReplyPost: PostActionsProps["onReplyPost"];
         onQuotePost: PostActionsProps["onQuotePost"];
         repliesActionLabel: string;
@@ -54,6 +55,7 @@
         emojiLoadStateByUrl,
         emojiImageMetaByUrl,
         onReactionPost,
+        onZapPost,
         onReplyPost,
         onQuotePost,
         repliesActionLabel,
@@ -73,11 +75,11 @@
 </script>
 
 <PostHistoryPreviewFooter
-        formattedDate={showTimestampMenu ? formatPostedAt(post.postedAt) : ""}
+        formattedDate={showTimestampMenu ? formatPostedAtCompact(post.postedAt) : ""}
         dimmed={!!post.deletedAt}
     >
         {#snippet actions()}
-            <PostHistoryPostActions {onReactionPost}
+            <PostHistoryPostActions {onReactionPost} {onZapPost}
                 {post}
                 {onReplyPost}
                 {onQuotePost}

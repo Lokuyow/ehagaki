@@ -193,6 +193,7 @@ describe('Playwright config connection values', () => {
                 '**/postHistoryJsonlWorker.spec.ts',
                 '**/postRepost.spec.ts',
                 '**/postReaction.spec.ts',
+                '**/zap.spec.ts',
                 '**/gifUpload.spec.ts', '**/webpUpload.spec.ts', '**/avifUpload.spec.ts',
                 '**/sensitiveContentPayload.spec.ts',
                 '**/relayDeliveryProgress.spec.ts',

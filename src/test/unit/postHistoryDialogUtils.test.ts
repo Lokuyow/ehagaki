@@ -6,6 +6,7 @@ import {
     buildPreview,
     buildPreviewContent,
     buildChannelRelayHints,
+    formatPostedAtCompact,
     formatPostedAtExact,
     formatPostHistoryMonthLabel,
     resolvePostHistoryMediaDimensionHints,
@@ -786,6 +787,41 @@ describe("postHistoryDialogUtils", () => {
                 year: "numeric",
                 month: "numeric",
             }).format(new Date(postedAt)),
+        );
+    });
+
+    it("formatPostedAtCompact shows only the time for today's posts", () => {
+        const now = new Date(2025, 5, 10, 18, 0, 0).getTime();
+        const postedAt = new Date(2025, 5, 10, 9, 5, 0).getTime();
+
+        expect(formatPostedAtCompact(postedAt, now)).toBe(
+            new Intl.DateTimeFormat(undefined, {
+                hour: "numeric",
+                minute: "2-digit",
+            }).format(new Date(postedAt)),
+        );
+    });
+
+    it("formatPostedAtCompact shows only month and day for earlier posts this year", () => {
+        const now = new Date(2025, 5, 10, 18, 0, 0).getTime();
+        const postedAt = new Date(2025, 0, 3, 23, 59, 0).getTime();
+
+        expect(formatPostedAtCompact(postedAt, now)).toBe(
+            new Intl.DateTimeFormat(undefined, {
+                month: "numeric",
+                day: "numeric",
+            }).format(new Date(postedAt)),
+        );
+    });
+
+    it("formatPostedAtCompact shows only the year for posts from previous years", () => {
+        const now = new Date(2025, 0, 1, 0, 30, 0).getTime();
+        const postedAt = new Date(2024, 11, 31, 23, 59, 0).getTime();
+
+        expect(formatPostedAtCompact(postedAt, now)).toBe(
+            new Intl.DateTimeFormat(undefined, { year: "numeric" }).format(
+                new Date(postedAt),
+            ),
         );
     });
 
