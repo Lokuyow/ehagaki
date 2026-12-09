@@ -70,12 +70,23 @@
     /** Paid (WebLN or the LUD-21 check), but the zap receipt has not been seen. */
     let paidWithoutReceipt = $state(false);
     let hintTimer: ReturnType<typeof setTimeout> | undefined;
-    let verifyTimer: ReturnType<typeof setTimeout> | undefined;
-    let verifyController: AbortController | null = null;
+    /** The invoice that was paid. Once set, the dialog stays on the completion view. */
+    let paidResult: ZapInvoiceResult | null = null;
+
+    /**
+     * Every invoice shown in this dialog keeps its receipt watch and LUD-21 check
+     * until one of them is paid or the dialog closes. "金額を変更" replaces the
+     * invoice on screen, but a wallet may still be paying the previous one.
+     */
+    interface InvoiceMonitor {
+        stopReceipt: (() => void) | null;
+        verifyTimer?: ReturnType<typeof setTimeout>;
+        verifyController: AbortController | null;
+    }
+    const monitors = new Map<ZapInvoiceResult, InvoiceMonitor>();
 
     let destroyed = false;
     let operationController: AbortController | null = null;
-    let stopReceiptWatch: (() => void) | null = null;
     const ownerPubkey = authState.value.pubkey;
 
     const recipientName = $derived.by(() => {
@@ -116,59 +127,113 @@
     function stopOperations(): void {
         operationController?.abort();
         operationController = null;
-        stopReceiptWatch?.();
-        stopReceiptWatch = null;
-        stopPaymentChecks();
+        stopHintTimer();
+        for (const result of [...monitors.keys()]) stopMonitor(result);
     }
 
-    function stopPaymentChecks(): void {
+    function stopHintTimer(): void {
         if (hintTimer !== undefined) clearTimeout(hintTimer);
-        if (verifyTimer !== undefined) clearTimeout(verifyTimer);
         hintTimer = undefined;
-        verifyTimer = undefined;
-        verifyController?.abort();
-        verifyController = null;
+    }
+
+    function stopVerify(monitor: InvoiceMonitor): void {
+        if (monitor.verifyTimer !== undefined) clearTimeout(monitor.verifyTimer);
+        monitor.verifyTimer = undefined;
+        monitor.verifyController?.abort();
+        monitor.verifyController = null;
+    }
+
+    function stopMonitor(result: ZapInvoiceResult): void {
+        const monitor = monitors.get(result);
+        if (!monitor) return;
+        stopVerify(monitor);
+        monitor.stopReceipt?.();
+        monitors.delete(result);
     }
 
     function markPaid(result: ZapInvoiceResult, viaReceipt: boolean): void {
-        if (!isAlive() || invoiceResult !== result) return;
-        stopPaymentChecks();
+        const monitor = monitors.get(result);
+        if (!isAlive() || !monitor) return;
+        if (paidResult && paidResult !== result) return;
         if (viaReceipt) {
+            monitor.stopReceipt = null;
             paidWithoutReceipt = false;
-            stopReceiptWatch = null;
-        } else if (phase !== "paid") {
+        } else if (paidResult !== result) {
             paidWithoutReceipt = true;
+            receiptWatchEnded = !monitor.stopReceipt;
         }
+        paidResult = result;
+        invoiceResult = result;
+        // Any other invoice is now unnecessary. This one keeps waiting for a late receipt.
+        for (const other of [...monitors.keys()]) if (other !== result) stopMonitor(other);
+        stopVerify(monitor);
+        if (!monitor.stopReceipt) monitors.delete(result);
+        stopHintTimer();
+        // The previous invoice can be paid while a new one is being created.
+        operationController?.abort();
+        operationController = null;
+        error = null;
         phase = "paid";
     }
 
-    /** A wallet may pay without the service ever publishing a receipt; don't leave the dialog waiting forever. */
-    function startPaymentChecks(result: ZapInvoiceResult): void {
-        stopPaymentChecks();
+    /**
+     * Watches one invoice for its receipt and, when the service offers LUD-21, polls whether it was paid:
+     * a wallet may pay without the service ever publishing a receipt.
+     */
+    function startMonitor(prepared: ZapPreparation, result: ZapInvoiceResult): void {
+        const monitor: InvoiceMonitor = { stopReceipt: null, verifyController: null };
+        monitors.set(result, monitor);
+        if (rxNostr) {
+            monitor.stopReceipt = watchZapReceipt({
+                rxNostr,
+                relays: prepared.relays,
+                invoice: result.invoice,
+                zapRequestId: result.zapRequest.id,
+                receiptSignerPubkey: prepared.lnurlPay.nostrPubkey,
+                targetEventId: prepared.target.id,
+                recipientPubkey: prepared.recipientPubkey,
+                sinceSec: result.zapRequest.created_at,
+                onPaid: () => markPaid(result, true),
+                onTimeout: () => {
+                    monitor.stopReceipt = null;
+                    if (!isAlive()) return;
+                    if (result === invoiceResult) {
+                        receiptWatchEnded = true;
+                        if (!paidResult) showPaidElsewhereHint = true;
+                    }
+                    if (monitor.verifyTimer === undefined && !monitor.verifyController) monitors.delete(result);
+                },
+            });
+        }
+        if (!result.verifyUrl || !service.isInvoicePaid) return;
+        const deadline = Date.now() + ZAP_RECEIPT_WATCH_TIMEOUT_MS;
+        const poll = async () => {
+            monitor.verifyTimer = undefined;
+            if (!isAlive() || monitors.get(result) !== monitor || paidResult) return;
+            const controller = new AbortController();
+            monitor.verifyController = controller;
+            const paid = await service.isInvoicePaid!(result, controller.signal).catch(() => false);
+            if (controller.signal.aborted) return;
+            monitor.verifyController = null;
+            if (paid) {
+                markPaid(result, false);
+                return;
+            }
+            if (Date.now() < deadline) monitor.verifyTimer = setTimeout(poll, INVOICE_VERIFY_INTERVAL_MS);
+        };
+        monitor.verifyTimer = setTimeout(poll, INVOICE_VERIFY_INTERVAL_MS);
+    }
+
+    /** Explains, after a while, that a payment made in a wallet may not be confirmed here. */
+    function startHintTimer(result: ZapInvoiceResult): void {
+        stopHintTimer();
         showPaidElsewhereHint = false;
         receiptWatchEnded = false;
         paidWithoutReceipt = false;
         hintTimer = setTimeout(() => {
             hintTimer = undefined;
-            if (invoiceResult === result) showPaidElsewhereHint = true;
+            if (invoiceResult === result && !paidResult) showPaidElsewhereHint = true;
         }, PAID_ELSEWHERE_HINT_DELAY_MS);
-        if (!result.verifyUrl || !service.isInvoicePaid) return;
-        const deadline = Date.now() + ZAP_RECEIPT_WATCH_TIMEOUT_MS;
-        const poll = async () => {
-            verifyTimer = undefined;
-            if (!isAlive() || invoiceResult !== result || phase !== "invoice") return;
-            const controller = new AbortController();
-            verifyController = controller;
-            const paid = await service.isInvoicePaid!(result, controller.signal).catch(() => false);
-            if (controller.signal.aborted) return;
-            verifyController = null;
-            if (paid) {
-                markPaid(result, false);
-                return;
-            }
-            if (Date.now() < deadline) verifyTimer = setTimeout(poll, INVOICE_VERIFY_INTERVAL_MS);
-        };
-        verifyTimer = setTimeout(poll, INVOICE_VERIFY_INTERVAL_MS);
     }
 
     function closeAfterPaying(): void {
@@ -231,12 +296,12 @@
                 isCurrent: () => isAlive() && !controller.signal.aborted,
                 signal: controller.signal,
             });
-            if (controller.signal.aborted || !isAlive()) return;
+            if (controller.signal.aborted || !isAlive() || paidResult) return;
             invoiceResult = result;
             webLn = getWebLn();
             phase = "invoice";
-            startReceiptWatch(preparation, result);
-            startPaymentChecks(result);
+            startHintTimer(result);
+            startMonitor(preparation, result);
         } catch (caught) {
             if (controller.signal.aborted || !isAlive()) return;
             error = toDisplayError(caught);
@@ -244,32 +309,6 @@
         } finally {
             if (operationController === controller) operationController = null;
         }
-    }
-
-    function startReceiptWatch(prepared: ZapPreparation, result: ZapInvoiceResult): void {
-        stopReceiptWatch?.();
-        stopReceiptWatch = null;
-        if (!rxNostr) return;
-        stopReceiptWatch = watchZapReceipt({
-            rxNostr,
-            relays: prepared.relays,
-            invoice: result.invoice,
-            zapRequestId: result.zapRequest.id,
-            receiptSignerPubkey: prepared.lnurlPay.nostrPubkey,
-            targetEventId: prepared.target.id,
-            recipientPubkey: prepared.recipientPubkey,
-            sinceSec: result.zapRequest.created_at,
-            onPaid: () => {
-                stopReceiptWatch = null;
-                markPaid(result, true);
-            },
-            onTimeout: () => {
-                stopReceiptWatch = null;
-                if (!isAlive() || invoiceResult !== result) return;
-                receiptWatchEnded = true;
-                showPaidElsewhereHint = true;
-            },
-        });
     }
 
     async function payWithWallet(): Promise<void> {
@@ -294,9 +333,8 @@
     }
 
     function backToInput(): void {
-        stopReceiptWatch?.();
-        stopReceiptWatch = null;
-        stopPaymentChecks();
+        // The previous invoice stays monitored: a wallet may still be paying it.
+        stopHintTimer();
         showPaidElsewhereHint = false;
         receiptWatchEnded = false;
         invoiceResult = null;

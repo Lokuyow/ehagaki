@@ -49,6 +49,7 @@
     } as unknown as RxNostr;
 
     let lastZapRequest: string | null = null;
+    const zapRequests: string[] = [];
     let signs = 0;
     const service = new ZapService({
         getNip07Signer: () => ({ signEvent: async (template: EventTemplate) => { signs++; return finalizeEvent(template, userKey); } }),
@@ -57,7 +58,7 @@
         getOwnReadRelays: () => ['wss://own-read.example/'],
         fetch: async (url, init) => {
             const nostr = new URL(url).searchParams.get('nostr');
-            if (nostr) lastZapRequest = nostr;
+            if (nostr) { lastZapRequest = nostr; zapRequests.push(nostr); }
             return window.fetch(url, init);
         },
     });
@@ -75,11 +76,12 @@
             servicePubkey,
             invoice,
             read: () => ({ signs, lastZapRequest, subscriptions, activeSubscriptions, open: zapTarget !== null }),
-            emitReceipt: (options: { wrongSigner?: boolean } = {}) => {
-                if (!lastZapRequest) throw new Error('no zap request');
-                const zapRequest = JSON.parse(lastZapRequest) as NostrEvent;
+            emitReceipt: (options: { wrongSigner?: boolean; requestIndex?: number } = {}) => {
+                const description = options.requestIndex === undefined ? lastZapRequest : zapRequests[options.requestIndex];
+                if (!description) throw new Error('no zap request');
+                const zapRequest = JSON.parse(description) as NostrEvent;
                 const event = finalizeEvent({ kind: 9735, created_at: Math.floor(Date.now() / 1000), content: '', tags: [
-                    ['p', target.pubkey], ['e', target.id], ['P', zapRequest.pubkey], ['bolt11', invoice], ['description', lastZapRequest],
+                    ['p', target.pubkey], ['e', target.id], ['P', zapRequest.pubkey], ['bolt11', invoice], ['description', description],
                 ] }, options.wrongSigner ? generateSecretKey() : serviceKey) as NostrEvent;
                 receipts.next({ event, from: 'wss://own-read.example/' });
             },

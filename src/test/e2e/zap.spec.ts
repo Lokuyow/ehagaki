@@ -13,7 +13,7 @@ type Harness = {
     servicePubkey: string;
     invoice: string;
     read(): HarnessState;
-    emitReceipt(options?: { wrongSigner?: boolean }): void;
+    emitReceipt(options?: { wrongSigner?: boolean; requestIndex?: number }): void;
 };
 type HarnessWindow = Window & { __ZAP__: Harness };
 
@@ -189,6 +189,25 @@ test('explains that the dialog can be closed when the receipt does not arrive', 
     expect((await read(page)).activeSubscriptions).toBe(0);
     await dialog.getByTestId('zap-close-after-paying').click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('keeps watching the previous invoice after changing the amount, and completes when it is paid', async ({ page }) => {
+    await open(page);
+    const dialog = await openDialog(page);
+    await dialog.getByTestId('zap-submit').click();
+    await expect(dialog.getByTestId('zap-invoice')).toBeVisible();
+    await dialog.getByRole('button', { name: '金額を変更' }).click();
+    await expect(dialog.getByTestId('zap-submit')).toBeVisible();
+    expect((await read(page)).activeSubscriptions).toBe(1);
+
+    // A second invoice is created, then the wallet finishes paying the first one.
+    await dialog.getByTestId('zap-submit').click();
+    await expect(dialog.getByTestId('zap-invoice')).toBeVisible();
+    expect((await read(page)).activeSubscriptions).toBe(2);
+    await page.evaluate(() => (window as unknown as HarnessWindow).__ZAP__.emitReceipt({ requestIndex: 0 }));
+    await expect(dialog.getByTestId('zap-paid')).toHaveAttribute('data-receipt-state', 'done');
+    await expect(dialog.getByTestId('zap-paid')).toContainText('21 sats');
+    expect((await read(page)).activeSubscriptions).toBe(0);
 });
 
 test('closing the dialog stops watching for the receipt', async ({ page }) => {
