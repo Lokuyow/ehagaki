@@ -2027,6 +2027,53 @@ test.describe('PostHistoryDialog Playwright', () => {
         await expect(targetItem).not.toHaveClass(/post-history-item-focused/);
     });
 
+    test('refetching around posts shown from a search result keeps the window and the screen position', async ({ page }, testInfo) => {
+        const harness = await gotoInfiniteScrollHarness(page);
+        const ids = harness.infiniteScrollEventIds;
+        // A matching post inside the latest page: its surrounding window starts at
+        // the newest post, so no newer local post exists above it.
+        const targetEventId = ids[45];
+        const oldestEventId = ids[149];
+
+        await page.getByRole('button', { name: '検索' }).click();
+        await page.getByRole('searchbox', { name: '検索' }).fill('alpha');
+        await expect(page.locator('.post-history-search-active')).toHaveCount(1);
+        await expect(page.locator('.post-history-search-spinner')).toHaveCount(0);
+        await expect(page.locator('.post-history-container')).toHaveAttribute('aria-busy', 'false');
+
+        const targetItem = page.locator(`.post-history-item[data-post-history-event-id="${targetEventId}"]`);
+        await targetItem.scrollIntoViewIfNeeded();
+        await targetItem.getByRole('button', { name: 'アクションを表示' }).click();
+        await page.getByRole('menuitem', { name: '前後の投稿を表示' }).click();
+
+        await expect(page.getByRole('searchbox', { name: '検索' })).toHaveCount(0);
+        await expect(targetItem).toHaveClass(/post-history-item-focused/);
+        await expect.poll(() => historyEventIds(page)).toContain(oldestEventId);
+        const refetch = page.locator('.post-history-heading')
+            .getByRole('button', { name: '表示中の投稿付近を再取得' });
+        await expect(refetch).toBeEnabled();
+        // Let the jump's scroll positioning settle before measuring.
+        let topBeforeRefetch = Number.NaN;
+        await expect.poll(async () => {
+            const top = await targetItem.evaluate((element) => element.getBoundingClientRect().top);
+            const stable = Math.abs(top - topBeforeRefetch) <= 0.5;
+            topBeforeRefetch = top;
+            return stable;
+        }).toBe(true);
+        const idsBeforeRefetch = await historyEventIds(page);
+
+        await refetch.click();
+        await expect(page.getByText('追加なし', { exact: true })).toBeVisible({ timeout: 15_000 });
+        await expect(refetch).toBeEnabled();
+
+        expect(await historyEventIds(page)).toEqual(idsBeforeRefetch);
+        await expect(targetItem).toBeInViewport();
+        await expect(targetItem).toHaveClass(/post-history-item-focused/);
+        const topAfterRefetch = await targetItem.evaluate((element) => element.getBoundingClientRect().top);
+        expect(Math.abs(topAfterRefetch - topBeforeRefetch)).toBeLessThanOrEqual(1);
+        await page.screenshot({ path: testInfo.outputPath('surrounding-refetch.png') });
+    });
+
     test('saved sparse pages can jump to the absolute local oldest and scroll to the bottom', async ({
         page,
         isMobile,
