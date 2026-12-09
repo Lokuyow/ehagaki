@@ -23,6 +23,8 @@
         onZapPost?: (post: PostHistoryRecord) => void;
         replyExtras?: Snippet;
         reactionExtras?: Snippet;
+        /** Shown in the Zap cell when the post cannot be zapped, e.g. received-zap totals on one's own post. */
+        zapExtras?: Snippet<[PostHistoryRecord]>;
     }
 
     let {
@@ -34,6 +36,7 @@
         onZapPost = undefined,
         replyExtras = undefined,
         reactionExtras = undefined,
+        zapExtras = undefined,
     }: Props = $props();
 
     const isPublicKeyLogin = $derived(authState.value.type === "npub");
@@ -104,10 +107,12 @@
             {@render reactionExtras?.()}
         </div>
     </div>
-    {#if onZapPost}
+    {#if onZapPost || zapExtras}
         <div class="post-preview-action-cell post-preview-zap-action-cell">
-            {#if canZap}
+            {#if onZapPost && canZap}
                 <PostZapActionButton recipientPubkey={post.pubkeyHex} onZap={() => onZapPost?.(post)} />
+            {:else}
+                {@render zapExtras?.(post)}
             {/if}
         </div>
     {/if}

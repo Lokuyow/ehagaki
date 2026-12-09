@@ -78,6 +78,56 @@ for (const width of [320, 360]) {
     });
 }
 
+for (const width of [320, 360]) {
+    test(`shows the received-zap total on the own post and lists each zap at ${width}px`, async ({ page }, info) => {
+        await page.setViewportSize({ width, height: 720 });
+        await open(page);
+        const ownPost = page.getByTestId('own-post');
+        const total = ownPost.getByRole('button', { name: /Zap の明細を表示/ });
+        await expect(total).toBeVisible();
+        await expect(total).toContainText('1.2k');
+        await expect(total).toHaveAttribute('aria-label', /1,221 sats の Zap \(2 件\)/);
+        await expect(ownPost.locator('.zap-receipt-summary')).toHaveCount(0);
+
+        await total.click();
+        await expect(ownPost.getByRole('button', { name: /Zap の明細を閉じる/ })).toBeVisible();
+        const panel = ownPost.getByRole('region', { name: 'Zap の明細' });
+        await expect(panel.locator('.zap-receipt-summary')).toHaveCount(2);
+        await expect(panel.locator('.zap-receipt-comment')).toHaveText(['Big zap', 'Thanks for the post']);
+        await expect(panel).toContainText('1,221 sats の Zap');
+        // One row per zap even with a long name: avatar, shortened name, amount; the comment goes below.
+        await panel.locator('.zap-receipt-name').first().evaluate((node) => {
+            node.textContent = '寿限無 寿限無 五劫の擦り切れ 海砂利水魚の 水行末 雲来末 風来末 食う寝る処に住む処';
+        });
+        const row = await panel.locator('.zap-receipt-summary').first().evaluate((node) => {
+            const box = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
+            const avatar = box('.zap-receipt-avatar'), name = box('.zap-receipt-name'), amount = box('.zap-receipt-amount');
+            const comment = box('.zap-receipt-comment'), summary = node.getBoundingClientRect();
+            return {
+                sameRow: Math.abs((avatar.top + avatar.bottom) / 2 - (amount.top + amount.bottom) / 2) < 2
+                    && Math.abs((name.top + name.bottom) / 2 - (amount.top + amount.bottom) / 2) < 2,
+                amountInside: amount.right <= summary.right + 0.5,
+                commentBelow: comment.top >= amount.bottom - 0.5,
+            };
+        });
+        expect(row).toEqual({ sameRow: true, amountInside: true, commentBelow: true });
+
+        const layout = await page.evaluate(() => {
+            const footer = document.querySelector('[data-testid="own-post"] .post-preview-footer')!;
+            const footerBox = footer.getBoundingClientRect();
+            const boxes = [...footer.querySelectorAll('button')].map((button) => button.getBoundingClientRect());
+            return {
+                scrollWidth: document.documentElement.scrollWidth,
+                clientWidth: document.documentElement.clientWidth,
+                inside: boxes.every((box) => box.left >= footerBox.left - 0.5 && box.right <= footerBox.right + 0.5),
+            };
+        });
+        expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth);
+        expect(layout.inside).toBe(true);
+        await page.screenshot({ path: info.outputPath(`own-zaps-${width}.png`) });
+    });
+}
+
 test('sends a signed zap request to the callback, shows the invoice and completes on a matching receipt', async ({ page }) => {
     const { callbacks, invoice } = await open(page);
     const dialog = await openDialog(page);

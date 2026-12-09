@@ -36,7 +36,9 @@ describe("bounded related event check", () => {
         expect(requests[0].emit).toHaveBeenCalledWith({ kinds: [1, 1111], "#e": [parent.id], limit: 100 });
         expect(requests[1].emit).toHaveBeenCalledWith({ kinds: [7], "#e": [parent.id], limit: 100 });
         expect(requests[2].emit).toHaveBeenCalledWith(expect.objectContaining({ kinds: [5], authors: [parent.pubkey], "#e": expect.arrayContaining([parent.id]) }));
-        complete(0); complete(1); complete(2);
+        // Zap receipts have their own REQ, so many zaps cannot push reactions out of the limit.
+        expect(requests[3].emit).toHaveBeenCalledWith({ kinds: [9735], "#e": [parent.id], limit: 100 });
+        complete(0); complete(1); complete(2); complete(3);
         expect((await task.promise).status).toBe("success");
         expect(vi.getTimerCount()).toBe(0);
     });
@@ -44,9 +46,9 @@ describe("bounded related event check", () => {
         const task = start(); send(0, reply); send(0, reply); send(1, reaction);
         send(0, createEvent({ kind: 1, tags: [] }));
         await vi.advanceTimersByTimeAsync(2_000);
-        expect(requests).toHaveLength(4);
+        expect(requests).toHaveLength(5);
         const deletion = createEvent({ kind: 5, pubkey: reply.pubkey, tags: [["e", reply.id]] });
-        send(3, deletion);
+        send(4, deletion);
         await vi.advanceTimersByTimeAsync(999);
         let finished = false; void task.promise.then(() => { finished = true; }); await Promise.resolve(); expect(finished).toBe(false);
         await vi.advanceTimersByTimeAsync(1);
@@ -65,20 +67,20 @@ describe("bounded related event check", () => {
     });
     it("does not treat a closed relay without EOSE as a complete snapshot", async () => {
         const task = start();
-        complete(0); complete(1); streams.get(requests[2])!.complete();
+        complete(0); complete(1); complete(3); streams.get(requests[2])!.complete();
         expect((await task.promise).status).toBe("partial");
         expect(vi.getTimerCount()).toBe(0);
     });
     it("preserves valid events if another subscription errors", async () => {
         const task = start(); send(0, reply);
-        complete(0); streams.get(requests[1])!.error(new Error("relay unavailable")); complete(2);
+        complete(0); streams.get(requests[1])!.error(new Error("relay unavailable")); complete(2); complete(3);
         await vi.advanceTimersByTimeAsync(1_000);
         expect(await task.promise).toMatchObject({ status: "partial", events: [{ event: reply }] });
     });
     it("marks a saturated response partial even with EOSE", async () => {
         const task = start(); for (let i = 0; i < 100; i++) send(0, reply);
-        complete(0); complete(1); complete(2); await Promise.resolve(); await Promise.resolve();
-        if (requests.length > 3) complete(3);
+        complete(0); complete(1); complete(2); complete(3); await Promise.resolve(); await Promise.resolve();
+        if (requests.length > 4) complete(4);
         await vi.advanceTimersByTimeAsync(1_000);
         expect((await task.promise).status).toBe("partial");
     });

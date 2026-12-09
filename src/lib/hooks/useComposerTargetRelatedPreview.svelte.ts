@@ -1,7 +1,7 @@
 import { onDestroy, untrack } from "svelte";
 import type { RxNostr } from "rx-nostr";
 import type { ComposerResolvedTarget } from "../composerTargetResolver";
-import { COMPOSER_RELATED_PREVIEW_KINDS } from "../composerTargetRelatedPreview";
+import { COMPOSER_RELATED_PREVIEW_KINDS, isComposerInteractionKind } from "../composerTargetRelatedPreview";
 import { parseReactionReference } from "../reactionReference";
 import { createPostHistoryRelatedTargetResolver, type PostHistoryRelatedTargetResolver,
     type RelatedTargetDescriptor } from "../postHistoryRelatedTargetResolver.svelte";
@@ -9,6 +9,7 @@ import { isRepostOuterKind, parseRepostReference, resolveRepostPreview } from ".
 import { verifyRelatedEvent } from "../relatedEventVerification";
 import { RelayConfigUtils } from "../relayConfigUtils";
 import type { RelayConfig } from "../types";
+import { ZAP_RECEIPT_KIND, parseZapReceiptReference } from "../zap/zapReceipt";
 import { loadStoredRepostTarget } from "./usePostHistoryRepostPreviews.svelte";
 
 let nextScope = 0;
@@ -43,13 +44,15 @@ export function useComposerTargetRelatedPreview(params: {
     }
     function parse(target: ComposerResolvedTarget) {
         return isRepostOuterKind(target.event.kind) ? parseRepostReference(target.event)
+            : target.event.kind === ZAP_RECEIPT_KIND ? parseZapReceiptReference(target.event)
             : parseReactionReference(target.event);
     }
     function descriptor(target: ComposerResolvedTarget): RelatedTargetDescriptor | null {
         const reference = parse(target).reference;
         return reference ? { targetEventId: reference.eventId, authorHint: reference.authorHint,
             relayHints: RelayConfigUtils.sanitizeExternalRelayUrls([...reference.relayHints, ...target.relayHints]),
-            sourceEventId: target.event.id, relationKind: isRepostOuterKind(target.event.kind) ? "repost" : "reaction",
+            sourceEventId: target.event.id, relationKind: isRepostOuterKind(target.event.kind) ? "repost"
+                : target.event.kind === ZAP_RECEIPT_KIND ? "zap" : "reaction",
             scopeKey } : null;
     }
     $effect(() => {
@@ -58,7 +61,7 @@ export function useComposerTargetRelatedPreview(params: {
         params.getRxNostr(); params.getRelayConfig(); params.getPubkey();
         untrack(() => {
             clear();
-            if (show && target && [6, 7, 16].includes(target.event.kind)) {
+            if (show && target && isComposerInteractionKind(target.event.kind)) {
                 const desc = descriptor(target);
                 if (desc) ensure(desc);
             }
@@ -68,7 +71,7 @@ export function useComposerTargetRelatedPreview(params: {
     onDestroy(clear);
     function getPreview() {
         const target = params.getTarget();
-        if (!params.getShow() || !target || ![6, 7, 16].includes(target.event.kind)) return null;
+        if (!params.getShow() || !target || !isComposerInteractionKind(target.event.kind)) return null;
         resolver.getScopeRevision(scopeKey);
         const parsed = parse(target);
         const empty = { event: null, profile: null, relayHints: [] as string[] };
@@ -88,7 +91,7 @@ export function useComposerTargetRelatedPreview(params: {
     }
     function retry() {
         const target = params.getTarget();
-        if (!params.getShow() || !target || ![6, 7, 16].includes(target.event.kind)) return;
+        if (!params.getShow() || !target || !isComposerInteractionKind(target.event.kind)) return;
         const desc = descriptor(target);
         if (desc) ensure(desc, true);
     }

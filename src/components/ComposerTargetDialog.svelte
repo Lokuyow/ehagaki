@@ -22,7 +22,7 @@
     } from "../lib/postHistoryQuoteUtils";
     import { usePostHistoryChannelDisplay } from "../lib/hooks/usePostHistoryChannelDisplay.svelte";
     import { useComposerTargetRelatedPreview } from "../lib/hooks/useComposerTargetRelatedPreview.svelte";
-    import { buildComposerInteractionRenderModel } from "../lib/composerTargetRelatedPreview";
+    import { buildComposerInteractionRenderModel, isComposerInteractionKind } from "../lib/composerTargetRelatedPreview";
     import type { PostHistoryRelatedTargetResolver } from "../lib/postHistoryRelatedTargetResolver.svelte";
     import PostRepostMenuItem from "./PostRepostMenuItem.svelte";
     import PostRepostFeedback from "./PostRepostFeedback.svelte";
@@ -35,6 +35,9 @@
     import PostHistoryPreviewFooter from "./PostHistoryPreviewFooter.svelte";
     import PostHistoryReactionActionButton from "./PostHistoryReactionActionButton.svelte";
     import PostHistoryReactionDetails from "./PostHistoryReactionDetails.svelte";
+    import PostHistoryZapDetails from "./PostHistoryZapDetails.svelte";
+    import PostHistoryZapTotalButton from "./PostHistoryZapTotalButton.svelte";
+    import { usePostHistoryZapReadModels } from "../lib/hooks/usePostHistoryZapReadModels.svelte";
     import { isReactionTargetKind } from '../lib/postReactionUtils';
     import { isPostHistoryFavoriteReactionContent } from "../lib/postHistoryDialogPresentation";
     import { buildPostHistoryReactionReadModel } from "../lib/postHistoryReactionReadModel";
@@ -94,6 +97,7 @@
     import { shortenMiddle } from "../lib/utils/textDisplayUtils";
     import { formatShortNpub } from "../lib/utils/nostrUtils";
     import { profileMetadataCache } from "../lib/profileMetadataCache.svelte";
+    import ZapReceiptSummary from "./ZapReceiptSummary.svelte";
     import { profileMentionLabel, shortenProfileMentionLabel, type ProfileMention, type ProfileMentionCandidate } from "../lib/profileMention";
     import { createSensitivePayloadBodyLoader } from "../lib/sensitiveContentPayloadReader";
 
@@ -234,6 +238,7 @@
         { eventId: string; x: number; y: number } | undefined
     >(undefined);
     let expandedReactionEventId = $state<string | null>(null);
+    let expandedZapEventId = $state<string | null>(null);
 
     let targetActions = $derived(
         target
@@ -250,6 +255,8 @@
     });
     let relatedPreview = $derived(relatedPreviewController.getPreview());
     let repostPreview = $derived(target && [6, 16].includes(target.event.kind) ? relatedPreview : null);
+    let relatedZapTargetPost = $derived(relatedPreview?.status === "resolved" && relatedPreview.event
+        ? repostTargetToPost(relatedPreview.event, relatedPreview.relayHints) : null);
     let relatedChannelPosts = $derived(relatedPreview?.status === "resolved" && relatedPreview.event?.kind === 42
         ? [repostTargetToPost(relatedPreview.event, relatedPreview.relayHints)] : []);
     const relatedChannelDisplay = usePostHistoryChannelDisplay({
@@ -266,7 +273,7 @@
     // The target, or the event a repost/reaction target points to, shows its quotes.
     let quoteSources = $derived.by(() => {
         if (!target) return [];
-        if (![6, 7, 16, 40].includes(target.event.kind)) {
+        if (![6, 7, 16, 40, 9735].includes(target.event.kind)) {
             return [{ event: target.event, relayHints: target.relayHints }];
         }
         return relatedPreview?.status === "resolved" && relatedPreview.event
@@ -317,7 +324,7 @@
         );
     });
     let rawPreviewContent = $derived.by(() => {
-        if (!previewEvent || [6, 7, 16, 40].includes(previewEvent.kind)) return "";
+        if (!previewEvent || [6, 7, 16, 40, 9735].includes(previewEvent.kind)) return "";
         const content = resolveEventContentBody(previewEvent.content, previewEvent.tags);
         // A resolved target shows its quotes as cards, so their URIs leave the text.
         return previewEvent === target?.event
@@ -357,6 +364,13 @@
                 targetAuthorPubkey: relatedPreview.event.pubkey, targetKind: relatedPreview.event.kind });
         }
         return targets;
+    });
+    // Received zaps on the owner's own target or related post.
+    const zapReadModels = usePostHistoryZapReadModels({
+        getShow: () => show,
+        getOwnerPubkey: () => pubkeyHex,
+        getTargets: () => [targetPost, relatedZapTargetPost].filter((post): post is PostHistoryRecord => !!post),
+        getRxNostr: () => rxNostr,
     });
     const relatedReactions = usePostHistoryRelatedReactions({
         getShow: () => show,
@@ -424,7 +438,7 @@
             : collapsedContent.content,
     );
     let sourcePreviewRenderModel = $derived.by(() =>
-        previewEvent && [6, 7, 16].includes(previewEvent.kind)
+        previewEvent && isComposerInteractionKind(previewEvent.kind)
             ? buildComposerInteractionRenderModel(previewEvent)
             : previewEvent?.kind === 40
             ? buildPostContentRenderModel({
@@ -1078,11 +1092,25 @@
             emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl} showSingleCount />
     {/if}
 {/snippet}
+{#snippet zapTotal(post: PostHistoryRecord)}
+    {@const model = zapReadModels.getReadModel(post.eventId)}
+    {#if model}
+        <PostHistoryZapTotalButton totalMsat={model.totalMsat} count={model.count} expanded={expandedZapEventId === post.eventId}
+            onToggle={() => expandedZapEventId = expandedZapEventId === post.eventId ? null : post.eventId} />
+    {/if}
+{/snippet}
+{#snippet zapDetails(post: PostHistoryRecord)}
+    {@const model = zapReadModels.getReadModel(post.eventId)}
+    {#if model && expandedZapEventId === post.eventId}
+        <PostHistoryZapDetails readModel={model} {rxNostr} />
+    {/if}
+{/snippet}
 {#snippet interactionFooter()}
     {#if targetPost}
         <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(targetPost.postedAt)}>
             {#snippet actions()}
                 <PostHistoryPostActions post={targetPost} onReactionPost={readOnly ? undefined : () => handleApply('reaction')} onZapPost={zapPost}
+                    zapExtras={zapReadModels.getReadModel(targetPost.eventId) ? zapTotal : undefined}
                     onReplyPost={!readOnly && targetActions.includes('reply') ? () => handleApply('reply') : undefined}
                     onQuotePost={!readOnly && targetActions.includes('quote') ? () => { void handleApply('quote'); } : undefined}>
                     {#snippet reactionExtras()}{@render reactionCount(targetPost)}{/snippet}
@@ -1091,6 +1119,7 @@
             {#snippet trailing()}{@render mainTargetMenu(targetPost)}{/snippet}
         </PostHistoryPreviewFooter>
         {@render reactionDetails(targetPost)}
+        {@render zapDetails(targetPost)}
     {/if}
 {/snippet}
 
@@ -1271,9 +1300,13 @@
                         structure: repostPreview.event, relayHints: repostPreview.relayHints, rxNostr, relayConfig }) : undefined} />
                 {#if deleteRequestState === "failed"}<p class="delete-failed">{$_("postHistory.deleteFailed")}</p>{/if}
             </section>
-        {:else if relatedPreview && target?.event.kind === 7 && targetPost}
+        {:else if relatedPreview && (target?.event.kind === 7 || target?.event.kind === 9735) && targetPost}
             <section class="composer-target-reaction-preview" aria-label={$_("composerTarget.preview")}
-                data-reaction-event-id={target.event.id}>
+                data-reaction-event-id={target.event.kind === 7 ? target.event.id : undefined}
+                data-zap-receipt-event-id={target.event.kind === 9735 ? target.event.id : undefined}>
+                {#if target.event.kind === 9735}
+                    <ZapReceiptSummary event={target.event} {rxNostr} relayHints={target.relayHints} />
+                {:else}
                 <div class="composer-target-reaction-label">
                     <div class="composer-target-reaction-title">
                         {@render interactionAuthor()}
@@ -1293,7 +1326,10 @@
                         {/if}
                     </div>
                 </div>
-                {#if relatedPreview.status === "resolved" && relatedPreview.event && relatedRenderModel}
+                {/if}
+                {#if target.event.kind === 9735 && relatedPreview.status === "unsupported-reference"}
+                    <!-- Profile zap: no zapped event to show. -->
+                {:else if relatedPreview.status === "resolved" && relatedPreview.event && relatedRenderModel}
                     {@const relatedEvent = relatedPreview.event}
                     {@const relatedPost = repostTargetToPost(relatedEvent, relatedPreview.relayHints)}
                     <PostHistoryRelatedEventCard event={relatedEvent} profile={relatedPreview.profile}
@@ -1317,6 +1353,7 @@
                         {/snippet}
                         {#snippet footerActions()}
                             <PostHistoryPostActions post={relatedPost}
+                                zapExtras={zapReadModels.getReadModel(relatedPost.eventId) ? zapTotal : undefined}
                                 onReactionPost={readOnly ? undefined : post => handleRelatedApply('reaction', post)}
                                 onZapPost={zapPost}
                                 onReplyPost={readOnly ? undefined : post => handleRelatedApply('reply', post)}
@@ -1325,7 +1362,7 @@
                             </PostHistoryPostActions>
                         {/snippet}
                         {#snippet footerMenu()}{@render mainTargetMenu(relatedPost)}{/snippet}
-                        {#snippet footerDetails()}{@render reactionDetails(relatedPost)}{/snippet}
+                        {#snippet footerDetails()}{@render reactionDetails(relatedPost)}{@render zapDetails(relatedPost)}{/snippet}
                     </PostHistoryRelatedEventCard>
                 {:else}
                     <p role="status">{$_(relatedStatusKey)}</p>
@@ -1438,6 +1475,7 @@
                                 {#if targetPost}
                                     <PostHistoryPostActions onReactionPost={() => handleApply("reaction")} onZapPost={zapPost}
                                         post={targetPost}
+                                        zapExtras={zapReadModels.getReadModel(targetPost.eventId) ? zapTotal : undefined}
                                         resolvedChannelEventId={target.channelContext?.eventId}
                                         onReplyPost={targetActions.includes("reply")
                                             ? () => handleApply("reply")
@@ -1459,7 +1497,8 @@
                                     </PostHistoryPostActions>
                                 {/if}
                             {:else if !readOnly && targetActions.includes('reaction') && targetPost}
-                                <PostHistoryPostActions post={targetPost} onReactionPost={() => handleApply('reaction')} onZapPost={zapPost}>
+                                <PostHistoryPostActions post={targetPost} onReactionPost={() => handleApply('reaction')} onZapPost={zapPost}
+                                    zapExtras={zapReadModels.getReadModel(targetPost.eventId) ? zapTotal : undefined}>
                                     {#snippet reactionExtras()}{@render reactionCount(targetPost)}{/snippet}
                                 </PostHistoryPostActions>
                             {:else if !readOnly && targetActions.includes("channel")}
@@ -1494,6 +1533,7 @@
                         showSingleCount
                     />
                 {/if}
+                {#if targetPost}{@render zapDetails(targetPost)}{/if}
             </section>
         {/if}
 

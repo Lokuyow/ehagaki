@@ -40,6 +40,9 @@
     import { getPostHistoryAuthoredRelayScopeKey } from '../lib/postHistoryRelayResolver';
     import type { FullscreenMediaItem, NostrEvent, ProfileData } from '../lib/types';
     import type { PostHistoryRecord } from '../lib/storage/ehagakiDb';
+    import ZapReceiptSummary from './ZapReceiptSummary.svelte';
+    import { ZAP_RECEIPT_KIND, msatToSats, parseZapReceipt } from '../lib/zap/zapReceipt';
+    import { isDisplayableZapReceipt, zapSignerDirectory } from '../lib/zap/zapSignerDirectory.svelte';
 
     interface Props extends NotificationDialogProps {
         presentationReady?: boolean;
@@ -96,9 +99,26 @@
     const resolver = createNotificationTargetQueue(createPostHistoryRelatedTargetResolver({ getShow: () => show && visible && !invalidated,
         getOwner: () => pubkeyHex,
         getRxNostr: () => rxNostr, getRelayConfig: () => relayConfig, profileSyncCoordinator: profileSync, notificationPreviews: true }), () => show && visible && !invalidated);
+    // Receipts signed by anyone other than the owner's own LNURL service are left out (NIP-57 Appendix F).
+    $effect(() => {
+        if (show && visible && !invalidated && pubkeyHex) untrack(() => zapSignerDirectory.ensure(pubkeyHex!, { rxNostr }));
+    });
+    let previousDisplayedRecords: NotificationRecord[] = [];
+    const displayedRecords = $derived.by(() => {
+        const next = records.filter(record => record.event.kind !== ZAP_RECEIPT_KIND || isDisplayableZapReceipt(record.event));
+        if (next.length !== previousDisplayedRecords.length || next.some((record, index) => record !== previousDisplayedRecords[index])) previousDisplayedRecords = next;
+        return previousDisplayedRecords;
+    });
     let previousGroups: NotificationGroup[] = [];
     const notificationGroups = $derived.by(() => previousGroups = shareNotificationGroups(previousGroups,
-        groupNotifications(records, id => resolver.getTargetSnapshot(id)?.event ?? null)));
+        groupNotifications(displayedRecords, id => resolver.getTargetSnapshot(id)?.event ?? null)));
+    function zapTotalSats(group: NotificationGroup): number {
+        return group.zaps.reduce((sum, item) => sum + msatToSats(parseZapReceipt(item.event)?.amountMsat ?? 0), 0);
+    }
+    /** Profile zaps name no event, so they have no target post. */
+    function hasTarget(record: NotificationRecord): boolean {
+        return !!notificationTargetReference(record);
+    }
     const rendering = useNotificationRendering(() => notificationGroups);
     const scrollRoot = $derived(listElement?.closest<HTMLElement>('.dialog-content') ?? null);
     const canAutoLoad = $derived(show && visible && presentationReady && !invalidated && mediaIndex < 0);
@@ -160,7 +180,7 @@
         const sources: { event: NostrEvent; relayHints: string[] }[] = [];
         for (const { group } of rendering.cards) {
             const record = group.record;
-            if ([6, 7, 16].includes(record.event.kind)) {
+            if ([6, 7, 16, ZAP_RECEIPT_KIND].includes(record.event.kind)) {
                 const snapshot = targetSnapshot(record);
                 if (snapshot?.event) sources.push({ event: snapshot.event, relayHints: snapshot.relayHints });
             } else if (expandedReplyTargets[record.eventId]) {
@@ -289,7 +309,7 @@
     function groupDescriptor(group: NotificationGroup): RelatedTargetDescriptor | null {
         if (groupDescriptorByGroup.has(group)) return groupDescriptorByGroup.get(group)!;
         const value = descriptor(group.record);
-        const result = value ? { ...value, relayHints: [...new Set([...group.reactions, ...group.reposts].flatMap(record => descriptor(record)?.relayHints ?? []))] } : null;
+        const result = value ? { ...value, relayHints: [...new Set([...group.reactions, ...group.reposts, ...group.zaps].flatMap(record => descriptor(record)?.relayHints ?? []))] } : null;
         groupDescriptorByGroup.set(group, result);
         return result;
     }
@@ -327,7 +347,7 @@
         // The rendered cards already hold the groups of these records.
         const targets = untrack(() => rendering.cards.map(card => card.group).flatMap(group => {
             const record = group.record;
-            if (![6, 7, 16].includes(record.event.kind)) return [];
+            if (![6, 7, 16, ZAP_RECEIPT_KIND].includes(record.event.kind)) return [];
             const value = groupDescriptor(group);
             if (value && resolver.getTargetSnapshot(value.targetEventId)?.event && targetSnapshot(record)?.status === 'error') return [];
             return value ? [value] : [];
@@ -401,7 +421,7 @@
             {@const record = group.record}
             {@const type = recordType(record)}
             <article class="notification-entry" data-notification-id={group.id} data-notification-target={group.targetId} data-notification-events={sourceIdsJson(group)}>
-                {#if type === 'reaction' || type === 'repost'}
+                {#if type === 'reaction' || type === 'repost' || type === 'zap'}
                     {#if group.reposts.length}
                         <div class="notification-actor">
                             <svelte:element this={group.reposts.length === 1 ? 'button' : 'div'}
@@ -435,6 +455,20 @@
                             </svelte:element>
                         </div>
                     {/if}
+                    {#if group.zaps.length}
+                        <div class="notification-zaps" data-notification-zap-count={group.zaps.length}>
+                            {#if group.zaps.length > 1}
+                                <p class="notification-zap-total">
+                                    <span class="notification-kind-icon notification-zap-icon svg-icon" aria-hidden="true"></span>
+                                    <span>{$_('zap.receipt.total', { values: { amount: zapTotalSats(group).toLocaleString() } })}</span>
+                                    <span class="notification-zap-count">{$_('zap.receipt.count', { values: { count: group.zaps.length } })}</span>
+                                </p>
+                            {/if}
+                            {#each group.zaps as zap (zap.eventId)}
+                                <ZapReceiptSummary event={zap.event} {rxNostr} relayHints={zap.relayUrls} showRecipient={false} verifySigner={false} />
+                            {/each}
+                        </div>
+                    {/if}
                     {#if group.reactions.length}
                         <div class="notification-reaction">
                             <PostHistoryReactionDetails readModel={reactionModel(group)} onSelectActor={openNotificationTarget} showSingleActorName={group.reactions.length === 1}
@@ -443,7 +477,9 @@
                     {/if}
                     {@const target = groupDescriptor(group)}
                     {@const snapshot = targetSnapshot(record)}
-                    {#if snapshot?.event}
+                    {#if !hasTarget(record) && type === 'zap'}
+                        <!-- Profile zap: nothing to show below the zap. -->
+                    {:else if snapshot?.event}
                         <NotificationPost plain={true} relayUrls={snapshot.relayHints} event={snapshot.event} profile={snapshot.profile} onImageOpen={openImage}
                             loadSensitiveBody={sensitiveBody(snapshot.event, snapshot.relayHints)} />
                         {@render quoteCards(snapshot.event.id)}
@@ -552,4 +588,8 @@
     }
     .notification-kind-icon { --icon-size: 22px; --svg: currentColor; --icon-hover-color: var(--svg); --icon-selected-hover-color: var(--svg); width: 22px; height: 22px; flex: 0 0 22px; }
     .notification-repost-icon { --svg: var(--accent-color); mask-image: url('/icons/repost.svg'); }
+    .notification-zaps { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+    .notification-zap-total { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding-inline-start: 6px; font-weight: 600; }
+    .notification-zap-count { color: var(--text-muted); font-weight: 400; }
+    .notification-zap-icon { --svg: var(--accent-color); mask-image: url('/icons/bolt_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg'); }
 </style>

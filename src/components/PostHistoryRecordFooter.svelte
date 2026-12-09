@@ -15,6 +15,10 @@
     import PostHistoryRecordActionItems from "./PostHistoryRecordActionItems.svelte";
     import PostHistoryRepliesBadgeButton from "./PostHistoryRepliesBadgeButton.svelte";
     import PostHistoryThreadGraphPanel from "./PostHistoryThreadGraphPanel.svelte";
+    import PostHistoryZapDetails from "./PostHistoryZapDetails.svelte";
+    import PostHistoryZapTotalButton from "./PostHistoryZapTotalButton.svelte";
+    import type { RxNostr } from "rx-nostr";
+    import type { PostHistoryZapReadModel } from "../lib/postHistoryZapReadModel";
 
     type PostActionsProps = ComponentProps<typeof PostHistoryPostActions>;
     type ReactionDetailsProps = ComponentProps<typeof PostHistoryReactionDetails>;
@@ -42,6 +46,11 @@
         isSearchMode: boolean;
         onShowSurroundingPosts: () => void;
         /** Read only while the menu is open, so the items are built lazily. */
+        /** Received zaps on the owner's own post. */
+        zapReadModel?: PostHistoryZapReadModel | null;
+        zapsExpanded?: boolean;
+        onToggleZaps?: () => void;
+        rxNostr?: RxNostr;
         getActionItems: () => Omit<
             ComponentProps<typeof PostHistoryRecordActionItems>,
             "order" | "showDeleteSeparator"
@@ -71,8 +80,20 @@
         isSearchMode,
         onShowSurroundingPosts,
         getActionItems,
+        zapReadModel = null,
+        zapsExpanded = false,
+        onToggleZaps = undefined,
+        rxNostr = undefined,
     }: Props = $props();
+    const hasZaps = $derived(!!zapReadModel && zapReadModel.count > 0);
 </script>
+
+{#snippet zapTotal(_post: PostHistoryRecord)}
+    {#if zapReadModel && onToggleZaps}
+        <PostHistoryZapTotalButton totalMsat={zapReadModel.totalMsat} count={zapReadModel.count}
+            expanded={zapsExpanded} onToggle={onToggleZaps} />
+    {/if}
+{/snippet}
 
 <PostHistoryPreviewFooter
         formattedDate={showTimestampMenu ? formatPostedAtCompact(post.postedAt) : ""}
@@ -80,6 +101,7 @@
     >
         {#snippet actions()}
             <PostHistoryPostActions {onReactionPost} {onZapPost}
+                zapExtras={hasZaps && onToggleZaps ? zapTotal : undefined}
                 {post}
                 {onReplyPost}
                 {onQuotePost}
@@ -180,4 +202,7 @@
             {emojiLoadStateByUrl}
             {emojiImageMetaByUrl}
         />
+    {/if}
+    {#if hasZaps && zapReadModel && zapsExpanded}
+        <PostHistoryZapDetails readModel={zapReadModel} {rxNostr} />
     {/if}

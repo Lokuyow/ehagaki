@@ -406,6 +406,7 @@ vi.mock('../../lib/storage/postHistoryChildInteractionsRepository', () => ({
         upsertDirectReplies: hoisted.replyEventsRepositoryMock.upsertChildInteractions,
         deleteByEventId: hoisted.replyEventsRepositoryMock.deleteChildInteractionByEventId,
         deleteForPostHistoryPubkey: hoisted.replyEventsRepositoryMock.deleteChildInteractionsForPostHistoryPubkey,
+        getZapInteractionsForParents: async () => [],
     },
 }));
 

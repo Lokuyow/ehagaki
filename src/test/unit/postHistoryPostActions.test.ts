@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { readable } from "svelte/store";
 import { describe, expect, it, vi } from "vitest";
+import { createRawSnippet } from "svelte";
 
 vi.mock("svelte-i18n", () => ({
     _: readable((key: string) => key),
@@ -130,6 +131,24 @@ describe("PostHistoryPostActions", () => {
         it("renders no Zap column without a handler", () => {
             const { container } = render(PostHistoryPostActions, { props: { post: createPost("6".repeat(64)) } });
             expect(container.querySelector(".post-preview-zap-action-cell")).toBeNull();
+        });
+
+        it("shows the zap extras on own posts, and the Zap button instead on others' posts", () => {
+            const extras = createRawSnippet((post: () => PostHistoryRecord) => ({
+                render: () => `<span class="zap-extras">${post().eventId.slice(0, 4)}</span>`,
+            }));
+            const own = { ...createPost("8".repeat(64)), pubkeyHex: "f".repeat(64) };
+            const ownView = render(PostHistoryPostActions, { props: { post: own, onZapPost: vi.fn(), zapExtras: extras } });
+            expect(ownView.container.querySelector(".post-preview-zap-action-cell .zap-extras")?.textContent).toBe("8888");
+            ownView.unmount();
+
+            const readOnly = render(PostHistoryPostActions, { props: { post: own, zapExtras: extras } });
+            expect(readOnly.container.querySelector(".post-preview-zap-action-cell .zap-extras")).toBeTruthy();
+            readOnly.unmount();
+
+            const others = render(PostHistoryPostActions, { props: { post: createPost("9".repeat(64)), onZapPost: vi.fn(), zapExtras: extras } });
+            expect(others.container.querySelector(".zap-extras")).toBeNull();
+            expect(screen.getByRole("button", { name: "zap.action" })).toBeTruthy();
         });
 
         it("disables the button when the cached profile has no Lightning address", () => {

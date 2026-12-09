@@ -7,6 +7,9 @@
     import PostHistoryPreviewFooter from '../../components/PostHistoryPreviewFooter.svelte';
     import PostHistoryPostActions from '../../components/PostHistoryPostActions.svelte';
     import ZapDialog from '../../components/ZapDialog.svelte';
+    import PostHistoryZapTotalButton from '../../components/PostHistoryZapTotalButton.svelte';
+    import PostHistoryZapDetails from '../../components/PostHistoryZapDetails.svelte';
+    import { buildPostHistoryZapReadModels } from '../../lib/postHistoryZapReadModel';
     import { setNip07Auth } from '../../stores/authStore.svelte';
     import { ZapService } from '../../lib/zap/zapService';
     import type { PostHistoryRecord } from '../../lib/storage/ehagakiDb';
@@ -28,6 +31,23 @@
             media: [], rawEvent: event, updatedAt: 0, schemaVersion: 1 };
     }
     const posts = [record(target), record(own)];
+
+    // Received zaps on the user's own post, signed by a service the user does not run.
+    function receivedZap(amountSats: number, comment: string, createdAt: number): NostrEvent {
+        const request = finalizeEvent({ kind: 9734, content: comment, created_at: createdAt - 1, tags: [
+            ['relays', 'wss://hint.example/'], ['p', user], ['e', own.id], ['k', '1'], ['amount', String(amountSats * 1000)],
+        ] }, generateSecretKey());
+        return finalizeEvent({ kind: 9735, content: '', created_at: createdAt, tags: [
+            ['p', user], ['e', own.id], ['P', request.pubkey], ['bolt11', `lnbc${amountSats}0n1${'p'.repeat(60)}`],
+            ['description', JSON.stringify(request)],
+        ] }, serviceKey) as NostrEvent;
+    }
+    const ownZaps = query.get('ownZaps') === '0' ? null : buildPostHistoryZapReadModels(
+        [receivedZap(21, 'Thanks for the post', 1_700_000_100), receivedZap(1200, 'Big zap', 1_700_000_200)]
+            .map((event) => ({ eventId: event.id, parentEventId: own.id, rawEvent: event }) as never),
+        { recipientPubkey: user },
+    ).get(own.id) ?? null;
+    let ownZapsExpanded = $state(false);
 
     const receipts = new Subject<{ event: NostrEvent; from: string }>();
     const subscriptions: { filters: unknown[]; relays: unknown }[] = [];
@@ -89,6 +109,13 @@
     });
 </script>
 
+{#snippet ownZapTotal(_post: PostHistoryRecord)}
+    {#if ownZaps}
+        <PostHistoryZapTotalButton totalMsat={ownZaps.totalMsat} count={ownZaps.count} expanded={ownZapsExpanded}
+            onToggle={() => { ownZapsExpanded = !ownZapsExpanded; }} />
+    {/if}
+{/snippet}
+
 <Tooltip.Provider>
     {#if ready}
         <main class="zap-harness ehagaki-app-root">
@@ -98,13 +125,17 @@
                     <PostHistoryPreviewFooter formattedDate="12:34">
                         {#snippet actions()}
                             <PostHistoryPostActions {post} onReplyPost={() => true} onQuotePost={() => undefined}
-                                onReactionPost={() => true} onZapPost={(value) => { zapTarget = value.rawEvent as NostrEvent; }}>
+                                onReactionPost={() => true} onZapPost={(value) => { zapTarget = value.rawEvent as NostrEvent; }}
+                                zapExtras={post.pubkeyHex === user && ownZaps ? ownZapTotal : undefined}>
                                 {#snippet replyExtras()}<button type="button" class="post-preview-replies-badge-button">9</button>{/snippet}
                                 {#snippet reactionExtras()}<button type="button" class="post-preview-reactions-button">99</button>{/snippet}
                             </PostHistoryPostActions>
                         {/snippet}
                         {#snippet trailing()}<button type="button" class="zap-harness-menu" aria-label="menu">…</button>{/snippet}
                     </PostHistoryPreviewFooter>
+                    {#if post.pubkeyHex === user && ownZaps && ownZapsExpanded}
+                        <PostHistoryZapDetails readModel={ownZaps} />
+                    {/if}
                 </article>
             {/each}
         </main>

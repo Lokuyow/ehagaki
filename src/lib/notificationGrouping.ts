@@ -3,6 +3,7 @@ import { matchesReactionReferenceTarget, parseReactionReference } from './reacti
 import { getRepostReference } from './postRepostUtils';
 import type { RelatedEventReference } from './relatedEventVerification';
 import type { NostrEvent } from './types';
+import { ZAP_RECEIPT_KIND, parseZapReceiptReference } from './zap/zapReceipt';
 
 export interface NotificationTargetReference extends RelatedEventReference {
     excludedKinds?: number[];
@@ -16,6 +17,7 @@ export function notificationTargetReference(record: NotificationRecord): Notific
     if (targetReferenceByEvent.has(event)) return targetReferenceByEvent.get(event)!;
     let value: NotificationTargetReference | null;
     if (event.kind === 7) value = parseReactionReference(event).reference;
+    else if (event.kind === ZAP_RECEIPT_KIND) value = parseZapReceiptReference(event).reference;
     else {
         const reference = getRepostReference(event);
         value = reference ? { ...reference, targetKindHint: event.kind === 6 ? 1 : reference.targetKindHint,
@@ -63,7 +65,8 @@ export function shareNotificationGroups(previous: readonly NotificationGroup[], 
     const result = next.map((group, index) => {
         const old = byId.get(group.id);
         const reused = old && old.record === group.record && old.targetId === group.targetId
-            && sameRecords(old.reactions, group.reactions) && sameRecords(old.reposts, group.reposts) ? old : group;
+            && sameRecords(old.reactions, group.reactions) && sameRecords(old.reposts, group.reposts)
+            && sameRecords(old.zaps, group.zaps) ? old : group;
         changed ||= reused !== previous[index];
         return reused;
     });
@@ -72,11 +75,11 @@ export function shareNotificationGroups(previous: readonly NotificationGroup[], 
 
 const sourceIdsByGroup = new WeakMap<NotificationGroup, string[]>();
 
-/** Event IDs a card stands for: its reactions and reposts, or the record itself. */
+/** Event IDs a card stands for: its reactions, reposts and zaps, or the record itself. */
 export function notificationGroupSourceIds(group: NotificationGroup): string[] {
     let ids = sourceIdsByGroup.get(group);
     if (!ids) {
-        const sources = [...group.reactions, ...group.reposts];
+        const sources = [...group.reactions, ...group.reposts, ...group.zaps];
         ids = sources.length ? sources.map(item => item.eventId) : [group.record.eventId];
         sourceIdsByGroup.set(group, ids);
     }
@@ -88,6 +91,7 @@ export interface NotificationGroup {
     record: NotificationRecord;
     reactions: NotificationRecord[];
     reposts: NotificationRecord[];
+    zaps: NotificationRecord[];
     targetId?: string;
 }
 
@@ -109,7 +113,7 @@ function mergeConstraints(left: TargetConstraints, right: TargetConstraints): Ta
     return { authors, kind, excludedKinds };
 }
 
-/** Group received reactions and reposts at their newest source event's position. */
+/** Group received reactions, reposts and zaps at their newest source event's position. */
 export function groupNotifications(records: NotificationRecord[], getTarget: (id: string) => NostrEvent | null): NotificationGroup[] {
     const groups: NotificationGroup[] = [];
     const byTarget = new Map<string, Array<{ group: NotificationGroup; constraints: TargetConstraints }>>();
@@ -124,7 +128,8 @@ export function groupNotifications(records: NotificationRecord[], getTarget: (id
         }) || (reference.authorHints?.length && !reference.authorHints.includes(target.pubkey))
             || reference.excludedKinds?.includes(target.kind));
         const standalone: NotificationGroup = { id: record.id, record,
-            reactions: record.event.kind === 7 ? [record] : [], reposts: [6, 16].includes(record.event.kind) ? [record] : [] };
+            reactions: record.event.kind === 7 ? [record] : [], reposts: [6, 16].includes(record.event.kind) ? [record] : [],
+            zaps: record.event.kind === ZAP_RECEIPT_KIND ? [record] : [] };
         if (!reference || incompatible) {
             groups.push(standalone);
             continue;
@@ -142,6 +147,7 @@ export function groupNotifications(records: NotificationRecord[], getTarget: (id
         existing.constraints = mergeConstraints(existing.constraints, incoming)!;
         group.reactions.push(...standalone.reactions);
         group.reposts.push(...standalone.reposts);
+        group.zaps.push(...standalone.zaps);
         // Use a less restrictive source to resolve a missing target, while validating
         // every source against the resolved target before retaining it in the group.
         const current = notificationTargetReference(group.record)!;

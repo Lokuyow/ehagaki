@@ -51,13 +51,14 @@ function subscribe(includeNotifications = true, isActive = () => true, generatio
     const lease = service.subscribe(rx, { ownerPubkeyHex: owner, includeNotifications, isActive, relayConfig: { [relay]: { read: true, write: false } } });
     leases.push(lease); return lease;
 }
-it.each([true, false])('sends both filters in one live REQ and retains them after EOSE (notifications=%s)', async enabled => {
+it.each([true, false])('sends all filters in one live REQ and retains them after EOSE (notifications=%s)', async enabled => {
     subscribe(enabled);
     await vi.waitFor(() => expect(WireSocket.sent.filter(message => message[0] === 'REQ')).toHaveLength(1));
     const req = WireSocket.sent.find(message => message[0] === 'REQ')!;
     expect(req.slice(2)).toEqual([
         { kinds: enabled ? [1, 6, 7, 16, 42, 1111] : [1, 42, 1111, 7], '#p': [owner], since: expect.any(Number) },
         { kinds: [1111], '#P': [owner], since: expect.any(Number) },
+        { kinds: [9735], '#p': [owner], since: expect.any(Number) },
     ]);
     expect(WireSocket.sent.filter(message => message[0] === 'CLOSE')).toHaveLength(0);
     const socket = WireSocket.instances[0];

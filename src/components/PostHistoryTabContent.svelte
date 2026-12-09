@@ -136,6 +136,7 @@
     const POST_HISTORY_LIST_LOADING_DELAY_MS = 200;
 
     import type { PostHistoryDialogProps } from "../lib/postHistoryDialogTypes";
+    import { usePostHistoryZapReadModels } from "../lib/hooks/usePostHistoryZapReadModels.svelte";
     interface Props extends PostHistoryDialogProps { sessionOpen?: boolean; onInitialReady?: () => void }
 
     let {
@@ -639,6 +640,16 @@
         BroadcastPointerPosition | undefined
     >(undefined);
     let reactionsExpandedByEventId = $state<Record<string, boolean>>({});
+    let zapsExpandedByEventId = $state<Record<string, boolean>>({});
+    const zapReadModels = usePostHistoryZapReadModels({
+        getShow: () => !destroyed && show,
+        getOwnerPubkey: () => (destroyed ? null : pubkeyHex),
+        getTargets: () => history.posts,
+        getRxNostr: () => rxNostr,
+    });
+    function toggleZaps(eventId: string): void {
+        zapsExpandedByEventId = { ...zapsExpandedByEventId, [eventId]: !zapsExpandedByEventId[eventId] };
+    }
     let fullscreenMediaItems = $state<FullscreenMediaItem[]>([]);
     let fullscreenIndex = $state(-1);
     let showImageFullscreen = $state(false);
@@ -1082,6 +1093,7 @@
         broadcastRequestState = {};
         resetPendingDeletionRequests();
         reactionsExpandedByEventId = {};
+        zapsExpandedByEventId = {};
         emojiState.resetState();
         fullscreenMediaItems = [];
         fullscreenIndex = -1;
@@ -3072,6 +3084,10 @@
                                         isSearchMode={history.isSearchMode}
                                         onShowSurroundingPosts={() => void handleShowSurroundingPosts(post)}
                                         getActionItems={() => buildRecordActionItemProps(post, { externalClient: false })}
+                                        zapReadModel={zapReadModels.getReadModel(post.eventId)}
+                                        zapsExpanded={!!zapsExpandedByEventId[post.eventId]}
+                                        onToggleZaps={() => toggleZaps(post.eventId)}
+                                        {rxNostr}
                                     />
                                     <PostHistoryThreadGraphPanel
                                         state={graphState}

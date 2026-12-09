@@ -149,6 +149,20 @@
     "waitingPayment": "支払いを待っています",
     "payInWallet": "ウォレットで支払ってください",
     "changeAmount": "金額を変更",
+    "receipt": {
+      "label": "Zap",
+      "amount": "{amount} sats",
+      "to": "→ {name}",
+      "profileZap": "プロフィールへの Zap",
+      "invalid": "この Zap レシートは正しくありません",
+      "unverified": "未確認",
+      "unverifiedTitle": "受取人の Lightning サービス以外が署名したレシートです",
+      "total": "{amount} sats の Zap",
+      "count": "{count} 件",
+      "showDetails": "Zap の明細を表示",
+      "hideDetails": "Zap の明細を閉じる",
+      "detailsTitle": "Zap の明細"
+    },
     "progress": {
       "sent": "{amount} sats を送りました",
       "payment": "送金",
@@ -1169,7 +1183,7 @@
   "notifications": {
     "close": "閉じる",
     "title": "通知",
-    "description": "自分宛てのメンション、返信、引用、リアクション、リポストを確認します。",
+    "description": "自分宛てのメンション、返信、引用、リアクション、リポスト、Zap を確認します。",
     "open": "通知",
     "openUnread": "通知（未読あり）",
     "refresh": "更新",

@@ -102,7 +102,8 @@ export function getComposerTargetActions(
     kind: number,
     hasResolvedChannel: boolean,
 ): ComposerTargetAction[] {
-    if ([1, 6, 7, 16, 1111].includes(kind)) return ["reply", "quote", "reaction"];
+    // 9735: NIP-57 zap receipt; replies are NIP-22 comments.
+    if ([1, 6, 7, 16, 1111, 9735].includes(kind)) return ["reply", "quote", "reaction"];
     if (kind === 40) return hasResolvedChannel ? ["channel"] : [];
     if (kind === 42) {
         return hasResolvedChannel ? ["reply", "quote", "reaction"] : ["reaction"];

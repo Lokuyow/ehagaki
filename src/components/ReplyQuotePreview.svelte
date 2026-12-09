@@ -19,6 +19,8 @@
         ReplyQuoteState,
     } from "../lib/types";
     import { formatShortNpub } from "../lib/utils/nostrUtils";
+    import { buildComposerInteractionRenderModel } from "../lib/composerTargetRelatedPreview";
+    import { ZAP_RECEIPT_KIND } from "../lib/zap/zapReceipt";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
 
     interface Props {
@@ -94,6 +96,10 @@
             });
         }
 
+        // Zap receipt content is written by the LNURL service; show the sender's comment instead.
+        if (referencedEvent.kind === ZAP_RECEIPT_KIND) {
+            return buildComposerInteractionRenderModel(referencedEvent);
+        }
         const content = resolveEventContentBody(
             referencedEvent.content,
             referencedEvent.tags,

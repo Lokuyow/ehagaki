@@ -20,7 +20,7 @@ type HarnessState = {
         | "longNameChannel"
         | "unsupported"
         | "nsec"
-        | "repost6" | "repost16" | "repostTo6" | "repostTo16" | "reaction7" | "emojiReaction" | "channelReaction"
+        | "zapReceipt" | "repost6" | "repost16" | "repostTo6" | "repostTo16" | "reaction7" | "emojiReaction" | "channelReaction"
         | "missingReaction" | "heldReaction" | "invalidReaction" | "markerReaction",
         string
     >;
@@ -108,6 +108,24 @@ test.describe("composer target dialog fixture", () => {
                     eventId: pointer.type === 'note' ? pointer.data : '' }]);
             });
         }
+    }
+
+    for (const [action, label] of [['reply', '返信'], ['quote', '引用'], ['reaction', 'リアクションする']] as const) {
+        test(`a zap receipt shows the zap and the zapped post, and applies ${action} to the receipt`, async ({ page }) => {
+            const harness = await gotoHarness(page);
+            await openDialog(page);
+            await page.getByLabel('イベントID').fill(harness.inputs.zapReceipt);
+            const dialog = page.getByRole('dialog', { name: '宛先を指定' });
+            await expect(dialog.locator('.zap-receipt-summary')).toContainText('21 sats');
+            await expect(dialog.locator('.zap-receipt-comment')).toHaveText('Zap fixture comment');
+            await expect(dialog.getByText('Related fixture body')).toBeVisible();
+            await expect(dialog.getByText('この種類のイベントはまだ宛先に指定できません')).toHaveCount(0);
+            await dialog.getByRole('button', { name: label, exact: true }).last().click();
+            await expect(dialog).toBeHidden();
+            const applications = await page.evaluate(() => (window as HarnessWindow).__COMPOSER_TARGET_HARNESS__!.applications);
+            const pointer = nip19.decode(harness.inputs.zapReceipt);
+            expect(applications).toEqual([{ action, kind: 9735, eventId: pointer.type === 'note' ? pointer.data : '' }]);
+        });
     }
 
     test('kind 7 offers Repost and author-only deletion', async ({ page }) => {
