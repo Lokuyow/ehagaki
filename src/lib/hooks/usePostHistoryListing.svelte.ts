@@ -460,6 +460,12 @@ export function usePostHistoryListing({
             maybeExtendVisibleUntilFromCurrentViewRefetchResult,
         rebuildSearchResultsThroughPage: (page, query) =>
             rebuildSearchResultsThroughPage(page, query),
+        isShowingLatestPage: () =>
+            state.loadedPosts.length === 0
+            || (!state.hasNewerLocal
+                && state.listingMode === "contiguous"
+                && state.sparseSource === null
+                && state.loadedPosts.length <= pageSize),
         loadLatestVisiblePosts: (options) => loadLatestVisiblePosts(options),
         reloadVisibleWindowFromCurrentNewest: (options) =>
             reloadVisibleWindowFromCurrentNewest(options),

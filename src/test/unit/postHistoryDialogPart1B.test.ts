@@ -9,6 +9,7 @@ import {
     repositoryMock,
     resetPostHistoryDialogHarness,
     visibleRangeRepositoryMock,
+    waitForSearchDebounce,
 } from './postHistoryDialogTestHarness';
 function createRecord(overrides: Record<string, any> = {}) {
     return {
@@ -438,6 +439,106 @@ describe('PostHistoryDialog', () => {
 
         expect((await findRepairButton()).hasAttribute('disabled')).toBe(true);
         expect(repairServiceMock.refetchAroundCurrentView).not.toHaveBeenCalled();
+    });
+
+    it('[repair-keeps-surrounding-window] 前後の投稿を表示した後の再取得は最新ページへ戻さず表示中の範囲を読み直す', async () => {
+        const pubkeyHex = 'a'.repeat(64);
+        const baseCreatedAt = 1_700_000_000;
+        // The jump window starts at the newest post, so no newer local post exists.
+        const windowPosts = Array.from({ length: 60 }, (_, index) => createRecord({
+            eventId: index === 10 ? 'search-hit' : `window-${index}`,
+            content: index === 10 ? '検索ヒット' : `前後の投稿 ${index}`,
+            createdAt: baseCreatedAt - index,
+        }));
+
+        repositoryMock.countForPubkey.mockResolvedValue(60);
+        visibleRangeRepositoryMock.get.mockResolvedValue({
+            pubkeyHex,
+            kindsKey: '1,42,1111',
+            visibleUntil: baseCreatedAt - 1_000,
+            updatedAt: 1,
+        });
+        repositoryMock.getLatestVisibleChunk.mockResolvedValue([
+            createRecord({ eventId: 'latest-only', content: '最新ページの投稿', createdAt: baseCreatedAt }),
+        ]);
+        repositoryMock.getOlderVisibleChunk.mockImplementation(async (
+            { cursor, limit }: { cursor: { eventId: string }; limit: number },
+        ) => {
+            const index = windowPosts.findIndex((post) => post.eventId === cursor.eventId);
+            return index < 0 ? [] : windowPosts.slice(index + 1, index + 1 + limit);
+        });
+        repositoryMock.getVisibleChunkAroundEventId.mockResolvedValue(windowPosts);
+        localSearchServiceMock.searchLocalPosts.mockResolvedValue({
+            items: [windowPosts[10]],
+            total: 1,
+            hasNext: false,
+        });
+        relayFetchServiceMock.fetchLatest.mockReturnValueOnce({
+            promise: Promise.resolve({
+                status: 'success',
+                events: [],
+                fetchedAt: 1000,
+                nextUntil: null,
+                hasMore: false,
+                relayUrls: ['wss://relay.example.com/'],
+                observedRelayUrls: [],
+                rawCount: 0,
+                uniqueCount: 0,
+                duplicateCount: 0,
+                perRelayCounts: [],
+                oldestCreatedAt: null,
+                newestCreatedAt: null,
+            }),
+            cancel: vi.fn(),
+        });
+
+        render(PostHistoryDialog, {
+            props: {
+                show: true,
+                onClose: vi.fn(),
+                pubkeyHex,
+                rxNostr: {} as any,
+            },
+        });
+
+        const repairButton = await openFreshRepairButton();
+        const searchInput = await openSearchBar();
+        await fireEvent.input(searchInput, { target: { value: 'hit' } });
+        await waitForSearchDebounce();
+        await waitFor(() => {
+            expect(screen.getByText('検索ヒット')).toBeTruthy();
+        });
+
+        await fireEvent.click(screen.getAllByRole('button', { name: 'アクションを表示' })[0]);
+        await fireEvent.click(await screen.findByRole('menuitem', { name: '前後の投稿を表示' }));
+        await waitFor(() => {
+            expect(screen.queryByRole('searchbox', { name: '検索' })).toBeNull();
+            expect(screen.getByText('前後の投稿 59')).toBeTruthy();
+        });
+        await waitFor(() => {
+            expect(repairButton.hasAttribute('disabled')).toBe(false);
+        });
+
+        const latestCallCountBeforeRepair = repositoryMock.getLatestVisibleChunk.mock.calls.length;
+        await activateButton(repairButton);
+
+        await waitFor(() => {
+            expect(repairServiceMock.refetchAroundCurrentView).toHaveBeenCalledTimes(1);
+        });
+        await waitFor(() => {
+            expect(repositoryMock.getOlderVisibleChunk).toHaveBeenCalledWith(expect.objectContaining({
+                cursor: expect.objectContaining({ eventId: 'window-0' }),
+                limit: 59,
+            }));
+        });
+        await waitFor(() => {
+            expect(repairButton.hasAttribute('disabled')).toBe(false);
+        });
+
+        expect(repositoryMock.getLatestVisibleChunk.mock.calls.length).toBe(latestCallCountBeforeRepair);
+        expect(screen.queryByText('最新ページの投稿')).toBeNull();
+        expect(screen.getByText('検索ヒット')).toBeTruthy();
+        expect(screen.getByText('前後の投稿 59')).toBeTruthy();
     });
 
 });
