@@ -121,6 +121,24 @@ describe("ZapService.createInvoice", () => {
         expect(JSON.parse(callback.searchParams.get("nostr")!)).toEqual(JSON.parse(JSON.stringify(zapRequest)));
     });
 
+    it("releases the busy lock when the dialog aborts while the signer never answers", async () => {
+        const context = setup({ signer: () => new Promise<never>(() => undefined) });
+        const preparation = await prepared(context);
+        const controller = new AbortController();
+        const hung = context.service.createInvoice({
+            preparation, amountSats: 21, comment: "", isCurrent: () => true, signal: controller.signal,
+        });
+        await vi.waitFor(() => expect(context.signEvent).toHaveBeenCalledTimes(1));
+        await expectZapError(context.service.createInvoice({ preparation, amountSats: 21, comment: "", isCurrent: () => true }),
+            "zap_busy");
+        controller.abort();
+        await expectZapError(hung, "zap_aborted");
+
+        context.signEvent.mockImplementation(async (template: EventTemplate) => finalizeEvent(template, context.userKey));
+        const result = await context.service.createInvoice({ preparation, amountSats: 21, comment: "", isCurrent: () => true });
+        expect(result.invoice).toBe(INVOICE_21_SATS);
+    });
+
     it("rejects amounts outside the service range before signing", async () => {
         const context = setup();
         const preparation = await prepared(context);

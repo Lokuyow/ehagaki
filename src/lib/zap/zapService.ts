@@ -90,6 +90,23 @@ async function defaultLookupRecipientReadRelays(
     }
 }
 
+/** Resolves or rejects like `promise`, but rejects with `zap_aborted` as soon as `signal` aborts. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+    if (!signal) return promise;
+    if (signal.aborted) {
+        promise.catch(() => undefined);
+        return Promise.reject(new ZapError("zap_aborted"));
+    }
+    return new Promise<T>((resolve, reject) => {
+        const onAbort = () => reject(new ZapError("zap_aborted"));
+        signal.addEventListener("abort", onAbort, { once: true });
+        promise.then(
+            (value) => { signal.removeEventListener("abort", onAbort); resolve(value); },
+            (error) => { signal.removeEventListener("abort", onAbort); reject(error); },
+        );
+    });
+}
+
 export class ZapService {
     private pending: symbol | null = null;
     private readonly deps;
@@ -206,11 +223,13 @@ export class ZapService {
                     createSecretKeySigner: this.deps.seckeySignerFn,
                 },
             });
-            const resolution = resolving instanceof Promise ? await resolving : resolving;
+            // A remote signer may never answer. Closing the dialog aborts the signal, which must
+            // release this operation (and the busy lock) instead of waiting for the signer.
+            const resolution = resolving instanceof Promise ? await untilAborted(resolving, params.signal) : resolving;
             assertCurrent();
             if (!resolution.ok) throw new ZapError("nostr_sign_event_not_supported");
             const prepared = prepareSignedEventTemplate(template);
-            const signed = await resolution.signer.signEvent(prepared.signerTemplate);
+            const signed = await untilAborted(resolution.signer.signEvent(prepared.signerTemplate), params.signal);
             assertCurrent();
             const zapRequest = validateSignedEventResult(prepared.expectedTemplate, signed, pubkey) as NostrEvent;
 
