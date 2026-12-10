@@ -281,7 +281,7 @@
       "write_text": "Add images and videos by pasting, drag and drop, or the buttons. You can change the compression level in Settings.",
       "install_title": "Add to Home Screen",
       "install_text": "Add eHagaki to your home screen from the browser menu to launch it like an app. On Android, you can also use it from the share button.",
-      "safety": "Never share your secret key (nsec) with anyone. eHagaki will never ask you to send it.",
+      "safety": "Never share your secret key (nsec) with anyone. eHagaki uses the secret key you enter for signing on this device, and when you choose to save it, it is saved only on this device.",
       "login_action": "Choose a login method"
     }
   },
