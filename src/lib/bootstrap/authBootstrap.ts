@@ -1,5 +1,4 @@
 import { createRxNostr } from "rx-nostr";
-import { verifier } from "@rx-nostr/crypto";
 import { ProfileDataFactory, ProfileUrlUtils } from "../profileManager";
 import { RelayManager } from "../relayManager";
 import { RelayProfileService } from "../relayProfileService";
@@ -9,7 +8,7 @@ import { profilesRepository } from "../storage/profilesRepository";
 import { profileMetadataCache } from "../profileMetadataCache.svelte";
 import { createAppNip42Authenticator } from "../appNostrAuth";
 import { createRelayAuthDemandGate, type RelayAuthMode } from "../relayAuthDemand";
-import { createPostHistoryScanVerifier, registerPostHistoryScanVerifier, registerPostHistoryRelayEventSource } from "../postHistoryRawEventVerification";
+import { createSessionEventVerifier, registerPostHistoryRelayEventSource, verifySignatureOverConfirmedId } from "../postHistoryRawEventVerification";
 
 export interface NostrSessionBootstrap {
     rxNostr: ReturnType<typeof createRxNostr>;
@@ -103,10 +102,10 @@ export async function initializeNostrSession({
     isCurrent = () => true,
     signal,
 }: InitializeNostrSessionParams): Promise<NostrSessionBootstrap> {
-    const scanVerifier = createPostHistoryScanVerifier(verifier);
+    const sessionVerifier = createSessionEventVerifier(verifySignatureOverConfirmedId);
     const authDemand = pubkeyHex && relayAuth === 'on-demand' ? createRelayAuthDemandGate() : undefined;
     const rxNostr = createRxNostr({
-        verifier: scanVerifier.verify,
+        verifier: sessionVerifier.verify,
         // The post-history relay source relies on this documented rx-nostr
         // boundary. Keep it explicit rather than depending on the default.
         skipVerify: false,
@@ -114,10 +113,10 @@ export async function initializeNostrSession({
             authenticator: createAppNip42Authenticator(pubkeyHex, authDemand ? { waitForDemand: authDemand.waitForDemand } : undefined),
         } : {}),
     });
-    // The gate follows this instance and releases itself when it is disposed.
+    // The verifier cache and AUTH demand gate follow this instance and release on disposal.
+    sessionVerifier.observe(rxNostr);
     authDemand?.observe(rxNostr);
     registerPostHistoryRelayEventSource(rxNostr);
-    registerPostHistoryScanVerifier(rxNostr, scanVerifier);
     const relayManager = new RelayManager(rxNostr, {
         relayListUpdatedStore: {
             value: relayListUpdatedStore.value,

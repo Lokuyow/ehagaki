@@ -4,7 +4,6 @@ import { POST_HISTORY_AUTHORED_KINDS } from "./postHistoryKinds";
 import { getPostHistoryAuthoredRelayScopeKey, resolvePostHistoryAuthoredRelayUrls } from "./postHistoryRelayResolver";
 import { postHistoryRelayFetchService, POST_HISTORY_REPAIR_FETCH_TIMEOUT_MS, type PostHistoryRelayFetchResult, type PostHistoryRelayFetchTask } from "./postHistoryRelayFetchService";
 import { createPostHistoryAuthoredFetchScope, persistPostHistoryAuthoredBatch } from "./postHistoryAuthoredFetchPersistence";
-import { acquirePostHistoryScanVerification } from "./postHistoryRawEventVerification";
 import { observePostHistoryScanAuth } from "./postHistoryScanAuthObserver";
 import { requestRelayAuth } from "./relayAuthDemand";
 import { derivePostHistoryRelayFetchCoverage, type PostHistoryCoverageRange, type PostHistoryRelayCoverage } from "./postHistoryRelayCoverage";
@@ -129,7 +128,6 @@ export class PostHistoryRelayFullScanService {
         input.signal?.addEventListener("abort", abort, { once: true });
         if (input.signal?.aborted) cancel();
         const auth = observePostHistoryScanAuth(input.rxNostr, relayUrls, now);
-        let releaseVerification = () => undefined as void;
         const issue = (relay: PostHistoryFullScanRelayResult, reason: PostHistoryFullScanIssue, range: PostHistoryCoverageRange) => {
             relay.issueCounts[reason] = (relay.issueCounts[reason] ?? 0) + 1;
             if (relay.rangeSamples.length < 16) relay.rangeSamples.push({ since: range.since, until: range.until });
@@ -137,7 +135,6 @@ export class PostHistoryRelayFullScanService {
         notify();
         const promise = (async (): Promise<PostHistoryFullScanResult> => {
             try {
-                releaseVerification = acquirePostHistoryScanVerification(input.rxNostr, input.ownerPubkeyHex, kinds);
                 const scope = await (this.deps.createScope ?? createPostHistoryAuthoredFetchScope)({
                     ownerPubkeyHex: input.ownerPubkeyHex, rxNostr: input.rxNostr, relayConfig: input.relayConfig,
                     kinds, getRelayConfig: () => input.getCurrentScope().relayConfig, isActive: isCurrent,
@@ -366,7 +363,7 @@ export class PostHistoryRelayFullScanService {
                 if (relay) { issue(relay, "storage", { since: 0, until: upperBound }); relay.status = "partial"; }
             }
             finally {
-                activeTasks.forEach((task) => task.cancel()); auth.dispose(); releaseVerification();
+                activeTasks.forEach((task) => task.cancel()); auth.dispose();
                 input.signal?.removeEventListener("abort", abort); this.activeRuntimes.delete(input.rxNostr);
             }
             relays.forEach((relay) => { if (relay.status === "running") relay.status = cancellation ? "cancelled" : "partial"; });
