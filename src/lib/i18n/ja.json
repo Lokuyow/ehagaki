@@ -239,9 +239,51 @@
   },
   "welcomeDialog": {
     "title": "eHagaki へようこそ",
-    "description": "eHagaki（えはがき）は投稿専用のNostrクライアントです。画像、動画を圧縮してから送信できます。",
-    "features": "主な機能・利点：\n• 画像・動画の自動圧縮による通信量削減\n• 実際の投稿に近い見た目で直接編集できるエディター\n• ハッシュタグをピン留めしての連続投稿\n• カスタム絵文字、複数アカウント、下書き機能\n• 返信、引用、チャンネル投稿(NIP-28)対応\n• Androidの共有ボタンから直接アップロード可能\n• 他アプリの投稿フォームとしてiframe埋め込み対応",
-    "get_started": "はじめる"
+    "description": "eHagaki（えはがき）は投稿に特化したNostrクライアントです。画像や動画を圧縮してから投稿でき、投稿したときに近い見た目のまま書けます。",
+    "steps_label": "導入ステップ",
+    "step_of": "ステップ {current} / {total}：{title}",
+    "previous": "戻る",
+    "next": "次へ",
+    "get_started": "はじめる",
+    "about": {
+      "title": "eHagaki と Nostr",
+      "decentralized_title": "特定の運営に依存しないSNS",
+      "decentralized_text": "Nostr は分散型のプロトコルです。同じアカウントで、さまざまなNostrクライアントから投稿や閲覧ができます。",
+      "keys_title": "アカウントは鍵のペア",
+      "keys_text": "公開鍵（npub）はあなたのIDで、秘密鍵（nsec）は署名に使うパスワードにあたります。",
+      "relays_title": "投稿はリレーに届く",
+      "relays_text": "投稿は複数のリレー（サーバー）へ送られ、フォロワーはそこから受け取ります。"
+    },
+    "features": {
+      "title": "主な機能"
+    },
+    "features_list": {
+      "compression_title": "画像・動画の自動圧縮",
+      "compression_text": "送信前に圧縮して通信量とアップロード時間を節約します。",
+      "editor_title": "見たまま編集できるエディター",
+      "editor_text": "画像や絵文字、メンションを実際の投稿に近い見た目のまま編集できます。",
+      "hashtag_title": "ハッシュタグのピン留め",
+      "hashtag_text": "よく使うハッシュタグを固定して、手早く続けて投稿できます。",
+      "emoji_title": "絵文字・複数アカウント・下書き",
+      "emoji_text": "カスタム絵文字、アカウント切り替え、下書きの保存に対応しています。",
+      "reply_title": "返信・引用・チャンネル",
+      "reply_text": "返信、引用、チャンネル投稿（NIP-28）ができ、投稿履歴や通知も確認できます。",
+      "share_title": "共有ボタンから投稿",
+      "share_text": "Android では他のアプリの共有ボタンから、画像を直接 eHagaki に送れます。",
+      "embed_title": "他のアプリに埋め込み",
+      "embed_text": "iframe や Web Component で埋め込み、他のアプリの投稿フォームとして使えます。"
+    },
+    "start": {
+      "title": "はじめかた",
+      "login_title": "ログインする",
+      "login_text": "ログイン方法は、ブラウザ拡張機能（NIP-07）、Nosskey（パスキー）、Amber などのリモートサイナー、秘密鍵の入力から選べます。",
+      "write_title": "書いて送信",
+      "write_text": "画像や動画は貼り付け・ドラッグ＆ドロップ・ボタンから追加できます。圧縮の強さは設定で変更できます。",
+      "install_title": "ホーム画面に追加",
+      "install_text": "ブラウザのメニューからホーム画面に追加すると、アプリのように起動できます。Android では共有ボタンからも使えます。",
+      "safety": "秘密鍵（nsec）は誰にも教えないでください。eHagaki は入力された秘密鍵をこの端末の中で署名に使い、保存するときもこの端末にだけ保存します。",
+      "login_action": "ログイン方法を選ぶ"
+    }
   },
   "loginDialog": {
     "login_methods_hint": "ログイン方法を選択",
@@ -427,8 +469,21 @@
     "fullScanRelayProgress": "リレーごとの取得状況",
     "fullScanRelayHost": "リレー",
     "fullScanRelayState": "状態",
-    "fullScanRelayStatus": { "pending": "順番待ち", "fetching": "取得中…", "auth": "認証中…", "completed": "完了", "empty": "投稿なし", "timeout": "時間切れ", "error": "接続エラー", "partial": "一部未完了", "cancelled": "中止" },
-    "fullScanPhase": { "fetching": "リレーから取得中…", "auth": "リレーの認証を待っています…" },
+    "fullScanRelayStatus": {
+      "pending": "順番待ち",
+      "fetching": "取得中…",
+      "auth": "認証中…",
+      "completed": "完了",
+      "empty": "投稿なし",
+      "timeout": "時間切れ",
+      "error": "接続エラー",
+      "partial": "一部未完了",
+      "cancelled": "中止"
+    },
+    "fullScanPhase": {
+      "fetching": "リレーから取得中…",
+      "auth": "リレーの認証を待っています…"
+    },
     "fullScanStatus": {
       "completed": "対象リレーの走査が終了しました",
       "partial": "一部のリレーまたは範囲が未完了です。保存済みの投稿は保持しています",
@@ -437,9 +492,14 @@
       "failed": "リレーから取得できませんでした"
     },
     "fullScanIssue": {
-      "timeout": "取得タイムアウト", "error": "リレーのエラー", "auth-rejected": "認証拒否",
-      "auth-timeout": "認証タイムアウト", "auth-unresolved": "認証後も未完了",
-      "ambiguous": "取得境界を解消できない範囲", "safety-limit": "安全上限による停止", "storage": "保存エラー"
+      "timeout": "取得タイムアウト",
+      "error": "リレーのエラー",
+      "auth-rejected": "認証拒否",
+      "auth-timeout": "認証タイムアウト",
+      "auth-unresolved": "認証後も未完了",
+      "ambiguous": "取得境界を解消できない範囲",
+      "safety-limit": "安全上限による停止",
+      "storage": "保存エラー"
     },
     "fullScanAmbiguityInfo": {
       "label": "取得結果の補足情報を表示",
@@ -757,9 +817,30 @@
     "uploadDestinationRelayInfoScope": "Blossom は kind 10063、NIP-96 は kind 10096 としてまとめて同期します。Custom HTTP は対象外です。",
     "uploadDestinationRelayInfoOrder": "送信時は、各プロトコルの有効なアップロード先を一覧の順序で保存します。",
     "uploadDestinationRelayInfoFetch": "取得に成功したプロトコルだけを置き換え、一致する項目の無効状態と利用可能な既定先を保持します。NIP-96 の URL を解決できない場合、その設定は変更・送信しません。",
-    "uploadDestinationRelaySummary": {"success":"リレー同期に成功しました","partial":"リレー同期は部分成功です","failed":"リレー同期に失敗しました","skipped":"同期する対象がありません"},
-    "uploadDestinationRelayOutcome": {"success":"成功","failed":"失敗","skipped":"スキップ"},
-    "uploadDestinationRelayReason": {"not_found":"リストが見つかりません","empty_list":"空リストのため設定を保持しました","no_enabled_servers":"有効なサーバーがありません","timeout":"リレー取得がタイムアウトしました","preparation_timeout":"リレーへの接続準備がタイムアウトしました","discovery_timeout":"NIP-96 の情報取得が10秒でタイムアウトしました","network_error":"リレー通信に失敗しました","request_error":"リストを取得できませんでした","request_failed":"処理またはURLの解決に失敗しました","publish_failed":"リレーに受理されませんでした","settings_changed":"設定が変更されました。再取得してください"},
+    "uploadDestinationRelaySummary": {
+      "success": "リレー同期に成功しました",
+      "partial": "リレー同期は部分成功です",
+      "failed": "リレー同期に失敗しました",
+      "skipped": "同期する対象がありません"
+    },
+    "uploadDestinationRelayOutcome": {
+      "success": "成功",
+      "failed": "失敗",
+      "skipped": "スキップ"
+    },
+    "uploadDestinationRelayReason": {
+      "not_found": "リストが見つかりません",
+      "empty_list": "空リストのため設定を保持しました",
+      "no_enabled_servers": "有効なサーバーがありません",
+      "timeout": "リレー取得がタイムアウトしました",
+      "preparation_timeout": "リレーへの接続準備がタイムアウトしました",
+      "discovery_timeout": "NIP-96 の情報取得が10秒でタイムアウトしました",
+      "network_error": "リレー通信に失敗しました",
+      "request_error": "リストを取得できませんでした",
+      "request_failed": "処理またはURLの解決に失敗しました",
+      "publish_failed": "リレーに受理されませんでした",
+      "settings_changed": "設定が変更されました。再取得してください"
+    },
     "uploadDestinationMoveUp": "上へ",
     "uploadDestinationMoveDown": "下へ",
     "uploadDestinationMimeExpand": "すべて表示",

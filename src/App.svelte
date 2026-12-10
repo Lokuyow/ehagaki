@@ -1242,6 +1242,12 @@
     }
     loginDialog.open();
   }
+
+  /** The welcome dialog's login button: it has already closed itself. */
+  function openLoginFromWelcomeDialog(): void {
+    // Closing pops the dialog's history entry asynchronously; open after it.
+    setTimeout(openLoginOrUnlockDialog, 50);
+  }
   function getInitialNip46ConnectRelayCandidates(): string[] {
     return nip46ConnectUiUtilsModule
       ? nip46ConnectUiUtilsModule.resolveInitialNip46ConnectionRelayCandidates(
@@ -2870,6 +2876,8 @@
         <WelcomeDialogComponent
           show={showWelcomeDialogStore.value}
           onClose={welcomeDialog.close}
+          {isAuthenticated}
+          onLogin={openLoginFromWelcomeDialog}
         />
       {/if}
       {#if showDraftListDialogStore.value && DraftListDialogComponent}
