@@ -239,7 +239,7 @@
   },
   "welcomeDialog": {
     "title": "eHagaki へようこそ",
-    "description": "eHagaki（えはがき）は投稿に特化したNostrクライアントです。画像や動画を圧縮してから、見たままの形で投稿できます。",
+    "description": "eHagaki（えはがき）は投稿に特化したNostrクライアントです。画像や動画を圧縮してから投稿でき、投稿したときに近い見た目のまま書けます。",
     "steps_label": "導入ステップ",
     "step_of": "ステップ {current} / {total}：{title}",
     "previous": "戻る",
@@ -250,7 +250,7 @@
       "decentralized_title": "特定の運営に依存しないSNS",
       "decentralized_text": "Nostr は分散型のプロトコルです。同じアカウントで、さまざまなNostrクライアントから投稿や閲覧ができます。",
       "keys_title": "アカウントは鍵のペア",
-      "keys_text": "公開鍵（npub）があなたのID、秘密鍵（nsec）が署名に使うパスワードの役割を持ちます。",
+      "keys_text": "公開鍵（npub）はあなたのIDで、秘密鍵（nsec）は署名に使うパスワードにあたります。",
       "relays_title": "投稿はリレーに届く",
       "relays_text": "投稿は複数のリレー（サーバー）へ送られ、フォロワーはそこから受け取ります。"
     },
@@ -263,7 +263,7 @@
       "editor_title": "見たまま編集できるエディター",
       "editor_text": "画像や絵文字、メンションを実際の投稿に近い見た目のまま編集できます。",
       "hashtag_title": "ハッシュタグのピン留め",
-      "hashtag_text": "よく使うハッシュタグを固定して、連続投稿を手早く行えます。",
+      "hashtag_text": "よく使うハッシュタグを固定して、手早く続けて投稿できます。",
       "emoji_title": "絵文字・複数アカウント・下書き",
       "emoji_text": "カスタム絵文字、アカウント切り替え、下書きの保存に対応しています。",
       "reply_title": "返信・引用・チャンネル",
@@ -271,16 +271,16 @@
       "share_title": "共有ボタンから投稿",
       "share_text": "Android では他のアプリの共有ボタンから、画像を直接 eHagaki に送れます。",
       "embed_title": "他のアプリに埋め込み",
-      "embed_text": "iframe や Web Component として、他のアプリの投稿フォームに使えます。"
+      "embed_text": "iframe や Web Component で埋め込み、他のアプリの投稿フォームとして使えます。"
     },
     "start": {
       "title": "はじめかた",
       "login_title": "ログインする",
-      "login_text": "ブラウザ拡張機能（NIP-07）、Nosskey（パスキー）、Amber などのリモートサイナー、秘密鍵の入力から選べます。",
+      "login_text": "ログイン方法は、ブラウザ拡張機能（NIP-07）、Nosskey（パスキー）、Amber などのリモートサイナー、秘密鍵の入力から選べます。",
       "write_title": "書いて送信",
       "write_text": "画像や動画は貼り付け・ドラッグ＆ドロップ・ボタンから追加できます。圧縮の強さは設定で変更できます。",
       "install_title": "ホーム画面に追加",
-      "install_text": "ブラウザのメニューからホーム画面に追加すると、アプリのように起動でき、共有ボタンからも使えます。",
+      "install_text": "ブラウザのメニューからホーム画面に追加すると、アプリのように起動できます。Android では共有ボタンからも使えます。",
       "safety": "秘密鍵（nsec）は誰にも教えないでください。eHagaki があなたに秘密鍵の送信を求めることはありません。",
       "login_action": "ログイン方法を選ぶ"
     }
