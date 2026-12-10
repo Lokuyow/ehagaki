@@ -9,6 +9,7 @@ import { filter, map, type Observable } from "rxjs";
 import { validateEvent, verifyEvent } from "nostr-tools";
 import {
     createPlainNostrEventSnapshot,
+    isSameSignedNostrEvent,
     isSignedNostrEvent,
 } from "./postHistoryEventUtils";
 import type { NostrEvent } from "./types";
@@ -91,6 +92,99 @@ const verifiedInputFingerprints = new WeakMap<object, string>();
 const relaySources = new WeakMap<object, PostHistoryRelayEventSource>();
 type EventVerifier = (event: NostrEvent) => boolean | Promise<boolean>;
 const scanVerifierCaches = new WeakMap<RxNostr, ReturnType<typeof createPostHistoryScanVerifier>>();
+
+/**
+ * Deduplicates exact wire-identical signed events within a session using a
+ * bounded LRU cache and in-flight sharing. Never caches negative results.
+ */
+export function createSessionEventVerifier(
+    baseVerifier: EventVerifier,
+    capacity = 2048,
+    pendingCapacity = 256,
+) {
+    const valid = new Map<string, true>();
+    const pending = new Map<string, Promise<boolean>>();
+    let generation = 0;
+    let disposed = false;
+
+    const clear = () => {
+        generation += 1;
+        valid.clear();
+        pending.clear();
+    };
+
+    const dispose = () => {
+        if (disposed) return;
+        disposed = true;
+        clear();
+    };
+
+    const verify = async (event: NostrEvent): Promise<boolean> => {
+        if (!isSignedNostrEvent(event)) return false;
+        const snapshot = createPlainNostrEventSnapshot(event);
+        const fingerprint = createFingerprint(snapshot);
+        if (!fingerprint) return false;
+
+        if (disposed) {
+            const result = Boolean(await Promise.resolve().then(() => baseVerifier(snapshot)));
+            return result && isSameSignedNostrEvent(event, snapshot);
+        }
+
+        const key = `${RAW_EVENT_VERIFICATION_RULE_VERSION}:${fingerprint}`;
+        const currentGeneration = generation;
+
+        if (valid.has(key)) {
+            valid.delete(key);
+            valid.set(key, true);
+            return isSameSignedNostrEvent(event, snapshot);
+        }
+
+        let verification = pending.get(key);
+        if (!verification) {
+            verification = Promise.resolve().then(() => baseVerifier(snapshot));
+            if (pending.size < pendingCapacity) {
+                pending.set(key, verification);
+            }
+        }
+
+        let result: boolean;
+        try {
+            result = Boolean(await verification);
+        } finally {
+            if (pending.get(key) === verification) {
+                pending.delete(key);
+            }
+        }
+
+        if (result && !disposed && generation === currentGeneration && capacity > 0) {
+            valid.delete(key);
+            valid.set(key, true);
+            while (valid.size > capacity) {
+                valid.delete(valid.keys().next().value!);
+            }
+        }
+
+        return result && isSameSignedNostrEvent(event, snapshot);
+    };
+
+    const observe = (rxNostr: Pick<RxNostr, "createAllMessageObservable">) => {
+        if (disposed || typeof rxNostr.createAllMessageObservable !== "function") return;
+        let completed = false;
+        let subscription: { unsubscribe(): void } | undefined;
+        subscription = rxNostr.createAllMessageObservable().subscribe({
+            complete: () => {
+                completed = true;
+                subscription?.unsubscribe();
+                dispose();
+            },
+        });
+        if (completed) {
+            subscription.unsubscribe();
+        }
+    };
+
+    return { verify, clear, dispose, observe };
+}
 
 /** Only exact, successfully verified wire fingerprints may bypass Schnorr. */
 export function createPostHistoryScanVerifier(baseVerifier: EventVerifier, capacity = 1024, pendingCapacity = 64) {

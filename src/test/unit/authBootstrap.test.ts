@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { finalizeEvent, generateSecretKey } from 'nostr-tools';
 
 import {
     applyProfileToStores,
@@ -10,10 +11,28 @@ import {
 import { RelayProfileService } from '../../lib/relayProfileService';
 import { profileMetadataCache } from '../../lib/profileMetadataCache.svelte';
 import { createRelayAuthDemandGate, RelayAuthDemandDisposedError } from '../../lib/relayAuthDemand';
+import { createSessionEventVerifier } from '../../lib/postHistoryRawEventVerification';
+
+const baseVerifierCalls = vi.hoisted(() => ({ count: 0 }));
 
 vi.mock('../../lib/relayAuthDemand', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../../lib/relayAuthDemand')>();
     return { ...actual, createRelayAuthDemandGate: vi.fn(actual.createRelayAuthDemandGate) };
+});
+
+vi.mock('../../lib/postHistoryRawEventVerification', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../lib/postHistoryRawEventVerification')>();
+    return {
+        ...actual,
+        createSessionEventVerifier: vi.fn((baseVerifier, ...rest) => {
+            const instance = actual.createSessionEventVerifier((event) => {
+                baseVerifierCalls.count += 1;
+                return baseVerifier(event);
+            }, ...rest);
+            vi.spyOn(instance, 'observe');
+            return instance;
+        }),
+    };
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -377,6 +396,32 @@ describe('runInitializeNostrSession', () => {
         session.rxNostr.dispose();
         // The gate follows the session's rx-nostr and stops with it.
         if (gate) await expect(gate.waitForDemand('wss://relay.example/')).rejects.toBeInstanceOf(RelayAuthDemandDisposedError);
+    });
+
+    it('セッション単位のイベント検証キャッシュを rxNostr に紐づけ、dispose 時に解放する', async () => {
+        vi.mocked(createSessionEventVerifier).mockClear();
+        baseVerifierCalls.count = 0;
+        vi.spyOn(RelayProfileService.prototype, 'initializeRelays').mockResolvedValue(undefined);
+        const session = await initializeNostrSession({
+            pubkeyHex: '08'.repeat(32),
+            relayAuth: 'off',
+            relayListUpdatedStore: { value: 0, set: vi.fn() },
+            setRelayManager: vi.fn(),
+        });
+
+        expect(createSessionEventVerifier).toHaveBeenCalledTimes(1);
+        const sessionVerifier = vi.mocked(createSessionEventVerifier).mock.results[0]?.value as ReturnType<typeof createSessionEventVerifier>;
+        expect(sessionVerifier.observe).toHaveBeenCalledWith(session.rxNostr);
+
+        const event = finalizeEvent({ kind: 1, created_at: 1_700_000_000, content: 'session check', tags: [] }, generateSecretKey());
+        expect(await sessionVerifier.verify(event as never)).toBe(true);
+        expect(await sessionVerifier.verify(structuredClone(event) as never)).toBe(true);
+        expect(baseVerifierCalls.count).toBe(1);
+
+        session.rxNostr.dispose();
+
+        expect(await sessionVerifier.verify(event as never)).toBe(true);
+        expect(baseVerifierCalls.count).toBe(2);
     });
 
     it('初期化した session を callback に渡す', async () => {
