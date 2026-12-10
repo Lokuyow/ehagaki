@@ -4,7 +4,7 @@ import { verifier } from "@rx-nostr/crypto";
 import { finalizeEvent, generateSecretKey, verifyEvent } from "nostr-tools";
 import { createRxBackwardReq, createRxNostr } from "rx-nostr";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createSessionEventVerifier } from "../../lib/postHistoryRawEventVerification";
+import { createSessionEventVerifier, verifySignatureOverConfirmedId } from "../../lib/postHistoryRawEventVerification";
 import type { NostrEvent } from "../../lib/types";
 
 function signedEvent(kind = 1, content = "session verifier fixture", tags: string[][] = []): NostrEvent {
@@ -324,5 +324,43 @@ describe("createSessionEventVerifier", () => {
         // After rxNostr.dispose(), sessionVerifier is disposed and no longer uses the cache.
         expect(await sessionVerifier.verify(valid)).toBe(true);
         expect(baseSpy).toHaveBeenCalledTimes(4);
+    });
+});
+
+describe("createSessionEventVerifier lifecycle fallback", () => {
+    it("disables caching when the runtime has no lifecycle observable", async () => {
+        const event = signedEvent();
+        const base = vi.fn((input: NostrEvent) => verifyEvent(input));
+        const sessionVerifier = createSessionEventVerifier(base);
+        sessionVerifier.observe({} as never);
+
+        expect(await sessionVerifier.verify(event)).toBe(true);
+        expect(await sessionVerifier.verify(structuredClone(event))).toBe(true);
+        expect(base).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe("verifySignatureOverConfirmedId", () => {
+    it("accepts a valid signature and rejects a wrong signature, key, or malformed hex", () => {
+        const event = signedEvent();
+        const other = signedEvent();
+        expect(verifySignatureOverConfirmedId(event)).toBe(true);
+        expect(verifySignatureOverConfirmedId({ ...event, sig: other.sig })).toBe(false);
+        expect(verifySignatureOverConfirmedId({ ...event, pubkey: other.pubkey })).toBe(false);
+        expect(verifySignatureOverConfirmedId({ ...event, sig: "zz" })).toBe(false);
+    });
+
+    it("rejects an ID that is not the event hash when used through the session verifier", async () => {
+        const secret = generateSecretKey();
+        const event = finalizeEvent({ kind: 1, created_at: 1_700_000_000, content: "original", tags: [] }, secret) as NostrEvent;
+        // Signature is valid for `id`, but the content no longer hashes to it.
+        const forged = { ...event, content: "forged" };
+        expect(verifySignatureOverConfirmedId(forged)).toBe(true);
+
+        const base = vi.fn(verifySignatureOverConfirmedId);
+        const sessionVerifier = createSessionEventVerifier(base);
+        expect(await sessionVerifier.verify(forged)).toBe(false);
+        expect(await sessionVerifier.verify(event)).toBe(true);
+        expect(base).toHaveBeenCalledTimes(1);
     });
 });

@@ -1,3 +1,5 @@
+import { schnorr } from "@noble/curves/secp256k1.js";
+import { hexToBytes } from "@noble/hashes/utils.js";
 import { getEventHash as getRxNostrEventHash } from "@rx-nostr/crypto";
 import type {
     EventPacket,
@@ -91,11 +93,27 @@ const eventAttestations = new WeakMap<object, PostHistoryRawEventAttestation>();
 const verifiedInputFingerprints = new WeakMap<object, string>();
 const relaySources = new WeakMap<object, PostHistoryRelayEventSource>();
 type EventVerifier = (event: NostrEvent) => boolean | Promise<boolean>;
-const scanVerifierCaches = new WeakMap<RxNostr, ReturnType<typeof createPostHistoryScanVerifier>>();
+
+/**
+ * Verifies only the Schnorr signature over `event.id`. Use it solely where the
+ * caller has already confirmed that `id` is the canonical event hash, as
+ * `createSessionEventVerifier` does, so the hash is not computed twice.
+ */
+export function verifySignatureOverConfirmedId(event: NostrEvent): boolean {
+    try {
+        return schnorr.verify(hexToBytes(event.sig), hexToBytes(event.id), hexToBytes(event.pubkey));
+    } catch {
+        return false;
+    }
+}
 
 /**
  * Deduplicates exact wire-identical signed events within a session using a
  * bounded LRU cache and in-flight sharing. Never caches negative results.
+ *
+ * Every event is structurally validated and its `id` is confirmed to be the
+ * canonical NIP-01 hash before `baseVerifier` runs, so `baseVerifier` receives
+ * a plain snapshot and may verify only the signature over `id`.
  */
 export function createSessionEventVerifier(
     baseVerifier: EventVerifier,
@@ -168,7 +186,13 @@ export function createSessionEventVerifier(
     };
 
     const observe = (rxNostr: Pick<RxNostr, "createAllMessageObservable">) => {
-        if (disposed || typeof rxNostr.createAllMessageObservable !== "function") return;
+        if (disposed) return;
+        if (typeof rxNostr.createAllMessageObservable !== "function") {
+            // Without a lifecycle signal the cache could outlive its session.
+            // Fall back to uncached verification instead.
+            dispose();
+            return;
+        }
         let completed = false;
         let subscription: { unsubscribe(): void } | undefined;
         subscription = rxNostr.createAllMessageObservable().subscribe({
@@ -184,54 +208,6 @@ export function createSessionEventVerifier(
     };
 
     return { verify, clear, dispose, observe };
-}
-
-/** Only exact, successfully verified wire fingerprints may bypass Schnorr. */
-export function createPostHistoryScanVerifier(baseVerifier: EventVerifier, capacity = 1024, pendingCapacity = 64) {
-    const valid = new Map<string, true>();
-    const pending = new Map<string, Promise<boolean>>();
-    let scope: { owner: string; kinds: readonly number[] } | null = null;
-    let generation = 0;
-    const verify = async (event: NostrEvent): Promise<boolean> => {
-        if (!scope || event.pubkey !== scope.owner || !scope.kinds.includes(event.kind)) return baseVerifier(event);
-        if (!isSignedNostrEvent(event)) return false;
-        const snapshot = createPlainNostrEventSnapshot(event);
-        const fingerprint = createFingerprint(snapshot);
-        if (!fingerprint) return false;
-        const key = `${RAW_EVENT_VERIFICATION_RULE_VERSION}:${fingerprint}`;
-        const currentGeneration = generation;
-        let result: boolean;
-        if (valid.has(key)) {
-            valid.delete(key); valid.set(key, true);
-            result = true;
-        } else {
-            let verification = pending.get(key);
-            if (!verification) {
-                verification = Promise.resolve().then(() => baseVerifier(snapshot));
-                if (pending.size < pendingCapacity) pending.set(key, verification);
-            }
-            try { result = await verification; }
-            finally { if (pending.get(key) === verification) pending.delete(key); }
-            if (result && generation === currentGeneration && scope) {
-                valid.delete(key); valid.set(key, true);
-                while (valid.size > capacity) valid.delete(valid.keys().next().value!);
-            }
-        }
-        return result && createFingerprint(event) === fingerprint;
-    };
-    return { verify, acquire(owner: string, kinds: readonly number[]) {
-        if (scope) throw new Error("A post-history scan is already using this verifier");
-        scope = { owner, kinds: [...kinds] }; generation += 1;
-        return () => { scope = null; generation += 1; valid.clear(); pending.clear(); };
-    } };
-}
-
-export function registerPostHistoryScanVerifier(rxNostr: RxNostr, cache: ReturnType<typeof createPostHistoryScanVerifier>): void {
-    scanVerifierCaches.set(rxNostr, cache);
-}
-
-export function acquirePostHistoryScanVerification(rxNostr: RxNostr, owner: string, kinds: readonly number[]): () => void {
-    return scanVerifierCaches.get(rxNostr)?.acquire(owner, kinds) ?? (() => undefined);
 }
 
 function createFingerprint(event: NostrEvent): string | null {

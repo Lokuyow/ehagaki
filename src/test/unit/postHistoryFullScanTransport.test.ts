@@ -5,7 +5,7 @@ import { PostHistoryRelayFullScanService, type PostHistoryFullScanProgress } fro
 import { PostHistoryRelayFetchService } from "../../lib/postHistoryRelayFetchService";
 import { NostrAuthService } from "../../lib/nostrAuthService";
 import { createAppNip42Authenticator } from "../../lib/appNostrAuth";
-import { createPostHistoryScanVerifier, registerPostHistoryScanVerifier } from "../../lib/postHistoryRawEventVerification";
+import { createSessionEventVerifier } from "../../lib/postHistoryRawEventVerification";
 import { mockAuthStoreModule } from "../mocks/storeModules";
 import type { NostrEvent } from "../../lib/types";
 import { asapScheduler, mergeMap, of, scheduled } from "rxjs";
@@ -45,10 +45,10 @@ function setup(mode: "eose" | "closed" | "early" | "reject" | "timeout" | "still
         getPublicKey: async () => owner, signEvent: async (template) => finalizeEvent(template, secret),
     });
     vi.spyOn(console, "debug").mockImplementation(() => undefined);
-    const cache = createPostHistoryScanVerifier(async (event) => verifyEvent(event));
+    const cache = createSessionEventVerifier(async (event) => verifyEvent(event));
     const runtime = createRxNostr({ verifier: cache.verify, authenticator: createAppNip42Authenticator(owner), skipVerify: false,
         skipFetchNip11: true, retry: { strategy: "off" }, websocketCtor: ScanSocket as never });
-    runtimes.add(runtime); registerPostHistoryScanVerifier(runtime, cache);
+    runtimes.add(runtime); cache.observe(runtime);
     if (deferRequestObserver) {
         const outgoing = runtime.createOutgoingMessageObservable.bind(runtime);
         vi.spyOn(runtime, "createOutgoingMessageObservable").mockImplementation(() => outgoing().pipe(

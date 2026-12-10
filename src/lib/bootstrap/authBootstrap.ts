@@ -1,5 +1,4 @@
 import { createRxNostr } from "rx-nostr";
-import { verifier } from "@rx-nostr/crypto";
 import { ProfileDataFactory, ProfileUrlUtils } from "../profileManager";
 import { RelayManager } from "../relayManager";
 import { RelayProfileService } from "../relayProfileService";
@@ -9,7 +8,7 @@ import { profilesRepository } from "../storage/profilesRepository";
 import { profileMetadataCache } from "../profileMetadataCache.svelte";
 import { createAppNip42Authenticator } from "../appNostrAuth";
 import { createRelayAuthDemandGate, type RelayAuthMode } from "../relayAuthDemand";
-import { createSessionEventVerifier, registerPostHistoryRelayEventSource } from "../postHistoryRawEventVerification";
+import { createSessionEventVerifier, registerPostHistoryRelayEventSource, verifySignatureOverConfirmedId } from "../postHistoryRawEventVerification";
 
 export interface NostrSessionBootstrap {
     rxNostr: ReturnType<typeof createRxNostr>;
@@ -103,7 +102,7 @@ export async function initializeNostrSession({
     isCurrent = () => true,
     signal,
 }: InitializeNostrSessionParams): Promise<NostrSessionBootstrap> {
-    const sessionVerifier = createSessionEventVerifier(verifier);
+    const sessionVerifier = createSessionEventVerifier(verifySignatureOverConfirmedId);
     const authDemand = pubkeyHex && relayAuth === 'on-demand' ? createRelayAuthDemandGate() : undefined;
     const rxNostr = createRxNostr({
         verifier: sessionVerifier.verify,
