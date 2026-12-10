@@ -1,6 +1,4 @@
-import { schnorr } from "@noble/curves/secp256k1.js";
-import { hexToBytes } from "@noble/hashes/utils.js";
-import { getEventHash as getRxNostrEventHash } from "@rx-nostr/crypto";
+import { getEventHash as getRxNostrEventHash, schnorr } from "@rx-nostr/crypto";
 import type {
     EventPacket,
     RxNostr,
@@ -101,7 +99,7 @@ type EventVerifier = (event: NostrEvent) => boolean | Promise<boolean>;
  */
 export function verifySignatureOverConfirmedId(event: NostrEvent): boolean {
     try {
-        return schnorr.verify(hexToBytes(event.sig), hexToBytes(event.id), hexToBytes(event.pubkey));
+        return schnorr.verify(event.sig, event.id, event.pubkey);
     } catch {
         return false;
     }

@@ -1,6 +1,5 @@
-import { schnorr } from "@noble/curves/secp256k1.js";
-import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
-import { verifier } from "@rx-nostr/crypto";
+import { getSignature, verifier } from "@rx-nostr/crypto";
+import { bytesToHex } from "nostr-tools/utils";
 import { finalizeEvent, generateSecretKey, verifyEvent } from "nostr-tools";
 import { createRxBackwardReq, createRxNostr } from "rx-nostr";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -127,7 +126,8 @@ describe("createSessionEventVerifier", () => {
     it("does not reuse cache for a different valid signature on the same event ID", async () => {
         const secret = generateSecretKey();
         const event = finalizeEvent({ kind: 1, created_at: 1_700_000_000, content: "same id", tags: [] }, secret) as NostrEvent;
-        const alternateSig = bytesToHex(schnorr.sign(hexToBytes(event.id), secret, new Uint8Array(32).fill(7)));
+        // getSignature uses fresh auxiliary randomness, so it yields another valid signature for the same ID.
+        const alternateSig = getSignature(event.id, bytesToHex(secret));
         const duplicate = { ...event, sig: alternateSig };
         expect(duplicate.sig).not.toBe(event.sig);
 
