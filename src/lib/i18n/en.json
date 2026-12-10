@@ -239,9 +239,51 @@
   },
   "welcomeDialog": {
     "title": "Welcome to eHagaki",
-    "description": "eHagaki is a post-only Nostr client. You can compress images and videos before sending them.",
-    "features": "Key Features:\n• Save data usage with automatic image/video compression\n• Visual editor that lets you edit exactly as it will appear without a separate preview\n• Pin hashtags for consecutive posts\n• Supports custom emoji, multiple accounts, and drafts\n• Reply, Quote, and Channel post support\n• Upload media directly from the share button of external apps (Android)\n• Embeddable as an iframe in other apps",
-    "get_started": "Get Started"
+    "description": "eHagaki is a post-focused Nostr client. Compress images and videos, then post them exactly as you see them.",
+    "steps_label": "Introduction steps",
+    "step_of": "Step {current} of {total}: {title}",
+    "previous": "Back",
+    "next": "Next",
+    "get_started": "Get Started",
+    "about": {
+      "title": "eHagaki and Nostr",
+      "decentralized_title": "A social network no single operator controls",
+      "decentralized_text": "Nostr is a decentralized protocol. You can use the same account to post and read from many Nostr clients.",
+      "keys_title": "Your account is a key pair",
+      "keys_text": "Your public key (npub) is your ID, and your secret key (nsec) works like a password for signing.",
+      "relays_title": "Posts go to relays",
+      "relays_text": "Your posts are sent to several relays (servers), and your followers receive them from there."
+    },
+    "features": {
+      "title": "Key Features"
+    },
+    "features_list": {
+      "compression_title": "Automatic image/video compression",
+      "compression_text": "Compress before sending to save data and upload time.",
+      "editor_title": "What-you-see editor",
+      "editor_text": "Edit images, emoji, and mentions as they will look in the actual post.",
+      "hashtag_title": "Pinned hashtags",
+      "hashtag_text": "Pin the hashtags you use often for quick consecutive posts.",
+      "emoji_title": "Emoji, multiple accounts, and drafts",
+      "emoji_text": "Supports custom emoji, account switching, and saved drafts.",
+      "reply_title": "Replies, quotes, and channels",
+      "reply_text": "Reply, quote, and post to channels (NIP-28), and check your post history and notifications.",
+      "share_title": "Post from the share button",
+      "share_text": "On Android, send images straight to eHagaki from other apps' share button.",
+      "embed_title": "Embed in other apps",
+      "embed_text": "Use eHagaki as another app's post form via iframe or Web Component."
+    },
+    "start": {
+      "title": "Getting Started",
+      "login_title": "Log in",
+      "login_text": "Choose a browser extension (NIP-07), Nosskey (passkey), a remote signer such as Amber, or enter a secret key.",
+      "write_title": "Write and send",
+      "write_text": "Add images and videos by pasting, drag and drop, or the buttons. You can change the compression level in Settings.",
+      "install_title": "Add to Home Screen",
+      "install_text": "Add eHagaki to your home screen from the browser menu to launch it like an app and use it from the share button.",
+      "safety": "Never share your secret key (nsec) with anyone. eHagaki will never ask you to send it.",
+      "login_action": "Choose a login method"
+    }
   },
   "loginDialog": {
     "login_methods_hint": "Choose a login method",
@@ -427,8 +469,21 @@
     "fullScanRelayProgress": "Progress by relay",
     "fullScanRelayHost": "Relay",
     "fullScanRelayState": "State",
-    "fullScanRelayStatus": { "pending": "Queued", "fetching": "Fetching…", "auth": "Authenticating…", "completed": "Completed", "empty": "No posts", "timeout": "Timed out", "error": "Connection error", "partial": "Incomplete", "cancelled": "Cancelled" },
-    "fullScanPhase": { "fetching": "Fetching from relays…", "auth": "Waiting for relay authentication…" },
+    "fullScanRelayStatus": {
+      "pending": "Queued",
+      "fetching": "Fetching…",
+      "auth": "Authenticating…",
+      "completed": "Completed",
+      "empty": "No posts",
+      "timeout": "Timed out",
+      "error": "Connection error",
+      "partial": "Incomplete",
+      "cancelled": "Cancelled"
+    },
+    "fullScanPhase": {
+      "fetching": "Fetching from relays…",
+      "auth": "Waiting for relay authentication…"
+    },
     "fullScanStatus": {
       "completed": "The target relay scans have finished",
       "partial": "Some relays or ranges remain incomplete. Posts already saved have been kept",
@@ -437,9 +492,14 @@
       "failed": "Could not fetch from the relays"
     },
     "fullScanIssue": {
-      "timeout": "Fetch timeouts", "error": "Relay errors", "auth-rejected": "Authentication rejected",
-      "auth-timeout": "Authentication timeouts", "auth-unresolved": "Incomplete after authentication",
-      "ambiguous": "Unresolved timestamp boundaries", "safety-limit": "Stopped at a safety limit", "storage": "Storage errors"
+      "timeout": "Fetch timeouts",
+      "error": "Relay errors",
+      "auth-rejected": "Authentication rejected",
+      "auth-timeout": "Authentication timeouts",
+      "auth-unresolved": "Incomplete after authentication",
+      "ambiguous": "Unresolved timestamp boundaries",
+      "safety-limit": "Stopped at a safety limit",
+      "storage": "Storage errors"
     },
     "fullScanAmbiguityInfo": {
       "label": "Show additional details about the result",
@@ -759,9 +819,30 @@
     "uploadDestinationRelayInfoScope": "Sync Blossom (kind 10063) and NIP-96 (kind 10096) together. Custom HTTP is excluded.",
     "uploadDestinationRelayInfoOrder": "Publishing preserves the list order of enabled destinations for each protocol.",
     "uploadDestinationRelayInfoFetch": "Only successfully fetched protocols are replaced. Matching disabled settings and an available default are preserved. If any NIP-96 URL cannot be resolved, its list is neither changed nor published.",
-    "uploadDestinationRelaySummary": {"success":"Relay synchronization succeeded","partial":"Relay synchronization partially succeeded","failed":"Relay synchronization failed","skipped":"Nothing to synchronize"},
-    "uploadDestinationRelayOutcome": {"success":"Succeeded","failed":"Failed","skipped":"Skipped"},
-    "uploadDestinationRelayReason": {"not_found":"No list found","empty_list":"Empty list; settings preserved","no_enabled_servers":"No enabled servers","timeout":"Relay fetch timed out","preparation_timeout":"Relay connection preparation timed out","discovery_timeout":"NIP-96 discovery timed out after 10 seconds","network_error":"Relay communication failed","request_error":"Could not fetch the list","request_failed":"Operation or URL resolution failed","publish_failed":"No relay accepted the event","settings_changed":"Settings changed; fetch again"},
+    "uploadDestinationRelaySummary": {
+      "success": "Relay synchronization succeeded",
+      "partial": "Relay synchronization partially succeeded",
+      "failed": "Relay synchronization failed",
+      "skipped": "Nothing to synchronize"
+    },
+    "uploadDestinationRelayOutcome": {
+      "success": "Succeeded",
+      "failed": "Failed",
+      "skipped": "Skipped"
+    },
+    "uploadDestinationRelayReason": {
+      "not_found": "No list found",
+      "empty_list": "Empty list; settings preserved",
+      "no_enabled_servers": "No enabled servers",
+      "timeout": "Relay fetch timed out",
+      "preparation_timeout": "Relay connection preparation timed out",
+      "discovery_timeout": "NIP-96 discovery timed out after 10 seconds",
+      "network_error": "Relay communication failed",
+      "request_error": "Could not fetch the list",
+      "request_failed": "Operation or URL resolution failed",
+      "publish_failed": "No relay accepted the event",
+      "settings_changed": "Settings changed; fetch again"
+    },
     "uploadDestinationMoveUp": "Up",
     "uploadDestinationMoveDown": "Down",
     "uploadDestinationMimeExpand": "Show all",
