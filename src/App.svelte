@@ -34,7 +34,7 @@
   import type { ResolvePollQuote } from "./lib/editor/pollQuoteExtension";
   import { fetchPollQuoteAttrs } from "./lib/pollQuoteFetchService";
   import { fetchPollVotes } from "./lib/pollResultsFetchService";
-  import { setPollVoterProfileSource, setPollVotesFetcher } from "./lib/pollResults";
+  import { setPollVoterProfileSource, setPollVotesFetcher, setPollVoting } from "./lib/pollResults";
   import { mergeHostReadDefaultsWithHints } from "./lib/hostRelayRuntime";
   import { RelayConfigUtils } from "./lib/relayConfigUtils";
   import { profileMetadataCache } from "./lib/profileMetadataCache.svelte";
@@ -623,6 +623,17 @@
   provideProfileMentionPreview(mentionPreviewProfiles);
   // アンケートの投票者の名前・アイコンも、プレビューのメンションと同じ取得を使う
   setPollVoterProfileSource(mentionPreviewProfiles);
+  // 署名できるログイン中だけ、プレビューからアンケートに投票できるようにする
+  $effect(() => {
+    const composer = postComponentRef;
+    const pubkey = authState.value.isAuthenticated && !isPublicKeyLogin ? authState.value.pubkey : "";
+    if (!composer || !pubkey) {
+      setPollVoting(null);
+      return;
+    }
+    setPollVoting({ pubkey, submit: (request) => composer.votePoll(request) });
+    return () => setPollVoting(null);
+  });
   $effect(() => { rxNostr; isAuthenticated; untrack(() => mentionPreviewProfiles.refresh()); });
   let profileFetchPending = $state(false);
   let readyAuthSession = $state<{

@@ -1331,6 +1331,16 @@
       "hide_voters": "Hide voters",
       "voters_of": "Voters for “{option}”",
       "more_voters": "+{count} more"
+    },
+    "vote": {
+      "submit": "Vote",
+      "change": "Change vote",
+      "sending": "Sending…",
+      "done": "Voted",
+      "voted": "You voted",
+      "failed": "Could not vote",
+      "error_no_write_relays": "Cannot vote because no write relays are set",
+      "error_sign_unsupported": "This login method cannot sign votes"
     }
   }
 }

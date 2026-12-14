@@ -1,9 +1,9 @@
 import type { ProfileMention } from "./profileMention";
 import type { NostrEvent, ProfileData } from "./types";
-import type { PollType } from "./tags/pollTags";
+import { POLL_RESPONSE_KIND, type PollType } from "./tags/pollTags";
 
 /** NIP-88 の回答イベント */
-export const POLL_RESPONSE_KIND = 1018;
+export { POLL_RESPONSE_KIND };
 
 const POLL_RESULTS_CACHE_TTL_MS = 60_000;
 /** イベント ID・公開鍵（64 桁の小文字 16 進） */
@@ -95,21 +95,71 @@ export function setPollVoterProfileSource(next: PollVoterProfileSource | null): 
 export function getPollVoterProfileSource(): PollVoterProfileSource | null {
     return voterProfileSource;
 }
+
+/** 投票の入力。relays はアンケートの relay タグや nevent のヒント（送信側で検証する） */
+export interface PollVoteRequest {
+    pollId: string;
+    pollType: PollType;
+    optionIds: string[];
+    responses: string[];
+    endsAt: number | null;
+    relays: string[];
+}
+
+export interface PollVoting {
+    /** 投票する人（ログイン中の公開鍵） */
+    pubkey: string;
+    submit(request: PollVoteRequest): Promise<{ success: boolean; error?: string; event?: NostrEvent }>;
+}
+
 const cache = new Map<string, CacheEntry>();
-const fetcherListeners = new Set<() => void>();
+const changeListeners = new Set<() => void>();
+let voting: PollVoting | null = null;
+
+function notifyChange(): void {
+    for (const listener of [...changeListeners]) listener();
+}
 
 /** 取得関数を登録する（null で解除）。接続が変わったら古い集計は捨て、表示中の集計に読み直させる */
 export function setPollVotesFetcher(next: PollVotesFetcher | null): void {
     if (fetcher === next) return;
     fetcher = next;
     cache.clear();
-    for (const listener of [...fetcherListeners]) listener();
+    notifyChange();
 }
 
-/** 取得関数が変わったら呼ばれる。起動直後やアカウント切り替えの後に集計を読み直すために使う */
-export function onPollVotesFetcherChange(listener: () => void): () => void {
-    fetcherListeners.add(listener);
-    return () => fetcherListeners.delete(listener);
+/** 投票できる状態を登録する（null で解除）。署名できるログイン中だけ App が登録する */
+export function setPollVoting(next: PollVoting | null): void {
+    if (voting === next) return;
+    voting = next;
+    notifyChange();
+}
+
+export function getPollVoting(): PollVoting | null {
+    return voting;
+}
+
+/**
+ * 取得関数・投票の登録が変わったとき、または自分の投票を記録したときに呼ばれる。
+ * 起動直後やアカウント切り替え、投票の後に集計を読み直すために使う。
+ */
+export function onPollResultsChange(listener: () => void): () => void {
+    changeListeners.add(listener);
+    return () => changeListeners.delete(listener);
+}
+
+/**
+ * 送った自分の投票を、取得済みの集計に加えて表示中の集計を読み直させる。
+ * リレーから取り直すまでの間も、投票が反映されて見えるようにする。
+ */
+export function recordPollVote(event: NostrEvent): void {
+    const pollId = event.tags.find((tag) => tag[0] === "e")?.[1];
+    if (event.kind !== POLL_RESPONSE_KIND || !pollId) return;
+    for (const [key, entry] of cache) {
+        if (!key.startsWith(`${pollId}:`)) continue;
+        entry.promise = entry.promise.then((events) => [...(events ?? []), event]);
+    }
+    notifyChange();
 }
 
 function pruneExpired(now: number): void {

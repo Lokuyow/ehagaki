@@ -11,14 +11,17 @@ import { keyManager } from "./appAuthSession";
 import { nip46Service } from "./appNip46Service";
 import { parentClientAuthService } from "./parentClientAuthService";
 import { buildClientTag } from "./tags/clientTag";
-import { buildPollEventTemplate, type PollDraft } from "./tags/pollTags";
+import { buildPollEventTemplate, buildPollVoteEventTemplate, type PollDraft, type PollVoteDraft } from "./tags/pollTags";
+import { RelayConfigUtils } from "./relayConfigUtils";
 import { prepareSignedEventTemplate, validateSignedEventResult } from "./signedEventResultValidator";
 import { isSameAuthSession } from "./sessionLiveness";
 import type { AuthState, KeyManagerInterface, NostrEvent, PostResult } from "./types";
 import type { PostManager } from "./postManager";
 
+type PollPublisher = Pick<PostManager, "captureAuthorWriteRelays" | "publishSignedEvent">;
 interface Signer { signEvent?: (event: EventTemplate) => Promise<unknown> }
-export type PollPublishError = "poll_busy" | "nostr_not_ready" | "poll_invalid" | "no_write_relays"
+export type PollPublishError = "poll_busy" | "poll_vote_busy" | "nostr_not_ready" | "poll_invalid"
+    | "poll_vote_invalid" | "no_write_relays"
     | "poll_stale" | "nostr_sign_event_not_supported" | "post_error" | string;
 export interface PollPublishServiceDeps {
     authStateStore?: { value: AuthState };
@@ -40,12 +43,13 @@ function saveToEventStore(event: NostrEvent, relays: string[], isActive: () => b
 }
 
 /**
- * NIP-88 アンケート (kind 1068) を単独のイベントとして署名・発行する。
+ * NIP-88 アンケート (kind 1068) を単独のイベントとして署名・発行し、回答 (kind 1018) で投票する。
  * 本文 (kind 1) への引用挿入は呼び出し側が担う。投稿履歴の一覧には入れないが、
  * 引用プレビュー用に端末 DB の events 表へ保存する（失敗しても発行結果は変えない）。
  */
 export class PollPublishService {
     private pending = false;
+    private votePending = false;
     private readonly deps;
     constructor(deps: PollPublishServiceDeps = {}) {
         this.deps = {
@@ -62,10 +66,59 @@ export class PollPublishService {
     }
 
     async publish(params: { draft: PollDraft;
-        publisher: Pick<PostManager, "captureAuthorWriteRelays" | "publishSignedEvent">;
+        publisher: PollPublisher;
         isCurrent: () => boolean }): Promise<PostResult & { error?: PollPublishError }> {
         if (this.pending) return { success: false, error: "poll_busy" };
         this.pending = true;
+        try {
+            return await this.signAndPublish({
+                publisher: params.publisher,
+                isCurrent: params.isCurrent,
+                invalidError: "poll_invalid",
+                build: ({ pubkey, authorWriteRelays, createdAt, clientTag }) => buildPollEventTemplate({
+                    draft: params.draft, pubkey, relays: authorWriteRelays, createdAt, clientTag }),
+                onPublished: (event, published, authorWriteRelays, isCurrent) => this.saveBestEffort(event,
+                    published.acceptedRelays?.length ? published.acceptedRelays : [...authorWriteRelays], isCurrent),
+            });
+        } finally { this.pending = false; }
+    }
+
+    /**
+     * アンケートに投票する（NIP-88 kind 1018）。自分の書き込みリレーに加え、NIP-88 どおり
+     * アンケートの relay タグ（外部入力として上限つきで検証）にも送る。同時に 1 件まで。
+     * 履歴・端末 DB には保存しない。
+     */
+    async vote(params: { vote: PollVoteDraft; pollRelays: readonly string[];
+        publisher: PollPublisher;
+        isCurrent: () => boolean }): Promise<PostResult & { error?: PollPublishError }> {
+        if (this.votePending) return { success: false, error: "poll_vote_busy" };
+        this.votePending = true;
+        try {
+            const pollRelays = RelayConfigUtils.sanitizeExternalRelayUrls([...params.pollRelays], {
+                limit: RelayConfigUtils.EXTERNAL_INPUT_RELAY_LIMIT,
+            });
+            return await this.signAndPublish({
+                publisher: params.publisher,
+                isCurrent: params.isCurrent,
+                invalidError: "poll_vote_invalid",
+                additionalWriteRelays: pollRelays,
+                build: ({ pubkey, createdAt, clientTag }) => buildPollVoteEventTemplate({
+                    vote: params.vote, pubkey, createdAt, clientTag }),
+            });
+        } finally { this.votePending = false; }
+    }
+
+    /** 署名者の解決・署名・検証・発行の共通部分。発行の途中でセッションが変わったら止める */
+    private async signAndPublish(params: {
+        publisher: PollPublisher;
+        isCurrent: () => boolean;
+        invalidError: PollPublishError;
+        additionalWriteRelays?: readonly string[];
+        build: (input: { pubkey: string; authorWriteRelays: readonly string[]; createdAt: number;
+            clientTag: string[] | null }) => EventTemplate & { pubkey: string } | null;
+        onPublished?: (event: NostrEvent, published: PostResult, authorWriteRelays: readonly string[],
+            isCurrent: () => boolean) => void;
+    }): Promise<PostResult & { error?: PollPublishError }> {
         try {
             const auth = this.deps.authStateStore.value;
             const pubkey = auth.pubkey;
@@ -76,10 +129,9 @@ export class PollPublishService {
             assertCurrent();
             const authorWriteRelaySnapshot = Object.freeze([...params.publisher.captureAuthorWriteRelays()]);
             if (authorWriteRelaySnapshot.length === 0) return { success: false, error: "no_write_relays" };
-            const template = buildPollEventTemplate({ draft: params.draft, pubkey,
-                relays: authorWriteRelaySnapshot, createdAt: Math.floor(this.deps.now() / 1000),
-                clientTag: this.deps.getClientTag() });
-            if (!template) return { success: false, error: "poll_invalid" };
+            const template = params.build({ pubkey, authorWriteRelays: authorWriteRelaySnapshot,
+                createdAt: Math.floor(this.deps.now() / 1000), clientTag: this.deps.getClientTag() });
+            if (!template) return { success: false, error: params.invalidError };
             const resolving = resolveSessionSigner({ auth, pubkey, isActive: isCurrent,
                 getCurrentAuth: () => this.deps.authStateStore.value,
                 providers: { nip07: this.deps.getNip07Signer, nip46: this.deps.getNip46Signer,
@@ -96,17 +148,17 @@ export class PollPublishService {
             const event = validateSignedEventResult(prepared.expectedTemplate, signed, pubkey);
             assertCurrent();
             const published = await params.publisher.publishSignedEvent({ event, sessionPubkey: pubkey,
-                authorWriteRelaySnapshot, isCurrent });
+                authorWriteRelaySnapshot, isCurrent,
+                ...(params.additionalWriteRelays?.length ? { additionalWriteRelays: params.additionalWriteRelays } : {}) });
             if (!published.success) return published;
-            this.saveBestEffort(event, published.acceptedRelays?.length
-                ? published.acceptedRelays : [...authorWriteRelaySnapshot], isCurrent);
+            params.onPublished?.(event, published, authorWriteRelaySnapshot, isCurrent);
             return { ...published, eventId: event.id, event };
         } catch (error) {
             const nosskeyFailure = nosskeyErrorMessage(error);
             if (nosskeyFailure) return { success: false, error: nosskeyFailure };
             return { success: false, error: error instanceof Error
                 && ["poll_stale", "nostr_sign_event_not_supported"].includes(error.message) ? error.message : "post_error" };
-        } finally { this.pending = false; }
+        }
     }
 
     /** 端末 DB への保存は待たない。失敗しても発行の成否には影響させない */

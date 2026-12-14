@@ -3,7 +3,8 @@ import { Observable } from "rxjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     loadPollResults,
-    onPollVotesFetcherChange,
+    onPollResultsChange,
+    recordPollVote,
     POLL_RESPONSE_KIND,
     setPollVotesFetcher,
     tallyPollVotes,
@@ -101,7 +102,7 @@ describe("loadPollResults", () => {
 
     it("notifies listeners only when the fetcher actually changes", () => {
         const listener = vi.fn();
-        const stop = onPollVotesFetcherChange(listener);
+        const stop = onPollResultsChange(listener);
         const fetcher = vi.fn(async () => []);
         setPollVotesFetcher(fetcher);
         setPollVotesFetcher(fetcher);
@@ -109,6 +110,19 @@ describe("loadPollResults", () => {
         stop();
         setPollVotesFetcher(fetcher);
         expect(listener).toHaveBeenCalledTimes(2);
+    });
+
+    it("adds a recorded own vote to the shared results and notifies", async () => {
+        const fetcher = vi.fn(async () => [vote("1", ["x"])]);
+        setPollVotesFetcher(fetcher);
+        await loadPollResults(single);
+        const listener = vi.fn();
+        const stop = onPollResultsChange(listener);
+        recordPollVote(vote("2", ["y"]));
+        stop();
+        expect(listener).toHaveBeenCalledTimes(1);
+        await expect(loadPollResults(single)).resolves.toMatchObject({ counts: { x: 1, y: 1 }, voters: 2 });
+        expect(fetcher).toHaveBeenCalledTimes(1);
     });
 
     it("returns null to an aborted caller", async () => {

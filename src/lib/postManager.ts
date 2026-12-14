@@ -370,6 +370,8 @@ export class PostManager {
   /** Internal signed-event boundary; deliberately excludes authored history and Composer finalization. */
   async publishSignedEvent(params: { event: NostrEvent; sessionPubkey: string;
     authorWriteRelaySnapshot: readonly string[]; discoveryRelaysByRecipient?: Record<string, string[]>;
+    /** 書き込みリレーに加えて送る先（例: NIP-88 の回答はアンケートの relay タグへも送る） */
+    additionalWriteRelays?: readonly string[];
     isCurrent?: () => boolean }): Promise<PostResult> {
     const verified = attestFullyVerifiedPostHistoryRawEvent(params.event);
     if (params.isCurrent?.() === false || !verified || verified.event.pubkey !== params.sessionPubkey) {

@@ -116,3 +116,41 @@ export function buildPollEventTemplate(params: {
     if (params.clientTag) tags.push([...params.clientTag]);
     return { kind: POLL_KIND, pubkey: params.pubkey, content, tags, created_at: params.createdAt };
 }
+
+/** NIP-88 の回答（投票）イベント */
+export const POLL_RESPONSE_KIND = 1018;
+
+/** 投票の入力。選んだ選択肢はアンケートの選択肢 ID に限る */
+export interface PollVoteDraft {
+    pollId: string;
+    pollType: PollType;
+    /** アンケートの全選択肢 ID */
+    optionIds: readonly string[];
+    /** 選んだ選択肢 ID */
+    responses: readonly string[];
+    /** 締め切り（UNIX 秒）。過ぎていたら投票しない */
+    endsAt: number | null;
+}
+
+/**
+ * kind 1018 の回答イベントを組み立てる。
+ * タグは `["e", アンケート ID]` と、選んだ選択肢ごとの `["response", ID]`（選択肢の並び順）。
+ * 単一選択は 1 つだけ、複数選択は 1 つ以上。締め切り後・不正な入力は null。
+ */
+export function buildPollVoteEventTemplate(params: {
+    vote: PollVoteDraft;
+    pubkey: string;
+    createdAt: number;
+    clientTag?: readonly string[] | null;
+}): { kind: number; pubkey: string; content: string; tags: string[][]; created_at: number } | null {
+    const { vote } = params;
+    if (!/^[0-9a-f]{64}$/.test(vote.pollId)) return null;
+    if (vote.endsAt !== null && params.createdAt > vote.endsAt) return null;
+    const chosen = new Set(vote.responses);
+    const responses = vote.optionIds.filter((id) => chosen.has(id));
+    if (responses.length !== chosen.size || responses.length === 0) return null;
+    if (vote.pollType === "singlechoice" && responses.length !== 1) return null;
+    const tags = [["e", vote.pollId], ...responses.map((id) => ["response", id])];
+    if (params.clientTag) tags.push([...params.clientTag]);
+    return { kind: POLL_RESPONSE_KIND, pubkey: params.pubkey, content: "", tags, created_at: params.createdAt };
+}
