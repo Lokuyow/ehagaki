@@ -1340,7 +1340,8 @@
       "voted": "You voted",
       "failed": "Could not vote",
       "error_no_write_relays": "Cannot vote because no write relays are set",
-      "error_sign_unsupported": "This login method cannot sign votes"
+      "error_sign_unsupported": "This login method cannot sign votes",
+      "error_ended": "Cannot vote because the poll has ended"
     }
   }
 }

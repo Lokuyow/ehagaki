@@ -18,6 +18,8 @@
 
     /** 選択肢ごとに並べる投票者の上限（超えた分は「+N」） */
     const VOTERS_PER_OPTION_LIMIT = 20;
+    /** setTimeout に渡せる最大の待ち時間（約 24.8 日）。これより先の締め切りは途中で待ち直す */
+    const MAX_TIMEOUT_MS = 2_147_483_647;
 
     /**
      * アンケート（NIP-88 kind 1068）の選択肢と、回答形式・締め切りの行。
@@ -97,7 +99,20 @@
         untrack(() => voterProfiles.load([...pubkeys].map((pubkey) => ({ pubkey, relayHints: [] }))));
     });
 
-    let isEnded = $derived(poll.endsAt !== null && poll.endsAt * 1000 <= Date.now());
+    // 開いている間に締め切りを過ぎたら、その時刻に「結果」表示へ切り替えて投票できなくする
+    let now = $state(Date.now());
+    $effect(() => {
+        if (endsAt === null || endsAt * 1000 <= now) return;
+        const timer = setTimeout(() => {
+            now = Date.now();
+        }, Math.min(Math.max(endsAt * 1000 - Date.now(), 0), MAX_TIMEOUT_MS));
+        return () => clearTimeout(timer);
+    });
+    function hasDeadlinePassed(): boolean {
+        return poll.endsAt !== null && poll.endsAt * 1000 <= Date.now();
+    }
+
+    let isEnded = $derived(poll.endsAt !== null && poll.endsAt * 1000 <= now);
     // 割合は投票した人に対する割合（複数選択では合計が 100% を超えることがある）
     function percentOf(optionId: string): number {
         if (!results || results.voters === 0) return 0;
@@ -136,6 +151,8 @@
     function voteErrorKey(error: string | undefined): string {
         if (error === "no_write_relays") return "poll.vote.error_no_write_relays";
         if (error === "nostr_sign_event_not_supported") return "poll.vote.error_sign_unsupported";
+        // 送る直前に締め切りを過ぎると、投票イベントの組み立てが拒否する
+        if (error === "poll_vote_invalid" && hasDeadlinePassed()) return "poll.vote.error_ended";
         return "poll.vote.failed";
     }
 
@@ -165,6 +182,12 @@
         event.stopPropagation();
         const current = voting;
         if (!canSubmit || !current || !pollId) return;
+        if (hasDeadlinePassed()) {
+            now = Date.now();
+            voteStatus = "error";
+            voteError = "poll.vote.error_ended";
+            return;
+        }
         voteStatus = "sending";
         voteError = null;
         // 送信中にアカウントが変わったら、結果は新しいアカウントの表示に出さない
@@ -184,6 +207,7 @@
             if (!result.success) {
                 voteStatus = "error";
                 voteError = voteErrorKey(result.error);
+                if (voteError === "poll.vote.error_ended") now = Date.now();
                 return;
             }
             voteStatus = "done";
@@ -207,7 +231,7 @@
         } catch {
             formatted = date.toLocaleString();
         }
-        return poll.endsAt * 1000 <= Date.now()
+        return isEnded
             ? $_("poll.quote.ended", { values: { date: formatted } })
             : $_("poll.quote.ends_at", { values: { date: formatted } });
     });
@@ -284,6 +308,11 @@
                     {$_("poll.vote.voted")}
                 {/if}
             </span>
+        </div>
+    {:else if allowVote && voteStatus === "error" && voteError}
+        <!-- 締め切りで投票欄が消えても、送れなかった理由は残す -->
+        <div class="poll-summary-vote">
+            <span class="poll-summary-vote-status" role="status">{$_(voteError)}</span>
         </div>
     {/if}
     <p class="poll-summary-meta">

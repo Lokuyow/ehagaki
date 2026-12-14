@@ -149,17 +149,48 @@ export function onPollResultsChange(listener: () => void): () => void {
 }
 
 /**
- * 送った自分の投票を、取得済みの集計に加えて表示中の集計を読み直させる。
- * リレーから取り直すまでの間も、投票が反映されて見えるようにする。
+ * 送った自分の投票（投票者の pubkey → アンケート ID → 最新の 1 件）。メモリ内だけに持ち、保存しない。
+ * リレーから取り直した結果に自分の投票が含まれなくても（読み込みリレーに届いていないなど）、
+ * 集計に重ねて「投票済み」を保つ。
+ */
+const ownVotes = new Map<string, Map<string, NostrEvent>>();
+
+/**
+ * 送った自分の投票を保持し、表示中の集計を読み直させる。
+ * リレーから取り直すまでの間や、取り直した結果に含まれないときも、投票が反映されて見えるようにする。
  */
 export function recordPollVote(event: NostrEvent): void {
     const pollId = event.tags.find((tag) => tag[0] === "e")?.[1];
-    if (event.kind !== POLL_RESPONSE_KIND || !pollId) return;
-    for (const [key, entry] of cache) {
-        if (!key.startsWith(`${pollId}:`)) continue;
-        entry.promise = entry.promise.then((events) => [...(events ?? []), event]);
+    if (event.kind !== POLL_RESPONSE_KIND || !pollId || !HEX64_PATTERN.test(event.pubkey)) return;
+    let byPoll = ownVotes.get(event.pubkey);
+    if (!byPoll) {
+        byPoll = new Map();
+        ownVotes.set(event.pubkey, byPoll);
     }
+    const previous = byPoll.get(pollId);
+    // 後から送った投票を新しいものとして扱う（同じ秒でも置き換える）
+    if (!previous || event.created_at >= previous.created_at) byPoll.set(pollId, event);
     notifyChange();
+}
+
+/**
+ * 取得した回答に、いま投票できるアカウントの保持した投票を重ねる。
+ * リレーから同じ投票か、締め切りまでのより新しい投票が返ってきたら、保持した投票は外す。
+ */
+function withOwnVote(events: NostrEvent[], target: PollResultsTarget): NostrEvent[] {
+    const pubkey = voting?.pubkey;
+    const byPoll = pubkey ? ownVotes.get(pubkey) : undefined;
+    const own = byPoll?.get(target.pollId);
+    if (!byPoll || !own) return events;
+    const superseded = events.some((event) => event.id === own.id
+        || (event.pubkey === own.pubkey && event.kind === POLL_RESPONSE_KIND && event.created_at > own.created_at
+            && (target.endsAt === null || event.created_at <= target.endsAt)
+            && event.tags.some((tag) => tag[0] === "e" && tag[1] === target.pollId)));
+    if (superseded) {
+        byPoll.delete(target.pollId);
+        return events;
+    }
+    return [...events, own];
 }
 
 function pruneExpired(now: number): void {
@@ -198,5 +229,5 @@ export async function loadPollResults(
     }
     const events = await entry.promise;
     if (signal?.aborted || fetcher !== current || events === null) return null;
-    return tallyPollVotes(events, target);
+    return tallyPollVotes(withOwnVote(events, target), target);
 }
