@@ -142,7 +142,7 @@
             </ol>
             <Button
                 className="poll-add-option"
-                variant="secondary"
+                variant="default"
                 shape="rounded"
                 contentLayout="iconText"
                 disabled={!canAddOption}
