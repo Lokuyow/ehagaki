@@ -35,3 +35,24 @@ export function refreshHashtagPinDecorations(view: EditorView | null | undefined
         .setMeta('addToHistory', false);
     view.dispatch(tr);
 }
+
+/**
+ * ハッシュタグを本文から削除する。前後が空白なら空白が2つ並ばないよう直後の空白を1つ一緒に消す。
+ * 1回の undo で戻せる単一 transaction として適用する。
+ */
+export function deleteHashtagRange(view: EditorView | null | undefined, range: Pick<HashtagRange, 'from' | 'to'>): void {
+    if (!view || (view as { isDestroyed?: boolean }).isDestroyed) return;
+    const { doc } = view.state;
+    if (range.from < 0 || range.to > doc.content.size || range.from >= range.to) return;
+    const before = range.from > 0 ? doc.textBetween(range.from - 1, range.from) : '';
+    const after = range.to < doc.content.size ? doc.textBetween(range.to, range.to + 1) : '';
+    const isSpace = (text: string) => text === ' ' || text === '\u3000';
+    let from = range.from;
+    let to = range.to;
+    if (isSpace(after)) {
+        to += 1;
+    } else if (isSpace(before)) {
+        from -= 1;
+    }
+    view.dispatch(view.state.tr.delete(from, to).scrollIntoView());
+}

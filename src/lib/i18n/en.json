@@ -1284,8 +1284,8 @@
     "unpin": "Unpin #{hashtag}",
     "pin_tooltip": "Keep this hashtag after posting",
     "unpin_tooltip": "Don't keep after posting",
-    "pin_label": "Pin",
-    "pinned_label": "Pinned"
+    "delete": "Delete #{hashtag}",
+    "delete_tooltip": "Delete this hashtag"
   },
   "poll": {
     "title": "Poll",

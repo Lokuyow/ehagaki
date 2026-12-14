@@ -4,6 +4,7 @@
     import type { Editor as TipTapEditor } from "@tiptap/core";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
     import {
+        deleteHashtagRange,
         getHashtagAtSelection,
         refreshHashtagPinDecorations,
     } from "../lib/editor/hashtagPin";
@@ -99,6 +100,12 @@
         refreshHashtagPinDecorations(editor.view);
     }
 
+    function deleteHashtag() {
+        const range = activeHashtag;
+        if (!range || !editor || disabled) return;
+        deleteHashtagRange(editor.view, range);
+    }
+
     // エディターのフォーカスと IME 状態を保つため、押下でフォーカスを移さない
     function keepEditorFocus(event: Event) {
         event.preventDefault();
@@ -121,28 +128,38 @@
                 onInteractOutside={(event) => event.preventDefault()}
                 onEscapeKeydown={(event) => event.preventDefault()}
             >
-                <button
-                    type="button"
-                    class="hashtag-pin-toggle"
-                    class:pinned
-                    aria-pressed={pinned}
-                    aria-label={pinned
-                        ? $_("hashtagPin.unpin", { values: { hashtag: activeHashtag?.hashtag ?? "" } })
-                        : $_("hashtagPin.pin", { values: { hashtag: activeHashtag?.hashtag ?? "" } })}
-                    title={pinned ? $_("hashtagPin.unpin_tooltip") : $_("hashtagPin.pin_tooltip")}
-                    onpointerdown={keepEditorFocus}
-                    onmousedown={keepEditorFocus}
-                    onclick={togglePin}
-                >
-                    <span
-                        class="svg-icon hashtag-pin-toggle-icon"
+                <div class="hashtag-actions">
+                    <button
+                        type="button"
+                        class="hashtag-action-button hashtag-pin-toggle"
                         class:pinned
-                        aria-hidden="true"
-                    ></span>
-                    <span class="hashtag-pin-toggle-label">
-                        {pinned ? $_("hashtagPin.pinned_label") : $_("hashtagPin.pin_label")}
-                    </span>
-                </button>
+                        aria-pressed={pinned}
+                        aria-label={pinned
+                            ? $_("hashtagPin.unpin", { values: { hashtag: activeHashtag?.hashtag ?? "" } })
+                            : $_("hashtagPin.pin", { values: { hashtag: activeHashtag?.hashtag ?? "" } })}
+                        title={pinned ? $_("hashtagPin.unpin_tooltip") : $_("hashtagPin.pin_tooltip")}
+                        onpointerdown={keepEditorFocus}
+                        onmousedown={keepEditorFocus}
+                        onclick={togglePin}
+                    >
+                        <span
+                            class="svg-icon hashtag-action-icon hashtag-pin-icon"
+                            class:pinned
+                            aria-hidden="true"
+                        ></span>
+                    </button>
+                    <button
+                        type="button"
+                        class="hashtag-action-button hashtag-delete-button"
+                        aria-label={$_("hashtagPin.delete", { values: { hashtag: activeHashtag?.hashtag ?? "" } })}
+                        title={$_("hashtagPin.delete_tooltip")}
+                        onpointerdown={keepEditorFocus}
+                        onmousedown={keepEditorFocus}
+                        onclick={deleteHashtag}
+                    >
+                        <span class="svg-icon hashtag-action-icon hashtag-delete-icon" aria-hidden="true"></span>
+                    </button>
+                </div>
             </Popover.Content>
         </Popover.Portal>
     </Popover.Root>
@@ -154,48 +171,58 @@
         outline: none;
     }
 
-    .hashtag-pin-toggle {
+    .hashtag-actions {
         display: inline-flex;
         align-items: center;
         gap: 2px;
-        min-height: 32px;
-        padding: 2px 10px 2px 6px;
+        padding: 2px;
         border: 1px solid var(--border);
-        border-radius: 16px;
+        border-radius: 20px;
         background: var(--bg-input);
-        color: var(--text);
-        font: inherit;
-        font-size: 0.875rem;
-        font-weight: 600;
-        line-height: 1;
-        cursor: pointer;
         box-shadow: 0 2px 6px rgb(0 0 0 / 0.2);
+    }
+
+    .hashtag-action-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        border: none;
+        border-radius: 50%;
+        background: transparent;
+        cursor: pointer;
         touch-action: manipulation;
         -webkit-tap-highlight-color: transparent;
     }
 
-    .hashtag-pin-toggle.pinned {
-        border-color: var(--theme);
-        color: var(--theme);
-    }
-
-    .hashtag-pin-toggle:focus-visible {
+    .hashtag-action-button:focus-visible {
         outline: 2px solid var(--theme);
-        outline-offset: 1px;
+        outline-offset: -2px;
     }
 
-    .hashtag-pin-toggle-icon {
-        width: 20px;
-        height: 20px;
+    @media (hover: hover) {
+        .hashtag-action-button:hover {
+            background: var(--btn-bg);
+        }
+    }
+
+    .hashtag-action-icon {
+        width: 22px;
+        height: 22px;
+    }
+
+    .hashtag-pin-icon {
         mask-image: url("/icons/keep_off_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
-    .hashtag-pin-toggle-icon.pinned {
+    .hashtag-pin-icon.pinned {
         --svg: var(--theme);
         mask-image: url("/icons/keep_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
-    .hashtag-pin-toggle-label {
-        white-space: nowrap;
+    .hashtag-delete-icon {
+        mask-image: url("/icons/delete_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 </style>

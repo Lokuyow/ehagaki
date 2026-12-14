@@ -3,7 +3,7 @@ import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { TextSelection } from '@tiptap/pm/state';
 import { ContentTrackingExtension } from '../../lib/editor/contentTracking';
-import { getHashtagAtSelection, refreshHashtagPinDecorations } from '../../lib/editor/hashtagPin';
+import { deleteHashtagRange, getHashtagAtSelection, refreshHashtagPinDecorations } from '../../lib/editor/hashtagPin';
 import { hashtagPinStore, selectPinnedHashtags } from '../../stores/tagsStore.svelte';
 import { Extension } from '@tiptap/core';
 import Suggestion from '@tiptap/suggestion';
@@ -144,6 +144,30 @@ describe('サジェスト入力中のハッシュタグ分割', () => {
             const whole = [...editor.view.dom.querySelectorAll('.hashtag')];
             expect(whole).toHaveLength(1);
             expect(whole[0].className).not.toMatch(/hashtag-split/);
+        } finally {
+            editor.destroy();
+        }
+    });
+});
+
+describe('deleteHashtagRange', () => {
+    it('ハッシュタグと直後の空白を1つ消し、1回の undo で戻せる', () => {
+        const editor = createEditor('<p>hello #nostr world</p>');
+        try {
+            deleteHashtagRange(editor.view, { from: 7, to: 13 });
+            expect(editor.getText()).toBe('hello world');
+            editor.commands.undo();
+            expect(editor.getText()).toBe('hello #nostr world');
+        } finally {
+            editor.destroy();
+        }
+    });
+
+    it('末尾のハッシュタグは直前の空白を消す', () => {
+        const editor = createEditor('<p>hello #nostr</p>');
+        try {
+            deleteHashtagRange(editor.view, { from: 7, to: 13 });
+            expect(editor.getText()).toBe('hello');
         } finally {
             editor.destroy();
         }

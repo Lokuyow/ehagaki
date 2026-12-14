@@ -1284,8 +1284,8 @@
     "unpin": "#{hashtag} の固定を解除",
     "pin_tooltip": "投稿後もこのハッシュタグを残す",
     "unpin_tooltip": "投稿後に残さない",
-    "pin_label": "固定",
-    "pinned_label": "固定中"
+    "delete": "#{hashtag} を削除",
+    "delete_tooltip": "このハッシュタグを削除"
   },
   "poll": {
     "title": "アンケート",
