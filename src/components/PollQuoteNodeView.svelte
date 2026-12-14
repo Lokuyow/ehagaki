@@ -5,7 +5,7 @@
     import { onDestroy } from "svelte";
     import MediaActionButtons from "./MediaActionButtons.svelte";
     import PollSummary from "./PollSummary.svelte";
-    import { normalizePollQuoteAttrs, POLL_QUOTE_NODE } from "../lib/pollQuote";
+    import { normalizePollQuoteAttrs, parsePollQuotePointer, POLL_QUOTE_NODE } from "../lib/pollQuote";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
     import { isTouchDevice } from "../lib/utils/appDomUtils";
     import { removeDragPreview } from "../lib/utils/mediaNodeUtils";
@@ -28,6 +28,8 @@
     });
 
     let poll = $derived(normalizePollQuoteAttrs(node.attrs));
+    // 引用先の nevent から ID と relay ヒントを読み、途中経過・結果を出す
+    let pointer = $derived(poll ? parsePollQuotePointer(poll.uri) : null);
     let hasContent = $derived(!!poll && (!!poll.question || poll.options.length > 0));
 
     function handleDelete() {
@@ -111,7 +113,7 @@
             {#if poll.question}
                 <p class="poll-quote-question">{poll.question}</p>
             {/if}
-            <PollSummary {poll} />
+            <PollSummary {poll} pollId={pointer?.id ?? null} relays={pointer?.relays ?? []} />
         {:else}
             <p class="poll-quote-unavailable">{$_("poll.quote.unavailable")}</p>
         {/if}

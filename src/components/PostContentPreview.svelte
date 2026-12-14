@@ -306,7 +306,11 @@
             {#if displayModel.poll}
                 <!-- NIP-88 アンケート（kind 1068）: 本文が質問、選択肢と回答形式・期限をここに出す -->
                 <div class="post-preview-poll">
-                    <PollSummary poll={displayModel.poll} />
+                    <PollSummary
+                        poll={displayModel.poll}
+                        pollId={displayModel.poll.eventId}
+                        relays={displayModel.poll.relays}
+                    />
                 </div>
             {/if}
 

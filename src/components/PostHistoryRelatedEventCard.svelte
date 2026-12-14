@@ -87,6 +87,7 @@
         model ??
             buildPostContentRenderModel({
                 kind: event.kind,
+                eventId: event.id,
                 sourceContent: event.content,
                 tags: event.tags,
                 media,

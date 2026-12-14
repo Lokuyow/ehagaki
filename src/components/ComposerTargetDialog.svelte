@@ -452,6 +452,7 @@
                   sourceContent: rawPreviewContent,
                   kind: previewEvent?.kind,
                   tags: previewEvent?.tags ?? [],
+                  eventId: previewEvent?.id,
               }),
     );
     let previewRenderModel = $derived.by(() => {
@@ -462,6 +463,7 @@
         return buildPostContentRenderModel({
             sourceContent: rawPreviewContent,
             kind: previewEvent?.kind,
+            eventId: previewEvent?.id,
             displayContent: sourcePreviewRenderModel.hasRenderableText
                 ? displayedContent
                 : "",

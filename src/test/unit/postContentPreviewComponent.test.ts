@@ -9,6 +9,7 @@ import PostContentPreviewGatedSlotHarness from "./fixtures/PostContentPreviewGat
 import { buildPostContentRenderModel, type SensitiveBodyLoader, type SensitiveBodyCacheStatus } from "../../lib/postContentPreview";
 import { stripPostHistoryInlineQuoteUrisForDisplay } from "../../lib/postHistoryQuoteUtils";
 import { createDeferred } from "../deferredTestUtils";
+import { setPollVotesFetcher } from "../../lib/pollResults";
 
 describe("PostContentPreview Content Warning", () => {
     beforeEach(async () => {
@@ -384,6 +385,27 @@ describe("PostContentPreview poll", () => {
         const items = view.getAllByRole("listitem").map((item) => item.textContent?.trim());
         expect(items).toEqual(["赤", "青"]);
         expect(view.container.querySelector(".post-preview-poll .poll-summary-marker.multiple")).toBeTruthy();
+    });
+
+    it("shows interim vote counts for a poll with an event id", async () => {
+        const pollId = "a".repeat(64);
+        const vote = (pubkey: string, response: string) => ({ id: pubkey.repeat(64), pubkey: pubkey.repeat(64), kind: 1018,
+            created_at: 1, content: "", tags: [["e", pollId], ["response", response]], sig: "f".repeat(128) });
+        setPollVotesFetcher(async () => [vote("1", "a1"), vote("2", "a1"), vote("3", "b2"), vote("4", "a1")]);
+        try {
+            const model = buildPostContentRenderModel({
+                kind: 1068,
+                eventId: pollId,
+                sourceContent: "好きな色は？",
+                tags: [["option", "a1", "赤"], ["option", "b2", "青"]],
+            });
+            const view = render(PostContentPreview, { model });
+            expect(await view.findByText("3票 (75%)")).toBeTruthy();
+            expect(view.getByText("1票 (25%)")).toBeTruthy();
+            expect(view.getByText("途中経過 4人")).toBeTruthy();
+        } finally {
+            setPollVotesFetcher(null);
+        }
     });
 
     it("does not show poll details for other kinds", () => {

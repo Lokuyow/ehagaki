@@ -72,7 +72,7 @@ export function useEventQuotePreviews(params: {
                 for (const nested of quotes.getNestedQuotePreviews(quote.event.id)) {
                     if (nested.status !== "resolved") continue;
                     nestedModels[nested.event.id] = cached(nestedModelByEvent, nested.event, (event) =>
-                        buildPostContentRenderModel({ kind: event.kind, sourceContent: event.content, tags: event.tags }));
+                        buildPostContentRenderModel({ kind: event.kind, eventId: event.id, sourceContent: event.content, tags: event.tags }));
                 }
             }
         }

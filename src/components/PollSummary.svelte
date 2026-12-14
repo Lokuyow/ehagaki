@@ -1,17 +1,57 @@
 <script lang="ts">
     import { _, locale } from "svelte-i18n";
     import type { PollSummaryData } from "../lib/pollQuote";
+    import { canLoadPollResults, loadPollResults, type PollResults } from "../lib/pollResults";
 
     /**
      * アンケート（NIP-88 kind 1068）の選択肢と、回答形式・締め切りの行。
      * エディター内の引用カードと、履歴・通知・宛先指定などの投稿プレビューで共通に使う。
-     * 文字サイズは親に合わせる（em 指定）。結果・投票は扱わない（表示のみ）。
+     * 文字サイズは親に合わせる（em 指定）。pollId があれば回答（kind 1018）を集計し、
+     * 締め切り前は途中経過、締め切り後は結果として票数を出す。投票はできない（表示のみ）。
      */
     interface Props {
         poll: PollSummaryData;
+        /** アンケートのイベント ID。無ければ集計しない */
+        pollId?: string | null;
+        /** 回答の取得先（アンケートの relay タグや nevent のヒント） */
+        relays?: string[];
     }
 
-    let { poll }: Props = $props();
+    let { poll, pollId = null, relays = [] }: Props = $props();
+
+    let results = $state<PollResults | null>(null);
+    let loading = $state(false);
+
+    // 選択肢の中身が変わったときだけ読み直す（配列の作り直しでは読み直さない）
+    let optionKey = $derived(poll.options.map((option) => option.id).join(","));
+    let relayKey = $derived(relays.join(","));
+
+    $effect(() => {
+        const id = pollId;
+        const target = { pollId: id ?? "", relays: relayKey ? relayKey.split(",") : [],
+            endsAt: poll.endsAt, pollType: poll.pollType, optionIds: optionKey ? optionKey.split(",") : [] };
+        results = null;
+        if (!id || target.optionIds.length === 0 || !canLoadPollResults()) return;
+        const controller = new AbortController();
+        loading = true;
+        void loadPollResults(target, { signal: controller.signal }).then((next) => {
+            if (controller.signal.aborted) return;
+            results = next;
+            loading = false;
+        });
+        return () => {
+            controller.abort();
+            loading = false;
+        };
+    });
+
+    let isEnded = $derived(poll.endsAt !== null && poll.endsAt * 1000 <= Date.now());
+    let totalVotes = $derived(results ? Object.values(results.counts).reduce((sum, count) => sum + count, 0) : 0);
+
+    function percentOf(optionId: string): number {
+        if (!results || totalVotes === 0) return 0;
+        return Math.round(((results.counts[optionId] ?? 0) / totalVotes) * 100);
+    }
 
     let isMultiple = $derived(poll.pollType === "multiplechoice");
 
@@ -37,9 +77,15 @@
     {#if poll.options.length > 0}
         <ul class="poll-summary-options" aria-label={$_("poll.options_label")}>
             {#each poll.options as option (option.id)}
-                <li class="poll-summary-option">
+                <li class="poll-summary-option" class:has-results={!!results}
+                    style={results ? `--poll-result-ratio: ${percentOf(option.id)}%;` : undefined}>
                     <span class="poll-summary-marker" class:multiple={isMultiple} aria-hidden="true"></span>
                     <span class="poll-summary-option-label">{option.label}</span>
+                    {#if results}
+                        <span class="poll-summary-option-count">
+                            {$_("poll.results.option_count", { values: { count: results.counts[option.id] ?? 0, percent: percentOf(option.id) } })}
+                        </span>
+                    {/if}
                 </li>
             {/each}
         </ul>
@@ -49,6 +95,15 @@
         <span class="poll-summary-meta-separator" aria-hidden="true">·</span>
         <span class="svg-icon poll-summary-deadline-icon" aria-hidden="true"></span>
         <span>{deadline}</span>
+        {#if results}
+            <span class="poll-summary-meta-separator" aria-hidden="true">·</span>
+            <span class="poll-summary-results-state">
+                {$_(isEnded ? "poll.results.final" : "poll.results.interim", { values: { count: results.voters } })}
+            </span>
+        {:else if loading}
+            <span class="poll-summary-meta-separator" aria-hidden="true">·</span>
+            <span>{$_("poll.results.loading")}</span>
+        {/if}
     </p>
 </div>
 
@@ -70,6 +125,7 @@
     }
 
     .poll-summary-option {
+        position: relative;
         display: flex;
         align-items: center;
         gap: 10px;
@@ -82,6 +138,26 @@
         box-sizing: border-box;
         font-size: 0.85em;
         line-height: 1.35;
+    }
+
+    /* 票の割合を選択肢の背景の帯で示す（角は選択肢と同じ 6px） */
+    .poll-summary-option.has-results {
+        background:
+            linear-gradient(
+                to right,
+                color-mix(in srgb, var(--theme, #2e7d32) 22%, transparent) var(--poll-result-ratio, 0%),
+                transparent var(--poll-result-ratio, 0%)
+            ),
+            var(--bg);
+    }
+
+    .poll-summary-option-count {
+        flex: 0 0 auto;
+        margin-inline-start: auto;
+        color: var(--text-muted);
+        font-size: 0.9em;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
     }
 
     .poll-summary-marker {
