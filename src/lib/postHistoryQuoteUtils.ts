@@ -190,11 +190,12 @@ export function stripPostHistoryInlineQuoteUrisForDisplay(
  * the quote URIs those cards stand for are left out of the text.
  */
 export function buildQuoteSourceRenderModel(
-    event: Pick<NostrEvent, "kind" | "content" | "tags">,
+    event: Pick<NostrEvent, "kind" | "content" | "tags"> & { id?: string },
 ): PostContentRenderModel {
     const content = resolveEventContentBody(event.content, event.tags);
     return buildPostContentRenderModel({
         kind: event.kind,
+        eventId: event.id,
         sourceContent: content,
         displayContent: stripPostHistoryInlineQuoteUrisForDisplay({ content, tags: event.tags }),
         tags: event.tags,

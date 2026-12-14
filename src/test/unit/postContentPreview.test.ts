@@ -216,4 +216,24 @@ describe("postContentPreview", () => {
         ]);
         expect(model.media[0]).toBe(savedMedia);
     });
+
+    it("adds poll options, type and deadline only for kind 1068 and keeps them with a resolved body", () => {
+        const tags = [["option", "a1", "赤"], ["option", "b2", "青"], ["polltype", "multiplechoice"], ["endsAt", "1800000000"]];
+        const model = buildPostContentRenderModel({ kind: 1068, sourceContent: "好きな色は？", tags });
+        expect(model.poll).toEqual({
+            question: "好きな色は？",
+            options: [{ id: "a1", label: "赤" }, { id: "b2", label: "青" }],
+            pollType: "multiplechoice",
+            endsAt: 1800000000,
+            eventId: null,
+            relays: [],
+        });
+        const withId = buildPostContentRenderModel({ kind: 1068, sourceContent: "好きな色は？", eventId: "e".repeat(64),
+            tags: [...tags, ["relay", "wss://relay.example.com"]] });
+        expect(withId.poll).toMatchObject({ eventId: "e".repeat(64), relays: ["wss://relay.example.com"] });
+        expect(buildPostContentRenderModelWithBody(withId, "好きな色は？").poll?.eventId).toBe("e".repeat(64));
+        expect(buildPostContentRenderModelWithBody(model, "好きな色は？").poll).toEqual(model.poll);
+        expect(buildPostContentRenderModel({ kind: 1, sourceContent: "好きな色は？", tags }).poll).toBeNull();
+        expect(buildPostContentRenderModel({ kind: 1068, sourceContent: "削除済み", tags: [] }).poll).toBeNull();
+    });
 });

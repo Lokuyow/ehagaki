@@ -19,7 +19,7 @@
     let authorDisplay = $derived(author.profile?.displayName?.trim() || author.profile?.name?.trim()
         || formatShortNpub(target.authorPubkey));
     let model = $derived(isComposerInteractionKind(target.kind) ? buildComposerInteractionRenderModel(target.event)
-        : buildPostContentRenderModel({ kind: target.kind, sourceContent: target.event.content, tags: target.event.tags }));
+        : buildPostContentRenderModel({ kind: target.kind, eventId: target.event.id, sourceContent: target.event.content, tags: target.event.tags }));
     $effect(() => { target.ownerToken; expanded = false; });
 </script>
 

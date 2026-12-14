@@ -1013,7 +1013,7 @@
                         if (nested.status !== "resolved" || models[nested.event.id]) continue;
                         let model = nestedQuoteModelByEvent.get(nested.event);
                         if (!model) {
-                            model = buildPostContentRenderModel({ kind: nested.event.kind,
+                            model = buildPostContentRenderModel({ kind: nested.event.kind, eventId: nested.event.id,
                                 sourceContent: nested.event.content, tags: nested.event.tags });
                             nestedQuoteModelByEvent.set(nested.event, model);
                         }

@@ -29,6 +29,6 @@ export function buildComposerInteractionRenderModel(event: NostrEvent) {
         return buildPostContentRenderModel({ kind: event.kind, sourceContent: "", tags: [], media: [] });
     }
     const content = resolvePostHistoryReactionDisplayContent(event.content);
-    return buildPostContentRenderModel({ kind: event.kind, sourceContent: event.content,
+    return buildPostContentRenderModel({ kind: event.kind, eventId: event.id, sourceContent: event.content,
         displayContent: content === "+" ? "❤️" : content, tags: event.tags, media: [] });
 }

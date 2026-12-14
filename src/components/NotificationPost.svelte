@@ -35,7 +35,7 @@
     const basePost = $derived(repostTargetToPost(event, relayUrls));
     const deleted = $derived(interactions.isDeleted(event.id));
     const post = $derived(deleted ? { ...basePost, deletedAt: 1 } : basePost);
-    const model = $derived(deleted ? buildPostContentRenderModel({ kind: event.kind, sourceContent: $_('postHistory.deleted'), tags: [] }) : [6, 7, 16].includes(event.kind) ? buildComposerInteractionRenderModel(event) : buildPostContentRenderModel({ kind: event.kind, sourceContent: event.content,
+    const model = $derived(deleted ? buildPostContentRenderModel({ kind: event.kind, sourceContent: $_('postHistory.deleted'), tags: [] }) : [6, 7, 16].includes(event.kind) ? buildComposerInteractionRenderModel(event) : buildPostContentRenderModel({ kind: event.kind, sourceContent: event.content, eventId: event.id,
         tags: event.tags, displayContent: keepQuoteUris ? undefined : stripPostHistoryInlineQuoteUrisForDisplay(event) }));
     const emojiUrls = $derived(model.previewContent.segments.flatMap(segment => segment.type === 'emoji' ? [segment.url] : []));
     $effect(() => {

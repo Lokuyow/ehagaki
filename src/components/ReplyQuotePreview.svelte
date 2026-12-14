@@ -106,6 +106,7 @@
         );
         return buildPostContentRenderModel({
             kind: referencedEvent.kind,
+            eventId: referencedEvent.id,
             sourceContent: content,
             displayContent: content,
             tags: referencedEvent.tags,

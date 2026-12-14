@@ -33,6 +33,8 @@
   import type { ProfileMentionCandidate, ProfileMentionSource } from "./lib/profileMention";
   import type { ResolvePollQuote } from "./lib/editor/pollQuoteExtension";
   import { fetchPollQuoteAttrs } from "./lib/pollQuoteFetchService";
+  import { fetchPollVotes } from "./lib/pollResultsFetchService";
+  import { setPollVoterProfileSource, setPollVotesFetcher } from "./lib/pollResults";
   import { mergeHostReadDefaultsWithHints } from "./lib/hostRelayRuntime";
   import { RelayConfigUtils } from "./lib/relayConfigUtils";
   import { profileMetadataCache } from "./lib/profileMetadataCache.svelte";
@@ -584,6 +586,12 @@
     const runtime = rxNostr;
     return runtime ? fetchPollQuoteAttrs(runtime, pointer, { signal }) : Promise.resolve(null);
   };
+  // 履歴・通知などのプレビューとエディターのカードが、現在の rxNostr でアンケートの回答を集計する
+  $effect(() => {
+    const runtime = rxNostr;
+    setPollVotesFetcher(runtime ? (request, signal) => fetchPollVotes(runtime, request, { signal }) : null);
+    return () => setPollVotesFetcher(null);
+  });
   const deliveryFeedback = useRelayDeliveryFeedback(() => rxNostr, () => settingsStore.showMascot);
   let relayProfileService = $state<RelayProfileService | undefined>();
   let isLoadingParentClient = $state(false);
@@ -613,6 +621,8 @@
     getRxNostr: () => (appDisposed || !isAuthenticated ? undefined : rxNostr),
   });
   provideProfileMentionPreview(mentionPreviewProfiles);
+  // アンケートの投票者の名前・アイコンも、プレビューのメンションと同じ取得を使う
+  setPollVoterProfileSource(mentionPreviewProfiles);
   $effect(() => { rxNostr; isAuthenticated; untrack(() => mentionPreviewProfiles.refresh()); });
   let profileFetchPending = $state(false);
   let readyAuthSession = $state<{
@@ -668,6 +678,7 @@
       // Its quotes are shown as cards beneath it, so their URIs leave the text.
       models[reference.eventId] = buildPostContentRenderModel({
         kind: event.kind,
+        eventId: event.id,
         sourceContent: content,
         displayContent: stripPostHistoryInlineQuoteUrisForDisplay({ content, tags: event.tags }),
         tags: event.tags,

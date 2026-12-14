@@ -1,10 +1,11 @@
 <script lang="ts">
     import type { NodeViewProps } from "@tiptap/core";
     import { NodeViewWrapper } from "svelte-tiptap";
-    import { _, locale } from "svelte-i18n";
+    import { _ } from "svelte-i18n";
     import { onDestroy } from "svelte";
     import MediaActionButtons from "./MediaActionButtons.svelte";
-    import { normalizePollQuoteAttrs, POLL_QUOTE_NODE } from "../lib/pollQuote";
+    import PollSummary from "./PollSummary.svelte";
+    import { normalizePollQuoteAttrs, parsePollQuotePointer, POLL_QUOTE_NODE } from "../lib/pollQuote";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
     import { isTouchDevice } from "../lib/utils/appDomUtils";
     import { removeDragPreview } from "../lib/utils/mediaNodeUtils";
@@ -27,25 +28,9 @@
     });
 
     let poll = $derived(normalizePollQuoteAttrs(node.attrs));
+    // 引用先の nevent から ID と relay ヒントを読み、途中経過・結果を出す
+    let pointer = $derived(poll ? parsePollQuotePointer(poll.uri) : null);
     let hasContent = $derived(!!poll && (!!poll.question || poll.options.length > 0));
-    let isMultiple = $derived(poll?.pollType === "multiplechoice");
-
-    let deadline = $derived.by(() => {
-        if (!poll?.endsAt) return $_("poll.quote.no_deadline");
-        const date = new Date(poll.endsAt * 1000);
-        let formatted: string;
-        try {
-            formatted = new Intl.DateTimeFormat($locale ?? undefined, {
-                dateStyle: "medium",
-                timeStyle: "short",
-            }).format(date);
-        } catch {
-            formatted = date.toLocaleString();
-        }
-        return poll.endsAt * 1000 <= Date.now()
-            ? $_("poll.quote.ended", { values: { date: formatted } })
-            : $_("poll.quote.ends_at", { values: { date: formatted } });
-    });
 
     function handleDelete() {
         if (!editor.isEditable) return;
@@ -128,22 +113,7 @@
             {#if poll.question}
                 <p class="poll-quote-question">{poll.question}</p>
             {/if}
-            {#if poll.options.length > 0}
-                <ul class="poll-quote-options" aria-label={$_("poll.options_label")}>
-                    {#each poll.options as option (option.id)}
-                        <li class="poll-quote-option">
-                            <span class="poll-quote-marker" class:multiple={isMultiple} aria-hidden="true"></span>
-                            <span class="poll-quote-option-label">{option.label}</span>
-                        </li>
-                    {/each}
-                </ul>
-            {/if}
-            <p class="poll-quote-meta">
-                <span>{isMultiple ? $_("poll.type_multiple") : $_("poll.type_single")}</span>
-                <span class="poll-quote-meta-separator" aria-hidden="true">·</span>
-                <span class="svg-icon poll-quote-deadline-icon" aria-hidden="true"></span>
-                <span>{deadline}</span>
-            </p>
+            <PollSummary {poll} pollId={pointer?.id ?? null} relays={pointer?.relays ?? []} />
         {:else}
             <p class="poll-quote-unavailable">{$_("poll.quote.unavailable")}</p>
         {/if}
@@ -224,69 +194,6 @@
         line-height: 1.45;
         white-space: pre-wrap;
         overflow-wrap: anywhere;
-    }
-
-    .poll-quote-options {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        margin: 0;
-        padding: 0;
-        list-style: none;
-    }
-
-    .poll-quote-option {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-width: 0;
-        min-height: 38px;
-        padding: 6px 12px;
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        background: var(--bg);
-        box-sizing: border-box;
-        font-size: 0.85em;
-        line-height: 1.35;
-    }
-
-    .poll-quote-marker {
-        flex: 0 0 auto;
-        width: 0.9em;
-        height: 0.9em;
-        border: 2px solid var(--text-muted);
-        border-radius: 50%;
-        box-sizing: border-box;
-    }
-
-    .poll-quote-marker.multiple {
-        border-radius: 3px;
-    }
-
-    .poll-quote-option-label {
-        min-width: 0;
-        overflow-wrap: anywhere;
-    }
-
-    .poll-quote-meta {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 4px;
-        margin: 0;
-        color: var(--text-muted);
-        font-size: 0.7em;
-    }
-
-    .poll-quote-meta-separator {
-        margin-inline: 2px;
-    }
-
-    .poll-quote-deadline-icon {
-        --svg: var(--text-muted);
-        width: 1.2em;
-        height: 1.2em;
-        mask-image: url("/icons/calendar_today_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
     .poll-quote-unavailable {

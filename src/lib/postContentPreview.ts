@@ -6,6 +6,7 @@ import {
 } from "./postHistoryDialogUtils";
 import { extractPostHistoryMedia } from "./postHistoryMediaUtils";
 import type { PostHistoryMediaRecord } from "./storage/ehagakiDb";
+import { parsePollEvent, type PollSummaryData } from "./pollQuote";
 
 export interface PostContentRenderInput {
     sourceContent: string;
@@ -14,6 +15,15 @@ export interface PostContentRenderInput {
     media?: PostHistoryMediaRecord[];
     kind?: number;
     resolvedBody?: boolean;
+    /** 表示するイベントの ID。アンケート（kind 1068）の集計の取得に使う */
+    eventId?: string;
+}
+
+/** プレビューに出すアンケート。eventId があれば集計（途中経過・結果）も読み込む */
+export interface PostContentPoll extends PollSummaryData {
+    eventId: string | null;
+    /** アンケートの relay タグ（回答の取得先。取得側で検証する） */
+    relays: string[];
 }
 
 export type SensitiveBodyCacheStatus = "available" | "missing" | "invalid" | "deleted";
@@ -33,6 +43,8 @@ export interface PostContentRenderModel {
     contentWarning: { reason: string } | null;
     sourceTags: string[][];
     kind?: number;
+    /** kind 1068（アンケート）なら選択肢・回答形式・期限。それ以外は null */
+    poll: PostContentPoll | null;
 }
 
 export function resolveEventContentBody(
@@ -110,6 +122,18 @@ export function buildPostContentRenderModel(
             : null,
         sourceTags: input.tags.map((tag) => [...tag]),
         kind: input.kind,
+        poll: buildPostContentPoll(input, resolvedSourceContent),
+    };
+}
+
+function buildPostContentPoll(input: PostContentRenderInput, content: string): PostContentPoll | null {
+    const poll = parsePollEvent({ kind: input.kind, content, tags: input.tags });
+    // 選択肢のないもの（削除済みの表示や壊れたイベント）はアンケートとして出さない
+    if (!poll || poll.options.length === 0) return null;
+    return {
+        ...poll,
+        eventId: input.eventId ?? null,
+        relays: input.tags.flatMap((tag) => tag[0] === "relay" && typeof tag[1] === "string" ? [tag[1]] : []),
     };
 }
 
@@ -124,5 +148,6 @@ export function buildPostContentRenderModelWithBody(
         displayContent,
         tags: model.sourceTags,
         resolvedBody: true,
+        eventId: model.poll?.eventId ?? undefined,
     });
 }

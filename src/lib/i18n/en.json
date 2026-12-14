@@ -1321,6 +1321,16 @@
       "copy": "Copy poll ID",
       "copy_success": "Poll ID copied",
       "unavailable": "Poll details are unavailable"
+    },
+    "results": {
+      "loading": "Counting…",
+      "interim": "So far: {count} {count, plural, one {voter} other {voters}}",
+      "final": "Final: {count} {count, plural, one {voter} other {voters}}",
+      "option_count": "{count} ({percent}%)",
+      "show_voters": "Voters",
+      "hide_voters": "Hide voters",
+      "voters_of": "Voters for “{option}”",
+      "more_voters": "+{count} more"
     }
   }
 }

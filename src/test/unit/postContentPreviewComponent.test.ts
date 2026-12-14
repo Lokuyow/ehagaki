@@ -9,6 +9,7 @@ import PostContentPreviewGatedSlotHarness from "./fixtures/PostContentPreviewGat
 import { buildPostContentRenderModel, type SensitiveBodyLoader, type SensitiveBodyCacheStatus } from "../../lib/postContentPreview";
 import { stripPostHistoryInlineQuoteUrisForDisplay } from "../../lib/postHistoryQuoteUtils";
 import { createDeferred } from "../deferredTestUtils";
+import { setPollVoterProfileSource, setPollVotesFetcher } from "../../lib/pollResults";
 
 describe("PostContentPreview Content Warning", () => {
     beforeEach(async () => {
@@ -362,5 +363,95 @@ describe("PostContentPreview Content Warning", () => {
         expect(
             view.container.querySelector(".post-history-custom-emoji-slot")?.getAttribute("style"),
         ).toContain("width: 75px");
+    });
+});
+
+describe("PostContentPreview poll", () => {
+    beforeEach(async () => {
+        locale.set("ja");
+        await waitLocale("ja");
+    });
+
+    afterEach(() => cleanup());
+
+    it("shows NIP-88 poll options and meta below the question", () => {
+        const model = buildPostContentRenderModel({
+            kind: 1068,
+            sourceContent: "好きな色は？",
+            tags: [["option", "a1", "赤"], ["option", "b2", "青"], ["polltype", "multiplechoice"]],
+        });
+        const view = render(PostContentPreview, { model });
+        expect(view.getByText("好きな色は？")).toBeTruthy();
+        const items = view.getAllByRole("listitem").map((item) => item.textContent?.trim());
+        expect(items).toEqual(["赤", "青"]);
+        expect(view.container.querySelector(".post-preview-poll .poll-summary-marker.multiple")).toBeTruthy();
+    });
+
+    it("shows interim vote counts for a poll with an event id", async () => {
+        const pollId = "a".repeat(64);
+        const vote = (pubkey: string, response: string) => ({ id: pubkey.repeat(64), pubkey: pubkey.repeat(64), kind: 1018,
+            created_at: 1, content: "", tags: [["e", pollId], ["response", response]], sig: "f".repeat(128) });
+        setPollVotesFetcher(async () => [vote("1", "a1"), vote("2", "a1"), vote("3", "b2"), vote("4", "a1")]);
+        const load = vi.fn();
+        setPollVoterProfileSource({
+            read: (pubkey) => pubkey === "1".repeat(64)
+                ? { name: "nanashi", displayName: "ナナシ", picture: "", npub: "", pubkeyHex: pubkey } as never : undefined,
+            load,
+        });
+        try {
+            const model = buildPostContentRenderModel({
+                kind: 1068,
+                eventId: pollId,
+                sourceContent: "好きな色は？",
+                tags: [["option", "a1", "赤"], ["option", "b2", "青"]],
+            });
+            const view = render(PostContentPreview, { model });
+            expect(await view.findByText("3票 (75%)")).toBeTruthy();
+            expect(view.getByText("1票 (25%)")).toBeTruthy();
+            expect(view.getByText("途中経過 4人")).toBeTruthy();
+            expect(view.queryByRole("list", { name: "「赤」の投票者" })).toBeNull();
+            await fireEvent.click(view.getByRole("button", { name: "投票者" }));
+            const voters = view.getByRole("list", { name: "「赤」の投票者" });
+            expect([...voters.querySelectorAll(".poll-summary-voter-name")].map((el) => el.textContent)).toHaveLength(3);
+            expect(view.getByText("ナナシ")).toBeTruthy();
+            expect(load).toHaveBeenCalledWith(expect.arrayContaining([{ pubkey: "1".repeat(64), relayHints: [] }]));
+            await fireEvent.click(view.getByRole("button", { name: "投票者を隠す" }));
+            expect(view.queryByRole("list", { name: "「赤」の投票者" })).toBeNull();
+        } finally {
+            setPollVotesFetcher(null);
+            setPollVoterProfileSource(null);
+        }
+    });
+
+    it("loads results once the vote fetcher is registered after the preview appears", async () => {
+        const pollId = "b".repeat(64);
+        const model = buildPostContentRenderModel({
+            kind: 1068,
+            eventId: pollId,
+            sourceContent: "どれ？",
+            tags: [["option", "a1", "赤"], ["option", "b2", "青"], ["polltype", "multiplechoice"]],
+        });
+        const view = render(PostContentPreview, { model });
+        expect(view.queryByText("途中経過 2人")).toBeNull();
+        try {
+            setPollVotesFetcher(async () => [
+                { id: "1".repeat(64), pubkey: "1".repeat(64), kind: 1018, created_at: 1, content: "",
+                    tags: [["e", pollId], ["response", "a1"], ["response", "b2"]], sig: "f".repeat(128) },
+                { id: "2".repeat(64), pubkey: "2".repeat(64), kind: 1018, created_at: 1, content: "",
+                    tags: [["e", pollId], ["response", "a1"]], sig: "f".repeat(128) },
+            ]);
+            expect(await view.findByText("途中経過 2人")).toBeTruthy();
+            // 複数選択の割合は投票した人に対する割合
+            expect(view.getByText("2票 (100%)")).toBeTruthy();
+            expect(view.getByText("1票 (50%)")).toBeTruthy();
+        } finally {
+            setPollVotesFetcher(null);
+        }
+    });
+
+    it("does not show poll details for other kinds", () => {
+        const model = buildPostContentRenderModel({ kind: 1, sourceContent: "本文", tags: [["option", "a1", "赤"]] });
+        const view = render(PostContentPreview, { model });
+        expect(view.container.querySelector(".post-preview-poll")).toBeNull();
     });
 });
