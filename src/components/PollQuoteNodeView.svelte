@@ -184,7 +184,8 @@
         min-height: 118px;
         border: 1px solid var(--border);
         border-inline-start: 4px solid var(--theme);
-        border-radius: 8px;
+        /* 左の緑の線を真っすぐにするため、左側の角は丸めない */
+        border-radius: 0 8px 8px 0;
         background: var(--bg-input);
         box-sizing: border-box;
         cursor: grab;
@@ -306,7 +307,7 @@
         padding: 8px 12px;
         border: 1px solid var(--border);
         border-inline-start: 4px solid var(--theme);
-        border-radius: 8px;
+        border-radius: 0 8px 8px 0;
         background: var(--bg-input);
         color: var(--text);
         font-size: 0.875rem;
