@@ -6,8 +6,10 @@
     import {
         canLoadPollResults,
         getPollVoterProfileSource,
+        getPollVoting,
         loadPollResults,
-        onPollVotesFetcherChange,
+        onPollResultsChange,
+        recordPollVote,
         type PollResults,
     } from "../lib/pollResults";
     import { profileMentionLabel, shortenProfileMentionLabel } from "../lib/profileMention";
@@ -22,7 +24,7 @@
      * エディター内の引用カードと、履歴・通知・宛先指定などの投稿プレビューで共通に使う。
      * 文字サイズは親に合わせる（em 指定）。pollId があれば回答（kind 1018）を集計し、
      * 締め切り前は途中経過、締め切り後は結果として票数を出す。「投票者」で選択肢ごとの投票者も出す。
-     * 投票はできない（表示のみ）。
+     * allowVote のとき、署名できるログイン中なら締め切り前のアンケートに投票（kind 1018）できる。
      */
     interface Props {
         poll: PollSummaryData;
@@ -30,9 +32,11 @@
         pollId?: string | null;
         /** 回答の取得先（アンケートの relay タグや nevent のヒント） */
         relays?: string[];
+        /** 選択肢を選んで投票できるようにする（共通の投稿プレビュー）。エディターのカードでは使わない */
+        allowVote?: boolean;
     }
 
-    let { poll, pollId = null, relays = [] }: Props = $props();
+    let { poll, pollId = null, relays = [], allowVote = false }: Props = $props();
 
     let results = $state<PollResults | null>(null);
     let loading = $state(false);
@@ -43,16 +47,24 @@
     let endsAt = $derived(poll.endsAt);
     let pollType = $derived(poll.pollType);
 
-    // 起動直後やアカウント切り替えで取得関数が登録し直されたら読み直す
+    // 起動直後やアカウント切り替え、投票の後に読み直す
     let fetcherVersion = $state(0);
-    $effect(() => onPollVotesFetcherChange(() => { fetcherVersion += 1; }));
+    let voting = $state(getPollVoting());
+    $effect(() => onPollResultsChange(() => {
+        fetcherVersion += 1;
+        voting = getPollVoting();
+    }));
 
+    let loadedKey = "";
     $effect(() => {
         void fetcherVersion;
         const id = pollId;
         const target = { pollId: id ?? "", relays: relayKey ? relayKey.split(",") : [],
             endsAt, pollType, optionIds: optionKey ? optionKey.split(",") : [] };
-        results = null;
+        // 同じアンケートの読み直し（投票の後など）では、読み終わるまで今の集計を出したままにする
+        const key = `${target.pollId}|${optionKey}|${endsAt ?? ""}|${pollType}`;
+        if (key !== loadedKey) results = null;
+        loadedKey = key;
         if (!id || target.optionIds.length === 0 || !canLoadPollResults()) return;
         const controller = new AbortController();
         loading = true;
@@ -94,6 +106,67 @@
 
     let isMultiple = $derived(poll.pollType === "multiplechoice");
 
+    // --- 投票 ---
+    let canVote = $derived(allowVote && !!voting && !!pollId && !isEnded && poll.options.length > 0);
+    /** 自分がいま投票している選択肢（集計から） */
+    let myChoices = $derived.by(() => {
+        const pubkey = voting?.pubkey;
+        if (!results || !pubkey) return [] as string[];
+        return poll.options.flatMap((option) =>
+            results!.votersByOption[option.id]?.includes(pubkey) ? [option.id] : []);
+    });
+    let hasVoted = $derived(myChoices.length > 0);
+    let selected = $state<string[]>([]);
+    let selectionEdited = $state(false);
+    let voteStatus = $state<"idle" | "sending" | "done" | "error">("idle");
+
+    // 自分で選び直していない間は、集計にある自分の投票を選択状態にする
+    $effect(() => {
+        const choices = myChoices;
+        if (!untrack(() => selectionEdited)) selected = [...choices];
+    });
+
+    function toggleOption(event: MouseEvent, optionId: string): void {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!canVote || voteStatus === "sending") return;
+        selected = isMultiple
+            ? (selected.includes(optionId) ? selected.filter((id) => id !== optionId) : [...selected, optionId])
+            : [optionId];
+        selectionEdited = true;
+        voteStatus = "idle";
+    }
+
+    let isSameAsMyVote = $derived(selected.length === myChoices.length && selected.every((id) => myChoices.includes(id)));
+    let canSubmit = $derived(canVote && voteStatus !== "sending" && selected.length > 0 && !(hasVoted && isSameAsMyVote));
+
+    async function submitVote(event: MouseEvent): Promise<void> {
+        event.preventDefault();
+        event.stopPropagation();
+        const current = voting;
+        if (!canSubmit || !current || !pollId) return;
+        voteStatus = "sending";
+        try {
+            const result = await current.submit({
+                pollId,
+                pollType: poll.pollType,
+                optionIds: poll.options.map((option) => option.id),
+                responses: [...selected],
+                endsAt: poll.endsAt,
+                relays: [...relays],
+            });
+            if (!result.success) {
+                voteStatus = "error";
+                return;
+            }
+            voteStatus = "done";
+            selectionEdited = false;
+            if (result.event) recordPollVote(result.event);
+        } catch {
+            voteStatus = "error";
+        }
+    }
+
     let deadline = $derived.by(() => {
         if (!poll.endsAt) return $_("poll.quote.no_deadline");
         const date = new Date(poll.endsAt * 1000);
@@ -117,16 +190,30 @@
         <ul class="poll-summary-options" aria-label={$_("poll.options_label")}>
             {#each poll.options as option (option.id)}
                 <li class="poll-summary-item">
-                    <div class="poll-summary-option" class:has-results={!!results}
-                        style={results ? `--poll-result-ratio: ${percentOf(option.id)}%;` : undefined}>
-                        <span class="poll-summary-marker" class:multiple={isMultiple} aria-hidden="true"></span>
+                    {#snippet optionContent()}
+                        <span class="poll-summary-marker" class:multiple={isMultiple}
+                            class:chosen={selected.includes(option.id)} aria-hidden="true"></span>
                         <span class="poll-summary-option-label">{option.label}</span>
                         {#if results}
                             <span class="poll-summary-option-count">
                                 {$_("poll.results.option_count", { values: { count: results.counts[option.id] ?? 0, percent: percentOf(option.id) } })}
                             </span>
                         {/if}
-                    </div>
+                    {/snippet}
+                    {#if canVote}
+                        <button type="button" class="poll-summary-option selectable" class:has-results={!!results}
+                            class:chosen={selected.includes(option.id)}
+                            aria-pressed={selected.includes(option.id)} disabled={voteStatus === "sending"}
+                            style={results ? `--poll-result-ratio: ${percentOf(option.id)}%;` : undefined}
+                            onclick={(event) => toggleOption(event, option.id)}>
+                            {@render optionContent()}
+                        </button>
+                    {:else}
+                        <div class="poll-summary-option" class:has-results={!!results}
+                            style={results ? `--poll-result-ratio: ${percentOf(option.id)}%;` : undefined}>
+                            {@render optionContent()}
+                        </div>
+                    {/if}
                     {#if showVoters && results && (results.votersByOption[option.id]?.length ?? 0) > 0}
                         {@const voters = results.votersByOption[option.id] ?? []}
                         <ul class="poll-summary-voters" aria-label={$_("poll.results.voters_of", { values: { option: option.label } })}>
@@ -154,6 +241,22 @@
                 </li>
             {/each}
         </ul>
+    {/if}
+    {#if canVote}
+        <div class="poll-summary-vote">
+            <button type="button" class="poll-summary-vote-button" disabled={!canSubmit} onclick={submitVote}>
+                {$_(voteStatus === "sending" ? "poll.vote.sending" : hasVoted ? "poll.vote.change" : "poll.vote.submit")}
+            </button>
+            <span class="poll-summary-vote-status" role="status">
+                {#if voteStatus === "done"}
+                    {$_("poll.vote.done")}
+                {:else if voteStatus === "error"}
+                    {$_("poll.vote.failed")}
+                {:else if hasVoted}
+                    {$_("poll.vote.voted")}
+                {/if}
+            </span>
+        </div>
     {/if}
     <p class="poll-summary-meta">
         <span>{isMultiple ? $_("poll.type_multiple") : $_("poll.type_single")}</span>
@@ -245,6 +348,81 @@
         border: 2px solid var(--text-muted);
         border-radius: 50%;
         box-sizing: border-box;
+    }
+
+    /* アプリ全体のボタンの既定（中央寄せ・高さ 100%・太字）を打ち消し、表示だけのときと同じ見た目にする */
+    .poll-summary-option.selectable {
+        justify-content: flex-start;
+        width: 100%;
+        height: auto;
+        color: inherit;
+        font-family: inherit;
+        font-weight: inherit;
+        text-align: start;
+        cursor: pointer;
+    }
+
+    /* アプリ全体のボタンの hover 色（灰色）で、票の帯と文字が見えなくならないようにする */
+    .poll-summary-option.selectable:hover:not(:disabled) {
+        border-color: var(--text-muted);
+        background-color: var(--bg);
+        color: var(--text);
+    }
+
+    .poll-summary-option.selectable:focus-visible {
+        outline: 2px solid var(--theme);
+        outline-offset: 1px;
+    }
+
+    .poll-summary-option.chosen {
+        border-color: var(--theme);
+    }
+
+    .poll-summary-marker.chosen {
+        border-color: var(--theme);
+        background: radial-gradient(circle, var(--theme) 0 45%, transparent 50%);
+    }
+
+    .poll-summary-marker.multiple.chosen {
+        background: var(--theme);
+    }
+
+    .poll-summary-vote {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .poll-summary-vote-button {
+        height: auto;
+        min-height: 36px;
+        padding: 0 16px;
+        border: 1px solid var(--theme);
+        border-radius: 6px;
+        background: var(--theme);
+        color: #fff;
+        font: inherit;
+        font-size: max(0.85em, 0.875rem);
+        cursor: pointer;
+    }
+
+    .poll-summary-vote-button:hover:not(:disabled) {
+        background-color: color-mix(in srgb, var(--theme) 88%, black);
+        color: #fff;
+    }
+
+    .poll-summary-vote-button:disabled {
+        opacity: 1;
+        border-color: var(--border);
+        background: transparent;
+        color: var(--text-muted);
+        cursor: default;
+    }
+
+    .poll-summary-vote-status {
+        color: var(--text-muted);
+        font-size: max(0.75em, 0.8125rem);
     }
 
     .poll-summary-marker.multiple {

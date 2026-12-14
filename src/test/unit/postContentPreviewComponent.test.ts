@@ -9,7 +9,7 @@ import PostContentPreviewGatedSlotHarness from "./fixtures/PostContentPreviewGat
 import { buildPostContentRenderModel, type SensitiveBodyLoader, type SensitiveBodyCacheStatus } from "../../lib/postContentPreview";
 import { stripPostHistoryInlineQuoteUrisForDisplay } from "../../lib/postHistoryQuoteUtils";
 import { createDeferred } from "../deferredTestUtils";
-import { setPollVoterProfileSource, setPollVotesFetcher } from "../../lib/pollResults";
+import { setPollVoterProfileSource, setPollVotesFetcher, setPollVoting } from "../../lib/pollResults";
 
 describe("PostContentPreview Content Warning", () => {
     beforeEach(async () => {
@@ -446,6 +446,60 @@ describe("PostContentPreview poll", () => {
             expect(view.getByText("1票 (50%)")).toBeTruthy();
         } finally {
             setPollVotesFetcher(null);
+        }
+    });
+
+    it("lets a signed-in user pick options and vote from the preview", async () => {
+        const pollId = "c".repeat(64);
+        const me = "9".repeat(64);
+        setPollVotesFetcher(async () => []);
+        const submit = vi.fn(async (request: { responses: string[] }) => ({ success: true, event: {
+            id: "8".repeat(64), pubkey: me, kind: 1018, created_at: 1, content: "", sig: "f".repeat(128),
+            tags: [["e", pollId], ...request.responses.map((id) => ["response", id])] } }));
+        setPollVoting({ pubkey: me, submit });
+        try {
+            const model = buildPostContentRenderModel({
+                kind: 1068, eventId: pollId, sourceContent: "どれ？",
+                tags: [["option", "a1", "赤"], ["option", "b2", "青"], ["polltype", "multiplechoice"], ["relay", "wss://poll.example"]],
+            });
+            const view = render(PostContentPreview, { model });
+            const voteButton = await view.findByRole("button", { name: "投票する" });
+            expect((voteButton as HTMLButtonElement).disabled).toBe(true);
+            await fireEvent.click(view.getByRole("button", { name: /赤/ }));
+            await fireEvent.click(view.getByRole("button", { name: /青/ }));
+            expect(view.getByRole("button", { name: /赤/ }).getAttribute("aria-pressed")).toBe("true");
+            await fireEvent.click(voteButton);
+            expect(submit).toHaveBeenCalledWith({ pollId, pollType: "multiplechoice", optionIds: ["a1", "b2"],
+                responses: ["a1", "b2"], endsAt: null, relays: ["wss://poll.example"] });
+            expect(await view.findByText("投票しました")).toBeTruthy();
+            expect(await view.findByText("途中経過 1人")).toBeTruthy();
+            expect(view.getByRole("button", { name: "投票を変更" })).toBeTruthy();
+        } finally {
+            setPollVotesFetcher(null);
+            setPollVoting(null);
+        }
+    });
+
+    it("does not offer voting for an ended poll or without a signer", async () => {
+        const pollId = "d".repeat(64);
+        setPollVotesFetcher(async () => []);
+        setPollVoting({ pubkey: "9".repeat(64), submit: vi.fn() });
+        try {
+            const ended = buildPostContentRenderModel({ kind: 1068, eventId: pollId, sourceContent: "終わった",
+                tags: [["option", "a1", "赤"], ["option", "b2", "青"], ["endsAt", "1000"]] });
+            const view = render(PostContentPreview, { model: ended });
+            expect(await view.findByText("結果 0人")).toBeTruthy();
+            expect(view.queryByRole("button", { name: "投票する" })).toBeNull();
+            cleanup();
+            setPollVoting(null);
+            const open = buildPostContentRenderModel({ kind: 1068, eventId: pollId, sourceContent: "まだ",
+                tags: [["option", "a1", "赤"], ["option", "b2", "青"]] });
+            const second = render(PostContentPreview, { model: open });
+            expect(await second.findByText("途中経過 0人")).toBeTruthy();
+            expect(second.queryByRole("button", { name: "投票する" })).toBeNull();
+        } finally {
+            setPollVotesFetcher(null);
+            setPollVoting(null);
         }
     });
 

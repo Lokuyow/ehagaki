@@ -1331,6 +1331,14 @@
       "hide_voters": "投票者を隠す",
       "voters_of": "「{option}」の投票者",
       "more_voters": "ほか {count}人"
+    },
+    "vote": {
+      "submit": "投票する",
+      "change": "投票を変更",
+      "sending": "送信中…",
+      "done": "投票しました",
+      "voted": "投票済み",
+      "failed": "投票できませんでした"
     }
   }
 }

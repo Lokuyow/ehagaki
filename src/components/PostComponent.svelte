@@ -134,6 +134,7 @@
   import { nip19 } from "nostr-tools";
   import { pollPublishService } from "../lib/pollPublishService";
   import type { PollDraft } from "../lib/tags/pollTags";
+  import type { PollVoteRequest } from "../lib/pollResults";
   import { pollQuoteAttrsFromEvent } from "../lib/pollQuote";
   import { insertPollQuote, type ResolvePollQuote } from "../lib/editor/pollQuoteExtension";
 
@@ -1163,6 +1164,34 @@
       }
     }
     return result;
+  }
+
+  /**
+   * 履歴・通知などのプレビューからアンケートに投票する（kind 1018）。
+   * 本文の編集状態には関係しないため、エディターではなく署名・送信の準備だけを確かめる。
+   */
+  export async function votePoll(request: PollVoteRequest): Promise<PostResult> {
+    const manager = postManager;
+    if (!manager || isHostOwned || isHostOwnedLiteBuild || isSwitchingAccount || !hasPostingCapability) {
+      return { success: false, error: "nostr_not_ready" };
+    }
+    const auth = authState.value;
+    const isCurrent = () =>
+      !componentDestroyed &&
+      postManager === manager &&
+      isSameAuthSession(authState.value, auth);
+    return pollPublishService.vote({
+      vote: {
+        pollId: request.pollId,
+        pollType: request.pollType,
+        optionIds: request.optionIds,
+        responses: request.responses,
+        endsAt: request.endsAt,
+      },
+      pollRelays: request.relays,
+      publisher: manager,
+      isCurrent,
+    });
   }
 
   /** 前後の文字と空白で区切って参照文字列を挿入する。 */

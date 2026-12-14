@@ -119,4 +119,42 @@ describe('PollPublishService', () => {
         const sync = fixture({ saveEvent: vi.fn(() => { throw new Error('db'); }) });
         expect((await sync.service.publish({ draft, publisher: sync.publisher, isCurrent: () => true })).success).toBe(true);
     });
+
+    describe('vote', () => {
+        const pollId = 'c'.repeat(64);
+        const vote = { pollId, pollType: 'singlechoice' as const, optionIds: ['aaa', 'bbb'], responses: ['bbb'], endsAt: null };
+
+        it('signs a kind 1018 and also sends it to the poll relays', async () => {
+            const f = fixture();
+            const result = await f.service.vote({ vote, pollRelays: ['wss://poll.example', 'javascript:alert(1)'],
+                publisher: f.publisher, isCurrent: () => true });
+            expect(result).toMatchObject({ success: true, event: { kind: 1018, pubkey: owner, content: '' } });
+            expect(result.event!.tags).toEqual([['e', pollId], ['response', 'bbb'], ['client', 'eHagaki']]);
+            expect(f.publisher.publishSignedEvent).toHaveBeenCalledWith(expect.objectContaining({
+                event: result.event, authorWriteRelaySnapshot: [relay], additionalWriteRelays: ['wss://poll.example/'] }));
+            // 投票は端末 DB に保存しない
+            expect(f.saveEvent).not.toHaveBeenCalled();
+        });
+
+        it('does not sign an invalid vote or for a public-key login', async () => {
+            const f = fixture();
+            expect((await f.service.vote({ vote: { ...vote, responses: ['zzz'] }, pollRelays: [],
+                publisher: f.publisher, isCurrent: () => true })).error).toBe('poll_vote_invalid');
+            f.authStateStore.value = auth('npub');
+            expect((await f.service.vote({ vote, pollRelays: [], publisher: f.publisher, isCurrent: () => true })).error)
+                .toBe('nostr_not_ready');
+            expect(f.signEvent).not.toHaveBeenCalled();
+        });
+
+        it('rejects a second vote while one is being sent', async () => {
+            const f = fixture();
+            const signing = createDeferred<void>();
+            f.signEvent.mockImplementationOnce(async (template) => { await signing.promise; return finalizeEvent(template, key); });
+            const first = f.service.vote({ vote, pollRelays: [], publisher: f.publisher, isCurrent: () => true });
+            expect((await f.service.vote({ vote, pollRelays: [], publisher: f.publisher, isCurrent: () => true })).error)
+                .toBe('poll_vote_busy');
+            signing.resolve();
+            expect((await first).success).toBe(true);
+        });
+    });
 });

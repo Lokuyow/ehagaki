@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
     buildPollEventTemplate,
+    buildPollVoteEventTemplate,
+    POLL_RESPONSE_KIND,
+    type PollVoteDraft,
     buildPollTags,
     generatePollOptionId,
     normalizePollOptions,
@@ -93,5 +96,28 @@ describe('buildPollEventTemplate', () => {
         expect(buildPollEventTemplate({ draft: { ...draft, question: '  ' }, pubkey: 'f'.repeat(64), relays: ['wss://a.example/'], createdAt: 1 })).toBeNull();
         const template = buildPollEventTemplate({ draft: { ...draft, durationSeconds: null }, pubkey: 'f'.repeat(64), relays: ['wss://a.example/'], createdAt: 1 });
         expect(template!.tags.some((tag) => tag[0] === 'endsAt')).toBe(false);
+    });
+});
+
+describe('buildPollVoteEventTemplate', () => {
+    const pollId = 'a'.repeat(64);
+    const base: PollVoteDraft = { pollId, pollType: 'multiplechoice', optionIds: ['x', 'y', 'z'], responses: ['z', 'x'], endsAt: 2_000 };
+
+    it('builds a kind 1018 with the poll e tag and responses in option order', () => {
+        expect(buildPollVoteEventTemplate({ vote: base, pubkey: 'b'.repeat(64), createdAt: 1_000, clientTag: ['client', 'eHagaki'] }))
+            .toEqual({ kind: POLL_RESPONSE_KIND, pubkey: 'b'.repeat(64), content: '', created_at: 1_000,
+                tags: [['e', pollId], ['response', 'x'], ['response', 'z'], ['client', 'eHagaki']] });
+    });
+
+    it('rejects unknown options, multiple answers to a single choice poll, empty votes, bad ids and late votes', () => {
+        const build = (vote: Partial<PollVoteDraft>, createdAt = 1_000) =>
+            buildPollVoteEventTemplate({ vote: { ...base, ...vote }, pubkey: 'b'.repeat(64), createdAt });
+        expect(build({ responses: ['x', 'nope'] })).toBeNull();
+        expect(build({ pollType: 'singlechoice', responses: ['x', 'y'] })).toBeNull();
+        expect(build({ pollType: 'singlechoice', responses: ['y'] })?.tags).toEqual([['e', pollId], ['response', 'y']]);
+        expect(build({ responses: [] })).toBeNull();
+        expect(build({ pollId: 'zz' })).toBeNull();
+        expect(build({}, 2_001)).toBeNull();
+        expect(build({ endsAt: null }, 9_999)).not.toBeNull();
     });
 });
