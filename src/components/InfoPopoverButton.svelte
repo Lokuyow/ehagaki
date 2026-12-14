@@ -70,7 +70,7 @@
         background: var(--dialog-bg, #fff);
         color: var(--text, #000);
         border: 1px solid var(--border, #ccc);
-        border-radius: 8px;
+        border-radius: 6px;
         box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
         padding: 10px 12px;
         max-width: 320px;

@@ -162,7 +162,7 @@ function showEhagakiDatabaseGateNotice(
     notice.style.right = "16px";
     notice.style.bottom = "16px";
     notice.style.padding = "12px 16px";
-    notice.style.borderRadius = "12px";
+    notice.style.borderRadius = "6px";
     notice.style.background = "var(--dialog-bg, #fff)";
     notice.style.color = "var(--text, #111)";
     notice.style.boxShadow = "0 8px 24px rgba(0, 0, 0, 0.28)";

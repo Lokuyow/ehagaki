@@ -695,7 +695,7 @@
         min-height: 40px;
         padding: 6px 4px;
         border: 1px solid var(--border-hr);
-        border-radius: 8px;
+        border-radius: 6px;
         background: transparent;
         color: var(--text);
         font: inherit;
@@ -735,7 +735,7 @@
         box-sizing: border-box;
         padding: 8px;
         border: 1px solid var(--border-hr);
-        border-radius: 8px;
+        border-radius: 6px;
         background: var(--dialog-bg);
         color: var(--text);
         font: inherit;

@@ -849,7 +849,7 @@
 
     .destination-form {
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: 6px;
         padding: 10px;
         display: flex;
         flex-direction: column;
@@ -912,7 +912,7 @@
         overflow: auto;
         padding: 4px;
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: 6px;
         background: var(--dialog-bg);
         color: var(--text);
         box-shadow: 0 6px 20px rgb(0 0 0 / 18%);

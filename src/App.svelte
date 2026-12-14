@@ -3038,7 +3038,7 @@
     width: min(480px, calc(100vw - 24px));
   }
   .nosskey-notice {
-    border-radius: 8px;
+    border-radius: 6px;
     box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
   }
   .nosskey-shared-upload {
@@ -3051,7 +3051,7 @@
     color: var(--text);
     background: var(--dialog-bg);
     border: 1px solid var(--btn-border);
-    border-radius: 8px;
+    border-radius: 6px;
     box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
   }
   .nosskey-shared-upload .upload-icon {

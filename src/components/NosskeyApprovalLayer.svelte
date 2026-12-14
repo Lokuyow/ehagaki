@@ -116,7 +116,7 @@
         width: min(420px, calc(100vw - 24px));
         height: min(560px, calc(100dvh - 100px));
         border: 0;
-        border-radius: 12px;
+        border-radius: 6px;
         background: var(--frame-background);
     }
     .nosskey-close {

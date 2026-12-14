@@ -653,7 +653,7 @@
         height: 100%;
         padding: 6px 12px;
         border: 1px solid var(--border, #ccc);
-        border-radius: 10px;
+        border-radius: 6px;
         color: var(--text, #111);
         font: inherit;
         cursor: pointer;
@@ -687,7 +687,7 @@
         display: flex;
         flex-direction: column;
         width: 100%;
-        border-radius: 12px;
+        border-radius: 6px;
         border: 1px solid var(--border-hr);
         background: var(--bg-input);
         overflow: hidden;

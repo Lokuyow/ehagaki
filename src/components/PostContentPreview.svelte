@@ -342,7 +342,7 @@
         box-sizing: border-box;
         padding: 10px 12px;
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: 6px;
         background: color-mix(in srgb, var(--dialog-bg), var(--border-hr) 16%);
         color: var(--text);
     }

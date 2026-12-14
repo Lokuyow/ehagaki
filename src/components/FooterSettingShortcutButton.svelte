@@ -311,7 +311,7 @@
         max-inline-size: min(var(--bits-popover-content-available-width, 100vw), calc(100vw - 16px));
         padding: 12px;
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: 6px;
         background: var(--dialog-bg);
         color: var(--text);
         box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
