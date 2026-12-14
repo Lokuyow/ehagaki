@@ -209,9 +209,10 @@ Host-owned Lite は host が提供した optional feature だけを表示しま�
 操作は表示されず、空または未設定の custom emoji catalog では custom emoji ボタンと picker は表示されません。
 `setCustomEmojis([])` は開いている picker も閉じ、後から non-empty catalog を設定すると再び利用できます。
 `contentWarningEnabled: true` と `hashtagPinEnabled: true` はそれぞれ Content Warning と hashtag pin の
-UI・状態・出力後処理を有効にします。未指定または `false` の場合は無効で、以前の mount から共有 store に
-残った状態も Lite の出力へ持ち越しません。hashtag pin が無効でも、本文の通常 hashtag 解析と
-composer-owned `t` tag は維持されます。
+UI・状態・出力後処理を有効にします。hashtag pin は KeyboardButtonBar ではなく、エディター内のハッシュタグに
+キャレットを置いたときに出る固定ボタンからハッシュタグごとに切り替え、固定したものだけを出力後の本文へ残します。
+未指定または `false` の場合は無効で、以前の mount から共有 store に残った状態も Lite の出力へ持ち越しません。
+hashtag pin が無効でも、本文の通常 hashtag 解析と composer-owned `t` tag は維持されます。
 
 `keyboardButtonBarEnabled` は Host-owned Lite の KeyboardButtonBar 全体を表示するかどうかを指定します。
 既定値は `true` で、`false` にすると投稿、画像選択、custom emoji、Content Warning、hashtag pin のバー内

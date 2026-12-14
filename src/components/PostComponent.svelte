@@ -128,7 +128,12 @@
     getHashtagDataSnapshot,
     hashtagPinStore,
     imageSizeMapStore,
+    selectPinnedHashtags,
   } from "../stores/tagsStore.svelte";
+  import HashtagPinPopover from "./HashtagPinPopover.svelte";
+  import { nip19 } from "nostr-tools";
+  import { pollPublishService } from "../lib/pollPublishService";
+  import type { PollDraft } from "../lib/tags/pollTags";
 
   interface Props {
     rxNostr?: RxNostr;
@@ -183,6 +188,9 @@
   const isHostOwned =
     isHostOwnedLiteBuild && (() => Boolean(hostOwnedConfig))();
   let mediaEnabled = $derived(!isHostOwned || !!hostOwnedConfig?.uploadMedia);
+  let hashtagPinEnabled = $derived(
+    !isHostOwned || hostOwnedConfig?.hashtagPinEnabled === true,
+  );
   let isUploading = $derived(editorState.isUploading);
   let canPost = $derived(editorState.canPost);
   let showEditorSubmitButton = $derived(
@@ -1104,6 +1112,65 @@
     ]);
   }
 
+  /**
+   * NIP-88 アンケート (kind 1068) を発行し、成功したら nostr:nevent をキャレット位置に挿入する。
+   * 本文 (kind 1) は通常どおり投稿され、q タグは本文中の nevent から付与される。
+   */
+  export async function publishPoll(draft: PollDraft): Promise<PostResult> {
+    const manager = postManager;
+    if (!manager || isHostOwned || isHostOwnedLiteBuild || !canSendNormalPost()) {
+      return { success: false, error: "nostr_not_ready" };
+    }
+    const editorInstance = currentEditor;
+    // 引用を挿入できない状態で発行すると、本文から参照されないアンケートだけが公開されるため先に止める
+    if (
+      !editorInstance ||
+      editorInstance.isDestroyed ||
+      isEditorMutationBlocked() ||
+      reactionComposerState.value
+    ) {
+      return { success: false, error: "nostr_not_ready" };
+    }
+    const auth = authState.value;
+    const isCurrent = () =>
+      !componentDestroyed &&
+      postManager === manager &&
+      isSameAuthSession(authState.value, auth);
+    const result = await pollPublishService.publish({ draft, publisher: manager, isCurrent });
+    if (!result.success || !result.event) return result;
+    const nevent = nip19.neventEncode({
+      id: result.event.id,
+      relays: (result.acceptedRelays ?? []).slice(0, 3),
+      author: result.event.pubkey,
+      kind: result.event.kind,
+    });
+    if (
+      editorInstance &&
+      !editorInstance.isDestroyed &&
+      currentEditor === editorInstance &&
+      !isEditorMutationBlocked()
+    ) {
+      insertInlineReference(editorInstance, `nostr:${nevent}`);
+    }
+    return result;
+  }
+
+  /** 前後の文字と空白で区切って参照文字列を挿入する。 */
+  function insertInlineReference(editor: TipTapEditor, text: string): void {
+    const { state } = editor;
+    const { from, to } = state.selection;
+    const before = from > 1 ? state.doc.textBetween(from - 1, from, "\n", "\n") : "";
+    const after = to < state.doc.content.size - 1 ? state.doc.textBetween(to, to + 1, "\n", "\n") : "";
+    const prefix = before && !/\s/.test(before) ? " " : "";
+    const suffix = after && /\s/.test(after) ? "" : " ";
+    editor
+      .chain()
+      .focus()
+      .insertContentAt({ from, to }, `${prefix}${text}${suffix}`)
+      .scrollIntoView()
+      .run();
+  }
+
   export function insertLineBreak(): void {
     if (!currentEditor || isEditorMutationBlocked()) return;
     revealToolbarCaret();
@@ -1418,9 +1485,10 @@
     }
     if (currentEditor) {
       const pinnedHashtags =
-        hostOwnedConfig?.hashtagPinEnabled === true && hashtagPinStore.value
-          ? [...getHashtagDataSnapshot().hashtags]
+        hostOwnedConfig?.hashtagPinEnabled === true
+          ? selectPinnedHashtags(getHashtagDataSnapshot().hashtags)
           : [];
+      hashtagPinStore.replace(pinnedHashtags);
       currentEditor.chain().clearContent().run();
       contentWarningStore.reset();
       contentWarningReasonStore.reset();
@@ -1625,6 +1693,11 @@
     {#if editor && currentEditor}
       <!-- svelte-tiptap の Editor 型差異を回避するためここでは any キャスト -->
       <EditorContent editor={currentEditor as any} class="editor-content" />
+      <HashtagPinPopover
+        editor={currentEditor}
+        enabled={hashtagPinEnabled}
+        disabled={postStatus.sending || submittedCompositionReadOnly}
+      />
     {/if}
     {#if showEditorSubmitButton}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1955,6 +2028,26 @@
       padding: 2px 4px;
       border-radius: 4px;
       word-break: break-all;
+    }
+
+    /* 下辺の角丸を消し、固定中の下線を端までまっすぐにする */
+    :global(.hashtag.pinned) {
+      box-shadow: inset 0 -2px 0 var(--theme);
+      border-end-start-radius: 0;
+      border-end-end-radius: 0;
+    }
+
+    /* 入力中のサジェスト装飾で分割された span を1つのハッシュタグとしてつなげる */
+    :global(.hashtag.hashtag-split-head) {
+      padding-inline-end: 0;
+      border-start-end-radius: 0;
+      border-end-end-radius: 0;
+    }
+
+    :global(.hashtag.hashtag-split-tail) {
+      padding-inline-start: 0;
+      border-start-start-radius: 0;
+      border-end-start-radius: 0;
     }
 
     :global(.preview-link) {

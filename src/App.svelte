@@ -54,6 +54,7 @@
   import ImageFullscreen from "./components/ImageFullscreen.svelte";
   import type PostComponentType from "./components/PostComponent.svelte";
   import ReplyQuotePreview from "./components/ReplyQuotePreview.svelte";
+  import PollDialog from "./components/PollDialog.svelte";
   import QuotePreviewList from "./components/QuotePreviewList.svelte";
   import { useEventQuotePreviews } from "./lib/hooks/useEventQuotePreviews.svelte";
   import { stripPostHistoryInlineQuoteUrisForDisplay } from "./lib/postHistoryQuoteUtils";
@@ -925,6 +926,14 @@
       !!replyQuoteState.value.reply ||
       replyQuoteState.value.quotes.length > 0,
   );
+  // NIP-88 アンケートは作成時に kind 1068 を発行するため、投稿できる状態でだけ開ける。
+  // リアクション入力中は本文に引用を挿入できないので除外する
+  let pollDisabled = $derived(
+    !hasPostingCapability ||
+      editorState.postStatus.sending ||
+      !!reactionComposerState.value,
+  );
+  let pollDialogOpen = $state(false);
   // AccountManager初期化
   // 単体ページではタブごとに使用中アカウントを持つ(埋め込み時は保存先が親や名前空間に委ねられるため共有のまま)
   const accountManager = new AccountManager({
@@ -2675,7 +2684,16 @@
         mediaEnabled={true}
         customEmojiEnabled={isAuthenticated && !isPublicKeyLogin}
         onCustomEmojiPickerOpenChange={(open) => (customEmojiPickerOpen = open)}
+        pollAvailable={true}
+        {pollDisabled}
+        onOpenPollDialog={() => (pollDialogOpen = true)}
       />
+      {#if pollDialogOpen}
+        <PollDialog
+          bind:open={pollDialogOpen}
+          onSubmit={(draft) => postComponentRef?.publishPoll(draft) ?? Promise.resolve(undefined)}
+        />
+      {/if}
       {#if showNosskeyNotice || showSharedUpload}
         <div class="nosskey-floating">
           {#if showNosskeyNotice}

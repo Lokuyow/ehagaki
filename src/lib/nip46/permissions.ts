@@ -14,6 +14,7 @@
  * - sign_event:1111 — NIP-22 comment
  * - sign_event:5 — NIP-09 Event Deletion Request（投稿削除リクエスト）
  * - sign_event:42 — NIP-28 チャンネルメッセージ（パブリックチャット投稿）
+ * - sign_event:1068 — NIP-88 Poll（アンケート投稿）
  * - sign_event:10063 — BUD-03 Blossom server list（アップロード先 publish）
  * - sign_event:10096 — NIP-96 File Server Preference（アップロード先 publish）
  * - sign_event:22242 — NIP-42 Relay Authentication（リレー認証）
@@ -31,6 +32,7 @@ export const NIP46_REQUESTED_PERMISSIONS = [
     'sign_event:1111',
     'sign_event:5',
     'sign_event:42',
+    'sign_event:1068',
     'sign_event:10063',
     'sign_event:10096',
     'sign_event:22242',

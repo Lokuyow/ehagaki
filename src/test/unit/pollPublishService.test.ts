@@ -1,0 +1,85 @@
+import { describe, expect, it, vi } from 'vitest';
+
+// Fixtures here sign with placeholder keys that derive to no account.
+vi.mock('../../lib/auth/sessionSecretKey', () => import('../sessionSecretKeyPlaceholder'));
+import { finalizeEvent, generateSecretKey, getPublicKey, type EventTemplate } from 'nostr-tools';
+import { PollPublishService } from '../../lib/pollPublishService';
+import { POLL_KIND, type PollDraft } from '../../lib/tags/pollTags';
+import { createDeferred } from '../deferredTestUtils';
+import { MockKeyManager } from '../helpers';
+import type { AuthState } from '../../lib/types';
+
+const key = generateSecretKey();
+const owner = getPublicKey(key);
+const relay = 'wss://author.example/';
+const auth = (type: AuthState['type'] = 'nip07'): AuthState => ({ type, isAuthenticated: true, pubkey: owner,
+    npub: '', nprofile: '', isValid: true, isInitialized: true });
+const draft: PollDraft = {
+    question: '好きな色は？',
+    options: [{ id: 'aaa', label: '赤' }, { id: 'bbb', label: '青' }],
+    pollType: 'multiplechoice',
+    durationSeconds: 60,
+};
+
+function fixture(overrides: ConstructorParameters<typeof PollPublishService>[0] = {}) {
+    const authStateStore = { value: auth() };
+    const signEvent = vi.fn(async (template: EventTemplate) => finalizeEvent(template, key));
+    const publisher = {
+        captureAuthorWriteRelays: vi.fn((): readonly string[] => [relay]),
+        publishSignedEvent: vi.fn(async () => ({ success: true, acceptedRelays: [relay] })),
+    };
+    const service = new PollPublishService({ authStateStore, getNip07Signer: () => ({ signEvent }),
+        keyManager: new MockKeyManager('fixture', null, true), getClientTag: () => ['client', 'eHagaki'],
+        now: () => 2_000_000, ...overrides });
+    return { service, signEvent, publisher, authStateStore };
+}
+
+describe('PollPublishService', () => {
+    it('kind 1068 を署名し、書き込みリレーへ発行する', async () => {
+        const f = fixture();
+        const result = await f.service.publish({ draft, publisher: f.publisher, isCurrent: () => true });
+        expect(result).toMatchObject({ success: true, acceptedRelays: [relay], event: { kind: POLL_KIND, pubkey: owner, content: '好きな色は？' } });
+        expect(result.event!.tags).toEqual([
+            ['option', 'aaa', '赤'], ['option', 'bbb', '青'], ['relay', relay],
+            ['polltype', 'multiplechoice'], ['endsAt', '2060'], ['client', 'eHagaki'],
+        ]);
+        expect(f.publisher.publishSignedEvent).toHaveBeenCalledWith(expect.objectContaining({
+            event: result.event, sessionPubkey: owner, authorWriteRelaySnapshot: [relay] }));
+    });
+
+    it('書き込みリレーが無ければ署名しない', async () => {
+        const f = fixture();
+        f.publisher.captureAuthorWriteRelays.mockReturnValue([]);
+        expect(await f.service.publish({ draft, publisher: f.publisher, isCurrent: () => true }))
+            .toEqual({ success: false, error: 'no_write_relays' });
+        expect(f.signEvent).not.toHaveBeenCalled();
+    });
+
+    it('不正な入力や公開鍵ログインでは署名しない', async () => {
+        const f = fixture();
+        expect((await f.service.publish({ draft: { ...draft, question: ' ' }, publisher: f.publisher, isCurrent: () => true })).error)
+            .toBe('poll_invalid');
+        f.authStateStore.value = auth('npub');
+        expect((await f.service.publish({ draft, publisher: f.publisher, isCurrent: () => true })).error).toBe('nostr_not_ready');
+        expect(f.signEvent).not.toHaveBeenCalled();
+    });
+
+    it('署名中にセッションが変わったら発行しない', async () => {
+        const f = fixture();
+        let current = true;
+        f.signEvent.mockImplementationOnce(async (template) => { current = false; return finalizeEvent(template, key); });
+        expect((await f.service.publish({ draft, publisher: f.publisher, isCurrent: () => current })).error).toBe('poll_stale');
+        expect(f.publisher.publishSignedEvent).not.toHaveBeenCalled();
+    });
+
+    it('発行中の二重送信を拒否し、完了後は再び送れる', async () => {
+        const f = fixture();
+        const signing = createDeferred<void>();
+        f.signEvent.mockImplementationOnce(async (template) => { await signing.promise; return finalizeEvent(template, key); });
+        const first = f.service.publish({ draft, publisher: f.publisher, isCurrent: () => true });
+        expect((await f.service.publish({ draft, publisher: f.publisher, isCurrent: () => true })).error).toBe('poll_busy');
+        signing.resolve();
+        expect((await first).success).toBe(true);
+        expect((await f.service.publish({ draft, publisher: f.publisher, isCurrent: () => true })).success).toBe(true);
+    });
+});

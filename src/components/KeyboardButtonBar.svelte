@@ -7,7 +7,6 @@
     import {
         contentWarningStore,
         contentWarningReasonStore,
-        hashtagPinStore,
     } from "../stores/tagsStore.svelte";
     import { editorState, submitPost } from "../stores/editorStore.svelte";
     import { preventKeyboardFocusChange } from "../lib/utils/keyboardFocusUtils";
@@ -27,7 +26,11 @@
         customEmojiEnabled?: boolean;
         customEmojiAvailable?: boolean;
         contentWarningAvailable?: boolean;
-        hashtagPinAvailable?: boolean;
+        /** NIP-88 アンケート作成ボタンを表示するか */
+        pollAvailable?: boolean;
+        /** 投稿できない状態などでアンケートを作成できない場合 */
+        pollDisabled?: boolean;
+        onOpenPollDialog?: () => void;
     }
 
     interface TooltipButtonConfig {
@@ -56,7 +59,9 @@
         customEmojiEnabled = true,
         customEmojiAvailable = true,
         contentWarningAvailable = true,
-        hashtagPinAvailable = true,
+        pollAvailable = false,
+        pollDisabled = false,
+        onOpenPollDialog,
     }: Props = $props();
 
     // エディタ状態を取得
@@ -112,14 +117,6 @@
             // disabledになった時はreasonをクリア
             contentWarningReasonStore.reset();
         }
-    }
-
-    // ハッシュタグピン留め状態を取得
-    let hashtagPinActive = $derived(hashtagPinStore.value);
-
-    // ハッシュタグピン留めトグル
-    function toggleHashtagPin() {
-        hashtagPinStore.toggle();
     }
 
     // 長押し投稿（タッチ操作）
@@ -207,15 +204,8 @@
     ></div>
 {/snippet}
 
-{#snippet hashtagPinIcon()}
-    <div class="hashtag-pin-group">
-        <div class="hashtag-icon svg-icon"></div>
-        {#if hashtagPinActive}
-            <div class="thumbtack-icon svg-icon"></div>
-        {:else}
-            <div class="thumbtack-slash-icon svg-icon"></div>
-        {/if}
-    </div>
+{#snippet pollIcon()}
+    <div class="poll-icon svg-icon"></div>
 {/snippet}
 
 <div class="footer-button-bar" data-long-pressing={longPress.ringVisible}>
@@ -373,16 +363,16 @@
                     contentWarningIcon,
                 )}
             {/if}
-            {#if hashtagPinAvailable}
+            {#if pollAvailable}
                 {@render tooltipButton(
                     {
-                        tooltip: $_("keyboardButtonBar.hashtag_pin_tooltip"),
-                        ariaLabel: $_("keyboardButtonBar.hashtag_pin_toggle"),
-                        onClick: toggleHashtagPin,
-                        selected: hashtagPinActive,
-                        pressed: hashtagPinActive,
+                        tooltip: $_("keyboardButtonBar.poll_tooltip"),
+                        ariaLabel: $_("keyboardButtonBar.poll"),
+                        onClick: () => onOpenPollDialog?.(),
+                        className: "poll-button",
+                        disabled: pollDisabled,
                     },
-                    hashtagPinIcon,
+                    pollIcon,
                 )}
             {/if}
         </div>
@@ -472,33 +462,8 @@
             --svg: var(--danger);
         }
 
-        .hashtag-pin-group {
-            display: flex;
-            align-items: center;
-
-            .hashtag-icon {
-                mask-image: url("/icons/tag_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-                width: 26px;
-                height: 26px;
-                margin-inline-end: -4px;
-            }
-
-            .thumbtack-icon {
-                mask-image: url("/icons/keep_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-                width: 26px;
-                height: 26px;
-            }
-
-            .thumbtack-slash-icon {
-                mask-image: url("/icons/keep_off_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-                width: 26px;
-                height: 26px;
-            }
-        }
-
-        :global(.selected .hashtag-pin-group .hashtag-icon),
-        :global(.selected .hashtag-pin-group .thumbtack-icon) {
-            --svg: var(--theme);
+        .poll-icon {
+            mask-image: url("/icons/insert_chart_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
         }
     }
 

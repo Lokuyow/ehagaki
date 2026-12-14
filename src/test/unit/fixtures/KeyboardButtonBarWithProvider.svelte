@@ -5,11 +5,26 @@
     interface Props {
         showPostButton?: boolean;
         postLoading?: boolean;
+        pollAvailable?: boolean;
+        pollDisabled?: boolean;
+        onOpenPollDialog?: () => void;
     }
 
-    let { showPostButton = true, postLoading }: Props = $props();
+    let {
+        showPostButton = true,
+        postLoading,
+        pollAvailable = false,
+        pollDisabled = false,
+        onOpenPollDialog,
+    }: Props = $props();
 </script>
 
 <Tooltip.Provider>
-    <KeyboardButtonBar {showPostButton} {postLoading} />
+    <KeyboardButtonBar
+        {showPostButton}
+        {postLoading}
+        {pollAvailable}
+        {pollDisabled}
+        {onOpenPollDialog}
+    />
 </Tooltip.Provider>

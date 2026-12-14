@@ -13,7 +13,7 @@ import type { Editor as TipTapEditor } from "@tiptap/core";
 import { keyManager } from "./appAuthSession";
 import { authState } from "../stores/authStore.svelte";
 import { mediaFreePlacementStore } from "../stores/uploadStore.svelte";
-import { hashtagDataStore, getHashtagDataSnapshot, contentWarningStore, contentWarningReasonStore, hashtagPinStore } from "../stores/tagsStore.svelte";
+import { hashtagDataStore, getHashtagDataSnapshot, contentWarningStore, contentWarningReasonStore, hashtagPinStore, selectPinnedHashtags } from "../stores/tagsStore.svelte";
 import { createImetaTag } from "./tags/imetaTag";
 import { buildClientTag } from "./tags/clientTag";
 import { extractPostContentWithEmojiTags, type ExtractedPostContent } from "./utils/editorDocumentUtils";
@@ -1493,11 +1493,13 @@ export class PostManager {
   }
 
   clearContentAfterSuccess(editor: TipTapEditor): void {
-    // ピン留めON時: エディタクリア前にハッシュタグを保存
-    const pinEnabled = this.deps.hashtagPinStore!.value;
-    const hashtags = pinEnabled
-      ? this.getHashtagArrays(this.deps.hashtagStore).hashtags
-      : [];
+    // 固定中のハッシュタグのうち、今回の投稿に含まれていたものだけを残す
+    const pinStore = this.deps.hashtagPinStore!;
+    const hashtags = selectPinnedHashtags(
+      this.getHashtagArrays(this.deps.hashtagStore).hashtags,
+      pinStore,
+    );
+    pinStore.replace(hashtags);
 
     this.applyEmptyStateToEditor(editor);
     this.deps.contentWarningStore!.reset(); // Content Warningもリセット
@@ -1505,8 +1507,8 @@ export class PostManager {
     // ギャラリーモード: ギャラリーもクリア
     this.deps.mediaGalleryStore!.clearAll();
 
-    // ピン留めON+ハッシュタグがある場合: エディタにハッシュタグを復元
-    if (pinEnabled && hashtags.length > 0) {
+    // 固定ハッシュタグがある場合: エディタに復元
+    if (hashtags.length > 0) {
       const hashtagText = ' ' + hashtags.map(h => '#' + h).join(' ');
       editor.commands.insertContent(hashtagText);
     }

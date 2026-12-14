@@ -973,8 +973,8 @@
     "upload_image_tooltip": "Upload media",
     "custom_emoji": "Custom emoji",
     "post_tooltip": "Post",
-    "hashtag_pin_toggle": "Toggle hashtag pin",
-    "hashtag_pin_tooltip": "Keep hashtags after posting"
+    "poll": "Poll",
+    "poll_tooltip": "Create a poll"
   },
   "customEmoji": {
     "search_label": "Search custom emoji",
@@ -1275,5 +1275,42 @@
     "partialFailure": "Notifications could not be fully loaded. Please try again.",
     "targetUnavailable": "The original post is unavailable",
     "repost": "Repost"
+  },
+  "hashtagPin": {
+    "pin": "Pin #{hashtag}",
+    "unpin": "Unpin #{hashtag}",
+    "pin_tooltip": "Keep this hashtag after posting",
+    "unpin_tooltip": "Don't keep after posting",
+    "delete": "Delete #{hashtag}",
+    "delete_tooltip": "Delete this hashtag"
+  },
+  "poll": {
+    "title": "Poll",
+    "description": "Enter a question and options to publish a poll and insert a quote of it into your post",
+    "question_label": "Question",
+    "question_placeholder": "Enter a question",
+    "options_label": "Options",
+    "option_placeholder": "Option {number}",
+    "remove_option": "Remove option {number}",
+    "add_option": "Add option",
+    "type_label": "Answer type",
+    "type_single": "Single choice",
+    "type_multiple": "Multiple choice",
+    "duration_label": "Duration",
+    "duration": {
+      "none": "None",
+      "1h": "1 hour",
+      "1d": "1 day",
+      "3d": "3 days",
+      "7d": "7 days"
+    },
+    "create": "Create and insert",
+    "creating": "Creating…",
+    "error": {
+      "question_required": "Enter a question",
+      "options_required": "Enter at least two options",
+      "no_write_relays": "No write relays are configured",
+      "failed": "Couldn't create the poll"
+    }
   }
 }

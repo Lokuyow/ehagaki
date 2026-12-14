@@ -18,6 +18,13 @@ import type { ContentTrackingOptions } from '../types';
 import { mediaFreePlacementStore } from '../../stores/uploadStore.svelte';
 import { mediaGalleryStore } from '../../stores/mediaGalleryStore.svelte';
 import { generateMediaItemId } from '../utils/appUtils';
+import { hashtagPinStore } from '../../stores/tagsStore.svelte';
+import { HASHTAG_SUGGESTION_PLUGIN_KEY } from './hashtagSuggestionPluginKey';
+import type { EditorState } from '@tiptap/pm/state';
+
+/** ハッシュタグ固定の変更で装飾だけを再計算させる transaction meta（doc は変えない）。 */
+export const HASHTAG_PIN_CHANGED_META = 'hashtag-pin-changed';
+export const HASHTAG_PINNED_CLASS = 'pinned';
 
 const CONTENT_TRACKING_META_KEY = 'content-tracking-normalized';
 
@@ -32,20 +39,66 @@ interface TextBlockRange {
  * ハッシュタグのデコレーション（装飾）を生成する関数
  * ProseMirror DecorationSet: ドキュメント内の範囲にスタイル/属性を適用
  */
+function getHashtagDecorationAttrs(hashtag: string): { class: string } {
+    return {
+        class: hashtagPinStore.has(hashtag)
+            ? `${CONTENT_TRACKING_CONFIG.HASHTAG_CLASS} ${HASHTAG_PINNED_CLASS}`
+            : CONTENT_TRACKING_CONFIG.HASHTAG_CLASS,
+    };
+}
+
+const HASHTAG_SPLIT_HEAD_CLASS = 'hashtag-split-head';
+const HASHTAG_SPLIT_TAIL_CLASS = 'hashtag-split-tail';
+
+/**
+ * 入力中のハッシュタグはサジェストの inline 装飾（'#' 〜キャレット）と重なり、
+ * ProseMirror が1つのハッシュタグを複数の span に分割して描画する。
+ * 分割位置で内側の余白・角丸を消せるよう、同じ境界で装飾を分けて目印の class を付ける。
+ */
+function splitHashtagDecorationsAtSuggestion(state: EditorState, decoSet: DecorationSet): DecorationSet {
+    const suggestion = HASHTAG_SUGGESTION_PLUGIN_KEY.getState(state) as
+        | { active?: boolean; range?: { from: number; to: number } }
+        | undefined;
+    if (!suggestion?.active || !suggestion.range) return decoSet;
+    const { from: suggestionFrom, to: suggestionTo } = suggestion.range;
+
+    const targets = decoSet.find(suggestionFrom, suggestionTo).filter((deco) =>
+        (deco.from < suggestionFrom && suggestionFrom < deco.to)
+        || (deco.from < suggestionTo && suggestionTo < deco.to)
+    );
+    if (targets.length === 0) return decoSet;
+
+    const replacements: Decoration[] = [];
+    for (const deco of targets) {
+        const hashtag = state.doc.textBetween(deco.from + 1, deco.to);
+        const baseClass = getHashtagDecorationAttrs(hashtag).class;
+        const points = [deco.from, suggestionFrom, suggestionTo, deco.to]
+            .filter((pos, index, all) => pos >= deco.from && pos <= deco.to && all.indexOf(pos) === index)
+            .sort((a, b) => a - b);
+        for (let i = 0; i < points.length - 1; i += 1) {
+            const classes = [baseClass];
+            if (i < points.length - 2) classes.push(HASHTAG_SPLIT_HEAD_CLASS);
+            if (i > 0) classes.push(HASHTAG_SPLIT_TAIL_CLASS);
+            replacements.push(Decoration.inline(points[i], points[i + 1], { class: classes.join(' ') }));
+        }
+    }
+    return decoSet.remove(targets).add(state.doc, replacements);
+}
+
 function createHashtagDecorations(doc: PMNode): DecorationSet {
     const ranges = getHashtagRangesFromDoc(doc);
-    const decorations = ranges.map(({ from, to }) =>
-        Decoration.inline(from, to, { class: CONTENT_TRACKING_CONFIG.HASHTAG_CLASS })
+    const decorations = ranges.map(({ from, to, hashtag }) =>
+        Decoration.inline(from, to, getHashtagDecorationAttrs(hashtag))
     );
     return DecorationSet.create(doc, decorations);
 }
 
 function createHashtagDecorationsForTextBlock(block: TextBlockRange): Decoration[] {
-    return getHashtagRangesFromDoc(block.node).map(({ from, to }) =>
+    return getHashtagRangesFromDoc(block.node).map(({ from, to, hashtag }) =>
         Decoration.inline(
             block.pos + 1 + from,
             block.pos + 1 + to,
-            { class: CONTENT_TRACKING_CONFIG.HASHTAG_CLASS }
+            getHashtagDecorationAttrs(hashtag)
         )
     );
 }
@@ -483,6 +536,10 @@ export const ContentTrackingExtension = Extension.create<ContentTrackingOptions>
                     state: {
                         init: (_, { doc }) => createHashtagDecorations(doc),
                         apply(tr, oldDecoSet, oldState, newState) {
+                            // 固定状態の変更: doc は同じなので装飾だけを全体再計算
+                            if (tr.getMeta(HASHTAG_PIN_CHANGED_META)) {
+                                return createHashtagDecorations(tr.doc);
+                            }
                             // ドキュメント変更時のみ再計算
                             if (!tr.docChanged) {
                                 return oldDecoSet.map(tr.mapping, tr.doc);
@@ -522,7 +579,8 @@ export const ContentTrackingExtension = Extension.create<ContentTrackingOptions>
                     },
                     props: {
                         decorations(state) {
-                            return this.getState(state);
+                            const decoSet = this.getState(state);
+                            return decoSet ? splitHashtagDecorationsAtSuggestion(state, decoSet) : decoSet;
                         }
                     }
                 })

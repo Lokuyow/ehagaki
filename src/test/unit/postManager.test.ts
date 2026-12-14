@@ -437,11 +437,16 @@ describe('PostManager editor state helpers', () => {
             expect(mockDeps.mediaGalleryStore?.clearAll).toHaveBeenCalled();
         });
 
-        it('ピン留めON+注入された hashtagStore にハッシュタグがある場合: クリア後に復元する', () => {
-            mockDeps.hashtagPinStore = { value: true };
+        it('固定中のハッシュタグのうち投稿に含まれたものだけを復元し、固定集合も絞り込む', () => {
+            const pinned = new Set(['test', 'hello', 'removed']);
+            const replace = vi.fn((values: readonly string[]) => {
+                pinned.clear();
+                values.forEach((value) => pinned.add(value.toLowerCase()));
+            });
+            mockDeps.hashtagPinStore = { has: (tag) => pinned.has(tag.toLowerCase()), replace };
             mockDeps.hashtagStore = {
-                hashtags: ['test', 'hello'],
-                tags: [['t', 'test'], ['t', 'hello']],
+                hashtags: ['Test', 'other', 'hello'],
+                tags: [['t', 'test'], ['t', 'other'], ['t', 'hello']],
             };
             manager = new PostManager(undefined, mockDeps);
 
@@ -449,13 +454,15 @@ describe('PostManager editor state helpers', () => {
             manager.clearContentAfterSuccess(mockEditor.editor);
 
             expect(mockEditor.clearContent).toHaveBeenCalled();
-            expect(mockEditor.insertContent).toHaveBeenCalledWith(' #test #hello');
+            expect(mockEditor.insertContent).toHaveBeenCalledWith(' #Test #hello');
+            expect(replace).toHaveBeenCalledWith(['Test', 'hello']);
+            expect([...pinned]).toEqual(['test', 'hello']);
             expect(mockEditor.editor.commands.setTextSelection).toHaveBeenCalledWith(1);
             expect(mockEditor.focus).not.toHaveBeenCalled();
         });
 
-        it('ピン留めON+ハッシュタグなしの場合: insertContentを呼ばない', () => {
-            mockDeps.hashtagPinStore = { value: true };
+        it('固定中のハッシュタグが投稿に無い場合: insertContentを呼ばない', () => {
+            mockDeps.hashtagPinStore = { has: () => true, replace: vi.fn() };
             manager = new PostManager(undefined, mockDeps);
             hashtagDataStore.hashtags = [];
 

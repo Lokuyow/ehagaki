@@ -973,8 +973,8 @@
     "upload_image_tooltip": "メディアアップロード",
     "custom_emoji": "カスタム絵文字",
     "post_tooltip": "投稿",
-    "hashtag_pin_toggle": "ハッシュタグピン留め切り替え",
-    "hashtag_pin_tooltip": "ハッシュタグを保持"
+    "poll": "アンケート",
+    "poll_tooltip": "アンケートを作成"
   },
   "customEmoji": {
     "search_label": "カスタム絵文字検索",
@@ -1275,5 +1275,42 @@
     "partialFailure": "通知の読み込みが完了しませんでした。再試行してください。",
     "targetUnavailable": "元の投稿を表示できません",
     "repost": "リポスト"
+  },
+  "hashtagPin": {
+    "pin": "#{hashtag} を固定",
+    "unpin": "#{hashtag} の固定を解除",
+    "pin_tooltip": "投稿後もこのハッシュタグを残す",
+    "unpin_tooltip": "投稿後に残さない",
+    "delete": "#{hashtag} を削除",
+    "delete_tooltip": "このハッシュタグを削除"
+  },
+  "poll": {
+    "title": "アンケート",
+    "description": "質問と選択肢を入力すると、アンケートを作成して本文に引用を挿入します",
+    "question_label": "質問",
+    "question_placeholder": "質問を入力",
+    "options_label": "選択肢",
+    "option_placeholder": "選択肢 {number}",
+    "remove_option": "選択肢 {number} を削除",
+    "add_option": "選択肢を追加",
+    "type_label": "回答形式",
+    "type_single": "単一選択",
+    "type_multiple": "複数選択",
+    "duration_label": "期限",
+    "duration": {
+      "none": "なし",
+      "1h": "1時間",
+      "1d": "1日",
+      "3d": "3日",
+      "7d": "7日"
+    },
+    "create": "作成して挿入",
+    "creating": "作成中…",
+    "error": {
+      "question_required": "質問を入力してください",
+      "options_required": "選択肢を2つ以上入力してください",
+      "no_write_relays": "書き込みリレーが設定されていません",
+      "failed": "アンケートを作成できませんでした"
+    }
   }
 }

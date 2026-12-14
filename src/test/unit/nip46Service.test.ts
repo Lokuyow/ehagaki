@@ -55,6 +55,10 @@ describe('NIP46_REQUESTED_PERMISSIONS', () => {
         expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:22242');
         expect(NIP46_REQUESTED_PERMS).toContain('sign_event:22242');
     });
+    it('NIP-88 Poll の署名許可を要求する', () => {
+        expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:1068');
+        expect(NIP46_REQUESTED_PERMS.split(',')).toContain('sign_event:1068');
+    });
     it('NIP-57 Zap request の署名許可を要求し、Zap receipt は要求しない', () => {
         expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:9734');
         expect(NIP46_REQUESTED_PERMS.split(',')).toContain('sign_event:9734');

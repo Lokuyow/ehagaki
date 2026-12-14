@@ -433,7 +433,6 @@
         customEmojiEnabled={true}
         customEmojiAvailable={hostCustomEmojiItems.length > 0}
         contentWarningAvailable={hostOwnedConfig.contentWarningEnabled === true}
-        hashtagPinAvailable={hostOwnedConfig.hashtagPinEnabled === true}
         onCustomEmojiPickerOpenChange={(open) => void setCustomEmojiPickerOpen(open)}
       />
     {/if}

@@ -261,7 +261,10 @@ export interface PostManagerDeps {
         notifyPostError: (error?: string | { code: string; message?: string }) => boolean;
     };
     notificationPort?: AppPostNotificationPort;
-    hashtagPinStore?: { value: boolean };
+    hashtagPinStore?: {
+        has(hashtag: string): boolean;
+        replace(hashtags: readonly string[]): void;
+    };
     saveHashtagsToHistoryFn?: (hashtags: string[]) => void | Promise<void>;
     channelContextState?: { value: ChannelContextState | null };
     replyQuoteState?: { value: ReplyQuoteComposerState };
