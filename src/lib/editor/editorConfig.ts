@@ -23,6 +23,7 @@ import { ReactionInput } from './reactionInput';
 import type { ReactionInputMode } from '../reactionValue';
 import type { SubmittedCompositionController } from './submittedComposition';
 import { ProfileMentionExtension } from './profileMentionExtension.svelte';
+import { PollQuote } from './pollQuoteExtension';
 import type { ProfileMentionCandidate, ProfileMentionSource } from '../profileMention';
 
 const MEDIA_NODE_TYPES = new Set(['image', 'video', 'audio', 'customEmoji']);
@@ -365,6 +366,8 @@ export function createEditorStore(options: EditorConfigOptions) {
             })] : []),
             Video,
             Audio,
+            // NIP-88 アンケートの引用カード（Host-owned Lite はアンケートを扱わない）
+            ...(!hostOwnedLite ? [PollQuote] : []),
             CustomEmoji.configure({
                 getItems: getInputEmojiItems,
             }),

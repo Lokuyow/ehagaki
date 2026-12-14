@@ -134,6 +134,8 @@
   import { nip19 } from "nostr-tools";
   import { pollPublishService } from "../lib/pollPublishService";
   import type { PollDraft } from "../lib/tags/pollTags";
+  import { pollQuoteAttrsFromEvent } from "../lib/pollQuote";
+  import { insertPollQuote } from "../lib/editor/pollQuoteExtension";
 
   interface Props {
     rxNostr?: RxNostr;
@@ -1150,7 +1152,11 @@
       currentEditor === editorInstance &&
       !isEditorMutationBlocked()
     ) {
-      insertInlineReference(editorInstance, `nostr:${nevent}`);
+      const uri = `nostr:${nevent}`;
+      const attrs = pollQuoteAttrsFromEvent(result.event, uri);
+      if (!attrs || !insertPollQuote(editorInstance, attrs)) {
+        insertInlineReference(editorInstance, uri);
+      }
     }
     return result;
   }
