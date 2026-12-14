@@ -119,6 +119,25 @@
     let selected = $state<string[]>([]);
     let selectionEdited = $state(false);
     let voteStatus = $state<"idle" | "sending" | "done" | "error">("idle");
+    let voteError = $state<string | null>(null);
+
+    // アカウントが変わったら、前のアカウントで選んだ内容や送信結果を持ち越さない
+    let voterPubkey = $derived(voting?.pubkey ?? null);
+    $effect(() => {
+        void voterPubkey;
+        untrack(() => {
+            selectionEdited = false;
+            voteStatus = "idle";
+            voteError = null;
+        });
+    });
+
+    /** 送信できなかった理由のうち、利用者が対処できるものだけ個別に伝える */
+    function voteErrorKey(error: string | undefined): string {
+        if (error === "no_write_relays") return "poll.vote.error_no_write_relays";
+        if (error === "nostr_sign_event_not_supported") return "poll.vote.error_sign_unsupported";
+        return "poll.vote.failed";
+    }
 
     // 自分で選び直していない間は、集計にある自分の投票を選択状態にする
     $effect(() => {
@@ -135,6 +154,7 @@
             : [optionId];
         selectionEdited = true;
         voteStatus = "idle";
+        voteError = null;
     }
 
     let isSameAsMyVote = $derived(selected.length === myChoices.length && selected.every((id) => myChoices.includes(id)));
@@ -146,6 +166,9 @@
         const current = voting;
         if (!canSubmit || !current || !pollId) return;
         voteStatus = "sending";
+        voteError = null;
+        // 送信中にアカウントが変わったら、結果は新しいアカウントの表示に出さない
+        const isSameVoter = () => voting?.pubkey === current.pubkey;
         try {
             const result = await current.submit({
                 pollId,
@@ -155,15 +178,20 @@
                 endsAt: poll.endsAt,
                 relays: [...relays],
             });
+            // 送れた投票は、表示中のアカウントに関係なく集計へ反映する
+            if (result.success && result.event) recordPollVote(result.event);
+            if (!isSameVoter()) return;
             if (!result.success) {
                 voteStatus = "error";
+                voteError = voteErrorKey(result.error);
                 return;
             }
             voteStatus = "done";
             selectionEdited = false;
-            if (result.event) recordPollVote(result.event);
         } catch {
+            if (!isSameVoter()) return;
             voteStatus = "error";
+            voteError = voteErrorKey(undefined);
         }
     }
 
@@ -251,7 +279,7 @@
                 {#if voteStatus === "done"}
                     {$_("poll.vote.done")}
                 {:else if voteStatus === "error"}
-                    {$_("poll.vote.failed")}
+                    {$_(voteError ?? "poll.vote.failed")}
                 {:else if hasVoted}
                     {$_("poll.vote.voted")}
                 {/if}
@@ -367,6 +395,12 @@
         border-color: var(--text-muted);
         background-color: var(--bg);
         color: var(--text);
+    }
+
+    /* 送信中は押せないだけで、選択肢と票数は読めるままにする */
+    .poll-summary-option.selectable:disabled {
+        opacity: 1;
+        cursor: progress;
     }
 
     .poll-summary-option.selectable:focus-visible {

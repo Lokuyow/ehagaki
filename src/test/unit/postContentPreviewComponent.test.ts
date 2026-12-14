@@ -480,6 +480,28 @@ describe("PostContentPreview poll", () => {
         }
     });
 
+    it("explains a missing write relay and drops the selection when the account changes", async () => {
+        const pollId = "e".repeat(64);
+        setPollVotesFetcher(async () => []);
+        setPollVoting({ pubkey: "9".repeat(64), submit: vi.fn(async () => ({ success: false, error: "no_write_relays" })) });
+        try {
+            const model = buildPostContentRenderModel({ kind: 1068, eventId: pollId, sourceContent: "どれ？",
+                tags: [["option", "a1", "赤"], ["option", "b2", "青"]] });
+            const view = render(PostContentPreview, { model });
+            await fireEvent.click(await view.findByRole("button", { name: /赤/ }));
+            await fireEvent.click(view.getByRole("button", { name: "投票する" }));
+            expect(await view.findByText("書き込みリレーが設定されていないため投票できません")).toBeTruthy();
+            setPollVoting({ pubkey: "7".repeat(64), submit: vi.fn() });
+            await tick();
+            await tick();
+            expect(view.queryByText("書き込みリレーが設定されていないため投票できません")).toBeNull();
+            expect(view.getByRole("button", { name: /赤/ }).getAttribute("aria-pressed")).toBe("false");
+        } finally {
+            setPollVotesFetcher(null);
+            setPollVoting(null);
+        }
+    });
+
     it("does not offer voting for an ended poll or without a signer", async () => {
         const pollId = "d".repeat(64);
         setPollVotesFetcher(async () => []);

@@ -1338,7 +1338,9 @@
       "sending": "送信中…",
       "done": "投票しました",
       "voted": "投票済み",
-      "failed": "投票できませんでした"
+      "failed": "投票できませんでした",
+      "error_no_write_relays": "書き込みリレーが設定されていないため投票できません",
+      "error_sign_unsupported": "このログイン方法では投票に署名できません"
     }
   }
 }
