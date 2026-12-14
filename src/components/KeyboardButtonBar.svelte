@@ -26,9 +26,9 @@
         customEmojiEnabled?: boolean;
         customEmojiAvailable?: boolean;
         contentWarningAvailable?: boolean;
-        /** NIP-88 アンケート添付ボタンを表示するか */
+        /** NIP-88 アンケート作成ボタンを表示するか */
         pollAvailable?: boolean;
-        /** 返信・チャンネル等でアンケートを付けられない場合 */
+        /** 投稿できない状態などでアンケートを作成できない場合 */
         pollDisabled?: boolean;
         onOpenPollDialog?: () => void;
     }
@@ -118,8 +118,6 @@
             contentWarningReasonStore.reset();
         }
     }
-
-    // アンケート添付状態
 
     // 長押し投稿（タッチ操作）
     const longPress = usePostButtonLongPress({

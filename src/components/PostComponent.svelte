@@ -1122,6 +1122,15 @@
       return { success: false, error: "nostr_not_ready" };
     }
     const editorInstance = currentEditor;
+    // 引用を挿入できない状態で発行すると、本文から参照されないアンケートだけが公開されるため先に止める
+    if (
+      !editorInstance ||
+      editorInstance.isDestroyed ||
+      isEditorMutationBlocked() ||
+      reactionComposerState.value
+    ) {
+      return { success: false, error: "nostr_not_ready" };
+    }
     const auth = authState.value;
     const isCurrent = () =>
       !componentDestroyed &&
