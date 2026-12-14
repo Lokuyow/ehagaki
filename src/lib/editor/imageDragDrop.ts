@@ -8,9 +8,9 @@ import {
     findNearestBlockDropZone,
     getDropZonePosition,
     highlightNearestBlockDropZone,
+    INTERNAL_NODE_MIME,
 } from '../utils/mediaNodeUtils';
 
-const INTERNAL_NODE_MIME = 'application/x-tiptap-node';
 /** ブロックのドラッグ中にエディターの外側要素へ付ける class（テキスト用のドロップカーソルを隠す） */
 const BLOCK_NODE_DRAGGING_CLASS = 'block-node-dragging';
 import { SCROLL_THRESHOLD, SCROLL_BASE_SPEED, SCROLL_MAX_SPEED } from '../constants';
@@ -53,7 +53,7 @@ export const ImageDragDropExtension = Extension.create({
                             return true;
                         }
 
-                        const dragData = event.dataTransfer?.getData('application/x-tiptap-node');
+                        const dragData = event.dataTransfer?.getData(INTERNAL_NODE_MIME);
                         if (!moved && dragData) {
                             try {
                                 const nodeData = JSON.parse(dragData);
@@ -223,7 +223,8 @@ export const ImageDragDropExtension = Extension.create({
                                     left: dropX,
                                     top: dropY
                                 });
-                                targetPos = coords?.pos || nodeData.pos;
+                                // 先頭（位置 0）も有効な位置なので ?? で判定する
+                                targetPos = coords?.pos ?? nodeData.pos;
                             }
                             if (typeof nodeData.pos === 'number') {
                                 moveImageNode(editorView, nodeData, targetPos);

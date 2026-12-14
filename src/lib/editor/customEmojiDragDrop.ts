@@ -7,11 +7,10 @@ import {
     getCustomEmojiDropPositions,
     moveCustomEmojiNode,
 } from '../utils/editorNodeActions';
-import { highlightDropZoneAtPosition } from '../utils/mediaNodeUtils';
+import { highlightDropZoneAtPosition, INTERNAL_NODE_MIME } from '../utils/mediaNodeUtils';
 import { SCROLL_BASE_SPEED, SCROLL_MAX_SPEED, SCROLL_THRESHOLD } from '../constants';
 
 const CUSTOM_EMOJI_DRAG_META = 'customEmojiDrag';
-const INTERNAL_NODE_MIME = 'application/x-tiptap-node';
 
 function parseCustomEmojiDragData(event: DragEvent): { pos: number; attrs: Record<string, unknown> } | null {
     const rawData = event.dataTransfer?.getData(INTERNAL_NODE_MIME);

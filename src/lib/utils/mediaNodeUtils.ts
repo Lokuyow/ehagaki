@@ -119,6 +119,18 @@ export function dispatchDragEvent(type: DragEvent['type'], details?: Record<stri
     window.dispatchEvent(customEvent);
 }
 
+/** エディター内のノードを HTML5 ドラッグで運ぶときの dataTransfer の型 */
+export const INTERNAL_NODE_MIME = "application/x-tiptap-node";
+
+/** ドラッグ中のノード（種別・attrs・元の位置）を dataTransfer に載せる */
+export function setInternalNodeDragData(
+    dataTransfer: DataTransfer,
+    nodeData: { type: string; attrs: Record<string, unknown>; pos: number | undefined },
+): void {
+    dataTransfer.setData(INTERNAL_NODE_MIME, JSON.stringify(nodeData));
+    dataTransfer.effectAllowed = "move";
+}
+
 // =============================================================================
 // ドロップゾーン処理
 // =============================================================================

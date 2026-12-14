@@ -5,6 +5,7 @@
     import { onDestroy } from "svelte";
     import { customEmojiDragState } from "../stores/editorStore.svelte";
     import { isTouchDevice } from "../lib/utils/appDomUtils";
+    import { setInternalNodeDragData } from "../lib/utils/mediaNodeUtils";
     import { preventKeyboardFocusChange } from "../lib/utils/keyboardFocusUtils";
     import { useCustomEmojiDrag } from "../lib/hooks/useCustomEmojiDrag.svelte";
 
@@ -62,15 +63,11 @@
         const nodePos = getCurrentPos();
         if (typeof nodePos !== "number") return;
 
-        event.dataTransfer.setData(
-            "application/x-tiptap-node",
-            JSON.stringify({
-                type: "customEmoji",
-                attrs: node.attrs,
-                pos: nodePos,
-            }),
-        );
-        event.dataTransfer.effectAllowed = "move";
+        setInternalNodeDragData(event.dataTransfer, {
+            type: "customEmoji",
+            attrs: node.attrs,
+            pos: nodePos,
+        });
         dragState.isDragging = true;
         dragState.draggedNodePos = nodePos;
         window.dispatchEvent(

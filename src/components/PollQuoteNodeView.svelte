@@ -3,12 +3,15 @@
     import { NodeViewWrapper } from "svelte-tiptap";
     import { _, locale } from "svelte-i18n";
     import { onDestroy } from "svelte";
-    import Button from "./Button.svelte";
+    import MediaActionButtons from "./MediaActionButtons.svelte";
     import { normalizePollQuoteAttrs, POLL_QUOTE_NODE } from "../lib/pollQuote";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
     import { isTouchDevice } from "../lib/utils/appDomUtils";
-    import { dispatchDragEvent, removeDragPreview } from "../lib/utils/mediaNodeUtils";
-    import { useImageDrag } from "../lib/hooks/useImageDrag.svelte";
+    import { removeDragPreview } from "../lib/utils/mediaNodeUtils";
+    import {
+        createNativeBlockDragHandlers,
+        useImageDrag,
+    } from "../lib/hooks/useImageDrag.svelte";
 
     let { node, editor, getPos, deleteNode }: NodeViewProps = $props();
 
@@ -44,8 +47,7 @@
             : $_("poll.quote.ends_at", { values: { date: formatted } });
     });
 
-    function handleDelete(event: MouseEvent) {
-        event.stopPropagation();
+    function handleDelete() {
         if (!editor.isEditable) return;
         deleteNode();
     }
@@ -55,10 +57,9 @@
         if (typeof pos === "number") editor.commands.setNodeSelection(pos);
     }
 
-    // タッチの短押し: 削除ボタン以外ならカードを選択する
-    function handleInteraction(event: MouseEvent | TouchEvent, isTouch: boolean) {
+    // タッチの短押しでカードを選択する（コピー・削除ボタンはカードの外にあるので長押しの対象外）
+    function handleInteraction(_event: MouseEvent | TouchEvent, isTouch: boolean) {
         if (!isTouch || dragState.isDragging) return;
-        if ((event.target as Element | null)?.closest(".poll-quote-delete")) return;
         selectCard();
     }
 
@@ -90,25 +91,14 @@
         createPreview: createCardPreview,
     });
 
-    // PC: HTML5 ドラッグで移動する（ドロップ位置は ImageDragDropExtension が処理する）
-    function handleDragStart(event: DragEvent) {
-        if (isTouchCapable || !editor.isEditable || !event.dataTransfer) {
-            event.preventDefault();
-            return;
-        }
-        event.dataTransfer.setData(
-            "application/x-tiptap-node",
-            JSON.stringify({ type: POLL_QUOTE_NODE, attrs: node.attrs, pos: getPos() }),
-        );
-        event.dataTransfer.effectAllowed = "move";
-        dragState.isDragging = true;
-        dispatchDragEvent("start", {}, () => getPos());
-    }
-
-    function handleDragEnd() {
-        dragState.isDragging = false;
-        dispatchDragEvent("end");
-    }
+    // PC: HTML5 ドラッグで移動する（画像と共通。ドロップ位置は ImageDragDropExtension が処理する）
+    const { handleDragStart, handleDragEnd } = createNativeBlockDragHandlers({
+        nodeType: POLL_QUOTE_NODE,
+        getPos: () => getPos(),
+        getNodeAttrs: () => node.attrs,
+        dragState,
+        canDrag: () => editor.isEditable,
+    });
 
     onDestroy(() => {
         cleanupDrag();
@@ -118,6 +108,7 @@
 </script>
 
 <NodeViewWrapper class="poll-quote-node" data-nostr-poll={node.attrs.uri} contenteditable="false">
+  <div class="poll-quote-container">
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
         bind:this={cardElement}
@@ -156,18 +147,18 @@
         {:else}
             <p class="poll-quote-unavailable">{$_("poll.quote.unavailable")}</p>
         {/if}
-
-        <Button
-            variant="close"
-            shape="circle"
-            className="poll-quote-delete"
-            ariaLabel={$_("poll.quote.delete")}
-            disabled={!editor.isEditable}
-            onClick={handleDelete}
-        >
-            <div class="svg-icon"></div>
-        </Button>
     </div>
+    <!-- 画像・動画と同じ位置（右上に削除、その下にコピー）。コピーはアンケートの nostr:nevent -->
+    <MediaActionButtons
+        src={node.attrs.uri}
+        onDelete={handleDelete}
+        deleteAriaLabel={$_("poll.quote.delete")}
+        deleteDisabled={!editor.isEditable}
+        copyAriaLabel={$_("poll.quote.copy")}
+        copySuccessMessage={$_("poll.quote.copy_success")}
+        layout="editor-poll"
+    />
+  </div>
 </NodeViewWrapper>
 
 <style>
@@ -176,13 +167,21 @@
         margin: 6px 0;
     }
 
+    .poll-quote-container {
+        position: relative;
+    }
+
     .poll-quote-card {
         position: relative;
         display: flex;
         flex-direction: column;
         gap: 8px;
         min-width: 0;
-        padding: 12px 14px;
+        /* 右上のコピー・削除ボタン（50px）と重ならないように右側を空ける */
+        padding-block: 12px;
+        padding-inline: 14px 62px;
+        /* ボタン 2 つ（6 + 50 + 6 + 50 + 6）が収まる高さ */
+        min-height: 118px;
         border: 1px solid var(--border);
         border-inline-start: 4px solid var(--theme);
         border-radius: 8px;
@@ -204,8 +203,6 @@
         display: flex;
         align-items: center;
         gap: 6px;
-        /* 削除ボタンと重ならないように右側を空ける */
-        padding-inline-end: 36px;
         color: var(--theme);
         /* エディターの文字サイズ設定に追従させる */
         font-size: 0.7em;
@@ -331,13 +328,5 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-    }
-
-    :global(button.poll-quote-delete.circle.close) {
-        position: absolute;
-        inset: 6px 6px auto auto;
-        width: 32px;
-        height: 32px;
-        --icon-size: 22px;
     }
 </style>

@@ -164,6 +164,7 @@ export interface InitializeEditorParams {
     getCustomEmojiItems?: () => CustomEmojiItem[];
     getProfileMentionItems?: (query: string) => ProfileMentionCandidate[];
     profileMentionSource?: ProfileMentionSource;
+    resolvePollQuote?: import('../editor/pollQuoteExtension').ResolvePollQuote;
     enterKeyBehavior?: "newline" | "submit";
     hostOwnedLite?: boolean;
     submitShortcuts?: readonly EHagakiHostSubmitShortcut[];

@@ -9,14 +9,15 @@
     import {
         calculateImageDisplaySize,
         parseDimString,
-        dispatchDragEvent,
-        removeDragPreview,
         handleImageInteraction,
         isMediaPlaceholder,
     } from "../lib/utils/mediaNodeUtils";
     import { isTouchDevice } from "../lib/utils/appDomUtils";
     import { useMediaLoadState } from "../lib/hooks/useMediaLoadState.svelte";
-    import { useImageDrag } from "../lib/hooks/useImageDrag.svelte";
+    import {
+        createNativeBlockDragHandlers,
+        useImageDrag,
+    } from "../lib/hooks/useImageDrag.svelte";
     import {
         imageDragState,
         imageSelectionState,
@@ -138,34 +139,13 @@
         handleInteraction(event, false);
     }
 
-    function handleDragRelatedEvent(type: "start" | "end", event?: Event) {
-        if (type === "start") {
-            const dragEvent = event as DragEvent;
-            if (!dragEvent?.dataTransfer && !isTouchCapable) return;
-            if (isTouchCapable) {
-                event?.preventDefault();
-                return;
-            }
-
-            if (dragEvent?.dataTransfer) {
-                dragEvent.dataTransfer.setData(
-                    "application/x-tiptap-node",
-                    JSON.stringify({
-                        type: "image",
-                        attrs: node.attrs,
-                        pos: getPos(),
-                    }),
-                );
-                dragEvent.dataTransfer.effectAllowed = "move";
-            }
-            dragState.isDragging = true;
-            dispatchDragEvent("start", {}, () => getPos());
-        } else {
-            dragState.isDragging = false;
-            removeDragPreview(dragState.preview);
-            dispatchDragEvent("end");
-        }
-    }
+    // PC（マウス）の HTML5 ドラッグ。アンケートカードと共通
+    const { handleDragStart, handleDragEnd } = createNativeBlockDragHandlers({
+        nodeType: "image",
+        getPos: () => getPos(),
+        getNodeAttrs: () => node.attrs,
+        dragState,
+    });
 
     function preventContextMenu(event: Event) {
         event.preventDefault();
@@ -206,8 +186,8 @@
             tabindex="0"
             aria-label={resolvedImageAlt}
             draggable={!isTouchCapable}
-            ondragstart={(e) => handleDragRelatedEvent("start", e)}
-            ondragend={() => handleDragRelatedEvent("end")}
+            ondragstart={handleDragStart}
+            ondragend={handleDragEnd}
             ondragover={isTouchCapable ? (e) => e.preventDefault() : undefined}
             ondrop={isTouchCapable ? (e) => e.preventDefault() : undefined}
         >

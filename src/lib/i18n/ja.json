@@ -1318,6 +1318,8 @@
       "ended": "{date} に終了",
       "no_deadline": "期限なし",
       "delete": "アンケートの引用を削除",
+      "copy": "アンケートのIDをコピー",
+      "copy_success": "アンケートのIDをコピーしました",
       "unavailable": "アンケートの内容を表示できません"
     }
   }

@@ -47,6 +47,37 @@ export function normalizePollQuoteUri(value: unknown): string | null {
     return null;
 }
 
+/** 貼り付けたアンケートの参照（取得に使う id・relay ヒント・作者・kind） */
+export interface PollQuotePointer {
+    uri: string;
+    id: string;
+    relays: string[];
+    author?: string;
+    kind?: number;
+}
+
+/**
+ * 1 行のテキストが `nostr:nevent1…` / `nevent1…`（note も可）だけなら、その参照を返す。
+ * kind が書かれていて kind 1068 以外なら、アンケートではないので null を返す（取得しない）。
+ */
+export function parsePollQuotePointer(text: string): PollQuotePointer | null {
+    const trimmed = text.trim();
+    const uri = normalizePollQuoteUri(/^nostr:/i.test(trimmed) ? trimmed : `nostr:${trimmed}`);
+    if (!uri) return null;
+    const decoded = nip19.decode(uri.slice("nostr:".length));
+    if (decoded.type === "note") return { uri, id: decoded.data, relays: [] };
+    if (decoded.type !== "nevent") return null;
+    const { id, relays, author, kind } = decoded.data;
+    if (typeof kind === "number" && kind !== POLL_KIND) return null;
+    return {
+        uri,
+        id,
+        relays: relays ?? [],
+        ...(author ? { author } : {}),
+        ...(typeof kind === "number" ? { kind } : {}),
+    };
+}
+
 function normalizePollType(value: unknown): PollType {
     return value === "multiplechoice" ? "multiplechoice" : "singlechoice";
 }

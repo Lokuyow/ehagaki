@@ -135,7 +135,7 @@
   import { pollPublishService } from "../lib/pollPublishService";
   import type { PollDraft } from "../lib/tags/pollTags";
   import { pollQuoteAttrsFromEvent } from "../lib/pollQuote";
-  import { insertPollQuote } from "../lib/editor/pollQuoteExtension";
+  import { insertPollQuote, type ResolvePollQuote } from "../lib/editor/pollQuoteExtension";
 
   interface Props {
     rxNostr?: RxNostr;
@@ -155,6 +155,8 @@
     hostCustomEmojiItems?: CustomEmojiItem[];
     getProfileMentionItems?: (query: string) => ProfileMentionCandidate[];
     profileMentionSource?: ProfileMentionSource;
+    /** 貼り付けたアンケートの nevent を取得してカードにする（フル版だけが渡す。Lite は relay 取得を持たない） */
+    resolvePollQuote?: ResolvePollQuote;
     /** The full composition root supplies the normal authenticated uploader. */
     normalUploadFiles?: UploadFilesExecutor;
     storeSignedEventsFn?: import("../lib/types").PostManagerDeps["storeSignedEventsFn"];
@@ -178,6 +180,7 @@
     hostCustomEmojiItems = [],
     getProfileMentionItems,
     profileMentionSource,
+    resolvePollQuote,
     normalUploadFiles,
     storeSignedEventsFn,
   }: Props = $props();
@@ -754,6 +757,7 @@
       getCustomEmojiItems: isHostOwned ? () => hostCustomEmojiItems : undefined,
       getProfileMentionItems,
       profileMentionSource,
+      resolvePollQuote: isHostOwned ? undefined : resolvePollQuote,
       enterKeyBehavior: isHostOwned
         ? hostOwnedConfig?.enterKeyBehavior
         : undefined,

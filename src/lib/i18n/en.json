@@ -1318,6 +1318,8 @@
       "ended": "Ended {date}",
       "no_deadline": "No deadline",
       "delete": "Remove poll quote",
+      "copy": "Copy poll ID",
+      "copy_success": "Poll ID copied",
       "unavailable": "Poll details are unavailable"
     }
   }

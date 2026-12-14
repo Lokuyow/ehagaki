@@ -200,6 +200,12 @@ describe("PollQuote node", () => {
             });
             expect(moveImageNode(editor.view, { type: "pollQuote", attrs: { ...attrs }, pos: cardPos }, 0)).toBe(true);
             expect(types()?.[0]).toBe("pollQuote");
+
+            // 元の位置にカードが無い（ドラッグ中に文書が変わった）なら、何も消さずに中止する
+            const before = editor.getJSON();
+            expect(moveImageNode(editor.view, { type: "pollQuote", attrs: { ...attrs }, pos: 1 }, 0)).toBe(false);
+            expect(moveImageNode(editor.view, { type: "image", attrs: {}, pos: 0 }, 5)).toBe(false);
+            expect(editor.getJSON()).toEqual(before);
         } finally {
             editor.destroy();
         }

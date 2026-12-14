@@ -68,6 +68,7 @@ export function createMoveTransaction(
 /**
  * ドラッグしたブロックノード（既定は画像）を dropPos へ移動する。
  * type には DRAGGABLE_BLOCK_NODE_TYPES のいずれかを指定する。
+ * pos にその種別のノードが無い（ドラッグ中に文書が変わった）場合は何もしない。
  */
 export function moveImageNode(
     view: EditorView,
@@ -80,10 +81,13 @@ export function moveImageNode(
     const nodeType = isDraggableBlockNodeType(typeName) ? schema.nodes[typeName] : undefined;
     if (!nodeType) return false;
 
+    // ドラッグ開始後に文書が変わっていたら、別のノードを消さないよう移動しない。
+    // 移動するノードは元の位置にある実物を使う（ドラッグ開始時の attrs の写しで作り直さない）
+    const imageNode = doc.nodeAt(originalPos);
+    if (!imageNode || imageNode.type !== nodeType) return false;
+
     const positions = calculateDragPositions(dropPos, originalPos, doc);
     if (!positions) return true;
-
-    const imageNode = nodeType.create(nodeData.attrs);
 
     try {
         const transaction = createMoveTransaction(tr, imageNode, positions);
