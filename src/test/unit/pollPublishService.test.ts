@@ -28,10 +28,11 @@ function fixture(overrides: ConstructorParameters<typeof PollPublishService>[0] 
         captureAuthorWriteRelays: vi.fn((): readonly string[] => [relay]),
         publishSignedEvent: vi.fn(async () => ({ success: true, acceptedRelays: [relay] })),
     };
+    const saveEvent = vi.fn(async () => {});
     const service = new PollPublishService({ authStateStore, getNip07Signer: () => ({ signEvent }),
         keyManager: new MockKeyManager('fixture', null, true), getClientTag: () => ['client', 'eHagaki'],
-        now: () => 2_000_000, ...overrides });
-    return { service, signEvent, publisher, authStateStore };
+        now: () => 2_000_000, saveEvent, ...overrides });
+    return { service, signEvent, publisher, authStateStore, saveEvent };
 }
 
 describe('PollPublishService', () => {
@@ -81,5 +82,41 @@ describe('PollPublishService', () => {
         signing.resolve();
         expect((await first).success).toBe(true);
         expect((await f.service.publish({ draft, publisher: f.publisher, isCurrent: () => true })).success).toBe(true);
+    });
+
+    it('発行できたアンケートを、受理したリレーとともに端末 DB へ保存する', async () => {
+        const f = fixture();
+        const result = await f.service.publish({ draft, publisher: f.publisher, isCurrent: () => true });
+        expect(f.saveEvent).toHaveBeenCalledTimes(1);
+        expect(f.saveEvent).toHaveBeenCalledWith(result.event, [relay], expect.any(Function));
+    });
+
+    it('受理したリレーが分からなければ書き込みリレーで保存する', async () => {
+        const f = fixture();
+        f.publisher.publishSignedEvent.mockResolvedValueOnce({ success: true, acceptedRelays: [] });
+        await f.service.publish({ draft, publisher: f.publisher, isCurrent: () => true });
+        expect((f.saveEvent.mock.calls[0] as unknown[])[1]).toEqual([relay]);
+    });
+
+    it('発行に失敗したら保存しない', async () => {
+        const f = fixture();
+        f.publisher.publishSignedEvent.mockResolvedValueOnce({ success: false, acceptedRelays: [] });
+        await f.service.publish({ draft, publisher: f.publisher, isCurrent: () => true });
+        expect(f.saveEvent).not.toHaveBeenCalled();
+    });
+
+    it('発行後にセッションが変わっていたら保存しない', async () => {
+        const f = fixture();
+        let current = true;
+        f.publisher.publishSignedEvent.mockImplementationOnce(async () => { current = false; return { success: true, acceptedRelays: [relay] }; });
+        await f.service.publish({ draft, publisher: f.publisher, isCurrent: () => current });
+        expect(f.saveEvent).not.toHaveBeenCalled();
+    });
+
+    it('保存に失敗しても発行結果は成功のまま', async () => {
+        const f = fixture({ saveEvent: vi.fn(async () => { throw new Error('db'); }) });
+        expect((await f.service.publish({ draft, publisher: f.publisher, isCurrent: () => true })).success).toBe(true);
+        const sync = fixture({ saveEvent: vi.fn(() => { throw new Error('db'); }) });
+        expect((await sync.service.publish({ draft, publisher: sync.publisher, isCurrent: () => true })).success).toBe(true);
     });
 });

@@ -364,3 +364,31 @@ describe("PostContentPreview Content Warning", () => {
         ).toContain("width: 75px");
     });
 });
+
+describe("PostContentPreview poll", () => {
+    beforeEach(async () => {
+        locale.set("ja");
+        await waitLocale("ja");
+    });
+
+    afterEach(() => cleanup());
+
+    it("shows NIP-88 poll options and meta below the question", () => {
+        const model = buildPostContentRenderModel({
+            kind: 1068,
+            sourceContent: "好きな色は？",
+            tags: [["option", "a1", "赤"], ["option", "b2", "青"], ["polltype", "multiplechoice"]],
+        });
+        const view = render(PostContentPreview, { model });
+        expect(view.getByText("好きな色は？")).toBeTruthy();
+        const items = view.getAllByRole("listitem").map((item) => item.textContent?.trim());
+        expect(items).toEqual(["赤", "青"]);
+        expect(view.container.querySelector(".post-preview-poll .poll-summary-marker.multiple")).toBeTruthy();
+    });
+
+    it("does not show poll details for other kinds", () => {
+        const model = buildPostContentRenderModel({ kind: 1, sourceContent: "本文", tags: [["option", "a1", "赤"]] });
+        const view = render(PostContentPreview, { model });
+        expect(view.container.querySelector(".post-preview-poll")).toBeNull();
+    });
+});

@@ -9,6 +9,7 @@ import { insertPollQuote, PollQuote } from "../../lib/editor/pollQuoteExtension"
 import {
     normalizePollQuoteAttrs,
     normalizePollQuoteUri,
+    parsePollEvent,
     parsePollQuoteElement,
     pollQuoteAttrsFromEvent,
     type PollQuoteAttrs,
@@ -68,6 +69,16 @@ describe("pollQuote helpers", () => {
             ],
         }, uri)).toEqual(attrs);
         expect(pollQuoteAttrsFromEvent({ kind: 1, content: "x", tags: [] }, uri)).toBeNull();
+    });
+
+    it("reads poll display data from kind 1068 only, ignoring malformed tags", () => {
+        expect(parsePollEvent({
+            kind: 1068,
+            content: "どっち？",
+            tags: [["option", "a1"], ["option", "bad id", "x"], ["option", "b2", "犬"], ["polltype", "x"], ["endsAt", "abc"]],
+        })).toEqual({ question: "どっち？", options: [{ id: "b2", label: "犬" }], pollType: "singlechoice", endsAt: null });
+        expect(parsePollEvent({ kind: 1, content: "x", tags: [["option", "a", "b"]] })).toBeNull();
+        expect(parsePollEvent({ content: "x", tags: [["option", "a", "b"]] })).toBeNull();
     });
 
     it("falls back to safe defaults for malformed display data", () => {
@@ -147,9 +158,9 @@ describe("PollQuote node", () => {
             expect(restored?.attrs).toEqual(attrs);
             const card = editor.view.dom.querySelector("[data-testid=poll-quote-card]");
             expect(card?.querySelector(".poll-quote-question")?.textContent).toBe(attrs.question);
-            expect([...card!.querySelectorAll(".poll-quote-option-label")].map((el) => el.textContent))
+            expect([...card!.querySelectorAll(".poll-summary-option-label")].map((el) => el.textContent))
                 .toEqual(["ラーメン", "カレー"]);
-            expect(card?.querySelectorAll(".poll-quote-marker.multiple")).toHaveLength(2);
+            expect(card?.querySelectorAll(".poll-summary-marker.multiple")).toHaveLength(2);
         } finally {
             editor.destroy();
         }

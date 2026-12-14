@@ -17,6 +17,15 @@ export const POLL_QUOTE_ATTRIBUTE = "data-nostr-poll";
 export const POLL_QUOTE_DATA_ATTRIBUTE = "data-poll";
 const POLL_QUOTE_URI_MAX_LENGTH = 2_000;
 
+/** アンケートの表示用データ（質問・選択肢・回答形式・締め切り） */
+export interface PollSummaryData {
+    question: string;
+    options: PollOption[];
+    pollType: PollType;
+    /** 締め切り（UNIX 秒）。null なら期限なし */
+    endsAt: number | null;
+}
+
 export interface PollQuoteAttrs {
     uri: string;
     question: string;
@@ -27,7 +36,7 @@ export interface PollQuoteAttrs {
 }
 
 interface PollEventLike {
-    kind: number;
+    kind?: number;
     content: string;
     tags: string[][];
 }
@@ -97,12 +106,8 @@ function normalizeOptions(value: unknown): PollOption[] {
             : []));
 }
 
-/** 外部（下書き HTML・node attrs）から来た値を表示用に正規化する。URI が無効なら null。 */
-export function normalizePollQuoteAttrs(value: Partial<Record<keyof PollQuoteAttrs, unknown>>): PollQuoteAttrs | null {
-    const uri = normalizePollQuoteUri(value.uri);
-    if (!uri) return null;
+function normalizePollSummary(value: Partial<Record<keyof PollSummaryData, unknown>>): PollSummaryData {
     return {
-        uri,
         question: typeof value.question === "string" ? normalizePollQuestion(value.question) : "",
         options: normalizeOptions(value.options),
         pollType: normalizePollType(value.pollType),
@@ -110,12 +115,21 @@ export function normalizePollQuoteAttrs(value: Partial<Record<keyof PollQuoteAtt
     };
 }
 
-/** 発行した kind 1068 から引用カードの attrs を作る。 */
-export function pollQuoteAttrsFromEvent(event: PollEventLike, uri: string): PollQuoteAttrs | null {
+/** 外部（下書き HTML・node attrs）から来た値を表示用に正規化する。URI が無効なら null。 */
+export function normalizePollQuoteAttrs(value: Partial<Record<keyof PollQuoteAttrs, unknown>>): PollQuoteAttrs | null {
+    const uri = normalizePollQuoteUri(value.uri);
+    if (!uri) return null;
+    return { uri, ...normalizePollSummary(value) };
+}
+
+/**
+ * kind 1068（NIP-88 アンケート）のイベントから表示用データを読む。それ以外の kind は null。
+ * 投稿プレビュー（履歴・通知・宛先指定など）とエディターの引用カードで共通に使う。
+ */
+export function parsePollEvent(event: PollEventLike): PollSummaryData | null {
     if (event.kind !== POLL_KIND) return null;
     const tagValue = (name: string) => event.tags.find((tag) => tag[0] === name)?.[1];
-    return normalizePollQuoteAttrs({
-        uri,
+    return normalizePollSummary({
         question: event.content,
         options: event.tags
             .filter((tag) => tag[0] === "option" && tag.length >= 3)
@@ -123,6 +137,12 @@ export function pollQuoteAttrsFromEvent(event: PollEventLike, uri: string): Poll
         pollType: tagValue("polltype"),
         endsAt: tagValue("endsAt"),
     });
+}
+
+/** 発行・取得した kind 1068 から引用カードの attrs を作る。 */
+export function pollQuoteAttrsFromEvent(event: PollEventLike, uri: string): PollQuoteAttrs | null {
+    const poll = parsePollEvent(event);
+    return poll ? normalizePollQuoteAttrs({ uri, ...poll }) : null;
 }
 
 /** 下書き HTML に載せる表示用データ（URI 以外）。 */

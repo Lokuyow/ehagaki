@@ -6,6 +6,7 @@ import {
 } from "./postHistoryDialogUtils";
 import { extractPostHistoryMedia } from "./postHistoryMediaUtils";
 import type { PostHistoryMediaRecord } from "./storage/ehagakiDb";
+import { parsePollEvent, type PollSummaryData } from "./pollQuote";
 
 export interface PostContentRenderInput {
     sourceContent: string;
@@ -33,6 +34,8 @@ export interface PostContentRenderModel {
     contentWarning: { reason: string } | null;
     sourceTags: string[][];
     kind?: number;
+    /** kind 1068（アンケート）なら選択肢・回答形式・期限。それ以外は null */
+    poll: PollSummaryData | null;
 }
 
 export function resolveEventContentBody(
@@ -110,6 +113,7 @@ export function buildPostContentRenderModel(
             : null,
         sourceTags: input.tags.map((tag) => [...tag]),
         kind: input.kind,
+        poll: parsePollEvent({ kind: input.kind, content: resolvedSourceContent, tags: input.tags }),
     };
 }
 

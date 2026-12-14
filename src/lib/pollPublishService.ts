@@ -3,6 +3,8 @@ import { resolveSessionSigner } from "./auth/sessionSigner";
 import { readSessionSecretKey } from "./auth/sessionSecretKey";
 import { seckeySigner } from "@rx-nostr/crypto";
 import type { EventTemplate } from "nostr-tools";
+import { ehagakiDb } from "./storage/ehagakiDb";
+import { EventRepository } from "./storage/eventRepository";
 import { authState } from "../stores/authStore.svelte";
 import { settingsStore } from "../stores/settingsStore.svelte";
 import { keyManager } from "./appAuthSession";
@@ -12,7 +14,7 @@ import { buildClientTag } from "./tags/clientTag";
 import { buildPollEventTemplate, type PollDraft } from "./tags/pollTags";
 import { prepareSignedEventTemplate, validateSignedEventResult } from "./signedEventResultValidator";
 import { isSameAuthSession } from "./sessionLiveness";
-import type { AuthState, KeyManagerInterface, PostResult } from "./types";
+import type { AuthState, KeyManagerInterface, NostrEvent, PostResult } from "./types";
 import type { PostManager } from "./postManager";
 
 interface Signer { signEvent?: (event: EventTemplate) => Promise<unknown> }
@@ -27,11 +29,20 @@ export interface PollPublishServiceDeps {
     seckeySignerFn?: (key: string) => Signer;
     getClientTag?: () => string[] | null;
     now?: () => number;
+    /** 発行したアンケートを端末 DB（events 表）へ保存する。引用プレビューがリレーから取り直さずに表示できる */
+    saveEvent?: (event: NostrEvent, relays: string[], isActive: () => boolean) => Promise<void>;
+}
+
+let defaultEventRepository: EventRepository | undefined;
+function saveToEventStore(event: NostrEvent, relays: string[], isActive: () => boolean): Promise<void> {
+    defaultEventRepository ??= new EventRepository(ehagakiDb);
+    return defaultEventRepository.save(event, relays, isActive);
 }
 
 /**
  * NIP-88 アンケート (kind 1068) を単独のイベントとして署名・発行する。
- * 本文 (kind 1) への引用挿入は呼び出し側が担う。投稿履歴には保存しない。
+ * 本文 (kind 1) への引用挿入は呼び出し側が担う。投稿履歴の一覧には入れないが、
+ * 引用プレビュー用に端末 DB の events 表へ保存する（失敗しても発行結果は変えない）。
  */
 export class PollPublishService {
     private pending = false;
@@ -46,6 +57,7 @@ export class PollPublishService {
             seckeySignerFn: deps.seckeySignerFn ?? seckeySigner,
             getClientTag: deps.getClientTag ?? (() => buildClientTag(settingsStore.clientTagEnabled)),
             now: deps.now ?? Date.now,
+            saveEvent: deps.saveEvent ?? saveToEventStore,
         };
     }
 
@@ -86,6 +98,8 @@ export class PollPublishService {
             const published = await params.publisher.publishSignedEvent({ event, sessionPubkey: pubkey,
                 authorWriteRelaySnapshot, isCurrent });
             if (!published.success) return published;
+            this.saveBestEffort(event, published.acceptedRelays?.length
+                ? published.acceptedRelays : [...authorWriteRelaySnapshot], isCurrent);
             return { ...published, eventId: event.id, event };
         } catch (error) {
             const nosskeyFailure = nosskeyErrorMessage(error);
@@ -93,6 +107,14 @@ export class PollPublishService {
             return { success: false, error: error instanceof Error
                 && ["poll_stale", "nostr_sign_event_not_supported"].includes(error.message) ? error.message : "post_error" };
         } finally { this.pending = false; }
+    }
+
+    /** 端末 DB への保存は待たない。失敗しても発行の成否には影響させない */
+    private saveBestEffort(event: NostrEvent, relays: string[], isCurrent: () => boolean): void {
+        if (!isCurrent()) return;
+        try {
+            void Promise.resolve(this.deps.saveEvent(event, relays, isCurrent)).catch(() => undefined);
+        } catch { /* 保存できなくても発行は成功している */ }
     }
 }
 export const pollPublishService = new PollPublishService();

@@ -3,6 +3,7 @@
     import { _ } from "svelte-i18n";
     import PostHistoryMediaList from "./PostHistoryMediaList.svelte";
     import PostHistoryPreviewContent from "./PostHistoryPreviewContent.svelte";
+    import PollSummary from "./PollSummary.svelte";
     import type {
         PostContentEmojiImageMeta,
         PostContentEmojiLoadState,
@@ -253,7 +254,7 @@
     });
 </script>
 
-{#if displayModel.hasRenderableText || displayModel.hasRenderableMedia || displayModel.contentWarning || renderWhenEmpty || afterContentAndMedia}
+{#if displayModel.hasRenderableText || displayModel.hasRenderableMedia || displayModel.poll || displayModel.contentWarning || renderWhenEmpty || afterContentAndMedia}
     <div
         class={`post-content-preview post-content-preview-${density}`}
         style={`--post-content-block-gap: ${presentation.gap}px;`}
@@ -299,6 +300,13 @@
                         lineHeight={presentation.lineHeight}
                         kind={displayModel.kind}
                     />
+                </div>
+            {/if}
+
+            {#if displayModel.poll}
+                <!-- NIP-88 アンケート（kind 1068）: 本文が質問、選択肢と回答形式・期限をここに出す -->
+                <div class="post-preview-poll">
+                    <PollSummary poll={displayModel.poll} />
                 </div>
             {/if}
 
