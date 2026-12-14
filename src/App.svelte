@@ -55,8 +55,6 @@
   import type PostComponentType from "./components/PostComponent.svelte";
   import ReplyQuotePreview from "./components/ReplyQuotePreview.svelte";
   import PollDialog from "./components/PollDialog.svelte";
-  import PollAttachmentChip from "./components/PollAttachmentChip.svelte";
-  import { pollStore } from "./stores/pollStore.svelte";
   import QuotePreviewList from "./components/QuotePreviewList.svelte";
   import { useEventQuotePreviews } from "./lib/hooks/useEventQuotePreviews.svelte";
   import { stripPostHistoryInlineQuoteUrisForDisplay } from "./lib/postHistoryQuoteUtils";
@@ -928,10 +926,11 @@
       !!replyQuoteState.value.reply ||
       replyQuoteState.value.quotes.length > 0,
   );
-  // NIP-88 アンケートは単独の新規投稿にだけ付けられる
+  // NIP-88 アンケートは作成時に kind 1068 を発行するため、投稿できる状態でだけ開ける。
+  // リアクション入力中は本文に引用を挿入できないので除外する
   let pollDisabled = $derived(
-    hasDraftComposerContext ||
-      !!effectiveChannelContextState.value ||
+    !hasPostingCapability ||
+      editorState.postStatus.sending ||
       !!reactionComposerState.value,
   );
   let pollDialogOpen = $state(false);
@@ -2643,16 +2642,6 @@
                 {/if}
               </div>
             </div>
-            {#if pollStore.value}
-              <div class="composer-block composer-reference-block">
-                <PollAttachmentChip
-                  poll={pollStore.value}
-                  disabled={editorState.postStatus.sending}
-                  onEdit={() => (pollDialogOpen = true)}
-                  onRemove={() => pollStore.reset()}
-                />
-              </div>
-            {/if}
             {#each replyQuoteState.value.quotes as quote (quote.eventId)}
               {#snippet quoteReferenceQuoteCards()}
                 {#if quote.referencedEvent}
@@ -2700,7 +2689,10 @@
         onOpenPollDialog={() => (pollDialogOpen = true)}
       />
       {#if pollDialogOpen}
-        <PollDialog bind:open={pollDialogOpen} />
+        <PollDialog
+          bind:open={pollDialogOpen}
+          onSubmit={(draft) => postComponentRef?.publishPoll(draft) ?? Promise.resolve(undefined)}
+        />
       {/if}
       {#if showNosskeyNotice || showSharedUpload}
         <div class="nosskey-floating">

@@ -974,7 +974,7 @@
     "custom_emoji": "Custom emoji",
     "post_tooltip": "Post",
     "poll": "Poll",
-    "poll_tooltip": "Add a poll"
+    "poll_tooltip": "Create a poll"
   },
   "customEmoji": {
     "search_label": "Search custom emoji",
@@ -1072,10 +1072,7 @@
       "post_rejected": "Rejected by relays",
       "post_timeout": "Timed out before submit",
       "post_network_error": "Network error",
-      "sign_extension_unavailable": "Signing extension unavailable. Enable it or log in again.",
-      "poll_context_unsupported": "Polls can't be attached to replies, quotes, or channel posts",
-      "poll_fail_closed_cw_unsupported": "Polls can't be combined with the hidden Content Warning format",
-      "poll_invalid": "Enter at least two poll options"
+      "sign_extension_unavailable": "Signing extension unavailable. Enable it or log in again."
     },
     "flavor": [
       "Yo.",
@@ -1289,8 +1286,9 @@
   },
   "poll": {
     "title": "Poll",
-    "description": "Set the options and duration of a NIP-88 poll",
-    "question_note": "Your post text is published as the question",
+    "description": "Enter a question and options to publish a poll and insert a quote of it into your post",
+    "question_label": "Question",
+    "question_placeholder": "Enter a question",
     "options_label": "Options",
     "option_placeholder": "Option {number}",
     "remove_option": "Remove option {number}",
@@ -1306,11 +1304,13 @@
       "3d": "3 days",
       "7d": "7 days"
     },
-    "attach": "Attach",
-    "update": "Update",
-    "detach": "Remove poll",
-    "edit": "Edit poll",
-    "chip_title": "Poll",
-    "chip_summary": "{count} options · {type}"
+    "create": "Create and insert",
+    "creating": "Creating…",
+    "error": {
+      "question_required": "Enter a question",
+      "options_required": "Enter at least two options",
+      "no_write_relays": "No write relays are configured",
+      "failed": "Couldn't create the poll"
+    }
   }
 }

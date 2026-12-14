@@ -19,6 +19,7 @@ export const parentClientAuthService = {
 
 export const postHistoryRepository = {};
 export const postReactionService = {};
+export const pollPublishService = {};
 export function createReactionMediaController(): never {
     throw new Error('Reaction media is unavailable in Host-owned Composer Lite.');
 }

@@ -37,7 +37,7 @@ eHagaki（えはがき）は、画像・動画圧縮機能付きの投稿専用N
 - **見たまま編集できるリッチエディター**: プレビュー画面と入力画面が分かれておらず、画像・動画・リンク・カスタム絵文字・ハッシュタグなどを実際の投稿に近い見た目で直接編集可能。エディター内のハッシュタグごとにピン留め（保持）して連続投稿することも可能
 - **多彩なログイン・アカウント管理**: 秘密鍵（nsec / NIP-49 ncryptsec）、ブラウザ拡張（NIP-07）、リモート署名（NIP-46）、Nosskey（パスキー）、親クライアント連携でのログインに対応。複数アカウントの切り替えも可能
 - **リプライ・引用・リポスト・チャンネル投稿**: URLクエリや `nostr:` URI を通じたリプライ・引用投稿（NIP-10、NIP-18）、リポスト（NIP-18）、パブリックチャット（NIP-28）のチャンネルやコメント（NIP-22）への投稿に対応
-- **アンケート**: NIP-88 のアンケート（kind `1068`）を作成して投稿できます（単一/複数選択、期限設定。結果表示・投票は未対応）
+- **アンケート**: NIP-88 のアンケート（kind `1068`）を作成し、本文に `nostr:nevent` として引用を挿入できます（単一/複数選択、期限設定。結果表示・投票は未対応）
 - **リアクション・Zap**: 投稿へのリアクション（NIP-25、カスタム絵文字含む）と、WebLN / LNURL経由のZap（NIP-57）送信に対応。受け取ったZapは通知と投稿カードで確認できます
 - **メンション・通知**: フォロー相手を検索してメンションでき、受け取ったメンション・リプライ・引用・リポスト・リアクション・Zapを通知ダイアログで確認できます
 - **投稿履歴・削除**: 自分の投稿履歴を閲覧・検索でき、削除要求（NIP-09）を送信できます
@@ -74,7 +74,7 @@ eHagaki（えはがき）は、画像・動画圧縮機能付きの投稿専用N
 | [NIP-57](https://github.com/nostr-protocol/nips/blob/master/57.md) | Lightning Zaps | Zap の送信と Zap レシート（kind 9735）の表示・通知 |
 | [NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md) | Relay List Metadata | リレーリスト（kind 10002）による読み書きリレーと送信先の決定 |
 | [NIP-77](https://github.com/nostr-protocol/nips/blob/master/77.md) | Negentropy Syncing | 投稿履歴のリレー全件スキャン |
-| [NIP-88](https://github.com/nostr-protocol/nips/blob/master/88.md) | Polls | アンケート（kind `1068`）の作成・投稿 |
+| [NIP-88](https://github.com/nostr-protocol/nips/blob/master/88.md) | Polls | アンケート（kind `1068`）の作成と、本文からの引用 |
 | [NIP-89](https://github.com/nostr-protocol/nips/blob/master/89.md) | Recommended Application Handlers | `client` タグの付与（設定で無効化可能） |
 | [NIP-92](https://github.com/nostr-protocol/nips/blob/master/92.md) | Media Attachments | アップロードしたメディアの `imeta` タグ |
 | [NIP-94](https://github.com/nostr-protocol/nips/blob/master/94.md) | File Metadata | アップロード結果のファイルメタデータ |

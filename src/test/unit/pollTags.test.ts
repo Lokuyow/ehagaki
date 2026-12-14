@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+    buildPollEventTemplate,
     buildPollTags,
     generatePollOptionId,
     normalizePollOptions,
+    POLL_KIND,
     POLL_MAX_OPTIONS,
+    POLL_MAX_RELAYS,
     POLL_OPTION_ID_LENGTH,
 } from '../../lib/tags/pollTags';
 
@@ -64,5 +67,31 @@ describe('buildPollTags', () => {
     it('有効な選択肢が2つ未満、またはリレーが無ければ null', () => {
         expect(buildPollTags({ options: [options[0]], pollType: 'singlechoice', relays: ['wss://a.example/'] })).toBeNull();
         expect(buildPollTags({ options, pollType: 'singlechoice', relays: [] })).toBeNull();
+    });
+});
+
+describe('buildPollEventTemplate', () => {
+    const draft = {
+        question: '  好きな色は？ ',
+        options: [{ id: 'aaa', label: '赤' }, { id: 'bbb', label: '青' }],
+        pollType: 'singlechoice' as const,
+        durationSeconds: 3600,
+    };
+
+    it('質問を content に、期限を作成時刻からの絶対時刻にし、client タグを最後に付ける', () => {
+        const relays = Array.from({ length: 12 }, (_, i) => `wss://r${i}.example/`);
+        const template = buildPollEventTemplate({
+            draft, pubkey: 'f'.repeat(64), relays, createdAt: 1_000, clientTag: ['client', 'eHagaki'],
+        });
+        expect(template).toMatchObject({ kind: POLL_KIND, pubkey: 'f'.repeat(64), content: '好きな色は？', created_at: 1_000 });
+        expect(template!.tags.filter((tag) => tag[0] === 'relay')).toHaveLength(POLL_MAX_RELAYS);
+        expect(template!.tags).toContainEqual(['endsAt', '4600']);
+        expect(template!.tags.at(-1)).toEqual(['client', 'eHagaki']);
+    });
+
+    it('質問が空、または期限なしなら endsAt を付けない', () => {
+        expect(buildPollEventTemplate({ draft: { ...draft, question: '  ' }, pubkey: 'f'.repeat(64), relays: ['wss://a.example/'], createdAt: 1 })).toBeNull();
+        const template = buildPollEventTemplate({ draft: { ...draft, durationSeconds: null }, pubkey: 'f'.repeat(64), relays: ['wss://a.example/'], createdAt: 1 });
+        expect(template!.tags.some((tag) => tag[0] === 'endsAt')).toBe(false);
     });
 });

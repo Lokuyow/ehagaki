@@ -265,7 +265,6 @@ export interface PostManagerDeps {
         has(hashtag: string): boolean;
         replace(hashtags: readonly string[]): void;
     };
-    pollStore?: import("../../stores/pollStore.svelte").PollStoreLike;
     saveHashtagsToHistoryFn?: (hashtags: string[]) => void | Promise<void>;
     channelContextState?: { value: ChannelContextState | null };
     replyQuoteState?: { value: ReplyQuoteComposerState };

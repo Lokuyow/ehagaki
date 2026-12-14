@@ -1,6 +1,8 @@
 /**
- * NIP-88 Polls (kind 1068) のタグ構築。
+ * NIP-88 Polls (kind 1068) のイベント構築。
  * https://github.com/nostr-protocol/nips/blob/master/88.md
+ *
+ * アンケートは単独の kind 1068 として発行し、kind 1 の本文から nostr:nevent で引用する。
  */
 
 export const POLL_KIND = 1068;
@@ -8,12 +10,24 @@ export const POLL_MIN_OPTIONS = 2;
 export const POLL_MAX_OPTIONS = 10;
 export const POLL_OPTION_MAX_LENGTH = 100;
 export const POLL_OPTION_ID_LENGTH = 9;
+export const POLL_QUESTION_MAX_LENGTH = 200;
+/** 回答先として載せる relay タグの上限 */
+export const POLL_MAX_RELAYS = 10;
 
 export type PollType = "singlechoice" | "multiplechoice";
 
 export interface PollOption {
     id: string;
     label: string;
+}
+
+/** アンケート作成ダイアログの入力内容 */
+export interface PollDraft {
+    question: string;
+    options: PollOption[];
+    pollType: PollType;
+    /** 締め切りまでの秒数。null なら期限なし */
+    durationSeconds: number | null;
 }
 
 const OPTION_ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -61,7 +75,7 @@ export function buildPollTags(params: {
     endsAt?: number | null;
 }): string[][] | null {
     const options = normalizePollOptions(params.options);
-    const relays = [...new Set(params.relays)];
+    const relays = [...new Set(params.relays)].slice(0, POLL_MAX_RELAYS);
     if (options.length < POLL_MIN_OPTIONS || relays.length === 0) return null;
 
     const tags: string[][] = options.map((option) => ["option", option.id, option.label]);
@@ -71,4 +85,34 @@ export function buildPollTags(params: {
         tags.push(["endsAt", String(Math.floor(params.endsAt))]);
     }
     return tags;
+}
+
+export function normalizePollQuestion(question: string): string {
+    return question.trim().slice(0, POLL_QUESTION_MAX_LENGTH);
+}
+
+/**
+ * 署名前の kind 1068 テンプレートを構築する。
+ * 質問が空、有効な選択肢が足りない、または回答先リレーが無い場合は null。
+ */
+export function buildPollEventTemplate(params: {
+    draft: PollDraft;
+    pubkey: string;
+    relays: readonly string[];
+    createdAt: number;
+    clientTag?: readonly string[] | null;
+}): { kind: number; pubkey: string; content: string; tags: string[][]; created_at: number } | null {
+    const content = normalizePollQuestion(params.draft.question);
+    if (!content) return null;
+    const tags = buildPollTags({
+        options: params.draft.options,
+        pollType: params.draft.pollType,
+        relays: params.relays,
+        endsAt: params.draft.durationSeconds !== null
+            ? params.createdAt + params.draft.durationSeconds
+            : null,
+    });
+    if (!tags) return null;
+    if (params.clientTag) tags.push([...params.clientTag]);
+    return { kind: POLL_KIND, pubkey: params.pubkey, content, tags, created_at: params.createdAt };
 }

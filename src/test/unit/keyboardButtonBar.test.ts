@@ -5,7 +5,6 @@ import { readable } from 'svelte/store';
 import { clearAuthState, updateAuthState } from '../../stores/authStore.svelte';
 import { editorState, resetPostStatus } from '../../stores/editorStore.svelte';
 import { contentWarningStore } from '../../stores/tagsStore.svelte';
-import { pollStore } from '../../stores/pollStore.svelte';
 import { settingsStore } from '../../stores/settingsStore.svelte';
 
 const mockTranslate = vi.hoisted(() => (key: string) => {
@@ -18,7 +17,7 @@ const mockTranslate = vi.hoisted(() => (key: string) => {
         'keyboardButtonBar.upload_image_tooltip': '画像をアップロード',
         'keyboardButtonBar.post_tooltip': '投稿',
         'keyboardButtonBar.content_warning_tooltip': '閲覧注意',
-        'keyboardButtonBar.poll_tooltip': 'アンケートを付ける',
+        'keyboardButtonBar.poll_tooltip': 'アンケートを作成',
     };
 
     return translations[key] || key;
@@ -219,8 +218,7 @@ describe('KeyboardButtonBar', () => {
         expect(contentWarning.getAttribute('aria-pressed')).toBe('true');
     });
 
-    it('ハッシュタグ固定ボタンは無く、アンケートボタンはダイアログを開き添付中は選択表示になる', async () => {
-        pollStore.reset();
+    it('ハッシュタグ固定ボタンは無く、アンケートボタンはダイアログを開く', () => {
         const onOpenPollDialog = vi.fn();
         render(KeyboardButtonBarWithProvider, { props: { pollAvailable: true, onOpenPollDialog } });
 
@@ -229,19 +227,9 @@ describe('KeyboardButtonBar', () => {
         expect(poll.classList.contains('selected')).toBe(false);
         poll.click();
         expect(onOpenPollDialog).toHaveBeenCalledTimes(1);
-
-        pollStore.set({
-            options: [{ id: 'a1', label: 'A' }, { id: 'b2', label: 'B' }],
-            pollType: 'singlechoice',
-            durationSeconds: null,
-        });
-        await tick();
-        expect(poll.classList.contains('selected')).toBe(true);
-        pollStore.reset();
     });
 
-    it('アンケートを付けられない文脈では未添付時のみ無効化し、既定では表示しない', () => {
-        pollStore.reset();
+    it('アンケートを作れない状態では無効化し、既定では表示しない', () => {
         const { unmount } = render(KeyboardButtonBarWithProvider, { props: { pollAvailable: true, pollDisabled: true } });
         expect(screen.getByRole('button', { name: 'アンケート' }).hasAttribute('disabled')).toBe(true);
         unmount();

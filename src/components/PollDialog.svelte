@@ -5,23 +5,30 @@
     import DialogWrapper from "./DialogWrapper.svelte";
     import RadioButton from "./RadioButton.svelte";
     import { useDialogHistory } from "../lib/hooks/useDialogHistory.svelte";
+    import { isNosskeyErrorMessage } from "../lib/nosskeyErrors";
     import {
         generatePollOptionId,
         isPollOptionsValid,
+        normalizePollOptions,
+        normalizePollQuestion,
         POLL_MAX_OPTIONS,
         POLL_MIN_OPTIONS,
         POLL_OPTION_MAX_LENGTH,
+        POLL_QUESTION_MAX_LENGTH,
+        type PollDraft,
         type PollOption,
         type PollType,
     } from "../lib/tags/pollTags";
-    import { pollStore } from "../stores/pollStore.svelte";
+    import type { PostResult } from "../lib/types";
 
     interface Props {
         open?: boolean;
         onOpenChange?: (open: boolean) => void;
+        /** kind 1068 を発行し、成功したら本文へ引用を挿入する */
+        onSubmit?: (draft: PollDraft) => Promise<PostResult | undefined>;
     }
 
-    let { open = $bindable(false), onOpenChange }: Props = $props();
+    let { open = $bindable(false), onOpenChange, onSubmit }: Props = $props();
 
     const DURATION_PRESETS = [
         { key: "none", seconds: null },
@@ -36,32 +43,18 @@
         return { id: generatePollOptionId(), label: "" };
     }
 
-    let options = $state<PollOption[]>([]);
+    let question = $state("");
+    let options = $state<PollOption[]>([createEmptyOption(), createEmptyOption()]);
     let pollType = $state<PollType>("singlechoice");
     let durationKey = $state<DurationKey>("1d");
-    let isEditing = $state(false);
+    let submitting = $state(false);
+    let errorMessage = $state("");
 
-    let canAttach = $derived(isPollOptionsValid(options));
+    let canSubmit = $derived(
+        !submitting && !!normalizePollQuestion(question) && isPollOptionsValid(options),
+    );
     let canAddOption = $derived(options.length < POLL_MAX_OPTIONS);
     let canRemoveOption = $derived(options.length > POLL_MIN_OPTIONS);
-
-    // 開くたびに添付中の内容（なければ空の 2 択）から編集を始める
-    let wasOpen = false;
-    $effect(() => {
-        if (open && !wasOpen) {
-            const draft = pollStore.value;
-            isEditing = draft !== null;
-            options = draft
-                ? draft.options.map((option) => ({ ...option }))
-                : [createEmptyOption(), createEmptyOption()];
-            while (options.length < POLL_MIN_OPTIONS) options.push(createEmptyOption());
-            pollType = draft?.pollType ?? "singlechoice";
-            durationKey =
-                DURATION_PRESETS.find((preset) => preset.seconds === (draft ? draft.durationSeconds : 24 * 60 * 60))
-                    ?.key ?? "none";
-        }
-        wasOpen = open;
-    });
 
     function close() {
         open = false;
@@ -84,21 +77,42 @@
         options = options.filter((option) => option.id !== id);
     }
 
-    function attach() {
-        if (!canAttach) return;
-        const preset = DURATION_PRESETS.find((item) => item.key === durationKey);
-        pollStore.set({
-            options: options.map((option) => ({ id: option.id, label: option.label.trim() }))
-                .filter((option) => option.label),
-            pollType,
-            durationSeconds: preset?.seconds ?? null,
-        });
-        close();
+    function resolveErrorMessage(error?: string): string {
+        if (isNosskeyErrorMessage(error)) return $_(error!);
+        switch (error) {
+            case "no_write_relays":
+                return $_("poll.error.no_write_relays");
+            case "poll_invalid":
+                return normalizePollQuestion(question)
+                    ? $_("poll.error.options_required")
+                    : $_("poll.error.question_required");
+            default:
+                return $_("poll.error.failed");
+        }
     }
 
-    function detach() {
-        pollStore.reset();
-        close();
+    async function submit() {
+        if (!canSubmit || !onSubmit) return;
+        const preset = DURATION_PRESETS.find((item) => item.key === durationKey);
+        submitting = true;
+        errorMessage = "";
+        try {
+            const result = await onSubmit({
+                question: normalizePollQuestion(question),
+                options: normalizePollOptions(options),
+                pollType,
+                durationSeconds: preset?.seconds ?? null,
+            });
+            if (result?.success) {
+                close();
+                return;
+            }
+            errorMessage = resolveErrorMessage(result?.error);
+        } catch {
+            errorMessage = resolveErrorMessage();
+        } finally {
+            submitting = false;
+        }
     }
 </script>
 
@@ -112,7 +126,19 @@
 >
     <div class="poll-dialog-body" data-testid="poll-dialog">
         <h2 class="poll-dialog-heading">{$_("poll.title")}</h2>
-        <p class="poll-dialog-note">{$_("poll.question_note")}</p>
+        <p class="poll-dialog-note">{$_("poll.description")}</p>
+
+        <label class="poll-section">
+            <span class="poll-section-label">{$_("poll.question_label")}</span>
+            <textarea
+                class="poll-question-input"
+                rows="2"
+                maxlength={POLL_QUESTION_MAX_LENGTH}
+                placeholder={$_("poll.question_placeholder")}
+                disabled={submitting}
+                bind:value={question}
+            ></textarea>
+        </label>
 
         <fieldset class="poll-section">
             <legend>{$_("poll.options_label")}</legend>
@@ -123,6 +149,7 @@
                             class="poll-option-input"
                             type="text"
                             maxlength={POLL_OPTION_MAX_LENGTH}
+                            disabled={submitting}
                             placeholder={$_("poll.option_placeholder", { values: { number: index + 1 } })}
                             aria-label={$_("poll.option_placeholder", { values: { number: index + 1 } })}
                             bind:value={option.label}
@@ -131,7 +158,7 @@
                             className="poll-option-remove"
                             shape="square"
                             contentLayout="icon"
-                            disabled={!canRemoveOption}
+                            disabled={!canRemoveOption || submitting}
                             ariaLabel={$_("poll.remove_option", { values: { number: index + 1 } })}
                             onClick={() => removeOption(option.id)}
                         >
@@ -145,7 +172,7 @@
                 variant="default"
                 shape="rounded"
                 contentLayout="iconText"
-                disabled={!canAddOption}
+                disabled={!canAddOption || submitting}
                 onClick={addOption}
             >
                 <span class="svg-icon add-icon" aria-hidden="true"></span>
@@ -182,20 +209,19 @@
             </RadioGroup.Root>
         </div>
 
+        {#if errorMessage}
+            <p class="poll-dialog-error" role="alert">{errorMessage}</p>
+        {/if}
+
         <div class="poll-actions">
-            {#if isEditing}
-                <Button variant="danger" shape="rounded" className="poll-detach" onClick={detach}>
-                    {$_("poll.detach")}
-                </Button>
-            {/if}
             <Button
                 variant="primary"
                 shape="rounded"
-                className="poll-attach"
-                disabled={!canAttach}
-                onClick={attach}
+                className="poll-create"
+                disabled={!canSubmit}
+                onClick={submit}
             >
-                {isEditing ? $_("poll.update") : $_("poll.attach")}
+                {submitting ? $_("poll.creating") : $_("poll.create")}
             </Button>
         </div>
     </div>
@@ -280,11 +306,18 @@
         min-width: 0;
     }
 
+    .poll-dialog-error {
+        margin: 0;
+        font-size: 0.875rem;
+        color: var(--danger);
+    }
+
+    .poll-question-input,
     .poll-option-input {
         flex: 1 1 auto;
         min-width: 0;
-        height: 40px;
-        padding: 0 10px;
+        min-height: 40px;
+        padding: 8px 10px;
         border: 1px solid var(--border);
         border-radius: 4px;
         background: var(--bg-input);
@@ -295,6 +328,12 @@
         box-sizing: border-box;
     }
 
+    .poll-question-input {
+        resize: vertical;
+        line-height: 1.4;
+    }
+
+    .poll-question-input:focus-visible,
     .poll-option-input:focus-visible {
         outline: 2px solid var(--theme);
         outline-offset: -1px;

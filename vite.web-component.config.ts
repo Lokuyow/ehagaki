@@ -39,6 +39,7 @@ function resolveHostOwnedLiteFullOnlyImports() {
     const fullOnlyImports = new Set([
         "../lib/postManager",
         "../lib/postReactionService",
+        "../lib/pollPublishService",
         "../lib/reactionMediaController",
         "../lib/appNip46Service",
         "../lib/parentClientAuthService",

@@ -8,7 +8,6 @@
         contentWarningStore,
         contentWarningReasonStore,
     } from "../stores/tagsStore.svelte";
-    import { pollStore } from "../stores/pollStore.svelte";
     import { editorState, submitPost } from "../stores/editorStore.svelte";
     import { preventKeyboardFocusChange } from "../lib/utils/keyboardFocusUtils";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
@@ -121,7 +120,6 @@
     }
 
     // アンケート添付状態
-    let pollAttached = $derived(pollStore.attached);
 
     // 長押し投稿（タッチ操作）
     const longPress = usePostButtonLongPress({
@@ -374,8 +372,7 @@
                         ariaLabel: $_("keyboardButtonBar.poll"),
                         onClick: () => onOpenPollDialog?.(),
                         className: "poll-button",
-                        selected: pollAttached,
-                        disabled: pollDisabled && !pollAttached,
+                        disabled: pollDisabled,
                     },
                     pollIcon,
                 )}
@@ -469,10 +466,6 @@
 
         .poll-icon {
             mask-image: url("/icons/insert_chart_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
-        }
-
-        :global(.selected .poll-icon) {
-            --svg: var(--theme);
         }
     }
 
