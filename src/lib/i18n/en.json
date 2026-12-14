@@ -1331,6 +1331,14 @@
       "hide_voters": "Hide voters",
       "voters_of": "Voters for “{option}”",
       "more_voters": "+{count} more"
+    },
+    "vote": {
+      "submit": "Vote",
+      "change": "Change vote",
+      "sending": "Sending…",
+      "done": "Voted",
+      "voted": "You voted",
+      "failed": "Could not vote"
     }
   }
 }
