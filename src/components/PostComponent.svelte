@@ -1970,8 +1970,11 @@
       word-break: break-all;
     }
 
+    /* 下辺の角丸を消し、固定中の下線を端までまっすぐにする */
     :global(.hashtag.pinned) {
       box-shadow: inset 0 -2px 0 var(--theme);
+      border-end-start-radius: 0;
+      border-end-end-radius: 0;
     }
 
     /* 入力中のサジェスト装飾で分割された span を1つのハッシュタグとしてつなげる */
