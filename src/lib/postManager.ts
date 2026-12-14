@@ -13,7 +13,9 @@ import type { Editor as TipTapEditor } from "@tiptap/core";
 import { keyManager } from "./appAuthSession";
 import { authState } from "../stores/authStore.svelte";
 import { mediaFreePlacementStore } from "../stores/uploadStore.svelte";
-import { hashtagDataStore, getHashtagDataSnapshot, contentWarningStore, contentWarningReasonStore, hashtagPinStore } from "../stores/tagsStore.svelte";
+import { hashtagDataStore, getHashtagDataSnapshot, contentWarningStore, contentWarningReasonStore, hashtagPinStore, selectPinnedHashtags } from "../stores/tagsStore.svelte";
+import { pollStore } from "../stores/pollStore.svelte";
+import { buildPollTags, POLL_KIND } from "./tags/pollTags";
 import { createImetaTag } from "./tags/imetaTag";
 import { buildClientTag } from "./tags/clientTag";
 import { extractPostContentWithEmojiTags, type ExtractedPostContent } from "./utils/editorDocumentUtils";
@@ -199,6 +201,7 @@ export class PostManager {
     // all post notifications use the transport-neutral port above.
     this.deps.iframeMessageService = this.deps.notificationPort;
     this.deps.hashtagPinStore = deps.hashtagPinStore || hashtagPinStore;
+    this.deps.pollStore = deps.pollStore || pollStore;
     this.deps.saveHashtagsToHistoryFn = deps.saveHashtagsToHistoryFn || saveHashtagsToHistory;
     this.deps.clearReplyQuoteFn = deps.clearReplyQuoteFn || clearReplyQuote;
     this.deps.saveSensitivePayloadFn = deps.saveSensitivePayloadFn
@@ -939,7 +942,8 @@ export class PostManager {
         )).catch(() => undefined);
       } catch { /* Local archival never changes external delivery. */ }
     }
-    if (structure) await this.saveSubmittedPostHistory({
+    // NIP-88 アンケートの履歴表示は未対応のため、投稿履歴には保存しない
+    if (structure && structure.event.kind !== POLL_KIND) await this.saveSubmittedPostHistory({
       event: structure.event, attestation: structure.attestation, result: resultWithEvent,
       additionalWriteRelays: params.additionalWriteRelays,
       writeRelayHintSnapshot: params.writeRelayHintSnapshot,
@@ -1139,7 +1143,32 @@ export class PostManager {
       ) {
         return this.notifyPostFailure("postComponent.error.reply_target_event_unavailable");
       }
-      const publicationKind = resolveSubmissionKind({
+      // NIP-88 アンケート: 返信・チャンネル・引用文脈と、kind 36 分割を伴う fail-closed CW には対応しない
+      const pollDraft = this.deps.pollStore!.value;
+      let pollTags: string[][] | null = null;
+      if (pollDraft) {
+        if (channelContext || rqState.reply || rqState.quotes.length > 0) {
+          return this.notifyPostFailure("postComponent.error.poll_context_unsupported");
+        }
+        if (failClosedContentWarning && contentWarningEnabled) {
+          return this.notifyPostFailure("postComponent.error.poll_fail_closed_cw_unsupported");
+        }
+        if (authorWriteRelaySnapshot.length === 0) {
+          return this.notifyPostFailure("no_write_relays");
+        }
+        pollTags = buildPollTags({
+          options: pollDraft.options,
+          pollType: pollDraft.pollType,
+          relays: authorWriteRelaySnapshot,
+          endsAt: pollDraft.durationSeconds !== null
+            ? Math.floor(Date.now() / 1000) + pollDraft.durationSeconds
+            : null,
+        });
+        if (!pollTags) {
+          return this.notifyPostFailure("postComponent.error.poll_invalid");
+        }
+      }
+      const publicationKind = pollTags ? POLL_KIND : resolveSubmissionKind({
         channel: !!channelContext,
         hasReply: !!rqState.reply,
         ...(replyEvent ? { replyKind: replyEvent.kind } : {}),
@@ -1320,6 +1349,7 @@ export class PostManager {
           channelContext,
           emojiTags,
         });
+        if (pollTags) event.tags.push(...pollTags);
 
         return await this.sendPreparedEvent({
           event,
@@ -1329,7 +1359,7 @@ export class PostManager {
           ...resolvedSigner.credentials,
           additionalWriteRelays,
           discoveryRelaysByRecipient,
-          splitSensitiveContent: failClosedContentWarning,
+          splitSensitiveContent: failClosedContentWarning && !pollTags,
           authorWriteRelaySnapshot,
           writeRelayHintSnapshot,
           replyQuoteIdentity: serializeReplyQuoteIdentity(rqState),
@@ -1486,6 +1516,7 @@ export class PostManager {
     this.deps.resetPostStatusFn?.();
     this.deps.contentWarningStore!.reset(); // Content Warningもリセット
     this.deps.contentWarningReasonStore!.reset(); // Content Warning Reasonもリセット
+    this.deps.pollStore!.reset(); // 添付アンケートもリセット
     // ギャラリーモード: ギャラリーもリセット
     this.deps.mediaGalleryStore!.clearAll();
     // リプライ/引用状態もクリア
@@ -1493,20 +1524,23 @@ export class PostManager {
   }
 
   clearContentAfterSuccess(editor: TipTapEditor): void {
-    // ピン留めON時: エディタクリア前にハッシュタグを保存
-    const pinEnabled = this.deps.hashtagPinStore!.value;
-    const hashtags = pinEnabled
-      ? this.getHashtagArrays(this.deps.hashtagStore).hashtags
-      : [];
+    // 固定中のハッシュタグのうち、今回の投稿に含まれていたものだけを残す
+    const pinStore = this.deps.hashtagPinStore!;
+    const hashtags = selectPinnedHashtags(
+      this.getHashtagArrays(this.deps.hashtagStore).hashtags,
+      pinStore,
+    );
+    pinStore.replace(hashtags);
 
     this.applyEmptyStateToEditor(editor);
     this.deps.contentWarningStore!.reset(); // Content Warningもリセット
     this.deps.contentWarningReasonStore!.reset(); // Content Warning Reasonもリセット
+    this.deps.pollStore!.reset(); // 添付アンケートもリセット
     // ギャラリーモード: ギャラリーもクリア
     this.deps.mediaGalleryStore!.clearAll();
 
-    // ピン留めON+ハッシュタグがある場合: エディタにハッシュタグを復元
-    if (pinEnabled && hashtags.length > 0) {
+    // 固定ハッシュタグがある場合: エディタに復元
+    if (hashtags.length > 0) {
       const hashtagText = ' ' + hashtags.map(h => '#' + h).join(' ');
       editor.commands.insertContent(hashtagText);
     }

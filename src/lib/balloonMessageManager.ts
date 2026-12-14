@@ -156,6 +156,13 @@ export class BalloonMessageManager {
                 return { type: "error", message: this.$_(BALLOON_MESSAGE_REJECTED_KEY) ?? "" };
             case "post_network_error":
                 return { type: "error", message: this.$_(BALLOON_MESSAGE_NETWORK_ERROR_KEY) ?? "" };
+            case "postComponent.error.poll_context_unsupported":
+            case "postComponent.error.poll_fail_closed_cw_unsupported":
+            case "postComponent.error.poll_invalid":
+                return {
+                    type: "error",
+                    message: this.$_(`balloonMessage.error.${errorType.slice("postComponent.error.".length)}`) ?? "",
+                };
             default:
                 return { type: "error", message: this.getErrorMessage() };
         }

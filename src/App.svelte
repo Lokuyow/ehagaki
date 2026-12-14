@@ -54,6 +54,9 @@
   import ImageFullscreen from "./components/ImageFullscreen.svelte";
   import type PostComponentType from "./components/PostComponent.svelte";
   import ReplyQuotePreview from "./components/ReplyQuotePreview.svelte";
+  import PollDialog from "./components/PollDialog.svelte";
+  import PollAttachmentChip from "./components/PollAttachmentChip.svelte";
+  import { pollStore } from "./stores/pollStore.svelte";
   import QuotePreviewList from "./components/QuotePreviewList.svelte";
   import { useEventQuotePreviews } from "./lib/hooks/useEventQuotePreviews.svelte";
   import { stripPostHistoryInlineQuoteUrisForDisplay } from "./lib/postHistoryQuoteUtils";
@@ -925,6 +928,13 @@
       !!replyQuoteState.value.reply ||
       replyQuoteState.value.quotes.length > 0,
   );
+  // NIP-88 アンケートは単独の新規投稿にだけ付けられる
+  let pollDisabled = $derived(
+    hasDraftComposerContext ||
+      !!effectiveChannelContextState.value ||
+      !!reactionComposerState.value,
+  );
+  let pollDialogOpen = $state(false);
   // AccountManager初期化
   // 単体ページではタブごとに使用中アカウントを持つ(埋め込み時は保存先が親や名前空間に委ねられるため共有のまま)
   const accountManager = new AccountManager({
@@ -2633,6 +2643,16 @@
                 {/if}
               </div>
             </div>
+            {#if pollStore.value}
+              <div class="composer-block composer-reference-block">
+                <PollAttachmentChip
+                  poll={pollStore.value}
+                  disabled={editorState.postStatus.sending}
+                  onEdit={() => (pollDialogOpen = true)}
+                  onRemove={() => pollStore.reset()}
+                />
+              </div>
+            {/if}
             {#each replyQuoteState.value.quotes as quote (quote.eventId)}
               {#snippet quoteReferenceQuoteCards()}
                 {#if quote.referencedEvent}
@@ -2675,7 +2695,13 @@
         mediaEnabled={true}
         customEmojiEnabled={isAuthenticated && !isPublicKeyLogin}
         onCustomEmojiPickerOpenChange={(open) => (customEmojiPickerOpen = open)}
+        pollAvailable={true}
+        {pollDisabled}
+        onOpenPollDialog={() => (pollDialogOpen = true)}
       />
+      {#if pollDialogOpen}
+        <PollDialog bind:open={pollDialogOpen} />
+      {/if}
       {#if showNosskeyNotice || showSharedUpload}
         <div class="nosskey-floating">
           {#if showNosskeyNotice}

@@ -973,8 +973,8 @@
     "upload_image_tooltip": "Upload media",
     "custom_emoji": "Custom emoji",
     "post_tooltip": "Post",
-    "hashtag_pin_toggle": "Toggle hashtag pin",
-    "hashtag_pin_tooltip": "Keep hashtags after posting"
+    "poll": "Poll",
+    "poll_tooltip": "Add a poll"
   },
   "customEmoji": {
     "search_label": "Search custom emoji",
@@ -1072,7 +1072,10 @@
       "post_rejected": "Rejected by relays",
       "post_timeout": "Timed out before submit",
       "post_network_error": "Network error",
-      "sign_extension_unavailable": "Signing extension unavailable. Enable it or log in again."
+      "sign_extension_unavailable": "Signing extension unavailable. Enable it or log in again.",
+      "poll_context_unsupported": "Polls can't be attached to replies, quotes, or channel posts",
+      "poll_fail_closed_cw_unsupported": "Polls can't be combined with the hidden Content Warning format",
+      "poll_invalid": "Enter at least two poll options"
     },
     "flavor": [
       "Yo.",
@@ -1275,5 +1278,39 @@
     "partialFailure": "Notifications could not be fully loaded. Please try again.",
     "targetUnavailable": "The original post is unavailable",
     "repost": "Repost"
+  },
+  "hashtagPin": {
+    "pin": "Pin #{hashtag}",
+    "unpin": "Unpin #{hashtag}",
+    "pin_tooltip": "Keep this hashtag after posting",
+    "unpin_tooltip": "Don't keep after posting",
+    "pin_label": "Pin",
+    "pinned_label": "Pinned"
+  },
+  "poll": {
+    "title": "Poll",
+    "description": "Set the options and duration of a NIP-88 poll",
+    "question_note": "Your post text is published as the question",
+    "options_label": "Options",
+    "option_placeholder": "Option {number}",
+    "remove_option": "Remove option {number}",
+    "add_option": "Add option",
+    "type_label": "Answer type",
+    "type_single": "Single choice",
+    "type_multiple": "Multiple choice",
+    "duration_label": "Duration",
+    "duration": {
+      "none": "None",
+      "1h": "1 hour",
+      "1d": "1 day",
+      "3d": "3 days",
+      "7d": "7 days"
+    },
+    "attach": "Attach",
+    "update": "Update",
+    "detach": "Remove poll",
+    "edit": "Edit poll",
+    "chip_title": "Poll",
+    "chip_summary": "{count} options · {type}"
   }
 }

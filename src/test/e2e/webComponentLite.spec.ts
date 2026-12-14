@@ -423,7 +423,8 @@ test("Lite editor submit button replaces only the bar submit surface and preserv
     await expect(editorSubmitButton).toHaveCount(1);
     await expect(composer.locator(".image-button")).toHaveCount(1);
     await expect(composer.locator(".custom-emoji-button")).toHaveCount(1);
-    await expect(composer.locator(".button-group-right button")).toHaveCount(2);
+    // hashtag pin はエディター内のハッシュタグから操作するため、バーには CW だけが残る
+    await expect(composer.locator(".button-group-right button")).toHaveCount(1);
     await expect(editorSubmitButton).toBeDisabled();
     const editorSubmitIcon = editorSubmitButton.locator(".plane-icon");
     await expect(editorSubmitIcon).toHaveCSS("inline-size", "22px");
@@ -1089,10 +1090,16 @@ test("Lite disabled CW and hashtag pin do not carry shared state into a new inst
         (window as any).__liteEnabledComposer = enabled;
     }, { componentOrigin });
     const enabled = page.locator("ehagaki-composer");
-    await expect(enabled.locator(".button-group-right button")).toHaveCount(2);
+    await expect(enabled.locator(".button-group-right button")).toHaveCount(1);
+    await enabled.locator(".tiptap-editor").click();
+    await enabled.locator(".tiptap-editor").pressSequentially("#example");
+    const pinToggle = enabled.locator(".hashtag-pin-toggle");
+    await expect(pinToggle).toHaveCount(1);
+    await pinToggle.click();
+    await expect(pinToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(enabled.locator(".tiptap-editor .hashtag.pinned")).toHaveText("#example");
     await enabled.locator(".button-group-right button").nth(0).click();
     await enabled.locator("#content-warning-reason-input").fill("stale reason");
-    await enabled.locator(".button-group-right button").nth(1).click();
     await enabled.evaluate((element) => element.remove());
 
     await page.evaluate(async () => {
@@ -1115,6 +1122,8 @@ test("Lite disabled CW and hashtag pin do not carry shared state into a new inst
     await expect(disabled.locator("#content-warning-reason-input")).toHaveCount(0);
     await disabled.locator(".tiptap-editor").click();
     await disabled.locator(".tiptap-editor").pressSequentially("#example");
+    await expect(disabled.locator(".hashtag-pin-toggle")).toHaveCount(0);
+    await expect(disabled.locator(".tiptap-editor .hashtag.pinned")).toHaveCount(0);
     await disabled.locator("button.post-button").click();
     await expect.poll(() => page.evaluate(() => (window as any).__liteDisabledOutputs.length)).toBe(1);
     const output = await page.evaluate(() => (window as any).__liteDisabledOutputs[0]);

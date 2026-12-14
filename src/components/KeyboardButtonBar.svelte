@@ -7,8 +7,8 @@
     import {
         contentWarningStore,
         contentWarningReasonStore,
-        hashtagPinStore,
     } from "../stores/tagsStore.svelte";
+    import { pollStore } from "../stores/pollStore.svelte";
     import { editorState, submitPost } from "../stores/editorStore.svelte";
     import { preventKeyboardFocusChange } from "../lib/utils/keyboardFocusUtils";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
@@ -27,7 +27,11 @@
         customEmojiEnabled?: boolean;
         customEmojiAvailable?: boolean;
         contentWarningAvailable?: boolean;
-        hashtagPinAvailable?: boolean;
+        /** NIP-88 アンケート添付ボタンを表示するか */
+        pollAvailable?: boolean;
+        /** 返信・チャンネル等でアンケートを付けられない場合 */
+        pollDisabled?: boolean;
+        onOpenPollDialog?: () => void;
     }
 
     interface TooltipButtonConfig {
@@ -56,7 +60,9 @@
         customEmojiEnabled = true,
         customEmojiAvailable = true,
         contentWarningAvailable = true,
-        hashtagPinAvailable = true,
+        pollAvailable = false,
+        pollDisabled = false,
+        onOpenPollDialog,
     }: Props = $props();
 
     // エディタ状態を取得
@@ -114,13 +120,8 @@
         }
     }
 
-    // ハッシュタグピン留め状態を取得
-    let hashtagPinActive = $derived(hashtagPinStore.value);
-
-    // ハッシュタグピン留めトグル
-    function toggleHashtagPin() {
-        hashtagPinStore.toggle();
-    }
+    // アンケート添付状態
+    let pollAttached = $derived(pollStore.attached);
 
     // 長押し投稿（タッチ操作）
     const longPress = usePostButtonLongPress({
@@ -207,15 +208,8 @@
     ></div>
 {/snippet}
 
-{#snippet hashtagPinIcon()}
-    <div class="hashtag-pin-group">
-        <div class="hashtag-icon svg-icon"></div>
-        {#if hashtagPinActive}
-            <div class="thumbtack-icon svg-icon"></div>
-        {:else}
-            <div class="thumbtack-slash-icon svg-icon"></div>
-        {/if}
-    </div>
+{#snippet pollIcon()}
+    <div class="poll-icon svg-icon"></div>
 {/snippet}
 
 <div class="footer-button-bar" data-long-pressing={longPress.ringVisible}>
@@ -373,16 +367,17 @@
                     contentWarningIcon,
                 )}
             {/if}
-            {#if hashtagPinAvailable}
+            {#if pollAvailable}
                 {@render tooltipButton(
                     {
-                        tooltip: $_("keyboardButtonBar.hashtag_pin_tooltip"),
-                        ariaLabel: $_("keyboardButtonBar.hashtag_pin_toggle"),
-                        onClick: toggleHashtagPin,
-                        selected: hashtagPinActive,
-                        pressed: hashtagPinActive,
+                        tooltip: $_("keyboardButtonBar.poll_tooltip"),
+                        ariaLabel: $_("keyboardButtonBar.poll"),
+                        onClick: () => onOpenPollDialog?.(),
+                        className: "poll-button",
+                        selected: pollAttached,
+                        disabled: pollDisabled && !pollAttached,
                     },
-                    hashtagPinIcon,
+                    pollIcon,
                 )}
             {/if}
         </div>
@@ -472,32 +467,11 @@
             --svg: var(--danger);
         }
 
-        .hashtag-pin-group {
-            display: flex;
-            align-items: center;
-
-            .hashtag-icon {
-                mask-image: url("/icons/tag_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-                width: 26px;
-                height: 26px;
-                margin-inline-end: -4px;
-            }
-
-            .thumbtack-icon {
-                mask-image: url("/icons/keep_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-                width: 26px;
-                height: 26px;
-            }
-
-            .thumbtack-slash-icon {
-                mask-image: url("/icons/keep_off_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-                width: 26px;
-                height: 26px;
-            }
+        .poll-icon {
+            mask-image: url("/icons/poll_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
         }
 
-        :global(.selected .hashtag-pin-group .hashtag-icon),
-        :global(.selected .hashtag-pin-group .thumbtack-icon) {
+        :global(.selected .poll-icon) {
             --svg: var(--theme);
         }
     }

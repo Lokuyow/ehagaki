@@ -437,11 +437,16 @@ describe('PostManager editor state helpers', () => {
             expect(mockDeps.mediaGalleryStore?.clearAll).toHaveBeenCalled();
         });
 
-        it('ピン留めON+注入された hashtagStore にハッシュタグがある場合: クリア後に復元する', () => {
-            mockDeps.hashtagPinStore = { value: true };
+        it('固定中のハッシュタグのうち投稿に含まれたものだけを復元し、固定集合も絞り込む', () => {
+            const pinned = new Set(['test', 'hello', 'removed']);
+            const replace = vi.fn((values: readonly string[]) => {
+                pinned.clear();
+                values.forEach((value) => pinned.add(value.toLowerCase()));
+            });
+            mockDeps.hashtagPinStore = { has: (tag) => pinned.has(tag.toLowerCase()), replace };
             mockDeps.hashtagStore = {
-                hashtags: ['test', 'hello'],
-                tags: [['t', 'test'], ['t', 'hello']],
+                hashtags: ['Test', 'other', 'hello'],
+                tags: [['t', 'test'], ['t', 'other'], ['t', 'hello']],
             };
             manager = new PostManager(undefined, mockDeps);
 
@@ -449,13 +454,15 @@ describe('PostManager editor state helpers', () => {
             manager.clearContentAfterSuccess(mockEditor.editor);
 
             expect(mockEditor.clearContent).toHaveBeenCalled();
-            expect(mockEditor.insertContent).toHaveBeenCalledWith(' #test #hello');
+            expect(mockEditor.insertContent).toHaveBeenCalledWith(' #Test #hello');
+            expect(replace).toHaveBeenCalledWith(['Test', 'hello']);
+            expect([...pinned]).toEqual(['test', 'hello']);
             expect(mockEditor.editor.commands.setTextSelection).toHaveBeenCalledWith(1);
             expect(mockEditor.focus).not.toHaveBeenCalled();
         });
 
-        it('ピン留めON+ハッシュタグなしの場合: insertContentを呼ばない', () => {
-            mockDeps.hashtagPinStore = { value: true };
+        it('固定中のハッシュタグが投稿に無い場合: insertContentを呼ばない', () => {
+            mockDeps.hashtagPinStore = { has: () => true, replace: vi.fn() };
             manager = new PostManager(undefined, mockDeps);
             hashtagDataStore.hashtags = [];
 
@@ -1889,6 +1896,107 @@ describe('PostManager統合テスト', () => {
 
         expect(result.success).toBe(false);
         expect(savePostHistoryFn).not.toHaveBeenCalled();
+    });
+
+    describe('NIP-88 poll', () => {
+        const pollDraft = {
+            options: [
+                { id: 'opt1aaaaa', label: ' Yes ' },
+                { id: 'opt2bbbbb', label: 'No' },
+                { id: 'opt3ccccc', label: '   ' },
+            ],
+            pollType: 'multiplechoice' as const,
+            durationSeconds: 3600,
+        };
+
+        function mockAcceptedSend() {
+            vi.mocked(mockRxNostr.send).mockReturnValue({
+                subscribe: vi.fn((observer) => {
+                    process.nextTick(() => {
+                        observer.next({
+                            from: 'wss://relay1.example.com/',
+                            ok: true,
+                            done: true,
+                            eventId: 'test-event-id',
+                            type: 'ok',
+                            message: '',
+                        });
+                    });
+                    return { unsubscribe: vi.fn() };
+                }),
+            } as any);
+        }
+
+        it('添付時は kind 1068 に option / relay / polltype / endsAt を付け、投稿履歴へ保存しない', async () => {
+            const savePostHistoryFn = vi.fn();
+            mockDeps.savePostHistoryFn = savePostHistoryFn;
+            mockDeps.pollStore = { value: pollDraft, reset: vi.fn() };
+            manager = new PostManager(mockRxNostr, mockDeps);
+            mockAcceptedSend();
+            const before = Math.floor(Date.now() / 1000);
+
+            const result = await manager.submitPost('Which one?');
+
+            expect(result.success).toBe(true);
+            const [sentEvent] = vi.mocked(mockRxNostr.send).mock.calls[0] as [any, any];
+            expect(sentEvent.kind).toBe(1068);
+            expect(sentEvent.content).toBe('Which one?');
+            expect(sentEvent.tags).toEqual(expect.arrayContaining([
+                ['t', 'test'],
+                ['option', 'opt1aaaaa', 'Yes'],
+                ['option', 'opt2bbbbb', 'No'],
+                ['relay', 'wss://relay1.example.com/'],
+                ['polltype', 'multiplechoice'],
+            ]));
+            expect(sentEvent.tags.filter((tag: string[]) => tag[0] === 'option')).toHaveLength(2);
+            const endsAt = Number(sentEvent.tags.find((tag: string[]) => tag[0] === 'endsAt')?.[1]);
+            expect(endsAt).toBeGreaterThanOrEqual(before + 3600);
+            expect(endsAt).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 3600);
+            expect(savePostHistoryFn).not.toHaveBeenCalled();
+        });
+
+        it('有効な選択肢が2つ未満なら送信しない', async () => {
+            mockDeps.pollStore = {
+                value: { ...pollDraft, options: [{ id: 'onlyone01', label: 'Yes' }] },
+                reset: vi.fn(),
+            };
+            manager = new PostManager(mockRxNostr, mockDeps);
+
+            const result = await manager.submitPost('Which one?');
+
+            expect(result).toEqual({ success: false, error: 'postComponent.error.poll_invalid' });
+            expect(mockRxNostr.send).not.toHaveBeenCalled();
+        });
+
+        it('fail-closed CW が有効な場合は送信しない', async () => {
+            mockDeps.pollStore = { value: pollDraft, reset: vi.fn() };
+            mockDeps.contentWarningStore = { value: true, reset: vi.fn() } as any;
+            mockDeps.contentWarningReasonStore = { value: '', reset: vi.fn() } as any;
+            mockDeps.settingsStore = {
+                clientTagEnabled: true,
+                failClosedContentWarning: true,
+                quoteNotificationEnabled: true,
+            } as any;
+            manager = new PostManager(mockRxNostr, mockDeps);
+
+            const result = await manager.submitPost('Which one?');
+
+            expect(result).toEqual({ success: false, error: 'postComponent.error.poll_fail_closed_cw_unsupported' });
+            expect(mockRxNostr.send).not.toHaveBeenCalled();
+        });
+
+        it('チャンネル文脈では送信しない', async () => {
+            mockDeps.pollStore = { value: pollDraft, reset: vi.fn() };
+            mockDeps.channelContextState = {
+                value: { eventId: 'a'.repeat(64), relayHints: [], channelRelays: [] } as any,
+            };
+            manager = new PostManager(mockRxNostr, mockDeps);
+
+            const result = await manager.submitPost('Which one?');
+
+            expect(result).toEqual({ success: false, error: 'postComponent.error.poll_context_unsupported' });
+            expect(mockRxNostr.send).not.toHaveBeenCalled();
+        });
     });
 
     it('signEventを持たないsignerでは未署名送信しない', async () => {

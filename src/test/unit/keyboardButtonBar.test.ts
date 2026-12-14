@@ -5,6 +5,7 @@ import { readable } from 'svelte/store';
 import { clearAuthState, updateAuthState } from '../../stores/authStore.svelte';
 import { editorState, resetPostStatus } from '../../stores/editorStore.svelte';
 import { contentWarningStore } from '../../stores/tagsStore.svelte';
+import { pollStore } from '../../stores/pollStore.svelte';
 import { settingsStore } from '../../stores/settingsStore.svelte';
 
 const mockTranslate = vi.hoisted(() => (key: string) => {
@@ -13,11 +14,11 @@ const mockTranslate = vi.hoisted(() => (key: string) => {
         'postComponent.post': '投稿',
         'keyboardButtonBar.custom_emoji': 'カスタム絵文字',
         'keyboardButtonBar.content_warning_toggle': '閲覧注意を切り替え',
-        'keyboardButtonBar.hashtag_pin_toggle': 'ハッシュタグ固定を切り替え',
+        'keyboardButtonBar.poll': 'アンケート',
         'keyboardButtonBar.upload_image_tooltip': '画像をアップロード',
         'keyboardButtonBar.post_tooltip': '投稿',
         'keyboardButtonBar.content_warning_tooltip': '閲覧注意',
-        'keyboardButtonBar.hashtag_pin_tooltip': 'ハッシュタグ固定',
+        'keyboardButtonBar.poll_tooltip': 'アンケートを付ける',
     };
 
     return translations[key] || key;
@@ -209,7 +210,6 @@ describe('KeyboardButtonBar', () => {
         render(KeyboardButtonBarWithProvider);
 
         const contentWarning = screen.getByRole('button', { name: '閲覧注意を切り替え' });
-        const hashtagPin = screen.getByRole('button', { name: 'ハッシュタグ固定を切り替え' });
         const customEmoji = screen.getByRole('button', { name: 'カスタム絵文字' });
         expect(contentWarning.getAttribute('aria-pressed')).toBe('false');
         expect(customEmoji.getAttribute('aria-expanded')).toBe('false');
@@ -217,13 +217,37 @@ describe('KeyboardButtonBar', () => {
         contentWarning.click();
         await tick();
         expect(contentWarning.getAttribute('aria-pressed')).toBe('true');
+    });
 
-        const pinnedBefore = hashtagPin.getAttribute('aria-pressed');
-        hashtagPin.click();
+    it('ハッシュタグ固定ボタンは無く、アンケートボタンはダイアログを開き添付中は選択表示になる', async () => {
+        pollStore.reset();
+        const onOpenPollDialog = vi.fn();
+        render(KeyboardButtonBarWithProvider, { props: { pollAvailable: true, onOpenPollDialog } });
+
+        expect(screen.queryByRole('button', { name: 'ハッシュタグ固定を切り替え' })).toBeNull();
+        const poll = screen.getByRole('button', { name: 'アンケート' });
+        expect(poll.classList.contains('selected')).toBe(false);
+        poll.click();
+        expect(onOpenPollDialog).toHaveBeenCalledTimes(1);
+
+        pollStore.set({
+            options: [{ id: 'a1', label: 'A' }, { id: 'b2', label: 'B' }],
+            pollType: 'singlechoice',
+            durationSeconds: null,
+        });
         await tick();
-        expect(hashtagPin.getAttribute('aria-pressed')).toBe(pinnedBefore === 'true' ? 'false' : 'true');
-        hashtagPin.click();
-        await tick();
+        expect(poll.classList.contains('selected')).toBe(true);
+        pollStore.reset();
+    });
+
+    it('アンケートを付けられない文脈では未添付時のみ無効化し、既定では表示しない', () => {
+        pollStore.reset();
+        const { unmount } = render(KeyboardButtonBarWithProvider, { props: { pollAvailable: true, pollDisabled: true } });
+        expect(screen.getByRole('button', { name: 'アンケート' }).hasAttribute('disabled')).toBe(true);
+        unmount();
+
+        render(KeyboardButtonBarWithProvider);
+        expect(screen.queryByRole('button', { name: 'アンケート' })).toBeNull();
     });
 
     it('投稿ボタンは既定で表示され、内部propで投稿surfaceだけを隠せる', () => {

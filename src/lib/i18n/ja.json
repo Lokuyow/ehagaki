@@ -973,8 +973,8 @@
     "upload_image_tooltip": "メディアアップロード",
     "custom_emoji": "カスタム絵文字",
     "post_tooltip": "投稿",
-    "hashtag_pin_toggle": "ハッシュタグピン留め切り替え",
-    "hashtag_pin_tooltip": "ハッシュタグを保持"
+    "poll": "アンケート",
+    "poll_tooltip": "アンケートを付ける"
   },
   "customEmoji": {
     "search_label": "カスタム絵文字検索",
@@ -1072,7 +1072,10 @@
       "post_rejected": "リレーによる拒否",
       "post_timeout": "時間切れにより送信未確定",
       "post_network_error": "ネットワークエラー",
-      "sign_extension_unavailable": "署名拡張機能が使えません。拡張機能を有効にするか、ログインし直してください"
+      "sign_extension_unavailable": "署名拡張機能が使えません。拡張機能を有効にするか、ログインし直してください",
+      "poll_context_unsupported": "アンケートは返信・引用・チャンネル投稿には付けられません",
+      "poll_fail_closed_cw_unsupported": "アンケートは非表示形式のContent Warningと併用できません",
+      "poll_invalid": "アンケートの選択肢を2つ以上入力してください"
     },
     "flavor": [
       "ハロー",
@@ -1275,5 +1278,39 @@
     "partialFailure": "通知の読み込みが完了しませんでした。再試行してください。",
     "targetUnavailable": "元の投稿を表示できません",
     "repost": "リポスト"
+  },
+  "hashtagPin": {
+    "pin": "#{hashtag} を固定",
+    "unpin": "#{hashtag} の固定を解除",
+    "pin_tooltip": "投稿後もこのハッシュタグを残す",
+    "unpin_tooltip": "投稿後に残さない",
+    "pin_label": "固定",
+    "pinned_label": "固定中"
+  },
+  "poll": {
+    "title": "アンケート",
+    "description": "NIP-88 アンケートの選択肢と期限を設定します",
+    "question_note": "本文が質問文として投稿されます",
+    "options_label": "選択肢",
+    "option_placeholder": "選択肢 {number}",
+    "remove_option": "選択肢 {number} を削除",
+    "add_option": "選択肢を追加",
+    "type_label": "回答形式",
+    "type_single": "単一選択",
+    "type_multiple": "複数選択",
+    "duration_label": "期限",
+    "duration": {
+      "none": "なし",
+      "1h": "1時間",
+      "1d": "1日",
+      "3d": "3日",
+      "7d": "7日"
+    },
+    "attach": "添付",
+    "update": "更新",
+    "detach": "アンケートを外す",
+    "edit": "アンケートを編集",
+    "chip_title": "アンケート",
+    "chip_summary": "{count}択・{type}"
   }
 }

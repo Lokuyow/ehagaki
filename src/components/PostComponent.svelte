@@ -128,7 +128,10 @@
     getHashtagDataSnapshot,
     hashtagPinStore,
     imageSizeMapStore,
+    selectPinnedHashtags,
   } from "../stores/tagsStore.svelte";
+  import HashtagPinPopover from "./HashtagPinPopover.svelte";
+  import { pollStore } from "../stores/pollStore.svelte";
 
   interface Props {
     rxNostr?: RxNostr;
@@ -183,6 +186,9 @@
   const isHostOwned =
     isHostOwnedLiteBuild && (() => Boolean(hostOwnedConfig))();
   let mediaEnabled = $derived(!isHostOwned || !!hostOwnedConfig?.uploadMedia);
+  let hashtagPinEnabled = $derived(
+    !isHostOwned || hostOwnedConfig?.hashtagPinEnabled === true,
+  );
   let isUploading = $derived(editorState.isUploading);
   let canPost = $derived(editorState.canPost);
   let showEditorSubmitButton = $derived(
@@ -1418,12 +1424,14 @@
     }
     if (currentEditor) {
       const pinnedHashtags =
-        hostOwnedConfig?.hashtagPinEnabled === true && hashtagPinStore.value
-          ? [...getHashtagDataSnapshot().hashtags]
+        hostOwnedConfig?.hashtagPinEnabled === true
+          ? selectPinnedHashtags(getHashtagDataSnapshot().hashtags)
           : [];
+      hashtagPinStore.replace(pinnedHashtags);
       currentEditor.chain().clearContent().run();
       contentWarningStore.reset();
       contentWarningReasonStore.reset();
+      pollStore.reset();
       mediaGalleryStore.clearAll();
       imageOxMap = {};
       imageXMap = {};
@@ -1625,6 +1633,11 @@
     {#if editor && currentEditor}
       <!-- svelte-tiptap の Editor 型差異を回避するためここでは any キャスト -->
       <EditorContent editor={currentEditor as any} class="editor-content" />
+      <HashtagPinPopover
+        editor={currentEditor}
+        enabled={hashtagPinEnabled}
+        disabled={postStatus.sending || submittedCompositionReadOnly}
+      />
     {/if}
     {#if showEditorSubmitButton}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1955,6 +1968,23 @@
       padding: 2px 4px;
       border-radius: 4px;
       word-break: break-all;
+    }
+
+    :global(.hashtag.pinned) {
+      box-shadow: inset 0 -2px 0 var(--theme);
+    }
+
+    /* 入力中のサジェスト装飾で分割された span を1つのハッシュタグとしてつなげる */
+    :global(.hashtag.hashtag-split-head) {
+      padding-inline-end: 0;
+      border-start-end-radius: 0;
+      border-end-end-radius: 0;
+    }
+
+    :global(.hashtag.hashtag-split-tail) {
+      padding-inline-start: 0;
+      border-start-start-radius: 0;
+      border-end-start-radius: 0;
     }
 
     :global(.preview-link) {

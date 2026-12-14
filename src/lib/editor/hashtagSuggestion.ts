@@ -3,6 +3,7 @@ import Suggestion from '@tiptap/suggestion';
 import HashtagSuggestionList from '../../components/HashtagSuggestionList.svelte';
 import { getSuggestions } from '../utils/hashtagHistory';
 import { createSuggestionRenderer } from './suggestionRenderer.svelte';
+import { HASHTAG_SUGGESTION_PLUGIN_KEY } from './hashtagSuggestionPluginKey';
 
 /**
  * ハッシュタグサジェスト拡張
@@ -17,6 +18,7 @@ export const HashtagSuggestion = Extension.create({
         return [
             Suggestion({
                 editor: this.editor,
+                pluginKey: HASHTAG_SUGGESTION_PLUGIN_KEY,
                 char: '#',
                 allowSpaces: false,
                 allowedPrefixes: [' ', '\n', '\t', '\u3000'],
