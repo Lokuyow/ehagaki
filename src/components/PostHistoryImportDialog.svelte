@@ -514,7 +514,7 @@
         margin-top: 16px;
         padding: 0;
         border: 1px dashed transparent;
-        border-radius: 10px;
+        border-radius: 6px;
         text-align: center;
         transition: background-color 120ms ease, border-color 120ms ease;
     }
@@ -623,7 +623,7 @@
         min-width: 0;
         padding: 10px;
         border: 1px solid var(--border-hr);
-        border-radius: 8px;
+        border-radius: 6px;
     }
 
     .import-results h3 {

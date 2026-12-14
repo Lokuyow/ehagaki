@@ -59,7 +59,7 @@
         position: relative;
         background: var(--balloon-bg);
         border: 2px solid var(--balloon-border);
-        border-radius: 16px;
+        border-radius: 6px;
         max-width: 150px;
         height: fit-content;
         padding: 6px 8px;

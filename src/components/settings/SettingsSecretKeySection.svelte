@@ -767,7 +767,7 @@
         padding: 0;
         list-style: none;
         border: 1px solid var(--border);
-        border-radius: 8px;
+        border-radius: 6px;
         overflow: hidden;
     }
 

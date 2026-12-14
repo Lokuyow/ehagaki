@@ -158,13 +158,13 @@
     :global(.post-history-full-scan-dialog .scan-status .loading-placeholder) { width: auto; flex: 0 0 auto; justify-content: flex-start; }
     .close-icon { mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg"); }
     .scan-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
-    .scan-results section { min-width: 0; padding: 10px; border: 1px solid var(--border-hr); border-radius: 8px; }
+    .scan-results section { min-width: 0; padding: 10px; border: 1px solid var(--border-hr); border-radius: 6px; }
     .scan-results h3 { margin: 0 0 8px; font-size: 0.9rem; }
     .scan-results dl, .scan-results dl div { margin: 0; }
     .scan-results dl div { display: flex; justify-content: space-between; gap: 8px; padding-block: 3px; font-size: 0.8rem; }
     .scan-results dt { min-width: 0; color: var(--text-muted); overflow-wrap: anywhere; }
     .scan-results dd { margin: 0; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
-    .scan-relays { width: 100%; min-width: 0; box-sizing: border-box; margin-top: 12px; padding: 10px; border: 1px solid var(--border-hr); border-radius: 8px; }
+    .scan-relays { width: 100%; min-width: 0; box-sizing: border-box; margin-top: 12px; padding: 10px; border: 1px solid var(--border-hr); border-radius: 6px; }
     .scan-relays table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.8rem; }
     .scan-relays caption { margin-bottom: 8px; text-align: left; font-size: 0.9rem; font-weight: 600; }
     .scan-relays th, .scan-relays td { padding: 0 4px; text-align: left; overflow-wrap: anywhere; }

@@ -4027,7 +4027,7 @@
         margin: 16px 0;
         padding: 12px;
         border: 1px solid var(--border-hr);
-        border-radius: 10px;
+        border-radius: 6px;
         color: var(--text-muted);
         background: color-mix(in srgb, var(--bg-input) 72%, transparent);
     }
