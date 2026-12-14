@@ -468,7 +468,7 @@
         }
 
         .poll-icon {
-            mask-image: url("/icons/poll_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+            mask-image: url("/icons/insert_chart_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
         }
 
         :global(.selected .poll-icon) {
