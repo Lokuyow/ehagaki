@@ -14,7 +14,9 @@
 import { LONG_PRESS_DELAY, MOVE_CANCEL_THRESHOLD } from '../constants';
 import {
     dispatchDragEvent,
-    highlightDropZoneAtPosition,
+    findNearestBlockDropZone,
+    getDropZonePosition,
+    highlightNearestBlockDropZone,
     createDragPreview,
     updateDragPreview,
     removeDragPreview,
@@ -76,6 +78,11 @@ export function useImageDrag({
     // --------------------------------------------------------
     // ドラッグ補助関数
     // --------------------------------------------------------
+
+    /** ドロップ先バーを探す範囲（このノードがあるエディター）。Shadow DOM 内でも探せるようにする */
+    function getDropZoneRoot(): ParentNode {
+        return getButtonElement()?.closest('.ProseMirror') ?? document;
+    }
 
     function startDrag(): void {
         dragState.isDragging = true;
@@ -146,7 +153,7 @@ export function useImageDrag({
 
         event.preventDefault();
         updateDragPreview(dragState.preview, pos.x, pos.y);
-        highlightDropZoneAtPosition(pos.x, pos.y);
+        highlightNearestBlockDropZone(pos.y, getDropZoneRoot());
         dispatchDragEvent('move', {
             touchX: pos.x,
             touchY: pos.y,
@@ -171,8 +178,8 @@ export function useImageDrag({
         const elementBelow = document.elementFromPoint(pos.x, pos.y);
 
         if (elementBelow) {
-            const dropZone = elementBelow.closest('.drop-zone-indicator');
-            const targetDropPos = dropZone?.getAttribute('data-drop-pos');
+            // 指の位置に最も近いバー（ドラッグ中に強調していたもの）へ入れる
+            const dropPosition = getDropZonePosition(findNearestBlockDropZone(pos.y, getDropZoneRoot()));
             const attrs = getNodeAttrs();
 
             dispatchDragEvent('end', {
@@ -180,7 +187,7 @@ export function useImageDrag({
                 dropX: pos.x,
                 dropY: pos.y,
                 target: elementBelow,
-                dropPosition: targetDropPos ? parseInt(targetDropPos, 10) : null,
+                dropPosition,
             });
         }
 

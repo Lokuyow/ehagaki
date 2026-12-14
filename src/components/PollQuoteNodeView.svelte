@@ -102,7 +102,7 @@
         );
         event.dataTransfer.effectAllowed = "move";
         dragState.isDragging = true;
-        dispatchDragEvent("start");
+        dispatchDragEvent("start", {}, () => getPos());
     }
 
     function handleDragEnd() {

@@ -144,6 +144,43 @@ export function highlightDropZoneAtPosition(x: number, y: number) {
     highlightDropZone(findDropZoneAtPosition(x, y));
 }
 
+// ブロック（画像・アンケートカード）の行間に出すドロップ先バー（カスタム絵文字用は除く）
+const BLOCK_DROP_ZONE_SELECTOR = ".drop-zone-indicator[data-drop-pos]:not(.custom-emoji-drop-zone)";
+
+export function getDropZonePosition(zone: Element | null | undefined): number | null {
+    const raw = zone?.getAttribute("data-drop-pos");
+    if (!raw) return null;
+    const position = Number.parseInt(raw, 10);
+    return Number.isFinite(position) ? position : null;
+}
+
+/**
+ * ブロック用のドロップ先バーのうち、縦方向でポインターに最も近いものを返す。
+ * バーに正確に重ねなくても、どこへ入るかが常に 1 本のバーで分かるようにするため。
+ */
+export function findNearestBlockDropZone(y: number, root: ParentNode = document): HTMLElement | null {
+    let nearest: HTMLElement | null = null;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    root.querySelectorAll<HTMLElement>(BLOCK_DROP_ZONE_SELECTOR).forEach((zone) => {
+        const rect = zone.getBoundingClientRect();
+        const distance = Math.abs(rect.top + rect.height / 2 - y);
+        if (distance < nearestDistance) {
+            nearestDistance = distance;
+            nearest = zone;
+        }
+    });
+    return nearest;
+}
+
+/** 最も近いブロック用ドロップ先バーだけを強調し、その挿入位置を返す。 */
+export function highlightNearestBlockDropZone(y: number, root: ParentNode = document): number | null {
+    clearAllDropZoneHighlights();
+    root.querySelectorAll(".drop-zone-hover").forEach((zone) => zone.classList.remove("drop-zone-hover"));
+    const zone = findNearestBlockDropZone(y, root);
+    highlightDropZone(zone);
+    return getDropZonePosition(zone);
+}
+
 // =============================================================================
 // ドラッグプレビュー処理（内部ヘルパーは非公開）
 // =============================================================================

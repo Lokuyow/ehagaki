@@ -1994,6 +1994,11 @@
     border: 3px dashed var(--theme);
   }
 
+  /* 画像・アンケートカードのドラッグ中は行間のバーで位置を示すため、テキスト用のドロップカーソルを隠す */
+  :global(.block-node-dragging > .tiptap-dropcursor) {
+    display: none !important;
+  }
+
   /* ギャラリーモード時はドロップカーソル（差し込み位置バー）を常に非表示 */
   .editor-container.gallery-mode :global(.tiptap-dropcursor) {
     display: none !important;

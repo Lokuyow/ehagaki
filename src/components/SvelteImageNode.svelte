@@ -159,7 +159,7 @@
                 dragEvent.dataTransfer.effectAllowed = "move";
             }
             dragState.isDragging = true;
-            dispatchDragEvent("start");
+            dispatchDragEvent("start", {}, () => getPos());
         } else {
             dragState.isDragging = false;
             removeDragPreview(dragState.preview);
@@ -401,11 +401,24 @@
         border-radius: 9999px;
         background: dodgerblue;
         margin: 0 auto;
+        transition:
+            opacity 80ms ease,
+            transform 80ms ease;
+    }
+
+    /* 入る位置（強調中のバー）が分かるよう、ほかのバーは薄くする */
+    :global(.drop-zone-indicator:not(.custom-emoji-drop-zone):not(.drop-zone-hover) .drop-zone-bar) {
+        opacity: 0.35;
     }
 
     :global(.drop-zone-hover .drop-zone-bar) {
         background: var(--yellow);
         outline: 2px solid var(--yellow);
+    }
+
+    :global(.drop-zone-indicator:not(.custom-emoji-drop-zone).drop-zone-hover .drop-zone-bar) {
+        max-width: none;
+        transform: scaleY(1.3);
     }
 
     /* ドラッグプレビュー用のクラス */

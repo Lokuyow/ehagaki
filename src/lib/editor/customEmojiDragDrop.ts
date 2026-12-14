@@ -187,7 +187,11 @@ export const CustomEmojiDragDropExtension = Extension.create({
                             }
 
                             const dragEvent = event as DragEvent;
-                            if (!dragEvent.dataTransfer?.types?.includes(INTERNAL_NODE_MIME)) {
+                            // 画像・アンケートカードのドラッグも同じ MIME を使うため、絵文字のドラッグ中だけ扱う
+                            if (
+                                !dragDropKey.getState(view.state)?.isDragging ||
+                                !dragEvent.dataTransfer?.types?.includes(INTERNAL_NODE_MIME)
+                            ) {
                                 return false;
                             }
                             event.preventDefault();

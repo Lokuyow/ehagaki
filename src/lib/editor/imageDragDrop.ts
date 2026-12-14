@@ -3,6 +3,16 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { isDraggableBlockNodeType, moveImageNode, setDraggingFalse } from '../utils/editorNodeActions';
 import { isTouchDevice } from '../utils/appDomUtils';
+import {
+    clearAllDropZoneHighlights,
+    findNearestBlockDropZone,
+    getDropZonePosition,
+    highlightNearestBlockDropZone,
+} from '../utils/mediaNodeUtils';
+
+const INTERNAL_NODE_MIME = 'application/x-tiptap-node';
+/** ブロックのドラッグ中にエディターの外側要素へ付ける class（テキスト用のドロップカーソルを隠す） */
+const BLOCK_NODE_DRAGGING_CLASS = 'block-node-dragging';
 import { SCROLL_THRESHOLD, SCROLL_BASE_SPEED, SCROLL_MAX_SPEED } from '../constants';
 
 export const ImageDragDropExtension = Extension.create({
@@ -49,13 +59,18 @@ export const ImageDragDropExtension = Extension.create({
                                 const nodeData = JSON.parse(dragData);
                                 if (isDraggableBlockNodeType(nodeData.type)) {
                                     event.preventDefault();
-                                    const coords = view.posAtCoords({
-                                        left: event.clientX,
-                                        top: event.clientY
-                                    });
-                                    if (coords && typeof nodeData.pos === 'number') {
+                                    // 強調表示していた（最も近い）ドロップ先バーの位置へ入れる
+                                    const zonePos = getDropZonePosition(
+                                        findNearestBlockDropZone(event.clientY, view.dom),
+                                    );
+                                    const coords = zonePos === null
+                                        ? view.posAtCoords({ left: event.clientX, top: event.clientY })
+                                        : null;
+                                    const dropPos = zonePos ?? coords?.pos;
+                                    clearAllDropZoneHighlights();
+                                    if (typeof dropPos === 'number' && typeof nodeData.pos === 'number') {
                                         setDraggingFalse(view);
-                                        moveImageNode(view, nodeData, coords.pos);
+                                        moveImageNode(view, nodeData, dropPos);
                                         return true;
                                     }
                                 }
@@ -94,6 +109,17 @@ export const ImageDragDropExtension = Extension.create({
                             if (isTouchDevice()) {
                                 event.preventDefault();
                                 return true;
+                            }
+
+                            // PC でブロックをドラッグ中: 最も近いドロップ先バーを強調する
+                            const dragEvent = event as DragEvent;
+                            if (
+                                imageDragDropKey.getState(view.state)?.isDragging &&
+                                dragEvent.dataTransfer?.types?.includes(INTERNAL_NODE_MIME)
+                            ) {
+                                event.preventDefault();
+                                dragEvent.dataTransfer.dropEffect = 'move';
+                                highlightNearestBlockDropZone(dragEvent.clientY, view.dom);
                             }
                             return false;
                         },
@@ -250,13 +276,26 @@ export const ImageDragDropExtension = Extension.create({
                         }
                     };
 
+                    // テキスト用のドロップカーソルはブロックの入る位置と一致しないため、ブロックのドラッグ中は隠す
+                    const syncDraggingClass = () => {
+                        const isDragging = !!imageDragDropKey.getState(editorView.state)?.isDragging;
+                        const host = (editorView.dom.offsetParent ?? editorView.dom.parentElement) as HTMLElement | null;
+                        host?.classList.toggle(BLOCK_NODE_DRAGGING_CLASS, isDragging);
+                        if (!isDragging) clearAllDropZoneHighlights();
+                    };
+
                     window.addEventListener('touch-image-drop', handleTouchDrop as EventListener);
                     window.addEventListener('touch-image-drag-start', handleTouchDragStart as EventListener);
                     window.addEventListener('touch-image-drag-move', handleTouchMove as EventListener);
 
                     return {
+                        update() {
+                            syncDraggingClass();
+                        },
                         destroy() {
                             stopAutoScroll();
+                            const host = (editorView.dom.offsetParent ?? editorView.dom.parentElement) as HTMLElement | null;
+                            host?.classList.remove(BLOCK_NODE_DRAGGING_CLASS);
                             window.removeEventListener('touch-image-drop', handleTouchDrop as EventListener);
                             window.removeEventListener('touch-image-drag-start', handleTouchDragStart as EventListener);
                             window.removeEventListener('touch-image-drag-move', handleTouchMove as EventListener);
@@ -272,11 +311,7 @@ export const ImageDragDropExtension = Extension.create({
                         return DecorationSet.empty;
                     },
                     apply(_tr, _prev, _oldState, newState) {
-                        // PC環境ではドロップゾーンを作成しない
-                        if (!isTouchDevice()) {
-                            return DecorationSet.empty;
-                        }
-
+                        // PC・タッチとも、ブロックのドラッグ中は行間にドロップ先バーを出す
                         // imageDragDropKey を使用して状態を取得
                         const imageDragState = imageDragDropKey.getState(newState);
 
