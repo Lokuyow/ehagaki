@@ -8,17 +8,23 @@
  * - ロングプレスによるドラッグ開始
  * - タッチムーブによるドラッグプレビュー更新・ドロップゾーンのハイライト
  * - タッチエンドによるドラッグ完了・通常タップへのフォールバック
+ * - タッチキャンセル（着信・OS のジェスチャー等）でのドラッグ中止
  * - コンポーネント破棄時のタイマー・プレビューのクリーンアップ
+ *
+ * PC の HTML5 ドラッグは createNativeBlockDragHandlers を使う。
  */
 
 import { LONG_PRESS_DELAY, MOVE_CANCEL_THRESHOLD } from '../constants';
 import {
     dispatchDragEvent,
-    highlightDropZoneAtPosition,
+    findNearestBlockDropZone,
+    getDropZonePosition,
+    highlightNearestBlockDropZone,
     createDragPreview,
     updateDragPreview,
     removeDragPreview,
     checkMoveThreshold,
+    setInternalNodeDragData,
 } from '../utils/mediaNodeUtils';
 import { isTouchDevice, blurEditorAndBody } from '../utils/appDomUtils';
 import { getEventPosition } from '../utils/appUtils';
@@ -36,8 +42,8 @@ interface DragStateRef {
 }
 
 export interface UseImageDragOptions {
-    /** リアクティブな buttonElement getter（$stateバインディング） */
-    getButtonElement: () => HTMLButtonElement | undefined;
+    /** リアクティブな buttonElement getter（$stateバインディング）。長押しを受ける要素 */
+    getButtonElement: () => HTMLElement | undefined;
     /** Tiptapノードの現在位置を返す getter */
     getPos: () => number | undefined;
     /** ドラッグ中の状態ストア（共有参照） */
@@ -51,6 +57,10 @@ export interface UseImageDragOptions {
      * タッチエンド時に短押しと判定された場合に呼び出される
      */
     handleInteraction: (event: MouseEvent | TouchEvent, isTouch: boolean) => void;
+    /** ドロップ時に渡すノード種別（既定は 'image'） */
+    nodeType?: string;
+    /** 画像以外のノード用のドラッグプレビュー。未指定なら画像のプレビューを使う */
+    createPreview?: (element: HTMLElement, x: number, y: number) => HTMLElement | null;
 }
 
 // ============================================================
@@ -64,6 +74,8 @@ export function useImageDrag({
     getIsPlaceholder,
     getNodeAttrs,
     handleInteraction,
+    nodeType = 'image',
+    createPreview,
 }: UseImageDragOptions): { cleanup: () => void } {
     const isTouchCapable = isTouchDevice();
 
@@ -71,15 +83,22 @@ export function useImageDrag({
     // ドラッグ補助関数
     // --------------------------------------------------------
 
+    /** ドロップ先バーを探す範囲（このノードがあるエディター）。Shadow DOM 内でも探せるようにする */
+    function getDropZoneRoot(): ParentNode {
+        return getButtonElement()?.closest('.ProseMirror') ?? document;
+    }
+
     function startDrag(): void {
         dragState.isDragging = true;
         dispatchDragEvent('start', {}, getPos);
-        dragState.preview = createDragPreview(
-            dragState.startTarget!,
-            dragState.startPos.x,
-            dragState.startPos.y,
-            getIsPlaceholder(),
-        );
+        dragState.preview = createPreview
+            ? createPreview(dragState.startTarget!, dragState.startPos.x, dragState.startPos.y)
+            : createDragPreview(
+                dragState.startTarget!,
+                dragState.startPos.x,
+                dragState.startPos.y,
+                getIsPlaceholder(),
+            );
     }
 
     function clearLongPress(): void {
@@ -138,12 +157,22 @@ export function useImageDrag({
 
         event.preventDefault();
         updateDragPreview(dragState.preview, pos.x, pos.y);
-        highlightDropZoneAtPosition(pos.x, pos.y);
+        highlightNearestBlockDropZone(pos.y, getDropZoneRoot());
         dispatchDragEvent('move', {
             touchX: pos.x,
             touchY: pos.y,
             nodePos: getPos(),
         });
+    }
+
+    /** ドラッグを位置を変えずに終える（ImageDragDropExtension のドラッグ状態とドロップ先バーも消える） */
+    function cancelDrag(): void {
+        clearLongPress();
+        if (!dragState.isDragging) return;
+        dispatchDragEvent('end');
+        dragState.isDragging = false;
+        removeDragPreview(dragState.preview);
+        dragState.preview = null;
     }
 
     function handleTouchEnd(event: TouchEvent): void {
@@ -161,19 +190,20 @@ export function useImageDrag({
         event.preventDefault();
         const pos = getEventPosition(event);
         const elementBelow = document.elementFromPoint(pos.x, pos.y);
+        // 指の位置に最も近いバー（ドラッグ中に強調していたもの）へ入れる
+        const dropPosition = getDropZonePosition(findNearestBlockDropZone(pos.y, getDropZoneRoot()));
 
-        if (elementBelow) {
-            const dropZone = elementBelow.closest('.drop-zone-indicator');
-            const targetDropPos = dropZone?.getAttribute('data-drop-pos');
-            const attrs = getNodeAttrs();
-
+        if (dropPosition !== null || elementBelow) {
             dispatchDragEvent('end', {
-                nodeData: { type: 'image', attrs, pos: getPos() },
+                nodeData: { type: nodeType, attrs: getNodeAttrs(), pos: getPos() },
                 dropX: pos.x,
                 dropY: pos.y,
                 target: elementBelow,
-                dropPosition: targetDropPos ? parseInt(targetDropPos, 10) : null,
+                dropPosition,
             });
+        } else {
+            // 画面外で指を離した場合も、ドラッグ状態とドロップ先バーを必ず片付ける
+            dispatchDragEvent('end');
         }
 
         dragState.isDragging = false;
@@ -192,11 +222,13 @@ export function useImageDrag({
         el.addEventListener('touchstart', handleTouchStart, { passive: false });
         el.addEventListener('touchmove', handleTouchMove, { passive: false });
         el.addEventListener('touchend', handleTouchEnd, { passive: false });
+        el.addEventListener('touchcancel', cancelDrag);
 
         return () => {
             el.removeEventListener('touchstart', handleTouchStart);
             el.removeEventListener('touchmove', handleTouchMove);
             el.removeEventListener('touchend', handleTouchEnd);
+            el.removeEventListener('touchcancel', cancelDrag);
             // クリーンアップ（アンマウント時）
             clearLongPress();
             removeDragPreview(dragState.preview);
@@ -211,4 +243,50 @@ export function useImageDrag({
     }
 
     return { cleanup };
+}
+
+export interface NativeBlockDragOptions {
+    /** ドロップ時に渡すノード種別 */
+    nodeType: string;
+    getPos: () => number | undefined;
+    getNodeAttrs: () => Record<string, unknown>;
+    dragState: Pick<DragStateRef, 'isDragging' | 'preview'>;
+    /** false ならドラッグを始めない（読み取り専用・プレースホルダー等） */
+    canDrag?: () => boolean;
+}
+
+/**
+ * PC（マウス）の HTML5 ドラッグでブロックを動かすハンドラー。
+ * ドロップ位置の決定と移動は ImageDragDropExtension が行う。タッチ端末では useImageDrag の長押しを使う。
+ */
+export function createNativeBlockDragHandlers({
+    nodeType,
+    getPos,
+    getNodeAttrs,
+    dragState,
+    canDrag = () => true,
+}: NativeBlockDragOptions): {
+    handleDragStart: (event: DragEvent) => void;
+    handleDragEnd: () => void;
+} {
+    const isTouchCapable = isTouchDevice();
+
+    function handleDragStart(event: DragEvent): void {
+        if (isTouchCapable || !event.dataTransfer || !canDrag()) {
+            event.preventDefault();
+            return;
+        }
+        setInternalNodeDragData(event.dataTransfer, { type: nodeType, attrs: getNodeAttrs(), pos: getPos() });
+        dragState.isDragging = true;
+        dispatchDragEvent('start', {}, getPos);
+    }
+
+    function handleDragEnd(): void {
+        dragState.isDragging = false;
+        removeDragPreview(dragState.preview);
+        dragState.preview = null;
+        dispatchDragEvent('end');
+    }
+
+    return { handleDragStart, handleDragEnd };
 }

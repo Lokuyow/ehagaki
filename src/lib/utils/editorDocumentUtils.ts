@@ -12,6 +12,7 @@ import {
     parseProfileMentionUri,
     serializeProfileMentionText,
 } from '../profileMention';
+import { normalizePollQuoteUri, POLL_QUOTE_NODE } from '../pollQuote';
 
 export function isDocumentEmpty(doc: PMNode): boolean {
     if (doc.childCount === 1) {
@@ -69,6 +70,7 @@ type InlinePostFragment =
 
 type PostBlockFragment =
     | { type: 'inline'; parts: InlinePostFragment[] }
+    /** メディア URL・アンケート引用 URI など、そのまま 1 行になるブロック */
     | { type: 'media'; text: string };
 
 function createCustomEmojiSerializationItem(
@@ -307,6 +309,9 @@ export function extractPostContentFromDoc(doc: PMNode): ExtractedPostContent {
                     type: 'inline',
                     parts: [createCustomEmojiFragment(node.attrs)],
                 });
+            } else if (node.type.name === POLL_QUOTE_NODE) {
+                const uri = normalizePollQuoteUri(node.attrs?.uri);
+                if (uri) blocks.push({ type: 'media', text: uri });
             }
         });
         return renderPostBlocks(blocks);
@@ -334,6 +339,13 @@ export function extractPostContentFromDoc(doc: PMNode): ExtractedPostContent {
                 type: 'inline',
                 parts: [createCustomEmojiFragment(node.attrs)],
             });
+            return;
+        }
+
+        // アンケート引用カードは nostr:nevent の 1 行として書き出す
+        if (node.type.name === POLL_QUOTE_NODE) {
+            const uri = normalizePollQuoteUri(node.attrs?.uri);
+            if (uri) blocks.push({ type: 'media', text: uri });
         }
     });
 
@@ -428,6 +440,7 @@ function isPostableTopLevelNode(node: PMNode): boolean {
     if (isMediaNode(node)) return true;
     if (node.type.name === 'paragraph') return someChildNode(node, isPostableInlineNode);
     if (node.type.name === 'customEmoji') return hasSerializableEmojiShortcode(node);
+    if (node.type.name === POLL_QUOTE_NODE) return normalizePollQuoteUri(node.attrs?.uri) !== null;
     return false;
 }
 

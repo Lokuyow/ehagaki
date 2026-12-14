@@ -14,9 +14,10 @@
          * - editor-image: 画像エディタノード (40x40px, copy=bottom-right, delete=top-right)
          * - editor-video: 動画エディタノード (40x40px, copy=top:52px-right, delete=top-right)
          * - editor-audio: 音声エディタノード (copy=delete の左, delete=top-right)
+         * - editor-poll: アンケート引用カード (画像と同じ配置。copy はアンケートの nostr:nevent をコピーする)
          * - gallery: ギャラリーアイテム (28x28px, copy=bottom-right, delete=top-right)
          */
-        layout?: "editor-image" | "editor-video" | "editor-audio" | "gallery";
+        layout?: "editor-image" | "editor-video" | "editor-audio" | "editor-poll" | "gallery";
     }
 
     let {

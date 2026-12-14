@@ -31,6 +31,8 @@
   import { createFollowListSession } from "./lib/followListService.svelte";
   import { startOwnReplaceableSync } from "./lib/bootstrap/ownReplaceableSyncBootstrap";
   import type { ProfileMentionCandidate, ProfileMentionSource } from "./lib/profileMention";
+  import type { ResolvePollQuote } from "./lib/editor/pollQuoteExtension";
+  import { fetchPollQuoteAttrs } from "./lib/pollQuoteFetchService";
   import { mergeHostReadDefaultsWithHints } from "./lib/hostRelayRuntime";
   import { RelayConfigUtils } from "./lib/relayConfigUtils";
   import { profileMetadataCache } from "./lib/profileMetadataCache.svelte";
@@ -577,6 +579,11 @@
   let isAuthInitialized = $derived(authState.value?.isInitialized ?? false);
 
   let rxNostr: NostrSessionBootstrap["rxNostr"] | undefined = $state();
+  // 貼り付けたアンケートの nevent を、取得時点の rxNostr で読み込んでカードにする
+  const resolvePollQuote: ResolvePollQuote = (pointer, signal) => {
+    const runtime = rxNostr;
+    return runtime ? fetchPollQuoteAttrs(runtime, pointer, { signal }) : Promise.resolve(null);
+  };
   const deliveryFeedback = useRelayDeliveryFeedback(() => rxNostr, () => settingsStore.showMascot);
   let relayProfileService = $state<RelayProfileService | undefined>();
   let isLoadingParentClient = $state(false);
@@ -2612,6 +2619,7 @@
                     onCustomEmojiSelect={recordCustomEmojiUse}
                     {getProfileMentionItems}
                     {profileMentionSource}
+                    {resolvePollQuote}
                     {onEditorEmptyChange}
                     {notificationPort}
                     {normalUploadFiles}

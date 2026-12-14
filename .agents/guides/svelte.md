@@ -8,6 +8,7 @@ Read when changing Svelte components, hooks, stores, UI, styles, or localization
 - Reuse shared components and bits-ui primitives. Standard dialogs use `DialogWrapper.svelte`; confirmation/nested dialogs retain their appropriate bits-ui pattern. App-level visibility belongs in `dialogStore.svelte.ts`, local interaction state with its component.
 - Preserve accessibility, keyboard behavior, and focus management. Do not suppress focus to conceal a viewport/focus defect.
 - Localize user-visible text with svelte-i18n (`{$_('translation_key')}` in templates).
+- Keep the angular visual style: avoid large rounding and curved decorations, keep corner radii small (about 6px at most), and keep accent lines straight rather than bending them around a rounded corner. Circular buttons are the exception. Do not restyle existing UI outside the task's scope only to apply this.
 - Reusable icons belong in `public/icons/` and use the existing CSS mask pattern. Document runtime URLs use `import.meta.env.BASE_URL`; preserve GitHub Pages/Vercel base paths. For runtime-specific asset resolution, use the [embed runtime Skill](../skills/ehagaki-embed-runtime/SKILL.md).
 
 ## Reactive state and lifecycle

@@ -134,6 +134,8 @@
   import { nip19 } from "nostr-tools";
   import { pollPublishService } from "../lib/pollPublishService";
   import type { PollDraft } from "../lib/tags/pollTags";
+  import { pollQuoteAttrsFromEvent } from "../lib/pollQuote";
+  import { insertPollQuote, type ResolvePollQuote } from "../lib/editor/pollQuoteExtension";
 
   interface Props {
     rxNostr?: RxNostr;
@@ -153,6 +155,8 @@
     hostCustomEmojiItems?: CustomEmojiItem[];
     getProfileMentionItems?: (query: string) => ProfileMentionCandidate[];
     profileMentionSource?: ProfileMentionSource;
+    /** 貼り付けたアンケートの nevent を取得してカードにする（フル版だけが渡す。Lite は relay 取得を持たない） */
+    resolvePollQuote?: ResolvePollQuote;
     /** The full composition root supplies the normal authenticated uploader. */
     normalUploadFiles?: UploadFilesExecutor;
     storeSignedEventsFn?: import("../lib/types").PostManagerDeps["storeSignedEventsFn"];
@@ -176,6 +180,7 @@
     hostCustomEmojiItems = [],
     getProfileMentionItems,
     profileMentionSource,
+    resolvePollQuote,
     normalUploadFiles,
     storeSignedEventsFn,
   }: Props = $props();
@@ -752,6 +757,7 @@
       getCustomEmojiItems: isHostOwned ? () => hostCustomEmojiItems : undefined,
       getProfileMentionItems,
       profileMentionSource,
+      resolvePollQuote: isHostOwned ? undefined : resolvePollQuote,
       enterKeyBehavior: isHostOwned
         ? hostOwnedConfig?.enterKeyBehavior
         : undefined,
@@ -1150,7 +1156,11 @@
       currentEditor === editorInstance &&
       !isEditorMutationBlocked()
     ) {
-      insertInlineReference(editorInstance, `nostr:${nevent}`);
+      const uri = `nostr:${nevent}`;
+      const attrs = pollQuoteAttrsFromEvent(result.event, uri);
+      if (!attrs || !insertPollQuote(editorInstance, attrs)) {
+        insertInlineReference(editorInstance, uri);
+      }
     }
     return result;
   }
@@ -1986,6 +1996,11 @@
 
   .editor-container.drag-over {
     border: 3px dashed var(--theme);
+  }
+
+  /* 画像・アンケートカードのドラッグ中は行間のバーで位置を示すため、テキスト用のドロップカーソルを隠す */
+  :global(.block-node-dragging > .tiptap-dropcursor) {
+    display: none !important;
   }
 
   /* ギャラリーモード時はドロップカーソル（差し込み位置バー）を常に非表示 */
