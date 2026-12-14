@@ -5,6 +5,14 @@ import { NodeSelection } from '@tiptap/pm/state';
 import type { Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { isMediaPlaceholder } from './mediaNodeUtils';
+import { POLL_QUOTE_NODE } from '../pollQuote';
+
+/** エディター内でドラッグして並べ替えられるブロックノード（画像・アンケートカード） */
+export const DRAGGABLE_BLOCK_NODE_TYPES: readonly string[] = ['image', POLL_QUOTE_NODE];
+
+export function isDraggableBlockNodeType(type: unknown): type is string {
+    return typeof type === 'string' && DRAGGABLE_BLOCK_NODE_TYPES.includes(type);
+}
 
 export function calculateDragPositions(
     dropPos: number,
@@ -57,18 +65,25 @@ export function createMoveTransaction(
         .insert(positions.insertPos, imageNode);
 }
 
+/**
+ * ドラッグしたブロックノード（既定は画像）を dropPos へ移動する。
+ * type には DRAGGABLE_BLOCK_NODE_TYPES のいずれかを指定する。
+ */
 export function moveImageNode(
     view: EditorView,
-    nodeData: { pos: number; attrs: Record<string, unknown> },
+    nodeData: { type?: string; pos: number; attrs: Record<string, unknown> },
     dropPos: number,
 ): boolean {
     const { tr, doc, schema } = view.state;
     const originalPos = nodeData.pos;
+    const typeName = nodeData.type ?? 'image';
+    const nodeType = isDraggableBlockNodeType(typeName) ? schema.nodes[typeName] : undefined;
+    if (!nodeType) return false;
 
     const positions = calculateDragPositions(dropPos, originalPos, doc);
     if (!positions) return true;
 
-    const imageNode = schema.nodes.image.create(nodeData.attrs);
+    const imageNode = nodeType.create(nodeData.attrs);
 
     try {
         const transaction = createMoveTransaction(tr, imageNode, positions);

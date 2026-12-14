@@ -36,8 +36,8 @@ interface DragStateRef {
 }
 
 export interface UseImageDragOptions {
-    /** リアクティブな buttonElement getter（$stateバインディング） */
-    getButtonElement: () => HTMLButtonElement | undefined;
+    /** リアクティブな buttonElement getter（$stateバインディング）。長押しを受ける要素 */
+    getButtonElement: () => HTMLElement | undefined;
     /** Tiptapノードの現在位置を返す getter */
     getPos: () => number | undefined;
     /** ドラッグ中の状態ストア（共有参照） */
@@ -51,6 +51,10 @@ export interface UseImageDragOptions {
      * タッチエンド時に短押しと判定された場合に呼び出される
      */
     handleInteraction: (event: MouseEvent | TouchEvent, isTouch: boolean) => void;
+    /** ドロップ時に渡すノード種別（既定は 'image'） */
+    nodeType?: string;
+    /** 画像以外のノード用のドラッグプレビュー。未指定なら画像のプレビューを使う */
+    createPreview?: (element: HTMLElement, x: number, y: number) => HTMLElement | null;
 }
 
 // ============================================================
@@ -64,6 +68,8 @@ export function useImageDrag({
     getIsPlaceholder,
     getNodeAttrs,
     handleInteraction,
+    nodeType = 'image',
+    createPreview,
 }: UseImageDragOptions): { cleanup: () => void } {
     const isTouchCapable = isTouchDevice();
 
@@ -74,12 +80,14 @@ export function useImageDrag({
     function startDrag(): void {
         dragState.isDragging = true;
         dispatchDragEvent('start', {}, getPos);
-        dragState.preview = createDragPreview(
-            dragState.startTarget!,
-            dragState.startPos.x,
-            dragState.startPos.y,
-            getIsPlaceholder(),
-        );
+        dragState.preview = createPreview
+            ? createPreview(dragState.startTarget!, dragState.startPos.x, dragState.startPos.y)
+            : createDragPreview(
+                dragState.startTarget!,
+                dragState.startPos.x,
+                dragState.startPos.y,
+                getIsPlaceholder(),
+            );
     }
 
     function clearLongPress(): void {
@@ -168,7 +176,7 @@ export function useImageDrag({
             const attrs = getNodeAttrs();
 
             dispatchDragEvent('end', {
-                nodeData: { type: 'image', attrs, pos: getPos() },
+                nodeData: { type: nodeType, attrs, pos: getPos() },
                 dropX: pos.x,
                 dropY: pos.y,
                 target: elementBelow,

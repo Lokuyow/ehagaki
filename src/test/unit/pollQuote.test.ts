@@ -14,6 +14,7 @@ import {
     type PollQuoteAttrs,
 } from "../../lib/pollQuote";
 import { extractPostContentFromDoc, resolveLivePostEligibility } from "../../lib/utils/editorDocumentUtils";
+import { isDraggableBlockNodeType, moveImageNode } from "../../lib/utils/editorNodeActions";
 
 vi.mock("svelte-i18n", () => ({
     _: readable((key: string, options?: { values?: Record<string, unknown> }) =>
@@ -169,5 +170,45 @@ describe("PollQuote node", () => {
         } finally {
             editor.destroy();
         }
+    });
+
+    it("moves a card to another line with the shared drag-and-drop move", () => {
+        const editor = createEditor("<p>1行目</p><p>2行目</p><p>3行目</p>");
+        try {
+            editor.commands.setTextSelection(2);
+            insertPollQuote(editor, attrs);
+            const types = () => editor.getJSON().content?.map((node) =>
+                node.type === "paragraph" ? (node.content?.[0] as { text?: string } | undefined)?.text ?? "" : node.type);
+            expect(types()?.slice(0, 4)).toEqual(["1行目", "pollQuote", "2行目", "3行目"]);
+
+            let cardPos = -1;
+            editor.state.doc.forEach((node, offset) => {
+                if (node.type.name === "pollQuote") cardPos = offset;
+            });
+            // 「3行目」の段落内へドロップすると、その段落の後ろへ移動する
+            let thirdLine = -1;
+            editor.state.doc.forEach((node, offset) => {
+                if (node.textContent === "3行目") thirdLine = offset + 1;
+            });
+            expect(moveImageNode(editor.view, { type: "pollQuote", attrs: { ...attrs }, pos: cardPos }, thirdLine)).toBe(true);
+            expect(types()?.slice(0, 4)).toEqual(["1行目", "2行目", "3行目", "pollQuote"]);
+            expect(editor.getJSON().content?.find((node) => node.type === "pollQuote")?.attrs).toEqual(attrs);
+
+            // 先頭（位置 0）へも移動できる
+            editor.state.doc.forEach((node, offset) => {
+                if (node.type.name === "pollQuote") cardPos = offset;
+            });
+            expect(moveImageNode(editor.view, { type: "pollQuote", attrs: { ...attrs }, pos: cardPos }, 0)).toBe(true);
+            expect(types()?.[0]).toBe("pollQuote");
+        } finally {
+            editor.destroy();
+        }
+    });
+
+    it("only allows images and poll cards to be dragged", () => {
+        expect(isDraggableBlockNodeType("image")).toBe(true);
+        expect(isDraggableBlockNodeType("pollQuote")).toBe(true);
+        expect(isDraggableBlockNodeType("paragraph")).toBe(false);
+        expect(isDraggableBlockNodeType(undefined)).toBe(false);
     });
 });

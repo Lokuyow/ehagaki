@@ -1,7 +1,7 @@
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { moveImageNode, setDraggingFalse } from '../utils/editorNodeActions';
+import { isDraggableBlockNodeType, moveImageNode, setDraggingFalse } from '../utils/editorNodeActions';
 import { isTouchDevice } from '../utils/appDomUtils';
 import { SCROLL_THRESHOLD, SCROLL_BASE_SPEED, SCROLL_MAX_SPEED } from '../constants';
 
@@ -47,7 +47,7 @@ export const ImageDragDropExtension = Extension.create({
                         if (!moved && dragData) {
                             try {
                                 const nodeData = JSON.parse(dragData);
-                                if (nodeData.type === 'image') {
+                                if (isDraggableBlockNodeType(nodeData.type)) {
                                     event.preventDefault();
                                     const coords = view.posAtCoords({
                                         left: event.clientX,
@@ -188,7 +188,7 @@ export const ImageDragDropExtension = Extension.create({
                             })
                         );
 
-                        if (nodeData && nodeData.type === 'image') {
+                        if (nodeData && isDraggableBlockNodeType(nodeData.type)) {
                             let targetPos: number;
                             if (typeof dropPosition === 'number') {
                                 targetPos = dropPosition;
@@ -287,13 +287,13 @@ export const ImageDragDropExtension = Extension.create({
                         const decorations: Decoration[] = [];
                         const doc = newState.doc;
 
-                        // 画像が一番上にある場合は先頭バーを非表示
+                        // ドラッグ中のブロック（画像・アンケートカード）が一番上にある場合は先頭バーを非表示
                         let skipTopDropZone = false;
                         if (typeof imageDragState.draggedNodePos === "number") {
                             const firstNode = doc.firstChild;
                             if (
                                 firstNode &&
-                                firstNode.type.name === "image" &&
+                                isDraggableBlockNodeType(firstNode.type.name) &&
                                 firstNode.attrs &&
                                 imageDragState.draggedNodePos === 0
                             ) {
@@ -318,7 +318,7 @@ export const ImageDragDropExtension = Extension.create({
 
                         // 各ノードの間と後にドロップゾーンを追加
                         doc.descendants((node, pos) => {
-                            if (node.type.name === 'paragraph' || node.type.name === 'image') {
+                            if (node.type.name === 'paragraph' || isDraggableBlockNodeType(node.type.name)) {
                                 const afterPos = pos + node.nodeSize;
 
                                 // ドラッグ中の画像自身の直前にはバーを表示しない
