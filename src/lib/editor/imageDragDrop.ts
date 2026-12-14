@@ -10,10 +10,10 @@ import {
     highlightNearestBlockDropZone,
     INTERNAL_NODE_MIME,
 } from '../utils/mediaNodeUtils';
+import { SCROLL_THRESHOLD, SCROLL_BASE_SPEED, SCROLL_MAX_SPEED } from '../constants';
 
 /** ブロックのドラッグ中にエディターの外側要素へ付ける class（テキスト用のドロップカーソルを隠す） */
 const BLOCK_NODE_DRAGGING_CLASS = 'block-node-dragging';
-import { SCROLL_THRESHOLD, SCROLL_BASE_SPEED, SCROLL_MAX_SPEED } from '../constants';
 
 export const ImageDragDropExtension = Extension.create({
     name: 'imageDragDrop',
@@ -278,8 +278,13 @@ export const ImageDragDropExtension = Extension.create({
                     };
 
                     // テキスト用のドロップカーソルはブロックの入る位置と一致しないため、ブロックのドラッグ中は隠す
+                    // ドラッグの開始・終了のときだけ処理する（入力のたびに文書全体を走査しない。
+                    // 終了時の強調解除がカスタム絵文字のドラッグ中の強調を消さないようにする）
+                    let wasDragging = false;
                     const syncDraggingClass = () => {
                         const isDragging = !!imageDragDropKey.getState(editorView.state)?.isDragging;
+                        if (isDragging === wasDragging) return;
+                        wasDragging = isDragging;
                         const host = (editorView.dom.offsetParent ?? editorView.dom.parentElement) as HTMLElement | null;
                         host?.classList.toggle(BLOCK_NODE_DRAGGING_CLASS, isDragging);
                         if (!isDragging) clearAllDropZoneHighlights();

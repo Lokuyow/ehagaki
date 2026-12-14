@@ -95,9 +95,14 @@ function createPollQuotePastePlugin(resolve: ResolvePollQuote): Plugin<PollQuote
         view: () => {
             const controller = new AbortController();
             const pending = new Set<string>();
+            // 同じ貼り付けを 2 回処理しない（状態が変わらないまま update が呼ばれることがある）
+            let handled: PollQuotePointer[] | undefined;
             return {
                 update: (view) => {
-                    for (const pointer of pollQuotePasteKey.getState(view.state) ?? []) {
+                    const pointers = pollQuotePasteKey.getState(view.state);
+                    if (!pointers || pointers === handled) return;
+                    handled = pointers;
+                    for (const pointer of pointers) {
                         if (pending.has(pointer.uri)) continue;
                         pending.add(pointer.uri);
                         void resolve(pointer, controller.signal)

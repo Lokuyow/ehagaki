@@ -114,6 +114,17 @@ describe("pasting a poll nevent", () => {
         expect(() => paste(withoutResolver, [uri])).not.toThrow();
     });
 
+    it("fetches a pasted line once even when the view updates again without a new transaction", async () => {
+        const resolve = vi.fn<ResolvePollQuote>(async () => null);
+        const target = createEditor(resolve);
+        paste(target, [uri]);
+        target.view.setProps({});
+        target.view.updateState(target.state);
+        await Promise.resolve();
+        target.view.setProps({});
+        expect(resolve).toHaveBeenCalledTimes(1);
+    });
+
     it("aborts pending fetches when the editor is destroyed", () => {
         let signal: AbortSignal | undefined;
         const target = createEditor((_pointer, abortSignal) => {
