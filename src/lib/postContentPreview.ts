@@ -128,7 +128,8 @@ export function buildPostContentRenderModel(
 
 function buildPostContentPoll(input: PostContentRenderInput, content: string): PostContentPoll | null {
     const poll = parsePollEvent({ kind: input.kind, content, tags: input.tags });
-    if (!poll) return null;
+    // 選択肢のないもの（削除済みの表示や壊れたイベント）はアンケートとして出さない
+    if (!poll || poll.options.length === 0) return null;
     return {
         ...poll,
         eventId: input.eventId ?? null,

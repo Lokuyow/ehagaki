@@ -3,6 +3,7 @@ import { Observable } from "rxjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     loadPollResults,
+    onPollVotesFetcherChange,
     POLL_RESPONSE_KIND,
     setPollVotesFetcher,
     tallyPollVotes,
@@ -58,6 +59,7 @@ describe("tallyPollVotes", () => {
             vote("1", ["y"], 3_000),
             vote("2", ["x"], 1_000, { tags: [["e", "b".repeat(64)], ["response", "x"]] }),
             vote("3", ["x"], 1_000, { kind: 1 }),
+            vote("4", ["x"], 1_000, { pubkey: "not-a-pubkey" }),
         ], { ...single, endsAt: 2_000 })).toEqual({ counts: { x: 1, y: 0 }, voters: 1, votersByOption: { x: ["1".repeat(64)], y: [] } });
     });
 });
@@ -95,6 +97,18 @@ describe("loadPollResults", () => {
         const next = vi.fn(async () => [vote("1", ["y"])]);
         setPollVotesFetcher(next);
         await expect(loadPollResults(single)).resolves.toMatchObject({ counts: { x: 0, y: 1 }, voters: 1 });
+    });
+
+    it("notifies listeners only when the fetcher actually changes", () => {
+        const listener = vi.fn();
+        const stop = onPollVotesFetcherChange(listener);
+        const fetcher = vi.fn(async () => []);
+        setPollVotesFetcher(fetcher);
+        setPollVotesFetcher(fetcher);
+        setPollVotesFetcher(null);
+        stop();
+        setPollVotesFetcher(fetcher);
+        expect(listener).toHaveBeenCalledTimes(2);
     });
 
     it("returns null to an aborted caller", async () => {

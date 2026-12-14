@@ -7,6 +7,7 @@
         canLoadPollResults,
         getPollVoterProfileSource,
         loadPollResults,
+        onPollVotesFetcherChange,
         type PollResults,
     } from "../lib/pollResults";
     import { profileMentionLabel, shortenProfileMentionLabel } from "../lib/profileMention";
@@ -36,14 +37,21 @@
     let results = $state<PollResults | null>(null);
     let loading = $state(false);
 
-    // 選択肢の中身が変わったときだけ読み直す（配列の作り直しでは読み直さない）
+    // 中身が変わったときだけ読み直す（親がモデルを作り直しても、同じ値なら読み直さない）
     let optionKey = $derived(poll.options.map((option) => option.id).join(","));
     let relayKey = $derived(relays.join(","));
+    let endsAt = $derived(poll.endsAt);
+    let pollType = $derived(poll.pollType);
+
+    // 起動直後やアカウント切り替えで取得関数が登録し直されたら読み直す
+    let fetcherVersion = $state(0);
+    $effect(() => onPollVotesFetcherChange(() => { fetcherVersion += 1; }));
 
     $effect(() => {
+        void fetcherVersion;
         const id = pollId;
         const target = { pollId: id ?? "", relays: relayKey ? relayKey.split(",") : [],
-            endsAt: poll.endsAt, pollType: poll.pollType, optionIds: optionKey ? optionKey.split(",") : [] };
+            endsAt, pollType, optionIds: optionKey ? optionKey.split(",") : [] };
         results = null;
         if (!id || target.optionIds.length === 0 || !canLoadPollResults()) return;
         const controller = new AbortController();
@@ -78,11 +86,10 @@
     });
 
     let isEnded = $derived(poll.endsAt !== null && poll.endsAt * 1000 <= Date.now());
-    let totalVotes = $derived(results ? Object.values(results.counts).reduce((sum, count) => sum + count, 0) : 0);
-
+    // 割合は投票した人に対する割合（複数選択では合計が 100% を超えることがある）
     function percentOf(optionId: string): number {
-        if (!results || totalVotes === 0) return 0;
-        return Math.round(((results.counts[optionId] ?? 0) / totalVotes) * 100);
+        if (!results || results.voters === 0) return 0;
+        return Math.round(((results.counts[optionId] ?? 0) / results.voters) * 100);
     }
 
     let isMultiple = $derived(poll.pollType === "multiplechoice");

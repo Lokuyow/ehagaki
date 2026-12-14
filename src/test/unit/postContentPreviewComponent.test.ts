@@ -423,6 +423,32 @@ describe("PostContentPreview poll", () => {
         }
     });
 
+    it("loads results once the vote fetcher is registered after the preview appears", async () => {
+        const pollId = "b".repeat(64);
+        const model = buildPostContentRenderModel({
+            kind: 1068,
+            eventId: pollId,
+            sourceContent: "どれ？",
+            tags: [["option", "a1", "赤"], ["option", "b2", "青"], ["polltype", "multiplechoice"]],
+        });
+        const view = render(PostContentPreview, { model });
+        expect(view.queryByText("途中経過 2人")).toBeNull();
+        try {
+            setPollVotesFetcher(async () => [
+                { id: "1".repeat(64), pubkey: "1".repeat(64), kind: 1018, created_at: 1, content: "",
+                    tags: [["e", pollId], ["response", "a1"], ["response", "b2"]], sig: "f".repeat(128) },
+                { id: "2".repeat(64), pubkey: "2".repeat(64), kind: 1018, created_at: 1, content: "",
+                    tags: [["e", pollId], ["response", "a1"]], sig: "f".repeat(128) },
+            ]);
+            expect(await view.findByText("途中経過 2人")).toBeTruthy();
+            // 複数選択の割合は投票した人に対する割合
+            expect(view.getByText("2票 (100%)")).toBeTruthy();
+            expect(view.getByText("1票 (50%)")).toBeTruthy();
+        } finally {
+            setPollVotesFetcher(null);
+        }
+    });
+
     it("does not show poll details for other kinds", () => {
         const model = buildPostContentRenderModel({ kind: 1, sourceContent: "本文", tags: [["option", "a1", "赤"]] });
         const view = render(PostContentPreview, { model });

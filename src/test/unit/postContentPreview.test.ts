@@ -234,6 +234,6 @@ describe("postContentPreview", () => {
         expect(buildPostContentRenderModelWithBody(withId, "好きな色は？").poll?.eventId).toBe("e".repeat(64));
         expect(buildPostContentRenderModelWithBody(model, "好きな色は？").poll).toEqual(model.poll);
         expect(buildPostContentRenderModel({ kind: 1, sourceContent: "好きな色は？", tags }).poll).toBeNull();
-        expect(buildPostContentRenderModel({ kind: 1068, sourceContent: "削除済み", tags: [] }).poll?.options).toEqual([]);
+        expect(buildPostContentRenderModel({ kind: 1068, sourceContent: "削除済み", tags: [] }).poll).toBeNull();
     });
 });

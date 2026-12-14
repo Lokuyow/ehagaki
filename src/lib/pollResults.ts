@@ -6,7 +6,8 @@ import type { PollType } from "./tags/pollTags";
 export const POLL_RESPONSE_KIND = 1018;
 
 const POLL_RESULTS_CACHE_TTL_MS = 60_000;
-const EVENT_ID_PATTERN = /^[0-9a-f]{64}$/;
+/** イベント ID・公開鍵（64 桁の小文字 16 進） */
+const HEX64_PATTERN = /^[0-9a-f]{64}$/;
 
 /** 集計の対象になるアンケート */
 export interface PollResultsTarget {
@@ -43,13 +44,15 @@ export type PollVotesFetcher = (
  * NIP-88 の規則で集計する。
  * - 1 人 1 票: 締め切りまでの回答のうち、各 pubkey の最新のイベントだけを使う
  * - 単一選択は最初の response タグだけ、複数選択は選択肢 ID ごとに 1 回だけ数える
- * - アンケートにない選択肢 ID は数えない
+ * - アンケートにない選択肢 ID と、形の正しくない公開鍵の回答は数えない
  */
 export function tallyPollVotes(events: readonly NostrEvent[], target: Omit<PollResultsTarget, "relays">): PollResults {
     const optionIds = new Set(target.optionIds);
     const latestByPubkey = new Map<string, NostrEvent>();
     for (const event of events) {
         if (event.kind !== POLL_RESPONSE_KIND) continue;
+        // 投票者はリンク（npub）にするので、形の正しい公開鍵だけを数える
+        if (!HEX64_PATTERN.test(event.pubkey)) continue;
         if (!event.tags.some((tag) => tag[0] === "e" && tag[1] === target.pollId)) continue;
         if (target.endsAt !== null && event.created_at > target.endsAt) continue;
         const current = latestByPubkey.get(event.pubkey);
@@ -93,11 +96,26 @@ export function getPollVoterProfileSource(): PollVoterProfileSource | null {
     return voterProfileSource;
 }
 const cache = new Map<string, CacheEntry>();
+const fetcherListeners = new Set<() => void>();
 
-/** 取得関数を登録する（null で解除）。接続が変わったら古い集計は捨てる */
+/** 取得関数を登録する（null で解除）。接続が変わったら古い集計は捨て、表示中の集計に読み直させる */
 export function setPollVotesFetcher(next: PollVotesFetcher | null): void {
+    if (fetcher === next) return;
     fetcher = next;
     cache.clear();
+    for (const listener of [...fetcherListeners]) listener();
+}
+
+/** 取得関数が変わったら呼ばれる。起動直後やアカウント切り替えの後に集計を読み直すために使う */
+export function onPollVotesFetcherChange(listener: () => void): () => void {
+    fetcherListeners.add(listener);
+    return () => fetcherListeners.delete(listener);
+}
+
+function pruneExpired(now: number): void {
+    for (const [key, entry] of cache) {
+        if (now - entry.fetchedAt > POLL_RESULTS_CACHE_TTL_MS) cache.delete(key);
+    }
 }
 
 export function canLoadPollResults(): boolean {
@@ -113,10 +131,11 @@ export async function loadPollResults(
     { signal, now = Date.now }: { signal?: AbortSignal; now?: () => number } = {},
 ): Promise<PollResults | null> {
     const current = fetcher;
-    if (!current || !EVENT_ID_PATTERN.test(target.pollId) || signal?.aborted) return null;
+    if (!current || !HEX64_PATTERN.test(target.pollId) || signal?.aborted) return null;
     const key = `${target.pollId}:${target.endsAt ?? ""}`;
     let entry = cache.get(key);
     if (!entry || now() - entry.fetchedAt > POLL_RESULTS_CACHE_TTL_MS) {
+        pruneExpired(now());
         // 共有の取得は個々の表示の中止では止めない（取得側に時間切れがある）
         const shared = new AbortController();
         const promise = current({ pollId: target.pollId, relays: target.relays, until: target.endsAt }, shared.signal)
