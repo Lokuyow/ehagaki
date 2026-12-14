@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify';
 import { normalizeUrl, validateAndNormalizeUrl } from './utils/editorUrlUtils';
 import { parseProfileMentionUri, PROFILE_MENTION_ATTRIBUTE, profileMentionUri, shortenProfileMentionLabel } from './profileMention';
+import { parsePollQuoteElement, POLL_QUOTE_ATTRIBUTE, POLL_QUOTE_DATA_ATTRIBUTE, serializePollQuoteData } from './pollQuote';
 
 const ALLOWED_DRAFT_TAGS = ['a', 'audio', 'img', 'p', 'span', 'video'];
 const ALLOWED_DRAFT_ATTR = [
@@ -11,6 +12,8 @@ const ALLOWED_DRAFT_ATTR = [
     'data-custom-emoji',
     'data-identity-key',
     PROFILE_MENTION_ATTRIBUTE,
+    POLL_QUOTE_ATTRIBUTE,
+    POLL_QUOTE_DATA_ATTRIBUTE,
     'data-set-address',
     'data-shortcode',
     'dim',
@@ -67,6 +70,22 @@ function buildSanitizedDraftContainer(
 
     container.querySelectorAll('span').forEach((span) => {
         if (!container.contains(span)) return;
+        if (span.hasAttribute(POLL_QUOTE_ATTRIBUTE)) {
+            const poll = parsePollQuoteElement(
+                span.getAttribute(POLL_QUOTE_ATTRIBUTE),
+                span.getAttribute(POLL_QUOTE_DATA_ATTRIBUTE),
+            );
+            if (!poll) {
+                unwrapElement(span);
+                return;
+            }
+            const clean = documentObj.createElement('span');
+            clean.setAttribute(POLL_QUOTE_ATTRIBUTE, poll.uri);
+            clean.setAttribute(POLL_QUOTE_DATA_ATTRIBUTE, serializePollQuoteData(poll));
+            clean.textContent = poll.question || poll.uri;
+            span.replaceWith(clean);
+            return;
+        }
         const mention = parseProfileMentionUri(span.getAttribute(PROFILE_MENTION_ATTRIBUTE));
         if (!mention) {
             unwrapElement(span);

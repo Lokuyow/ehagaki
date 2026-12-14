@@ -1311,6 +1311,14 @@
       "options_required": "Enter at least two options",
       "no_write_relays": "No write relays are configured",
       "failed": "Couldn't create the poll"
+    },
+    "quote": {
+      "label": "Poll",
+      "ends_at": "Ends {date}",
+      "ended": "Ended {date}",
+      "no_deadline": "No deadline",
+      "delete": "Remove poll quote",
+      "unavailable": "Poll details are unavailable"
     }
   }
 }

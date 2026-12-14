@@ -1311,6 +1311,14 @@
       "options_required": "選択肢を2つ以上入力してください",
       "no_write_relays": "書き込みリレーが設定されていません",
       "failed": "アンケートを作成できませんでした"
+    },
+    "quote": {
+      "label": "アンケート",
+      "ends_at": "{date} まで",
+      "ended": "{date} に終了",
+      "no_deadline": "期限なし",
+      "delete": "アンケートの引用を削除",
+      "unavailable": "アンケートの内容を表示できません"
     }
   }
 }

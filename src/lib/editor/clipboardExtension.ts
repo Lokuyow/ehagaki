@@ -32,6 +32,7 @@ import { isValidProtocol } from '../utils/editorUrlUtils';
 import { normalizeEmojiShortcode } from '../customEmoji';
 import { cleanupExternalRichPasteLines } from './clipboardTextCleanup';
 import { PROFILE_MENTION_NODE, serializeProfileMentionText } from '../profileMention';
+import { normalizePollQuoteUri, POLL_QUOTE_NODE } from '../pollQuote';
 
 // ================================================================================
 // 内部ヘルパー関数
@@ -92,6 +93,12 @@ function extractParagraphsFromSlice(slice: Slice): string[] {
             const src = node.attrs?.src;
             if (src) {
                 paragraphs.push(src);
+            }
+        } else if (node.type.name === POLL_QUOTE_NODE) {
+            // アンケート引用カードは nostr:nevent として出力
+            const uri = normalizePollQuoteUri(node.attrs?.uri);
+            if (uri) {
+                paragraphs.push(uri);
             }
         } else if (node.isTextblock) {
             // その他のテキストブロック
