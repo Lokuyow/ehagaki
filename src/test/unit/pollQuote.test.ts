@@ -85,30 +85,35 @@ describe("pollQuote helpers", () => {
 });
 
 describe("PollQuote node", () => {
-    it("inserts a card mid-paragraph and leaves the caret after it", () => {
-        const editor = createEditor("<p>前半後半</p>");
+    it("keeps an empty first line with the caret above a card inserted into an empty editor", () => {
+        const editor = createEditor();
         try {
-            editor.commands.setTextSelection(3);
             expect(insertPollQuote(editor, attrs)).toBe(true);
-            editor.commands.insertContent("続き");
-            expect(editor.getJSON().content?.map((node) => node.type)).toEqual(["paragraph", "pollQuote", "paragraph"]);
-            expect(extractPostContentFromDoc(editor.state.doc).content).toBe(`前半\n${uri}\n続き後半`);
-
-            // 挿入と直後の入力は同じ undo グループになり、1 回で挿入前に戻る
-            editor.commands.undo();
-            expect(extractPostContentFromDoc(editor.state.doc).content).toBe("前半後半");
+            // 1 行目が空行（キャレット）、2 行目がカード
+            expect(editor.getJSON().content?.slice(0, 2).map((node) => node.type)).toEqual(["paragraph", "pollQuote"]);
+            expect(editor.state.selection.empty).toBe(true);
+            expect(editor.state.selection.from).toBe(1);
+            editor.commands.insertContent("みんな投票してね");
+            expect(extractPostContentFromDoc(editor.state.doc).content.trimEnd()).toBe(`みんな投票してね\n${uri}`);
         } finally {
             editor.destroy();
         }
     });
 
-    it("adds a paragraph for typing when inserted at the end of the document", () => {
-        const editor = createEditor();
+    it("puts the card on the line after the caret's paragraph without splitting it", () => {
+        const editor = createEditor("<p>前半後半</p><p>次の行</p>");
         try {
+            editor.commands.setTextSelection(3);
             expect(insertPollQuote(editor, attrs)).toBe(true);
-            expect(editor.state.selection.empty).toBe(true);
-            editor.commands.insertContent("みんな投票してね");
-            expect(extractPostContentFromDoc(editor.state.doc).content).toBe(`${uri}\nみんな投票してね`);
+            expect(editor.state.selection.from).toBe(3);
+            editor.commands.insertContent("と");
+            expect(extractPostContentFromDoc(editor.state.doc).content).toBe(`前半と後半\n${uri}\n次の行`);
+
+            // 入力を戻したあと、カードの挿入も 1 回の undo で戻る
+            editor.commands.undo();
+            expect(extractPostContentFromDoc(editor.state.doc).content).toBe(`前半後半\n${uri}\n次の行`);
+            editor.commands.undo();
+            expect(extractPostContentFromDoc(editor.state.doc).content).toBe("前半後半\n次の行");
         } finally {
             editor.destroy();
         }

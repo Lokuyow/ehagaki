@@ -61,24 +61,31 @@ export const PollQuote = Node.create({
 });
 
 /**
- * アンケート引用カードをキャレット位置へブロックとして挿入する（1 回の undo で戻る）。
- * 挿入後はカードの後ろの段落へキャレットを移し、続けて本文を書けるようにする。
+ * アンケート引用カードを、キャレットのある段落の次の行へブロックとして挿入する（1 回の undo で戻る）。
+ * キャレットは元の段落に残す。空のエディターなら「空行（キャレット）→ カード」の並びになり、
+ * カードの上に本文を書ける。段落を分割しないので、入力済みの文も途中で切れない。
  * スキーマにカードが無い場合は false を返し、呼び出し側が URI のテキスト挿入に切り替える。
  */
 export function insertPollQuote(editor: Editor, attrs: PollQuoteAttrs): boolean {
-    if (!editor.schema.nodes[POLL_QUOTE_NODE]) return false;
+    const pollType = editor.schema.nodes[POLL_QUOTE_NODE];
+    if (!pollType) return false;
+    const node = pollType.create(attrs);
     return editor
         .chain()
         .focus()
-        .insertContentAt(editor.state.selection, { type: POLL_QUOTE_NODE, attrs })
-        .command(({ tr, state }) => {
-            // 挿入直後はカードが選択され、そのまま入力するとカードが置き換わる
-            const { from, to } = tr.selection;
-            if (from === to) return true;
-            if (!tr.doc.resolve(to).nodeAfter?.isTextblock) {
-                tr.insert(to, state.schema.nodes.paragraph.create());
+        .command(({ tr }) => {
+            const { selection } = tr;
+            const { $from } = selection;
+            // テキスト段落内ならその段落の直後、カード等のブロック選択中ならその直後
+            const insertPos = $from.depth >= 1 ? $from.after(1) : selection.to;
+            tr.insert(insertPos, node);
+            if ($from.depth >= 1) {
+                // キャレットは元の段落の同じ位置（挿入位置より前なので位置は変わらない）
+                tr.setSelection(TextSelection.create(tr.doc, selection.from, selection.to));
+            } else {
+                // ブロック選択中だった場合は、新しいカードを選ばずに元の選択を保つ
+                tr.setSelection(selection.map(tr.doc, tr.mapping));
             }
-            tr.setSelection(TextSelection.create(tr.doc, to + 1));
             return true;
         })
         .scrollIntoView()
