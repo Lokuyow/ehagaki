@@ -1,4 +1,5 @@
-import type { NostrEvent } from "./types";
+import type { ProfileMention } from "./profileMention";
+import type { NostrEvent, ProfileData } from "./types";
 import type { PollType } from "./tags/pollTags";
 
 /** NIP-88 の回答イベント */
@@ -22,6 +23,14 @@ export interface PollResults {
     counts: Record<string, number>;
     /** 有効な回答をした人数 */
     voters: number;
+    /** 選択肢 ID ごとの投票者の pubkey（新しい投票が先） */
+    votersByOption: Record<string, string[]>;
+}
+
+/** 投票者の名前・アイコンを読む。App がプレビュー用のプロフィール取得を登録する */
+export interface PollVoterProfileSource {
+    read(pubkey: string): ProfileData | null | undefined;
+    load(mentions: ProfileMention[]): void;
 }
 
 /** 回答イベント（kind 1018）を取得する。App が現在のリレー接続で登録する */
@@ -51,16 +60,21 @@ export function tallyPollVotes(events: readonly NostrEvent[], target: Omit<PollR
     }
 
     const counts: Record<string, number> = Object.fromEntries(target.optionIds.map((id) => [id, 0]));
+    const votersByOption: Record<string, string[]> = Object.fromEntries(target.optionIds.map((id) => [id, []]));
     let voters = 0;
-    for (const event of latestByPubkey.values()) {
+    const latest = [...latestByPubkey.values()].sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
+    for (const event of latest) {
         const responses = event.tags.filter((tag) => tag[0] === "response" && typeof tag[1] === "string").map((tag) => tag[1]);
         const chosen = target.pollType === "singlechoice" ? responses.slice(0, 1) : [...new Set(responses)];
         const valid = chosen.filter((id) => optionIds.has(id));
         if (valid.length === 0) continue;
         voters += 1;
-        for (const id of valid) counts[id] += 1;
+        for (const id of valid) {
+            counts[id] += 1;
+            votersByOption[id].push(event.pubkey);
+        }
     }
-    return { counts, voters };
+    return { counts, voters, votersByOption };
 }
 
 interface CacheEntry {
@@ -69,6 +83,15 @@ interface CacheEntry {
 }
 
 let fetcher: PollVotesFetcher | null = null;
+let voterProfileSource: PollVoterProfileSource | null = null;
+
+export function setPollVoterProfileSource(next: PollVoterProfileSource | null): void {
+    voterProfileSource = next;
+}
+
+export function getPollVoterProfileSource(): PollVoterProfileSource | null {
+    return voterProfileSource;
+}
 const cache = new Map<string, CacheEntry>();
 
 /** 取得関数を登録する（null で解除）。接続が変わったら古い集計は捨てる */

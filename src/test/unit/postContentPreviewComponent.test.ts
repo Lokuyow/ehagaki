@@ -9,7 +9,7 @@ import PostContentPreviewGatedSlotHarness from "./fixtures/PostContentPreviewGat
 import { buildPostContentRenderModel, type SensitiveBodyLoader, type SensitiveBodyCacheStatus } from "../../lib/postContentPreview";
 import { stripPostHistoryInlineQuoteUrisForDisplay } from "../../lib/postHistoryQuoteUtils";
 import { createDeferred } from "../deferredTestUtils";
-import { setPollVotesFetcher } from "../../lib/pollResults";
+import { setPollVoterProfileSource, setPollVotesFetcher } from "../../lib/pollResults";
 
 describe("PostContentPreview Content Warning", () => {
     beforeEach(async () => {
@@ -392,6 +392,12 @@ describe("PostContentPreview poll", () => {
         const vote = (pubkey: string, response: string) => ({ id: pubkey.repeat(64), pubkey: pubkey.repeat(64), kind: 1018,
             created_at: 1, content: "", tags: [["e", pollId], ["response", response]], sig: "f".repeat(128) });
         setPollVotesFetcher(async () => [vote("1", "a1"), vote("2", "a1"), vote("3", "b2"), vote("4", "a1")]);
+        const load = vi.fn();
+        setPollVoterProfileSource({
+            read: (pubkey) => pubkey === "1".repeat(64)
+                ? { name: "nanashi", displayName: "ナナシ", picture: "", npub: "", pubkeyHex: pubkey } as never : undefined,
+            load,
+        });
         try {
             const model = buildPostContentRenderModel({
                 kind: 1068,
@@ -403,8 +409,17 @@ describe("PostContentPreview poll", () => {
             expect(await view.findByText("3票 (75%)")).toBeTruthy();
             expect(view.getByText("1票 (25%)")).toBeTruthy();
             expect(view.getByText("途中経過 4人")).toBeTruthy();
+            expect(view.queryByRole("list", { name: "「赤」の投票者" })).toBeNull();
+            await fireEvent.click(view.getByRole("button", { name: "投票者" }));
+            const voters = view.getByRole("list", { name: "「赤」の投票者" });
+            expect([...voters.querySelectorAll(".poll-summary-voter-name")].map((el) => el.textContent)).toHaveLength(3);
+            expect(view.getByText("ナナシ")).toBeTruthy();
+            expect(load).toHaveBeenCalledWith(expect.arrayContaining([{ pubkey: "1".repeat(64), relayHints: [] }]));
+            await fireEvent.click(view.getByRole("button", { name: "投票者を隠す" }));
+            expect(view.queryByRole("list", { name: "「赤」の投票者" })).toBeNull();
         } finally {
             setPollVotesFetcher(null);
+            setPollVoterProfileSource(null);
         }
     });
 

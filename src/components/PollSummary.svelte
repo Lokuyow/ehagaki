@@ -1,13 +1,27 @@
 <script lang="ts">
     import { _, locale } from "svelte-i18n";
     import type { PollSummaryData } from "../lib/pollQuote";
-    import { canLoadPollResults, loadPollResults, type PollResults } from "../lib/pollResults";
+    import { untrack } from "svelte";
+    import ProfileAvatar from "./ProfileAvatar.svelte";
+    import {
+        canLoadPollResults,
+        getPollVoterProfileSource,
+        loadPollResults,
+        type PollResults,
+    } from "../lib/pollResults";
+    import { profileMentionLabel, shortenProfileMentionLabel } from "../lib/profileMention";
+    import { buildProfileExternalClientUrl } from "../lib/postHistoryExternalClient";
+    import { settingsStore } from "../stores/settingsStore.svelte";
+
+    /** 選択肢ごとに並べる投票者の上限（超えた分は「+N」） */
+    const VOTERS_PER_OPTION_LIMIT = 20;
 
     /**
      * アンケート（NIP-88 kind 1068）の選択肢と、回答形式・締め切りの行。
      * エディター内の引用カードと、履歴・通知・宛先指定などの投稿プレビューで共通に使う。
      * 文字サイズは親に合わせる（em 指定）。pollId があれば回答（kind 1018）を集計し、
-     * 締め切り前は途中経過、締め切り後は結果として票数を出す。投票はできない（表示のみ）。
+     * 締め切り前は途中経過、締め切り後は結果として票数を出す。「投票者」で選択肢ごとの投票者も出す。
+     * 投票はできない（表示のみ）。
      */
     interface Props {
         poll: PollSummaryData;
@@ -45,6 +59,24 @@
         };
     });
 
+    let showVoters = $state(false);
+    const voterProfiles = getPollVoterProfileSource();
+    const externalClient = $derived({
+        client: settingsStore.externalNostrClient,
+        customUrlTemplate: settingsStore.externalNostrClientCustomUrl,
+    });
+
+    function shownVoters(optionId: string): string[] {
+        return (results?.votersByOption[optionId] ?? []).slice(0, VOTERS_PER_OPTION_LIMIT);
+    }
+
+    // 投票者を開いたときだけ、表示する人のプロフィールを読み込む
+    $effect(() => {
+        if (!showVoters || !results || !voterProfiles) return;
+        const pubkeys = new Set(poll.options.flatMap((option) => shownVoters(option.id)));
+        untrack(() => voterProfiles.load([...pubkeys].map((pubkey) => ({ pubkey, relayHints: [] }))));
+    });
+
     let isEnded = $derived(poll.endsAt !== null && poll.endsAt * 1000 <= Date.now());
     let totalVotes = $derived(results ? Object.values(results.counts).reduce((sum, count) => sum + count, 0) : 0);
 
@@ -77,14 +109,40 @@
     {#if poll.options.length > 0}
         <ul class="poll-summary-options" aria-label={$_("poll.options_label")}>
             {#each poll.options as option (option.id)}
-                <li class="poll-summary-option" class:has-results={!!results}
-                    style={results ? `--poll-result-ratio: ${percentOf(option.id)}%;` : undefined}>
-                    <span class="poll-summary-marker" class:multiple={isMultiple} aria-hidden="true"></span>
-                    <span class="poll-summary-option-label">{option.label}</span>
-                    {#if results}
-                        <span class="poll-summary-option-count">
-                            {$_("poll.results.option_count", { values: { count: results.counts[option.id] ?? 0, percent: percentOf(option.id) } })}
-                        </span>
+                <li class="poll-summary-item">
+                    <div class="poll-summary-option" class:has-results={!!results}
+                        style={results ? `--poll-result-ratio: ${percentOf(option.id)}%;` : undefined}>
+                        <span class="poll-summary-marker" class:multiple={isMultiple} aria-hidden="true"></span>
+                        <span class="poll-summary-option-label">{option.label}</span>
+                        {#if results}
+                            <span class="poll-summary-option-count">
+                                {$_("poll.results.option_count", { values: { count: results.counts[option.id] ?? 0, percent: percentOf(option.id) } })}
+                            </span>
+                        {/if}
+                    </div>
+                    {#if showVoters && results && (results.votersByOption[option.id]?.length ?? 0) > 0}
+                        {@const voters = results.votersByOption[option.id] ?? []}
+                        <ul class="poll-summary-voters" aria-label={$_("poll.results.voters_of", { values: { option: option.label } })}>
+                            {#each shownVoters(option.id) as pubkey (pubkey)}
+                                {@const profile = voterProfiles?.read(pubkey)}
+                                {@const name = profileMentionLabel(pubkey, profile)}
+                                <li>
+                                    <a class="poll-summary-voter" href={buildProfileExternalClientUrl({ pubkey, relayHints: [] }, externalClient)}
+                                        target="_blank" rel="noopener noreferrer" title={name}>
+                                        <span class="poll-summary-voter-avatar" aria-hidden="true"><ProfileAvatar
+                                            pubkeyHex={pubkey} displayName={profile?.displayName} name={profile?.name} src={profile?.picture}
+                                            fallbackAriaLabel="" fallbackDelayMs={0} rootClassName="poll-summary-voter-avatar-root"
+                                            imageClassName="poll-summary-voter-avatar-image" /></span>
+                                        <span class="poll-summary-voter-name">{shortenProfileMentionLabel(name)}</span>
+                                    </a>
+                                </li>
+                            {/each}
+                            {#if voters.length > VOTERS_PER_OPTION_LIMIT}
+                                <li class="poll-summary-voters-more">
+                                    {$_("poll.results.more_voters", { values: { count: voters.length - VOTERS_PER_OPTION_LIMIT } })}
+                                </li>
+                            {/if}
+                        </ul>
                     {/if}
                 </li>
             {/each}
@@ -100,6 +158,12 @@
             <span class="poll-summary-results-state">
                 {$_(isEnded ? "poll.results.final" : "poll.results.interim", { values: { count: results.voters } })}
             </span>
+            {#if results.voters > 0}
+                <button type="button" class="poll-summary-voters-toggle" aria-expanded={showVoters}
+                    onclick={(event) => { event.preventDefault(); event.stopPropagation(); showVoters = !showVoters; }}>
+                    {$_(showVoters ? "poll.results.hide_voters" : "poll.results.show_voters")}
+                </button>
+            {/if}
         {:else if loading}
             <span class="poll-summary-meta-separator" aria-hidden="true">·</span>
             <span>{$_("poll.results.loading")}</span>
@@ -122,6 +186,13 @@
         margin: 0;
         padding: 0;
         list-style: none;
+    }
+
+    .poll-summary-item {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
     }
 
     .poll-summary-option {
@@ -186,6 +257,81 @@
         margin: 0;
         color: var(--text-muted);
         font-size: 0.7em;
+    }
+
+    .poll-summary-voters-toggle {
+        min-height: 24px;
+        margin-inline-start: 4px;
+        padding: 0 6px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-muted);
+        font: inherit;
+        cursor: pointer;
+    }
+
+    .poll-summary-voters-toggle:hover,
+    .poll-summary-voters-toggle[aria-expanded="true"] {
+        color: var(--text);
+        border-color: var(--text-muted);
+    }
+
+    .poll-summary-voters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 10px;
+        margin: 0;
+        padding: 0 4px 2px 12px;
+        list-style: none;
+        font-size: 0.75em;
+    }
+
+    .poll-summary-voter {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        max-width: 100%;
+        min-width: 0;
+        color: var(--text);
+        text-decoration: none;
+    }
+
+    .poll-summary-voter:hover .poll-summary-voter-name {
+        text-decoration: underline;
+    }
+
+    .poll-summary-voter-name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .poll-summary-voter-avatar {
+        flex: 0 0 auto;
+        width: 1.5em;
+        height: 1.5em;
+    }
+
+    .poll-summary-voter-avatar :global(.poll-summary-voter-avatar-root) {
+        display: block;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        border-radius: 50%;
+    }
+
+    .poll-summary-voter-avatar :global(.poll-summary-voter-avatar-image) {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .poll-summary-voters-more {
+        align-self: center;
+        color: var(--text-muted);
     }
 
     .poll-summary-meta-separator {

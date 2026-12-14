@@ -1326,7 +1326,11 @@
       "loading": "集計中…",
       "interim": "途中経過 {count}人",
       "final": "結果 {count}人",
-      "option_count": "{count}票 ({percent}%)"
+      "option_count": "{count}票 ({percent}%)",
+      "show_voters": "投票者",
+      "hide_voters": "投票者を隠す",
+      "voters_of": "「{option}」の投票者",
+      "more_voters": "ほか {count}人"
     }
   }
 }

@@ -38,12 +38,18 @@ describe("tallyPollVotes", () => {
             vote("1", ["y"], 2_000),
             vote("2", ["x", "y"]),
             vote("3", ["unknown"]),
-        ], single)).toEqual({ counts: { x: 1, y: 1 }, voters: 2 });
+        ], single)).toEqual({ counts: { x: 1, y: 1 }, voters: 2,
+            votersByOption: { x: ["2".repeat(64)], y: ["1".repeat(64)] } });
+    });
+
+    it("lists voters of each option with the newest vote first", () => {
+        expect(tallyPollVotes([vote("1", ["x"], 1_000), vote("2", ["x"], 3_000), vote("3", ["x"], 2_000)], single).votersByOption.x)
+            .toEqual(["2".repeat(64), "3".repeat(64), "1".repeat(64)]);
     });
 
     it("counts each option once per voter for multiple choice", () => {
         expect(tallyPollVotes([vote("1", ["x", "y", "x"]), vote("2", ["y"])], { ...single, pollType: "multiplechoice" }))
-            .toEqual({ counts: { x: 1, y: 2 }, voters: 2 });
+            .toEqual({ counts: { x: 1, y: 2 }, voters: 2, votersByOption: { x: ["1".repeat(64)], y: ["1".repeat(64), "2".repeat(64)] } });
     });
 
     it("ignores votes after the deadline, for other polls and of other kinds", () => {
@@ -52,7 +58,7 @@ describe("tallyPollVotes", () => {
             vote("1", ["y"], 3_000),
             vote("2", ["x"], 1_000, { tags: [["e", "b".repeat(64)], ["response", "x"]] }),
             vote("3", ["x"], 1_000, { kind: 1 }),
-        ], { ...single, endsAt: 2_000 })).toEqual({ counts: { x: 1, y: 0 }, voters: 1 });
+        ], { ...single, endsAt: 2_000 })).toEqual({ counts: { x: 1, y: 0 }, voters: 1, votersByOption: { x: ["1".repeat(64)], y: [] } });
     });
 });
 
@@ -71,7 +77,7 @@ describe("loadPollResults", () => {
             loadPollResults(single, { now: () => now }),
             loadPollResults(single, { now: () => now }),
         ]);
-        expect(first).toEqual({ counts: { x: 1, y: 0 }, voters: 1 });
+        expect(first).toMatchObject({ counts: { x: 1, y: 0 }, voters: 1 });
         expect(second).toEqual(first);
         expect(fetcher).toHaveBeenCalledTimes(1);
         expect(fetcher.mock.calls[0]![0]).toEqual({ pollId, relays: [], until: null });
@@ -88,7 +94,7 @@ describe("loadPollResults", () => {
         expect(failing).toHaveBeenCalledTimes(2);
         const next = vi.fn(async () => [vote("1", ["y"])]);
         setPollVotesFetcher(next);
-        await expect(loadPollResults(single)).resolves.toEqual({ counts: { x: 0, y: 1 }, voters: 1 });
+        await expect(loadPollResults(single)).resolves.toMatchObject({ counts: { x: 0, y: 1 }, voters: 1 });
     });
 
     it("returns null to an aborted caller", async () => {

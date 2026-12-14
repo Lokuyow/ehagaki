@@ -34,7 +34,7 @@
   import type { ResolvePollQuote } from "./lib/editor/pollQuoteExtension";
   import { fetchPollQuoteAttrs } from "./lib/pollQuoteFetchService";
   import { fetchPollVotes } from "./lib/pollResultsFetchService";
-  import { setPollVotesFetcher } from "./lib/pollResults";
+  import { setPollVoterProfileSource, setPollVotesFetcher } from "./lib/pollResults";
   import { mergeHostReadDefaultsWithHints } from "./lib/hostRelayRuntime";
   import { RelayConfigUtils } from "./lib/relayConfigUtils";
   import { profileMetadataCache } from "./lib/profileMetadataCache.svelte";
@@ -621,6 +621,8 @@
     getRxNostr: () => (appDisposed || !isAuthenticated ? undefined : rxNostr),
   });
   provideProfileMentionPreview(mentionPreviewProfiles);
+  // アンケートの投票者の名前・アイコンも、プレビューのメンションと同じ取得を使う
+  setPollVoterProfileSource(mentionPreviewProfiles);
   $effect(() => { rxNostr; isAuthenticated; untrack(() => mentionPreviewProfiles.refresh()); });
   let profileFetchPending = $state(false);
   let readyAuthSession = $state<{
