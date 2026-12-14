@@ -207,7 +207,7 @@
         border-radius: 6px;
         background: var(--bg);
         box-sizing: border-box;
-        font-size: 0.85em;
+        font-size: max(0.85em, 0.875rem);
         line-height: 1.35;
     }
 
@@ -226,7 +226,7 @@
         flex: 0 0 auto;
         margin-inline-start: auto;
         color: var(--text-muted);
-        font-size: 0.9em;
+        font-size: 1em;
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
     }
@@ -256,7 +256,8 @@
         gap: 4px;
         margin: 0;
         color: var(--text-muted);
-        font-size: 0.7em;
+        /* 本文が小さいプレビューでも読めるよう下限を設ける */
+        font-size: max(0.75em, 0.8125rem);
     }
 
     .poll-summary-voters-toggle {
@@ -284,7 +285,7 @@
         margin: 0;
         padding: 0 4px 2px 12px;
         list-style: none;
-        font-size: 0.75em;
+        font-size: max(0.75em, 0.8125rem);
     }
 
     .poll-summary-voter {
