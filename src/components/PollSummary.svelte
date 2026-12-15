@@ -14,6 +14,8 @@
     } from "../lib/pollResults";
     import { profileMentionLabel, shortenProfileMentionLabel } from "../lib/profileMention";
     import { buildProfileExternalClientUrl } from "../lib/postHistoryExternalClient";
+    import { subscribePollDeadline } from "../lib/pollDeadlineClock";
+    import { formatPollDeadline } from "../lib/pollDeadlineFormat";
     import { settingsStore } from "../stores/settingsStore.svelte";
 
     /** 選択肢ごとに並べる投票者の上限（超えた分は「+N」） */
@@ -112,7 +114,19 @@
         untrack(() => voterProfiles.load(pubkeys.map((pubkey) => ({ pubkey, relayHints: [] }))));
     });
 
-    let isEnded = $derived(poll.endsAt !== null && poll.endsAt * 1000 <= Date.now());
+    // 開いている間に締め切りを過ぎたら、その時刻に「結果」表示へ切り替えて投票できなくする
+    let now = $state(Date.now());
+    $effect(() => {
+        if (endsAt === null || endsAt * 1000 <= now) return;
+        return subscribePollDeadline(endsAt * 1000, () => {
+            now = Date.now();
+        });
+    });
+    function hasDeadlinePassed(): boolean {
+        return poll.endsAt !== null && poll.endsAt * 1000 <= Date.now();
+    }
+
+    let isEnded = $derived(poll.endsAt !== null && poll.endsAt * 1000 <= now);
     // 割合は投票した人に対する割合（複数選択では合計が 100% を超えることがある）
     function percentOf(optionId: string): number {
         if (!results || results.voters === 0) return 0;
@@ -151,6 +165,8 @@
     function voteErrorKey(error: string | undefined): string {
         if (error === "no_write_relays") return "poll.vote.error_no_write_relays";
         if (error === "nostr_sign_event_not_supported") return "poll.vote.error_sign_unsupported";
+        // 送る直前に締め切りを過ぎると、投票イベントの組み立てが拒否する
+        if (error === "poll_vote_invalid" && hasDeadlinePassed()) return "poll.vote.error_ended";
         return "poll.vote.failed";
     }
 
@@ -180,6 +196,12 @@
         event.stopPropagation();
         const current = voting;
         if (!canSubmit || !current || !pollId) return;
+        if (hasDeadlinePassed()) {
+            now = Date.now();
+            voteStatus = "error";
+            voteError = "poll.vote.error_ended";
+            return;
+        }
         voteStatus = "sending";
         voteError = null;
         // 送信中にアカウントが変わったら、結果は新しいアカウントの表示に出さない
@@ -199,6 +221,7 @@
             if (!result.success) {
                 voteStatus = "error";
                 voteError = voteErrorKey(result.error);
+                if (voteError === "poll.vote.error_ended") now = Date.now();
                 return;
             }
             voteStatus = "done";
@@ -210,22 +233,16 @@
         }
     }
 
-    let deadline = $derived.by(() => {
-        if (!poll.endsAt) return $_("poll.quote.no_deadline");
-        const date = new Date(poll.endsAt * 1000);
-        let formatted: string;
-        try {
-            formatted = new Intl.DateTimeFormat($locale ?? undefined, {
-                dateStyle: "medium",
-                timeStyle: "short",
-            }).format(date);
-        } catch {
-            formatted = date.toLocaleString();
-        }
-        return poll.endsAt * 1000 <= Date.now()
-            ? $_("poll.quote.ended", { values: { date: formatted } })
-            : $_("poll.quote.ends_at", { values: { date: formatted } });
-    });
+    let formattedEndsAt = $derived(
+        poll.endsAt ? formatPollDeadline(poll.endsAt, $locale) : null,
+    );
+    let deadline = $derived(
+        formattedEndsAt === null
+            ? $_("poll.quote.no_deadline")
+            : isEnded
+                ? $_("poll.quote.ended", { values: { date: formattedEndsAt } })
+                : $_("poll.quote.ends_at", { values: { date: formattedEndsAt } }),
+    );
 </script>
 
 <div class="poll-summary">
@@ -299,6 +316,11 @@
                     {$_("poll.vote.voted")}
                 {/if}
             </span>
+        </div>
+    {:else if allowVote && voteStatus === "error" && voteError}
+        <!-- 締め切りで投票欄が消えても、送れなかった理由は残す -->
+        <div class="poll-summary-vote">
+            <span class="poll-summary-vote-status" role="status">{$_(voteError)}</span>
         </div>
     {/if}
     <p class="poll-summary-meta">

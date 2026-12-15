@@ -8,6 +8,7 @@ import {
     setPollVoting,
     type PollResultsTarget,
     type PollVotesFetcher,
+    resetPollResultsForTests,
 } from "../../lib/pollResults";
 import type { NostrEvent } from "../../lib/types";
 import { createDeferred } from "../deferredTestUtils";
@@ -47,6 +48,7 @@ function fetcherFor(votesByPoll: Record<string, NostrEvent[]>) {
 afterEach(() => {
     setPollVotesFetcher(null);
     setPollVoting(null);
+    resetPollResultsForTests();
 });
 
 describe("poll results cache (#689 baseline)", () => {
@@ -182,8 +184,8 @@ describe("recordPollVote (#689 baseline)", () => {
         const after = loadPollResults(target(pollA));
         pending.resolve([vote(pollA, "1", ["x"])]);
         await expect(after).resolves.toMatchObject({ counts: { x: 1, y: 1 }, voters: 2 });
-        // 記録の前に始めた読み込みは記録前の取得を待つ。表示は記録後の読み直しで投票を反映する
-        await expect(loading).resolves.toMatchObject({ voters: 1 });
+        // 保持した投票は集計するときに重ねるので、記録の前に始めた読み込みにも反映される（#691）
+        await expect(loading).resolves.toMatchObject({ counts: { x: 1, y: 1 }, voters: 2 });
         expect(fetcher).toHaveBeenCalledTimes(1);
     });
 
@@ -205,12 +207,17 @@ describe("recordPollVote (#689 baseline)", () => {
         expect(fetcher).toHaveBeenCalledTimes(1);
     });
 
-    it("does not leak a recorded vote into the results of a new connection", async () => {
+    it("keeps a sent vote across a new connection until its relays return it (#691)", async () => {
         setPollVotesFetcher(fetcherFor({ [pollA]: [] }));
         await loadPollResults(target(pollA));
-        recordPollVote(vote(pollA, "1", ["x"]));
+        const sent = vote(pollA, "1", ["x"]);
+        recordPollVote(sent);
+        // 新しい接続の読み込みリレーに投票が届いていなくても、送った投票は消さない
         setPollVotesFetcher(fetcherFor({ [pollA]: [] }));
-        await expect(loadPollResults(target(pollA))).resolves.toMatchObject({ voters: 0 });
+        await expect(loadPollResults(target(pollA))).resolves.toMatchObject({ counts: { x: 1, y: 0 }, voters: 1 });
+        // リレーから同じ投票が返れば、二重に数えない
+        setPollVotesFetcher(fetcherFor({ [pollA]: [sent] }));
+        await expect(loadPollResults(target(pollA))).resolves.toMatchObject({ counts: { x: 1, y: 0 }, voters: 1 });
     });
 });
 
