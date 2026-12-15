@@ -14,12 +14,11 @@
     } from "../lib/pollResults";
     import { profileMentionLabel, shortenProfileMentionLabel } from "../lib/profileMention";
     import { buildProfileExternalClientUrl } from "../lib/postHistoryExternalClient";
+    import { formatPollDeadline, subscribePollDeadline } from "../lib/pollDeadlineClock";
     import { settingsStore } from "../stores/settingsStore.svelte";
 
     /** 選択肢ごとに並べる投票者の上限（超えた分は「+N」） */
     const VOTERS_PER_OPTION_LIMIT = 20;
-    /** setTimeout に渡せる最大の待ち時間（約 24.8 日）。これより先の締め切りは途中で待ち直す */
-    const MAX_TIMEOUT_MS = 2_147_483_647;
 
     /**
      * アンケート（NIP-88 kind 1068）の選択肢と、回答形式・締め切りの行。
@@ -103,10 +102,9 @@
     let now = $state(Date.now());
     $effect(() => {
         if (endsAt === null || endsAt * 1000 <= now) return;
-        const timer = setTimeout(() => {
+        return subscribePollDeadline(endsAt * 1000, () => {
             now = Date.now();
-        }, Math.min(Math.max(endsAt * 1000 - Date.now(), 0), MAX_TIMEOUT_MS));
-        return () => clearTimeout(timer);
+        });
     });
     function hasDeadlinePassed(): boolean {
         return poll.endsAt !== null && poll.endsAt * 1000 <= Date.now();
@@ -219,22 +217,16 @@
         }
     }
 
-    let deadline = $derived.by(() => {
-        if (!poll.endsAt) return $_("poll.quote.no_deadline");
-        const date = new Date(poll.endsAt * 1000);
-        let formatted: string;
-        try {
-            formatted = new Intl.DateTimeFormat($locale ?? undefined, {
-                dateStyle: "medium",
-                timeStyle: "short",
-            }).format(date);
-        } catch {
-            formatted = date.toLocaleString();
-        }
-        return isEnded
-            ? $_("poll.quote.ended", { values: { date: formatted } })
-            : $_("poll.quote.ends_at", { values: { date: formatted } });
-    });
+    let formattedEndsAt = $derived(
+        poll.endsAt ? formatPollDeadline(poll.endsAt, $locale) : null,
+    );
+    let deadline = $derived(
+        formattedEndsAt === null
+            ? $_("poll.quote.no_deadline")
+            : isEnded
+                ? $_("poll.quote.ended", { values: { date: formattedEndsAt } })
+                : $_("poll.quote.ends_at", { values: { date: formattedEndsAt } }),
+    );
 </script>
 
 <div class="poll-summary">

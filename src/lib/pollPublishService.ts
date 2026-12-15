@@ -18,6 +18,8 @@ import { isSameAuthSession } from "./sessionLiveness";
 import type { AuthState, KeyManagerInterface, NostrEvent, PostResult } from "./types";
 import type { PostManager } from "./postManager";
 
+const MAX_LAST_VOTE_CREATED_AT_ENTRIES = 200;
+
 type PollPublisher = Pick<PostManager, "captureAuthorWriteRelays" | "publishSignedEvent">;
 interface Signer { signEvent?: (event: EventTemplate) => Promise<unknown> }
 export type PollPublishError = "poll_busy" | "poll_vote_busy" | "nostr_not_ready" | "poll_invalid"
@@ -112,7 +114,14 @@ export class PollPublishService {
                     const previous = this.lastVoteCreatedAt.get(key);
                     const template = buildPollVoteEventTemplate({ vote: params.vote, pubkey, clientTag,
                         createdAt: previous === undefined ? createdAt : Math.max(createdAt, previous + 1) });
-                    if (template) this.lastVoteCreatedAt.set(key, template.created_at);
+                    if (template) {
+                        this.lastVoteCreatedAt.delete(key);
+                        this.lastVoteCreatedAt.set(key, template.created_at);
+                        if (this.lastVoteCreatedAt.size > MAX_LAST_VOTE_CREATED_AT_ENTRIES) {
+                            const oldestKey = this.lastVoteCreatedAt.keys().next().value;
+                            if (oldestKey !== undefined) this.lastVoteCreatedAt.delete(oldestKey);
+                        }
+                    }
                     return template;
                 },
             });
