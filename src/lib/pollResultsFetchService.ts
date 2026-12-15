@@ -7,7 +7,10 @@ import type { NostrEvent } from "./types";
 
 const POLL_VOTES_FETCH_TIMEOUT_MS = 6_000;
 export const POLL_VOTES_FETCH_LIMIT = 500;
-/** リレーの filter limit 上限や押し出しを避けるため、1 REQ にまとめるアンケート数の上限を制限する */
+/**
+ * 1 REQ にまとめるアンケート数の上限。limit はアンケート数 × POLL_VOTES_FETCH_LIMIT（最大 5,000）にするが、
+ * リレー側の limit 上限がそれより小さいと、回答の多いアンケートがほかのアンケートの回答を押し出しうる。
+ */
 export const POLL_VOTES_BATCH_CHUNK_SIZE = 10;
 
 export interface FetchPollVotesOptions {
@@ -47,10 +50,10 @@ function executePollVotesChunkQuery(
         const handleAbort = () => finish(() => emptyResult(null));
         signal?.addEventListener("abort", handleAbort, { once: true });
 
-        const relays = RelayConfigUtils.sanitizeExternalRelayUrls(
-            chunk.flatMap((item) => item.relays),
-            { limit: RelayConfigUtils.EXTERNAL_INPUT_RELAY_LIMIT },
-        );
+        // relay タグの上限はアンケートごと。まとめた後でも各アンケートの relay タグが落ちないよう、
+        // 1 件ずつ検証してから和集合にする（1 件ずつ取得していたときと同じリレーに問い合わせる）
+        const relays = RelayConfigUtils.sanitizeExternalRelayUrls(chunk.flatMap((item) =>
+            RelayConfigUtils.sanitizeExternalRelayUrls(item.relays, { limit: RelayConfigUtils.EXTERNAL_INPUT_RELAY_LIMIT })));
         try {
             const rxReq = createRxBackwardReqFn();
             subscription = useRelayQuery<EventPacket>(rxNostr, rxReq, {
@@ -109,7 +112,8 @@ export async function fetchPollVotes(
 /**
  * 複数のアンケートへの回答（kind 1018）を `until` ごとにグループ化・チャンク分割して一括取得する。
  * チャンク単位で `#e` 配列と `limit = チャンク件数 * POLL_VOTES_FETCH_LIMIT` を組み、
- * 各アンケートの relay タグの和集合（上限つき）と読み込みリレーへ問い合わせて `e` タグで振り分ける。
+ * 各アンケートの relay タグ（アンケートごとに上限つきで検証）の和集合と読み込みリレーへ問い合わせて `e` タグで振り分ける。
+ * 結果はアンケート ID ごと。同じアンケートを違う `until` で同時に渡すと後の結果で上書きされるので、呼び出し側で分けること。
  */
 export async function fetchPollVotesBatch(
     rxNostr: RxNostr,

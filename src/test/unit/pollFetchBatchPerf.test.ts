@@ -16,8 +16,8 @@ import PostContentPreview from "../../components/PostContentPreview.svelte";
 import { buildPostContentRenderModel } from "../../lib/postContentPreview";
 import {
     canLoadPollResults,
-    hasPollVotesFetcher,
     loadPollResults,
+    onPollResultsChange,
     POLL_RESPONSE_KIND,
     setPollVotesBatchFetcher,
     setPollVotesFetcher,
@@ -215,7 +215,6 @@ describe("PollSummary viewport gating + microtask batching", () => {
         const io = createMockIntersectionObserver();
         vi.stubGlobal("IntersectionObserver", io.MockIntersectionObserver);
 
-        expect(hasPollVotesFetcher()).toBe(false);
         expect(canLoadPollResults()).toBe(false);
 
         const pollId = pollHex(99);
@@ -297,7 +296,7 @@ describe("fetchPollVotesBatch grouping, chunking, relays, and fan-out", () => {
         }
     });
 
-    it("sanitizes the union of relay hints per chunk up to EXTERNAL_INPUT_RELAY_LIMIT and combines with default read relays", async () => {
+    it("sanitizes each poll's relay hints up to EXTERNAL_INPUT_RELAY_LIMIT and combines their union with default read relays", async () => {
         const { rx, use } = createRx([], {
             "wss://read.example/": { url: "wss://read.example/", read: true, write: false },
             "wss://write.example/": { url: "wss://write.example/", read: false, write: true },
@@ -315,6 +314,7 @@ describe("fetchPollVotesBatch grouping, chunking, relays, and fan-out", () => {
                     "wss://one.example/",
                     "wss://two.example/",
                     "wss://three.example/",
+                    "wss://four.example/",
                     "wss://read.example/",
                 ],
             },
@@ -403,5 +403,81 @@ describe("fetchPollVotesBatch grouping, chunking, relays, and fan-out", () => {
         await expect(p2).resolves.toMatchObject({ counts: { a1: 1, b2: 0 }, voters: 1 });
         expect(batchFetcher).toHaveBeenCalledTimes(1);
         expect(batchFetcher.mock.calls[0]![0].map((r) => r.pollId)).toEqual([a, b]);
+    });
+});
+
+describe("batch loading edge cases (Step 3)", () => {
+    const target = (pollId: string, endsAt: number | null = null): PollResultsTarget =>
+        ({ pollId, relays: [], endsAt, pollType: "singlechoice", optionIds: ["a1", "b2"] });
+
+    it("treats a batch fetcher that throws synchronously as a failure and retries next time", async () => {
+        const fetcher = vi.fn<PollVotesBatchFetcher>()
+            .mockImplementationOnce(() => {
+                throw new Error("boom");
+            })
+            .mockImplementation(async (requests) => new Map(requests.map((r) => [r.pollId, [makeVote(r.pollId, "1", "a1")]])));
+        setPollVotesBatchFetcher(fetcher);
+        await expect(loadPollResults(target(pollHex(0)))).resolves.toBeNull();
+        await expect(loadPollResults(target(pollHex(0)))).resolves.toMatchObject({ voters: 1 });
+        expect(fetcher).toHaveBeenCalledTimes(2);
+    });
+
+    it("sends the same poll with different deadlines in separate batches so results are not mixed up", async () => {
+        const poll = pollHex(0);
+        const fetcher = vi.fn<PollVotesBatchFetcher>(async (requests) => new Map(requests.map((r) => [r.pollId,
+            r.until === null ? [makeVote(poll, "1", "a1"), makeVote(poll, "2", "b2", 5_000)] : [makeVote(poll, "1", "a1")]])));
+        setPollVotesBatchFetcher(fetcher);
+        const [open, closed] = await Promise.all([loadPollResults(target(poll)), loadPollResults(target(poll, 2_000))]);
+        expect(open).toMatchObject({ voters: 2 });
+        expect(closed).toMatchObject({ voters: 1 });
+        expect(fetcher).toHaveBeenCalledTimes(2);
+        expect(fetcher.mock.calls.map(([requests]) => requests.map((r) => r.until))).toEqual([[null], [2_000]]);
+    });
+
+    it("fails only the polls missing from the batch result and retries just those", async () => {
+        const fetcher = vi.fn<PollVotesBatchFetcher>()
+            .mockResolvedValueOnce(new Map([[pollHex(0), []]]))
+            .mockResolvedValue(new Map([[pollHex(1), []]]));
+        setPollVotesBatchFetcher(fetcher);
+        const [kept, missing] = await Promise.all([loadPollResults(target(pollHex(0))), loadPollResults(target(pollHex(1)))]);
+        expect(kept).toMatchObject({ voters: 0 });
+        expect(missing).toBeNull();
+        await loadPollResults(target(pollHex(0)));
+        await expect(loadPollResults(target(pollHex(1)))).resolves.toMatchObject({ voters: 0 });
+        expect(fetcher.mock.calls.map(([requests]) => requests.map((r) => r.pollId))).toEqual([[pollHex(0), pollHex(1)], [pollHex(1)]]);
+    });
+
+    it("returns null to an aborted caller without waiting for the batch window", async () => {
+        const fetcher = vi.fn<PollVotesBatchFetcher>(async () => new Map());
+        setPollVotesBatchFetcher(fetcher);
+        const controller = new AbortController();
+        const pending = loadPollResults(target(pollHex(0)), { signal: controller.signal });
+        controller.abort();
+        await expect(pending).resolves.toBeNull();
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it("re-registers when the same function switches between single and batch modes", () => {
+        const listener = vi.fn();
+        const stop = onPollResultsChange(listener);
+        const fn = vi.fn(async () => null);
+        setPollVotesFetcher(fn);
+        setPollVotesBatchFetcher(fn);
+        setPollVotesBatchFetcher(fn);
+        setPollVotesBatchFetcher(null);
+        stop();
+        expect(listener).toHaveBeenCalledTimes(3);
+        expect(canLoadPollResults()).toBe(false);
+    });
+
+    it("keeps each poll's own relay hints when many polls are batched into one REQ", async () => {
+        const requests = [0, 1, 2, 3].map((index) => ({ pollId: pollHex(index), relays: [`wss://poll${index}.example`], until: null }));
+        const use = vi.fn((req: ReturnType<typeof createRxBackwardReq>, _options?: unknown) => new Observable((subscriber) => {
+            const sub = req.getReqPacketObservable().subscribe({ complete: () => subscriber.complete() });
+            return () => sub.unsubscribe();
+        }));
+        await fetchPollVotesBatch({ use } as unknown as RxNostr, requests);
+        expect(use).toHaveBeenCalledTimes(1);
+        expect(use.mock.calls[0]![1]).toEqual({ on: { relays: requests.map((r) => `${r.relays[0]}/`) } });
     });
 });
