@@ -24,11 +24,11 @@ import {
     type FetchLike,
     type LnurlPayParams,
 } from "./lnurlPay";
+import { untilAborted } from "./zapAbort";
 import { isZapTargetKind } from "./zapCapability";
-import type { loadZapRecipientMetadataRaw } from "./zapRecipientMetadata";
 import {
-    createZapRecipientResolver,
-    zapRecipientResolver,
+    selectZapRecipientResolver,
+    type ZapMetadataRawLoader,
     type ZapRecipientResolver,
 } from "./zapRecipientResolver";
 
@@ -65,7 +65,8 @@ interface Deps {
     getParentClientSigner?: () => Signer | null | undefined;
     seckeySignerFn?: (key: string) => Signer;
     /** Raw kind 0 content of the recipient, refreshed from relays when the cache has none. */
-    loadMetadataRaw?: typeof loadZapRecipientMetadataRaw;
+    loadMetadataRaw?: ZapMetadataRawLoader;
+    /** Shared with `zapSignerDirectory` by default, so both use one LNURL-pay request and cache. */
     recipientResolver?: ZapRecipientResolver;
     getOwnReadRelays?: () => string[];
     lookupRecipientReadRelays?: (pubkey: string, options: { rxNostr?: RxNostr; relayHints: string[] }) => Promise<string[]>;
@@ -94,38 +95,13 @@ async function defaultLookupRecipientReadRelays(
     }
 }
 
-/** Resolves or rejects like `promise`, but rejects with `zap_aborted` as soon as `signal` aborts. */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-    if (!signal) return promise;
-    if (signal.aborted) {
-        promise.catch(() => undefined);
-        return Promise.reject(new ZapError("zap_aborted"));
-    }
-    return new Promise<T>((resolve, reject) => {
-        const onAbort = () => reject(new ZapError("zap_aborted"));
-        signal.addEventListener("abort", onAbort, { once: true });
-        promise.then(
-            (value) => { signal.removeEventListener("abort", onAbort); resolve(value); },
-            (error) => { signal.removeEventListener("abort", onAbort); reject(error); },
-        );
-    });
-}
-
 export class ZapService {
     private pending: symbol | null = null;
     private readonly deps;
     private readonly recipientResolver: ZapRecipientResolver;
 
     constructor(deps: Deps = {}) {
-        const now = deps.now ?? Date.now;
-        const useSharedDefaultResolver = !deps.recipientResolver && !deps.loadMetadataRaw && !deps.fetch && !deps.now;
-        this.recipientResolver = deps.recipientResolver ?? (useSharedDefaultResolver
-            ? zapRecipientResolver
-            : createZapRecipientResolver({
-                loadMetadataRaw: deps.loadMetadataRaw,
-                fetch: deps.fetch,
-                now,
-            }));
+        this.recipientResolver = selectZapRecipientResolver(deps);
         this.deps = {
             authStateStore: deps.authStateStore ?? authState,
             keyManager: deps.keyManager ?? keyManager,
@@ -136,7 +112,7 @@ export class ZapService {
             getOwnReadRelays: deps.getOwnReadRelays ?? defaultOwnReadRelays,
             lookupRecipientReadRelays: deps.lookupRecipientReadRelays ?? defaultLookupRecipientReadRelays,
             fetch: deps.fetch,
-            now,
+            now: deps.now ?? Date.now,
         };
     }
 

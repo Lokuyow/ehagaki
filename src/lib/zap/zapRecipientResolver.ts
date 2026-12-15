@@ -7,11 +7,19 @@ import {
     type FetchLike,
     type LnurlPayParams,
 } from "./lnurlPay";
+import { runSharedFlight, untilAborted, type SharedFlight } from "./zapAbort";
 import {
     planZapRecipientMetadataLoad,
     type ZapRecipientMetadataLoadOptions,
+    type ZapRecipientMetadataPlan,
 } from "./zapRecipientMetadata";
 
+/**
+ * Resolves a Zap recipient's LNURL-pay service (kind 0 → lud16/lud06 → LNURL-pay) for both
+ * `ZapService.prepare` and `zapSignerDirectory`, so the two share one request and one short cache.
+ */
+
+/** How long validated LNURL-pay params are reused. A changed callback is picked up after this. */
 export const ZAP_RECIPIENT_LNURL_CACHE_TTL_MS = 3 * 60_000;
 
 export type ZapMetadataRawLoader = (
@@ -32,129 +40,40 @@ export interface ZapRecipientResolveOptions {
 }
 
 export interface ZapRecipientResolverDeps {
+    /**
+     * Replaces the profile cache lookup. Concurrent loads for one pubkey are shared. With a loader
+     * there is no session kind 0 to start the LNURL-pay request early.
+     */
     loadMetadataRaw?: ZapMetadataRawLoader;
     fetch?: FetchLike;
     now?: () => number;
     cacheTtlMs?: number;
 }
 
-interface CachedLnurlEntry {
+interface LnurlTarget {
+    lightningAddress: string | null;
     lnurlPayUrl: string;
+}
+
+interface CachedLnurlPay {
     lnurlPay: LnurlPayParams;
     expiresAt: number;
 }
 
-interface SharedFlight<T> {
-    abort: AbortController;
-    leases: Set<object>;
-    promise: Promise<T>;
-}
-
-/** Resolves or rejects like `promise`, but rejects with `zap_aborted` as soon as `signal` aborts. */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-    if (!signal) return promise;
-    if (signal.aborted) {
-        promise.catch(() => undefined);
-        return Promise.reject(new ZapError("zap_aborted"));
-    }
-    return new Promise<T>((resolve, reject) => {
-        const onAbort = () => reject(new ZapError("zap_aborted"));
-        signal.addEventListener("abort", onAbort, { once: true });
-        promise.then(
-            (value) => { signal.removeEventListener("abort", onAbort); resolve(value); },
-            (error) => { signal.removeEventListener("abort", onAbort); reject(error); },
-        );
-    });
-}
-
-/**
- * Shares an in-flight async operation across concurrent callers with reference-counted abort leases.
- * Aborting one caller rejects only that caller unless all active callers have aborted.
- */
-function runSharedFlight<T>(
-    flights: Map<string, SharedFlight<T>>,
-    key: string,
-    start: (signal: AbortSignal) => Promise<T>,
-    signal: AbortSignal | undefined,
-): Promise<T> {
-    if (signal?.aborted) {
-        return Promise.reject(new ZapError("zap_aborted"));
-    }
-
-    let existing = flights.get(key);
-    const lease = {};
-    if (!existing || existing.abort.signal.aborted) {
-        const abort = new AbortController();
-        const leases = new Set<object>([lease]);
-        const created: SharedFlight<T> = {
-            abort,
-            leases,
-            promise: Promise.resolve() as Promise<T>,
-        };
-        flights.set(key, created);
-        created.promise = (async () => {
-            try {
-                return await start(abort.signal);
-            } finally {
-                if (flights.get(key) === created) {
-                    flights.delete(key);
-                }
-            }
-        })();
-        created.promise.catch(() => undefined);
-        existing = created;
-    } else {
-        existing.leases.add(lease);
-    }
-
-    const flight = existing;
-    return new Promise<T>((resolve, reject) => {
-        let settled = false;
-        const release = () => {
-            if (settled) return false;
-            settled = true;
-            signal?.removeEventListener("abort", onAbort);
-            flight.leases.delete(lease);
-            if (flight.leases.size === 0 && !flight.abort.signal.aborted) {
-                flight.abort.abort();
-                if (flights.get(key) === flight) {
-                    flights.delete(key);
-                }
-            }
-            return true;
-        };
-        const onAbort = () => {
-            if (release()) {
-                reject(new ZapError("zap_aborted"));
-            }
-        };
-        signal?.addEventListener("abort", onAbort, { once: true });
-        if (signal?.aborted) {
-            onAbort();
-            return;
-        }
-        flight.promise.then(
-            (value) => {
-                if (!release()) return;
-                resolve(value);
-            },
-            (error) => {
-                if (!release()) return;
-                reject(error);
-            },
-        );
-    });
-}
-
-function tryParseTarget(metadataRaw: string | null): { lightningAddress: string | null; lnurlPayUrl: string } | null {
-    if (!metadataRaw) return null;
+/** Throws the `ZapError` the dialog shows when the kind 0 has no usable Lightning address. */
+function parseLnurlTarget(metadataRaw: string | null): LnurlTarget {
+    if (!metadataRaw) throw new ZapError("profile_not_found");
     const address = extractLightningAddress(metadataRaw);
-    if (!address) return null;
+    if (!address) throw new ZapError("no_lightning_address");
+    return {
+        lightningAddress: address.type === "lud16" ? address.value.toLowerCase() : null,
+        lnurlPayUrl: resolveLnurlPayUrl(address),
+    };
+}
+
+function tryParseLnurlTarget(metadataRaw: string | null): LnurlTarget | null {
     try {
-        return {
-            lightningAddress: address.type === "lud16" ? address.value.toLowerCase() : null,
-            lnurlPayUrl: resolveLnurlPayUrl(address),
-        };
+        return parseLnurlTarget(metadataRaw);
     } catch {
         return null;
     }
@@ -163,154 +82,101 @@ function tryParseTarget(metadataRaw: string | null): { lightningAddress: string 
 export function createZapRecipientResolver(deps: ZapRecipientResolverDeps = {}) {
     const now = deps.now ?? Date.now;
     const cacheTtlMs = deps.cacheTtlMs ?? ZAP_RECIPIENT_LNURL_CACHE_TTL_MS;
-    const lnurlCache = new Map<string, CachedLnurlEntry>();
-    const inFlightLnurl = new Map<string, SharedFlight<LnurlPayParams>>();
-    const inFlightMetadata = new Map<string, SharedFlight<string | null>>();
+    /**
+     * Validated params by LNURL-pay URL. The URL is derived from the newest kind 0 on every resolve,
+     * so a changed or removed address never reaches an old entry.
+     */
+    const lnurlCache = new Map<string, CachedLnurlPay>();
+    const lnurlFlights = new Map<string, SharedFlight<LnurlPayParams>>();
+    const metadataFlights = new Map<string, SharedFlight<string | null>>();
     let generation = 0;
 
-    function parseTargetOrThrow(pubkey: string, metadataRaw: string | null): { lightningAddress: string | null; lnurlPayUrl: string } {
-        if (!metadataRaw) {
-            lnurlCache.delete(pubkey);
-            throw new ZapError("profile_not_found");
-        }
-        const address = extractLightningAddress(metadataRaw);
-        if (!address) {
-            lnurlCache.delete(pubkey);
-            throw new ZapError("no_lightning_address");
-        }
-        try {
-            return {
-                lightningAddress: address.type === "lud16" ? address.value.toLowerCase() : null,
-                lnurlPayUrl: resolveLnurlPayUrl(address),
-            };
-        } catch (error) {
-            lnurlCache.delete(pubkey);
-            throw error;
-        }
+    function planMetadataLoad(pubkey: string, options: ZapRecipientMetadataLoadOptions): ZapRecipientMetadataPlan {
+        const load = deps.loadMetadataRaw;
+        if (!load) return planZapRecipientMetadataLoad(pubkey, options, now);
+        return {
+            initialMetadataRaw: null,
+            metadataRawPromise: runSharedFlight(
+                metadataFlights,
+                pubkey,
+                (signal) => load(pubkey, { ...options, signal }),
+                options.signal,
+            ),
+        };
     }
 
-    async function resolveLnurlForUrl(
-        pubkey: string,
-        lnurlPayUrl: string,
-        signal: AbortSignal | undefined,
-        opGeneration: number,
-    ): Promise<LnurlPayParams> {
-        const cached = lnurlCache.get(pubkey);
-        if (cached && cached.lnurlPayUrl === lnurlPayUrl && cached.expiresAt > now()) {
-            return cached.lnurlPay;
-        }
+    async function fetchLnurlPay(lnurlPayUrl: string, signal: AbortSignal | undefined): Promise<LnurlPayParams> {
+        const cached = lnurlCache.get(lnurlPayUrl);
+        if (cached && cached.expiresAt > now()) return cached.lnurlPay;
+        if (cached) lnurlCache.delete(lnurlPayUrl);
 
-        const params = await runSharedFlight(
-            inFlightLnurl,
+        const startedIn = generation;
+        const lnurlPay = await runSharedFlight(
+            lnurlFlights,
             lnurlPayUrl,
             (sharedSignal) => fetchLnurlPayParams(lnurlPayUrl, { fetch: deps.fetch, signal: sharedSignal }),
             signal,
         );
-        if (generation === opGeneration) {
-            lnurlCache.set(pubkey, {
-                lnurlPayUrl,
-                lnurlPay: params,
-                expiresAt: now() + cacheTtlMs,
-            });
-        }
-        return params;
+        // Only validated params reach this point; failures are never cached.
+        if (generation === startedIn) lnurlCache.set(lnurlPayUrl, { lnurlPay, expiresAt: now() + cacheTtlMs });
+        return lnurlPay;
     }
 
-    async function resolve(
-        pubkey: string,
-        options: ZapRecipientResolveOptions = {},
-    ): Promise<ZapRecipientResolution> {
-        if (options.signal?.aborted) throw new ZapError("zap_aborted");
-        const opGeneration = generation;
-        const relayHints = options.relayHints ?? [];
+    async function resolve(pubkey: string, options: ZapRecipientResolveOptions = {}): Promise<ZapRecipientResolution> {
+        const { signal } = options;
+        if (signal?.aborted) throw new ZapError("zap_aborted");
+        const plan = planMetadataLoad(pubkey, { rxNostr: options.rxNostr, relayHints: options.relayHints ?? [], signal });
 
-        if (deps.loadMetadataRaw) {
-            const loadMetadataRaw = deps.loadMetadataRaw;
-            const metadataRaw = await runSharedFlight(
-                inFlightMetadata,
-                pubkey,
-                (sharedSignal) => loadMetadataRaw(pubkey, {
-                    rxNostr: options.rxNostr,
-                    relayHints,
-                    signal: sharedSignal,
-                }),
-                options.signal,
-            );
-            if (options.signal?.aborted) throw new ZapError("zap_aborted");
-            const { lightningAddress, lnurlPayUrl } = parseTargetOrThrow(pubkey, metadataRaw);
-            const lnurlPay = await resolveLnurlForUrl(pubkey, lnurlPayUrl, options.signal, opGeneration);
-            return { lightningAddress, lnurlPay };
-        }
-
-        const plan = planZapRecipientMetadataLoad(pubkey, {
-            rxNostr: options.rxNostr,
-            relayHints,
-            signal: options.signal,
-        }, now);
-        const speculativeTarget = tryParseTarget(plan.initialMetadataRaw);
-        if (!speculativeTarget) {
-            const metadataRaw = await untilAborted(plan.metadataRawPromise, options.signal);
-            if (options.signal?.aborted) throw new ZapError("zap_aborted");
-            const { lightningAddress, lnurlPayUrl } = parseTargetOrThrow(pubkey, metadataRaw);
-            const lnurlPay = await resolveLnurlForUrl(pubkey, lnurlPayUrl, options.signal, opGeneration);
-            return { lightningAddress, lnurlPay };
-        }
-
-        // Known kind 0 already has a Lightning address: start LNURL resolution immediately
-        // while any stale kind 0 refresh runs concurrently.
-        const speculativeController = new AbortController();
-        const abortSpeculative = () => speculativeController.abort();
-        options.signal?.addEventListener("abort", abortSpeculative, { once: true });
-        let speculativeUsed = false;
-        const speculativeLnurlPromise = resolveLnurlForUrl(
-            pubkey,
-            speculativeTarget.lnurlPayUrl,
-            speculativeController.signal,
-            opGeneration,
-        );
-        speculativeLnurlPromise.catch(() => undefined);
+        // A kind 0 already in the session starts the LNURL-pay request while a stale kind 0 is refreshed.
+        const early = tryParseLnurlTarget(plan.initialMetadataRaw);
+        const earlyAbort = new AbortController();
+        const abortEarly = () => earlyAbort.abort();
+        signal?.addEventListener("abort", abortEarly, { once: true });
+        const earlyLnurlPay = early ? fetchLnurlPay(early.lnurlPayUrl, earlyAbort.signal) : null;
+        earlyLnurlPay?.catch(() => undefined);
 
         try {
-            const metadataRaw = await untilAborted(plan.metadataRawPromise, options.signal);
-            if (options.signal?.aborted) throw new ZapError("zap_aborted");
-            const actualTarget = parseTargetOrThrow(pubkey, metadataRaw);
-            if (actualTarget.lnurlPayUrl === speculativeTarget.lnurlPayUrl) {
-                speculativeUsed = true;
-                const lnurlPay = await untilAborted(speculativeLnurlPromise, options.signal);
-                return { lightningAddress: actualTarget.lightningAddress, lnurlPay };
+            const metadataRaw = await untilAborted(plan.metadataRawPromise, signal);
+            if (signal?.aborted) throw new ZapError("zap_aborted");
+            // The newest kind 0 decides where the Zap goes, never the address the early request used.
+            const target = parseLnurlTarget(metadataRaw);
+            let lnurlPay: LnurlPayParams;
+            if (earlyLnurlPay && early?.lnurlPayUrl === target.lnurlPayUrl) {
+                lnurlPay = await untilAborted(earlyLnurlPay, signal);
+            } else {
+                earlyAbort.abort();
+                lnurlPay = await fetchLnurlPay(target.lnurlPayUrl, signal);
             }
-
-            speculativeController.abort();
-            lnurlCache.delete(pubkey);
-            const lnurlPay = await resolveLnurlForUrl(pubkey, actualTarget.lnurlPayUrl, options.signal, opGeneration);
-            return { lightningAddress: actualTarget.lightningAddress, lnurlPay };
+            return { lightningAddress: target.lightningAddress, lnurlPay };
         } finally {
-            options.signal?.removeEventListener("abort", abortSpeculative);
-            if (!speculativeUsed) {
-                speculativeController.abort();
-            }
+            signal?.removeEventListener("abort", abortEarly);
+            // Releases the early request if it was not used; a no-op once it settled.
+            earlyAbort.abort();
         }
     }
 
+    /** Drops cached params and aborts every shared request. Results that arrive later are not cached. */
     function clear(): void {
         generation += 1;
         lnurlCache.clear();
-        for (const flight of inFlightMetadata.values()) {
-            flight.abort.abort();
-        }
-        inFlightMetadata.clear();
-        for (const flight of inFlightLnurl.values()) {
-            flight.abort.abort();
-        }
-        inFlightLnurl.clear();
+        for (const flight of metadataFlights.values()) flight.abort.abort();
+        metadataFlights.clear();
+        for (const flight of lnurlFlights.values()) flight.abort.abort();
+        lnurlFlights.clear();
     }
 
-    return {
-        resolve,
-        clear,
-    };
+    return { resolve, clear };
 }
 
 export type ZapRecipientResolver = ReturnType<typeof createZapRecipientResolver>;
 
 export const zapRecipientResolver = createZapRecipientResolver();
+
+/** The shared resolver, unless the caller injects one or the dependencies to build its own. */
+export function selectZapRecipientResolver(
+    deps: Omit<ZapRecipientResolverDeps, "cacheTtlMs"> & { recipientResolver?: ZapRecipientResolver },
+): ZapRecipientResolver {
+    if (deps.recipientResolver) return deps.recipientResolver;
+    if (!deps.loadMetadataRaw && !deps.fetch && !deps.now) return zapRecipientResolver;
+    return createZapRecipientResolver({ loadMetadataRaw: deps.loadMetadataRaw, fetch: deps.fetch, now: deps.now });
+}

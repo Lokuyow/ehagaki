@@ -2,11 +2,10 @@ import type { RxNostr } from "rx-nostr";
 import { SvelteMap } from "svelte/reactivity";
 import type { NostrEvent } from "../types";
 import type { FetchLike } from "./lnurlPay";
-import type { loadZapRecipientMetadataRaw } from "./zapRecipientMetadata";
 import {
     ZAP_RECIPIENT_LNURL_CACHE_TTL_MS,
-    createZapRecipientResolver,
-    zapRecipientResolver,
+    selectZapRecipientResolver,
+    type ZapMetadataRawLoader,
     type ZapRecipientResolver,
 } from "./zapRecipientResolver";
 import { parseZapReceipt } from "./zapReceipt";
@@ -14,7 +13,8 @@ import { parseZapReceipt } from "./zapReceipt";
 /**
  * NIP-57 Appendix F asks clients to check that a receipt was signed by the
  * recipient's LNURL service. That needs the recipient's lud16/lud06 and one
- * LNURL request, so the result is looked up once per recipient and cached.
+ * LNURL request, so the result is looked up per recipient and kept for the
+ * shared resolver's TTL; the lookup shares its requests with `ZapService.prepare`.
  *
  * - `verified`: signed by the service the recipient advertises now
  * - `mismatch`: signed by someone else; hidden from totals and notifications
@@ -24,14 +24,13 @@ import { parseZapReceipt } from "./zapReceipt";
 export type ZapSignerStatus = "verified" | "mismatch" | "unknown";
 
 type Entry =
-    | { status: "pending" }
     | { status: "resolved"; nostrPubkey: string; expiresAt: number }
-    | { status: "unavailable" };
+    | { status: "unavailable"; retryAt: number };
 
 const RETRY_AFTER_MS = 10 * 60_000;
 
 export interface ZapSignerDirectoryDeps {
-    loadMetadataRaw?: typeof loadZapRecipientMetadataRaw;
+    loadMetadataRaw?: ZapMetadataRawLoader;
     fetch?: FetchLike;
     now?: () => number;
     recipientResolver?: ZapRecipientResolver;
@@ -39,59 +38,40 @@ export interface ZapSignerDirectoryDeps {
 
 export function createZapSignerDirectory(deps: ZapSignerDirectoryDeps = {}) {
     const entries = new SvelteMap<string, Entry>();
-    const failedAt = new Map<string, number>();
-    const inFlightPubkeys = new Set<string>();
+    const inFlight = new Set<string>();
     const now = deps.now ?? Date.now;
-    const useSharedDefaultResolver = !deps.recipientResolver && !deps.loadMetadataRaw && !deps.fetch && !deps.now;
-    const resolver = deps.recipientResolver ?? (useSharedDefaultResolver
-        ? zapRecipientResolver
-        : createZapRecipientResolver({
-            loadMetadataRaw: deps.loadMetadataRaw,
-            fetch: deps.fetch,
-            now,
-        }));
+    const resolver = selectZapRecipientResolver(deps);
+    /** Bumped by `clear()` so a lookup started before it never writes afterwards. */
     let generation = 0;
 
-    async function lookup(
-        pubkey: string,
-        options: { rxNostr?: RxNostr; relayHints?: string[] },
-        opGeneration: number,
-    ) {
+    async function lookup(pubkey: string, options: { rxNostr?: RxNostr; relayHints?: string[] }, startedIn: number) {
         try {
-            const resolved = await resolver.resolve(pubkey, {
-                rxNostr: options.rxNostr,
-                relayHints: options.relayHints ?? [],
-            });
-            if (generation !== opGeneration) return;
-            failedAt.delete(pubkey);
+            const resolved = await resolver.resolve(pubkey, { rxNostr: options.rxNostr, relayHints: options.relayHints ?? [] });
+            if (generation !== startedIn) return;
             entries.set(pubkey, {
                 status: "resolved",
                 nostrPubkey: resolved.lnurlPay.nostrPubkey,
                 expiresAt: now() + ZAP_RECIPIENT_LNURL_CACHE_TTL_MS,
             });
         } catch {
-            if (generation !== opGeneration) return;
-            failedAt.set(pubkey, now());
-            entries.set(pubkey, { status: "unavailable" });
+            if (generation !== startedIn) return;
+            entries.set(pubkey, { status: "unavailable", retryAt: now() + RETRY_AFTER_MS });
         } finally {
-            if (generation === opGeneration) {
-                inFlightPubkeys.delete(pubkey);
-            }
+            if (generation === startedIn) inFlight.delete(pubkey);
         }
     }
 
     return {
-        /** Starts the lookup for a recipient unless it is cached or recently failed. */
+        /**
+         * Starts the lookup for a recipient unless one is running, the result is fresh or it recently failed.
+         * An expired result stays in place until the new lookup finishes, so receipts do not flicker to unknown.
+         */
         ensure(pubkey: string, options: { rxNostr?: RxNostr; relayHints?: string[] } = {}): void {
-            if (inFlightPubkeys.has(pubkey)) return;
+            if (inFlight.has(pubkey)) return;
             const entry = entries.get(pubkey);
-            if (entry?.status === "pending") return;
             if (entry?.status === "resolved" && now() < entry.expiresAt) return;
-            if (entry?.status === "unavailable" && now() - (failedAt.get(pubkey) ?? 0) < RETRY_AFTER_MS) return;
-            if (entry?.status !== "resolved") {
-                entries.set(pubkey, { status: "pending" });
-            }
-            inFlightPubkeys.add(pubkey);
+            if (entry?.status === "unavailable" && now() < entry.retryAt) return;
+            inFlight.add(pubkey);
             void lookup(pubkey, options, generation);
         },
         /** Reactive: re-evaluates when the recipient's lookup finishes. */
@@ -102,11 +82,11 @@ export function createZapSignerDirectory(deps: ZapSignerDirectoryDeps = {}) {
             if (entry?.status !== "resolved") return "unknown";
             return entry.nostrPubkey === event.pubkey ? "verified" : "mismatch";
         },
+        /** Forgets every result on account change, including the shared resolver's cache. */
         clear(): void {
             generation += 1;
-            inFlightPubkeys.clear();
+            inFlight.clear();
             entries.clear();
-            failedAt.clear();
             resolver.clear();
         },
     };

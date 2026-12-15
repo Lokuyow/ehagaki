@@ -8,34 +8,18 @@ export interface ZapRecipientMetadataLoadOptions {
 }
 
 export interface ZapRecipientMetadataPlan {
-    /** Session kind 0 already available synchronously (fresh or stale). */
+    /** Raw kind 0 content already in the session, fresh or stale. null when there is none. */
     initialMetadataRaw: string | null;
-    /** Authoritative metadataRaw once any needed relay refresh completes. */
+    /** Raw kind 0 content to trust: the session copy, or the result of the relay refresh. */
     metadataRawPromise: Promise<string | null>;
 }
 
-/** Raw kind 0 content of a Zap recipient. Entries restored from IndexedDB keep no raw content, so those are fetched again. */
-export async function loadZapRecipientMetadataRaw(
-    pubkey: string,
-    options: ZapRecipientMetadataLoadOptions,
-): Promise<string | null> {
-    const cached = profileMetadataCache.getReactiveEntry(pubkey)?.metadataRaw;
-    if (cached) return cached;
-    await profileMetadataCache.getProfile(pubkey, {
-        rxNostr: options.rxNostr,
-        additionalRelays: options.relayHints,
-        forceRefresh: true,
-        signal: options.signal,
-    });
-    return profileMetadataCache.getReactiveEntry(pubkey)?.metadataRaw ?? null;
-}
-
 /**
- * Inspects session cache for a recipient's kind 0.
- * - Fresh session `metadataRaw`: resolves immediately without relay queries.
- * - Stale session `metadataRaw` (with `rxNostr`): returns `initialMetadataRaw` so LNURL resolution
- *   can start concurrently while kind 0 refreshes from relays.
- * - Missing `metadataRaw` (e.g. IndexedDB-restored): refreshes from relays with `forceRefresh: true`.
+ * Raw kind 0 content of a Zap recipient.
+ * - Fresh session content is used without asking relays.
+ * - Stale session content is returned as `initialMetadataRaw` (so the LNURL-pay request can start)
+ *   while the kind 0 is refreshed. Without `rxNostr` there is nothing to refresh with, so it is used as is.
+ * - Entries restored from IndexedDB keep no raw content, so those are refreshed from relays.
  */
 export function planZapRecipientMetadataLoad(
     pubkey: string,
@@ -47,10 +31,7 @@ export function planZapRecipientMetadataLoad(
     const isStale = typeof entry?.staleAtMs === "number" && entry.staleAtMs <= now();
 
     if (cached && (!isStale || !options.rxNostr)) {
-        return {
-            initialMetadataRaw: cached,
-            metadataRawPromise: Promise.resolve(cached),
-        };
+        return { initialMetadataRaw: cached, metadataRawPromise: Promise.resolve(cached) };
     }
 
     const metadataRawPromise = (async () => {
@@ -62,9 +43,5 @@ export function planZapRecipientMetadataLoad(
         });
         return profileMetadataCache.getReactiveEntry(pubkey)?.metadataRaw ?? null;
     })();
-
-    return {
-        initialMetadataRaw: cached,
-        metadataRawPromise,
-    };
+    return { initialMetadataRaw: cached, metadataRawPromise };
 }

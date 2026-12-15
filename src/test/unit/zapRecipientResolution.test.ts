@@ -10,13 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/svelte";
 import { bech32 } from "@scure/base";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
+import type { RxNostr } from "rx-nostr";
 import "../../i18n";
 import { locale, waitLocale } from "svelte-i18n";
 import type { ProfileMetadataCacheEntry } from "../../lib/profileMetadataCache.svelte";
 import type { NostrEvent } from "../../lib/types";
 
 const cacheMock = vi.hoisted(() => ({
-    entries: new Map<string, { metadataRaw: string | null }>(),
+    entries: new Map<string, { metadataRaw: string | null; staleAtMs?: number }>(),
     getProfile: vi.fn(),
 }));
 
@@ -29,7 +30,8 @@ vi.mock("../../lib/profileMetadataCache.svelte", () => ({
 
 import { ZapService } from "../../lib/zap/zapService";
 import { ZapError, type FetchLike } from "../../lib/zap/lnurlPay";
-import { loadZapRecipientMetadataRaw } from "../../lib/zap/zapRecipientMetadata";
+import { planZapRecipientMetadataLoad } from "../../lib/zap/zapRecipientMetadata";
+import { ZAP_RECIPIENT_LNURL_CACHE_TTL_MS, createZapRecipientResolver } from "../../lib/zap/zapRecipientResolver";
 import { createZapSignerDirectory } from "../../lib/zap/zapSignerDirectory.svelte";
 import PostZapActionButton from "../../components/PostZapActionButton.svelte";
 
@@ -106,10 +108,36 @@ afterEach(() => {
     cleanup();
 });
 
-describe("loadZapRecipientMetadataRaw", () => {
-    it("uses the kind 0 content received in this session without asking relays", async () => {
-        cacheMock.entries.set(RECIPIENT, { metadataRaw: metadata({ lud16: "alice@pay.example" }) });
-        await expect(loadZapRecipientMetadataRaw(RECIPIENT, { relayHints: [] })).resolves.toBe(metadata({ lud16: "alice@pay.example" }));
+describe("planZapRecipientMetadataLoad", () => {
+    const NOW = 1_000_000;
+    const rxNostr = {} as RxNostr;
+
+    it("uses the fresh kind 0 content received in this session without asking relays", async () => {
+        cacheMock.entries.set(RECIPIENT, { metadataRaw: metadata({ lud16: "alice@pay.example" }), staleAtMs: NOW + 1 });
+        const plan = planZapRecipientMetadataLoad(RECIPIENT, { rxNostr, relayHints: [] }, () => NOW);
+        expect(plan.initialMetadataRaw).toBe(metadata({ lud16: "alice@pay.example" }));
+        await expect(plan.metadataRawPromise).resolves.toBe(metadata({ lud16: "alice@pay.example" }));
+        expect(cacheMock.getProfile).not.toHaveBeenCalled();
+    });
+
+    it("offers stale session content early and refreshes the kind 0 from relays", async () => {
+        cacheMock.entries.set(RECIPIENT, { metadataRaw: metadata({ lud16: "alice@pay.example" }), staleAtMs: NOW });
+        cacheMock.getProfile.mockImplementation(async () => {
+            cacheMock.entries.set(RECIPIENT, { metadataRaw: metadata({ lud16: "bob@other.example" }) });
+            return {};
+        });
+
+        const plan = planZapRecipientMetadataLoad(RECIPIENT, { rxNostr, relayHints: [] }, () => NOW);
+
+        expect(plan.initialMetadataRaw).toBe(metadata({ lud16: "alice@pay.example" }));
+        await expect(plan.metadataRawPromise).resolves.toBe(metadata({ lud16: "bob@other.example" }));
+        expect(cacheMock.getProfile).toHaveBeenCalledWith(RECIPIENT, expect.objectContaining({ forceRefresh: true }));
+    });
+
+    it("uses stale session content as is when there is no relay session to refresh with", async () => {
+        cacheMock.entries.set(RECIPIENT, { metadataRaw: metadata({ lud16: "alice@pay.example" }), staleAtMs: NOW });
+        const plan = planZapRecipientMetadataLoad(RECIPIENT, { relayHints: [] }, () => NOW);
+        await expect(plan.metadataRawPromise).resolves.toBe(metadata({ lud16: "alice@pay.example" }));
         expect(cacheMock.getProfile).not.toHaveBeenCalled();
     });
 
@@ -121,9 +149,10 @@ describe("loadZapRecipientMetadataRaw", () => {
             return {};
         });
 
-        const raw = await loadZapRecipientMetadataRaw(RECIPIENT, { relayHints: ["wss://hint.example/"], signal: controller.signal });
+        const plan = planZapRecipientMetadataLoad(RECIPIENT, { relayHints: ["wss://hint.example/"], signal: controller.signal });
 
-        expect(raw).toBe(metadata({ lud16: "bob@other.example" }));
+        expect(plan.initialMetadataRaw).toBeNull();
+        await expect(plan.metadataRawPromise).resolves.toBe(metadata({ lud16: "bob@other.example" }));
         expect(cacheMock.getProfile).toHaveBeenCalledWith(RECIPIENT, expect.objectContaining({
             additionalRelays: ["wss://hint.example/"],
             forceRefresh: true,
@@ -133,8 +162,89 @@ describe("loadZapRecipientMetadataRaw", () => {
 
     it("returns null when the relay refresh finds no kind 0 (timeout or failure)", async () => {
         cacheMock.entries.set(RECIPIENT, { metadataRaw: null });
-        await expect(loadZapRecipientMetadataRaw(RECIPIENT, { relayHints: [] })).resolves.toBeNull();
+        await expect(planZapRecipientMetadataLoad(RECIPIENT, { relayHints: [] }).metadataRawPromise).resolves.toBeNull();
         expect(cacheMock.getProfile).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("zapRecipientResolver with the session profile cache", () => {
+    const NOW = 1_000_000;
+    const rxNostr = {} as RxNostr;
+
+    function staleEntry(raw: string) {
+        cacheMock.entries.set(RECIPIENT, { metadataRaw: raw, staleAtMs: NOW });
+    }
+
+    it("aborts the early LNURL-pay request with the caller while the stale kind 0 refreshes", async () => {
+        staleEntry(metadata({ lud16: "alice@pay.example" }));
+        cacheMock.getProfile.mockImplementation(() => new Promise(() => undefined));
+        let fetchAborted = false;
+        const fetch = vi.fn<FetchLike>((_url, init) => new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+                fetchAborted = true;
+                reject(new DOMException("aborted", "AbortError"));
+            });
+        }));
+        const resolver = createZapRecipientResolver({ fetch, now: () => NOW });
+        const controller = new AbortController();
+
+        const pending = resolver.resolve(RECIPIENT, { rxNostr, signal: controller.signal });
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(ALICE_URL, expect.anything()));
+        controller.abort();
+
+        await expectZapError(pending, "zap_aborted");
+        expect(fetchAborted).toBe(true);
+    });
+
+    it("fails with the refreshed kind 0's error even when the early LNURL-pay request succeeded", async () => {
+        staleEntry(metadata({ lud16: "alice@pay.example" }));
+        cacheMock.getProfile.mockImplementation(async () => {
+            cacheMock.entries.set(RECIPIENT, { metadataRaw: metadata({ lud16: "alice" }) });
+            return {};
+        });
+        const resolver = createZapRecipientResolver({ fetch: async () => jsonResponse(payRequest()), now: () => NOW });
+
+        await expectZapError(resolver.resolve(RECIPIENT, { rxNostr }), "invalid_lightning_address");
+    });
+
+    it("does not cache a result that arrives after clear()", async () => {
+        cacheMock.entries.set(RECIPIENT, { metadataRaw: metadata({ lud16: "alice@pay.example" }) });
+        const responders: Array<(response: Response) => void> = [];
+        const fetch = vi.fn<FetchLike>(() => new Promise<Response>((resolve) => { responders.push(resolve); }));
+        const resolver = createZapRecipientResolver({ fetch, now: () => NOW });
+
+        // A service that answers even though clear() aborted the request.
+        const before = resolver.resolve(RECIPIENT, {});
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+        resolver.clear();
+        responders[0](jsonResponse(payRequest()));
+        await before.catch(() => undefined);
+
+        const after = resolver.resolve(RECIPIENT, {});
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+        responders[1](jsonResponse(payRequest()));
+        await expect(after).resolves.toMatchObject({ lightningAddress: "alice@pay.example" });
+    });
+
+    it("reuses a cached service when the recipient switches back to an earlier address within the TTL", async () => {
+        let time = NOW;
+        const fetch = vi.fn<FetchLike>(async (url) => jsonResponse(payRequest({
+            callback: url === BOB_URL ? "https://other.example/callback" : "https://pay.example/callback",
+        })));
+        const resolver = createZapRecipientResolver({ fetch, now: () => time });
+        const resolveWith = (lud16: string) => {
+            cacheMock.entries.set(RECIPIENT, { metadataRaw: metadata({ lud16 }) });
+            return resolver.resolve(RECIPIENT, {});
+        };
+
+        await resolveWith("alice@pay.example");
+        await expect(resolveWith("bob@other.example")).resolves.toMatchObject({ lnurlPay: { callback: "https://other.example/callback" } });
+        await expect(resolveWith("alice@pay.example")).resolves.toMatchObject({ lnurlPay: { callback: "https://pay.example/callback" } });
+        expect(fetch).toHaveBeenCalledTimes(2);
+
+        time += ZAP_RECIPIENT_LNURL_CACHE_TTL_MS;
+        await resolveWith("alice@pay.example");
+        expect(fetch).toHaveBeenCalledTimes(3);
     });
 });
 
