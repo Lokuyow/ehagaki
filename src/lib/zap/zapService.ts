@@ -16,18 +16,21 @@ import { verifyRelatedEvent } from "../relatedEventVerification";
 import { RelayConfigUtils } from "../relayConfigUtils";
 import { getNip65RelayDirectory } from "../nip65RelayDirectory";
 import type { AuthState, KeyManagerInterface, NostrEvent } from "../types";
-import { extractLightningAddress, isZapTargetKind } from "./zapCapability";
-import { loadZapRecipientMetadataRaw } from "./zapRecipientMetadata";
 import {
     ZapError,
-    fetchLnurlPayParams,
     isAmountWithinRange,
     requestZapInvoiceWithVerify,
     isLnurlInvoiceSettled,
-    resolveLnurlPayUrl,
     type FetchLike,
     type LnurlPayParams,
 } from "./lnurlPay";
+import { untilAborted } from "./zapAbort";
+import { isZapTargetKind } from "./zapCapability";
+import {
+    selectZapRecipientResolver,
+    type ZapMetadataRawLoader,
+    type ZapRecipientResolver,
+} from "./zapRecipientResolver";
 
 /** Relays the LNURL service is asked to publish the receipt to (NIP-57 `relays` tag). */
 export const ZAP_REQUEST_RELAY_LIMIT = 8;
@@ -62,7 +65,9 @@ interface Deps {
     getParentClientSigner?: () => Signer | null | undefined;
     seckeySignerFn?: (key: string) => Signer;
     /** Raw kind 0 content of the recipient, refreshed from relays when the cache has none. */
-    loadMetadataRaw?: (pubkey: string, options: { rxNostr?: RxNostr; relayHints: string[]; signal?: AbortSignal }) => Promise<string | null>;
+    loadMetadataRaw?: ZapMetadataRawLoader;
+    /** Shared with `zapSignerDirectory` by default, so both use one LNURL-pay request and cache. */
+    recipientResolver?: ZapRecipientResolver;
     getOwnReadRelays?: () => string[];
     lookupRecipientReadRelays?: (pubkey: string, options: { rxNostr?: RxNostr; relayHints: string[] }) => Promise<string[]>;
     fetch?: FetchLike;
@@ -90,28 +95,13 @@ async function defaultLookupRecipientReadRelays(
     }
 }
 
-/** Resolves or rejects like `promise`, but rejects with `zap_aborted` as soon as `signal` aborts. */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-    if (!signal) return promise;
-    if (signal.aborted) {
-        promise.catch(() => undefined);
-        return Promise.reject(new ZapError("zap_aborted"));
-    }
-    return new Promise<T>((resolve, reject) => {
-        const onAbort = () => reject(new ZapError("zap_aborted"));
-        signal.addEventListener("abort", onAbort, { once: true });
-        promise.then(
-            (value) => { signal.removeEventListener("abort", onAbort); resolve(value); },
-            (error) => { signal.removeEventListener("abort", onAbort); reject(error); },
-        );
-    });
-}
-
 export class ZapService {
     private pending: symbol | null = null;
     private readonly deps;
+    private readonly recipientResolver: ZapRecipientResolver;
 
     constructor(deps: Deps = {}) {
+        this.recipientResolver = selectZapRecipientResolver(deps);
         this.deps = {
             authStateStore: deps.authStateStore ?? authState,
             keyManager: deps.keyManager ?? keyManager,
@@ -119,7 +109,6 @@ export class ZapService {
             getNip46Signer: deps.getNip46Signer ?? ((pubkey: string) => nip46Service.getSignerForSession(pubkey)),
             getParentClientSigner: deps.getParentClientSigner ?? (() => parentClientAuthService.getSigner()),
             seckeySignerFn: deps.seckeySignerFn ?? seckeySigner,
-            loadMetadataRaw: deps.loadMetadataRaw ?? loadZapRecipientMetadataRaw,
             getOwnReadRelays: deps.getOwnReadRelays ?? defaultOwnReadRelays,
             lookupRecipientReadRelays: deps.lookupRecipientReadRelays ?? defaultLookupRecipientReadRelays,
             fetch: deps.fetch,
@@ -142,16 +131,21 @@ export class ZapService {
             limit: RelayConfigUtils.EXTERNAL_INPUT_RELAY_LIMIT,
         });
 
-        const [metadataRaw, recipientReadRelays] = await Promise.all([
-            this.deps.loadMetadataRaw(recipientPubkey, { rxNostr: params.rxNostr, relayHints, signal: params.signal }),
-            this.deps.lookupRecipientReadRelays(recipientPubkey, { rxNostr: params.rxNostr, relayHints }),
+        const [resolved, recipientReadRelays] = await Promise.all([
+            this.recipientResolver.resolve(recipientPubkey, {
+                rxNostr: params.rxNostr,
+                relayHints,
+                signal: params.signal,
+            }),
+            untilAborted(
+                this.deps.lookupRecipientReadRelays(recipientPubkey, {
+                    rxNostr: params.rxNostr,
+                    relayHints,
+                }),
+                params.signal,
+            ),
         ]);
         if (params.signal?.aborted) throw new ZapError("zap_aborted");
-        if (!metadataRaw) throw new ZapError("profile_not_found");
-        const address = extractLightningAddress(metadataRaw);
-        if (!address) throw new ZapError("no_lightning_address");
-        const lnurlPayUrl = resolveLnurlPayUrl(address);
-        const lnurlPay = await fetchLnurlPayParams(lnurlPayUrl, { fetch: this.deps.fetch, signal: params.signal });
 
         const relays = RelayConfigUtils.sanitizeExternalRelayUrls([
             ...this.deps.getOwnReadRelays(),
@@ -161,8 +155,8 @@ export class ZapService {
         return {
             target,
             recipientPubkey,
-            lightningAddress: address.type === "lud16" ? address.value.toLowerCase() : null,
-            lnurlPay,
+            lightningAddress: resolved.lightningAddress,
+            lnurlPay: resolved.lnurlPay,
             relays,
         };
     }

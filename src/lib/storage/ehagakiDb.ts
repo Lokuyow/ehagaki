@@ -15,6 +15,7 @@ import {
     setEHagakiDbUpgradeBlocked,
     subscribeEHagakiDbUpgradeState,
 } from "./ehagakiDbUpgradeState";
+import { attachZapInteractionMutationHooks } from "./zapInteractionMutations";
 
 export {
     EHAGAKI_DB_NAME,
@@ -414,6 +415,8 @@ export class EHagakiDB extends Dexie {
             notificationSyncState: "id, ownerPubkeyHex, updatedAt",
             legacyImportState: "id, updatedAt",
         });
+
+        attachZapInteractionMutationHooks(this);
     }
 
     override open(): ReturnType<Dexie["open"]> {

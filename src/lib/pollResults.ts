@@ -138,15 +138,26 @@ interface PendingBatchItem {
     resolve: (events: NostrEvent[] | null) => void;
 }
 
+/**
+ * 変更の種類。受け取った側は種類に応じて必要な分だけ更新する。
+ * - fetcher: 取得関数が変わり集計キャッシュを捨てた。表示中の集計をすべて読み直す
+ * - voting: 投票の登録（署名する人）が変わった。集計は読み直さず getPollVoting() だけを見直す
+ * - vote: 自分の投票を記録した。そのアンケートを表示しているものだけが読み直す
+ */
+export type PollResultsChange =
+    | { type: "fetcher" }
+    | { type: "voting" }
+    | { type: "vote"; pollId: string };
+
 const cache = new Map<string, CacheEntry>();
 /** 一括取得の待ち行列。POLL_BATCH_WINDOW_MS の間に来た要求を 1 回の取得にまとめる */
 let pendingBatch: PendingBatchItem[] = [];
 let batchTimer: ReturnType<typeof setTimeout> | null = null;
-const changeListeners = new Set<() => void>();
+const changeListeners = new Set<(change: PollResultsChange) => void>();
 let voting: PollVoting | null = null;
 
-function notifyChange(): void {
-    for (const listener of [...changeListeners]) listener();
+function notifyChange(change: PollResultsChange): void {
+    for (const listener of [...changeListeners]) listener(change);
 }
 
 /** 取得関数の同期的な例外も失敗（null）として扱う */
@@ -218,7 +229,7 @@ function setPollVotesSource(next: PollVotesSource | null): void {
     sourceGeneration += 1;
     clearPendingBatch();
     cache.clear();
-    notifyChange();
+    notifyChange({ type: "fetcher" });
 }
 
 /** 1 件ずつ取得する関数を登録する（null で解除）。接続が変わったら古い集計は捨て、表示中の集計に読み直させる */
@@ -235,7 +246,8 @@ export function setPollVotesBatchFetcher(next: PollVotesBatchFetcher | null): vo
 export function setPollVoting(next: PollVoting | null): void {
     if (voting === next) return;
     voting = next;
-    notifyChange();
+    // 集計は署名者に依存しないので、受け取った側は voting だけを更新する（読み直さない）
+    notifyChange({ type: "voting" });
 }
 
 export function getPollVoting(): PollVoting | null {
@@ -244,15 +256,15 @@ export function getPollVoting(): PollVoting | null {
 
 /**
  * 取得関数・投票の登録が変わったとき、または自分の投票を記録したときに呼ばれる。
- * 起動直後やアカウント切り替え、投票の後に集計を読み直すために使う。
+ * 起動直後やアカウント切り替え、投票の後に必要な更新だけを行うために使う。
  */
-export function onPollResultsChange(listener: () => void): () => void {
+export function onPollResultsChange(listener: (change: PollResultsChange) => void): () => void {
     changeListeners.add(listener);
     return () => changeListeners.delete(listener);
 }
 
 /**
- * 送った自分の投票を、取得済みの集計に加えて表示中の集計を読み直させる。
+ * 送った自分の投票を、取得済みの集計に加えて対象アンケートの集計だけを読み直させる。
  * リレーから取り直すまでの間も、投票が反映されて見えるようにする。
  */
 export function recordPollVote(event: NostrEvent): void {
@@ -262,7 +274,7 @@ export function recordPollVote(event: NostrEvent): void {
         if (!key.startsWith(`${pollId}:`)) continue;
         entry.promise = entry.promise.then((events) => [...(events ?? []), event]);
     }
-    notifyChange();
+    notifyChange({ type: "vote", pollId });
 }
 
 function pruneExpired(now: number): void {
