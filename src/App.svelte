@@ -283,6 +283,7 @@
   import { createLazySensitivePayloadBodyLoader } from "./lib/lazySensitivePayloadBodyLoader";
   import { customEmojiStore } from "./stores/customEmojiStore.svelte";
   import { customEmojiUsageStore } from "./stores/customEmojiUsageStore.svelte";
+  import { zapSignerDirectory } from "./lib/zap/zapSignerDirectory.svelte";
   import { uploadDestinationStore } from "./stores/uploadDestinationStore.svelte";
   import { postHistoryLocalRelayService } from "./lib/postHistoryLocalRelayService";
   import { uploadFiles as normalUploadFiles } from "./lib/normalUploadHelper";
@@ -1055,6 +1056,7 @@
     invalidatePendingRelayConfigOperations();
   }
   function clearAccountScopedAsyncState(): void {
+    zapSignerDirectory.clear();
     notificationDialogRef?.invalidateSession();
     showNotificationDialogStore.set(false);
     postHistoryDialogRef?.invalidateSession();
@@ -1583,6 +1585,9 @@
       && authState.value.pubkey === pubkeyHex && authState.value.type === authType
       && (!publishedSession || rxNostr === publishedSession.rxNostr);
     if (!isCurrent()) return;
+    if (readyAuthSession && readyAuthSession.pubkeyHex !== pubkeyHex) {
+      zapSignerDirectory.clear();
+    }
     readyAuthSession = null;
     rxNostr = disposeNostrSession(rxNostr);
     relayProfileService = undefined;
