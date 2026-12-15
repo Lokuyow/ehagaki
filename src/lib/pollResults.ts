@@ -10,6 +10,7 @@ const POLL_RESULTS_CACHE_TTL_MS = 60_000;
 /** 長く開いたままでもメモリが増え続けないようにする上限（表示に使ったものほど残る） */
 const MAX_POLL_RESULTS_CACHE_ENTRIES = 200;
 const MAX_OWN_VOTES_ENTRIES = 200;
+const POLL_BATCH_WINDOW_MS = 16;
 /** イベント ID・公開鍵（64 桁の小文字 16 進） */
 const HEX64_PATTERN = /^[0-9a-f]{64}$/;
 
@@ -38,11 +39,24 @@ export interface PollVoterProfileSource {
     load(mentions: ProfileMention[]): void;
 }
 
+/** 回答イベント（kind 1018）取得のリクエスト */
+export interface PollVotesRequest {
+    pollId: string;
+    relays: string[];
+    until: number | null;
+}
+
 /** 回答イベント（kind 1018）を取得する。App が現在のリレー接続で登録する */
 export type PollVotesFetcher = (
-    request: { pollId: string; relays: string[]; until: number | null },
+    request: PollVotesRequest,
     signal: AbortSignal,
 ) => Promise<NostrEvent[] | null>;
+
+/** 複数のアンケートの回答イベント（kind 1018）をまとめて取得する */
+export type PollVotesBatchFetcher = (
+    requests: PollVotesRequest[],
+    signal: AbortSignal,
+) => Promise<Map<string, NostrEvent[] | null> | null>;
 
 /**
  * NIP-88 の規則で集計する。
@@ -145,7 +159,14 @@ interface CacheEntry {
     promise: Promise<NostrEvent[] | null>;
 }
 
-let fetcher: PollVotesFetcher | null = null;
+/** 登録中の取得関数。単体取得と一括取得のどちらか 1 つだけを持つ */
+type PollVotesSource =
+    | { mode: "single"; fetch: PollVotesFetcher }
+    | { mode: "batch"; fetch: PollVotesBatchFetcher };
+
+let source: PollVotesSource | null = null;
+/** 取得関数の登録が変わるたびに進める。古い接続で始めた読み込みの結果を捨てるのに使う */
+let sourceGeneration = 0;
 let voterProfileSource: PollVoterProfileSource | null = null;
 
 export function setPollVoterProfileSource(next: PollVoterProfileSource | null): void {
@@ -172,6 +193,11 @@ export interface PollVoting {
     submit(request: PollVoteRequest): Promise<{ success: boolean; error?: string; event?: NostrEvent }>;
 }
 
+interface PendingBatchItem {
+    request: PollVotesRequest;
+    resolve: (events: NostrEvent[] | null) => void;
+}
+
 /**
  * 変更の種類。受け取った側は種類に応じて必要な分だけ更新する。
  * - fetcher: 取得関数が変わり集計キャッシュを捨てた。表示中の集計をすべて読み直す
@@ -184,6 +210,9 @@ export type PollResultsChange =
     | { type: "vote"; pollId: string };
 
 const cache = new Map<string, CacheEntry>();
+/** 一括取得の待ち行列。POLL_BATCH_WINDOW_MS の間に来た要求を 1 回の取得にまとめる */
+let pendingBatch: PendingBatchItem[] = [];
+let batchTimer: ReturnType<typeof setTimeout> | null = null;
 const changeListeners = new Set<(change: PollResultsChange) => void>();
 let voting: PollVoting | null = null;
 
@@ -191,12 +220,86 @@ function notifyChange(change: PollResultsChange): void {
     for (const listener of [...changeListeners]) listener(change);
 }
 
-/** 取得関数を登録する（null で解除）。接続が変わったら古い集計は捨て、表示中の集計に読み直させる */
-export function setPollVotesFetcher(next: PollVotesFetcher | null): void {
-    if (fetcher === next) return;
-    fetcher = next;
+/** 取得関数の同期的な例外も失敗（null）として扱う */
+function runFetch<T>(run: () => Promise<T | null>): Promise<T | null> {
+    try {
+        return run().catch(() => null);
+    } catch {
+        return Promise.resolve(null);
+    }
+}
+
+function clearPendingBatch(): void {
+    if (batchTimer !== null) clearTimeout(batchTimer);
+    batchTimer = null;
+    const items = pendingBatch;
+    pendingBatch = [];
+    for (const item of items) item.resolve(null);
+}
+
+/**
+ * 一括取得の結果はアンケート ID ごとに返るので、同じアンケートを締め切り違いで
+ * 同時に要求したときは別々の取得に分ける。
+ */
+function splitByDuplicatePollId(items: readonly PendingBatchItem[]): PendingBatchItem[][] {
+    const rounds: { pollIds: Set<string>; items: PendingBatchItem[] }[] = [];
+    for (const item of items) {
+        let round = rounds.find((candidate) => !candidate.pollIds.has(item.request.pollId));
+        if (!round) {
+            round = { pollIds: new Set(), items: [] };
+            rounds.push(round);
+        }
+        round.pollIds.add(item.request.pollId);
+        round.items.push(item);
+    }
+    return rounds.map((round) => round.items);
+}
+
+function flushBatch(fetch: PollVotesBatchFetcher): void {
+    batchTimer = null;
+    const items = pendingBatch;
+    pendingBatch = [];
+    for (const round of splitByDuplicatePollId(items)) {
+        // 共有の取得は個々の表示の中止では止めない（取得側に時間切れがある）
+        const shared = new AbortController();
+        void runFetch(() => fetch(round.map((item) => item.request), shared.signal)).then((results) => {
+            for (const item of round) item.resolve(results?.get(item.request.pollId) ?? null);
+        });
+    }
+}
+
+/** 一括取得の待ち行列に入れる。最初の要求から POLL_BATCH_WINDOW_MS 後にまとめて送る */
+function enqueueBatch(fetch: PollVotesBatchFetcher, request: PollVotesRequest): Promise<NostrEvent[] | null> {
+    return new Promise((resolve) => {
+        pendingBatch.push({ request, resolve });
+        batchTimer ??= setTimeout(() => flushBatch(fetch), POLL_BATCH_WINDOW_MS);
+    });
+}
+
+function fetchVotes(current: PollVotesSource, request: PollVotesRequest): Promise<NostrEvent[] | null> {
+    if (current.mode === "batch") return enqueueBatch(current.fetch, request);
+    // 共有の取得は個々の表示の中止では止めない（取得側に時間切れがある）
+    const shared = new AbortController();
+    return runFetch(() => current.fetch(request, shared.signal));
+}
+
+function setPollVotesSource(next: PollVotesSource | null): void {
+    if (next?.mode === source?.mode && next?.fetch === source?.fetch) return;
+    source = next;
+    sourceGeneration += 1;
+    clearPendingBatch();
     cache.clear();
     notifyChange({ type: "fetcher" });
+}
+
+/** 1 件ずつ取得する関数を登録する（null で解除）。接続が変わったら古い集計は捨て、表示中の集計に読み直させる */
+export function setPollVotesFetcher(next: PollVotesFetcher | null): void {
+    setPollVotesSource(next ? { mode: "single", fetch: next } : null);
+}
+
+/** まとめて取得する関数を登録する（null で解除）。登録できる取得関数は単体・一括のどちらか 1 つ */
+export function setPollVotesBatchFetcher(next: PollVotesBatchFetcher | null): void {
+    setPollVotesSource(next ? { mode: "batch", fetch: next } : null);
 }
 
 /** 投票できる状態を登録する（null で解除）。署名できるログイン中だけ App が登録する */
@@ -246,6 +349,7 @@ export function recordPollVote(event: NostrEvent): void {
 
 /** テスト用: 取得キャッシュと保持した自分の投票を捨てる（モジュールの状態がテスト間で混ざらないようにする） */
 export function resetPollResultsForTests(): void {
+    clearPendingBatch();
     cache.clear();
     ownVotes.clear();
 }
@@ -257,27 +361,39 @@ function pruneExpired(now: number): void {
 }
 
 export function canLoadPollResults(): boolean {
-    return fetcher !== null;
+    return source !== null;
+}
+
+/** 呼び出し側が中止したら、共有の取得を待たずに null を返す（共有の取得は止めない） */
+function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T | null> {
+    if (!signal) return promise;
+    return new Promise((resolve) => {
+        const handleAbort = () => resolve(null);
+        signal.addEventListener("abort", handleAbort, { once: true });
+        void promise.then((value) => {
+            signal.removeEventListener("abort", handleAbort);
+            resolve(value);
+        });
+    });
 }
 
 /**
  * 集計を読み込む。同じアンケートの取得は 60 秒間共有する（プレビューが並んでも 1 回）。
+ * 一括取得が登録されているときは、短い間に来た別々のアンケートの要求を 1 回の取得にまとめる。
  * 取得関数が未登録（Lite など）・失敗・中止のときは null。
  */
 export async function loadPollResults(
     target: PollResultsTarget,
     { signal, now = Date.now }: { signal?: AbortSignal; now?: () => number } = {},
 ): Promise<PollResults | null> {
-    const current = fetcher;
+    const current = source;
     if (!current || !HEX64_PATTERN.test(target.pollId) || signal?.aborted) return null;
+    const generation = sourceGeneration;
     const key = `${target.pollId}:${target.endsAt ?? ""}`;
     let entry = cache.get(key);
     if (!entry || now() - entry.fetchedAt > POLL_RESULTS_CACHE_TTL_MS) {
         pruneExpired(now());
-        // 共有の取得は個々の表示の中止では止めない（取得側に時間切れがある）
-        const shared = new AbortController();
-        const promise = current({ pollId: target.pollId, relays: target.relays, until: target.endsAt }, shared.signal)
-            .catch(() => null);
+        const promise = fetchVotes(current, { pollId: target.pollId, relays: target.relays, until: target.endsAt });
         const created: CacheEntry = { fetchedAt: now(), promise };
         entry = created;
         setLruEntry(cache, key, created, MAX_POLL_RESULTS_CACHE_ENTRIES);
@@ -288,8 +404,8 @@ export async function loadPollResults(
         // 表示中のアンケートの取得結果を、上限で先に捨てられないようにする
         setLruEntry(cache, key, entry, MAX_POLL_RESULTS_CACHE_ENTRIES);
     }
-    const events = await entry.promise;
-    if (signal?.aborted || fetcher !== current || events === null) return null;
+    const events = await untilAborted(entry.promise, signal);
+    if (signal?.aborted || sourceGeneration !== generation || events === null) return null;
     // 保持した投票を重ねる（表示に使ったアンケートは LRU で残す）
     const ownByPubkey = getLruEntry(ownVotes, target.pollId);
     const { results, superseded } = tallyWithOwnVote(events, target, ownByPubkey);

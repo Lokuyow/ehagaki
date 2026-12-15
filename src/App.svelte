@@ -33,8 +33,8 @@
   import type { ProfileMentionCandidate, ProfileMentionSource } from "./lib/profileMention";
   import type { ResolvePollQuote } from "./lib/editor/pollQuoteExtension";
   import { fetchPollQuoteAttrs } from "./lib/pollQuoteFetchService";
-  import { fetchPollVotes } from "./lib/pollResultsFetchService";
-  import { setPollVoterProfileSource, setPollVotesFetcher } from "./lib/pollResults";
+  import { fetchPollVotesBatch } from "./lib/pollResultsFetchService";
+  import { setPollVoterProfileSource, setPollVotesBatchFetcher } from "./lib/pollResults";
   import { usePollVotingRegistration } from "./lib/hooks/usePollVotingRegistration.svelte";
   import { mergeHostReadDefaultsWithHints } from "./lib/hostRelayRuntime";
   import { RelayConfigUtils } from "./lib/relayConfigUtils";
@@ -591,8 +591,8 @@
   // 履歴・通知などのプレビューとエディターのカードが、現在の rxNostr でアンケートの回答を集計する
   $effect(() => {
     const runtime = rxNostr;
-    setPollVotesFetcher(runtime ? (request, signal) => fetchPollVotes(runtime, request, { signal }) : null);
-    return () => setPollVotesFetcher(null);
+    setPollVotesBatchFetcher(runtime ? (requests, signal) => fetchPollVotesBatch(runtime, requests, { signal }) : null);
+    return () => setPollVotesBatchFetcher(null);
   });
   const deliveryFeedback = useRelayDeliveryFeedback(() => rxNostr, () => settingsStore.showMascot);
   let relayProfileService = $state<RelayProfileService | undefined>();
