@@ -116,7 +116,10 @@ export class ServiceWorkerBoundedImageCache {
         const [keys, values] = await Promise.all([cache.keys(), cache.matchAll()]);
         const entries = await Promise.all(keys.map(async (key, index) => {
             if (key.url === MIGRATION_KEY) return undefined;
-            const entry = await this.readMetadata(values[index], key.url);
+            // Another worker can write between keys() and matchAll(), so the lists may not line up:
+            // read the key itself before treating its metadata as unusable.
+            const entry = await this.readMetadata(values[index], key.url)
+                ?? await this.readMetadata(await cache.match(key), key.url);
             if (!entry) await cache.delete(key);
             return entry && this.withPendingAccess(entry);
         }));
