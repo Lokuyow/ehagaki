@@ -6,6 +6,7 @@ import { POLL_RESPONSE_KIND, type PollType } from "./tags/pollTags";
 export { POLL_RESPONSE_KIND };
 
 const POLL_RESULTS_CACHE_TTL_MS = 60_000;
+const POLL_BATCH_WINDOW_MS = 16;
 /** イベント ID・公開鍵（64 桁の小文字 16 進） */
 const HEX64_PATTERN = /^[0-9a-f]{64}$/;
 
@@ -34,11 +35,24 @@ export interface PollVoterProfileSource {
     load(mentions: ProfileMention[]): void;
 }
 
+/** 回答イベント（kind 1018）取得のリクエスト */
+export interface PollVotesRequest {
+    pollId: string;
+    relays: string[];
+    until: number | null;
+}
+
 /** 回答イベント（kind 1018）を取得する。App が現在のリレー接続で登録する */
 export type PollVotesFetcher = (
-    request: { pollId: string; relays: string[]; until: number | null },
+    request: PollVotesRequest,
     signal: AbortSignal,
 ) => Promise<NostrEvent[] | null>;
+
+/** 複数のアンケートの回答イベント（kind 1018）をまとめて取得する */
+export type PollVotesBatchFetcher = (
+    requests: PollVotesRequest[],
+    signal: AbortSignal,
+) => Promise<Map<string, NostrEvent[] | null> | null>;
 
 /**
  * NIP-88 の規則で集計する。
@@ -86,6 +100,8 @@ interface CacheEntry {
 }
 
 let fetcher: PollVotesFetcher | null = null;
+let batchFetcher: PollVotesBatchFetcher | null = null;
+let fetcherGeneration = 0;
 let voterProfileSource: PollVoterProfileSource | null = null;
 
 export function setPollVoterProfileSource(next: PollVoterProfileSource | null): void {
@@ -112,7 +128,17 @@ export interface PollVoting {
     submit(request: PollVoteRequest): Promise<{ success: boolean; error?: string; event?: NostrEvent }>;
 }
 
+interface PendingBatchItem {
+    key: string;
+    request: PollVotesRequest;
+    entry: CacheEntry;
+    generation: number;
+    resolve: (events: NostrEvent[] | null) => void;
+}
+
 const cache = new Map<string, CacheEntry>();
+const pendingBatch = new Map<string, PendingBatchItem>();
+let batchTimer: ReturnType<typeof setTimeout> | null = null;
 const changeListeners = new Set<() => void>();
 let voting: PollVoting | null = null;
 
@@ -120,10 +146,83 @@ function notifyChange(): void {
     for (const listener of [...changeListeners]) listener();
 }
 
+function clearPendingBatch(): void {
+    if (batchTimer !== null) {
+        clearTimeout(batchTimer);
+        batchTimer = null;
+    }
+    for (const item of pendingBatch.values()) {
+        item.resolve(null);
+    }
+    pendingBatch.clear();
+}
+
+function partitionBatchRounds(items: PendingBatchItem[]): PendingBatchItem[][] {
+    const rounds: PendingBatchItem[][] = [];
+    for (const item of items) {
+        let targetRound = rounds.find((round) => !round.some((existing) => existing.request.pollId === item.request.pollId));
+        if (!targetRound) {
+            targetRound = [];
+            rounds.push(targetRound);
+        }
+        targetRound.push(item);
+    }
+    return rounds;
+}
+
+function flushBatch(): void {
+    batchTimer = null;
+    if (pendingBatch.size === 0) return;
+    const items = [...pendingBatch.values()];
+    pendingBatch.clear();
+    const currentBatchFetcher = batchFetcher;
+    const currentGeneration = fetcherGeneration;
+    if (!currentBatchFetcher) {
+        for (const item of items) item.resolve(null);
+        return;
+    }
+
+    for (const round of partitionBatchRounds(items)) {
+        const shared = new AbortController();
+        void Promise.resolve(
+            currentBatchFetcher(round.map((item) => item.request), shared.signal),
+        )
+            .catch(() => null)
+            .then((resultsMap) => {
+                const isCurrent = fetcherGeneration === currentGeneration && batchFetcher === currentBatchFetcher;
+                for (const item of round) {
+                    if (!isCurrent || item.generation !== currentGeneration) {
+                        item.resolve(null);
+                        continue;
+                    }
+                    const events = resultsMap?.get(item.request.pollId) ?? null;
+                    if (events === null && cache.get(item.key) === item.entry) {
+                        cache.delete(item.key);
+                    }
+                    item.resolve(events);
+                }
+            });
+    }
+}
+
 /** 取得関数を登録する（null で解除）。接続が変わったら古い集計は捨て、表示中の集計に読み直させる */
 export function setPollVotesFetcher(next: PollVotesFetcher | null): void {
-    if (fetcher === next) return;
+    if (fetcher === next && batchFetcher === null) return;
     fetcher = next;
+    batchFetcher = null;
+    fetcherGeneration += 1;
+    clearPendingBatch();
+    cache.clear();
+    notifyChange();
+}
+
+/** 一括取得関数を登録する（null で解除）。単体取得とは排他とし、切り替え時は古い集計を捨てる */
+export function setPollVotesBatchFetcher(next: PollVotesBatchFetcher | null): void {
+    if (batchFetcher === next && fetcher === null) return;
+    batchFetcher = next;
+    fetcher = null;
+    fetcherGeneration += 1;
+    clearPendingBatch();
     cache.clear();
     notifyChange();
 }
@@ -168,35 +267,90 @@ function pruneExpired(now: number): void {
     }
 }
 
+export function hasPollVotesFetcher(): boolean {
+    return fetcher !== null || batchFetcher !== null;
+}
+
 export function canLoadPollResults(): boolean {
-    return fetcher !== null;
+    return hasPollVotesFetcher();
+}
+
+async function awaitWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T | null> {
+    if (!signal) return promise;
+    if (signal.aborted) return null;
+    return new Promise<T | null>((resolve) => {
+        let settled = false;
+        const onAbort = () => {
+            if (settled) return;
+            settled = true;
+            resolve(null);
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        void promise.then(
+            (value) => {
+                if (settled) return;
+                settled = true;
+                signal.removeEventListener("abort", onAbort);
+                resolve(value);
+            },
+            () => {
+                if (settled) return;
+                settled = true;
+                signal.removeEventListener("abort", onAbort);
+                resolve(null);
+            },
+        );
+    });
 }
 
 /**
  * 集計を読み込む。同じアンケートの取得は 60 秒間共有する（プレビューが並んでも 1 回）。
+ * 一括取得が登録されている場合は同一ティックの要求をまとめて送る。
  * 取得関数が未登録（Lite など）・失敗・中止のときは null。
  */
 export async function loadPollResults(
     target: PollResultsTarget,
     { signal, now = Date.now }: { signal?: AbortSignal; now?: () => number } = {},
 ): Promise<PollResults | null> {
-    const current = fetcher;
-    if (!current || !HEX64_PATTERN.test(target.pollId) || signal?.aborted) return null;
+    const currentSingle = fetcher;
+    const currentBatch = batchFetcher;
+    if ((!currentSingle && !currentBatch) || !HEX64_PATTERN.test(target.pollId) || signal?.aborted) return null;
+    const startGeneration = fetcherGeneration;
     const key = `${target.pollId}:${target.endsAt ?? ""}`;
     let entry = cache.get(key);
     if (!entry || now() - entry.fetchedAt > POLL_RESULTS_CACHE_TTL_MS) {
         pruneExpired(now());
-        // 共有の取得は個々の表示の中止では止めない（取得側に時間切れがある）
-        const shared = new AbortController();
-        const promise = current({ pollId: target.pollId, relays: target.relays, until: target.endsAt }, shared.signal)
-            .catch(() => null);
-        entry = { fetchedAt: now(), promise };
-        cache.set(key, entry);
-        void promise.then((events) => {
-            if (events === null && cache.get(key) === entry) cache.delete(key);
-        });
+        if (currentBatch) {
+            let resolveEvents!: (events: NostrEvent[] | null) => void;
+            const promise = new Promise<NostrEvent[] | null>((resolve) => {
+                resolveEvents = resolve;
+            });
+            entry = { fetchedAt: now(), promise };
+            cache.set(key, entry);
+            pendingBatch.set(key, {
+                key,
+                request: { pollId: target.pollId, relays: target.relays, until: target.endsAt },
+                entry,
+                generation: startGeneration,
+                resolve: resolveEvents,
+            });
+            if (batchTimer === null) {
+                batchTimer = setTimeout(flushBatch, POLL_BATCH_WINDOW_MS);
+            }
+        } else if (currentSingle) {
+            // 共有の取得は個々の表示の中止では止めない（取得側に時間切れがある）
+            const shared = new AbortController();
+            const promise = currentSingle({ pollId: target.pollId, relays: target.relays, until: target.endsAt }, shared.signal)
+                .catch(() => null);
+            entry = { fetchedAt: now(), promise };
+            cache.set(key, entry);
+            void promise.then((events) => {
+                if (events === null && cache.get(key) === entry) cache.delete(key);
+            });
+        }
     }
-    const events = await entry.promise;
-    if (signal?.aborted || fetcher !== current || events === null) return null;
+    if (!entry) return null;
+    const events = await awaitWithAbort(entry.promise, signal);
+    if (signal?.aborted || fetcherGeneration !== startGeneration || events === null) return null;
     return tallyPollVotes(events, target);
 }

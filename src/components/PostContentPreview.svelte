@@ -310,6 +310,7 @@
                         poll={displayModel.poll}
                         pollId={displayModel.poll.eventId}
                         relays={displayModel.poll.relays}
+                        {scrollRoot}
                         allowVote
                     />
                 </div>

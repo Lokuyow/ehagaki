@@ -3,6 +3,7 @@
     import type { PollSummaryData } from "../lib/pollQuote";
     import { untrack } from "svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
+    import { inViewportAction } from "../lib/hooks/inViewportAction.svelte";
     import {
         canLoadPollResults,
         getPollVoterProfileSource,
@@ -34,12 +35,16 @@
         relays?: string[];
         /** 選択肢を選んで投票できるようにする（共通の投稿プレビュー）。エディターのカードでは使わない */
         allowVote?: boolean;
+        /** スクロールコンテナ（指定時はこの要素を IntersectionObserver の root にする） */
+        scrollRoot?: HTMLElement | null;
     }
 
-    let { poll, pollId = null, relays = [], allowVote = false }: Props = $props();
+    let { poll, pollId = null, relays = [], allowVote = false, scrollRoot = null }: Props = $props();
 
     let results = $state<PollResults | null>(null);
     let loading = $state(false);
+    // jsdom など IntersectionObserver が無い環境では即時に読み込む（既存テスト互換）
+    let hasEnteredView = $state(typeof IntersectionObserver === "undefined");
 
     // 中身が変わったときだけ読み直す（親がモデルを作り直しても、同じ値なら読み直さない）
     let optionKey = $derived(poll.options.map((option) => option.id).join(","));
@@ -65,7 +70,7 @@
         const key = `${target.pollId}|${optionKey}|${endsAt ?? ""}|${pollType}`;
         if (key !== loadedKey) results = null;
         loadedKey = key;
-        if (!id || target.optionIds.length === 0 || !canLoadPollResults()) return;
+        if (!hasEnteredView || !id || target.optionIds.length === 0 || !canLoadPollResults()) return;
         const controller = new AbortController();
         loading = true;
         void loadPollResults(target, { signal: controller.signal }).then((next) => {
@@ -213,7 +218,18 @@
     });
 </script>
 
-<div class="poll-summary">
+<div
+    class="poll-summary"
+    use:inViewportAction={{
+        enabled: !hasEnteredView,
+        once: true,
+        root: scrollRoot,
+        rootMargin: "160px",
+        onEnterView: () => {
+            hasEnteredView = true;
+        },
+    }}
+>
     {#if poll.options.length > 0}
         <ul class="poll-summary-options" aria-label={$_("poll.options_label")}>
             {#each poll.options as option (option.id)}
