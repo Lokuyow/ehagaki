@@ -416,4 +416,56 @@ describe("usePostHistoryZapReadModels Step 2 optimization metrics (#695)", () =>
         expect(calls.length).toBe(1);
         expect(zapText(own.id)).toBe("none");
     });
+    it("reads a post again when a receipt body it is still reading is deleted", async () => {
+        const { db, dexieRepository, save } = setup();
+        const own = post(ownerKey, "own");
+        const kept = signedZapReceipt({ recipient: OWNER, targetEventId: own.id, amountSats: 3, createdAt: 1_700_000_000 });
+        const removed = signedZapReceipt({ recipient: OWNER, targetEventId: own.id, amountSats: 40, createdAt: 1_700_000_010 });
+        await save(own, [kept, removed]);
+        let releaseFirstRead!: () => void;
+        const firstReadGate = new Promise<void>((resolve) => { releaseFirstRead = resolve; });
+        let readCount = 0;
+        const repository = {
+            getZapInteractionsForParents: vi.fn(async (parentEventIds: string[]) => {
+                const records = await dexieRepository.getZapInteractionsForParents(parentEventIds);
+                readCount += 1;
+                if (readCount === 1) await firstReadGate;
+                return records;
+            }),
+        };
+        render(PostHistoryZapLiveQueryPerfHarness, {
+            show: true, owner: OWNER, targets: [target(own)], probeIds: [own.id], repository,
+        });
+        await expect.poll(() => readCount).toBe(1);
+
+        // The first read already holds the body; deleting it must not leave it counted.
+        await db.events.delete(removed.id);
+        releaseFirstRead();
+        await expect.poll(() => zapText(own.id)).toBe("1:3000");
+        expect(repository.getZapInteractionsForParents).toHaveBeenCalledTimes(2);
+    });
+
+    it("forgets a removed post and reads it again when it comes back", async () => {
+        const { repository, calls, save } = setup();
+        const first = post(ownerKey, "first", 1_699_999_000);
+        const second = post(ownerKey, "second", 1_699_999_100);
+        const secondZap = signedZapReceipt({ recipient: OWNER, targetEventId: second.id, amountSats: 8 });
+        await save(second, [secondZap]);
+        const view = render(PostHistoryZapLiveQueryPerfHarness, {
+            show: true, owner: OWNER, targets: [target(first), target(second)], probeIds: [first.id, second.id], repository,
+        });
+        await expect.poll(() => zapText(second.id)).toBe("1:8000");
+
+        await view.rerender({ show: true, owner: OWNER, targets: [target(first)], probeIds: [first.id, second.id], repository });
+        await expect.poll(() => zapText(second.id)).toBe("none");
+        // A zap for a post that is no longer shown is not read.
+        const callsWhileRemoved = calls.length;
+        await save(second, [signedZapReceipt({ recipient: OWNER, targetEventId: second.id, amountSats: 2 })]);
+        await flushAsync();
+        expect(calls.length).toBe(callsWhileRemoved);
+
+        await view.rerender({ show: true, owner: OWNER, targets: [target(first), target(second)], probeIds: [first.id, second.id], repository });
+        await expect.poll(() => zapText(second.id)).toBe("2:10000");
+        expect(calls[calls.length - 1]).toEqual([second.id]);
+    });
 });

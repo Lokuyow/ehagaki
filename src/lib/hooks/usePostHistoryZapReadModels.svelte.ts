@@ -3,12 +3,7 @@ import { untrack } from "svelte";
 import { buildPostHistoryZapReadModels, type PostHistoryZapReadModel } from "../postHistoryZapReadModel";
 import type { PostHistoryChildInteractionRecord } from "../storage/ehagakiDb";
 import { postHistoryChildInteractionsRepository } from "../storage/postHistoryChildInteractionsRepository";
-import {
-    getZapMutationsSince,
-    getZapMutationSeq,
-    subscribeZapInteractionMutations,
-    type ZapInteractionMutationEvent,
-} from "../storage/zapInteractionMutations";
+import { subscribeZapInteractionMutations, type ZapInteractionMutation } from "../storage/zapInteractionMutations";
 import { isZapTargetKind } from "../zap/zapCapability";
 import { isDisplayableZapReceipt, zapSignerDirectory } from "../zap/zapSignerDirectory.svelte";
 
@@ -18,11 +13,29 @@ export interface PostHistoryZapReadModelTarget {
     kind: number;
 }
 
+interface PendingRead {
+    /** Set when a zap write may have landed after the read started. */
+    stale: boolean;
+}
+
+function groupByParent(records: PostHistoryChildInteractionRecord[]): Map<string, PostHistoryChildInteractionRecord[]> {
+    const grouped = new Map<string, PostHistoryChildInteractionRecord[]>();
+    for (const record of records) {
+        const list = grouped.get(record.parentEventId);
+        if (list) list.push(record);
+        else grouped.set(record.parentEventId, [record]);
+    }
+    return grouped;
+}
+
 /**
- * Received-zap totals for the owner's own posts, read incrementally from the
- * saved kind 9735 child interactions and refreshed only when kind 9735 data
- * changes. Fetching is done by the related-event checks, the visible-range
- * repair and the inbound sync/realtime services.
+ * Received-zap totals for the owner's own posts, read from the saved kind 9735
+ * child interactions. Each post is read when it first appears in the targets
+ * and again only when a kind 9735 write touches it (see
+ * `zapInteractionMutations`), so reply and reaction writes cost nothing.
+ * Models of unchanged posts keep their object identity. Fetching is done by
+ * the related-event checks, the visible-range repair and the inbound
+ * sync/realtime services.
  */
 export function usePostHistoryZapReadModels(params: {
     getShow: () => boolean;
@@ -33,14 +46,18 @@ export function usePostHistoryZapReadModels(params: {
 }) {
     const repository = params.repository ?? postHistoryChildInteractionsRepository;
 
-    let sessionGeneration = 0;
-    let activeOwner = "";
-    const activeParentIds = new Set<string>();
-    const requestedParentIds = new Set<string>();
-    const latestSeqByParent = new Map<string, number>();
-    let nextSeq = 0;
+    // Plain (non-reactive) cache of the loaded receipts. `recordsVersion`
+    // tells `models` that it changed.
+    /** Bumped on owner change, hide and destroy; drops reads still in flight. */
+    let generation = 0;
+    let trackedOwner = "";
+    const trackedParentIds = new Set<string>();
+    /** Latest read per parent; an older read's result for it is dropped. */
+    const readSeqByParent = new Map<string, number>();
+    let lastReadSeq = 0;
+    const pendingReads = new Set<PendingRead>();
     const recordsByParent = new Map<string, PostHistoryChildInteractionRecord[]>();
-    const zapEventToParentId = new Map<string, string>();
+    const parentByZapEventId = new Map<string, string>();
     let previousModels = new Map<string, PostHistoryZapReadModel>();
     let recordsOwner = $state("");
     let recordsVersion = $state(0);
@@ -54,134 +71,81 @@ export function usePostHistoryZapReadModels(params: {
             .sort()
             .join(",");
     });
-    const hasActiveTargets = $derived(Boolean(owner && parentKey));
+    const hasTargets = $derived(parentKey !== "");
 
-    function resetSession(nextOwner: string): void {
-        sessionGeneration += 1;
-        activeOwner = nextOwner;
-        activeParentIds.clear();
-        requestedParentIds.clear();
-        latestSeqByParent.clear();
+    /** Returns whether the cache changed. */
+    function setParentRecords(parentId: string, next: PostHistoryChildInteractionRecord[]): boolean {
+        const previous = recordsByParent.get(parentId);
+        for (const record of previous ?? []) parentByZapEventId.delete(record.eventId);
+        if (next.length === 0) {
+            recordsByParent.delete(parentId);
+            return !!previous;
+        }
+        recordsByParent.set(parentId, next);
+        for (const record of next) parentByZapEventId.set(record.eventId, parentId);
+        return true;
+    }
+
+    function resetCache(nextOwner: string): void {
+        generation += 1;
+        trackedOwner = nextOwner;
+        trackedParentIds.clear();
+        readSeqByParent.clear();
         const hadRecords = recordsByParent.size > 0;
         recordsByParent.clear();
-        zapEventToParentId.clear();
+        parentByZapEventId.clear();
         if (hadRecords || recordsOwner !== nextOwner) {
             recordsOwner = nextOwner;
             recordsVersion += 1;
         }
     }
 
-    function collectAffectedParents(
-        mutations: readonly ZapInteractionMutationEvent[],
-        candidateParentIds: ReadonlySet<string>,
-    ): string[] {
-        const affected = new Set<string>();
-        for (const mutation of mutations) {
-            if (mutation.eventsCleared) {
-                for (const parentId of recordsByParent.keys()) {
-                    if (candidateParentIds.has(parentId)) {
-                        affected.add(parentId);
-                    }
-                }
-                continue;
-            }
-            for (const parentId of mutation.parentEventIds) {
-                if (candidateParentIds.has(parentId)) {
-                    affected.add(parentId);
-                }
-            }
-            for (const eventId of mutation.zapEventIds) {
-                const parentId = zapEventToParentId.get(eventId);
-                if (parentId && candidateParentIds.has(parentId)) {
-                    affected.add(parentId);
-                }
-            }
-            for (const eventId of mutation.deletedEventIds) {
-                const parentId = zapEventToParentId.get(eventId);
-                if (parentId && candidateParentIds.has(parentId)) {
-                    affected.add(parentId);
-                }
-            }
-        }
-        return Array.from(affected);
-    }
-
-    async function fetchParents(parentIds: string[], sessionGen: number): Promise<void> {
-        if (parentIds.length === 0 || sessionGen !== sessionGeneration) return;
-        const seq = ++nextSeq;
-        for (const parentId of parentIds) {
-            latestSeqByParent.set(parentId, seq);
-        }
-        const startMutationSeq = getZapMutationSeq();
-        let fetched: PostHistoryChildInteractionRecord[];
+    async function readParents(parentIds: string[]): Promise<void> {
+        const readGeneration = generation;
+        const seq = ++lastReadSeq;
+        for (const parentId of parentIds) readSeqByParent.set(parentId, seq);
+        const pending: PendingRead = { stale: false };
+        pendingReads.add(pending);
+        let fetched: PostHistoryChildInteractionRecord[] | null;
         try {
             fetched = await repository.getZapInteractionsForParents(parentIds);
         } catch {
-            if (sessionGen !== sessionGeneration) return;
-            const hadAny = recordsByParent.size > 0;
-            recordsByParent.clear();
-            zapEventToParentId.clear();
-            if (hadAny) {
-                recordsVersion += 1;
-            }
-            return;
+            fetched = null;
+        } finally {
+            pendingReads.delete(pending);
         }
-        if (sessionGen !== sessionGeneration) return;
+        if (readGeneration !== generation) return;
 
-        const requestedSet = new Set(parentIds);
-        const grouped = new Map<string, PostHistoryChildInteractionRecord[]>();
-        for (const record of fetched) {
-            if (!requestedSet.has(record.parentEventId)) continue;
-            let list = grouped.get(record.parentEventId);
-            if (!list) {
-                list = [];
-                grouped.set(record.parentEventId, list);
-            }
-            list.push(record);
-        }
-
+        const current = parentIds.filter((parentId) => trackedParentIds.has(parentId) && readSeqByParent.get(parentId) === seq);
+        if (current.length === 0) return;
+        // A failed read shows no totals for its posts, as the liveQuery did.
+        const grouped = groupByParent(fetched ?? []);
         let changed = false;
-        const appliedParentIds: string[] = [];
-        for (const parentId of parentIds) {
-            if (!activeParentIds.has(parentId) || latestSeqByParent.get(parentId) !== seq) {
-                continue;
-            }
-            appliedParentIds.push(parentId);
-            const prevList = recordsByParent.get(parentId);
-            const nextList = grouped.get(parentId) ?? [];
-            if (prevList) {
-                for (const prev of prevList) {
-                    zapEventToParentId.delete(prev.eventId);
-                }
-            }
-            if (nextList.length > 0) {
-                recordsByParent.set(parentId, nextList);
-                for (const next of nextList) {
-                    zapEventToParentId.set(next.eventId, parentId);
-                }
-                changed = true;
-            } else if (prevList) {
-                recordsByParent.delete(parentId);
-                changed = true;
-            }
+        for (const parentId of current) {
+            if (setParentRecords(parentId, grouped.get(parentId) ?? [])) changed = true;
         }
+        if (changed) recordsVersion += 1;
+        if (pending.stale && fetched) void readParents(current);
+    }
 
-        if (changed) {
-            recordsVersion += 1;
+    function onZapMutation(mutation: ZapInteractionMutation): void {
+        // A deleted row or body, or a cleared table, cannot be matched to a
+        // post whose receipts are still being read, so such reads run again.
+        if (mutation.cleared || mutation.eventIds.size > 0) {
+            for (const pending of pendingReads) pending.stale = true;
         }
-
-        if (appliedParentIds.length > 0) {
-            const { overflow, mutations } = getZapMutationsSince(startMutationSeq);
-            if (overflow) {
-                void fetchParents(appliedParentIds, sessionGen);
-            } else if (mutations.length > 0) {
-                const appliedSet = new Set(appliedParentIds);
-                const dirtyIds = collectAffectedParents(mutations, appliedSet);
-                if (dirtyIds.length > 0) {
-                    void fetchParents(dirtyIds, sessionGen);
-                }
-            }
+        const affected = new Set<string>();
+        if (mutation.cleared) {
+            for (const parentId of recordsByParent.keys()) affected.add(parentId);
         }
+        for (const parentId of mutation.parentEventIds) {
+            if (trackedParentIds.has(parentId)) affected.add(parentId);
+        }
+        for (const eventId of mutation.eventIds) {
+            const parentId = parentByZapEventId.get(eventId);
+            if (parentId) affected.add(parentId);
+        }
+        if (affected.size > 0) void readParents(Array.from(affected));
     }
 
     $effect(() => {
@@ -190,93 +154,56 @@ export function usePostHistoryZapReadModels(params: {
         zapSignerDirectory.ensure(currentOwner, { rxNostr: untrack(() => params.getRxNostr?.()) });
     });
 
+    // Reads the posts that appeared and forgets the ones that went away.
     $effect(() => {
         const currentOwner = owner;
         const key = parentKey;
-        if (!currentOwner || !key) {
-            resetSession("");
-            return;
-        }
-        if (currentOwner !== activeOwner) {
-            resetSession(currentOwner);
-        }
-
-        const nextIds = key.split(",");
-        const nextSet = new Set(nextIds);
-        let pruned = false;
-        for (const parentId of Array.from(activeParentIds)) {
-            if (!nextSet.has(parentId)) {
-                activeParentIds.delete(parentId);
-                requestedParentIds.delete(parentId);
-                latestSeqByParent.delete(parentId);
-                const prevList = recordsByParent.get(parentId);
-                if (prevList) {
-                    for (const prev of prevList) {
-                        zapEventToParentId.delete(prev.eventId);
-                    }
-                    recordsByParent.delete(parentId);
-                    pruned = true;
-                }
+        untrack(() => {
+            if (!key) {
+                resetCache("");
+                return;
             }
-        }
-        if (pruned) {
-            recordsVersion += 1;
-        }
+            if (currentOwner !== trackedOwner) resetCache(currentOwner);
 
-        const addedIds: string[] = [];
-        for (const parentId of nextIds) {
-            activeParentIds.add(parentId);
-            if (!requestedParentIds.has(parentId)) {
-                requestedParentIds.add(parentId);
-                addedIds.push(parentId);
+            const nextIds = new Set(key.split(","));
+            let removed = false;
+            for (const parentId of Array.from(trackedParentIds)) {
+                if (nextIds.has(parentId)) continue;
+                trackedParentIds.delete(parentId);
+                readSeqByParent.delete(parentId);
+                if (setParentRecords(parentId, [])) removed = true;
             }
-        }
-        if (addedIds.length > 0) {
-            void fetchParents(addedIds, sessionGeneration);
-        }
-    });
+            if (removed) recordsVersion += 1;
 
-    $effect(() => {
-        if (!hasActiveTargets) return;
-        return subscribeZapInteractionMutations((mutation) => {
-            const affectedIds = collectAffectedParents([mutation], activeParentIds);
-            if (affectedIds.length > 0) {
-                void fetchParents(affectedIds, sessionGeneration);
-            }
+            const addedIds = Array.from(nextIds).filter((parentId) => !trackedParentIds.has(parentId));
+            for (const parentId of addedIds) trackedParentIds.add(parentId);
+            if (addedIds.length > 0) void readParents(addedIds);
         });
     });
 
+    $effect(() => {
+        if (!hasTargets) return;
+        return subscribeZapInteractionMutations(onZapMutation);
+    });
+
     $effect(() => () => {
-        sessionGeneration += 1;
+        generation += 1;
     });
 
     const models = $derived.by(() => {
         const currentOwner = owner;
-        const version = recordsVersion;
-        void version;
-        if (!currentOwner || recordsOwner !== currentOwner) {
-            previousModels = new Map();
+        void recordsVersion;
+        if (!currentOwner || recordsOwner !== currentOwner || recordsByParent.size === 0) {
+            if (previousModels.size > 0) previousModels = new Map();
             return previousModels;
         }
-        if (recordsByParent.size === 0) {
-            if (previousModels.size > 0) {
-                previousModels = new Map();
-            }
-            return previousModels;
-        }
-        const flatRecords: PostHistoryChildInteractionRecord[] = [];
-        for (const parentRecords of recordsByParent.values()) {
-            for (const record of parentRecords) {
-                flatRecords.push(record);
-            }
-        }
-        const nextModels = buildPostHistoryZapReadModels(flatRecords, {
+        // Remembering the last result lets unchanged posts keep their model object.
+        previousModels = buildPostHistoryZapReadModels(Array.from(recordsByParent.values()).flat(), {
             recipientPubkey: currentOwner,
             isDisplayable: (event) => isDisplayableZapReceipt(event),
             previousModels,
         });
-        previousModels = nextModels;
-        return nextModels;
+        return previousModels;
     });
 
     return {
