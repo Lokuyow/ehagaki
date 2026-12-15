@@ -147,7 +147,8 @@ describe("poll change notifications perf (#689)", () => {
 
         await fireEvent.click(views[0]!.getByRole("button", { name: /青/ }));
         await fireEvent.click(views[0]!.getByRole("button", { name: "投票する" }));
-        expect(await views[0]!.findByText("途中経過 1人")).toBeTruthy();
+        // 取り直した結果に自分の票が入るかはリレー次第なので、ここでは票数を見ない
+        expect(await views[0]!.findByText("投票しました")).toBeTruthy();
         await flush();
 
         expect(loadSpy).toHaveBeenCalledTimes(1);
@@ -244,31 +245,16 @@ describe("poll change notifications perf (#689)", () => {
         expect(getPollVoting()).toBeNull();
     });
 
-    it("skips voting notifications in setPollVoting when pubkey and submit are unchanged", () => {
+    it("sends a voting notification, not a reload, for each new registration", () => {
         const listener = vi.fn();
         const stop = onPollResultsChange(listener);
-        const submit = vi.fn();
-        const first = { pubkey: me, submit };
-        const second = { pubkey: me, submit };
-        const otherSubmit = { pubkey: me, submit: vi.fn() };
-        const otherPubkey = { pubkey: other, submit };
-
+        const first = { pubkey: me, submit: vi.fn() };
         try {
             setPollVoting(first);
-            expect(listener).toHaveBeenCalledTimes(1);
-            expect(listener).toHaveBeenLastCalledWith({ type: "voting" });
-
-            setPollVoting(second);
-            expect(listener).toHaveBeenCalledTimes(1);
-            expect(getPollVoting()).toBe(second);
-
-            setPollVoting(otherSubmit);
-            expect(listener).toHaveBeenCalledTimes(2);
-            expect(listener).toHaveBeenLastCalledWith({ type: "voting" });
-
-            setPollVoting(otherPubkey);
-            expect(listener).toHaveBeenCalledTimes(3);
-            expect(listener).toHaveBeenLastCalledWith({ type: "voting" });
+            setPollVoting(first);
+            setPollVoting({ pubkey: me, submit: vi.fn() });
+            setPollVoting(null);
+            expect(listener.mock.calls).toEqual([[{ type: "voting" }], [{ type: "voting" }], [{ type: "voting" }]]);
         } finally {
             stop();
         }

@@ -1,9 +1,9 @@
-import { setPollVoting, type PollVoteRequest } from "../pollResults";
-import type { NostrEvent } from "../types";
+import { setPollVoting, type PollVoting } from "../pollResults";
 import { authState } from "../../stores/authStore.svelte";
 
+/** 投票を送る側（App では PostComponent） */
 export interface PollVoteSubmitter {
-    votePoll(request: PollVoteRequest): Promise<{ success: boolean; error?: string; event?: NostrEvent }>;
+    votePoll: PollVoting["submit"];
 }
 
 /**
@@ -27,5 +27,6 @@ export function usePollVotingRegistration(getComposer: () => PollVoteSubmitter |
         setPollVoting({ pubkey, submit: (request) => composer.votePoll(request) });
     });
 
+    // 再実行のたびに解除すると null を挟んで通知が 2 回になるので、解除は破棄のときだけにする
     $effect(() => () => setPollVoting(null));
 }

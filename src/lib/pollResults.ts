@@ -112,7 +112,12 @@ export interface PollVoting {
     submit(request: PollVoteRequest): Promise<{ success: boolean; error?: string; event?: NostrEvent }>;
 }
 
-/** 集計や投票状態のどの種類の変更が起きたか */
+/**
+ * 変更の種類。受け取った側は種類に応じて必要な分だけ更新する。
+ * - fetcher: 取得関数が変わり集計キャッシュを捨てた。表示中の集計をすべて読み直す
+ * - voting: 投票の登録（署名する人）が変わった。集計は読み直さず getPollVoting() だけを見直す
+ * - vote: 自分の投票を記録した。そのアンケートを表示しているものだけが読み直す
+ */
 export type PollResultsChange =
     | { type: "fetcher" }
     | { type: "voting" }
@@ -137,11 +142,8 @@ export function setPollVotesFetcher(next: PollVotesFetcher | null): void {
 /** 投票できる状態を登録する（null で解除）。署名できるログイン中だけ App が登録する */
 export function setPollVoting(next: PollVoting | null): void {
     if (voting === next) return;
-    const prev = voting;
     voting = next;
-    if (prev !== null && next !== null && prev.pubkey === next.pubkey && prev.submit === next.submit) {
-        return;
-    }
+    // 集計は署名者に依存しないので、受け取った側は voting だけを更新する（読み直さない）
     notifyChange({ type: "voting" });
 }
 

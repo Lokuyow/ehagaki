@@ -50,15 +50,19 @@
     // 取得関数の変更やこのアンケートへの投票で読み直し、投票の登録変更では voting だけ更新する
     let reloadVersion = $state(0);
     let voting = $state(getPollVoting());
-    $effect(() => onPollResultsChange((change) => {
-        if (change.type === "voting") {
-            voting = getPollVoting();
-            return;
-        }
-        if (change.type === "fetcher" || change.pollId === pollId) {
-            reloadVersion += 1;
-        }
-    }));
+    $effect(() => {
+        // 初期化から購読までの間に登録が変わっていても取りこぼさない
+        voting = getPollVoting();
+        return onPollResultsChange((change) => {
+            if (change.type === "voting") {
+                voting = getPollVoting();
+                return;
+            }
+            if (change.type === "fetcher" || change.pollId === pollId) {
+                reloadVersion += 1;
+            }
+        });
+    });
 
     let loadedKey = "";
     $effect(() => {
