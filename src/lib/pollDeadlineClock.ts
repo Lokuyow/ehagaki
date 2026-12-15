@@ -1,7 +1,5 @@
 /** setTimeout に渡せる最大の待ち時間（約 24.8 日）。これより先の締め切りは途中で待ち直す */
 const MAX_TIMEOUT_MS = 2_147_483_647;
-const MAX_DATE_FORMATTERS = 16;
-const DEFAULT_LOCALE_KEY = "__default__";
 
 interface DeadlineListener {
     deadlineMs: number;
@@ -51,8 +49,9 @@ function flushDeadlines(): void {
         if (listener.deadlineMs <= nowMs) due.push(listener);
     }
     for (const listener of due) listeners.delete(listener);
+    // 通知の途中で例外が出ても、残りの締め切りのタイマーは止めない
+    scheduleFor(nowMs);
     for (const listener of due) listener.onReach();
-    scheduleFor(Date.now());
 }
 
 /**
@@ -74,32 +73,4 @@ export function subscribePollDeadline(deadlineMs: number, onReach: () => void): 
             scheduleFor(Date.now());
         }
     };
-}
-
-const dateFormatters = new Map<string, Intl.DateTimeFormat>();
-
-/** ロケールごとの Intl.DateTimeFormat を再利用して締め切り時刻を整形する */
-export function formatPollDeadline(endsAtSeconds: number, localeValue: string | null | undefined): string {
-    const date = new Date(endsAtSeconds * 1000);
-    const cacheKey = localeValue ?? DEFAULT_LOCALE_KEY;
-    try {
-        let formatter = dateFormatters.get(cacheKey);
-        if (formatter) {
-            dateFormatters.delete(cacheKey);
-            dateFormatters.set(cacheKey, formatter);
-        } else {
-            formatter = new Intl.DateTimeFormat(localeValue ?? undefined, {
-                dateStyle: "medium",
-                timeStyle: "short",
-            });
-            dateFormatters.set(cacheKey, formatter);
-            if (dateFormatters.size > MAX_DATE_FORMATTERS) {
-                const oldestKey = dateFormatters.keys().next().value;
-                if (oldestKey !== undefined) dateFormatters.delete(oldestKey);
-            }
-        }
-        return formatter.format(date);
-    } catch {
-        return date.toLocaleString();
-    }
 }

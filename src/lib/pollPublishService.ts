@@ -17,7 +17,9 @@ import { prepareSignedEventTemplate, validateSignedEventResult } from "./signedE
 import { isSameAuthSession } from "./sessionLiveness";
 import type { AuthState, KeyManagerInterface, NostrEvent, PostResult } from "./types";
 import type { PostManager } from "./postManager";
+import { setLruEntry } from "./boundedLruMap";
 
+/** 投票し直しの時刻を覚えておくアンケートの上限（古く使ったものから忘れる） */
 const MAX_LAST_VOTE_CREATED_AT_ENTRIES = 200;
 
 type PollPublisher = Pick<PostManager, "captureAuthorWriteRelays" | "publishSignedEvent">;
@@ -114,14 +116,7 @@ export class PollPublishService {
                     const previous = this.lastVoteCreatedAt.get(key);
                     const template = buildPollVoteEventTemplate({ vote: params.vote, pubkey, clientTag,
                         createdAt: previous === undefined ? createdAt : Math.max(createdAt, previous + 1) });
-                    if (template) {
-                        this.lastVoteCreatedAt.delete(key);
-                        this.lastVoteCreatedAt.set(key, template.created_at);
-                        if (this.lastVoteCreatedAt.size > MAX_LAST_VOTE_CREATED_AT_ENTRIES) {
-                            const oldestKey = this.lastVoteCreatedAt.keys().next().value;
-                            if (oldestKey !== undefined) this.lastVoteCreatedAt.delete(oldestKey);
-                        }
-                    }
+                    if (template) setLruEntry(this.lastVoteCreatedAt, key, template.created_at, MAX_LAST_VOTE_CREATED_AT_ENTRIES);
                     return template;
                 },
             });

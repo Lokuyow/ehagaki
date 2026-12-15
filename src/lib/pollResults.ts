@@ -1,11 +1,13 @@
 import type { ProfileMention } from "./profileMention";
 import type { NostrEvent, ProfileData } from "./types";
 import { POLL_RESPONSE_KIND, type PollType } from "./tags/pollTags";
+import { getLruEntry, setLruEntry } from "./boundedLruMap";
 
 /** NIP-88 の回答イベント */
 export { POLL_RESPONSE_KIND };
 
 const POLL_RESULTS_CACHE_TTL_MS = 60_000;
+/** 長く開いたままでもメモリが増え続けないようにする上限（表示に使ったものほど残る） */
 const MAX_POLL_RESULTS_CACHE_ENTRIES = 200;
 const MAX_OWN_VOTES_ENTRIES = 200;
 /** イベント ID・公開鍵（64 桁の小文字 16 進） */
@@ -48,20 +50,36 @@ export type PollVotesFetcher = (
  * - 単一選択は最初の response タグだけ、複数選択は選択肢 ID ごとに 1 回だけ数える
  * - アンケートにない選択肢 ID と、形の正しくない公開鍵の回答は数えない
  */
-export function tallyPollVotes(events: readonly NostrEvent[], target: Omit<PollResultsTarget, "relays">): PollResults {
-    return tallyPollVotesInternal(events, target).results;
+export function tallyPollVotes(events: readonly NostrEvent[], target: PollTallyTarget): PollResults {
+    return tallyWithOwnVote(events, target, undefined).results;
 }
 
-function tallyPollVotesInternal(
+type PollTallyTarget = Omit<PollResultsTarget, "relays">;
+
+/** 集計に数える回答か（このアンケートへの、締め切りまでの、形の正しい公開鍵の kind 1018） */
+function isCountableResponse(event: NostrEvent, target: PollTallyTarget): boolean {
+    return event.kind === POLL_RESPONSE_KIND
+        // 投票者はリンク（npub）にするので、形の正しい公開鍵だけを数える
+        && HEX64_PATTERN.test(event.pubkey)
+        && (target.endsAt === null || event.created_at <= target.endsAt)
+        && event.tags.some((tag) => tag[0] === "e" && tag[1] === target.pollId);
+}
+
+/**
+ * 取得した回答と、保持した自分の投票（own）を 1 回の走査で集計する。配列は複製しない。
+ * リレーの回答に own と同じイベントか、同じ投票者のより新しい有効な回答があれば own は重ねず、
+ * ownSuperseded で呼び出し側に保持を外してよいことを伝える。
+ */
+function tallyWithOwnVote(
     events: readonly NostrEvent[],
-    target: Omit<PollResultsTarget, "relays">,
-    own?: NostrEvent,
+    target: PollTallyTarget,
+    own: NostrEvent | undefined,
 ): { results: PollResults; ownSuperseded: boolean } {
     const optionIds = new Set(target.optionIds);
     const latestByPubkey = new Map<string, NostrEvent>();
     let ownSuperseded = false;
 
-    const applyVoteToLatest = (event: NostrEvent): void => {
+    const keepIfLatest = (event: NostrEvent): void => {
         const current = latestByPubkey.get(event.pubkey);
         if (!current || event.created_at > current.created_at
             || (event.created_at === current.created_at && event.id < current.id)) {
@@ -70,27 +88,12 @@ function tallyPollVotesInternal(
     };
 
     for (const event of events) {
-        if (own && !ownSuperseded && event.id === own.id) {
-            ownSuperseded = true;
-        }
-        if (event.kind !== POLL_RESPONSE_KIND) continue;
-        // 投票者はリンク（npub）にするので、形の正しい公開鍵だけを数える
-        if (!HEX64_PATTERN.test(event.pubkey)) continue;
-        if (!event.tags.some((tag) => tag[0] === "e" && tag[1] === target.pollId)) continue;
-        if (target.endsAt !== null && event.created_at > target.endsAt) continue;
-        if (own && !ownSuperseded && event.pubkey === own.pubkey && event.created_at > own.created_at) {
-            ownSuperseded = true;
-        }
-        applyVoteToLatest(event);
+        if (own && event.id === own.id) ownSuperseded = true;
+        if (!isCountableResponse(event, target)) continue;
+        if (own && event.pubkey === own.pubkey && event.created_at > own.created_at) ownSuperseded = true;
+        keepIfLatest(event);
     }
-
-    if (own && !ownSuperseded
-        && own.kind === POLL_RESPONSE_KIND
-        && HEX64_PATTERN.test(own.pubkey)
-        && (target.endsAt === null || own.created_at <= target.endsAt)
-        && own.tags.some((tag) => tag[0] === "e" && tag[1] === target.pollId)) {
-        applyVoteToLatest(own);
-    }
+    if (own && !ownSuperseded && isCountableResponse(own, target)) keepIfLatest(own);
 
     const counts: Record<string, number> = Object.fromEntries(target.optionIds.map((id) => [id, 0]));
     const votersByOption: Record<string, string[]> = Object.fromEntries(target.optionIds.map((id) => [id, []]));
@@ -221,14 +224,7 @@ export function recordPollVote(event: NostrEvent): void {
     const key = ownVoteKey(event.pubkey, pollId);
     const previous = ownVotes.get(key);
     // 後から送った投票を新しいものとして扱う（同じ秒でも置き換える）
-    if (!previous || event.created_at >= previous.created_at) {
-        ownVotes.delete(key);
-        ownVotes.set(key, event);
-        if (ownVotes.size > MAX_OWN_VOTES_ENTRIES) {
-            const oldestKey = ownVotes.keys().next().value;
-            if (oldestKey !== undefined) ownVotes.delete(oldestKey);
-        }
-    }
+    if (!previous || event.created_at >= previous.created_at) setLruEntry(ownVotes, key, event, MAX_OWN_VOTES_ENTRIES);
     notifyChange();
 }
 
@@ -256,35 +252,26 @@ export async function loadPollResults(
     let entry = cache.get(key);
     if (!entry || now() - entry.fetchedAt > POLL_RESULTS_CACHE_TTL_MS) {
         pruneExpired(now());
-        while (cache.size >= MAX_POLL_RESULTS_CACHE_ENTRIES) {
-            const oldestKey = cache.keys().next().value;
-            if (oldestKey === undefined) break;
-            cache.delete(oldestKey);
-        }
         // 共有の取得は個々の表示の中止では止めない（取得側に時間切れがある）
         const shared = new AbortController();
         const promise = current({ pollId: target.pollId, relays: target.relays, until: target.endsAt }, shared.signal)
             .catch(() => null);
-        entry = { fetchedAt: now(), promise };
-        cache.delete(key);
-        cache.set(key, entry);
+        const created: CacheEntry = { fetchedAt: now(), promise };
+        entry = created;
+        setLruEntry(cache, key, created, MAX_POLL_RESULTS_CACHE_ENTRIES);
         void promise.then((events) => {
-            if (events === null && cache.get(key) === entry) cache.delete(key);
+            if (events === null && cache.get(key) === created) cache.delete(key);
         });
     } else {
-        cache.delete(key);
-        cache.set(key, entry);
+        // 表示中のアンケートの取得結果を、上限で先に捨てられないようにする
+        setLruEntry(cache, key, entry, MAX_POLL_RESULTS_CACHE_ENTRIES);
     }
     const events = await entry.promise;
     if (signal?.aborted || fetcher !== current || events === null) return null;
-    const pubkey = voting?.pubkey;
-    const keyForOwnVote = pubkey ? ownVoteKey(pubkey, target.pollId) : null;
-    const own = keyForOwnVote ? ownVotes.get(keyForOwnVote) : undefined;
-    if (keyForOwnVote && own) {
-        ownVotes.delete(keyForOwnVote);
-        ownVotes.set(keyForOwnVote, own);
-    }
-    const { results, ownSuperseded } = tallyPollVotesInternal(events, target, own);
-    if (ownSuperseded && keyForOwnVote) ownVotes.delete(keyForOwnVote);
+    // 保持した自分の投票は、いま投票できるアカウントのものだけ重ねる（表示に使ったものは LRU で残す）
+    const ownKey = voting ? ownVoteKey(voting.pubkey, target.pollId) : null;
+    const own = ownKey ? getLruEntry(ownVotes, ownKey) : undefined;
+    const { results, ownSuperseded } = tallyWithOwnVote(events, target, own);
+    if (ownKey && ownSuperseded) ownVotes.delete(ownKey);
     return results;
 }

@@ -14,7 +14,8 @@
     } from "../lib/pollResults";
     import { profileMentionLabel, shortenProfileMentionLabel } from "../lib/profileMention";
     import { buildProfileExternalClientUrl } from "../lib/postHistoryExternalClient";
-    import { formatPollDeadline, subscribePollDeadline } from "../lib/pollDeadlineClock";
+    import { subscribePollDeadline } from "../lib/pollDeadlineClock";
+    import { formatPollDeadline } from "../lib/pollDeadlineFormat";
     import { settingsStore } from "../stores/settingsStore.svelte";
 
     /** 選択肢ごとに並べる投票者の上限（超えた分は「+N」） */
