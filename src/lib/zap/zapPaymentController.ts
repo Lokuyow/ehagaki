@@ -29,15 +29,10 @@ export interface ZapPaymentControllerOptions {
     rxNostr?: RxNostr;
     service: ZapPaymentService;
     getWebLn: () => WebLnProvider | null;
+    /** False once the account that opened the dialog is no longer signed in. */
     isAlive?: () => boolean;
     onStateChange: (state: ZapPaymentState) => void;
     onPreparedAmount?: (amountSats: number) => void;
-    payWithWebLnFn?: typeof payWithWebLn;
-    watchZapReceiptFn?: typeof watchZapReceipt;
-    now?: () => number;
-    hintDelayMs?: number;
-    verifyIntervalMs?: number;
-    receiptWatchTimeoutMs?: number;
 }
 
 interface ActiveMonitor {
@@ -48,6 +43,7 @@ interface ActiveMonitor {
 
 export interface ZapPaymentController {
     getState(): ZapPaymentState;
+    /** Invoices that still hold a receipt watch or a LUD-21 check. For leak checks in tests. */
     getActiveMonitorCount(): number;
     prepare(): void;
     submit(amountSats: number, comment: string, validRange: boolean): void;
@@ -64,13 +60,6 @@ export interface ZapPaymentController {
  * for `reduceZapPaymentState`.
  */
 export function createZapPaymentController(options: ZapPaymentControllerOptions): ZapPaymentController {
-    const payWithWebLnFn = options.payWithWebLnFn ?? payWithWebLn;
-    const watchZapReceiptFn = options.watchZapReceiptFn ?? watchZapReceipt;
-    const now = options.now ?? Date.now;
-    const hintDelayMs = options.hintDelayMs ?? ZAP_PAID_ELSEWHERE_HINT_DELAY_MS;
-    const verifyIntervalMs = options.verifyIntervalMs ?? ZAP_INVOICE_VERIFY_INTERVAL_MS;
-    const receiptWatchTimeoutMs = options.receiptWatchTimeoutMs ?? ZAP_RECEIPT_WATCH_TIMEOUT_MS;
-
     let state: ZapPaymentState = createInitialZapPaymentState();
     let disposed = false;
     let epoch = 0;
@@ -80,8 +69,13 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
     const monitors = new Map<ZapInvoiceResult, ActiveMonitor>();
     const webLnProviders = new WeakMap<ZapInvoiceResult, WebLnProvider>();
 
+    function isAccepting(): boolean {
+        return !disposed && (options.isAlive?.() ?? true);
+    }
+
+    /** Whether an async result started in `expectedEpoch` may still change the state. */
     function isRunActive(expectedEpoch: number): boolean {
-        return !disposed && epoch === expectedEpoch && (options.isAlive ? options.isAlive() : true);
+        return epoch === expectedEpoch && isAccepting();
     }
 
     function stopHintTimer(): void {
@@ -126,16 +120,8 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
     }
 
     function stopMonitor(invoiceResult: ZapInvoiceResult): void {
-        const monitor = monitors.get(invoiceResult);
-        if (!monitor) return;
-        if (monitor.verifyTimer !== undefined) clearTimeout(monitor.verifyTimer);
-        monitor.verifyTimer = undefined;
-        monitor.verifyController?.abort();
-        monitor.verifyController = null;
-        const stopReceipt = monitor.stopReceipt;
-        monitor.stopReceipt = null;
-        stopReceipt?.();
-        monitors.delete(invoiceResult);
+        stopLud21Poll(invoiceResult);
+        stopReceiptWatch(invoiceResult);
     }
 
     function abortOperation(): void {
@@ -178,7 +164,6 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
                 signal: controller.signal,
             });
             if (controller.signal.aborted || !isRunActive(expectedEpoch)) return;
-            if (operationController === controller) operationController = null;
             const { minSats, maxSats } = getSendableSatsRange(preparation.lnurlPay);
             dispatch({ type: "prepareSucceeded", preparation, minSats, maxSats });
             if (minSats <= maxSats && isRunActive(expectedEpoch)) {
@@ -187,7 +172,6 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
             }
         } catch (caught) {
             if (controller.signal.aborted || !isRunActive(expectedEpoch)) return;
-            if (operationController === controller) operationController = null;
             dispatch({ type: "prepareFailed", error: toZapDisplayError(caught) });
         } finally {
             if (operationController === controller) operationController = null;
@@ -212,7 +196,6 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
                 signal: controller.signal,
             });
             if (controller.signal.aborted || !isRunActive(expectedEpoch)) return;
-            if (operationController === controller) operationController = null;
             const webLn = options.getWebLn();
             if (webLn) webLnProviders.set(invoiceResult, webLn);
             dispatch({
@@ -224,7 +207,6 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
             });
         } catch (caught) {
             if (controller.signal.aborted || !isRunActive(expectedEpoch)) return;
-            if (operationController === controller) operationController = null;
             dispatch({ type: "invoiceFailed", error: toZapDisplayError(caught) });
         } finally {
             if (operationController === controller) operationController = null;
@@ -240,7 +222,7 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
         const monitor = getOrCreateMonitor(invoiceResult);
         monitor.stopReceipt?.();
         let finished = false;
-        const stop = watchZapReceiptFn({
+        const stop = watchZapReceipt({
             rxNostr: options.rxNostr,
             relays: preparation.relays,
             invoice: invoiceResult.invoice,
@@ -249,8 +231,7 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
             targetEventId: preparation.target.id,
             recipientPubkey: preparation.recipientPubkey,
             sinceSec: invoiceResult.zapRequest.created_at,
-            timeoutMs: receiptWatchTimeoutMs,
-            onPaid: () => {
+                        onPaid: () => {
                 finished = true;
                 if (monitors.get(invoiceResult) === monitor) {
                     monitor.stopReceipt = null;
@@ -279,7 +260,7 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
     function startLud21Poll(expectedEpoch: number, invoiceResult: ZapInvoiceResult): void {
         if (!invoiceResult.verifyUrl || !options.service.isInvoicePaid) return;
         const monitor = getOrCreateMonitor(invoiceResult);
-        const deadline = now() + receiptWatchTimeoutMs;
+        const deadline = Date.now() + ZAP_RECEIPT_WATCH_TIMEOUT_MS;
         const poll = async () => {
             monitor.verifyTimer = undefined;
             if (!isRunActive(expectedEpoch) || monitors.get(invoiceResult) !== monitor) return;
@@ -292,14 +273,14 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
                 dispatch({ type: "lud21Paid", invoiceResult });
                 return;
             }
-            if (now() < deadline) {
-                monitor.verifyTimer = setTimeout(poll, verifyIntervalMs);
+            if (Date.now() < deadline) {
+                monitor.verifyTimer = setTimeout(poll, ZAP_INVOICE_VERIFY_INTERVAL_MS);
             } else {
                 pruneMonitor(invoiceResult);
                 dispatch({ type: "verifyEnded", invoiceResult });
             }
         };
-        monitor.verifyTimer = setTimeout(poll, verifyIntervalMs);
+        monitor.verifyTimer = setTimeout(poll, ZAP_INVOICE_VERIFY_INTERVAL_MS);
     }
 
     function startHintTimer(expectedEpoch: number, invoiceResult: ZapInvoiceResult): void {
@@ -308,7 +289,7 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
             hintTimer = undefined;
             if (!isRunActive(expectedEpoch)) return;
             dispatch({ type: "hintTimerFired", invoiceResult });
-        }, hintDelayMs);
+        }, ZAP_PAID_ELSEWHERE_HINT_DELAY_MS);
     }
 
     async function runWebLnPay(expectedEpoch: number, invoiceResult: ZapInvoiceResult): Promise<void> {
@@ -318,7 +299,7 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
             return;
         }
         try {
-            await payWithWebLnFn(provider, invoiceResult.invoice);
+            await payWithWebLn(provider, invoiceResult.invoice);
             if (!isRunActive(expectedEpoch)) return;
             dispatch({ type: "weblnSucceeded", invoiceResult });
         } catch {
@@ -368,30 +349,20 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
         }
     }
 
+    /** User actions are ignored once disposed or after the account changed. */
+    function send(event: ZapPaymentEvent): void {
+        if (isAccepting()) dispatch(event);
+    }
+
     return {
         getState: () => state,
         getActiveMonitorCount: () => monitors.size,
-        prepare: () => {
-            if (disposed || (options.isAlive && !options.isAlive())) return;
-            dispatch({ type: "prepareStarted" });
-        },
-        submit: (amountSats, comment, validRange) => {
-            if (disposed || (options.isAlive && !options.isAlive())) return;
-            dispatch({ type: "submitAmount", amountSats, comment, validRange });
-        },
-        clearInputError: () => {
-            dispatch({ type: "clearInputError" });
-        },
-        backToInput: () => {
-            dispatch({ type: "backToInput" });
-        },
-        noteWalletAction: () => {
-            dispatch({ type: "walletAction" });
-        },
-        payWithWallet: () => {
-            if (disposed || (options.isAlive && !options.isAlive())) return;
-            dispatch({ type: "weblnRequested" });
-        },
+        prepare: () => send({ type: "prepareStarted" }),
+        submit: (amountSats, comment, validRange) => send({ type: "submitAmount", amountSats, comment, validRange }),
+        clearInputError: () => send({ type: "clearInputError" }),
+        backToInput: () => send({ type: "backToInput" }),
+        noteWalletAction: () => send({ type: "walletAction" }),
+        payWithWallet: () => send({ type: "weblnRequested" }),
         stop: () => {
             epoch += 1;
             stopOperations();

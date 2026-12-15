@@ -10,6 +10,7 @@ import {
     type ZapPaymentState,
 } from "../../lib/zap/zapPaymentState";
 import { createZapPaymentController } from "../../lib/zap/zapPaymentController";
+import { ZAP_RECEIPT_WATCH_TIMEOUT_MS } from "../../lib/zap/zapReceiptWatcher";
 import { createDeferred } from "../deferredTestUtils";
 
 const SERVICE_PUBKEY = getPublicKey(generateSecretKey());
@@ -363,7 +364,6 @@ describe("createZapPaymentController runtime efficiency", () => {
             },
             getWebLn: () => webLnProvider,
             onStateChange: (next) => { currentState = next; },
-            receiptWatchTimeoutMs: 5_000,
         });
 
         controller.prepare();
@@ -385,7 +385,7 @@ describe("createZapPaymentController runtime efficiency", () => {
         expect(currentState.phase === "invoice" && currentState.webLnPaying).toBe(false);
 
         // Receipt timeout expires for both watches -> active monitor count drops to 0 (no stale retention).
-        await vi.advanceTimersByTimeAsync(5_000);
+        await vi.advanceTimersByTimeAsync(ZAP_RECEIPT_WATCH_TIMEOUT_MS);
         expect(controller.getActiveMonitorCount()).toBe(0);
         expect(unsubscribed).toEqual([1, 1]);
 

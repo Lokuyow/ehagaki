@@ -579,6 +579,47 @@ describe("ZapDialog payment state: changing the amount", () => {
         expect(phase()).toBe("paid");
         expect(paidText()).toContain('"amount":"21"');
     });
+
+    it("the next invoice can be paid with WebLN while the previous WebLN payment is still pending", async () => {
+        const t = await setup({ webLn: true });
+        await submitInvoice();
+        await fireEvent.click(byTestId("zap-webln-pay"));
+        await flush();
+        expect((byTestId("zap-webln-pay") as HTMLButtonElement).disabled).toBe(true);
+        await backToInput();
+        await submitInvoice(100);
+        expect((byTestId("zap-webln-pay") as HTMLButtonElement).disabled).toBe(false);
+
+        await fireEvent.click(byTestId("zap-webln-pay"));
+        await flush();
+        expect(t.webLn.provider.sendPayment).toHaveBeenLastCalledWith(t.invoices[1].invoice);
+        t.webLn.payments[1].resolve({});
+        await flush();
+        expect(paidText()).toContain('"amount":"100"');
+
+        // The earlier payment settling afterwards does not replace the completed one.
+        t.webLn.payments[0].resolve({});
+        await flush();
+        expect(paidText()).toContain('"amount":"100"');
+        expect(receiptState()).toBe("pending");
+    });
+
+    it("a failed WebLN payment of the previous invoice does not show an error on the next invoice", async () => {
+        const t = await setup({ webLn: true });
+        await submitInvoice();
+        await fireEvent.click(byTestId("zap-webln-pay"));
+        await flush();
+        await backToInput();
+        await submitInvoice(100);
+        t.webLn.payments[0].reject(new Error("rejected"));
+        await flush();
+        expect(phase()).toBe("invoice");
+        expect(screen.queryByTestId("zap-error")).toBeNull();
+        // The previous invoice is still watched for a receipt.
+        t.relay.emitReceipt(t.invoices[0]);
+        await flush();
+        expect(paidText()).toContain('"amount":"21"');
+    });
 });
 
 describe("ZapDialog payment state: teardown", () => {

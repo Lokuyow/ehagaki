@@ -16,7 +16,6 @@
         ZAP_AMOUNT_PRESETS,
         ZAP_COMMENT_FALLBACK_MAX_LENGTH,
         zapService as defaultZapService,
-        type ZapService,
     } from "../lib/zap/zapService";
     import { getWebLnProvider, type WebLnProvider } from "../lib/zap/webln";
     import {
@@ -25,7 +24,7 @@
         type ZapPaymentState,
         type ZapReceiptStatus,
     } from "../lib/zap/zapPaymentState";
-    import { createZapPaymentController } from "../lib/zap/zapPaymentController";
+    import { createZapPaymentController, type ZapPaymentService } from "../lib/zap/zapPaymentController";
     import type { NostrEvent } from "../lib/types";
 
     interface Props {
@@ -33,7 +32,7 @@
         target: NostrEvent;
         relayHints: string[];
         rxNostr?: RxNostr;
-        service?: Pick<ZapService, "prepare" | "createInvoice"> & Partial<Pick<ZapService, "isInvoicePaid">>;
+        service?: ZapPaymentService;
         getWebLn?: () => WebLnProvider | null;
         onOpenChange?: (open: boolean) => void;
     }
