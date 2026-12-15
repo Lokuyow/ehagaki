@@ -119,8 +119,6 @@ describe("loadPollResults", () => {
     it("adds a recorded own vote to the shared results and notifies", async () => {
         const fetcher = vi.fn(async () => [vote("1", ["x"])]);
         setPollVotesFetcher(fetcher);
-        // 保持した自分の投票は、いま投票できるアカウントのものだけ集計に重ねる
-        setPollVoting({ pubkey: "2".repeat(64), submit: vi.fn() });
         await loadPollResults(single);
         const listener = vi.fn();
         const stop = onPollResultsChange(listener);

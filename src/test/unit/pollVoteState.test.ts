@@ -124,16 +124,35 @@ describe("own votes kept across refetches (#691)", () => {
         await expect(loadPollResults(target(pollId))).resolves.toMatchObject({ counts: { x: 0, y: 1 }, voters: 1 });
     });
 
-    it("does not show a kept vote of another account", async () => {
+    it("counts kept votes of every account the same way whichever account is signed in", async () => {
+        // 票数は署名者に依存しない（実際に送った投票）。「投票済み」は表示側がアカウントごとに判断する
         const pollId = pollIdOf("a");
         setPollVotesFetcher(async () => []);
         recordPollVote(vote(pollId, other, ["x"]));
+        recordPollVote(vote(pollId, me, ["y"]));
+        const expected = { counts: { x: 1, y: 1 }, voters: 2, votersByOption: { x: [other], y: [me] } };
         voteAs(me);
-        await expect(loadPollResults(target(pollId))).resolves.toMatchObject({ counts: { x: 0, y: 0 }, voters: 0 });
+        await expect(loadPollResults(target(pollId))).resolves.toMatchObject(expected);
         setPollVoting(null);
-        await expect(loadPollResults(target(pollId))).resolves.toMatchObject({ voters: 0 });
+        await expect(loadPollResults(target(pollId))).resolves.toMatchObject(expected);
         voteAs(other);
-        await expect(loadPollResults(target(pollId))).resolves.toMatchObject({ counts: { x: 1, y: 0 }, voters: 1 });
+        await expect(loadPollResults(target(pollId))).resolves.toMatchObject(expected);
+    });
+
+    it("drops only the kept vote that the relays have caught up with", async () => {
+        const pollId = pollIdOf("9");
+        const mine = vote(pollId, me, ["x"]);
+        const fetcher = vi.fn(async () => [mine]);
+        setPollVotesFetcher(fetcher);
+        recordPollVote(mine);
+        recordPollVote(vote(pollId, other, ["y"]));
+        let now = 0;
+        await expect(loadPollResults(target(pollId), { now: () => now })).resolves.toMatchObject({ voters: 2 });
+        // 取り直した結果に、どちらの投票も無い
+        fetcher.mockImplementation(async () => []);
+        now = 61_000;
+        await expect(loadPollResults(target(pollId), { now: () => now }))
+            .resolves.toMatchObject({ counts: { x: 0, y: 1 }, voters: 1 });
     });
 
     it("keeps hiding the results when a fetch fails while voting", async () => {

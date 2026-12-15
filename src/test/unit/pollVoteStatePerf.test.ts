@@ -197,14 +197,16 @@ describe("Poll vote state Step 2 optimizations (#691)", () => {
         elementGets = 0;
         iteratorCalls = 0;
         const supersededResults = await loadPollResults(target, { now: () => 0 });
-        expect(supersededResults?.voters).toBe(500);
+        // 票数は署名者に依存しない: me の保持した投票は残り、lastEvent の保持した投票だけがリレーの新しい回答で外れる
+        expect(supersededResults?.voters).toBe(501);
         expect(elementGets).toBe(500);
         expect(iteratorCalls).toBe(1);
 
-        // 保持していた ownVote が削除されたことを、空リレー再取得（TTL 後）で確認
+        // 外れた保持は空リレー再取得（TTL 後）でも戻らず、外れていない me の保持だけが残る
         setPollVotesFetcher(async () => []);
         const afterEvict = await loadPollResults(target, { now: () => 61_000 });
-        expect(afterEvict?.voters).toBe(0);
+        expect(afterEvict?.voters).toBe(1);
+        expect(afterEvict?.votersByOption.x).toEqual([me]);
 
         // 非プロキシ配列での 200 回連続集計も正常完了することを確認
         setPollVotesFetcher(async () => events);

@@ -49,17 +49,26 @@
     let endsAt = $derived(poll.endsAt);
     let pollType = $derived(poll.pollType);
 
-    // 起動直後やアカウント切り替え、投票の後に読み直す
-    let fetcherVersion = $state(0);
+    // 取得関数の変更やこのアンケートへの投票で読み直し、投票の登録変更では voting だけ更新する
+    let reloadVersion = $state(0);
     let voting = $state(getPollVoting());
-    $effect(() => onPollResultsChange(() => {
-        fetcherVersion += 1;
+    $effect(() => {
+        // 初期化から購読までの間に登録が変わっていても取りこぼさない
         voting = getPollVoting();
-    }));
+        return onPollResultsChange((change) => {
+            if (change.type === "voting") {
+                voting = getPollVoting();
+                return;
+            }
+            if (change.type === "fetcher" || change.pollId === pollId) {
+                reloadVersion += 1;
+            }
+        });
+    });
 
     let loadedKey = "";
     $effect(() => {
-        void fetcherVersion;
+        void reloadVersion;
         const id = pollId;
         const target = { pollId: id ?? "", relays: relayKey ? relayKey.split(",") : [],
             endsAt, pollType, optionIds: optionKey ? optionKey.split(",") : [] };
@@ -92,11 +101,17 @@
         return (results?.votersByOption[optionId] ?? []).slice(0, VOTERS_PER_OPTION_LIMIT);
     }
 
+    let shownVoterPubkeys = $derived.by(() => {
+        if (!showVoters || !results) return "";
+        const pubkeys = new Set(poll.options.flatMap((option) => shownVoters(option.id)));
+        return [...pubkeys].sort().join(",");
+    });
+
     // 投票者を開いたときだけ、表示する人のプロフィールを読み込む
     $effect(() => {
-        if (!showVoters || !results || !voterProfiles) return;
-        const pubkeys = new Set(poll.options.flatMap((option) => shownVoters(option.id)));
-        untrack(() => voterProfiles.load([...pubkeys].map((pubkey) => ({ pubkey, relayHints: [] }))));
+        if (!shownVoterPubkeys || !voterProfiles) return;
+        const pubkeys = shownVoterPubkeys.split(",");
+        untrack(() => voterProfiles.load(pubkeys.map((pubkey) => ({ pubkey, relayHints: [] }))));
     });
 
     // 開いている間に締め切りを過ぎたら、その時刻に「結果」表示へ切り替えて投票できなくする

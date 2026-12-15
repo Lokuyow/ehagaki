@@ -34,7 +34,8 @@
   import type { ResolvePollQuote } from "./lib/editor/pollQuoteExtension";
   import { fetchPollQuoteAttrs } from "./lib/pollQuoteFetchService";
   import { fetchPollVotes } from "./lib/pollResultsFetchService";
-  import { setPollVoterProfileSource, setPollVotesFetcher, setPollVoting } from "./lib/pollResults";
+  import { setPollVoterProfileSource, setPollVotesFetcher } from "./lib/pollResults";
+  import { usePollVotingRegistration } from "./lib/hooks/usePollVotingRegistration.svelte";
   import { mergeHostReadDefaultsWithHints } from "./lib/hostRelayRuntime";
   import { RelayConfigUtils } from "./lib/relayConfigUtils";
   import { profileMetadataCache } from "./lib/profileMetadataCache.svelte";
@@ -283,6 +284,7 @@
   import { createLazySensitivePayloadBodyLoader } from "./lib/lazySensitivePayloadBodyLoader";
   import { customEmojiStore } from "./stores/customEmojiStore.svelte";
   import { customEmojiUsageStore } from "./stores/customEmojiUsageStore.svelte";
+  import { zapSignerDirectory } from "./lib/zap/zapSignerDirectory.svelte";
   import { uploadDestinationStore } from "./stores/uploadDestinationStore.svelte";
   import { postHistoryLocalRelayService } from "./lib/postHistoryLocalRelayService";
   import { uploadFiles as normalUploadFiles } from "./lib/normalUploadHelper";
@@ -624,16 +626,7 @@
   // アンケートの投票者の名前・アイコンも、プレビューのメンションと同じ取得を使う
   setPollVoterProfileSource(mentionPreviewProfiles);
   // 署名できるログイン中だけ、プレビューからアンケートに投票できるようにする
-  $effect(() => {
-    const composer = postComponentRef;
-    const pubkey = authState.value.isAuthenticated && !isPublicKeyLogin ? authState.value.pubkey : "";
-    if (!composer || !pubkey) {
-      setPollVoting(null);
-      return;
-    }
-    setPollVoting({ pubkey, submit: (request) => composer.votePoll(request) });
-    return () => setPollVoting(null);
-  });
+  usePollVotingRegistration(() => postComponentRef);
   $effect(() => { rxNostr; isAuthenticated; untrack(() => mentionPreviewProfiles.refresh()); });
   let profileFetchPending = $state(false);
   let readyAuthSession = $state<{
@@ -1055,6 +1048,7 @@
     invalidatePendingRelayConfigOperations();
   }
   function clearAccountScopedAsyncState(): void {
+    zapSignerDirectory.clear();
     notificationDialogRef?.invalidateSession();
     showNotificationDialogStore.set(false);
     postHistoryDialogRef?.invalidateSession();
@@ -1583,6 +1577,9 @@
       && authState.value.pubkey === pubkeyHex && authState.value.type === authType
       && (!publishedSession || rxNostr === publishedSession.rxNostr);
     if (!isCurrent()) return;
+    if (readyAuthSession && readyAuthSession.pubkeyHex !== pubkeyHex) {
+      zapSignerDirectory.clear();
+    }
     readyAuthSession = null;
     rxNostr = disposeNostrSession(rxNostr);
     relayProfileService = undefined;

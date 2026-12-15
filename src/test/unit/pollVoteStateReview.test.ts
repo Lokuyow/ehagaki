@@ -1,4 +1,4 @@
-import { cleanup, render } from "@testing-library/svelte";
+import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../i18n";
@@ -173,5 +173,52 @@ describe("kept own votes under the LRU limit", () => {
         // 上限（200 件）を超えて使われなかった保持は捨てる。リレーに無ければ集計からも消える（既知の制限）
         for (let i = 350; i <= 550; i++) recordPollVote(ownVote(pollIdOf(i), "y"));
         await expect(loadPollResults(target(shown))).resolves.toMatchObject({ voters: 0 });
+    });
+});
+
+describe("PollSummary account switches with a kept vote", () => {
+    const pollId = "6".repeat(64);
+    const me = "9".repeat(64);
+    const other = "8".repeat(64);
+    const poll = { question: "Q", options: [{ id: "a1", label: "赤" }, { id: "b2", label: "青" }],
+        pollType: "singlechoice" as const, endsAt: null };
+
+    beforeEach(async () => {
+        locale.set("ja");
+        await waitLocale("ja");
+    });
+    afterEach(() => {
+        cleanup();
+        setPollVotesFetcher(null);
+        setPollVoting(null);
+    });
+
+    it("keeps the vote in the count for the next account and shows it as voted again after switching back", async () => {
+        const fetcher = vi.fn(async () => [] as NostrEvent[]);
+        setPollVotesFetcher(fetcher);
+        const submit = vi.fn(async () => ({ success: true, event: { id: "7".repeat(64), pubkey: me, kind: POLL_RESPONSE_KIND,
+            created_at: 1, content: "", sig: "f".repeat(128), tags: [["e", pollId], ["response", "a1"]] } }));
+        setPollVoting({ pubkey: me, submit });
+        const view = render(PollSummary, { poll, pollId, allowVote: true });
+        await fireEvent.click(await view.findByRole("button", { name: /赤/ }));
+        await fireEvent.click(view.getByRole("button", { name: "投票する" }));
+        expect(await view.findByText("投票しました")).toBeTruthy();
+        expect(await view.findByText("途中経過 1人")).toBeTruthy();
+
+        // 別のアカウントには「投票済み」にしないが、票数は実際に送った投票として残す
+        setPollVoting({ pubkey: other, submit: vi.fn() });
+        await tick();
+        await tick();
+        expect(view.queryByText("投票済み")).toBeNull();
+        expect(view.getByRole("button", { name: "投票する" })).toBeTruthy();
+        expect(view.getByText("途中経過 1人")).toBeTruthy();
+
+        // 元のアカウントに戻れば、読み直しを待たずに「投票済み」に戻る（二重投票を誘わない）
+        setPollVoting({ pubkey: me, submit });
+        await tick();
+        await tick();
+        expect(view.getByText("投票済み")).toBeTruthy();
+        expect(view.getByRole("button", { name: "投票を変更" })).toBeTruthy();
+        expect(fetcher).toHaveBeenCalledTimes(1);
     });
 });

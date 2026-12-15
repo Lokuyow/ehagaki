@@ -66,18 +66,18 @@ function isCountableResponse(event: NostrEvent, target: PollTallyTarget): boolea
 }
 
 /**
- * 取得した回答と、保持した自分の投票（own）を 1 回の走査で集計する。配列は複製しない。
- * リレーの回答に own と同じイベントか、同じ投票者のより新しい有効な回答があれば own は重ねず、
- * ownSuperseded で呼び出し側に保持を外してよいことを伝える。
+ * 取得した回答と、保持した自分の投票（投票者の pubkey → 投票）を 1 回の走査で集計する。配列は複製しない。
+ * リレーの回答に保持した投票と同じイベントか、同じ投票者のより新しい有効な回答があれば、その投票は重ねず、
+ * superseded で呼び出し側に保持を外してよい投票者を伝える。
  */
 function tallyWithOwnVote(
     events: readonly NostrEvent[],
     target: PollTallyTarget,
-    own: NostrEvent | undefined,
-): { results: PollResults; ownSuperseded: boolean } {
+    ownByPubkey: ReadonlyMap<string, NostrEvent> | undefined,
+): { results: PollResults; superseded: string[] } {
     const optionIds = new Set(target.optionIds);
     const latestByPubkey = new Map<string, NostrEvent>();
-    let ownSuperseded = false;
+    const superseded: string[] = [];
 
     const keepIfLatest = (event: NostrEvent): void => {
         const current = latestByPubkey.get(event.pubkey);
@@ -88,12 +88,17 @@ function tallyWithOwnVote(
     };
 
     for (const event of events) {
-        if (own && event.id === own.id) ownSuperseded = true;
+        const own = ownByPubkey?.get(event.pubkey);
+        if (own && event.id === own.id) superseded.push(event.pubkey);
         if (!isCountableResponse(event, target)) continue;
-        if (own && event.pubkey === own.pubkey && event.created_at > own.created_at) ownSuperseded = true;
+        if (own && event.id !== own.id && event.created_at > own.created_at) superseded.push(event.pubkey);
         keepIfLatest(event);
     }
-    if (own && !ownSuperseded && isCountableResponse(own, target)) keepIfLatest(own);
+    if (ownByPubkey) {
+        for (const own of ownByPubkey.values()) {
+            if (!superseded.includes(own.pubkey) && isCountableResponse(own, target)) keepIfLatest(own);
+        }
+    }
 
     const counts: Record<string, number> = Object.fromEntries(target.optionIds.map((id) => [id, 0]));
     const votersByOption: Record<string, string[]> = Object.fromEntries(target.optionIds.map((id) => [id, []]));
@@ -132,7 +137,7 @@ function tallyWithOwnVote(
             }
         }
     }
-    return { results: { counts, voters, votersByOption }, ownSuperseded };
+    return { results: { counts, voters, votersByOption }, superseded };
 }
 
 interface CacheEntry {
@@ -167,12 +172,23 @@ export interface PollVoting {
     submit(request: PollVoteRequest): Promise<{ success: boolean; error?: string; event?: NostrEvent }>;
 }
 
+/**
+ * 変更の種類。受け取った側は種類に応じて必要な分だけ更新する。
+ * - fetcher: 取得関数が変わり集計キャッシュを捨てた。表示中の集計をすべて読み直す
+ * - voting: 投票の登録（署名する人）が変わった。集計は読み直さず getPollVoting() だけを見直す
+ * - vote: 自分の投票を記録した。そのアンケートを表示しているものだけが読み直す
+ */
+export type PollResultsChange =
+    | { type: "fetcher" }
+    | { type: "voting" }
+    | { type: "vote"; pollId: string };
+
 const cache = new Map<string, CacheEntry>();
-const changeListeners = new Set<() => void>();
+const changeListeners = new Set<(change: PollResultsChange) => void>();
 let voting: PollVoting | null = null;
 
-function notifyChange(): void {
-    for (const listener of [...changeListeners]) listener();
+function notifyChange(change: PollResultsChange): void {
+    for (const listener of [...changeListeners]) listener(change);
 }
 
 /** 取得関数を登録する（null で解除）。接続が変わったら古い集計は捨て、表示中の集計に読み直させる */
@@ -180,14 +196,16 @@ export function setPollVotesFetcher(next: PollVotesFetcher | null): void {
     if (fetcher === next) return;
     fetcher = next;
     cache.clear();
-    notifyChange();
+    notifyChange({ type: "fetcher" });
 }
 
 /** 投票できる状態を登録する（null で解除）。署名できるログイン中だけ App が登録する */
 export function setPollVoting(next: PollVoting | null): void {
     if (voting === next) return;
     voting = next;
-    notifyChange();
+    // 集計は署名者に依存しないので、受け取った側は voting だけを更新する（読み直さない）。
+    // 保持した投票はどのアカウントの分も票数に重ね、「投票済み」は表示側がアカウントごとに出し分ける
+    notifyChange({ type: "voting" });
 }
 
 export function getPollVoting(): PollVoting | null {
@@ -196,36 +214,40 @@ export function getPollVoting(): PollVoting | null {
 
 /**
  * 取得関数・投票の登録が変わったとき、または自分の投票を記録したときに呼ばれる。
- * 起動直後やアカウント切り替え、投票の後に集計を読み直すために使う。
+ * 起動直後やアカウント切り替え、投票の後に必要な更新だけを行うために使う。
  */
-export function onPollResultsChange(listener: () => void): () => void {
+export function onPollResultsChange(listener: (change: PollResultsChange) => void): () => void {
     changeListeners.add(listener);
     return () => changeListeners.delete(listener);
 }
 
 /**
- * 送った自分の投票（`${pubkey}:${pollId}` → 最新の 1 件、LRU 上限付き）。メモリ内だけに持ち、保存しない。
- * リレーから取り直した結果に自分の投票が含まれなくても（読み込みリレーに届いていないなど）、
- * 集計に重ねて「投票済み」を保つ。
+ * この端末から送った投票（アンケート ID → 投票者の pubkey → 最新の 1 件、アンケート単位の LRU 上限付き）。
+ * メモリ内だけに持ち、保存しない。リレーから取り直した結果に含まれなくても（読み込みリレーに届いていないなど）、
+ * 集計に重ねて票数と「投票済み」を保つ。どれも実際に送った投票なので、票数にはどのアカウントの分も重ねる。
+ * 「投票済み」や選択状態は、表示側がいま投票できるアカウントの pubkey だけで判断する。
  */
-const ownVotes = new Map<string, NostrEvent>();
-
-function ownVoteKey(pubkey: string, pollId: string): string {
-    return `${pubkey}:${pollId}`;
-}
+const ownVotes = new Map<string, Map<string, NostrEvent>>();
 
 /**
- * 送った自分の投票を保持し、表示中の集計を読み直させる。
+ * 送った自分の投票を保持し、対象アンケートの集計だけを読み直させる。
  * リレーから取り直すまでの間や、取り直した結果に含まれないときも、投票が反映されて見えるようにする。
  */
 export function recordPollVote(event: NostrEvent): void {
     const pollId = event.tags.find((tag) => tag[0] === "e")?.[1];
     if (event.kind !== POLL_RESPONSE_KIND || !pollId || !HEX64_PATTERN.test(event.pubkey)) return;
-    const key = ownVoteKey(event.pubkey, pollId);
-    const previous = ownVotes.get(key);
+    const byPubkey = ownVotes.get(pollId) ?? new Map<string, NostrEvent>();
+    const previous = byPubkey.get(event.pubkey);
     // 後から送った投票を新しいものとして扱う（同じ秒でも置き換える）
-    if (!previous || event.created_at >= previous.created_at) setLruEntry(ownVotes, key, event, MAX_OWN_VOTES_ENTRIES);
-    notifyChange();
+    if (!previous || event.created_at >= previous.created_at) byPubkey.set(event.pubkey, event);
+    setLruEntry(ownVotes, pollId, byPubkey, MAX_OWN_VOTES_ENTRIES);
+    notifyChange({ type: "vote", pollId });
+}
+
+/** テスト用: 取得キャッシュと保持した自分の投票を捨てる（モジュールの状態がテスト間で混ざらないようにする） */
+export function resetPollResultsForTests(): void {
+    cache.clear();
+    ownVotes.clear();
 }
 
 function pruneExpired(now: number): void {
@@ -268,10 +290,12 @@ export async function loadPollResults(
     }
     const events = await entry.promise;
     if (signal?.aborted || fetcher !== current || events === null) return null;
-    // 保持した自分の投票は、いま投票できるアカウントのものだけ重ねる（表示に使ったものは LRU で残す）
-    const ownKey = voting ? ownVoteKey(voting.pubkey, target.pollId) : null;
-    const own = ownKey ? getLruEntry(ownVotes, ownKey) : undefined;
-    const { results, ownSuperseded } = tallyWithOwnVote(events, target, own);
-    if (ownKey && ownSuperseded) ownVotes.delete(ownKey);
+    // 保持した投票を重ねる（表示に使ったアンケートは LRU で残す）
+    const ownByPubkey = getLruEntry(ownVotes, target.pollId);
+    const { results, superseded } = tallyWithOwnVote(events, target, ownByPubkey);
+    if (ownByPubkey && superseded.length > 0) {
+        for (const pubkey of superseded) ownByPubkey.delete(pubkey);
+        if (ownByPubkey.size === 0) ownVotes.delete(target.pollId);
+    }
     return results;
 }
