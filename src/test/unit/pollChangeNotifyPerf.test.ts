@@ -16,6 +16,7 @@ import {
     setPollVoting,
     type PollVotesFetcher,
     type PollVoting,
+    resetPollResultsForTests,
 } from "../../lib/pollResults";
 import type { NostrEvent } from "../../lib/types";
 import {
@@ -83,6 +84,7 @@ afterEach(() => {
     setPollVoting(null);
     setPollVoterProfileSource(null);
     clearAuthState(false);
+    resetPollResultsForTests();
 });
 
 describe("poll change notifications perf (#689)", () => {

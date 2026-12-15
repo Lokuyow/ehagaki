@@ -19,6 +19,7 @@ import {
     loadPollResults,
     onPollResultsChange,
     POLL_RESPONSE_KIND,
+    resetPollResultsForTests,
     setPollVotesBatchFetcher,
     setPollVotesFetcher,
     type PollResultsTarget,
@@ -151,6 +152,7 @@ afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
     setPollVotesBatchFetcher(null);
+    resetPollResultsForTests();
     setPollVotesFetcher(null);
 });
 

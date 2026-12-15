@@ -11,6 +11,7 @@ import {
     setPollVoting,
     type PollVoting,
     type PollVotesFetcher,
+    resetPollResultsForTests,
 } from "../../lib/pollResults";
 import type { NostrEvent } from "../../lib/types";
 import { createDeferred } from "../deferredTestUtils";
@@ -66,6 +67,7 @@ afterEach(() => {
     cleanup();
     setPollVotesFetcher(null);
     setPollVoting(null);
+    resetPollResultsForTests();
 });
 
 describe("PollSummary change notifications (#689 baseline)", () => {

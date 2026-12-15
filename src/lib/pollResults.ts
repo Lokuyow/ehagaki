@@ -1,11 +1,15 @@
 import type { ProfileMention } from "./profileMention";
 import type { NostrEvent, ProfileData } from "./types";
 import { POLL_RESPONSE_KIND, type PollType } from "./tags/pollTags";
+import { getLruEntry, setLruEntry } from "./boundedLruMap";
 
 /** NIP-88 の回答イベント */
 export { POLL_RESPONSE_KIND };
 
 const POLL_RESULTS_CACHE_TTL_MS = 60_000;
+/** 長く開いたままでもメモリが増え続けないようにする上限（表示に使ったものほど残る） */
+const MAX_POLL_RESULTS_CACHE_ENTRIES = 200;
+const MAX_OWN_VOTES_ENTRIES = 200;
 const POLL_BATCH_WINDOW_MS = 16;
 /** イベント ID・公開鍵（64 桁の小文字 16 進） */
 const HEX64_PATTERN = /^[0-9a-f]{64}$/;
@@ -60,38 +64,94 @@ export type PollVotesBatchFetcher = (
  * - 単一選択は最初の response タグだけ、複数選択は選択肢 ID ごとに 1 回だけ数える
  * - アンケートにない選択肢 ID と、形の正しくない公開鍵の回答は数えない
  */
-export function tallyPollVotes(events: readonly NostrEvent[], target: Omit<PollResultsTarget, "relays">): PollResults {
+export function tallyPollVotes(events: readonly NostrEvent[], target: PollTallyTarget): PollResults {
+    return tallyWithOwnVote(events, target, undefined).results;
+}
+
+type PollTallyTarget = Omit<PollResultsTarget, "relays">;
+
+/** 集計に数える回答か（このアンケートへの、締め切りまでの、形の正しい公開鍵の kind 1018） */
+function isCountableResponse(event: NostrEvent, target: PollTallyTarget): boolean {
+    return event.kind === POLL_RESPONSE_KIND
+        // 投票者はリンク（npub）にするので、形の正しい公開鍵だけを数える
+        && HEX64_PATTERN.test(event.pubkey)
+        && (target.endsAt === null || event.created_at <= target.endsAt)
+        && event.tags.some((tag) => tag[0] === "e" && tag[1] === target.pollId);
+}
+
+/**
+ * 取得した回答と、保持した自分の投票（投票者の pubkey → 投票）を 1 回の走査で集計する。配列は複製しない。
+ * リレーの回答に保持した投票と同じイベントか、同じ投票者のより新しい有効な回答があれば、その投票は重ねず、
+ * superseded で呼び出し側に保持を外してよい投票者を伝える。
+ */
+function tallyWithOwnVote(
+    events: readonly NostrEvent[],
+    target: PollTallyTarget,
+    ownByPubkey: ReadonlyMap<string, NostrEvent> | undefined,
+): { results: PollResults; superseded: string[] } {
     const optionIds = new Set(target.optionIds);
     const latestByPubkey = new Map<string, NostrEvent>();
-    for (const event of events) {
-        if (event.kind !== POLL_RESPONSE_KIND) continue;
-        // 投票者はリンク（npub）にするので、形の正しい公開鍵だけを数える
-        if (!HEX64_PATTERN.test(event.pubkey)) continue;
-        if (!event.tags.some((tag) => tag[0] === "e" && tag[1] === target.pollId)) continue;
-        if (target.endsAt !== null && event.created_at > target.endsAt) continue;
+    const superseded: string[] = [];
+
+    const keepIfLatest = (event: NostrEvent): void => {
         const current = latestByPubkey.get(event.pubkey);
         if (!current || event.created_at > current.created_at
             || (event.created_at === current.created_at && event.id < current.id)) {
             latestByPubkey.set(event.pubkey, event);
+        }
+    };
+
+    for (const event of events) {
+        const own = ownByPubkey?.get(event.pubkey);
+        if (own && event.id === own.id) superseded.push(event.pubkey);
+        if (!isCountableResponse(event, target)) continue;
+        if (own && event.id !== own.id && event.created_at > own.created_at) superseded.push(event.pubkey);
+        keepIfLatest(event);
+    }
+    if (ownByPubkey) {
+        for (const own of ownByPubkey.values()) {
+            if (!superseded.includes(own.pubkey) && isCountableResponse(own, target)) keepIfLatest(own);
         }
     }
 
     const counts: Record<string, number> = Object.fromEntries(target.optionIds.map((id) => [id, 0]));
     const votersByOption: Record<string, string[]> = Object.fromEntries(target.optionIds.map((id) => [id, []]));
     let voters = 0;
-    const latest = [...latestByPubkey.values()].sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
-    for (const event of latest) {
-        const responses = event.tags.filter((tag) => tag[0] === "response" && typeof tag[1] === "string").map((tag) => tag[1]);
-        const chosen = target.pollType === "singlechoice" ? responses.slice(0, 1) : [...new Set(responses)];
-        const valid = chosen.filter((id) => optionIds.has(id));
-        if (valid.length === 0) continue;
-        voters += 1;
-        for (const id of valid) {
-            counts[id] += 1;
-            votersByOption[id].push(event.pubkey);
+    const latest = [...latestByPubkey.values()].sort(
+        (a, b) => b.created_at - a.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+    if (target.pollType === "singlechoice") {
+        for (const event of latest) {
+            let firstResponse: string | undefined;
+            for (const tag of event.tags) {
+                if (tag[0] === "response" && typeof tag[1] === "string") {
+                    firstResponse = tag[1];
+                    break;
+                }
+            }
+            if (firstResponse === undefined || !optionIds.has(firstResponse)) continue;
+            voters += 1;
+            counts[firstResponse] += 1;
+            votersByOption[firstResponse].push(event.pubkey);
+        }
+    } else {
+        const voterSeen = new Set<string>();
+        for (const event of latest) {
+            voterSeen.clear();
+            for (const tag of event.tags) {
+                if (tag[0] === "response" && typeof tag[1] === "string" && optionIds.has(tag[1])) {
+                    voterSeen.add(tag[1]);
+                }
+            }
+            if (voterSeen.size === 0) continue;
+            voters += 1;
+            for (const id of voterSeen) {
+                counts[id] += 1;
+                votersByOption[id].push(event.pubkey);
+            }
         }
     }
-    return { counts, voters, votersByOption };
+    return { results: { counts, voters, votersByOption }, superseded };
 }
 
 interface CacheEntry {
@@ -246,7 +306,8 @@ export function setPollVotesBatchFetcher(next: PollVotesBatchFetcher | null): vo
 export function setPollVoting(next: PollVoting | null): void {
     if (voting === next) return;
     voting = next;
-    // 集計は署名者に依存しないので、受け取った側は voting だけを更新する（読み直さない）
+    // 集計は署名者に依存しないので、受け取った側は voting だけを更新する（読み直さない）。
+    // 保持した投票はどのアカウントの分も票数に重ね、「投票済み」は表示側がアカウントごとに出し分ける
     notifyChange({ type: "voting" });
 }
 
@@ -264,17 +325,33 @@ export function onPollResultsChange(listener: (change: PollResultsChange) => voi
 }
 
 /**
- * 送った自分の投票を、取得済みの集計に加えて対象アンケートの集計だけを読み直させる。
- * リレーから取り直すまでの間も、投票が反映されて見えるようにする。
+ * この端末から送った投票（アンケート ID → 投票者の pubkey → 最新の 1 件、アンケート単位の LRU 上限付き）。
+ * メモリ内だけに持ち、保存しない。リレーから取り直した結果に含まれなくても（読み込みリレーに届いていないなど）、
+ * 集計に重ねて票数と「投票済み」を保つ。どれも実際に送った投票なので、票数にはどのアカウントの分も重ねる。
+ * 「投票済み」や選択状態は、表示側がいま投票できるアカウントの pubkey だけで判断する。
+ */
+const ownVotes = new Map<string, Map<string, NostrEvent>>();
+
+/**
+ * 送った自分の投票を保持し、対象アンケートの集計だけを読み直させる。
+ * リレーから取り直すまでの間や、取り直した結果に含まれないときも、投票が反映されて見えるようにする。
  */
 export function recordPollVote(event: NostrEvent): void {
     const pollId = event.tags.find((tag) => tag[0] === "e")?.[1];
-    if (event.kind !== POLL_RESPONSE_KIND || !pollId) return;
-    for (const [key, entry] of cache) {
-        if (!key.startsWith(`${pollId}:`)) continue;
-        entry.promise = entry.promise.then((events) => [...(events ?? []), event]);
-    }
+    if (event.kind !== POLL_RESPONSE_KIND || !pollId || !HEX64_PATTERN.test(event.pubkey)) return;
+    const byPubkey = ownVotes.get(pollId) ?? new Map<string, NostrEvent>();
+    const previous = byPubkey.get(event.pubkey);
+    // 後から送った投票を新しいものとして扱う（同じ秒でも置き換える）
+    if (!previous || event.created_at >= previous.created_at) byPubkey.set(event.pubkey, event);
+    setLruEntry(ownVotes, pollId, byPubkey, MAX_OWN_VOTES_ENTRIES);
     notifyChange({ type: "vote", pollId });
+}
+
+/** テスト用: 取得キャッシュと保持した自分の投票を捨てる（モジュールの状態がテスト間で混ざらないようにする） */
+export function resetPollResultsForTests(): void {
+    clearPendingBatch();
+    cache.clear();
+    ownVotes.clear();
 }
 
 function pruneExpired(now: number): void {
@@ -319,12 +396,22 @@ export async function loadPollResults(
         const promise = fetchVotes(current, { pollId: target.pollId, relays: target.relays, until: target.endsAt });
         const created: CacheEntry = { fetchedAt: now(), promise };
         entry = created;
-        cache.set(key, created);
+        setLruEntry(cache, key, created, MAX_POLL_RESULTS_CACHE_ENTRIES);
         void promise.then((events) => {
             if (events === null && cache.get(key) === created) cache.delete(key);
         });
+    } else {
+        // 表示中のアンケートの取得結果を、上限で先に捨てられないようにする
+        setLruEntry(cache, key, entry, MAX_POLL_RESULTS_CACHE_ENTRIES);
     }
     const events = await untilAborted(entry.promise, signal);
     if (signal?.aborted || sourceGeneration !== generation || events === null) return null;
-    return tallyPollVotes(events, target);
+    // 保持した投票を重ねる（表示に使ったアンケートは LRU で残す）
+    const ownByPubkey = getLruEntry(ownVotes, target.pollId);
+    const { results, superseded } = tallyWithOwnVote(events, target, ownByPubkey);
+    if (ownByPubkey && superseded.length > 0) {
+        for (const pubkey of superseded) ownByPubkey.delete(pubkey);
+        if (ownByPubkey.size === 0) ownVotes.delete(target.pollId);
+    }
+    return results;
 }

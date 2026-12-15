@@ -17,6 +17,10 @@ import { prepareSignedEventTemplate, validateSignedEventResult } from "./signedE
 import { isSameAuthSession } from "./sessionLiveness";
 import type { AuthState, KeyManagerInterface, NostrEvent, PostResult } from "./types";
 import type { PostManager } from "./postManager";
+import { setLruEntry } from "./boundedLruMap";
+
+/** 投票し直しの時刻を覚えておくアンケートの上限（古く使ったものから忘れる） */
+const MAX_LAST_VOTE_CREATED_AT_ENTRIES = 200;
 
 type PollPublisher = Pick<PostManager, "captureAuthorWriteRelays" | "publishSignedEvent">;
 interface Signer { signEvent?: (event: EventTemplate) => Promise<unknown> }
@@ -49,7 +53,10 @@ function saveToEventStore(event: NostrEvent, relays: string[], isActive: () => b
  */
 export class PollPublishService {
     private pending = false;
-    private votePending = false;
+    /** 送信中のアンケート ID。同じアンケートの二重送信だけを防ぐ */
+    private readonly votePending = new Set<string>();
+    /** 投票者とアンケートごとの、最後に署名した投票の created_at（メモリ内だけ） */
+    private readonly lastVoteCreatedAt = new Map<string, number>();
     private readonly deps;
     constructor(deps: PollPublishServiceDeps = {}) {
         this.deps = {
@@ -85,14 +92,16 @@ export class PollPublishService {
 
     /**
      * アンケートに投票する（NIP-88 kind 1018）。自分の書き込みリレーに加え、NIP-88 どおり
-     * アンケートの relay タグ（外部入力として上限つきで検証）にも送る。同時に 1 件まで。
+     * アンケートの relay タグ（外部入力として上限つきで検証）にも送る。同じアンケートへは同時に 1 件まで。
+     * 投票し直しが同じ秒でも新しい投票として数えられるよう、created_at は前の投票より必ず大きくする。
      * 履歴・端末 DB には保存しない。
      */
     async vote(params: { vote: PollVoteDraft; pollRelays: readonly string[];
         publisher: PollPublisher;
         isCurrent: () => boolean }): Promise<PostResult & { error?: PollPublishError }> {
-        if (this.votePending) return { success: false, error: "poll_vote_busy" };
-        this.votePending = true;
+        const pollId = params.vote.pollId;
+        if (this.votePending.has(pollId)) return { success: false, error: "poll_vote_busy" };
+        this.votePending.add(pollId);
         try {
             const pollRelays = RelayConfigUtils.sanitizeExternalRelayUrls([...params.pollRelays], {
                 limit: RelayConfigUtils.EXTERNAL_INPUT_RELAY_LIMIT,
@@ -102,10 +111,16 @@ export class PollPublishService {
                 isCurrent: params.isCurrent,
                 invalidError: "poll_vote_invalid",
                 additionalWriteRelays: pollRelays,
-                build: ({ pubkey, createdAt, clientTag }) => buildPollVoteEventTemplate({
-                    vote: params.vote, pubkey, createdAt, clientTag }),
+                build: ({ pubkey, createdAt, clientTag }) => {
+                    const key = `${pubkey}:${pollId}`;
+                    const previous = this.lastVoteCreatedAt.get(key);
+                    const template = buildPollVoteEventTemplate({ vote: params.vote, pubkey, clientTag,
+                        createdAt: previous === undefined ? createdAt : Math.max(createdAt, previous + 1) });
+                    if (template) setLruEntry(this.lastVoteCreatedAt, key, template.created_at, MAX_LAST_VOTE_CREATED_AT_ENTRIES);
+                    return template;
+                },
             });
-        } finally { this.votePending = false; }
+        } finally { this.votePending.delete(pollId); }
     }
 
     /** 署名者の解決・署名・検証・発行の共通部分。発行の途中でセッションが変わったら止める */

@@ -18,6 +18,7 @@ import {
     onPollResultsChange,
     POLL_RESPONSE_KIND,
     recordPollVote,
+    resetPollResultsForTests,
     setPollVotesFetcher,
     tallyPollVotes,
     type PollResultsTarget,
@@ -61,7 +62,11 @@ function deferred<T>() {
     return { promise, resolve, reject };
 }
 
-afterEach(() => setPollVotesFetcher(null));
+afterEach(() => {
+    setPollVotesFetcher(null);
+    // 保持した自分の投票はモジュールに残るので、テストごとに捨てる
+    resetPollResultsForTests();
+});
 
 describe("tallyPollVotes on votes fetched for several polls at once", () => {
     it("gives every poll the same result as when its votes are fetched alone", () => {

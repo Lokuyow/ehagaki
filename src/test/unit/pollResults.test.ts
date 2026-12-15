@@ -7,6 +7,7 @@ import {
     recordPollVote,
     POLL_RESPONSE_KIND,
     setPollVotesFetcher,
+    setPollVoting,
     tallyPollVotes,
     type PollResultsTarget,
 } from "../../lib/pollResults";
@@ -31,7 +32,10 @@ function vote(pubkey: string, responses: string[], createdAt = 1_000, overrides:
 
 const single: PollResultsTarget = { pollId, relays: [], endsAt: null, pollType: "singlechoice", optionIds: ["x", "y"] };
 
-afterEach(() => setPollVotesFetcher(null));
+afterEach(() => {
+    setPollVotesFetcher(null);
+    setPollVoting(null);
+});
 
 describe("tallyPollVotes", () => {
     it("counts one latest vote per pubkey and only the first response for single choice", () => {
