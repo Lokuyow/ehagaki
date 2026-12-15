@@ -1,4 +1,4 @@
-import { validateZapRequest } from "nostr-tools/nip57";
+import { validateEvent, verifyEvent } from "nostr-tools/pure";
 import { RelayConfigUtils } from "../relayConfigUtils";
 import type { RelatedEventReference } from "../relatedEventVerification";
 import type { NostrEvent } from "../types";
@@ -8,6 +8,8 @@ import { getBolt11AmountMsat } from "./lnurlPay";
 export const ZAP_RECEIPT_KIND = 9735;
 /** NIP-57 zap request, signed by the sender and embedded in the receipt's `description`. */
 export const ZAP_REQUEST_KIND = 9734;
+/** How many zap request descriptions {@link parseZapReceipt} keeps verified results for. */
+export const ZAP_REQUEST_CACHE_MAX_ENTRIES = 500;
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const BOLT11 = /^lnbc[0-9a-z]+$/;
@@ -28,6 +30,16 @@ export interface ParsedZapReceipt {
     zapRequest: NostrEvent;
 }
 
+/** A kind 9734 that passed the checks below, with the tag values receipts are compared against. */
+interface VerifiedZapRequest {
+    zapRequest: NostrEvent;
+    recipientPubkey: string | undefined;
+    targetEventId: string | undefined;
+    requestedAmount: string | undefined;
+    kindTagValue: string | undefined;
+    relayHints: readonly string[];
+}
+
 export function firstTagValue(event: Pick<NostrEvent, "tags">, name: string): string | undefined {
     const tag = event.tags.find((entry) => Array.isArray(entry) && entry[0] === name);
     return typeof tag?.[1] === "string" ? tag[1] : undefined;
@@ -38,6 +50,61 @@ export function isZapReceiptKind(kind: number | undefined): boolean {
 }
 
 const parsedCache = new WeakMap<NostrEvent, ParsedZapReceipt | null>();
+/**
+ * Verified zap requests by exact `description` text, rejections included.
+ * Their signature and tags depend on that text alone, so a receipt read back
+ * as a new object skips the signature check. The receipt's own tags (`p`,
+ * `e`, `P`, `bolt11`, `k`, `a`, its signer) are still compared on every parse.
+ * Insertion order is recency: a hit moves to the end, the first key is evicted.
+ */
+const zapRequestCache = new Map<string, VerifiedZapRequest | null>();
+
+function verifiedZapRequest(description: string): VerifiedZapRequest | null {
+    const cached = zapRequestCache.get(description);
+    if (cached !== undefined) {
+        zapRequestCache.delete(description);
+        zapRequestCache.set(description, cached);
+        return cached;
+    }
+    const verified = verifyZapRequest(description);
+    zapRequestCache.set(description, verified);
+    if (zapRequestCache.size > ZAP_REQUEST_CACHE_MAX_ENTRIES) {
+        zapRequestCache.delete(zapRequestCache.keys().next().value!);
+    }
+    return verified;
+}
+
+/**
+ * The checks of nostr-tools' `validateZapRequest` (2.25), run on one parse of
+ * the description instead of two: a valid, validly signed event with a hex
+ * `p` tag, a hex `e` tag when there is one, and a `relays` tag. Its kind must
+ * be 9734.
+ */
+function verifyZapRequest(description: string): VerifiedZapRequest | null {
+    let zapRequest: NostrEvent;
+    try {
+        zapRequest = JSON.parse(description) as NostrEvent;
+    } catch {
+        return null;
+    }
+    if (!validateEvent(zapRequest) || zapRequest.kind !== ZAP_REQUEST_KIND) return null;
+    const firstWithValue = (name: string) => zapRequest.tags.find(([tagName, value]) => tagName === name && value);
+    const p = firstWithValue("p");
+    const e = firstWithValue("e");
+    const relays = firstWithValue("relays");
+    if (!p || !HEX64.test(p[1]!) || (e && !HEX64.test(e[1]!)) || !relays) return null;
+    // Last: the signature check is the expensive one.
+    if (!verifyEvent(zapRequest)) return null;
+
+    return {
+        zapRequest,
+        recipientPubkey: firstTagValue(zapRequest, "p"),
+        targetEventId: firstTagValue(zapRequest, "e"),
+        requestedAmount: firstTagValue(zapRequest, "amount"),
+        kindTagValue: firstTagValue(zapRequest, "k"),
+        relayHints: Object.freeze(zapRequest.tags.find((tag) => tag[0] === "relays")?.slice(1) ?? []),
+    };
+}
 
 /**
  * Reads a kind 9735 receipt. The embedded zap request must be a validly
@@ -45,7 +112,7 @@ const parsedCache = new WeakMap<NostrEvent, ParsedZapReceipt | null>();
  * receipt, so the sender and comment come from a signature the sender made.
  * Whether the receipt signer is the recipient's LNURL service is a separate
  * check ({@link isZapReceiptSignedBy}); it needs the service's `nostrPubkey`.
- * Results are cached per event object.
+ * Results are cached per event object; see {@link zapRequestCache} for re-read copies.
  */
 export function parseZapReceipt(event: NostrEvent | null | undefined): ParsedZapReceipt | null {
     if (!event || event.kind !== ZAP_RECEIPT_KIND || !Array.isArray(event.tags)) return null;
@@ -63,23 +130,9 @@ function parseUncached(event: NostrEvent): ParsedZapReceipt | null {
     if (!recipientPubkey || !HEX64.test(recipientPubkey) || !bolt11 || !BOLT11.test(bolt11) || !description) {
         return null;
     }
-    if (validateZapRequest(description) !== null) return null;
-
-    let zapRequest: NostrEvent;
-    try {
-        zapRequest = JSON.parse(description) as NostrEvent;
-    } catch {
-        return null;
-    }
-    if (zapRequest.kind !== ZAP_REQUEST_KIND) return null;
-    if (firstTagValue(zapRequest, "p") !== recipientPubkey) return null;
 
     const targetEventId = firstTagValue(event, "e");
     if (targetEventId !== undefined && !HEX64.test(targetEventId)) return null;
-    if (firstTagValue(zapRequest, "e") !== targetEventId) return null;
-
-    const sender = firstTagValue(event, "P");
-    if (sender !== undefined && sender !== zapRequest.pubkey) return null;
 
     let amountMsat: number;
     try {
@@ -88,12 +141,20 @@ function parseUncached(event: NostrEvent): ParsedZapReceipt | null {
         return null;
     }
     if (!Number.isSafeInteger(amountMsat) || amountMsat <= 0) return null;
-    const requestedAmount = firstTagValue(zapRequest, "amount");
-    if (requestedAmount !== undefined && Number(requestedAmount) !== amountMsat) return null;
 
-    const kindValue = firstTagValue(event, "k") ?? firstTagValue(zapRequest, "k");
+    const verified = verifiedZapRequest(description);
+    if (!verified) return null;
+    const { zapRequest } = verified;
+    if (verified.recipientPubkey !== recipientPubkey) return null;
+    if (verified.targetEventId !== targetEventId) return null;
+
+    const sender = firstTagValue(event, "P");
+    if (sender !== undefined && sender !== zapRequest.pubkey) return null;
+    if (verified.requestedAmount !== undefined && Number(verified.requestedAmount) !== amountMsat) return null;
+
+    const kindValue = firstTagValue(event, "k") ?? verified.kindTagValue;
     const targetKind = kindValue !== undefined && /^\d+$/.test(kindValue) ? Number(kindValue) : undefined;
-    const relaysTag = zapRequest.tags.find((tag) => tag[0] === "relays");
+    const targetAddress = firstTagValue(event, "a");
 
     return {
         senderPubkey: zapRequest.pubkey,
@@ -101,10 +162,10 @@ function parseUncached(event: NostrEvent): ParsedZapReceipt | null {
         signerPubkey: event.pubkey,
         ...(targetEventId ? { targetEventId } : {}),
         ...(targetKind !== undefined ? { targetKind } : {}),
-        ...(firstTagValue(event, "a") ? { targetAddress: firstTagValue(event, "a") } : {}),
+        ...(targetAddress ? { targetAddress } : {}),
         amountMsat,
-        comment: typeof zapRequest.content === "string" ? zapRequest.content : "",
-        relayHints: relaysTag ? relaysTag.slice(1).filter((url): url is string => typeof url === "string") : [],
+        comment: zapRequest.content,
+        relayHints: [...verified.relayHints],
         zapRequest,
     };
 }
