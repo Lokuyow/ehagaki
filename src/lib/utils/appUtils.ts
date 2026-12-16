@@ -80,13 +80,27 @@ export function initializeSettingsValues(
  * Service Worker更新処理
  */
 export async function handleServiceWorkerRefresh(
-  handleSwUpdate: () => boolean | void | Promise<boolean | void>,
+  handleSwUpdate: (options?: {
+    timeoutMs?: number;
+    onTimeout?: () => void;
+  }) => boolean | void | Promise<boolean | void>,
   setUpdating: (value: boolean) => void,
+  options: {
+    timeoutMs?: number;
+    onTimeout?: () => void;
+  } = {},
 ): Promise<void> {
   setUpdating(true);
   try {
+    const result = await handleSwUpdate({
+      timeoutMs: options.timeoutMs,
+      onTimeout: () => {
+        setUpdating(false);
+        options.onTimeout?.();
+      },
+    });
     // false: 適用待ちにならなかった（待機中の SW がないなど）。reload は来ない。
-    if ((await handleSwUpdate()) === false) {
+    if (result === false) {
       setUpdating(false);
     }
   } catch (error) {

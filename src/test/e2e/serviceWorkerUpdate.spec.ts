@@ -58,6 +58,7 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
     let peakProbes = 0;
     const held = new Map<string, () => void>();
     const requests: Array<{ url: string; bytes: number }> = [];
+    let swRequests = 0;
 
     const send = (response: ServerResponse, bytes: Buffer, type: string, status = 200) => {
         response.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -79,6 +80,7 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
             return;
         }
         if (path === 'sw.js') {
+            swRequests++;
             const manifest = entries.map((entry) => ({ ...entry }));
             if (legacy) for (const entry of manifest) {
                 if (HASHED_PRECACHE_ASSET_PATTERN.test(entry.url)) {
@@ -116,6 +118,7 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     return {
         url: `${origin}${basePath}`, entries, probes, requests, held,
+        get swRequests() { return swRequests; },
         get peakProbes() { return peakProbes; },
         update(options: { additions?: boolean; changedHtml?: boolean; fail?: boolean; hold?: boolean } = {}) {
             version++;
@@ -126,6 +129,7 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
             holdProbes = options.hold ?? false;
             peakProbes = 0;
             requests.length = 0;
+            swRequests = 0;
         },
         release() { holdProbes = false; Array.from(held.values()).forEach((finish) => finish()); },
         setOffline(value: boolean) { offline = value; },
@@ -539,6 +543,91 @@ for (const basePath of ['/ehagaki/', '/'] as const) {
             await waitForWaiting(reopened);
             expect(fixture.requests).toEqual([]);
         } finally { await fixture.close(); }
+    });
+
+    test(`${basePath} detects a newly deployed Service Worker on visibilitychange after cooldown without auto-reloading`, async ({ page }) => {
+        const fixture = await createFixture(basePath);
+        try {
+            await page.addInitScript(() => {
+                let timeOffsetMs = 0;
+                const originalDateNow = Date.now.bind(Date);
+                Date.now = () => originalDateNow() + timeOffsetMs;
+                Reflect.set(window, '__advanceSwUpdateClockMs', (ms: number) => {
+                    timeOffsetMs += ms;
+                });
+
+                let updateCallCount = 0;
+                const originalUpdate = ServiceWorkerRegistration.prototype.update;
+                ServiceWorkerRegistration.prototype.update = function (...args) {
+                    updateCallCount += 1;
+                    return originalUpdate.apply(this, args);
+                };
+                Reflect.set(window, '__getSwUpdateCallCount', () => updateCallCount);
+
+                let visibilityState: DocumentVisibilityState = 'visible';
+                Object.defineProperty(document, 'visibilityState', {
+                    configurable: true,
+                    get: () => visibilityState,
+                });
+                Reflect.set(window, '__dispatchSwVisibilityChange', (nextState: DocumentVisibilityState) => {
+                    visibilityState = nextState;
+                    document.dispatchEvent(new Event('visibilitychange'));
+                });
+            });
+
+            await enterApp(page, fixture.url);
+            await page.evaluate(() => {
+                Reflect.set(window, '__previousController', navigator.serviceWorker.controller);
+            });
+
+            fixture.update({ additions: true });
+
+            // 間隔内（1時間未満）の visibilitychange では sw.js を取りに行かない
+            await page.evaluate(() => {
+                (Reflect.get(window, '__dispatchSwVisibilityChange') as (s: DocumentVisibilityState) => void)('visible');
+            });
+            await expect.poll(() => fixture.swRequests).toBe(0);
+            expect(await page.evaluate(() => (Reflect.get(window, '__getSwUpdateCallCount') as () => number)())).toBe(0);
+            await expect(page.getByRole('button', { name: 'アプリを更新' })).toHaveCount(0);
+
+            // 間隔経過後でも hidden 状態では呼ばない
+            await page.evaluate(() => {
+                (Reflect.get(window, '__advanceSwUpdateClockMs') as (ms: number) => void)(61 * 60 * 1000);
+                (Reflect.get(window, '__dispatchSwVisibilityChange') as (s: DocumentVisibilityState) => void)('hidden');
+            });
+            await expect.poll(() => fixture.swRequests).toBe(0);
+            expect(await page.evaluate(() => (Reflect.get(window, '__getSwUpdateCallCount') as () => number)())).toBe(0);
+
+            // 間隔経過後に visible へ戻ると自動リロードせずに新版を検出して更新ボタンを表示する
+            await page.evaluate(() => {
+                (Reflect.get(window, '__dispatchSwVisibilityChange') as (s: DocumentVisibilityState) => void)('visible');
+            });
+            const updateButton = page.getByRole('button', { name: 'アプリを更新' });
+            await expect(updateButton).toBeVisible();
+            await expect(updateButton).toBeEnabled();
+            // Firefox は no-store の sw.js 更新チェックとインストールで 2 回リクエストするため >= 1 を確認し、
+            // ページ側の registration.update() 呼び出し自体は厳密に 1 回のみであることを検証する。
+            expect(await page.evaluate(() => (Reflect.get(window, '__getSwUpdateCallCount') as () => number)())).toBe(1);
+            expect(fixture.swRequests).toBeGreaterThanOrEqual(1);
+            expect(fixture.requests.map((request) => request.url).sort()).toEqual([...fixture.probes].sort());
+            expect(await page.evaluate(() => navigator.serviceWorker.controller === Reflect.get(window, '__previousController'))).toBe(true);
+
+            // 更新待機中は再度 visible になっても重複して update() を呼ばない
+            await page.evaluate(() => {
+                (Reflect.get(window, '__advanceSwUpdateClockMs') as (ms: number) => void)(61 * 60 * 1000);
+                (Reflect.get(window, '__dispatchSwVisibilityChange') as (s: DocumentVisibilityState) => void)('visible');
+            });
+            expect(await page.evaluate(() => (Reflect.get(window, '__getSwUpdateCallCount') as () => number)())).toBe(1);
+
+            // ユーザーが更新ボタンを押したときだけ適用・リロードされる
+            await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), updateButton.click()]);
+            expect(await page.evaluate(() => Boolean(navigator.serviceWorker.controller) && navigator.serviceWorker.controller !== Reflect.get(window, '__previousController'))).toBe(true);
+            await page.locator('.settings-btn').click();
+            await expect(page.locator('.settings-dialog')).toBeVisible();
+            await expect(page.getByRole('button', { name: 'アプリを更新' })).toHaveCount(0);
+        } finally {
+            await fixture.close();
+        }
     });
 
     test(`${basePath} fails an update without deleting the active worker's cache`, async ({ page, context }) => {

@@ -1,31 +1,54 @@
 /// <reference types="vite/client" />
 // @ts-expect-error: virtual module provided by Vite plugin
 import { useRegisterSW } from "virtual:pwa-register/svelte";
+import { getAppRuntimeEnvironment } from "../appRuntimeEnvironment";
 import { subscribeEHagakiDbUpgradeState } from "../storage/ehagakiDbUpgradeState";
 import {
+    watchServiceWorkerUpdateChecks,
     watchServiceWorkerUpdateInstallation,
 } from "../swUpdateDetectionUtils";
 import {
+    clearPendingSwUpdateWait,
     configureSwUpdateRegistration,
     configureSwUpdateServiceWorker,
     enableServiceWorkerStore,
     handleServiceWorkerControlChange,
+    hasSwUpdateRegistration,
     setDbUpgradeBlocked,
     setSwUpdateStatus,
+    syncSwUpdateStatusFromRegistration,
 } from "../../stores/swStore.svelte";
 
 let started = false;
+const cleanupCallbacks: Array<() => void> = [];
+let stopUpdateInstallationWatch: (() => void) | null = null;
+let stopUpdateChecks: (() => void) | null = null;
+
+export function stopServiceWorkerRegistration(): void {
+    stopUpdateChecks?.();
+    stopUpdateChecks = null;
+    stopUpdateInstallationWatch?.();
+    stopUpdateInstallationWatch = null;
+    for (const cleanup of cleanupCallbacks.splice(0)) {
+        cleanup();
+    }
+    clearPendingSwUpdateWait();
+    configureSwUpdateRegistration(null);
+    started = false;
+}
 
 export function startServiceWorkerRegistration(): void {
+    const runtimeEnvironment = getAppRuntimeEnvironment();
+    if (!runtimeEnvironment.serviceWorkerEnabled) return;
     if (started) return;
     started = true;
     enableServiceWorkerStore();
 
-    subscribeEHagakiDbUpgradeState(setDbUpgradeBlocked);
+    cleanupCallbacks.push(subscribeEHagakiDbUpgradeState(setDbUpgradeBlocked));
 
     if (typeof navigator !== "undefined" && navigator.serviceWorker) {
         let previousController = navigator.serviceWorker.controller;
-        navigator.serviceWorker.addEventListener("controllerchange", () => {
+        const handleControllerChange = () => {
             const controller = navigator.serviceWorker.controller;
             // The ready status can precede Workbox's delayed waiting notification.
             // Observe accepted updates directly; the store deduplicates onNeedReload.
@@ -33,13 +56,19 @@ export function startServiceWorkerRegistration(): void {
                 handleServiceWorkerControlChange();
             }
             previousController = controller;
-        });
-        navigator.serviceWorker.addEventListener("message", (event) => {
+        };
+        const handleServiceWorkerMessage = (event: MessageEvent) => {
             if (event.data?.type === "EHAGAKI_DB_UPGRADE_BLOCKED") {
                 setDbUpgradeBlocked(true);
             } else if (event.data?.type === "EHAGAKI_DB_UPGRADE_UNBLOCKED") {
                 setDbUpgradeBlocked(false);
             }
+        };
+        navigator.serviceWorker.addEventListener("controllerchange", handleControllerChange);
+        navigator.serviceWorker.addEventListener("message", handleServiceWorkerMessage);
+        cleanupCallbacks.push(() => {
+            navigator.serviceWorker.removeEventListener("controllerchange", handleControllerChange);
+            navigator.serviceWorker.removeEventListener("message", handleServiceWorkerMessage);
         });
     }
 
@@ -48,13 +77,34 @@ export function startServiceWorkerRegistration(): void {
         const register = useRegisterSW({
             onRegistered: (registration: ServiceWorkerRegistration | undefined) => {
                 console.log("SW registered successfully", registration);
+                stopUpdateChecks?.();
+                stopUpdateChecks = null;
+                stopUpdateInstallationWatch?.();
+                stopUpdateInstallationWatch = null;
+                configureSwUpdateRegistration(registration ?? null);
                 if (registration) {
-                    configureSwUpdateRegistration(registration);
-                    watchServiceWorkerUpdateInstallation({
+                    stopUpdateInstallationWatch = watchServiceWorkerUpdateInstallation({
                         registration,
                         hasController: Boolean(navigator.serviceWorker?.controller),
                         setStatus: setSwUpdateStatus,
                     });
+                    // iframe 埋め込みでは親ページの表示切替や回線復帰ごとに sw.js の
+                    // 再検証通信を発生させないため、バックグラウンド update() 監視は
+                    // standalone 実行時に限定する。
+                    if (runtimeEnvironment.runtimeKind === "standalone") {
+                        stopUpdateChecks = watchServiceWorkerUpdateChecks({
+                            registration,
+                            documentTarget:
+                                runtimeEnvironment.document ??
+                                (typeof document !== "undefined" ? document : null),
+                            windowTarget:
+                                runtimeEnvironment.window ??
+                                (typeof window !== "undefined" ? window : null),
+                            onAfterUpdate: () => {
+                                syncSwUpdateStatusFromRegistration();
+                            },
+                        });
+                    }
                 }
             },
             onRegisterError(error: Error) {
@@ -74,13 +124,17 @@ export function startServiceWorkerRegistration(): void {
         });
 
         configureSwUpdateServiceWorker(register.updateServiceWorker);
-        register.needRefresh.subscribe((needRefresh: boolean) => {
-            if (needRefresh) {
-                setSwUpdateStatus("ready");
-            } else {
-                setSwUpdateStatus("idle");
-            }
-        });
+        cleanupCallbacks.push(
+            register.needRefresh.subscribe((needRefresh: boolean) => {
+                if (needRefresh) {
+                    setSwUpdateStatus("ready");
+                } else if (hasSwUpdateRegistration()) {
+                    syncSwUpdateStatusFromRegistration();
+                } else {
+                    setSwUpdateStatus("idle");
+                }
+            }),
+        );
     } catch (error) {
         console.warn("Failed to initialize Service Worker:", error);
     }

@@ -29,7 +29,32 @@ const updateReloadController = createAcceptedServiceWorkerUpdateReloadController
     },
 );
 
+export const DEFAULT_SW_UPDATE_CONTROLLER_CHANGE_TIMEOUT_MS = 15_000;
+
+export interface HandleSwUpdateOptions {
+    timeoutMs?: number;
+    onTimeout?: () => void;
+}
+
+let awaitingControllerChange = false;
+let controllerChangeTimeoutId: ReturnType<typeof setTimeout> | null = null;
+
+function clearControllerChangeTimeout(): void {
+    if (controllerChangeTimeoutId !== null) {
+        clearTimeout(controllerChangeTimeoutId);
+        controllerChangeTimeoutId = null;
+    }
+}
+
+export function clearPendingSwUpdateWait(): void {
+    awaitingControllerChange = false;
+    clearControllerChangeTimeout();
+    updateReloadController.cancelAccepted();
+}
+
 export function handleServiceWorkerControlChange() {
+    awaitingControllerChange = false;
+    clearControllerChangeTimeout();
     return updateReloadController.handleControlChange();
 }
 
@@ -120,6 +145,26 @@ export function configureSwUpdateRegistration(
     swUpdateRegistration = registration;
 }
 
+export function hasSwUpdateRegistration(): boolean {
+    return swUpdateRegistration !== null;
+}
+
+export function syncSwUpdateStatusFromRegistration(): SwUpdateStatus {
+    if (!swUpdateRegistration) {
+        return swUpdateStatusValue;
+    }
+    if (
+        typeof navigator !== "undefined" &&
+        !navigator.serviceWorker?.controller &&
+        !swUpdateRegistration.active
+    ) {
+        return swUpdateStatusValue;
+    }
+    const nextStatus = getStatusForServiceWorkerRegistration(swUpdateRegistration);
+    applySwUpdateStatus(nextStatus);
+    return nextStatus;
+}
+
 export function swUpdateServiceWorker(reloadPage?: boolean): void | Promise<void> {
     return swUpdateServiceWorkerImpl(reloadPage);
 }
@@ -136,7 +181,9 @@ export const swVersionStore = {
  * 戻り値は controllerchange（reload）を待つ状態になったかどうか。
  * false のときは呼び出し側が「更新中」表示を戻す。
  */
-export async function handleSwUpdate(): Promise<boolean> {
+export async function handleSwUpdate(
+    options: HandleSwUpdateOptions = {},
+): Promise<boolean> {
     if (staleAssetReloadState.required) {
         requestStaleReloadPrompt();
         return false;
@@ -150,8 +197,31 @@ export async function handleSwUpdate(): Promise<boolean> {
         return false;
     }
 
+    clearControllerChangeTimeout();
     updateReloadController.markAccepted();
-    await swUpdateServiceWorker(true);
+    awaitingControllerChange = true;
+    try {
+        await swUpdateServiceWorker(true);
+    } catch (error) {
+        awaitingControllerChange = false;
+        updateReloadController.cancelAccepted();
+        throw error;
+    }
+
+    if (awaitingControllerChange) {
+        const timeoutMs =
+            options.timeoutMs ?? DEFAULT_SW_UPDATE_CONTROLLER_CHANGE_TIMEOUT_MS;
+        controllerChangeTimeoutId = setTimeout(() => {
+            controllerChangeTimeoutId = null;
+            if (!awaitingControllerChange) {
+                return;
+            }
+            awaitingControllerChange = false;
+            updateReloadController.cancelAccepted();
+            syncSwUpdateStatusFromRegistration();
+            options.onTimeout?.();
+        }, timeoutMs);
+    }
     return true;
 }
 

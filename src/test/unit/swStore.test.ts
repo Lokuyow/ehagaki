@@ -356,4 +356,206 @@ describe("swStore DB upgrade blocked state", () => {
             expect(vi.getTimerCount()).toBe(0);
         });
     });
+
+    describe("最適化されたSW更新監視とタイムアウト復帰", () => {
+        class FakeWorker extends EventTarget {
+            constructor(public state: ServiceWorkerState) {
+                super();
+            }
+
+            setState(state: ServiceWorkerState) {
+                this.state = state;
+                this.dispatchEvent(new Event("statechange"));
+            }
+        }
+
+        class FakeRegistration extends EventTarget {
+            active: FakeWorker | null = new FakeWorker("activated");
+            installing: FakeWorker | null = null;
+            waiting: FakeWorker | null = null;
+            update = vi.fn(async () => this);
+        }
+
+        let cleanups: Array<() => void> = [];
+
+        beforeEach(() => {
+            cleanups = [];
+        });
+
+        afterEach(() => {
+            vi.useRealTimers();
+            for (const cleanup of cleanups.splice(0)) {
+                cleanup();
+            }
+        });
+
+        it("serviceWorkerEnabled=false では登録も通信も行わない", async () => {
+            const env = await import("../../lib/appRuntimeEnvironment");
+            const prev = env.getAppRuntimeEnvironment();
+            env.configureAppRuntimeEnvironment({ serviceWorkerEnabled: false });
+            cleanups.push(() => env.configureAppRuntimeEnvironment(prev));
+
+            const bootstrap = await import("../../lib/bootstrap/serviceWorkerBootstrap");
+            bootstrap.startServiceWorkerRegistration();
+            cleanups.push(() => bootstrap.stopServiceWorkerRegistration());
+
+            expect(testState.registerOptions).toBeUndefined();
+            expect(testState.dbUpgradeStateListener).toBeUndefined();
+        });
+
+        it("iframe 埋め込みでは visibilitychange / online による background update() を呼ばない", async () => {
+            const env = await import("../../lib/appRuntimeEnvironment");
+            const prev = env.getAppRuntimeEnvironment();
+            const docTarget = new EventTarget();
+            Object.defineProperty(docTarget, "visibilityState", {
+                configurable: true,
+                get: () => "visible",
+            });
+            const winTarget = new EventTarget();
+            env.configureAppRuntimeEnvironment({
+                runtimeKind: "iframe",
+                serviceWorkerEnabled: true,
+                document: docTarget as unknown as Document,
+                window: winTarget as unknown as Window,
+            });
+            cleanups.push(() => env.configureAppRuntimeEnvironment(prev));
+
+            vi.useFakeTimers();
+            const bootstrap = await import("../../lib/bootstrap/serviceWorkerBootstrap");
+            bootstrap.startServiceWorkerRegistration();
+            cleanups.push(() => bootstrap.stopServiceWorkerRegistration());
+
+            const registration = new FakeRegistration();
+            testState.registerOptions?.onRegistered?.(registration);
+            vi.advanceTimersByTime(2 * 60 * 60 * 1000);
+
+            docTarget.dispatchEvent(new Event("visibilitychange"));
+            winTarget.dispatchEvent(new Event("online"));
+
+            expect(registration.update).not.toHaveBeenCalled();
+        });
+
+        it("standalone では間隔経過後の visibilitychange で update() を呼び、待機中がある限り needRefresh(false) でも ready を保つ", async () => {
+            const env = await import("../../lib/appRuntimeEnvironment");
+            const prev = env.getAppRuntimeEnvironment();
+            const docTarget = new EventTarget();
+            Object.defineProperty(docTarget, "visibilityState", {
+                configurable: true,
+                get: () => "visible",
+            });
+            const winTarget = new EventTarget();
+            env.configureAppRuntimeEnvironment({
+                runtimeKind: "standalone",
+                serviceWorkerEnabled: true,
+                document: docTarget as unknown as Document,
+                window: winTarget as unknown as Window,
+            });
+            cleanups.push(() => env.configureAppRuntimeEnvironment(prev));
+
+            vi.useFakeTimers();
+            Reflect.set(serviceWorkerEvents, "controller", {});
+            const store = await import("../../stores/swStore.svelte");
+            const bootstrap = await import("../../lib/bootstrap/serviceWorkerBootstrap");
+            bootstrap.startServiceWorkerRegistration();
+            cleanups.push(() => bootstrap.stopServiceWorkerRegistration());
+
+            const statuses: string[] = [];
+            store.swUpdateStatus.subscribe((status) => statuses.push(status));
+
+            const registration = new FakeRegistration();
+            testState.registerOptions?.onRegistered?.(registration);
+
+            // 間隔内は呼ばない
+            docTarget.dispatchEvent(new Event("visibilitychange"));
+            expect(registration.update).not.toHaveBeenCalled();
+
+            // 1時間経過後の visible で 1 回呼ぶ
+            vi.advanceTimersByTime(60 * 60 * 1000);
+            docTarget.dispatchEvent(new Event("visibilitychange"));
+            expect(registration.update).toHaveBeenCalledTimes(1);
+
+            // waiting が存在する間は needRefresh(false) が来ても ready を保つ
+            registration.waiting = new FakeWorker("installed");
+            testState.registerOptions?.onNeedRefresh?.();
+            testState.needRefreshListener?.(false);
+            expect(statuses.at(-1)).toBe("ready");
+
+            // waiting がなくなれば needRefresh(false) で idle に戻る
+            registration.waiting = null;
+            testState.needRefreshListener?.(false);
+            expect(statuses.at(-1)).toBe("idle");
+        });
+
+        it("controllerchange がタイムアウト内に来なければ承認を取り消して状態を登録と同期する", async () => {
+            vi.useFakeTimers();
+            const reload = vi.fn();
+            vi.stubGlobal("window", { location: { reload } });
+            Reflect.set(serviceWorkerEvents, "controller", {});
+
+            const store = await import("../../stores/swStore.svelte");
+            const bootstrap = await import("../../lib/bootstrap/serviceWorkerBootstrap");
+            const staleStore = await import("../../stores/staleAssetReloadStore.svelte");
+            bootstrap.startServiceWorkerRegistration();
+            cleanups.push(() => bootstrap.stopServiceWorkerRegistration());
+
+            const registration = new FakeRegistration();
+            registration.waiting = new FakeWorker("installed");
+            testState.registerOptions?.onRegistered?.(registration);
+
+            const statuses: string[] = [];
+            store.swUpdateStatus.subscribe((status) => statuses.push(status));
+            const onTimeout = vi.fn();
+
+            await expect(
+                store.handleSwUpdate({ timeoutMs: 15_000, onTimeout }),
+            ).resolves.toBe(true);
+            expect(vi.getTimerCount()).toBe(1);
+
+            // タイムアウト前には発動しない
+            vi.advanceTimersByTime(14_999);
+            expect(onTimeout).not.toHaveBeenCalled();
+
+            // タイムアウト到達: onTimeout が呼ばれ、待機中 SW が残っていれば ready のまま、
+            // 後から来た外部 controllerchange は reload せず stale 扱いになる
+            vi.advanceTimersByTime(1);
+            expect(onTimeout).toHaveBeenCalledOnce();
+            expect(vi.getTimerCount()).toBe(0);
+            expect(statuses.at(-1)).toBe("ready");
+
+            Reflect.set(serviceWorkerEvents, "controller", {});
+            serviceWorkerEvents.dispatchEvent(new Event("controllerchange"));
+            expect(reload).not.toHaveBeenCalled();
+            expect(staleStore.staleAssetReloadState.required).toBe(true);
+        });
+
+        it("controllerchange がタイムアウト前に到着すればタイマーを解除して一度だけ reload する", async () => {
+            vi.useFakeTimers();
+            const reload = vi.fn();
+            vi.stubGlobal("window", { location: { reload } });
+            Reflect.set(serviceWorkerEvents, "controller", {});
+
+            const store = await import("../../stores/swStore.svelte");
+            const bootstrap = await import("../../lib/bootstrap/serviceWorkerBootstrap");
+            bootstrap.startServiceWorkerRegistration();
+            cleanups.push(() => bootstrap.stopServiceWorkerRegistration());
+
+            const registration = new FakeRegistration();
+            registration.waiting = new FakeWorker("installed");
+            testState.registerOptions?.onRegistered?.(registration);
+
+            const onTimeout = vi.fn();
+            await expect(
+                store.handleSwUpdate({ timeoutMs: 15_000, onTimeout }),
+            ).resolves.toBe(true);
+            expect(vi.getTimerCount()).toBe(1);
+
+            Reflect.set(serviceWorkerEvents, "controller", {});
+            serviceWorkerEvents.dispatchEvent(new Event("controllerchange"));
+
+            expect(reload).toHaveBeenCalledOnce();
+            expect(vi.getTimerCount()).toBe(0);
+            vi.advanceTimersByTime(20_000);
+            expect(onTimeout).not.toHaveBeenCalled();
+        });
+    });
 });

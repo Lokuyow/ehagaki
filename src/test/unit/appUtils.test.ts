@@ -445,5 +445,27 @@ describe('Settings Utilities', () => {
             expect(setUpdating.mock.calls).toEqual([[true], [false]]);
             warn.mockRestore();
         });
+
+        it('restores the updating state and invokes onTimeout when controllerchange wait times out', async () => {
+            const setUpdating = vi.fn();
+            const onTimeout = vi.fn();
+            let capturedOptions: { timeoutMs?: number; onTimeout?: () => void } | undefined;
+
+            await handleServiceWorkerRefresh(
+                async (options) => {
+                    capturedOptions = options;
+                    return true;
+                },
+                setUpdating,
+                { timeoutMs: 5000, onTimeout },
+            );
+
+            expect(setUpdating.mock.calls).toEqual([[true]]);
+            expect(capturedOptions?.timeoutMs).toBe(5000);
+
+            capturedOptions?.onTimeout?.();
+            expect(setUpdating.mock.calls).toEqual([[true], [false]]);
+            expect(onTimeout).toHaveBeenCalledOnce();
+        });
     });
 });

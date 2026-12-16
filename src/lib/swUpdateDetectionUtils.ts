@@ -1,11 +1,14 @@
 export type SwUpdateStatus = "idle" | "installing" | "ready";
 export type SwControlChangeResult = "reloaded" | "stale" | "ignored";
 
+export const DEFAULT_SW_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
+
 export function createAcceptedServiceWorkerUpdateReloadController(
     reload: () => void,
     markStale: () => void = () => {},
 ): {
     markAccepted: () => void;
+    cancelAccepted: () => boolean;
     handleControlChange: () => SwControlChangeResult;
 } {
     let accepted = false;
@@ -14,6 +17,13 @@ export function createAcceptedServiceWorkerUpdateReloadController(
     return {
         markAccepted() {
             accepted = true;
+        },
+        cancelAccepted() {
+            if (handled || !accepted) {
+                return false;
+            }
+            accepted = false;
+            return true;
         },
         handleControlChange() {
             if (handled) {
@@ -40,6 +50,7 @@ export interface ServiceWorkerRegistrationLike extends EventTarget {
     active?: ServiceWorkerLike | null;
     installing?: ServiceWorkerLike | null;
     waiting?: ServiceWorkerLike | null;
+    update?: () => Promise<unknown>;
 }
 
 export function getStatusForServiceWorkerState(
@@ -67,6 +78,13 @@ export function hasWaitingServiceWorker(
     return Boolean(waiting && waiting.state !== "redundant");
 }
 
+export function hasInstallingServiceWorker(
+    registration: ServiceWorkerRegistrationLike,
+): boolean {
+    const installing = registration.installing;
+    return Boolean(installing && installing.state !== "redundant");
+}
+
 /**
  * 1 つの worker の state ではなく、登録の現状から更新UI状態を決める。
  * 待機中の worker がある限り ready を保つ。
@@ -78,8 +96,7 @@ export function getStatusForServiceWorkerRegistration(
         return "ready";
     }
 
-    const installing = registration.installing;
-    if (installing && installing.state !== "redundant") {
+    if (hasInstallingServiceWorker(registration)) {
         return "installing";
     }
 
@@ -112,8 +129,14 @@ export function watchServiceWorkerUpdateInstallation({
                 // A redundant worker must not hide another worker that is
                 // still waiting (e.g. v3 fails while v2 is waiting).
                 setStatus(getStatusForServiceWorkerRegistration(registration));
-            } else if (status) {
-                setStatus(status);
+            } else if (status === "installing") {
+                setStatus(
+                    hasWaitingServiceWorker(registration)
+                        ? "ready"
+                        : getStatusForServiceWorkerRegistration(registration),
+                );
+            } else if (status === "ready") {
+                setStatus("ready");
             }
         };
 
@@ -124,7 +147,7 @@ export function watchServiceWorkerUpdateInstallation({
         );
     };
 
-    if (registration.waiting) {
+    if (hasWaitingServiceWorker(registration)) {
         setStatus("ready");
     }
 
@@ -140,6 +163,112 @@ export function watchServiceWorkerUpdateInstallation({
     );
 
     return () => {
+        for (const cleanup of cleanupCallbacks.splice(0)) {
+            cleanup();
+        }
+    };
+}
+
+export interface ServiceWorkerUpdateCheckOptions {
+    registration: ServiceWorkerRegistrationLike;
+    documentTarget?: Pick<
+        Document,
+        "addEventListener" | "removeEventListener" | "visibilityState"
+    > | null;
+    windowTarget?: Pick<Window, "addEventListener" | "removeEventListener"> | null;
+    minIntervalMs?: number;
+    now?: () => number;
+    isOnline?: () => boolean;
+    onAfterUpdate?: () => void;
+    onUpdateError?: (error: unknown) => void;
+}
+
+/**
+ * visibilitychange (visible) と online を契機に、最小間隔・進行中・待機中の
+ * 制約を守って registration.update() を呼び出す。
+ */
+export function watchServiceWorkerUpdateChecks({
+    registration,
+    documentTarget,
+    windowTarget,
+    minIntervalMs = DEFAULT_SW_UPDATE_CHECK_INTERVAL_MS,
+    now = () => Date.now(),
+    isOnline = () =>
+        typeof navigator === "undefined" ? true : navigator.onLine !== false,
+    onAfterUpdate,
+    onUpdateError = (error) => console.warn("SW update check failed", error),
+}: ServiceWorkerUpdateCheckOptions): () => void {
+    let lastCheckedAt: number | null = isOnline() ? now() : null;
+    let inFlight = false;
+    let disposed = false;
+
+    const checkForUpdate = async (): Promise<boolean> => {
+        if (disposed || typeof registration.update !== "function") {
+            return false;
+        }
+        if (!isOnline() || inFlight) {
+            return false;
+        }
+        if (
+            hasWaitingServiceWorker(registration) ||
+            hasInstallingServiceWorker(registration)
+        ) {
+            return false;
+        }
+
+        const currentTime = now();
+        if (
+            lastCheckedAt !== null &&
+            currentTime - lastCheckedAt < minIntervalMs
+        ) {
+            return false;
+        }
+
+        inFlight = true;
+        lastCheckedAt = currentTime;
+        try {
+            await registration.update();
+            if (!disposed) {
+                onAfterUpdate?.();
+            }
+            return true;
+        } catch (error) {
+            onUpdateError(error);
+            return false;
+        } finally {
+            inFlight = false;
+        }
+    };
+
+    const cleanupCallbacks: Array<() => void> = [];
+
+    if (typeof documentTarget?.addEventListener === "function") {
+        const handleVisibilityChange = () => {
+            if (documentTarget.visibilityState === "visible") {
+                void checkForUpdate();
+            }
+        };
+        documentTarget.addEventListener("visibilitychange", handleVisibilityChange);
+        cleanupCallbacks.push(() =>
+            documentTarget.removeEventListener(
+                "visibilitychange",
+                handleVisibilityChange,
+            ),
+        );
+    }
+
+    if (typeof windowTarget?.addEventListener === "function") {
+        const handleOnline = () => {
+            void checkForUpdate();
+        };
+        windowTarget.addEventListener("online", handleOnline);
+        cleanupCallbacks.push(() =>
+            windowTarget.removeEventListener("online", handleOnline),
+        );
+    }
+
+    return () => {
+        disposed = true;
         for (const cleanup of cleanupCallbacks.splice(0)) {
             cleanup();
         }
