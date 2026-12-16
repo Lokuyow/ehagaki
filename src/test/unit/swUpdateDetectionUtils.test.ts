@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
     createAcceptedServiceWorkerUpdateReloadController,
     getStatusForServiceWorkerState,
+    installServiceWorkerDeferredMaintenance,
     watchServiceWorkerUpdateInstallation,
     type ServiceWorkerLike,
     type ServiceWorkerRegistrationLike,
@@ -117,5 +118,53 @@ describe("swUpdateDetectionUtils", () => {
         });
 
         expect(setStatus).toHaveBeenCalledWith("ready");
+    });
+
+    it("installServiceWorkerDeferredMaintenance は load 後に controller 単位で 1 回だけメンテナンス要求を送る", () => {
+        const loadListeners = new Map<string, () => void>();
+        const idleCallbacks: Array<() => void> = [];
+        const firstController = { postMessage: vi.fn() };
+        const secondController = { postMessage: vi.fn() };
+        const serviceWorker = Object.assign(new EventTarget(), {
+            controller: firstController as { postMessage?: (message: unknown) => void } | null,
+        });
+
+        installServiceWorkerDeferredMaintenance({
+            serviceWorker,
+            windowRef: {
+                addEventListener: (type, listener) => loadListeners.set(type, listener),
+                requestIdleCallback: (callback) => {
+                    idleCallbacks.push(callback);
+                    return idleCallbacks.length;
+                },
+            },
+            documentRef: { readyState: "loading" },
+            messageType: "EHAGAKI_SW_RECONCILE_CACHES",
+        });
+
+        expect(firstController.postMessage).not.toHaveBeenCalled();
+        expect(idleCallbacks).toHaveLength(0);
+
+        loadListeners.get("load")?.();
+        expect(idleCallbacks).toHaveLength(1);
+        expect(firstController.postMessage).not.toHaveBeenCalled();
+
+        idleCallbacks.shift()?.();
+        expect(firstController.postMessage).toHaveBeenCalledWith({
+            type: "EHAGAKI_SW_RECONCILE_CACHES",
+        });
+
+        // Repeated controllerchange for the same controller does not resend.
+        serviceWorker.dispatchEvent(new Event("controllerchange"));
+        expect(idleCallbacks).toHaveLength(0);
+
+        // A new controller triggers one deferred maintenance request.
+        serviceWorker.controller = secondController;
+        serviceWorker.dispatchEvent(new Event("controllerchange"));
+        expect(idleCallbacks).toHaveLength(1);
+        idleCallbacks.shift()?.();
+        expect(secondController.postMessage).toHaveBeenCalledWith({
+            type: "EHAGAKI_SW_RECONCILE_CACHES",
+        });
     });
 });

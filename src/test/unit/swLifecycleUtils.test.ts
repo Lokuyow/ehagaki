@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDeferred } from '../deferredTestUtils';
 
 import {
+    createDeferredCacheReconciler,
     processServiceWorkerActivate,
     processServiceWorkerInstall,
 } from '../../lib/swLifecycleUtils';
@@ -228,6 +229,101 @@ describe('swLifecycleUtils', () => {
                 { step: 'claimClients', durationMs: 0, ok: true },
                 { step: 'requestDatabaseUpgrade', durationMs: 0, ok: true },
             ]);
+        });
+    });
+
+    describe('Step 2: 遅延キャッシュ整理と activate 非ブロッキング', () => {
+        it('reconcileCaches を渡さない activate は版の切り替え → claim → DB アップグレード確認だけを待ち、reconcile を待たない', async () => {
+            const order: string[] = [];
+            const deferredReconcile = createDeferred<void>();
+            const reconcile = vi.fn(() => deferredReconcile.promise);
+            const runDeferred = createDeferredCacheReconciler({
+                reconcilers: [{ name: 'boundedImages', reconcile }],
+                logger: { log: vi.fn(), error: vi.fn() },
+            });
+
+            await expect(processServiceWorkerActivate({
+                logger: { log: vi.fn(), error: vi.fn() },
+                version: '1.2.3',
+                cleanupOldCaches: async () => { order.push('cleanupOldCaches'); },
+                claimClients: async () => { order.push('claimClients'); },
+                requestDatabaseUpgrade: async () => { order.push('requestDatabaseUpgrade'); },
+            })).resolves.toBeUndefined();
+
+            expect(order).toEqual([
+                'cleanupOldCaches',
+                'claimClients',
+                'requestDatabaseUpgrade',
+            ]);
+            expect(reconcile).not.toHaveBeenCalled();
+
+            const deferred = runDeferred();
+            expect(reconcile).toHaveBeenCalledOnce();
+            deferredReconcile.resolve();
+            await expect(deferred).resolves.toBe(true);
+        });
+
+        it('createDeferredCacheReconciler は同時呼び出しを 1 回にまとめ、完了後は再実行しない', async () => {
+            const deferred = createDeferred<void>();
+            const bounded = vi.fn(() => deferred.promise);
+            const upload = vi.fn(async () => undefined);
+            const channel = vi.fn(async () => undefined);
+            const run = createDeferredCacheReconciler({
+                reconcilers: [
+                    { name: 'boundedImages', reconcile: bounded },
+                    { name: 'uploadMediaImages', reconcile: upload },
+                    { name: 'channelImages', reconcile: channel },
+                ],
+                logger: { log: vi.fn(), error: vi.fn() },
+            });
+
+            const first = run();
+            const second = run();
+            expect(bounded).toHaveBeenCalledOnce();
+            expect(upload).not.toHaveBeenCalled();
+
+            deferred.resolve();
+            await expect(Promise.all([first, second])).resolves.toEqual([true, true]);
+            expect(upload).toHaveBeenCalledOnce();
+            expect(channel).toHaveBeenCalledOnce();
+
+            await expect(run()).resolves.toBe(true);
+            expect(bounded).toHaveBeenCalledOnce();
+            expect(upload).toHaveBeenCalledOnce();
+            expect(channel).toHaveBeenCalledOnce();
+        });
+
+        it('createDeferredCacheReconciler は失敗した整理だけを次回やり直し、完了済みはスキップする', async () => {
+            const logger = { log: vi.fn(), error: vi.fn() };
+            const failure = new Error('upload failed');
+            const bounded = vi.fn(async () => undefined);
+            const upload = vi.fn()
+                .mockRejectedValueOnce(failure)
+                .mockResolvedValueOnce(undefined);
+            const channel = vi.fn(async () => undefined);
+            const run = createDeferredCacheReconciler({
+                reconcilers: [
+                    { name: 'boundedImages', reconcile: bounded },
+                    { name: 'uploadMediaImages', reconcile: upload },
+                    { name: 'channelImages', reconcile: channel },
+                ],
+                logger,
+            });
+
+            await expect(run()).resolves.toBe(false);
+            expect(logger.error).toHaveBeenCalledWith(
+                'SW deferred cache reconcile failed:',
+                'uploadMediaImages',
+                failure,
+            );
+            expect(bounded).toHaveBeenCalledOnce();
+            expect(upload).toHaveBeenCalledOnce();
+            expect(channel).toHaveBeenCalledOnce();
+
+            await expect(run()).resolves.toBe(true);
+            expect(bounded).toHaveBeenCalledOnce();
+            expect(upload).toHaveBeenCalledTimes(2);
+            expect(channel).toHaveBeenCalledOnce();
         });
     });
 });

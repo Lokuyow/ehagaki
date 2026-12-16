@@ -18,6 +18,8 @@ import { resolveCustomEmojiImageRequestResponse } from "../src/lib/swCustomEmoji
 import { dispatchServiceWorkerFetchRoute } from "../src/lib/swFetchDispatchUtils";
 import { logServiceWorkerFetchRoute } from "../src/lib/swFetchRouteLogUtils";
 import {
+    SW_RECONCILE_CACHES_MESSAGE,
+    createDeferredCacheReconciler,
     processServiceWorkerActivate,
     processServiceWorkerInstall,
 } from "../src/lib/swLifecycleUtils";
@@ -707,12 +709,22 @@ class ServiceWorkerCore {
             currentOrigin: ServiceWorkerDependencies.location.origin,
             basePath: BASE_PATH,
             logger: ServiceWorkerDependencies.console,
+            lazyReconcileOnFetch: true,
         });
         this.uploadMediaImageCacheController = new UploadMediaImageCacheController({
             cacheStorage: ServiceWorkerDependencies.caches,
             fetchRequest: (request) => ServiceWorkerDependencies.fetch(request),
             currentOrigin: ServiceWorkerDependencies.location.origin,
             basePath: BASE_PATH,
+        });
+        this.reconcileDeferredCaches = createDeferredCacheReconciler({
+            reconcilers: [
+                { name: 'profileImages', reconcile: () => this.cacheManager.profileImages.reconcile() },
+                { name: 'customEmojiImages', reconcile: () => this.cacheManager.customEmojiImages.reconcile() },
+                { name: 'uploadMediaImages', reconcile: () => this.uploadMediaImageCacheController.ensureReconciled() },
+                { name: 'channelImages', reconcile: () => this.channelImageCacheController.ensureReconciled() },
+            ],
+            logger: ServiceWorkerDependencies.console,
         });
     }
 
@@ -733,8 +745,9 @@ class ServiceWorkerCore {
     async handleActivate(event) {
         const timings = [];
         const startedAt = Date.now();
-        // Cache failures must not prevent activation, client claim, the DB
-        // upgrade request, or network image display.
+        // Cache reconciliation is deferred out of activate so reload navigation
+        // is not blocked; failures must not prevent version switch, claim, or
+        // the DB upgrade request.
         await processServiceWorkerActivate({
             logger: ServiceWorkerDependencies.console,
             version: SW_VERSION,
@@ -745,11 +758,6 @@ class ServiceWorkerCore {
                     await this.cacheManager.cleanupOldCaches();
                 }
             },
-            reconcileCaches: [
-                { name: 'boundedImages', reconcile: () => this.cacheManager.reconcileImageCaches() },
-                { name: 'uploadMediaImages', reconcile: () => this.uploadMediaImageCacheController.reconcile() },
-                { name: 'channelImages', reconcile: () => this.channelImageCacheController.reconcile() },
-            ],
             claimClients: () => ServiceWorkerDependencies.clients.claim(),
             requestDatabaseUpgrade: () => this.databaseUpgradeController.requestUpgrade(),
             onStepSettled: (timing) => timings.push(timing),
@@ -814,6 +822,16 @@ class ServiceWorkerCore {
                     && event.data.urls.every((url) => typeof url === 'string')
                     && await this.uploadMediaImageCacheController.evict(event.data.urls);
             event.ports[0].postMessage({ version: UPLOAD_MEDIA_IMAGE_CACHE_VERSION, supported: true, success });
+            return;
+        }
+        if (event.data?.type === SW_RECONCILE_CACHES_MESSAGE) {
+            let trusted = !event.source?.url;
+            if (!trusted) {
+                try { trusted = new URL(event.source.url).origin === ServiceWorkerDependencies.location.origin; } catch {}
+            }
+            if (!trusted) return;
+            const ok = await this.reconcileDeferredCaches();
+            event.ports?.[0]?.postMessage?.({ ok });
             return;
         }
         await processServiceWorkerMessageEvent({

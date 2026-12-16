@@ -258,6 +258,9 @@ export class UploadMediaImageCacheController {
         }
         return true;
     }
+    ensureReconciled(): Promise<void> {
+        return this.reconciled ? Promise.resolve() : this.reconcile();
+    }
     async reconcile(): Promise<void> {
         if (this.reconciliation) return this.reconciliation;
         this.reconciliation = this.serialize(async () => {

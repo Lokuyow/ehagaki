@@ -1,3 +1,5 @@
+export const SW_RECONCILE_CACHES_MESSAGE = 'EHAGAKI_SW_RECONCILE_CACHES';
+
 interface ServiceWorkerLifecycleLogger {
     log: (...args: unknown[]) => void;
     error?: (...args: unknown[]) => void;
@@ -71,4 +73,47 @@ export async function processServiceWorkerActivate({
     }
     await run('claimClients', claimClients);
     if (requestDatabaseUpgrade) await run('requestDatabaseUpgrade', requestDatabaseUpgrade);
+}
+
+/**
+ * Coalesces deferred cache reconciliation across triggers and retries any
+ * individual reconciler that failed or was interrupted before completion.
+ */
+export function createDeferredCacheReconciler({
+    reconcilers,
+    logger,
+}: {
+    reconcilers: readonly ServiceWorkerActivateCacheReconciler[];
+    logger: ServiceWorkerLifecycleLogger;
+}): () => Promise<boolean> {
+    let inFlight: Promise<boolean> | null = null;
+    const completed = new Set<string>();
+
+    return () => {
+        if (completed.size === reconcilers.length) {
+            return Promise.resolve(true);
+        }
+        if (inFlight) {
+            return inFlight;
+        }
+        inFlight = (async () => {
+            let allOk = true;
+            for (const reconciler of reconcilers) {
+                if (completed.has(reconciler.name)) {
+                    continue;
+                }
+                try {
+                    await reconciler.reconcile();
+                    completed.add(reconciler.name);
+                } catch (error) {
+                    allOk = false;
+                    logger.error?.('SW deferred cache reconcile failed:', reconciler.name, error);
+                }
+            }
+            return allOk;
+        })().finally(() => {
+            inFlight = null;
+        });
+        return inFlight;
+    };
 }

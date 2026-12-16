@@ -137,6 +137,7 @@ function proxyRequest(url = imageUrl, id = eventId): Request {
 function setup(options: {
     now?: number;
     fetchRequest?: (request: Request) => Promise<Response>;
+    lazyReconcileOnFetch?: boolean;
 } = {}) {
     const cache = new MemoryCache();
     const repository = new MemoryRepository();
@@ -154,6 +155,7 @@ function setup(options: {
         basePath,
         now: () => options.now ?? 100,
         logger,
+        lazyReconcileOnFetch: options.lazyReconcileOnFetch,
     });
     return { cache, repository, fetchRequest, controller, openCache, logger };
 }
@@ -1182,6 +1184,74 @@ describe("swChannelImageCacheUtils", () => {
             expect(first.cache).not.toContain("https://images.example.com/repeat-orphan.png");
             expect(repository.metadata.get("https://images.example.com/repeat-missing.png"))
                 .toMatchObject({ responseType: null, fetchedAt: null });
+        });
+
+        it("reconcile の snapshot 取得後に完了した commit の本体・metadata を後続の reconcile が壊さない", async () => {
+            const now = CHANNEL_IMAGE_CACHE_RETRY_INTERVAL_MS * 10;
+            const { controller, repository, cache } = setup({ now });
+            repository.metadata.set(imageUrl, metadata());
+            const reconcileMatch = Promise.withResolvers<void>();
+            const releaseReconcileMatch = Promise.withResolvers<void>();
+            const originalMatch = cache.match.getMockImplementation()!;
+            cache.match.mockImplementationOnce(async (request) => {
+                const result = await originalMatch(request);
+                reconcileMatch.resolve();
+                await releaseReconcileMatch.promise;
+                return result;
+            });
+
+            const reconciliation = controller.reconcile();
+            await reconcileMatch.promise;
+
+            // Commit and completely finish the request before reconcile resumes
+            // (so isUrlProtected(imageUrl) is already false again).
+            const requestEvent = eventFor();
+            const response = await controller.handle(requestEvent.event);
+            expect(await response.text()).toBe("image");
+            await Promise.all(requestEvent.background);
+            expect(repository.metadata.get(imageUrl)).toMatchObject({
+                responseType: "readable",
+                fetchedAt: now,
+            });
+
+            releaseReconcileMatch.resolve();
+            await reconciliation;
+            expect(repository.metadata.get(imageUrl)).toMatchObject({
+                responseType: "readable",
+                fetchedAt: now,
+            });
+            expect(await (await cache.match(imageUrl))?.text()).toBe("image");
+        });
+
+        it("lazyReconcileOnFetch は認可済み fetch で応答を止めずに 1 回だけ reconcile を走らせ、失敗時は次回やり直す", async () => {
+            const { controller, repository, cache } = setup({ lazyReconcileOnFetch: true });
+            const orphan = "https://images.example.com/lazy-orphan.png";
+            cache.entries.set(orphan, new Response("orphan"));
+            repository.getAll.mockRejectedValueOnce(new Error("transient idb failure"));
+
+            const firstEvent = eventFor();
+            const firstResponse = await controller.handle(firstEvent.event);
+            expect(firstResponse.status).toBe(200);
+            await Promise.all(firstEvent.background);
+            // First reconciliation failed, so orphan remains and next fetch retries.
+            expect(await cache.match(orphan)).toBeTruthy();
+
+            const secondEvent = eventFor();
+            const thirdEvent = eventFor();
+            const [secondResponse, thirdResponse] = await Promise.all([
+                controller.handle(secondEvent.event),
+                controller.handle(thirdEvent.event),
+            ]);
+            expect(secondResponse.status).toBe(200);
+            expect(thirdResponse.status).toBe(200);
+            await Promise.all([...secondEvent.background, ...thirdEvent.background]);
+            expect(await cache.match(orphan)).toBeUndefined();
+
+            const callsAfterConverged = repository.getAll.mock.calls.length;
+            const fourthEvent = eventFor();
+            await controller.handle(fourthEvent.event);
+            await Promise.all(fourthEvent.background);
+            expect(repository.getAll).toHaveBeenCalledTimes(callsAfterConverged);
         });
     });
 });

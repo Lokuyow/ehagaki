@@ -299,5 +299,21 @@ describe("upload-management image cache", () => {
             expect(await (await s.display()).response.text()).toBe("cached");
             expect(s.body.keys).toHaveBeenCalledTimes(1);
         });
+
+        it("ensureReconciled は未整理のときだけ 1 回実行し、最初の要求で整理済みなら再実行しない", async () => {
+            const s = setup();
+            s.body.entries.set(s.url, image("cached"));
+            s.meta.entries.set(s.url, metaFor(s.url, 100000));
+            s.body.entries.set("https://media.example/orphan.png", image());
+
+            await s.controller.ensureReconciled();
+            expect(s.body.keys).toHaveBeenCalledTimes(1);
+            expect(s.body.entries.has("https://media.example/orphan.png")).toBe(false);
+
+            await s.controller.ensureReconciled();
+            expect(s.body.keys).toHaveBeenCalledTimes(1);
+            expect(await (await s.display()).response.text()).toBe("cached");
+            expect(s.body.keys).toHaveBeenCalledTimes(1);
+        });
     });
 });

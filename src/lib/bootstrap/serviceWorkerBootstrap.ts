@@ -3,6 +3,10 @@
 import { useRegisterSW } from "virtual:pwa-register/svelte";
 import { subscribeEHagakiDbUpgradeState } from "../storage/ehagakiDbUpgradeState";
 import {
+    SW_RECONCILE_CACHES_MESSAGE,
+} from "../swLifecycleUtils";
+import {
+    installServiceWorkerDeferredMaintenance,
     watchServiceWorkerUpdateInstallation,
 } from "../swUpdateDetectionUtils";
 import {
@@ -39,6 +43,12 @@ export function startServiceWorkerRegistration(): void {
             } else if (event.data?.type === "EHAGAKI_DB_UPGRADE_UNBLOCKED") {
                 setDbUpgradeBlocked(false);
             }
+        });
+        installServiceWorkerDeferredMaintenance({
+            serviceWorker: navigator.serviceWorker,
+            windowRef: typeof window !== "undefined" ? window : undefined,
+            documentRef: typeof document !== "undefined" ? document : undefined,
+            messageType: SW_RECONCILE_CACHES_MESSAGE,
         });
     }
 
