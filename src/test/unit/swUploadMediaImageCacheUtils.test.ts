@@ -276,18 +276,66 @@ describe("upload-management image cache", () => {
             expect(s.fetchRequest).toHaveBeenCalledTimes(2);
         });
 
-        it("整理が失敗しても画像はネットワークから表示し、次の要求で整理をやり直す", async () => {
+        it("整理が失敗しても画像は表示して保存し、次の要求で整理をやり直す", async () => {
             const s = setup();
             s.body.entries.set("https://media.example/orphan.png", image());
             s.meta.keys.mockRejectedValueOnce(new Error("cache unavailable"));
             const failed = await s.display();
             expect(failed.response.status).toBe(200);
             await failed.done();
-            // A failed reconciliation also skips caching the response it fetched.
-            expect(s.body.entries.has("https://media.example/orphan.png")).toBe(true);
-            await (await s.display()).done();
-            expect(s.body.entries.has("https://media.example/orphan.png")).toBe(false);
+            // The failed reconciliation does not stop the fetched image from being
+            // cached (its commit also drops orphan bodies while making room).
             expect(s.body.entries.has(s.url)).toBe(true);
+            expect(s.meta.keys).toHaveBeenCalledTimes(2);
+            const second = await s.display();
+            expect(await second.response.text()).toBe("image");
+            await second.done();
+            // The next request retries the reconciliation once.
+            expect(s.meta.keys).toHaveBeenCalledTimes(3);
+            await (await s.display()).done();
+            expect(s.meta.keys).toHaveBeenCalledTimes(3);
+            expect(s.fetchRequest).toHaveBeenCalledTimes(1);
+        });
+
+        it("整理が終わる前の最初の要求にも、整理を待たずにキャッシュから応答する", async () => {
+            const s = setup();
+            s.body.entries.set(s.url, image("cached"));
+            s.meta.entries.set(s.url, metaFor(s.url, 100000));
+            s.body.entries.set("https://media.example/orphan.png", image());
+            const held = createDeferred<void>();
+            const metaKeys = s.meta.keys.getMockImplementation()!;
+            s.meta.keys.mockImplementationOnce(async () => {
+                await held.promise;
+                return metaKeys();
+            });
+
+            const first = await s.display();
+            expect(await first.response.text()).toBe("cached");
+            // The reconciliation is still held, and it stays registered with waitUntil.
+            expect(s.body.entries.has("https://media.example/orphan.png")).toBe(true);
+            held.resolve();
+            await first.done();
+            expect(s.body.entries.has("https://media.example/orphan.png")).toBe(false);
+            expect(s.fetchRequest).not.toHaveBeenCalled();
+        });
+
+        it("整理が終わる前でも、期限切れのエントリーは返さずに取り直して保存する", async () => {
+            const s = setup();
+            s.body.entries.set(s.url, image("expired"));
+            s.meta.entries.set(s.url, metaFor(s.url, 100000 - policy.readableRetainMs));
+            const held = createDeferred<void>();
+            const metaKeys = s.meta.keys.getMockImplementation()!;
+            s.meta.keys.mockImplementationOnce(async () => {
+                await held.promise;
+                return metaKeys();
+            });
+            s.fetchRequest.mockImplementation(async () => image("network"));
+
+            const first = await s.display();
+            expect(await first.response.text()).toBe("network");
+            held.resolve();
+            await first.done();
+            expect(await s.body.entries.get(s.url)?.clone().text()).toBe("network");
         });
 
         it("activate で整理した後の要求は、整理をやり直さない", async () => {

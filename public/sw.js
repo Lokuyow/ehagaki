@@ -757,9 +757,10 @@ class ServiceWorkerCore {
     async handleActivate(event) {
         const timings = [];
         const startedAt = Date.now();
-        // Cache reconciliation is deferred out of activate so reload navigation
-        // is not blocked; failures must not prevent version switch, claim, or
-        // the DB upgrade request.
+        // Cache reconciliation and the DB schema upgrade run outside activate so
+        // the reload after an accepted update is not held. Pages request both
+        // after load; each runs inside that message event's waitUntil.
+        // Failures must not prevent the version switch or claim.
         await processServiceWorkerActivate({
             logger: ServiceWorkerDependencies.console,
             version: SW_VERSION,
@@ -771,7 +772,6 @@ class ServiceWorkerCore {
                 }
             },
             claimClients: () => ServiceWorkerDependencies.clients.claim(),
-            requestDatabaseUpgrade: () => this.databaseUpgradeController.requestUpgrade(),
             onStepSettled: (timing) => timings.push(timing),
         });
         ServiceWorkerDependencies.console.log('SW activate steps', { startedAt, endedAt: Date.now(), timings });
@@ -802,7 +802,13 @@ class ServiceWorkerCore {
     // メッセージイベント処理
     async handleMessage(event) {
         if (event.data?.type === EHAGAKI_DB_CAPABILITY_REPORT || event.data?.type === EHAGAKI_DB_UPGRADE_REQUEST) {
-            this.databaseUpgradeController.handleClientMessage(event);
+            // The message listener passes this to event.waitUntil, so the worker
+            // stays alive until a requested upgrade settles.
+            try {
+                await this.databaseUpgradeController.handleClientMessage(event);
+            } catch (error) {
+                ServiceWorkerDependencies.console.error('IndexedDB upgrade failed:', error);
+            }
             return;
         }
         if ([UPLOAD_MEDIA_IMAGE_SUPPORT_MESSAGE, UPLOAD_MEDIA_IMAGE_EVICT_MESSAGE].includes(event.data?.type)) {

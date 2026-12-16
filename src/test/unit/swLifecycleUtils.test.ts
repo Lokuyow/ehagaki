@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createDeferred } from '../deferredTestUtils';
 
 import {
     processServiceWorkerActivate,
@@ -72,7 +71,6 @@ describe('swLifecycleUtils', () => {
                 logger: { log: vi.fn(), error: vi.fn() },
                 cleanupOldCaches: step('cleanupOldCaches'),
                 claimClients: step('claimClients'),
-                requestDatabaseUpgrade: step('requestDatabaseUpgrade'),
             };
         }
         const activate = (
@@ -83,35 +81,35 @@ describe('swLifecycleUtils', () => {
             version: '1.2.3',
             cleanupOldCaches: steps.cleanupOldCaches,
             claimClients: steps.claimClients,
-            requestDatabaseUpgrade: steps.requestDatabaseUpgrade,
             ...options,
         });
 
-        it('activate は版の切り替え → claim → DB アップグレード確認だけを順に実行する', async () => {
+        it('activate は版の切り替え → claim だけを順に実行する', async () => {
             const steps = createSteps();
             await activate(steps);
-            // Cache reconciliation must not come back here: activate holds the
-            // reload after an accepted update (see swDeferredCacheMaintenance).
-            expect(steps.order).toEqual(['cleanupOldCaches', 'claimClients', 'requestDatabaseUpgrade']);
+            // Neither cache reconciliation nor the DB upgrade may come back here:
+            // activate holds the reload after an accepted update.
+            expect(steps.order).toEqual(['cleanupOldCaches', 'claimClients']);
             expect(steps.logger.error).not.toHaveBeenCalled();
         });
 
-        it('現状記録: activate は DB アップグレード確認（ブロック中を含む）が終わるまで完了しない', async () => {
+        it('DB アップグレードがブロックされたままでも activate は完了する', async () => {
             const steps = createSteps();
-            const blocked = createDeferred<boolean>();
-            steps.requestDatabaseUpgrade.mockImplementationOnce(() => blocked.promise.then(() => undefined));
+            const blockedUpgrade = vi.fn(() => new Promise<boolean>(() => {}));
+            // The SW wired requestDatabaseUpgrade into activate before #706; an
+            // activate that still awaited it would never settle here.
+            const legacyOptions = { requestDatabaseUpgrade: blockedUpgrade } as Partial<
+                Parameters<typeof processServiceWorkerActivate>[0]
+            >;
             let settled = false;
-            const activation = activate(steps).then(() => { settled = true; });
-            await vi.waitFor(() => expect(steps.requestDatabaseUpgrade).toHaveBeenCalledOnce());
-            await Promise.resolve();
-            expect(steps.claimClients).toHaveBeenCalledOnce();
-            expect(settled).toBe(false);
-            blocked.resolve(false);
+            const activation = activate(steps, legacyOptions).then(() => { settled = true; });
+            await vi.waitFor(() => expect(settled).toBe(true));
             await activation;
-            expect(settled).toBe(true);
+            expect(steps.claimClients).toHaveBeenCalledOnce();
+            expect(blockedUpgrade).not.toHaveBeenCalled();
         });
 
-        it.each(['cleanupOldCaches', 'claimClients', 'requestDatabaseUpgrade'] as const)(
+        it.each(['cleanupOldCaches', 'claimClients'] as const)(
             '%s が失敗しても後続の手順を飛ばさず、activate を reject しない',
             async (failing) => {
                 const steps = createSteps();
@@ -120,9 +118,7 @@ describe('swLifecycleUtils', () => {
 
                 await expect(activate(steps)).resolves.toBeUndefined();
 
-                expect(steps.order).toEqual(
-                    ['cleanupOldCaches', 'claimClients', 'requestDatabaseUpgrade'].filter((name) => name !== failing),
-                );
+                expect(steps.order).toEqual(['cleanupOldCaches', 'claimClients'].filter((name) => name !== failing));
                 expect(steps.logger.error).toHaveBeenCalledOnce();
                 expect(steps.logger.error.mock.calls[0]).toContain(failure);
             },
@@ -141,7 +137,6 @@ describe('swLifecycleUtils', () => {
             expect(timings).toEqual([
                 { step: 'cleanupOldCaches', durationMs: 40, ok: true },
                 { step: 'claimClients', durationMs: 7, ok: false },
-                { step: 'requestDatabaseUpgrade', durationMs: 0, ok: true },
             ]);
         });
     });

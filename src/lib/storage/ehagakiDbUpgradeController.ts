@@ -111,7 +111,14 @@ export function createEhagakiDbUpgradeController(deps: {
 
     return {
         requestUpgrade,
-        handleClientMessage(event: { source?: { id?: string } | null; data?: { type?: string; supportedNativeVersion?: number } }): void {
+        /**
+         * Resolves when the message's work has settled. The worker passes this
+         * to the message event's waitUntil, so an upgrade requested by a page
+         * keeps the worker alive until it finishes. The upgrade is not part of
+         * activate: pages request it on load and on controllerchange, and a
+         * failed or interrupted upgrade runs again on the next request.
+         */
+        async handleClientMessage(event: { source?: { id?: string } | null; data?: { type?: string; supportedNativeVersion?: number } }): Promise<void> {
             if (event.data?.type === EHAGAKI_DB_CAPABILITY_REPORT) {
                 const id = event.source?.id;
                 const version = event.data.supportedNativeVersion;
@@ -119,7 +126,7 @@ export function createEhagakiDbUpgradeController(deps: {
                 return;
             }
             if (event.data?.type === EHAGAKI_DB_UPGRADE_REQUEST) {
-                void requestUpgrade();
+                await requestUpgrade();
             }
         },
     };

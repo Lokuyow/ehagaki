@@ -29,7 +29,6 @@ export async function processServiceWorkerActivate({
     version,
     cleanupOldCaches,
     claimClients,
-    requestDatabaseUpgrade,
     now = () => performance.now(),
     onStepSettled,
 }: {
@@ -38,16 +37,17 @@ export async function processServiceWorkerActivate({
     /** Version switch: drop precache entries and cache names of older builds. */
     cleanupOldCaches: () => Promise<void>;
     claimClients: () => Promise<unknown>;
-    requestDatabaseUpgrade?: () => Promise<unknown>;
     now?: () => number;
     onStepSettled?: (timing: ServiceWorkerActivateStepTiming) => void;
 }): Promise<void> {
     logger.log('SW activating...', version);
     // Fetches, including the reload after an accepted update, wait until
-    // activate settles. Only the version switch belongs here: cache content
-    // maintenance runs later (see swDeferredCacheMaintenance).
+    // activate settles. Only the version switch belongs here. Cache content
+    // maintenance runs later (see swDeferredCacheMaintenance), and the DB
+    // schema upgrade runs when a page requests it (ehagakiDbUpgradeController),
+    // because a blocked upgrade would otherwise hold the reload indefinitely.
     // Steps stay sequential. A failure in one step is logged and
-    // must not skip the remaining independent steps (claim, DB upgrade).
+    // must not skip the remaining steps.
     const run = async (step: string, task: () => Promise<unknown>) => {
         const started = now();
         let ok = true;
@@ -61,5 +61,4 @@ export async function processServiceWorkerActivate({
     };
     await run('cleanupOldCaches', cleanupOldCaches);
     await run('claimClients', claimClients);
-    if (requestDatabaseUpgrade) await run('requestDatabaseUpgrade', requestDatabaseUpgrade);
 }
