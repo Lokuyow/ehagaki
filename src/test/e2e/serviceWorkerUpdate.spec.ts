@@ -389,6 +389,48 @@ for (const basePath of ['/ehagaki/', '/'] as const) {
         }
     });
 
+    test(`${basePath} serves precached icon images from the precache without another network request`, async ({ page }) => {
+        // holdImageWrites also serves cache-test-*.svg, used below as a barrier image.
+        const fixture = await createFixture(basePath, { holdImageWrites: true });
+        try {
+            await page.goto(`${fixture.url}sw-monitor.html`);
+            await page.evaluate(async () => {
+                await navigator.serviceWorker.register('./sw.js');
+                await navigator.serviceWorker.ready;
+            });
+            await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+            const icons = fixture.entries.map((entry) => entry.url)
+                .filter((url) => /^icons\/[^/]+\.svg$/.test(url))
+                .slice(0, 6);
+            expect(icons.length).toBeGreaterThan(0);
+            const show = async (url: string, id: string) => {
+                await page.evaluate(({ url, id }) => {
+                    const image = document.createElement('img');
+                    image.dataset.testid = id;
+                    image.src = url;
+                    document.body.append(image);
+                }, { url, id });
+                await expect.poll(() => page.getByTestId(id).evaluate(
+                    (image) => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0,
+                )).toBe(true);
+            };
+            const before = fixture.requests.length;
+            for (const [index, icon] of icons.entries()) await show(`${fixture.url}${icon}`, `precached-icon-${index}`);
+            // respondWith() stops propagation, so the app listener must not also handle
+            // a precached icon. If it did, its network fetch could arrive after the icon
+            // displays; a later non-precached image takes that same custom-emoji path to
+            // the network, so its arrival orders the assertion after such work.
+            await show(`${fixture.url}cache-test-precache-barrier.svg`, 'barrier-image');
+            expect(fixture.requests.at(-1)?.url).toBe('cache-test-precache-barrier.svg');
+            // The fixture answers with no-store, so a request the precache already
+            // answered would still reach the server if the app listener also handled it.
+            expect(fixture.requests.slice(before).map((request) => request.url)
+                .filter((url) => icons.includes(url))).toEqual([]);
+        } finally {
+            await fixture.close();
+        }
+    });
+
     test(`${basePath} keeps bounded image caches across a Service Worker update and offline display`, async ({ page, context }) => {
         const fixture = await createFixture(basePath);
         try {
