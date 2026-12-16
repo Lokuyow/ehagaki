@@ -252,8 +252,12 @@ export class ServiceWorkerBoundedImageCache {
             const entry = metadata && this.withPendingAccess(metadata);
             const corrupt = rawMetadata !== undefined && metadata === undefined;
             const expired = entry !== undefined && expiresAt(entry) <= now;
-            if (corrupt || expired) this.nextSweepAt = 0;
-            if (registerWork && (corrupt || expired || now >= this.nextSweepAt)) {
+            // Another worker saved this entry after the index was built, so the index no longer
+            // matches the caches and may underestimate what they hold: rebuild it soon.
+            const drifted = metadata !== undefined && response !== undefined && this.metadataIndex !== null
+                && this.metadataIndex.get(url)?.savedAt !== metadata.savedAt;
+            if (corrupt || expired || drifted) this.nextSweepAt = 0;
+            if (registerWork && now >= this.nextSweepAt) {
                 registerWork(this.reconcile().catch(() => undefined));
             }
             if (!entry || expired || !response) return undefined;

@@ -570,6 +570,121 @@ describe('bounded image cache: Step 2 metadata index optimization', () => {
     });
 });
 
+describe('bounded image cache: metadata index consistency', () => {
+    it('rebuilds a stale index as soon as it serves an entry another worker saved', async () => {
+        const env = setup();
+        const newWorker = createCacheFrom(env);
+        const oldWorker = createCacheFrom(env);
+        await newWorker.put(request('a'), readable(1)); env.advance(1);
+        await newWorker.put(request('b'), readable(1)); env.advance(1);
+        // The old worker's waitUntil work keeps saving after the new worker built its index.
+        await oldWorker.put(request('c'), readable(1)); env.advance(1);
+        await oldWorker.put(request('d'), readable(1)); env.advance(1);
+        expect(env.bodyNames()).toEqual(['b', 'c', 'd']);
+
+        // The new worker's index still holds a and b only, so this save cannot see the overflow.
+        await newWorker.put(request('e'), readable(1)); env.advance(1);
+        expect(env.bodyNames()).toEqual(['b', 'c', 'd', 'e']);
+
+        // Serving an entry the index does not know reveals the drift and sweeps right away.
+        expect(await matchAndSettle(newWorker, request('c'))).toBeDefined();
+        expect(env.bodyNames()).toEqual(['c', 'd', 'e']);
+        expect((await env.metadataEntries()).map(entry => entry.url)).toEqual(['c', 'd', 'e']);
+
+        // The rebuilt index is used again without another full read.
+        env.metadata.resetCalls();
+        env.advance(1);
+        await newWorker.put(request('f'), readable(1));
+        expect(env.metadata.calls.matchAll).toBe(0);
+        expect(env.bodyNames()).toEqual(['c', 'e', 'f']);
+    });
+
+    it('does not sweep on hits that agree with the index', async () => {
+        const env = setup();
+        const cache = createCacheFrom(env);
+        await cache.put(request('a'), readable(1)); env.advance(1);
+        await cache.put(request('b'), readable(1)); env.advance(1);
+        await matchAndSettle(cache, request('a')); env.advance(1);
+        env.body.resetCalls();
+        env.metadata.resetCalls();
+        expect(await matchAndSettle(cache, request('a'))).toBeDefined();
+        expect(await matchAndSettle(cache, request('b'))).toBeDefined();
+        expect(env.body.calls.keys).toBe(0);
+        expect(env.metadata.calls.matchAll).toBe(0);
+    });
+
+    it('discards the index after a failed touch and rebuilds it once on the next save', async () => {
+        const env = setup();
+        const cache = createCacheFrom(env);
+        await cache.put(request('a'), readable(1)); env.advance(1);
+        await cache.put(request('b'), readable(1)); env.advance(1);
+        await cache.put(request('c'), readable(1)); env.advance(1);
+        const match = env.metadata.match.bind(env.metadata);
+        let calls = 0;
+        vi.spyOn(env.metadata, 'match').mockImplementation(async key => {
+            // The first call is the lookup itself, the second one the queued touch.
+            if (++calls === 2) throw new DOMException('broken', 'UnknownError');
+            return match(key);
+        });
+        expect(await matchAndSettle(cache, request('a'))).toBeDefined();
+        vi.mocked(env.metadata.match).mockRestore();
+
+        env.metadata.resetCalls();
+        await cache.put(request('d'), readable(1)); env.advance(1);
+        await cache.put(request('e'), readable(1)); env.advance(1);
+        expect(env.metadata.calls.matchAll).toBe(1);
+        // The touch was lost, so a is still the least recently used entry.
+        expect(env.bodyNames()).toEqual(['c', 'd', 'e']);
+    });
+
+    it('discards the index after a failed eviction and keeps the limits on the next save', async () => {
+        const env = setup();
+        const cache = createCacheFrom(env);
+        await cache.put(request('a'), readable(1)); env.advance(1);
+        await cache.put(request('b'), readable(1)); env.advance(1);
+        await cache.put(request('c'), readable(1)); env.advance(1);
+        vi.spyOn(env.metadata, 'delete').mockRejectedValueOnce(new DOMException('broken', 'UnknownError'));
+        await expect(cache.put(request('d'), readable(1))).rejects.toThrow('broken');
+        // The body of a is gone but its metadata stayed behind.
+        expect(env.bodyNames()).toEqual(['b', 'c']);
+
+        env.metadata.resetCalls();
+        await cache.put(request('e'), readable(1)); env.advance(1);
+        await cache.put(request('f'), readable(1)); env.advance(1);
+        expect(env.metadata.calls.matchAll).toBe(1);
+        expect(env.bodyNames()).toEqual(['c', 'e', 'f']);
+    });
+
+    it('indexes adopted legacy entries so later saves evict them without another full read', async () => {
+        const env = setup();
+        await env.body.put(request('legacy-1'), readable(1));
+        await env.body.put(request('legacy-2'), readable(1));
+        const cache = createCacheFrom(env);
+        env.metadata.resetCalls();
+        await cache.put(request('a'), readable(1)); env.advance(1);
+        expect(env.bodyNames()).toEqual(['a', 'legacy-1', 'legacy-2']);
+        expect(env.metadata.entries.has(MIGRATION_KEY)).toBe(true);
+
+        await cache.put(request('b'), readable(1)); env.advance(1);
+        await cache.put(request('c'), readable(1)); env.advance(1);
+        expect(env.metadata.calls.matchAll).toBe(1);
+        expect(env.bodyNames()).toEqual(['a', 'b', 'c']);
+    });
+
+    it('starts from an empty index after a clear', async () => {
+        const env = setup();
+        const cache = createCacheFrom(env);
+        await cache.put(request('a'), readable(1)); env.advance(1);
+        await cache.put(request('b'), readable(1)); env.advance(1);
+        await cache.clear();
+        await cache.put(request('c'), readable(1)); env.advance(1);
+        await cache.put(request('d'), readable(1)); env.advance(1);
+        await cache.put(request('e'), readable(1)); env.advance(1);
+        // Entries from before the clear must not count toward the limits.
+        expect(env.bodyNames()).toEqual(['c', 'd', 'e']);
+    });
+});
+
 function createCacheFrom(env: ReturnType<typeof setup>, _policy?: ServiceWorkerImageCachePolicy) {
     return env.createCache();
 }
