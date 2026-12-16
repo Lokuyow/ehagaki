@@ -7,6 +7,7 @@ import {
     createMessageEventListener,
     registerServiceWorkerEventListeners,
     type ServiceWorkerFetchEventLike,
+    type ServiceWorkerFetchHandler,
     type ServiceWorkerLifecycleEventLike,
     type ServiceWorkerMessageEventLike,
 } from '../../lib/swListenerUtils';
@@ -40,10 +41,7 @@ describe('swListenerUtils', () => {
 
         const listener = createFetchEventListener({
             handleFetch,
-            currentOrigin: 'https://example.com',
-            isUploadRequest: vi.fn(() => true),
-            isProfileImageRequest: vi.fn(() => false),
-            resolveServiceWorkerFetchRoute: vi.fn(() => 'upload' as const),
+            resolveRoute: vi.fn((target: Request) => ({ route: 'upload' as const, url: new URL(target.url) })),
         });
 
         listener({ request, respondWith } as ServiceWorkerFetchEventLike);
@@ -55,12 +53,10 @@ describe('swListenerUtils', () => {
     it('createFetchEventListener は route が無い時に respondWith しない', () => {
         const respondWith = vi.fn();
 
+        const handleFetch = vi.fn(async () => undefined);
         const listener = createFetchEventListener({
-            handleFetch: vi.fn(async () => undefined),
-            currentOrigin: 'https://example.com',
-            isUploadRequest: vi.fn(() => false),
-            isProfileImageRequest: vi.fn(() => false),
-            resolveServiceWorkerFetchRoute: vi.fn(() => null),
+            handleFetch,
+            resolveRoute: vi.fn((target: Request) => ({ route: null, url: new URL(target.url) })),
         });
 
         listener({
@@ -69,6 +65,7 @@ describe('swListenerUtils', () => {
         } as ServiceWorkerFetchEventLike);
 
         expect(respondWith).not.toHaveBeenCalled();
+        expect(handleFetch).not.toHaveBeenCalled();
     });
 
     it('registerServiceWorkerEventListeners は 4 種類の listener を登録する', () => {
@@ -153,5 +150,61 @@ describe('swListenerUtils', () => {
         expect(handler).toHaveBeenCalledTimes(1);
         expect(waitUntil).toHaveBeenCalledTimes(1);
         await expect(waitUntil.mock.calls[0][0]).rejects.toBe(error);
+    });
+
+    it('createFetchEventListener は解決した route と url を handleFetch へ引き渡す', () => {
+        const respondWith = vi.fn();
+        const handleFetch = vi.fn<ServiceWorkerFetchHandler>(async () => new Response(null, { status: 200 }));
+        const request = new Request('https://example.com/upload', { method: 'POST' });
+
+        const resolvedUrl = new URL(request.url);
+        const listener = createFetchEventListener({
+            handleFetch,
+            resolveRoute: vi.fn(() => ({ route: 'upload' as const, url: resolvedUrl })),
+        });
+
+        const event = { request, respondWith } as ServiceWorkerFetchEventLike;
+        listener(event);
+
+        expect(respondWith).toHaveBeenCalledTimes(1);
+        expect(handleFetch).toHaveBeenCalledTimes(1);
+        expect(handleFetch.mock.calls[0][0]).toBe(event);
+        expect(handleFetch.mock.calls[0][1]).toBe('upload');
+        expect(handleFetch.mock.calls[0][2]).toBe(resolvedUrl);
+    });
+
+    it('createFetchEventListener は resolveRoute 指定時も一致時だけ respondWith と handleFetch を行う', () => {
+        const respondWith = vi.fn();
+        const handleFetch = vi.fn(async () => new Response(null, { status: 200 }));
+        const parsedUrl = new URL('https://cdn.example.com/emoji.png');
+        const resolveRoute = vi.fn((request: Request) => ({
+            route: request.url.endsWith('.png') ? ('custom-emoji-image' as const) : null,
+            url: parsedUrl,
+        }));
+
+        const listener = createFetchEventListener({
+            handleFetch,
+            resolveRoute,
+        });
+
+        const matchedEvent = {
+            request: new Request('https://cdn.example.com/emoji.png'),
+            respondWith,
+        } as ServiceWorkerFetchEventLike;
+        listener(matchedEvent);
+
+        expect(resolveRoute).toHaveBeenCalledTimes(1);
+        expect(respondWith).toHaveBeenCalledTimes(1);
+        expect(handleFetch).toHaveBeenCalledWith(matchedEvent, 'custom-emoji-image', parsedUrl);
+
+        const unmatchedEvent = {
+            request: new Request('https://example.com/index.html'),
+            respondWith,
+        } as ServiceWorkerFetchEventLike;
+        listener(unmatchedEvent);
+
+        expect(resolveRoute).toHaveBeenCalledTimes(2);
+        expect(respondWith).toHaveBeenCalledTimes(1);
+        expect(handleFetch).toHaveBeenCalledTimes(1);
     });
 });

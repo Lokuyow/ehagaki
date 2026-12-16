@@ -29,7 +29,7 @@ import {
     createMessageEventListener,
     registerServiceWorkerEventListeners,
 } from "../src/lib/swListenerUtils";
-import { resolveServiceWorkerFetchRoute } from "../src/lib/swRoutingUtils";
+import { createServiceWorkerFetchRouteResolver } from "../src/lib/swRoutingUtils";
 import { UploadMediaImageCacheController } from "../src/lib/swUploadMediaImageCacheUtils";
 import { ServiceWorkerBoundedImageCache } from "../src/lib/swBoundedImageCache";
 import { CUSTOM_EMOJI_IMAGE_CACHE_POLICY, PROFILE_IMAGE_CACHE_POLICY } from "../src/lib/swImageCachePolicy";
@@ -227,11 +227,11 @@ const Utilities = {
     },
 
     // プロフィール画像リクエスト判定
-    isProfileImageRequest(request) {
+    isProfileImageRequest(request, url = null) {
         if (request.method !== 'GET') return false;
-        const url = new URL(request.url);
+        const parsedUrl = url ?? new URL(request.url);
         // profile=true クエリパラメータがある場合のみプロフィール画像として扱う
-        return url.searchParams.get('profile') === 'true';
+        return parsedUrl.searchParams.get('profile') === 'true';
     },
 
     normalizeProfileImageUrl(url) {
@@ -671,6 +671,23 @@ class RequestHandler {
 // メインのサービスワーカークラス
 // =============================================================================
 
+// fetch のルート判定はここで 1 回だけ組み立て、リスナーで解決したルートを handleFetch に渡す。
+const resolveFetchRoute = createServiceWorkerFetchRouteResolver({
+    currentOrigin: ServiceWorkerDependencies.location.origin,
+    isUploadRequest: Utilities.isUploadRequest,
+    isProfileImageRequest: Utilities.isProfileImageRequest,
+    isUploadMediaImageRequest: (request, url) =>
+        request.method === 'GET' && request.destination === 'image'
+        && isUploadMediaImageProxyUrl(url, ServiceWorkerDependencies.location.origin, BASE_PATH),
+    isChannelImageRequest: (request, url) =>
+        request.method === 'GET'
+        && isChannelImageProxyUrl(
+            url,
+            ServiceWorkerDependencies.location.origin,
+            BASE_PATH,
+        ),
+});
+
 class ServiceWorkerCore {
     constructor() {
         this.cacheManager = new CacheManager();
@@ -757,27 +774,9 @@ class ServiceWorkerCore {
         await this.databaseUpgradeController.requestUpgrade();
     }
 
-    // フェッチイベント処理を修正
-    async handleFetch(event) {
+    // route と url は fetch リスナーが resolveFetchRoute で解決したもの（判定し直さない）
+    async handleFetch(event, route, url) {
         const registerWork = (work) => event.waitUntil(work);
-        const url = new URL(event.request.url);
-        const route = resolveServiceWorkerFetchRoute({
-            request: event.request,
-            url,
-            currentOrigin: ServiceWorkerDependencies.location.origin,
-            isUploadRequest: Utilities.isUploadRequest,
-            isProfileImageRequest: Utilities.isProfileImageRequest,
-            isUploadMediaImageRequest: (request, requestUrl) =>
-                request.method === 'GET' && request.destination === 'image'
-                && isUploadMediaImageProxyUrl(requestUrl, ServiceWorkerDependencies.location.origin, BASE_PATH),
-            isChannelImageRequest: (request, requestUrl) =>
-                request.method === 'GET'
-                && isChannelImageProxyUrl(
-                    requestUrl,
-                    ServiceWorkerDependencies.location.origin,
-                    BASE_PATH,
-                ),
-        });
 
         logServiceWorkerFetchRoute({
             route,
@@ -842,21 +841,8 @@ registerServiceWorkerEventListeners({
         serviceWorkerCore.handleActivate(event),
     ),
     fetchListener: createFetchEventListener({
-        handleFetch: (event) => serviceWorkerCore.handleFetch(event),
-        currentOrigin: self.location.origin,
-        isUploadRequest: Utilities.isUploadRequest,
-        isUploadMediaImageRequest: (request, url) =>
-            request.method === 'GET' && request.destination === 'image'
-            && isUploadMediaImageProxyUrl(url, ServiceWorkerDependencies.location.origin, BASE_PATH),
-    isProfileImageRequest: Utilities.isProfileImageRequest,
-    isChannelImageRequest: (request, url) =>
-        request.method === 'GET'
-        && isChannelImageProxyUrl(
-            url,
-            ServiceWorkerDependencies.location.origin,
-            BASE_PATH,
-        ),
-        resolveServiceWorkerFetchRoute,
+        handleFetch: (event, route, url) => serviceWorkerCore.handleFetch(event, route, url),
+        resolveRoute: resolveFetchRoute,
     }),
     messageListener: createMessageEventListener((event) =>
         serviceWorkerCore.handleMessage(event),

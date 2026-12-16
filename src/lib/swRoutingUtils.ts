@@ -1,19 +1,33 @@
-export type ServiceWorkerFetchRoute =
+export type ServiceWorkerFetchRouteName =
     | 'upload'
     | 'profile-image'
     | 'channel-image'
     | 'upload-media-image'
-    | 'custom-emoji-image'
-    | null;
+    | 'custom-emoji-image';
+
+export type ServiceWorkerFetchRoute = ServiceWorkerFetchRouteName | null;
 
 export interface ResolveServiceWorkerFetchRouteParams {
     request: Pick<Request, 'method' | 'destination'>;
     url: Pick<URL, 'origin'>;
     currentOrigin: string;
     isUploadRequest: (request: Request, url: URL) => boolean;
-    isProfileImageRequest: (request: Request) => boolean;
+    isProfileImageRequest: (request: Request, url?: URL) => boolean;
     isChannelImageRequest?: (request: Request, url: URL) => boolean;
     isUploadMediaImageRequest?: (request: Request, url: URL) => boolean;
+}
+
+export interface ServiceWorkerFetchRouteMatcherConfig {
+    currentOrigin: string;
+    isUploadRequest: (request: Request, url: URL) => boolean;
+    isProfileImageRequest: (request: Request, url?: URL) => boolean;
+    isChannelImageRequest?: (request: Request, url: URL) => boolean;
+    isUploadMediaImageRequest?: (request: Request, url: URL) => boolean;
+}
+
+export interface ResolvedServiceWorkerFetchRoute {
+    route: ServiceWorkerFetchRoute;
+    url: URL;
 }
 
 export function resolveServiceWorkerFetchRoute({
@@ -33,7 +47,7 @@ export function resolveServiceWorkerFetchRoute({
         return 'upload-media-image';
     }
 
-    if (isProfileImageRequest(request as Request)) {
+    if (isProfileImageRequest(request as Request, url as URL)) {
         return 'profile-image';
     }
 
@@ -46,6 +60,28 @@ export function resolveServiceWorkerFetchRoute({
     }
 
     return null;
+}
+
+/**
+ * Binds the route predicates once and returns a resolver that parses the request
+ * URL a single time, returning it with the route for the fetch handler to reuse.
+ */
+export function createServiceWorkerFetchRouteResolver(
+    config: ServiceWorkerFetchRouteMatcherConfig,
+): (request: Request, url?: URL) => ResolvedServiceWorkerFetchRoute {
+    return (request: Request, url?: URL): ResolvedServiceWorkerFetchRoute => {
+        const parsedUrl = url ?? new URL(request.url);
+        const route = resolveServiceWorkerFetchRoute({
+            request,
+            url: parsedUrl,
+            currentOrigin: config.currentOrigin,
+            isUploadRequest: config.isUploadRequest,
+            isProfileImageRequest: config.isProfileImageRequest,
+            isChannelImageRequest: config.isChannelImageRequest,
+            isUploadMediaImageRequest: config.isUploadMediaImageRequest,
+        });
+        return { route, url: parsedUrl };
+    };
 }
 
 export type ServiceWorkerMessageRoute =
