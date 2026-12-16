@@ -73,7 +73,7 @@ export interface DispatchedEvent<TEvent> {
     event: TEvent;
     waitUntil: Promise<unknown>[];
     respondWith: Promise<Response | undefined>[];
-    /** Errors thrown synchronously by individual listeners (the browser reports and continues). */
+    /** Errors thrown synchronously by individual listeners (the browser reports them and continues). */
     listenerErrors: unknown[];
     /** Every promise passed to waitUntil/respondWith, settled. */
     settled: () => Promise<PromiseSettledResult<unknown>[]>;
@@ -201,7 +201,7 @@ export async function loadServiceWorkerEntry({
                 waitUntil.push(Promise.resolve(promise));
             },
             respondWith: (promise: Promise<Response | undefined> | Response) => {
-                // Browsers throw InvalidStateError on a second respondWith.
+                // A second respondWith on the same event throws InvalidStateError.
                 if (respondWith.length > 0) {
                     throw new DOMException('respondWith already called', 'InvalidStateError');
                 }
@@ -215,6 +215,9 @@ export async function loadServiceWorkerEntry({
             } catch (error) {
                 listenerErrors.push(error);
             }
+            // respondWith() sets the stop (immediate) propagation flags, so later
+            // listeners never see an event that has already been answered.
+            if (respondWith.length > 0) break;
         }
         return {
             event,

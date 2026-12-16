@@ -93,6 +93,15 @@ async function seedBoundedImageEntry(
     return { bodyCache, metadataCache };
 }
 
+// Mirrors the production fetch listener: resolve the route once, then hand it to handleFetch.
+async function routeAndHandleFetch(
+    core: ReturnType<typeof createServiceWorkerCore>,
+    event: Parameters<ReturnType<typeof createServiceWorkerCore>['handleFetch']>[0],
+) {
+    const { route, url } = core.resolveFetchRoute(event.request);
+    return route ? await core.handleFetch(event, route, url) : undefined;
+}
+
 function createEmptyPrecacheController(): ServiceWorkerPrecacheController {
     return {
         getURLsToCacheKeys: () => new Map(),
@@ -846,7 +855,7 @@ describe('Service Worker Tests', () => {
         it('should handle fetch event for upload', async () => {
             const request = new Request('https://example.com/upload', { method: 'POST' });
 
-            const response = await ctx.core.handleFetch({ request, waitUntil: vi.fn() });
+            const response = await routeAndHandleFetch(ctx.core, { request, waitUntil: vi.fn() });
 
             expect(response).toBeDefined();
             expect(ctx.console.log).toHaveBeenCalledWith(
@@ -858,7 +867,7 @@ describe('Service Worker Tests', () => {
         it('should handle fetch event for external profile image', async () => {
             const request = new Request('https://external.com/profile.jpg?profile=true');
 
-            const response = await ctx.core.handleFetch({ request, waitUntil: vi.fn() });
+            const response = await routeAndHandleFetch(ctx.core, { request, waitUntil: vi.fn() });
 
             expect(response).toBeDefined();
             expect(ctx.console.log).toHaveBeenCalledWith(
@@ -884,11 +893,11 @@ describe('Service Worker Tests', () => {
             })!;
             const waitUntil = vi.fn();
 
-            const imageResponse = await scoped.core.handleFetch({
+            const imageResponse = await routeAndHandleFetch(scoped.core, {
                 request: withDestination(new Request(proxyUrl), 'image'),
                 waitUntil,
             });
-            const documentResponse = await scoped.core.handleFetch({
+            const documentResponse = await routeAndHandleFetch(scoped.core, {
                 request: withDestination(new Request(proxyUrl), 'document'),
                 waitUntil: vi.fn(),
             });
@@ -908,11 +917,11 @@ describe('Service Worker Tests', () => {
             proxy.searchParams.set('eventId', 'a'.repeat(64));
             proxy.searchParams.set('url', 'https://media.example/channel.png');
 
-            const unverified = await scoped.core.handleFetch({
+            const unverified = await routeAndHandleFetch(scoped.core, {
                 request: withDestination(new Request(proxy), 'document'),
                 waitUntil: vi.fn(),
             });
-            const malformed = await scoped.core.handleFetch({
+            const malformed = await routeAndHandleFetch(scoped.core, {
                 request: withDestination(
                     new Request('https://app.example/ehagaki/__ehagaki-image/channel?eventId=bad'),
                     'image',
@@ -928,7 +937,7 @@ describe('Service Worker Tests', () => {
         it('should leave normal same-origin GET requests to Workbox routes', async () => {
             const request = new Request('https://example.com/test.js');
 
-            const response = await ctx.core.handleFetch({ request, waitUntil: vi.fn() });
+            const response = await routeAndHandleFetch(ctx.core, { request, waitUntil: vi.fn() });
 
             expect(response).toBeUndefined();
             expect(ctx.fetch).not.toHaveBeenCalled();

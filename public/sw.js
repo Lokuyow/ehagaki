@@ -12,7 +12,6 @@ import {
     createMessageEventListener,
     registerServiceWorkerEventListeners,
 } from "../src/lib/swListenerUtils";
-import { resolveServiceWorkerFetchRoute } from "../src/lib/swRoutingUtils";
 
 const precacheController = new PrecacheController();
 precacheController.addToCacheList(self.__WB_MANIFEST);
@@ -50,10 +49,8 @@ registerServiceWorkerEventListeners({
         serviceWorkerCore.handleActivate(event),
     ),
     fetchListener: createFetchEventListener({
-        handleFetch: (event) => serviceWorkerCore.handleFetch(event),
-        currentOrigin: self.location.origin,
-        ...serviceWorkerCore.fetchRouteMatchers,
-        resolveServiceWorkerFetchRoute,
+        handleFetch: (event, route, url) => serviceWorkerCore.handleFetch(event, route, url),
+        resolveRoute: serviceWorkerCore.resolveFetchRoute,
     }),
     messageListener: createMessageEventListener((event) =>
         serviceWorkerCore.handleMessage(event),

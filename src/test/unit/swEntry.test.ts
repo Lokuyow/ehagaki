@@ -228,6 +228,20 @@ describe('production Service Worker entry: fetch routing', () => {
         expect(sw.fetch).not.toHaveBeenCalled();
     });
 
+    it('lets Workbox alone answer precached same-origin images, without reaching the eHagaki image routes', async () => {
+        const sw = await loadServiceWorkerEntry({ manifest: [{ url: 'icons/icon.svg', revision: 'rev-1' }] });
+        await sw.install().settled();
+        sw.fetch.mockClear();
+
+        const fetchEvent = sw.fetchEvent(new Request(`${SCOPE}icons/icon.svg`), 'image');
+
+        expect(fetchEvent.listenerErrors).toEqual([]);
+        expect(fetchEvent.respondWith).toHaveLength(1);
+        expect(await (await fetchEvent.respondWith[0])!.text()).toBe(`network:${SCOPE}icons/icon.svg`);
+        expect(sw.fetch).not.toHaveBeenCalled();
+        expect(await sw.caches.has('ehagaki-custom-emoji-images-v3')).toBe(false);
+    });
+
     it('leaves ordinary same-origin GET requests to the browser', async () => {
         const sw = await loadServiceWorkerEntry();
 

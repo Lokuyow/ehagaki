@@ -22,8 +22,9 @@ import {
 } from './swLifecycleUtils';
 import { processServiceWorkerMessageEvent } from './swMessageDispatchUtils';
 import {
-    resolveServiceWorkerFetchRoute,
+    createServiceWorkerFetchRouteResolver,
     type ResolveServiceWorkerFetchRouteParams,
+    type ServiceWorkerFetchRouteName,
 } from './swRoutingUtils';
 import { UploadMediaImageCacheController } from './swUploadMediaImageCacheUtils';
 import {
@@ -192,10 +193,10 @@ export function isServiceWorkerUploadRequest(request: Request, url: URL): boolea
         && (url.pathname.endsWith('/upload') || url.pathname.includes('/upload'));
 }
 
-export function isServiceWorkerProfileImageRequest(request: Request): boolean {
+export function isServiceWorkerProfileImageRequest(request: Request, url?: URL): boolean {
     if (request.method !== 'GET') return false;
-    const url = new URL(request.url);
-    return url.searchParams.get('profile') === 'true';
+    const parsedUrl = url ?? new URL(request.url);
+    return parsedUrl.searchParams.get('profile') === 'true';
 }
 
 export function createServiceWorkerFetchRouteMatchers(
@@ -231,6 +232,11 @@ export function createServiceWorkerCore(deps: ServiceWorkerCoreDependencies) {
         deps.location.origin,
         basePath,
     );
+    // The fetch listener resolves the route once with this and passes it to handleFetch.
+    const resolveFetchRoute = createServiceWorkerFetchRouteResolver({
+        currentOrigin: deps.location.origin,
+        ...fetchRouteMatchers,
+    });
 
     const state = {
         sharedMediaCache: null as SharedMediaInput | null,
@@ -773,15 +779,13 @@ export function createServiceWorkerCore(deps: ServiceWorkerCoreDependencies) {
         await databaseUpgradeController.requestUpgrade();
     }
 
-    async function handleFetch(event: ServiceWorkerFetchEvent): Promise<Response | undefined> {
+    // route and url come from resolveFetchRoute in the fetch listener; never re-resolve here.
+    async function handleFetch(
+        event: ServiceWorkerFetchEvent,
+        route: ServiceWorkerFetchRouteName,
+        url: URL,
+    ): Promise<Response | undefined> {
         const registerWork: RegisterImageCacheWork = (work) => event.waitUntil(work);
-        const url = new URL(event.request.url);
-        const route = resolveServiceWorkerFetchRoute({
-            request: event.request,
-            url,
-            currentOrigin: deps.location.origin,
-            ...fetchRouteMatchers,
-        });
 
         logServiceWorkerFetchRoute({
             route,
@@ -853,6 +857,7 @@ export function createServiceWorkerCore(deps: ServiceWorkerCoreDependencies) {
         version: SW_VERSION,
         basePath,
         fetchRouteMatchers,
+        resolveFetchRoute,
         state,
         utilities,
         indexedDBManager,
