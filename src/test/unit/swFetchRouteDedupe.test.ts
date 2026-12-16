@@ -58,7 +58,7 @@ describe('SW fetch のルート判定を 1 回にまとめる', () => {
             customEmojiImage: 0,
         };
 
-        // sw.js の ServiceWorkerCore.handleFetch と同じく、受け取ったルートだけで振り分ける。
+        // serviceWorkerCore.ts の handleFetch と同じく、受け取ったルートだけで振り分ける。
         const handleFetch = vi.fn<ServiceWorkerFetchHandler>(async (_event, route) =>
             await dispatchServiceWorkerFetchRoute({
                 route,
@@ -134,15 +134,21 @@ describe('SW fetch のルート判定を 1 回にまとめる', () => {
         });
     });
 
-    it('public/sw.js はルートの述語を 1 か所で定義し、handleFetch でルートを判定し直さない', () => {
-        const source = readFileSync(resolve('public/sw.js'), 'utf8');
-        const handleFetchStart = source.indexOf('async handleFetch(');
-        const handleFetchBody = source.slice(handleFetchStart, source.indexOf('\n    }', handleFetchStart));
+    it('ルートの述語は serviceWorkerCore.ts の 1 か所で定義し、handleFetch でルートを判定し直さない', () => {
+        const entry = readFileSync(resolve('public/sw.js'), 'utf8');
+        const core = readFileSync(resolve('src/lib/serviceWorkerCore.ts'), 'utf8');
+        const handleFetchStart = core.indexOf('async function handleFetch(');
+        const handleFetchBody = core.slice(handleFetchStart, core.indexOf('\n    }', handleFetchStart));
 
-        expect(source.match(/createServiceWorkerFetchRouteResolver\(/g)).toHaveLength(1);
-        expect(source.match(/isUploadMediaImageProxyUrl\(/g)).toHaveLength(1);
-        expect(source.match(/isChannelImageProxyUrl\(/g)).toHaveLength(1);
-        expect(source).not.toContain('resolveServiceWorkerFetchRoute(');
+        expect(core.match(/createServiceWorkerFetchRouteResolver\(/g)).toHaveLength(1);
+        expect(core.match(/isUploadMediaImageProxyUrl\(/g)).toHaveLength(1);
+        expect(core.match(/isChannelImageProxyUrl\(/g)).toHaveLength(1);
+        for (const source of [entry, core]) {
+            expect(source).not.toContain('resolveServiceWorkerFetchRoute(');
+        }
+        // 入口は述語を持たず、中核の解決器をリスナーに渡すだけにする。
+        expect(entry).not.toMatch(/isUploadMediaImageProxyUrl|isChannelImageProxyUrl/);
+        expect(entry).toContain('resolveRoute: serviceWorkerCore.resolveFetchRoute');
         expect(handleFetchStart).toBeGreaterThan(-1);
         expect(handleFetchBody).not.toMatch(/resolveFetchRoute|new URL\(/);
     });
