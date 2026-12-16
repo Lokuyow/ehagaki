@@ -295,7 +295,7 @@ test('restores the saved account while v1.32.0 history conversion is still pendi
     } finally { await fixture.close(); }
 });
 
-test('restores a mention avatar from the production profile image cache offline', async ({ page, context }) => {
+test('restores a mention avatar from the production profile image cache offline', async ({ page }) => {
     const fixture = await createFixture('/ehagaki/', { holdImageWrites: true });
     try {
         const picture = `${fixture.url}cache-test-mention-avatar.svg`;
@@ -312,21 +312,27 @@ test('restores a mention avatar from the production profile image cache offline'
         await saveMentionDraftFixture(page, { pubkey: 'a'.repeat(64), picture });
         await restoreMentionDraftFixture(page);
         const avatar = editor.locator('.inline-mention-avatar-image');
-        const naturalWidth = () => avatar.evaluate(node => (node as HTMLImageElement).naturalWidth);
-        await expect.poll(naturalWidth).toBe(17);
+        // WebKit reports an SVG's natural size from its object-fit box (72x30
+        // for this 17x7 fixture in a 30px avatar), so check the decoded source.
+        const decodedSource = () => avatar.evaluate(node => {
+            const image = node as HTMLImageElement;
+            return image.complete && image.naturalWidth > 0 ? image.currentSrc : '';
+        });
+        await expect.poll(decodedSource).toContain(picture);
         await expect.poll(() => page.evaluate(async ({ name, picture }) => {
             const cache = await caches.open(name);
             return (await cache.keys()).some(key => key.url === picture);
         }, { name: PROFILE_IMAGE_CACHE_POLICY.bodyName, picture })).toBe(true);
 
-        await context.setOffline(true);
+        // Refuse every origin request, allowing native SW handling in all
+        // engines (Playwright WebKit's offline flag fails before SW dispatch).
+        fixture.setOffline(true);
         await page.reload();
         await expect(editor).toBeVisible();
         await expect(avatar).toHaveCount(0);
         await restoreMentionDraftFixture(page);
-        await expect.poll(naturalWidth).toBe(17);
+        await expect.poll(decodedSource).toContain(picture);
     } finally {
-        await context.setOffline(false);
         await fixture.close();
     }
 });
