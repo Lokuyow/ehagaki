@@ -312,15 +312,19 @@ for (const base of ["/", "/ehagaki/"] as const) {
             try {
                 const { dialog, requests, signedLists } = await openPaginationMedia(page, f);
                 const more = dialog.getByRole("button", { name: "さらに読み込む", exact: true });
-                await expect(dialog.locator("article")).toHaveCount(3);
-                await more.click();
+                // A short first page leaves the list end within the scroll
+                // prefetch distance, so the final page loads without a click.
+                await expect(dialog.locator("article")).toHaveCount(4);
                 await expect(more).toHaveCount(0);
                 await expect(page.getByRole("alert")).toHaveCount(0);
-                await expect(dialog.locator("article")).toHaveCount(3);
+                await expect(dialog.locator("article")).toHaveCount(4);
                 expect(requests()).toBe(2); expect(signedLists()).toBe(2);
                 await dialog.getByRole("button", { name: "一覧を更新", exact: true }).click();
-                await expect(more).toBeVisible();
-                expect(requests()).toBe(3); expect(signedLists()).toBe(3);
+                await expect.poll(requests).toBe(4);
+                await expect(more).toHaveCount(0);
+                await expect(page.getByRole("alert")).toHaveCount(0);
+                await expect(dialog.locator("article")).toHaveCount(4);
+                expect(signedLists()).toBe(4);
             } finally { await f.close(); }
         });
     }
@@ -347,9 +351,17 @@ for (const base of ["/", "/ehagaki/"] as const) {
                     // loading; start the next action only after that UI commit.
                     await expect(dialog.locator('.media-refresh-button')).toBeEnabled();
                 };
-                const loadMore = () => mode === 'paged' ? listingAction(() => more.click()) : more.click();
+                // A real click scrolls the button into view, which brings the list
+                // end within the scroll prefetch distance and races an automatic
+                // load. Press the button in place to page exactly once per action.
+                const pressMore = async () => { await expect(more).toBeEnabled(); await more.dispatchEvent("click"); };
+                const loadMore = () => mode === 'paged' ? listingAction(pressMore) : pressMore();
                 await expect(dialog.locator("article")).toHaveCount(24);
                 expect(requests()).toBe(1); expect(signedLists()).toBe(1);
+                expect(await dialog.evaluate((node) => {
+                    const list = node.querySelector(".media-list")!, tail = node.querySelector(".list-end-actions")!;
+                    return tail.getBoundingClientRect().top >= list.getBoundingClientRect().bottom;
+                })).toBe(true);
                 for (const count of [48, 72, 96, 120, 144, 168, 192, 216, 231]) {
                     await loadMore(); await expect(dialog.locator("article")).toHaveCount(count);
                 }
@@ -392,15 +404,20 @@ for (const base of ["/", "/ehagaki/"] as const) {
             try {
                 const { dialog, requests } = await openPaginationMedia(page, f, withServiceWorker);
                 expect(await page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(withServiceWorker);
-                await expect(dialog.locator("article")).toHaveCount(3);
+                await expect(dialog.locator("article")).toHaveCount(4);
+                await expect(dialog.locator('article[data-media-kind="audio"]')).toHaveCount(1);
                 if (withServiceWorker) await expect.poll(() => keys(page)).toContain(f.remote());
+                // The short first page prefetches its empty final page; wait for it.
+                await expect(dialog.getByRole("button", { name: "さらに読み込む", exact: true })).toHaveCount(0);
                 const beforeDelete = requests();
                 await dialog.locator('article[data-media-kind="image"]').getByRole("button", { name: "削除", exact: true }).click();
                 await page.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
                 await expect(page.getByRole("alertdialog")).toBeHidden();
                 await expect(dialog.locator('article[data-media-kind="image"]')).toHaveCount(0);
+                await expect(dialog.locator("article")).toHaveCount(3);
                 await expect(page.locator(".floating-message").filter({ hasText: "このサーバーから削除しました。" })).toBeVisible();
-                expect(requests()).toBe(beforeDelete + 1);
+                // The post-delete reload is short too, so it prefetches the final page again.
+                await expect.poll(requests).toBe(beforeDelete + 2);
                 await expect(page.locator(".floating-message").filter({ hasText: "local画像キャッシュの清掃に失敗しました" })).toHaveCount(0);
                 expect(f.counts.get("DELETE /" + imageHash)).toBe(1);
                 if (withServiceWorker) {
@@ -508,7 +525,8 @@ for (const base of ["/", "/ehagaki/"] as const) {
             await expect(footerClose).toHaveText("");
             await expect(footerClose.locator(".svg-icon")).toBeVisible();
             await dialog.getByRole("combobox").selectOption("fixture");
-            await expect(dialog.locator("article")).toHaveCount(3);
+            await expect(dialog.locator("article")).toHaveCount(4);
+            await expect(dialog.locator('article[data-media-kind="audio"]')).toHaveCount(1);
             await expect(dialog.locator("img")).toBeVisible();
             const imageCopy = dialog.locator('article[data-media-kind="image"]').getByRole("button", { name: "URLをコピー", exact: true });
             await imageCopy.focus();
@@ -580,17 +598,12 @@ for (const base of ["/", "/ehagaki/"] as const) {
                     imageFillsTile: true, metadataOverImage: true, deleteOverBottomRight: true, copyOverTopRight: true });
                 const deletionTargets = await dialog.locator("article .media-delete-button").evaluateAll((nodes) =>
                     nodes.map((node) => { const rect = node.getBoundingClientRect(); return { width: rect.width, height: rect.height }; }));
-                expect(deletionTargets).toEqual(Array(3).fill({ width: 44, height: 44 }));
+                expect(deletionTargets).toEqual(Array(4).fill({ width: 44, height: 44 }));
                 expect(await dialog.locator("article .media-copy-button").evaluateAll((nodes) =>
                     nodes.map((node) => { const rect = node.getBoundingClientRect(); return { width: rect.width, height: rect.height }; })))
-                    .toEqual(Array(3).fill({ width: 44, height: 44 }));
-                const more = dialog.getByRole("button", { name: "さらに読み込む", exact: true });
-                await more.scrollIntoViewIfNeeded();
-                await expect(more).toBeVisible();
-                expect(await dialog.evaluate((node) => {
-                    const list = node.querySelector(".media-list")!, tail = node.querySelector(".list-end-actions")!;
-                    return tail.getBoundingClientRect().top >= list.getBoundingClientRect().bottom;
-                })).toBe(true);
+                    .toEqual(Array(4).fill({ width: 44, height: 44 }));
+                // This short list prefetches its empty final page, so no button remains.
+                await expect(dialog.getByRole("button", { name: "さらに読み込む", exact: true })).toHaveCount(0);
             }
             await page.setViewportSize({ width: 360, height: 800 });
             await dialog.getByRole("button", { name: "動画を開く" }).first().click();
@@ -648,7 +661,7 @@ for (const base of ["/", "/ehagaki/"] as const) {
             await expect(dialog.locator(".media-management")).toHaveCount(0);
             expect(await suspendedVideo!.evaluate((node: HTMLVideoElement) => node.paused && !node.hasAttribute("src"))).toBe(true);
             await dialog.getByRole("tab", { name: "メディア", exact: true }).click();
-            await expect(dialog.locator("article")).toHaveCount(3);
+            await expect(dialog.locator("article")).toHaveCount(4);
             await expect(video).toHaveCount(0);
             expect(listRequests()).toBe(listsBeforeSuspend);
             const remove = dialog.locator('article[data-media-kind="image"]').getByRole("button", { name: "削除" });
@@ -672,7 +685,7 @@ for (const base of ["/", "/ehagaki/"] as const) {
             await page.goBack(); await expect(confirm).toBeVisible(); await expect(dialog).toBeVisible();
             f.releaseDelete();
             await expect(confirm).toBeHidden();
-            await expect(dialog.locator("article")).toHaveCount(2);
+            await expect(dialog.locator("article")).toHaveCount(3);
             await expect.poll(() => keys(page)).not.toContain(f.remote());
             await expect(page.locator(".floating-message").filter({ hasText: "このサーバーから削除しました。" })).toBeVisible();
             expect(f.counts.get("DELETE /" + imageHash)).toBe(1);
@@ -698,7 +711,7 @@ for (const base of ["/", "/ehagaki/"] as const) {
             const embeddedDialog = frame.getByRole("dialog", { name: "履歴", exact: true });
             await embeddedDialog.getByRole("tab", { name: "メディア", exact: true }).click();
             await embeddedDialog.getByRole("combobox").selectOption("fixture");
-            await expect(embeddedDialog.locator("article")).toHaveCount(2);
+            await expect(embeddedDialog.locator("article")).toHaveCount(3);
             expect(await embeddedDialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
             expect(await embeddedDialog.locator("article").evaluateAll((nodes) => {
                 const first = nodes[0].getBoundingClientRect(), second = nodes[1].getBoundingClientRect();
