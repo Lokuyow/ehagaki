@@ -1,35 +1,24 @@
+import type { PrecacheController } from 'workbox-precaching';
+
 /** Precache entry that serves every navigation to the app entry. */
 export const APP_SHELL_PRECACHE_URL = 'index.html';
 
-export interface AppShellNavigationOriginConfig {
+export interface AppShellScope {
+    /** The Service Worker's own origin. */
     origin: string;
+    /** The Service Worker scope path, with a trailing slash (`/` or `/ehagaki/`). */
     basePath: string;
 }
 
-export interface AppShellPrecacheController<TOptions = unknown, TResponse = Response> {
-    getCacheKeyForURL: (url: string) => string | undefined;
-    createHandlerBoundToURL: (url: string) => (options: TOptions) => Promise<TResponse>;
-}
+type AppShellPrecacheController = Pick<PrecacheController, 'getCacheKeyForURL' | 'createHandlerBoundToURL'>;
 
-export interface AppShellNavigationRoute<TOptions = unknown, TResponse = Response> {
-    match: (context: {
+/** A Workbox route (`registerRoute(match, handler)`) for app-entry navigations. */
+export interface AppShellNavigationRoute {
+    match: (options: {
         request: Pick<Request, 'method' | 'mode'>;
         url: Pick<URL, 'origin' | 'pathname'>;
     }) => boolean;
-    handler: (options: TOptions) => Promise<TResponse>;
-}
-
-function matchesAppShellNavigationPath(
-    request: Pick<Request, 'method' | 'mode'>,
-    url: Pick<URL, 'origin' | 'pathname'>,
-    origin: string,
-    basePath: string,
-    appShellIndexPath: string,
-): boolean {
-    return request.method === 'GET'
-        && request.mode === 'navigate'
-        && url.origin === origin
-        && (url.pathname === basePath || url.pathname === appShellIndexPath);
+    handler: ReturnType<AppShellPrecacheController['createHandlerBoundToURL']>;
 }
 
 /**
@@ -43,40 +32,38 @@ function matchesAppShellNavigationPath(
 export function isAppShellNavigationRequest(
     request: Pick<Request, 'method' | 'mode'>,
     url: Pick<URL, 'origin' | 'pathname'>,
-    { origin, basePath }: AppShellNavigationOriginConfig,
+    { origin, basePath }: AppShellScope,
 ): boolean {
-    return matchesAppShellNavigationPath(
-        request,
-        url,
-        origin,
-        basePath,
-        `${basePath}${APP_SHELL_PRECACHE_URL}`,
-    );
+    return request.method === 'GET'
+        && request.mode === 'navigate'
+        && url.origin === origin
+        && (url.pathname === basePath || url.pathname === `${basePath}${APP_SHELL_PRECACHE_URL}`);
 }
 
 /**
- * Builds the app-shell navigation route once at Service Worker startup,
- * binding the precache handler for `index.html` up front so individual
- * navigations avoid repeating `getCacheKeyForURL()` / `createHandlerBoundToURL()`.
- * Returns `null` when `index.html` is not in the precache manifest (e.g. dev mode).
+ * Builds the app-shell navigation route once at Service Worker startup.
+ *
+ * Register it before `PrecacheRoute`, so app-entry navigations skip
+ * `PrecacheRoute`'s URL-variation lookup, which never matches a query string
+ * anyway. The handler is bound once: a worker's precache manifest is fixed for
+ * its lifetime, so the bound cache key always names that worker's own
+ * `index.html` revision. A new version gets a new worker with its own binding.
+ *
+ * Returns `null` when `index.html` is not precached (e.g. dev mode), leaving
+ * navigations to the network.
  */
-export function createAppShellNavigationRoute<TOptions = unknown, TResponse = Response>({
+export function createAppShellNavigationRoute({
     precacheController,
-    origin,
-    basePath,
-}: AppShellNavigationOriginConfig & {
-    precacheController: AppShellPrecacheController<TOptions, TResponse>;
-}): AppShellNavigationRoute<TOptions, TResponse> | null {
+    ...scope
+}: AppShellScope & {
+    precacheController: AppShellPrecacheController;
+}): AppShellNavigationRoute | null {
     if (!precacheController.getCacheKeyForURL(APP_SHELL_PRECACHE_URL)) {
         return null;
     }
 
-    const appShellIndexPath = `${basePath}${APP_SHELL_PRECACHE_URL}`;
-    const handler = precacheController.createHandlerBoundToURL(APP_SHELL_PRECACHE_URL);
-
     return {
-        match: ({ request, url }) =>
-            matchesAppShellNavigationPath(request, url, origin, basePath, appShellIndexPath),
-        handler,
+        match: ({ request, url }) => isAppShellNavigationRequest(request, url, scope),
+        handler: precacheController.createHandlerBoundToURL(APP_SHELL_PRECACHE_URL),
     };
 }

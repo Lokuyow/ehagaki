@@ -121,8 +121,8 @@ precacheController.addToCacheList(self.__WB_MANIFEST);
 // アプリ入口へのナビゲーションは、クエリ（?shared=true、?content= など）が
 // あってもプリキャッシュ済みの index.html を返す。オフライン起動を可能にし、
 // 承認前に新しい版のページが読まれる（SW とページの版ずれ）のを防ぐ。
-// PrecacheRoute より先に登録し、クエリ付きナビゲーションの URL 正規化や
-// ルート毎のハンドラー再生成を避ける（非ナビゲーション要求は O(1) で通過する）。
+// PrecacheRoute より先に登録し、入口ナビゲーションでは PrecacheRoute の URL 照合を
+// 省く。ハンドラーはこの SW の版の index.html に起動時に 1 回だけ束縛する。
 const appShellNavigationRoute = createAppShellNavigationRoute({
     precacheController,
     origin: self.location.origin,

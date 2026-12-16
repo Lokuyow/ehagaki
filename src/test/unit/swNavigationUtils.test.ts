@@ -150,6 +150,40 @@ describe("app shell navigation and vercel.json rewrites", () => {
 });
 
 describe("createAppShellNavigationRoute", () => {
+    // Workbox resolves precache URLs against `location`, as it would against sw.js.
+    function withServiceWorkerLocation<T>(basePath: string, run: () => T): T {
+        const previousHref = window.location.href;
+        window.history.replaceState(null, "", `${basePath}sw.js`);
+        try {
+            return run();
+        } finally {
+            window.history.replaceState(null, "", previousHref);
+        }
+    }
+
+    function createPrecacheController(htmlRevision: string | null) {
+        const precacheController = new PrecacheController();
+        precacheController.addToCacheList([
+            ...(htmlRevision ? [{ url: APP_SHELL_PRECACHE_URL, revision: htmlRevision }] : []),
+            { url: "manifest.webmanifest", revision: "rev-manifest" },
+            { url: "assets/app-bridge-AbCd0001.js", revision: null },
+        ]);
+        const strategyHandle = vi
+            .spyOn(precacheController.strategy, "handle")
+            .mockImplementation(async () => new Response("precached"));
+        return { precacheController, strategyHandle };
+    }
+
+    function findRoute(router: Router, href: string, request: Pick<Request, "method" | "mode">) {
+        const url = new URL(href);
+        return router.findMatchingRoute({
+            url,
+            sameOrigin: url.origin === window.location.origin,
+            request: { ...request, url: url.href } as unknown as Request,
+            event: {} as ExtendableEvent,
+        }).route;
+    }
+
     it("index.html がプリキャッシュに無い場合は null を返しハンドラーを生成しない", () => {
         const getCacheKeyForURL = vi.fn(() => undefined);
         const createHandlerBoundToURL = vi.fn();
@@ -161,14 +195,13 @@ describe("createAppShellNavigationRoute", () => {
         });
 
         expect(route).toBeNull();
-        expect(getCacheKeyForURL).toHaveBeenCalledTimes(1);
         expect(getCacheKeyForURL).toHaveBeenCalledWith(APP_SHELL_PRECACHE_URL);
         expect(createHandlerBoundToURL).not.toHaveBeenCalled();
     });
 
-    it("起動時に1度だけハンドラーを束縛し、N 回のクエリ付きナビゲーションで再生成・再検索しない", async () => {
+    it("起動時に1度だけハンドラーを束縛し、クエリ付きナビゲーションごとに再生成・再検索しない", async () => {
         const innerHandler = vi.fn(async () => new Response("app-shell"));
-        const getCacheKeyForURL = vi.fn(() => `${origin}/${APP_SHELL_PRECACHE_URL}?__WB_REVISION__=rev1`);
+        const getCacheKeyForURL = vi.fn(() => `${origin}/ehagaki/${APP_SHELL_PRECACHE_URL}?__WB_REVISION__=rev1`);
         const createHandlerBoundToURL = vi.fn(() => innerHandler);
 
         const route = createAppShellNavigationRoute({
@@ -176,16 +209,17 @@ describe("createAppShellNavigationRoute", () => {
             origin,
             basePath: "/ehagaki/",
         });
-
         expect(route).not.toBeNull();
-        expect(getCacheKeyForURL).toHaveBeenCalledTimes(1);
-        expect(createHandlerBoundToURL).toHaveBeenCalledTimes(1);
 
         const iterations = 100;
         for (let i = 0; i < iterations; i++) {
             const url = new URL(`/ehagaki/?content=msg-${i}`, origin);
             expect(route!.match({ request: navigate, url })).toBe(true);
-            const response = await route!.handler({ request: new Request(url.href), url });
+            const response = await route!.handler({
+                request: new Request(url.href),
+                url,
+                event: {} as ExtendableEvent,
+            });
             expect(await response.text()).toBe("app-shell");
         }
 
@@ -194,109 +228,96 @@ describe("createAppShellNavigationRoute", () => {
         expect(innerHandler).toHaveBeenCalledTimes(iterations);
     });
 
-    it("Workbox PrecacheRoute より先に登録するとアプリ入口ナビゲーションが PrecacheRoute を通過せず、非ナビゲーションや対象外パスは従来どおり処理される", () => {
-        const previousHref = window.location.href;
-        const swOrigin = window.location.origin;
-        const basePath = "/ehagaki/";
-        const baseOriginUrl = `${swOrigin}${basePath}`;
-        window.history.replaceState(null, "", `${basePath}sw.js`);
-        try {
-            const precacheController = new PrecacheController();
-            precacheController.addToCacheList([
-                { url: APP_SHELL_PRECACHE_URL, revision: "rev-html" },
-                { url: "manifest.webmanifest", revision: "rev-manifest" },
-                { url: "assets/app-bridge-AbCd0001.js", revision: null },
-            ]);
-            const getCacheKeySpy = vi.spyOn(precacheController, "getCacheKeyForURL");
-            const createHandlerSpy = vi.spyOn(precacheController, "createHandlerBoundToURL");
-            const getURLsSpy = vi.spyOn(precacheController, "getURLsToCacheKeys");
-            const strategyHandleSpy = vi
-                .spyOn(precacheController.strategy, "handle")
-                .mockImplementation(async () => new Response("precached"));
-
-            const routeConfig = createAppShellNavigationRoute({
-                precacheController,
-                origin: swOrigin,
-                basePath,
+    for (const basePath of basePaths) {
+        it(`${basePath}: 束縛したハンドラーは、その SW の版の index.html のキャッシュキーで応答する`, async () => {
+            // v1 と v2 は別の SW として評価され、それぞれ自分のマニフェストに束縛される。
+            const previousHref = window.location.href;
+            window.history.replaceState(null, "", `${basePath}sw.js`);
+            // In a worker, `new Request('index.html')` resolves against sw.js; Node's does not.
+            const NativeRequest = globalThis.Request;
+            vi.stubGlobal("Request", class extends NativeRequest {
+                constructor(input: RequestInfo | URL, init?: RequestInit) {
+                    super(typeof input === "string" ? new URL(input, window.location.href).href : input, init);
+                }
             });
-            expect(routeConfig).not.toBeNull();
-
-            const router = new Router();
-            const appShellRoute = new Route(routeConfig!.match, routeConfig!.handler);
-            const precacheRoute = new PrecacheRoute(precacheController);
-            router.registerRoute(appShellRoute);
-            router.registerRoute(precacheRoute);
-
-            // Reset startup spy counts to verify zero per-navigation overhead.
-            getCacheKeySpy.mockClear();
-            createHandlerSpy.mockClear();
-            getURLsSpy.mockClear();
-
-            for (const href of [
-                `${baseOriginUrl}`,
-                `${baseOriginUrl}?shared=true`,
-                `${baseOriginUrl}?content=hello`,
-                `${baseOriginUrl}index.html?reply=nevent1abc`,
-                `${baseOriginUrl}?utm_source=test`,
-            ]) {
-                const url = new URL(href);
-                const matched = router.findMatchingRoute({
-                    url,
-                    sameOrigin: true,
-                    request: { method: "GET", mode: "navigate", url: url.href } as unknown as Request,
-                    event: {} as ExtendableEvent,
-                });
-                expect(matched.route, href).toBe(appShellRoute);
+            try {
+                const scope = `${window.location.origin}${basePath}`;
+                for (const revision of ["v1-html", "v2-html"]) {
+                    const { precacheController, strategyHandle } = createPrecacheController(revision);
+                    const route = createAppShellNavigationRoute({
+                        precacheController,
+                        origin: window.location.origin,
+                        basePath,
+                    })!;
+                    const url = new URL(`${scope}?content=version`);
+                    await route.handler({ request: new Request(url.href), url, event: {} as ExtendableEvent });
+                    const [options] = strategyHandle.mock.calls[0] as unknown as [
+                        { request: Request; params: { cacheKey: string } },
+                    ];
+                    expect(options.request.url).toBe(`${scope}${APP_SHELL_PRECACHE_URL}`);
+                    expect(options.params.cacheKey).toBe(`${scope}${APP_SHELL_PRECACHE_URL}?__WB_REVISION__=${revision}`);
+                }
+            } finally {
+                vi.unstubAllGlobals();
+                window.history.replaceState(null, "", previousHref);
             }
+        });
 
-            expect(getCacheKeySpy).toHaveBeenCalledTimes(0);
-            expect(createHandlerSpy).toHaveBeenCalledTimes(0);
-            expect(getURLsSpy).toHaveBeenCalledTimes(0);
-
-            // Non-navigation precached assets skip the app-shell matcher and hit PrecacheRoute.
-            for (const assetHref of [
-                `${baseOriginUrl}assets/app-bridge-AbCd0001.js`,
-                `${baseOriginUrl}manifest.webmanifest`,
-            ]) {
-                const url = new URL(assetHref);
-                const matched = router.findMatchingRoute({
-                    url,
-                    sameOrigin: true,
-                    request: { method: "GET", mode: "cors", url: url.href } as unknown as Request,
-                    event: {} as ExtendableEvent,
+        it(`${basePath}: PrecacheRoute より先に登録すると入口ナビゲーションだけを受け持ち、ほかの要求は従来どおり処理される`, () => {
+            withServiceWorkerLocation(basePath, () => {
+                const { precacheController, strategyHandle } = createPrecacheController("rev-html");
+                const routeConfig = createAppShellNavigationRoute({
+                    precacheController,
+                    origin: window.location.origin,
+                    basePath,
                 });
-                expect(matched.route, assetHref).toBe(precacheRoute);
-            }
+                expect(routeConfig).not.toBeNull();
 
-            // Non-app navigations (samples, web-component, unknown paths) fall through to PrecacheRoute/network.
-            for (const nonAppHref of [
-                `${baseOriginUrl}playground/`,
-                `${baseOriginUrl}embed-parent-client-example.html`,
-                `${baseOriginUrl}web-component/`,
-                `${baseOriginUrl}settings`,
-            ]) {
-                const url = new URL(nonAppHref);
-                const matched = router.findMatchingRoute({
-                    url,
-                    sameOrigin: true,
-                    request: { method: "GET", mode: "navigate", url: url.href } as unknown as Request,
-                    event: {} as ExtendableEvent,
-                });
-                expect(matched.route, nonAppHref).toBeUndefined();
-            }
+                const router = new Router();
+                const appShellRoute = new Route(routeConfig!.match, routeConfig!.handler);
+                const precacheRoute = new PrecacheRoute(precacheController);
+                router.registerRoute(appShellRoute);
+                router.registerRoute(precacheRoute);
 
-            // POST /upload does not match GET routes.
-            const uploadUrl = new URL(`${baseOriginUrl}upload`);
-            const uploadMatched = router.findMatchingRoute({
-                url: uploadUrl,
-                sameOrigin: true,
-                request: { method: "POST", mode: "navigate", url: uploadUrl.href } as unknown as Request,
-                event: {} as ExtendableEvent,
+                // Startup lookups are done; navigations must not repeat them or reach PrecacheRoute.
+                const getCacheKey = vi.spyOn(precacheController, "getCacheKeyForURL");
+                const createHandler = vi.spyOn(precacheController, "createHandlerBoundToURL");
+                const getURLs = vi.spyOn(precacheController, "getURLsToCacheKeys");
+                const scope = `${window.location.origin}${basePath}`;
+
+                for (const href of [
+                    scope,
+                    `${scope}?shared=true`,
+                    `${scope}?shared=true&error=processing-error`,
+                    `${scope}?content=hello`,
+                    `${scope}index.html?reply=nevent1abc`,
+                    `${scope}?utm_source=test`,
+                ]) {
+                    expect(findRoute(router, href, navigate), href).toBe(appShellRoute);
+                }
+                expect(getCacheKey).not.toHaveBeenCalled();
+                expect(createHandler).not.toHaveBeenCalled();
+                expect(getURLs).not.toHaveBeenCalled();
+
+                // Precached subresources still go to PrecacheRoute.
+                for (const href of [`${scope}assets/app-bridge-AbCd0001.js`, `${scope}manifest.webmanifest`]) {
+                    expect(findRoute(router, href, { method: "GET", mode: "cors" }), href).toBe(precacheRoute);
+                }
+
+                // Non-app navigations stay on the network.
+                for (const href of [
+                    `${scope}playground/`,
+                    `${scope}embed-parent-client-example.html`,
+                    `${scope}web-component/`,
+                    `${scope}settings?content=hello`,
+                ]) {
+                    expect(findRoute(router, href, navigate), href).toBeUndefined();
+                }
+
+                // The share target POST is left to the eHagaki fetch listener.
+                expect(findRoute(router, `${scope}upload`, { method: "POST", mode: "navigate" })).toBeUndefined();
+                expect(strategyHandle).not.toHaveBeenCalled();
             });
-            expect(uploadMatched.route).toBeUndefined();
-            expect(strategyHandleSpy).not.toHaveBeenCalled();
-        } finally {
-            window.history.replaceState(null, "", previousHref);
-        }
-    });
+        });
+    }
 });
