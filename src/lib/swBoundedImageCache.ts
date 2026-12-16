@@ -41,6 +41,12 @@ function expiresAt(entry: ImageMetadata): number {
         : entry.lastAccessedAt + READABLE_RETENTION_MS;
 }
 
+/** Adds or replaces an entry at the end, as Cache.put orders its keys, so eviction ties break alike. */
+function setLast(index: Map<string, ImageMetadata>, entry: ImageMetadata): void {
+    index.delete(entry.url);
+    index.set(entry.url, entry);
+}
+
 function forRetention(entry: ImageMetadata) {
     return { ...entry, expiresAt: expiresAt(entry) };
 }
@@ -74,6 +80,11 @@ export class ServiceWorkerBoundedImageCache {
     private queue: Promise<unknown> = Promise.resolve();
     private nextSweepAt = 0;
     private reconciliation?: Promise<void>;
+    /**
+     * Metadata of the entries in the caches, by URL, in Cache key order. It only spares saves a full
+     * read of the metadata cache: the caches stay the source of truth. It is changed only inside the
+     * queue, together with the caches, and dropped (null) whenever it may no longer match them.
+     */
     private metadataIndex: Map<string, ImageMetadata> | null = null;
     private readonly entriesInUse = new Map<string, EntryAccess>();
     private readonly pendingTouches = new Map<string, PendingTouch>();
@@ -89,7 +100,8 @@ export class ServiceWorkerBoundedImageCache {
 
     private serialize<T>(operation: () => Promise<T>): Promise<T> {
         const task = this.queue.then(operation);
-        this.queue = task.catch(() => undefined);
+        // A failed operation may have changed the caches part way, so rebuild the index from them.
+        this.queue = task.catch(() => { this.metadataIndex = null; });
         return task;
     }
 
@@ -127,20 +139,9 @@ export class ServiceWorkerBoundedImageCache {
         return entries.filter(entry => entry !== undefined);
     }
 
-    private setIndexEntry(index: Map<string, ImageMetadata>, entry: ImageMetadata): void {
-        // Re-inserting keeps Map iteration order aligned with Cache API put ordering.
-        index.delete(entry.url);
-        index.set(entry.url, entry);
-    }
-
-    private async ensureMetadataIndex(cache: Cache): Promise<Map<string, ImageMetadata>> {
-        if (this.metadataIndex) return this.metadataIndex;
-        const index = new Map<string, ImageMetadata>();
-        for (const entry of await this.listMetadata(cache)) {
-            index.set(entry.url, entry);
-        }
-        this.metadataIndex = index;
-        return index;
+    private async loadMetadataIndex(cache: Cache): Promise<Map<string, ImageMetadata>> {
+        this.metadataIndex ??= new Map((await this.listMetadata(cache)).map(entry => [entry.url, entry]));
+        return this.metadataIndex;
     }
 
     private writeMetadata(cache: Cache, entry: ImageMetadata): Promise<void> {
@@ -148,15 +149,10 @@ export class ServiceWorkerBoundedImageCache {
     }
 
     private async removePair(pair: CachePair, url: string): Promise<boolean> {
-        try {
-            const deleted = await pair.body.delete(url, { ignoreVary: true });
-            await pair.metadata.delete(metadataKey(url));
-            this.metadataIndex?.delete(url);
-            return deleted;
-        } catch (error) {
-            this.metadataIndex = null;
-            throw error;
-        }
+        const deleted = await pair.body.delete(url, { ignoreVary: true });
+        await pair.metadata.delete(metadataKey(url));
+        this.metadataIndex?.delete(url);
+        return deleted;
     }
 
     private access(url: string): EntryAccess {
@@ -209,20 +205,16 @@ export class ServiceWorkerBoundedImageCache {
                 const key = metadataKey(entry.url);
                 const current = await this.readMetadata(await cache.match(key), key);
                 this.pendingTouches.delete(entry.url);
-                if (!current) {
-                    this.metadataIndex?.delete(entry.url);
-                    return;
-                }
-                if (current.savedAt === touch.savedAt && touch.accessedAt > current.lastAccessedAt) {
+                if (current?.savedAt === touch.savedAt && touch.accessedAt > current.lastAccessedAt) {
                     const updated = { ...current, lastAccessedAt: touch.accessedAt };
                     await this.writeMetadata(cache, updated);
-                    if (this.metadataIndex) this.setIndexEntry(this.metadataIndex, updated);
-                } else if (this.metadataIndex) {
-                    this.metadataIndex.set(entry.url, current);
+                    if (this.metadataIndex) setLast(this.metadataIndex, updated);
+                } else if (!current) {
+                    this.metadataIndex?.delete(entry.url);
+                } else {
+                    // Take in what the caches hold, which another worker may have changed.
+                    this.metadataIndex?.set(entry.url, current);
                 }
-            } catch (error) {
-                this.metadataIndex = null;
-                throw error;
             } finally {
                 if (this.pendingTouches.get(entry.url) === touch) this.pendingTouches.delete(entry.url);
             }
@@ -276,11 +268,10 @@ export class ServiceWorkerBoundedImageCache {
             await this.sweepIfDue(pair);
             const now = this.now();
             const entry: ImageMetadata = { url: request.url, size, savedAt: now, lastAccessedAt: now };
-            const index = await this.ensureMetadataIndex(pair.metadata);
-            const existing = [];
-            for (const item of index.values()) {
-                if (item.url !== entry.url) existing.push(forRetention(this.withPendingAccess(item)));
-            }
+            const index = await this.loadMetadataIndex(pair.metadata);
+            const existing = [...index.values()]
+                .filter(item => item.url !== entry.url)
+                .map(item => forRetention(this.withPendingAccess(item)));
             for (const victim of selectCacheEvictions(existing, this.policy, now, forRetention(entry))) {
                 await this.remove(pair, victim.url);
             }
@@ -289,10 +280,9 @@ export class ServiceWorkerBoundedImageCache {
                     await this.removePair(pair, entry.url);
                     await pair.body.put(request, response);
                     await this.writeMetadata(pair.metadata, entry);
-                    this.setIndexEntry(index, entry);
+                    setLast(index, entry);
                 } catch (error) {
                     this.nextSweepAt = 0;
-                    this.metadataIndex = null;
                     await this.removePair(pair, entry.url).catch(() => undefined);
                     throw error;
                 }
@@ -339,7 +329,7 @@ export class ServiceWorkerBoundedImageCache {
         const now = this.now();
         if (now < this.nextSweepAt) return;
 
-        // Rebuild the index from Cache API on sweep so cross-worker mutations converge.
+        // Rebuild the index from the caches, which takes in what other workers changed.
         this.metadataIndex = null;
         const bodyRequests = await pair.body.keys();
         const bodyUrls = new Set(bodyRequests.map(request => request.url));
@@ -365,9 +355,7 @@ export class ServiceWorkerBoundedImageCache {
         const unmanaged = bodyRequests.filter(request => !managed.has(request.url));
         if (!await pair.metadata.match(MIGRATION_KEY)) {
             const adopted = await this.adoptLegacyEntries(pair, unmanaged, present.filter(entry => bodyUrls.has(entry.url)), now);
-            for (const entry of adopted) {
-                this.setIndexEntry(index, entry);
-            }
+            for (const entry of adopted) setLast(index, entry);
             await pair.metadata.put(MIGRATION_KEY, new Response('1'));
         } else {
             for (const url of new Set(unmanaged.map(request => request.url))) {
@@ -383,7 +371,7 @@ export class ServiceWorkerBoundedImageCache {
         requests: Request[],
         retained: Array<ReturnType<typeof forRetention>>,
         now: number,
-    ): Promise<ImageMetadata[]> {
+    ): Promise<ImageMetadata[]> { // The entries whose metadata it wrote, in writing order.
         const variants = new Map<string, Request[]>();
         for (const request of requests.reverse()) {
             const group = variants.get(request.url) ?? [];
@@ -398,20 +386,20 @@ export class ServiceWorkerBoundedImageCache {
             }
             const request = group[0];
             const response = await pair.body.match(request);
-            let entry: ReturnType<typeof forRetention> | undefined;
+            let entry: ImageMetadata | undefined;
             if (response) {
                 try {
                     const size = await measureImage(response, this.policy.maxImageBytes, false);
-                    entry = forRetention({ url, size, savedAt: now, lastAccessedAt: now });
+                    entry = { url, size, savedAt: now, lastAccessedAt: now };
                 } catch {
                     // Evict responses that cannot be measured safely.
                 }
             }
-            if (!response || !entry || selectCacheEvictions(retained, this.policy, now, entry).length > 0) {
+            if (!response || !entry || selectCacheEvictions(retained, this.policy, now, forRetention(entry)).length > 0) {
                 await this.remove(pair, url);
                 continue;
             }
-            retained.push(entry);
+            retained.push(forRetention(entry));
             adopted.push({ entry, request, hasVariants: group.length > 1 });
         }
         // Free space from excluded legacy entries before writing new metadata.
@@ -424,14 +412,8 @@ export class ServiceWorkerBoundedImageCache {
                     if (!response) return;
                     await pair.body.put(request, response);
                 }
-                const metadata: ImageMetadata = {
-                    url: entry.url,
-                    size: entry.size,
-                    savedAt: entry.savedAt,
-                    lastAccessedAt: entry.lastAccessedAt,
-                };
-                await this.writeMetadata(pair.metadata, metadata);
-                persisted.push(metadata);
+                await this.writeMetadata(pair.metadata, entry);
+                persisted.push(entry);
             });
         }
         return persisted;
