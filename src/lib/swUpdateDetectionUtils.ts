@@ -60,6 +60,32 @@ export function getStatusForServiceWorkerState(
     return null;
 }
 
+export function hasWaitingServiceWorker(
+    registration: ServiceWorkerRegistrationLike,
+): boolean {
+    const waiting = registration.waiting;
+    return Boolean(waiting && waiting.state !== "redundant");
+}
+
+/**
+ * 1 つの worker の state ではなく、登録の現状から更新UI状態を決める。
+ * 待機中の worker がある限り ready を保つ。
+ */
+export function getStatusForServiceWorkerRegistration(
+    registration: ServiceWorkerRegistrationLike,
+): SwUpdateStatus {
+    if (hasWaitingServiceWorker(registration)) {
+        return "ready";
+    }
+
+    const installing = registration.installing;
+    if (installing && installing.state !== "redundant") {
+        return "installing";
+    }
+
+    return "idle";
+}
+
 export function watchServiceWorkerUpdateInstallation({
     registration,
     hasController,
@@ -82,7 +108,11 @@ export function watchServiceWorkerUpdateInstallation({
 
         const applyWorkerState = () => {
             const status = getStatusForServiceWorkerState(worker.state);
-            if (status) {
+            if (status === "idle") {
+                // A redundant worker must not hide another worker that is
+                // still waiting (e.g. v3 fails while v2 is waiting).
+                setStatus(getStatusForServiceWorkerRegistration(registration));
+            } else if (status) {
                 setStatus(status);
             }
         };

@@ -6,6 +6,7 @@ const testState = vi.hoisted(() => ({
     registerOptions: undefined as undefined | {
         onNeedRefresh?: () => void;
         onNeedReload?: () => unknown;
+        onRegistered?: (registration: unknown) => void;
     },
     updateServiceWorker: vi.fn(),
 }));
@@ -172,6 +173,135 @@ describe("swStore DB upgrade blocked state", () => {
         serviceWorkerEvents.dispatchEvent(new Event("controllerchange"));
         expect(staleStore.staleAssetReloadState.required).toBe(true);
         expect(staleStore.staleAssetReloadState.promptRevision).toBe(1);
+    });
+
+    describe("登録の現状に基づく更新状態と更新操作", () => {
+        class FakeWorker extends EventTarget {
+            constructor(public state: ServiceWorkerState) {
+                super();
+            }
+
+            setState(state: ServiceWorkerState) {
+                this.state = state;
+                this.dispatchEvent(new Event("statechange"));
+            }
+        }
+
+        class FakeRegistration extends EventTarget {
+            active: FakeWorker | null = new FakeWorker("activated");
+            installing: FakeWorker | null = null;
+            waiting: FakeWorker | null = null;
+
+            findUpdate(worker: FakeWorker) {
+                this.installing = worker;
+                this.dispatchEvent(new Event("updatefound"));
+            }
+
+            install(worker: FakeWorker) {
+                this.findUpdate(worker);
+                this.installing = null;
+                this.waiting = worker;
+                worker.setState("installed");
+            }
+        }
+
+        const startWithRegistration = async (registration: FakeRegistration) => {
+            Reflect.set(serviceWorkerEvents, "controller", {});
+            const store = await import("../../stores/swStore.svelte");
+            const bootstrap = await import("../../lib/bootstrap/serviceWorkerBootstrap");
+            const staleStore = await import("../../stores/staleAssetReloadStore.svelte");
+            bootstrap.startServiceWorkerRegistration();
+            testState.registerOptions?.onRegistered?.(registration);
+            const statuses: string[] = [];
+            store.swUpdateStatus.subscribe((status) => statuses.push(status));
+            return { store, staleStore, statuses };
+        };
+
+        it("v2 待機中に v3 が redundant になっても ready を保ち、更新を適用できる", async () => {
+            const registration = new FakeRegistration();
+            const { store, statuses } = await startWithRegistration(registration);
+            registration.install(new FakeWorker("installing"));
+            testState.registerOptions?.onNeedRefresh?.();
+
+            const v3 = new FakeWorker("installing");
+            registration.findUpdate(v3);
+            registration.installing = null;
+            v3.setState("redundant");
+
+            expect(statuses.at(-1)).toBe("ready");
+            await expect(store.handleSwUpdate()).resolves.toBe(true);
+            expect(testState.updateServiceWorker).toHaveBeenCalledWith(true);
+        });
+
+        it("待機中の SW がない状態の更新操作は skipWaiting を送らず、表示を登録の現状に戻す", async () => {
+            const registration = new FakeRegistration();
+            const { store, staleStore, statuses } = await startWithRegistration(registration);
+            testState.registerOptions?.onNeedRefresh?.();
+            expect(statuses.at(-1)).toBe("ready");
+
+            await expect(store.handleSwUpdate()).resolves.toBe(false);
+
+            expect(testState.updateServiceWorker).not.toHaveBeenCalled();
+            expect(statuses.at(-1)).toBe("idle");
+
+            // 承認済みにしていないので、後から来た外部更新は reload せず stale 扱いにする。
+            Reflect.set(serviceWorkerEvents, "controller", {});
+            serviceWorkerEvents.dispatchEvent(new Event("controllerchange"));
+            expect(staleStore.staleAssetReloadState.required).toBe(true);
+        });
+
+        it("待機中はなくインストール中の SW がある状態の更新操作は installing に戻す", async () => {
+            const registration = new FakeRegistration();
+            const { store, statuses } = await startWithRegistration(registration);
+            testState.registerOptions?.onNeedRefresh?.();
+            registration.installing = new FakeWorker("installing");
+
+            await expect(store.handleSwUpdate()).resolves.toBe(false);
+
+            expect(statuses.at(-1)).toBe("installing");
+        });
+
+        it("updateServiceWorker の reject は呼び出し側へ伝える", async () => {
+            const registration = new FakeRegistration();
+            const { store } = await startWithRegistration(registration);
+            registration.install(new FakeWorker("installing"));
+            testState.updateServiceWorker.mockRejectedValueOnce(new Error("failed"));
+
+            await expect(store.handleSwUpdate()).rejects.toThrow("failed");
+        });
+
+        it("連続した更新操作でも controllerchange による reload は一度だけ", async () => {
+            const reload = vi.fn();
+            vi.stubGlobal("window", { location: { reload } });
+            const registration = new FakeRegistration();
+            const { store } = await startWithRegistration(registration);
+            registration.install(new FakeWorker("installing"));
+
+            await store.handleSwUpdate();
+            await store.handleSwUpdate();
+            Reflect.set(serviceWorkerEvents, "controller", {});
+            serviceWorkerEvents.dispatchEvent(new Event("controllerchange"));
+            testState.registerOptions?.onNeedReload?.();
+
+            expect(reload).toHaveBeenCalledOnce();
+        });
+
+        it("controller のない初回インストールは更新として表示しない", async () => {
+            Reflect.set(serviceWorkerEvents, "controller", null);
+            const store = await import("../../stores/swStore.svelte");
+            const bootstrap = await import("../../lib/bootstrap/serviceWorkerBootstrap");
+            bootstrap.startServiceWorkerRegistration();
+            const registration = new FakeRegistration();
+            registration.active = null;
+            registration.installing = new FakeWorker("installing");
+            testState.registerOptions?.onRegistered?.(registration);
+
+            registration.installing.setState("installed");
+
+            const statuses: string[] = [];
+            store.swUpdateStatus.subscribe((status) => statuses.push(status));
+            expect(statuses).toEqual(["idle"]);
+        });
     });
 
     describe("fetchSwVersion", () => {

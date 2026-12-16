@@ -414,5 +414,36 @@ describe('Settings Utilities', () => {
             expect(setUpdating).toHaveBeenCalledWith(true);
             expect(handleSwUpdate).toHaveBeenCalled();
         });
+
+        it('keeps the updating state while the accepted update awaits controllerchange', async () => {
+            const setUpdating = vi.fn();
+
+            await handleServiceWorkerRefresh(async () => true, setUpdating);
+
+            expect(setUpdating.mock.calls).toEqual([[true]]);
+        });
+
+        it('restores the updating state when no update could be requested', async () => {
+            const setUpdating = vi.fn();
+
+            await handleServiceWorkerRefresh(async () => false, setUpdating);
+
+            expect(setUpdating.mock.calls).toEqual([[true], [false]]);
+        });
+
+        it('restores the updating state without rethrowing when the update rejects', async () => {
+            const setUpdating = vi.fn();
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+            await expect(
+                handleServiceWorkerRefresh(
+                    async () => { throw new Error('register failed'); },
+                    setUpdating,
+                ),
+            ).resolves.toBeUndefined();
+
+            expect(setUpdating.mock.calls).toEqual([[true], [false]]);
+            warn.mockRestore();
+        });
     });
 });

@@ -2,6 +2,9 @@ import { requestServiceWorker } from '../lib/utils/serviceWorkerRequest';
 import { isRecord } from '../lib/utils/typeGuards';
 import {
     createAcceptedServiceWorkerUpdateReloadController,
+    getStatusForServiceWorkerRegistration,
+    hasWaitingServiceWorker,
+    type ServiceWorkerRegistrationLike,
     type SwUpdateStatus,
 } from "../lib/swUpdateDetectionUtils";
 import {
@@ -35,6 +38,10 @@ export function setSwUpdateStatus(value: SwUpdateStatus) {
         return;
     }
 
+    applySwUpdateStatus(value);
+}
+
+function applySwUpdateStatus(value: SwUpdateStatus) {
     if (swUpdateStatusValue === value) {
         return;
     }
@@ -93,6 +100,7 @@ export const dbUpgradeBlocked = {
 };
 
 let serviceWorkerEnabled = false;
+let swUpdateRegistration: ServiceWorkerRegistrationLike | null = null;
 let swUpdateServiceWorkerImpl: (reloadPage?: boolean) => void | Promise<void> =
     () => undefined;
 
@@ -106,6 +114,12 @@ export function configureSwUpdateServiceWorker(
     swUpdateServiceWorkerImpl = updateServiceWorker;
 }
 
+export function configureSwUpdateRegistration(
+    registration: ServiceWorkerRegistrationLike | null,
+): void {
+    swUpdateRegistration = registration;
+}
+
 export function swUpdateServiceWorker(reloadPage?: boolean): void | Promise<void> {
     return swUpdateServiceWorkerImpl(reloadPage);
 }
@@ -117,13 +131,28 @@ export const swVersionStore = {
     set: (value: string | null) => { swVersion = value; }
 };
 
-export function handleSwUpdate() {
+/**
+ * 更新の適用を要求する。
+ * 戻り値は controllerchange（reload）を待つ状態になったかどうか。
+ * false のときは呼び出し側が「更新中」表示を戻す。
+ */
+export async function handleSwUpdate(): Promise<boolean> {
     if (staleAssetReloadState.required) {
         requestStaleReloadPrompt();
-        return Promise.resolve();
+        return false;
     }
+
+    const registration = swUpdateRegistration;
+    if (registration && !hasWaitingServiceWorker(registration)) {
+        // skipWaiting を送る相手がいないので controllerchange は来ない。
+        // 表示を登録の現状に合わせ直し、承認済みにはしない。
+        applySwUpdateStatus(getStatusForServiceWorkerRegistration(registration));
+        return false;
+    }
+
     updateReloadController.markAccepted();
-    return swUpdateServiceWorker(true);
+    await swUpdateServiceWorker(true);
+    return true;
 }
 
 export function fetchSwVersion(): Promise<string | null> {

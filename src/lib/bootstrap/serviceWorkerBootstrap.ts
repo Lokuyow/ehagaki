@@ -6,6 +6,7 @@ import {
     watchServiceWorkerUpdateInstallation,
 } from "../swUpdateDetectionUtils";
 import {
+    configureSwUpdateRegistration,
     configureSwUpdateServiceWorker,
     enableServiceWorkerStore,
     handleServiceWorkerControlChange,
@@ -48,6 +49,7 @@ export function startServiceWorkerRegistration(): void {
             onRegistered: (registration: ServiceWorkerRegistration | undefined) => {
                 console.log("SW registered successfully", registration);
                 if (registration) {
+                    configureSwUpdateRegistration(registration);
                     watchServiceWorkerUpdateInstallation({
                         registration,
                         hasController: Boolean(navigator.serviceWorker?.controller),
