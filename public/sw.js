@@ -18,11 +18,13 @@ import { resolveCustomEmojiImageRequestResponse } from "../src/lib/swCustomEmoji
 import { dispatchServiceWorkerFetchRoute } from "../src/lib/swFetchDispatchUtils";
 import { logServiceWorkerFetchRoute } from "../src/lib/swFetchRouteLogUtils";
 import {
-    SW_RECONCILE_CACHES_MESSAGE,
-    createDeferredCacheReconciler,
     processServiceWorkerActivate,
     processServiceWorkerInstall,
 } from "../src/lib/swLifecycleUtils";
+import {
+    SW_RECONCILE_CACHES_MESSAGE,
+    createDeferredCacheReconciler,
+} from "../src/lib/swDeferredCacheMaintenance";
 import { processServiceWorkerMessageEvent } from "../src/lib/swMessageDispatchUtils";
 import {
     createActivateEventListener,
@@ -342,13 +344,6 @@ class CacheManager {
         this.customEmojiImages = new ServiceWorkerBoundedImageCache(
             this.caches, CUSTOM_EMOJI_IMAGE_CACHE_POLICY, (url) => Boolean(Utilities.getCustomEmojiBaseUrl(url)),
         );
-    }
-
-    async reconcileImageCaches() {
-        const results = await Promise.allSettled([this.profileImages.reconcile(), this.customEmojiImages.reconcile()]);
-        for (const result of results) {
-            if (result.status === 'rejected') this.console.warn('画像キャッシュの整理に失敗:', result.reason);
-        }
     }
 
     // Workbox移行前のプリキャッシュだけを削除
@@ -825,10 +820,11 @@ class ServiceWorkerCore {
             return;
         }
         if (event.data?.type === SW_RECONCILE_CACHES_MESSAGE) {
-            let trusted = !event.source?.url;
-            if (!trusted) {
-                try { trusted = new URL(event.source.url).origin === ServiceWorkerDependencies.location.origin; } catch {}
-            }
+            // Same trust rule as the upload media messages above. The message
+            // listener runs this inside event.waitUntil, so the worker stays
+            // alive until the reconciliation settles.
+            let trusted = false;
+            try { trusted = new URL(event.source?.url).origin === ServiceWorkerDependencies.location.origin; } catch {}
             if (!trusted) return;
             const ok = await this.reconcileDeferredCaches();
             event.ports?.[0]?.postMessage?.({ ok });

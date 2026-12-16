@@ -2,11 +2,8 @@
 // @ts-expect-error: virtual module provided by Vite plugin
 import { useRegisterSW } from "virtual:pwa-register/svelte";
 import { subscribeEHagakiDbUpgradeState } from "../storage/ehagakiDbUpgradeState";
+import { installServiceWorkerDeferredMaintenance } from "../swDeferredCacheMaintenance";
 import {
-    SW_RECONCILE_CACHES_MESSAGE,
-} from "../swLifecycleUtils";
-import {
-    installServiceWorkerDeferredMaintenance,
     watchServiceWorkerUpdateInstallation,
 } from "../swUpdateDetectionUtils";
 import {
@@ -48,7 +45,6 @@ export function startServiceWorkerRegistration(): void {
             serviceWorker: navigator.serviceWorker,
             windowRef: typeof window !== "undefined" ? window : undefined,
             documentRef: typeof document !== "undefined" ? document : undefined,
-            messageType: SW_RECONCILE_CACHES_MESSAGE,
         });
     }
 

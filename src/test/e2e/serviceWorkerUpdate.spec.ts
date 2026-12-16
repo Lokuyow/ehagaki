@@ -559,8 +559,8 @@ for (const basePath of ['/ehagaki/', '/'] as const) {
                 uploadName: UPLOAD_MEDIA_IMAGE_CACHE_NAME,
                 channelName: CHANNEL_IMAGE_CACHE_NAME,
             });
-            // Today these hold as soon as the worker is activated. If Step 2 defers
-            // a reconciliation to a later trigger, this poll must keep holding.
+            // The reconciliation now runs after activate, when the reloaded page
+            // asks the new controller for deferred maintenance after load.
             await expect.poll(async () => {
                 const current = await state();
                 return {
