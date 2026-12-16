@@ -251,7 +251,6 @@ export class UploadMediaManagementController {
             const auth = (this.deps.auth ?? authState).value;
             if (!auth.isAuthenticated || auth.type === "npub" || auth.pubkey !== this.pubkey || !state.localSnapshot.length) return;
             state.error = null;
-            state.notice = null;
             state.items.push(...state.localSnapshot.splice(0, UPLOAD_MEDIA_PAGE_SIZE));
             this.emit();
             return;
@@ -259,7 +258,9 @@ export class UploadMediaManagementController {
         if (append && state.loaded && !state.needsRefresh && !state.nextPage) return;
         append = append && !state.needsRefresh && Boolean(state.nextPage);
         if (!append && state.localSnapshot !== null) requireRefresh(state);
-        state.notice = null;
+        // Appending a page (often an automatic prefetch right after a deletion
+        // reloads a short list) must not hide the deletion result.
+        if (!append) state.notice = null;
         state.registration = null;
         await this.loadPage(state, append);
     }
