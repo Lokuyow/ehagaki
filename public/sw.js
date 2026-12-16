@@ -82,6 +82,7 @@ import {
     extractSharedMediaFromFormData,
 } from "../src/lib/swUtilities";
 import { installServiceWorkerPrecache } from "../src/lib/swPrecacheInstall";
+import { createAppShellNavigationRoute } from "../src/lib/swNavigationUtils";
 import { cleanupOutdatedCaches, PrecacheController, PrecacheRoute } from "workbox-precaching";
 import { registerRoute } from "workbox-routing";
 import { CacheFirst } from "workbox-strategies";
@@ -117,6 +118,19 @@ const BASE_PATH = (() => {
 
 const precacheController = new PrecacheController();
 precacheController.addToCacheList(self.__WB_MANIFEST);
+// アプリ入口へのナビゲーションは、クエリ（?shared=true、?content= など）が
+// あってもプリキャッシュ済みの index.html を返す。オフライン起動を可能にし、
+// 承認前に新しい版のページが読まれる（SW とページの版ずれ）のを防ぐ。
+// PrecacheRoute より先に登録し、入口ナビゲーションでは PrecacheRoute の URL 照合を
+// 省く。ハンドラーはこの SW の版の index.html に起動時に 1 回だけ束縛する。
+const appShellNavigationRoute = createAppShellNavigationRoute({
+    precacheController,
+    origin: self.location.origin,
+    basePath: BASE_PATH,
+});
+if (appShellNavigationRoute) {
+    registerRoute(appShellNavigationRoute.match, appShellNavigationRoute.handler);
+}
 registerRoute(new PrecacheRoute(precacheController));
 cleanupOutdatedCaches();
 
