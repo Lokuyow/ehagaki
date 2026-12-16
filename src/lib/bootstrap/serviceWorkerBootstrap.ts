@@ -2,6 +2,7 @@
 // @ts-expect-error: virtual module provided by Vite plugin
 import { useRegisterSW } from "virtual:pwa-register/svelte";
 import { subscribeEHagakiDbUpgradeState } from "../storage/ehagakiDbUpgradeState";
+import { installServiceWorkerDeferredMaintenance } from "../swDeferredCacheMaintenance";
 import {
     watchServiceWorkerUpdateInstallation,
 } from "../swUpdateDetectionUtils";
@@ -39,6 +40,11 @@ export function startServiceWorkerRegistration(): void {
             } else if (event.data?.type === "EHAGAKI_DB_UPGRADE_UNBLOCKED") {
                 setDbUpgradeBlocked(false);
             }
+        });
+        installServiceWorkerDeferredMaintenance({
+            serviceWorker: navigator.serviceWorker,
+            windowRef: typeof window !== "undefined" ? window : undefined,
+            documentRef: typeof document !== "undefined" ? document : undefined,
         });
     }
 

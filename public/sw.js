@@ -21,6 +21,10 @@ import {
     processServiceWorkerActivate,
     processServiceWorkerInstall,
 } from "../src/lib/swLifecycleUtils";
+import {
+    SW_RECONCILE_CACHES_MESSAGE,
+    createDeferredCacheReconciler,
+} from "../src/lib/swDeferredCacheMaintenance";
 import { processServiceWorkerMessageEvent } from "../src/lib/swMessageDispatchUtils";
 import {
     createActivateEventListener,
@@ -354,13 +358,6 @@ class CacheManager {
         this.customEmojiImages = new ServiceWorkerBoundedImageCache(
             this.caches, CUSTOM_EMOJI_IMAGE_CACHE_POLICY, (url) => Boolean(Utilities.getCustomEmojiBaseUrl(url)),
         );
-    }
-
-    async reconcileImageCaches() {
-        const results = await Promise.allSettled([this.profileImages.reconcile(), this.customEmojiImages.reconcile()]);
-        for (const result of results) {
-            if (result.status === 'rejected') this.console.warn('画像キャッシュの整理に失敗:', result.reason);
-        }
     }
 
     // Workbox移行前のプリキャッシュだけを削除
@@ -738,12 +735,22 @@ class ServiceWorkerCore {
             currentOrigin: ServiceWorkerDependencies.location.origin,
             basePath: BASE_PATH,
             logger: ServiceWorkerDependencies.console,
+            lazyReconcileOnFetch: true,
         });
         this.uploadMediaImageCacheController = new UploadMediaImageCacheController({
             cacheStorage: ServiceWorkerDependencies.caches,
             fetchRequest: (request) => ServiceWorkerDependencies.fetch(request),
             currentOrigin: ServiceWorkerDependencies.location.origin,
             basePath: BASE_PATH,
+        });
+        this.reconcileDeferredCaches = createDeferredCacheReconciler({
+            reconcilers: [
+                { name: 'profileImages', reconcile: () => this.cacheManager.profileImages.reconcile() },
+                { name: 'customEmojiImages', reconcile: () => this.cacheManager.customEmojiImages.reconcile() },
+                { name: 'uploadMediaImages', reconcile: () => this.uploadMediaImageCacheController.ensureReconciled() },
+                { name: 'channelImages', reconcile: () => this.channelImageCacheController.ensureReconciled() },
+            ],
+            logger: ServiceWorkerDependencies.console,
         });
     }
 
@@ -762,30 +769,26 @@ class ServiceWorkerCore {
 
     // アクティベートイベント処理
     async handleActivate(event) {
+        const timings = [];
+        const startedAt = Date.now();
+        // Cache reconciliation and the DB schema upgrade run outside activate so
+        // the reload after an accepted update is not held. Pages request both
+        // after load; each runs inside that message event's waitUntil.
+        // Failures must not prevent the version switch or claim.
         await processServiceWorkerActivate({
             logger: ServiceWorkerDependencies.console,
             version: SW_VERSION,
             cleanupOldCaches: async () => {
-                await precacheController.activate(event);
-                await this.cacheManager.cleanupOldCaches();
-                await this.cacheManager.reconcileImageCaches();
                 try {
-                    await this.uploadMediaImageCacheController.reconcile();
-                } catch {
-                    // Cache failures must not prevent activation or network image display.
-                }
-                try {
-                    await this.channelImageCacheController.reconcile();
-                } catch (error) {
-                    ServiceWorkerDependencies.console.error(
-                        'チャンネル画像キャッシュ整合処理エラー:',
-                        error,
-                    );
+                    await precacheController.activate(event);
+                } finally {
+                    await this.cacheManager.cleanupOldCaches();
                 }
             },
             claimClients: () => ServiceWorkerDependencies.clients.claim(),
+            onStepSettled: (timing) => timings.push(timing),
         });
-        await this.databaseUpgradeController.requestUpgrade();
+        ServiceWorkerDependencies.console.log('SW activate steps', { startedAt, endedAt: Date.now(), timings });
     }
 
     // route と url は fetch リスナーが resolveFetchRoute で解決したもの（判定し直さない）
@@ -813,7 +816,13 @@ class ServiceWorkerCore {
     // メッセージイベント処理
     async handleMessage(event) {
         if (event.data?.type === EHAGAKI_DB_CAPABILITY_REPORT || event.data?.type === EHAGAKI_DB_UPGRADE_REQUEST) {
-            this.databaseUpgradeController.handleClientMessage(event);
+            // The message listener passes this to event.waitUntil, so the worker
+            // stays alive until a requested upgrade settles.
+            try {
+                await this.databaseUpgradeController.handleClientMessage(event);
+            } catch (error) {
+                ServiceWorkerDependencies.console.error('IndexedDB upgrade failed:', error);
+            }
             return;
         }
         if ([UPLOAD_MEDIA_IMAGE_SUPPORT_MESSAGE, UPLOAD_MEDIA_IMAGE_EVICT_MESSAGE].includes(event.data?.type)) {
@@ -827,6 +836,17 @@ class ServiceWorkerCore {
                     && event.data.urls.every((url) => typeof url === 'string')
                     && await this.uploadMediaImageCacheController.evict(event.data.urls);
             event.ports[0].postMessage({ version: UPLOAD_MEDIA_IMAGE_CACHE_VERSION, supported: true, success });
+            return;
+        }
+        if (event.data?.type === SW_RECONCILE_CACHES_MESSAGE) {
+            // Same trust rule as the upload media messages above. The message
+            // listener runs this inside event.waitUntil, so the worker stays
+            // alive until the reconciliation settles.
+            let trusted = false;
+            try { trusted = new URL(event.source?.url).origin === ServiceWorkerDependencies.location.origin; } catch {}
+            if (!trusted) return;
+            const ok = await this.reconcileDeferredCaches();
+            event.ports?.[0]?.postMessage?.({ ok });
             return;
         }
         await processServiceWorkerMessageEvent({

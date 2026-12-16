@@ -117,7 +117,10 @@ export class UploadMediaImageCacheController {
         await this.evictions.get(url);
         let pair: CachePair | null = null;
         try {
-            if (!this.reconciled) await this.reconcile();
+            // Reconcile in the background: the lookup below validates the entry
+            // itself (metadata, retention, body), and cache writes queue behind
+            // the reconciliation.
+            if (!this.reconciled) event.waitUntil(this.ensureReconciled().catch(() => undefined));
             pair = await this.open();
             const [cached, meta] = await Promise.all([pair.body.match(cacheKey(url)), this.readMeta(pair, url)]);
             if (cached && meta && retained(meta, this.now())) {
@@ -133,7 +136,11 @@ export class UploadMediaImageCacheController {
                 return cached;
             }
             if ((cached || meta) && !this.inFlight.has(url)) {
-                await this.serialize(() => this.deletePair(pair!, url));
+                // Do not hold the response behind queued writes (such as a running
+                // reconciliation). The refetch below commits through the same
+                // queue, so it is ordered after this removal.
+                const stale = pair;
+                event.waitUntil(this.serialize(() => this.deletePair(stale, url)).catch(() => undefined));
             }
         } catch { pair = null; /* Cache failure must not turn a good network image into an error. */ }
         try { return (await this.flight(url, server, pair, event).response).clone(); }
@@ -257,6 +264,9 @@ export class UploadMediaImageCacheController {
             records.splice(index, 1);
         }
         return true;
+    }
+    ensureReconciled(): Promise<void> {
+        return this.reconciled ? Promise.resolve() : this.reconcile();
     }
     async reconcile(): Promise<void> {
         if (this.reconciliation) return this.reconciliation;

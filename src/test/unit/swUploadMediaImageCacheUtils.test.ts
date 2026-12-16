@@ -241,4 +241,127 @@ describe("upload-management image cache", () => {
         expect((await s.display(s.url, "video")).response.status).toBe(400);
         expect(s.fetchRequest).toHaveBeenCalledTimes(1);
     });
+    describe("activate で整理しなかった場合の遅延整理（#706 の安全網）", () => {
+        const metaFor = (url: string, fetchedAt: number, overrides = {}) => new Response(JSON.stringify({
+            schemaVersion: 1, url, responseType: "readable", verifiedSize: 5,
+            fetchedAt, lastAttemptAt: fetchedAt, lastAccessedAt: fetchedAt, ...overrides,
+        }));
+
+        it("最初の要求の前に 1 回だけ整理し、同時の要求でも整理を重ねない", async () => {
+            const s = setup();
+            s.body.entries.set(s.url, image("cached"));
+            s.meta.entries.set(s.url, metaFor(s.url, 100000));
+            s.body.entries.set("https://media.example/orphan.png", image());
+            const [first, second] = await Promise.all([s.display(), s.display()]);
+            expect(await first.response.text()).toBe("cached");
+            expect(await second.response.text()).toBe("cached");
+            await Promise.all([first.done(), second.done()]);
+            expect(s.body.keys).toHaveBeenCalledTimes(1);
+            expect(s.body.entries.has("https://media.example/orphan.png")).toBe(false);
+            await (await s.display()).done();
+            expect(s.body.keys).toHaveBeenCalledTimes(1);
+            expect(s.fetchRequest).not.toHaveBeenCalled();
+        });
+
+        it("整理前の最初の要求でも、保持期限切れや壊れたエントリーは返さずに取り直す", async () => {
+            const s = setup();
+            const corruptUrl = "https://media.example/corrupt.png";
+            s.body.entries.set(s.url, image("expired"));
+            s.meta.entries.set(s.url, metaFor(s.url, 100000 - policy.readableRetainMs));
+            s.body.entries.set(corruptUrl, image("corrupt"));
+            s.meta.entries.set(corruptUrl, new Response("{"));
+            s.fetchRequest.mockImplementation(async () => image("network"));
+            expect(await (await s.display()).response.text()).toBe("network");
+            expect(await (await s.display(corruptUrl)).response.text()).toBe("network");
+            expect(s.fetchRequest).toHaveBeenCalledTimes(2);
+        });
+
+        it("整理が失敗しても画像は表示して保存し、次の要求で整理をやり直す", async () => {
+            const s = setup();
+            s.body.entries.set("https://media.example/orphan.png", image());
+            s.meta.keys.mockRejectedValueOnce(new Error("cache unavailable"));
+            const failed = await s.display();
+            expect(failed.response.status).toBe(200);
+            await failed.done();
+            // The failed reconciliation does not stop the fetched image from being
+            // cached (its commit also drops orphan bodies while making room).
+            expect(s.body.entries.has(s.url)).toBe(true);
+            expect(s.meta.keys).toHaveBeenCalledTimes(2);
+            const second = await s.display();
+            expect(await second.response.text()).toBe("image");
+            await second.done();
+            // The next request retries the reconciliation once.
+            expect(s.meta.keys).toHaveBeenCalledTimes(3);
+            await (await s.display()).done();
+            expect(s.meta.keys).toHaveBeenCalledTimes(3);
+            expect(s.fetchRequest).toHaveBeenCalledTimes(1);
+        });
+
+        it("整理が終わる前の最初の要求にも、整理を待たずにキャッシュから応答する", async () => {
+            const s = setup();
+            s.body.entries.set(s.url, image("cached"));
+            s.meta.entries.set(s.url, metaFor(s.url, 100000));
+            s.body.entries.set("https://media.example/orphan.png", image());
+            const held = createDeferred<void>();
+            const metaKeys = s.meta.keys.getMockImplementation()!;
+            s.meta.keys.mockImplementationOnce(async () => {
+                await held.promise;
+                return metaKeys();
+            });
+
+            const first = await s.display();
+            expect(await first.response.text()).toBe("cached");
+            // The reconciliation is still held, and it stays registered with waitUntil.
+            expect(s.body.entries.has("https://media.example/orphan.png")).toBe(true);
+            held.resolve();
+            await first.done();
+            expect(s.body.entries.has("https://media.example/orphan.png")).toBe(false);
+            expect(s.fetchRequest).not.toHaveBeenCalled();
+        });
+
+        it("整理が終わる前でも、期限切れのエントリーは返さずに取り直して保存する", async () => {
+            const s = setup();
+            s.body.entries.set(s.url, image("expired"));
+            s.meta.entries.set(s.url, metaFor(s.url, 100000 - policy.readableRetainMs));
+            const held = createDeferred<void>();
+            const metaKeys = s.meta.keys.getMockImplementation()!;
+            s.meta.keys.mockImplementationOnce(async () => {
+                await held.promise;
+                return metaKeys();
+            });
+            s.fetchRequest.mockImplementation(async () => image("network"));
+
+            const first = await s.display();
+            expect(await first.response.text()).toBe("network");
+            held.resolve();
+            await first.done();
+            expect(await s.body.entries.get(s.url)?.clone().text()).toBe("network");
+        });
+
+        it("activate で整理した後の要求は、整理をやり直さない", async () => {
+            const s = setup();
+            await s.controller.reconcile();
+            expect(s.body.keys).toHaveBeenCalledTimes(1);
+            s.body.entries.set(s.url, image("cached"));
+            s.meta.entries.set(s.url, metaFor(s.url, 100000));
+            expect(await (await s.display()).response.text()).toBe("cached");
+            expect(s.body.keys).toHaveBeenCalledTimes(1);
+        });
+
+        it("ensureReconciled は未整理のときだけ 1 回実行し、最初の要求で整理済みなら再実行しない", async () => {
+            const s = setup();
+            s.body.entries.set(s.url, image("cached"));
+            s.meta.entries.set(s.url, metaFor(s.url, 100000));
+            s.body.entries.set("https://media.example/orphan.png", image());
+
+            await s.controller.ensureReconciled();
+            expect(s.body.keys).toHaveBeenCalledTimes(1);
+            expect(s.body.entries.has("https://media.example/orphan.png")).toBe(false);
+
+            await s.controller.ensureReconciled();
+            expect(s.body.keys).toHaveBeenCalledTimes(1);
+            expect(await (await s.display()).response.text()).toBe("cached");
+            expect(s.body.keys).toHaveBeenCalledTimes(1);
+        });
+    });
 });
