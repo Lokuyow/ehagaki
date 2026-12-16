@@ -446,6 +446,130 @@ describe('bounded image cache: metadata read counts (recorded, not targets)', ()
     });
 });
 
+describe('bounded image cache: Step 2 metadata index optimization', () => {
+    it('avoids full metadata scans for consecutive puts on a warm index and loads only once after restart', async () => {
+        const policy = { ...SMALL_POLICY, maxEntries: 64, maxReadableBytes: 1024 };
+        const env = setup(policy);
+        const warm = createCacheFrom(env);
+        for (let index = 0; index < 32; index++) {
+            await warm.put(request('existing-' + index), readable(1));
+            env.advance(1);
+        }
+
+        // Warm index: 0 full scans across 8 consecutive saves.
+        env.metadata.resetCalls();
+        json.mockClear();
+        for (let index = 0; index < 8; index++) {
+            await warm.put(request('warm-' + index), readable(1));
+            env.advance(1);
+        }
+        expect(env.metadata.calls.matchAll).toBe(0);
+        expect(env.metadata.calls.keys).toBe(0);
+        expect(json.mock.calls.length).toBe(0);
+        expect(env.bodyNames()).toHaveLength(40);
+
+        // Restarted SW instance with 32 entries: loads once on initial sweep, then 0 scans.
+        const envRestart = setup(policy);
+        const initial = createCacheFrom(envRestart);
+        for (let index = 0; index < 32; index++) {
+            await initial.put(request('existing-' + index), readable(1));
+            envRestart.advance(1);
+        }
+        const restarted = createCacheFrom(envRestart);
+        envRestart.metadata.resetCalls();
+        json.mockClear();
+        for (let index = 0; index < 8; index++) {
+            await restarted.put(request('cold-' + index), readable(1));
+            envRestart.advance(1);
+        }
+        expect(envRestart.metadata.calls.matchAll).toBe(1);
+        expect(envRestart.metadata.calls.keys).toBe(1);
+        expect(json.mock.calls.length).toBe(32);
+        expect(envRestart.bodyNames()).toHaveLength(40);
+    });
+
+    it('completes a 300-image custom emoji batch with 1 initial metadata scan and 0 Response.json calls', async () => {
+        const env = setup(CUSTOM_EMOJI_IMAGE_CACHE_POLICY);
+        const cache = createCacheFrom(env, CUSTOM_EMOJI_IMAGE_CACHE_POLICY);
+        const urls = Array.from({ length: 300 }, (_, index) => IMAGE + 'batch-' + index + '.png');
+        env.metadata.resetCalls();
+        json.mockClear();
+
+        const result = await cacheCustomEmojiImagesBatch({
+            urls,
+            cacheStorage: { open: async () => ({
+                match: (req: Request) => cache.match(req),
+                put: (req: Request, response: unknown) => cache.put(req, response as Response),
+            }) },
+            cacheName: CUSTOM_EMOJI_IMAGE_CACHE_POLICY.bodyName,
+            fetchRequest: async () => new Response(new Uint8Array(4), { headers: { 'Content-Type': 'image/png' } }),
+            createRequest: (url, init) => new Request(url, init),
+            getBaseUrl: url => url,
+            maxImageBytes: CUSTOM_EMOJI_IMAGE_CACHE_POLICY.maxImageBytes,
+            cacheOpaqueImage: async () => false,
+            logger: { warn: () => undefined },
+        });
+
+        expect(result).toEqual({ success: true, cached: 300, failed: 0 });
+        expect(env.body.entries.size).toBe(300);
+        expect(env.metadata.calls.matchAll).toBe(1);
+        expect(env.metadata.calls.keys).toBe(1);
+        expect(json.mock.calls.length).toBe(0);
+    });
+
+    it('keeps index in sync on touch, delete and equal-timestamp replacement without full scans', async () => {
+        const env = setup();
+        const cache = createCacheFrom(env);
+        await cache.put(request('a'), readable(1)); env.advance(1);
+        await cache.put(request('b'), readable(1)); env.advance(1);
+        await cache.put(request('c'), readable(1)); env.advance(1);
+
+        env.metadata.resetCalls();
+        json.mockClear();
+        await matchAndSettle(cache, request('a'));
+        env.advance(1);
+        await cache.put(request('d'), readable(1));
+        expect(env.metadata.calls.matchAll).toBe(0);
+        expect(env.metadata.calls.keys).toBe(0);
+        // match() + touch() each read the single touched entry's metadata.
+        expect(json.mock.calls.length).toBe(2);
+        expect(env.bodyNames()).toEqual(['a', 'c', 'd']);
+
+        await cache.delete(request('c'));
+        env.advance(1);
+        await cache.put(request('e'), readable(1));
+        expect(env.metadata.calls.matchAll).toBe(0);
+        expect(env.bodyNames()).toEqual(['a', 'd', 'e']);
+
+        // Equal-timestamp replacement moves the key to the end just like Cache API put order.
+        await cache.clear();
+        await cache.put(request('x'), readable(1));
+        await cache.put(request('y'), readable(1));
+        await cache.put(request('z'), readable(1));
+        await cache.put(request('x'), readable(1));
+        await cache.put(request('w'), readable(1));
+        expect(env.bodyNames()).toEqual(['w', 'x', 'z']);
+    });
+
+    it('keeps valid metadata when another worker rewrites an entry during reconcile listMetadata', async () => {
+        const env = setup();
+        const oldWorker = createCacheFrom(env);
+        const newWorker = createCacheFrom(env);
+        await newWorker.put(request('a'), readable(1)); env.advance(1);
+        await newWorker.put(request('b'), readable(1)); env.advance(1);
+        await matchAndSettle(oldWorker, request('a')); env.advance(HOUR);
+
+        env.metadata.beforeMatchAllSnapshot = async () => {
+            const key = metadataKey(IMAGE + 'b');
+            await env.metadata.put(key, (await env.metadata.match(key))!);
+        };
+        await newWorker.reconcile();
+        expect((await env.metadataEntries()).map(entry => entry.url)).toEqual(['a', 'b']);
+        expect(await newWorker.match(request('a'))).toBeDefined();
+        expect(await newWorker.match(request('b'))).toBeDefined();
+    });
+});
+
 function createCacheFrom(env: ReturnType<typeof setup>, _policy?: ServiceWorkerImageCachePolicy) {
     return env.createCache();
 }

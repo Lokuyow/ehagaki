@@ -74,6 +74,7 @@ export class ServiceWorkerBoundedImageCache {
     private queue: Promise<unknown> = Promise.resolve();
     private nextSweepAt = 0;
     private reconciliation?: Promise<void>;
+    private metadataIndex: Map<string, ImageMetadata> | null = null;
     private readonly entriesInUse = new Map<string, EntryAccess>();
     private readonly pendingTouches = new Map<string, PendingTouch>();
     private clearVersion = 0;
@@ -121,9 +122,25 @@ export class ServiceWorkerBoundedImageCache {
             const entry = await this.readMetadata(values[index], key.url)
                 ?? await this.readMetadata(await cache.match(key), key.url);
             if (!entry) await cache.delete(key);
-            return entry && this.withPendingAccess(entry);
+            return entry;
         }));
         return entries.filter(entry => entry !== undefined);
+    }
+
+    private setIndexEntry(index: Map<string, ImageMetadata>, entry: ImageMetadata): void {
+        // Re-inserting keeps Map iteration order aligned with Cache API put ordering.
+        index.delete(entry.url);
+        index.set(entry.url, entry);
+    }
+
+    private async ensureMetadataIndex(cache: Cache): Promise<Map<string, ImageMetadata>> {
+        if (this.metadataIndex) return this.metadataIndex;
+        const index = new Map<string, ImageMetadata>();
+        for (const entry of await this.listMetadata(cache)) {
+            index.set(entry.url, entry);
+        }
+        this.metadataIndex = index;
+        return index;
     }
 
     private writeMetadata(cache: Cache, entry: ImageMetadata): Promise<void> {
@@ -131,9 +148,15 @@ export class ServiceWorkerBoundedImageCache {
     }
 
     private async removePair(pair: CachePair, url: string): Promise<boolean> {
-        const deleted = await pair.body.delete(url, { ignoreVary: true });
-        await pair.metadata.delete(metadataKey(url));
-        return deleted;
+        try {
+            const deleted = await pair.body.delete(url, { ignoreVary: true });
+            await pair.metadata.delete(metadataKey(url));
+            this.metadataIndex?.delete(url);
+            return deleted;
+        } catch (error) {
+            this.metadataIndex = null;
+            throw error;
+        }
     }
 
     private access(url: string): EntryAccess {
@@ -186,9 +209,20 @@ export class ServiceWorkerBoundedImageCache {
                 const key = metadataKey(entry.url);
                 const current = await this.readMetadata(await cache.match(key), key);
                 this.pendingTouches.delete(entry.url);
-                if (current?.savedAt === touch.savedAt && touch.accessedAt > current.lastAccessedAt) {
-                    await this.writeMetadata(cache, { ...current, lastAccessedAt: touch.accessedAt });
+                if (!current) {
+                    this.metadataIndex?.delete(entry.url);
+                    return;
                 }
+                if (current.savedAt === touch.savedAt && touch.accessedAt > current.lastAccessedAt) {
+                    const updated = { ...current, lastAccessedAt: touch.accessedAt };
+                    await this.writeMetadata(cache, updated);
+                    if (this.metadataIndex) this.setIndexEntry(this.metadataIndex, updated);
+                } else if (this.metadataIndex) {
+                    this.metadataIndex.set(entry.url, current);
+                }
+            } catch (error) {
+                this.metadataIndex = null;
+                throw error;
             } finally {
                 if (this.pendingTouches.get(entry.url) === touch) this.pendingTouches.delete(entry.url);
             }
@@ -208,16 +242,18 @@ export class ServiceWorkerBoundedImageCache {
         try {
             const pair = await this.open();
             const key = metadataKey(url);
-            const [metadata, response] = await Promise.all([
-                pair.metadata.match(key).then(meta => this.readMetadata(meta, key)),
+            const [rawMetadata, response] = await Promise.all([
+                pair.metadata.match(key),
                 pair.body.match(request),
             ]);
+            const metadata = await this.readMetadata(rawMetadata, key);
             if (access.writing || access.version !== version || this.clearVersion !== clearVersion) return undefined;
             const now = this.now();
             const entry = metadata && this.withPendingAccess(metadata);
+            const corrupt = rawMetadata !== undefined && metadata === undefined;
             const expired = entry !== undefined && expiresAt(entry) <= now;
-            if (registerWork && (expired || now >= this.nextSweepAt)) {
-                if (expired) this.nextSweepAt = 0;
+            if (corrupt || expired) this.nextSweepAt = 0;
+            if (registerWork && (corrupt || expired || now >= this.nextSweepAt)) {
                 registerWork(this.reconcile().catch(() => undefined));
             }
             if (!entry || expired || !response) return undefined;
@@ -235,9 +271,13 @@ export class ServiceWorkerBoundedImageCache {
             const pair = await this.open();
             await this.sweepIfDue(pair);
             const now = this.now();
-            const entry = { url: request.url, size, savedAt: now, lastAccessedAt: now };
-            const existing = (await this.listMetadata(pair.metadata)).filter(item => item.url !== entry.url);
-            for (const victim of selectCacheEvictions(existing.map(forRetention), this.policy, now, forRetention(entry))) {
+            const entry: ImageMetadata = { url: request.url, size, savedAt: now, lastAccessedAt: now };
+            const index = await this.ensureMetadataIndex(pair.metadata);
+            const existing = [];
+            for (const item of index.values()) {
+                if (item.url !== entry.url) existing.push(forRetention(this.withPendingAccess(item)));
+            }
+            for (const victim of selectCacheEvictions(existing, this.policy, now, forRetention(entry))) {
                 await this.remove(pair, victim.url);
             }
             await this.mutate(entry.url, async () => {
@@ -245,8 +285,10 @@ export class ServiceWorkerBoundedImageCache {
                     await this.removePair(pair, entry.url);
                     await pair.body.put(request, response);
                     await this.writeMetadata(pair.metadata, entry);
+                    this.setIndexEntry(index, entry);
                 } catch (error) {
                     this.nextSweepAt = 0;
+                    this.metadataIndex = null;
                     await this.removePair(pair, entry.url).catch(() => undefined);
                     throw error;
                 }
@@ -260,6 +302,7 @@ export class ServiceWorkerBoundedImageCache {
             this.clearVersion++;
             this.clearing = true;
             this.pendingTouches.clear();
+            this.metadataIndex = null;
             try {
                 const deleted = await this.storage.delete(this.policy.bodyName);
                 await this.storage.delete(this.policy.metadataName);
@@ -292,30 +335,42 @@ export class ServiceWorkerBoundedImageCache {
         const now = this.now();
         if (now < this.nextSweepAt) return;
 
+        // Rebuild the index from Cache API on sweep so cross-worker mutations converge.
+        this.metadataIndex = null;
         const bodyRequests = await pair.body.keys();
         const bodyUrls = new Set(bodyRequests.map(request => request.url));
         const entries = await this.listMetadata(pair.metadata);
+        const index = new Map<string, ImageMetadata>();
         const present = [];
         for (const entry of entries) {
-            if (bodyUrls.has(entry.url)) present.push(forRetention(entry));
-            else await pair.metadata.delete(metadataKey(entry.url));
+            if (bodyUrls.has(entry.url)) {
+                index.set(entry.url, entry);
+                present.push(forRetention(this.withPendingAccess(entry)));
+            } else {
+                await pair.metadata.delete(metadataKey(entry.url));
+            }
         }
         const victims = selectCacheEvictions(present, this.policy, now);
         for (const victim of victims) {
             await this.remove(pair, victim.url);
             bodyUrls.delete(victim.url);
+            index.delete(victim.url);
         }
 
         const managed = new Set(entries.map(entry => entry.url));
         const unmanaged = bodyRequests.filter(request => !managed.has(request.url));
         if (!await pair.metadata.match(MIGRATION_KEY)) {
-            await this.adoptLegacyEntries(pair, unmanaged, present.filter(entry => bodyUrls.has(entry.url)), now);
+            const adopted = await this.adoptLegacyEntries(pair, unmanaged, present.filter(entry => bodyUrls.has(entry.url)), now);
+            for (const entry of adopted) {
+                this.setIndexEntry(index, entry);
+            }
             await pair.metadata.put(MIGRATION_KEY, new Response('1'));
         } else {
             for (const url of new Set(unmanaged.map(request => request.url))) {
                 await this.remove(pair, url);
             }
         }
+        this.metadataIndex = index;
         this.nextSweepAt = now + MAINTENANCE_INTERVAL_MS;
     }
 
@@ -324,7 +379,7 @@ export class ServiceWorkerBoundedImageCache {
         requests: Request[],
         retained: Array<ReturnType<typeof forRetention>>,
         now: number,
-    ): Promise<void> {
+    ): Promise<ImageMetadata[]> {
         const variants = new Map<string, Request[]>();
         for (const request of requests.reverse()) {
             const group = variants.get(request.url) ?? [];
@@ -356,6 +411,7 @@ export class ServiceWorkerBoundedImageCache {
             adopted.push({ entry, request, hasVariants: group.length > 1 });
         }
         // Free space from excluded legacy entries before writing new metadata.
+        const persisted: ImageMetadata[] = [];
         for (const { entry, request, hasVariants } of adopted) {
             await this.mutate(entry.url, async () => {
                 if (hasVariants) {
@@ -364,8 +420,16 @@ export class ServiceWorkerBoundedImageCache {
                     if (!response) return;
                     await pair.body.put(request, response);
                 }
-                await this.writeMetadata(pair.metadata, entry);
+                const metadata: ImageMetadata = {
+                    url: entry.url,
+                    size: entry.size,
+                    savedAt: entry.savedAt,
+                    lastAccessedAt: entry.lastAccessedAt,
+                };
+                await this.writeMetadata(pair.metadata, metadata);
+                persisted.push(metadata);
             });
         }
+        return persisted;
     }
 }
