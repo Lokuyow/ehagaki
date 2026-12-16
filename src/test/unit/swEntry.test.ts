@@ -242,6 +242,23 @@ describe('production Service Worker entry: fetch routing', () => {
         expect(await sw.caches.has('ehagaki-custom-emoji-images-v3')).toBe(false);
     });
 
+    it.each([
+        [`${ORIGIN}/`, `${ORIGIN}/?shared=true`],
+        [SCOPE, `${SCOPE}?content=hello`],
+    ])('serves app-entry navigations with a query from the precached index.html (%s)', async (scope, url) => {
+        const sw = await loadServiceWorkerEntry({ scope, manifest: [{ url: 'index.html', revision: 'rev-1' }] });
+        await sw.install().settled();
+        sw.fetch.mockClear();
+        const request = new Request(url);
+        Object.defineProperty(request, 'mode', { value: 'navigate' });
+
+        const fetchEvent = sw.fetchEvent(request, 'document');
+
+        expect(fetchEvent.respondWith).toHaveLength(1);
+        expect(await (await fetchEvent.respondWith[0])!.text()).toBe(`network:${scope}index.html`);
+        expect(sw.fetch).not.toHaveBeenCalled();
+    });
+
     it('leaves ordinary same-origin GET requests to the browser', async () => {
         const sw = await loadServiceWorkerEntry();
 

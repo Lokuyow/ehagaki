@@ -58,6 +58,9 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
     let peakProbes = 0;
     const held = new Map<string, () => void>();
     const requests: Array<{ url: string; bytes: number }> = [];
+    // App-entry navigations with a query string (e.g. `?content=`), which only
+    // reach the network when the worker does not answer them from the precache.
+    const queryNavigations: string[] = [];
 
     const send = (response: ServerResponse, bytes: Buffer, type: string, status = 200) => {
         response.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -65,10 +68,11 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
     };
     const server = createServer((request, response) => {
         if (offline) { request.socket.destroy(); return; }
-        const pathname = new URL(request.url!, 'http://localhost').pathname;
+        const { pathname, search } = new URL(request.url!, 'http://localhost');
         if (!pathname.startsWith(basePath)) { response.writeHead(404).end(); return; }
         let path = pathname.slice(basePath.length);
         if (!path) path = 'index.html';
+        if (path === 'index.html' && search && !search.includes('__WB_REVISION__')) queryNavigations.push(search);
         if (path === 'sw-monitor.html') {
             send(response, Buffer.from('<html><body>SW cache inspection</body></html>'), 'text/html');
             return;
@@ -115,7 +119,7 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
     await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     return {
-        url: `${origin}${basePath}`, entries, probes, requests, held,
+        url: `${origin}${basePath}`, entries, probes, requests, held, queryNavigations,
         get peakProbes() { return peakProbes; },
         update(options: { additions?: boolean; changedHtml?: boolean; fail?: boolean; hold?: boolean } = {}) {
             version++;
@@ -126,6 +130,7 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
             holdProbes = options.hold ?? false;
             peakProbes = 0;
             requests.length = 0;
+            queryNavigations.length = 0;
         },
         release() { holdProbes = false; Array.from(held.values()).forEach((finish) => finish()); },
         setOffline(value: boolean) { offline = value; },
@@ -586,6 +591,56 @@ for (const basePath of ['/ehagaki/', '/'] as const) {
             await startUpdate(reopened);
             await waitForWaiting(reopened);
             expect(fixture.requests).toEqual([]);
+        } finally { await fixture.close(); }
+    });
+
+    test(`${basePath} opens query launches (share target, ?content=) from the precached app shell offline`, async ({ page, context }) => {
+        const fixture = await createFixture(basePath);
+        try {
+            await enterApp(page, fixture.url);
+            fixture.setOffline(true);
+            for (const query of [
+                '?shared=true',
+                '?shared=true&error=processing-error',
+                '?content=offline-launch',
+                'index.html?content=offline-launch',
+            ]) {
+                const launched = await context.newPage();
+                try {
+                    await launched.goto(`${fixture.url}${query}`, { waitUntil: 'domcontentloaded' });
+                    await expect(launched.locator('.tiptap-editor'), query).toBeVisible();
+                    if (query.includes('content=')) {
+                        await expect(launched.locator('.tiptap-editor'), query).toContainText('offline-launch');
+                    }
+                } finally { await launched.close(); }
+            }
+            expect(fixture.queryNavigations).toEqual([]);
+        } finally { await fixture.close(); }
+    });
+
+    test(`${basePath} keeps a ?content= launch on the controlling worker's HTML until the update is applied`, async ({ page, context }) => {
+        const fixture = await createFixture(basePath);
+        const hasChangedHtml = (target: Page) => target.evaluate(
+            () => new XMLSerializer().serializeToString(document).includes('<!-- changed -->'),
+        );
+        try {
+            await enterApp(page, fixture.url);
+            fixture.update({ changedHtml: true });
+            const launched = await context.newPage();
+            await launched.goto(`${fixture.url}?content=version-skew`, { waitUntil: 'domcontentloaded' });
+            await expect(launched.locator('.tiptap-editor')).toContainText('version-skew');
+            // The v1 worker answered the launch; the v2 HTML was not loaded behind its back.
+            expect(fixture.queryNavigations).toEqual([]);
+            expect(await hasChangedHtml(launched)).toBe(false);
+
+            // The navigation still lets the browser find and install v2 as waiting.
+            await launched.waitForFunction(async () => Boolean((await navigator.serviceWorker.getRegistration())?.waiting));
+            await launched.locator('.settings-btn').click();
+            const updateButton = launched.getByRole('button', { name: 'アプリを更新' });
+            await expect(updateButton).toBeEnabled();
+            await Promise.all([launched.waitForNavigation({ waitUntil: 'load' }), updateButton.click()]);
+            await expect(launched.locator('.tiptap-editor')).toBeVisible();
+            expect(await hasChangedHtml(launched)).toBe(true);
         } finally { await fixture.close(); }
     });
 

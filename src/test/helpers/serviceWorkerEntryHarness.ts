@@ -182,6 +182,13 @@ export async function loadServiceWorkerEntry({
     vi.stubGlobal('ExtendableEvent', FakeExtendableEvent);
     vi.stubGlobal('FetchEvent', FakeFetchEvent);
     vi.stubGlobal('self', serviceWorkerGlobal);
+    // In a worker, `new Request('index.html')` resolves against sw.js; Node's does not.
+    const NativeRequest = globalThis.Request;
+    vi.stubGlobal('Request', class extends NativeRequest {
+        constructor(input: RequestInfo | URL, init?: RequestInit) {
+            super(typeof input === 'string' ? new URL(input, location.href).href : input, init);
+        }
+    });
     vi.stubGlobal('location', location);
     vi.stubGlobal('registration', registration);
     vi.stubGlobal('caches', caches);
