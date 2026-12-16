@@ -24,6 +24,11 @@ const cleanupCallbacks: Array<() => void> = [];
 let stopUpdateInstallationWatch: (() => void) | null = null;
 let stopUpdateChecks: (() => void) | null = null;
 
+/**
+ * ページ側で張ったリスナー・タイマー・更新確認を外す（テストと後片付け用）。
+ * ブラウザの SW 登録や useRegisterSW 内部の Workbox は解除しないため、
+ * 本番コードでは start → stop → start のような再登録には使わない。
+ */
 export function stopServiceWorkerRegistration(): void {
     stopUpdateChecks?.();
     stopUpdateChecks = null;
@@ -125,6 +130,8 @@ export function startServiceWorkerRegistration(): void {
 
         configureSwUpdateServiceWorker(register.updateServiceWorker);
         cleanupCallbacks.push(
+            // vite-plugin-pwa は needRefresh を true にしか変えない。false は購読直後の
+            // 初期値で、そのときは登録の現状（未登録なら idle）に合わせる。
             register.needRefresh.subscribe((needRefresh: boolean) => {
                 if (needRefresh) {
                     setSwUpdateStatus("ready");

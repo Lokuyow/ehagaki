@@ -3,6 +3,14 @@ export type SwControlChangeResult = "reloaded" | "stale" | "ignored";
 
 export const DEFAULT_SW_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 
+/** 承認した更新の適用（controllerchange）待ちに関する呼び出し側の設定。 */
+export interface SwUpdateApplyOptions {
+    /** controllerchange を待つ上限。省略時はストアの既定値。 */
+    timeoutMs?: number;
+    /** 上限までに controllerchange が来ず、承認を取り消したときに呼ばれる。 */
+    onTimeout?: () => void;
+}
+
 export function createAcceptedServiceWorkerUpdateReloadController(
     reload: () => void,
     markStale: () => void = () => {},
@@ -130,11 +138,10 @@ export function watchServiceWorkerUpdateInstallation({
                 // still waiting (e.g. v3 fails while v2 is waiting).
                 setStatus(getStatusForServiceWorkerRegistration(registration));
             } else if (status === "installing") {
-                setStatus(
-                    hasWaitingServiceWorker(registration)
-                        ? "ready"
-                        : getStatusForServiceWorkerRegistration(registration),
-                );
+                // This worker is installing even if the registration's
+                // installing attribute has not caught up yet; a waiting worker
+                // still takes precedence.
+                setStatus(hasWaitingServiceWorker(registration) ? "ready" : "installing");
             } else if (status === "ready") {
                 setStatus("ready");
             }

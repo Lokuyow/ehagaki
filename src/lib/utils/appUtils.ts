@@ -8,6 +8,7 @@ import {
   getImageCompressionLevelPreference,
 } from './settingsStorage';
 import { getAppStorage } from '../appStorage';
+import type { SwUpdateApplyOptions } from '../swUpdateDetectionUtils';
 
 // =============================================================================
 // External Dependencies (Injectable for Testing)
@@ -80,15 +81,11 @@ export function initializeSettingsValues(
  * Service Worker更新処理
  */
 export async function handleServiceWorkerRefresh(
-  handleSwUpdate: (options?: {
-    timeoutMs?: number;
-    onTimeout?: () => void;
-  }) => boolean | void | Promise<boolean | void>,
+  handleSwUpdate: (
+    options?: SwUpdateApplyOptions,
+  ) => boolean | void | Promise<boolean | void>,
   setUpdating: (value: boolean) => void,
-  options: {
-    timeoutMs?: number;
-    onTimeout?: () => void;
-  } = {},
+  options: SwUpdateApplyOptions = {},
 ): Promise<void> {
   setUpdating(true);
   try {

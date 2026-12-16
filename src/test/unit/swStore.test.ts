@@ -557,5 +557,91 @@ describe("swStore DB upgrade blocked state", () => {
             vi.advanceTimersByTime(20_000);
             expect(onTimeout).not.toHaveBeenCalled();
         });
+
+        it("タイムアウト後に押し直した更新は、その controllerchange で一度だけ reload する", async () => {
+            vi.useFakeTimers();
+            const reload = vi.fn();
+            vi.stubGlobal("window", { location: { reload } });
+            Reflect.set(serviceWorkerEvents, "controller", {});
+
+            const store = await import("../../stores/swStore.svelte");
+            const bootstrap = await import("../../lib/bootstrap/serviceWorkerBootstrap");
+            const staleStore = await import("../../stores/staleAssetReloadStore.svelte");
+            bootstrap.startServiceWorkerRegistration();
+            cleanups.push(() => bootstrap.stopServiceWorkerRegistration());
+
+            const registration = new FakeRegistration();
+            registration.waiting = new FakeWorker("installed");
+            testState.registerOptions?.onRegistered?.(registration);
+
+            const firstTimeout = vi.fn();
+            await store.handleSwUpdate({ timeoutMs: 15_000, onTimeout: firstTimeout });
+            vi.advanceTimersByTime(15_000);
+            expect(firstTimeout).toHaveBeenCalledOnce();
+
+            const secondTimeout = vi.fn();
+            await expect(
+                store.handleSwUpdate({ timeoutMs: 15_000, onTimeout: secondTimeout }),
+            ).resolves.toBe(true);
+            expect(testState.updateServiceWorker).toHaveBeenCalledTimes(2);
+
+            Reflect.set(serviceWorkerEvents, "controller", {});
+            serviceWorkerEvents.dispatchEvent(new Event("controllerchange"));
+            testState.registerOptions?.onNeedReload?.();
+
+            expect(reload).toHaveBeenCalledOnce();
+            expect(staleStore.staleAssetReloadState.required).toBe(false);
+            vi.advanceTimersByTime(20_000);
+            expect(secondTimeout).not.toHaveBeenCalled();
+            expect(vi.getTimerCount()).toBe(0);
+        });
+
+        it("stop は controllerchange 待ちのタイマーと更新確認のリスナーを外し、承認を取り消す", async () => {
+            const env = await import("../../lib/appRuntimeEnvironment");
+            const prev = env.getAppRuntimeEnvironment();
+            const docTarget = new EventTarget();
+            Object.defineProperty(docTarget, "visibilityState", {
+                configurable: true,
+                get: () => "visible",
+            });
+            const winTarget = new EventTarget();
+            env.configureAppRuntimeEnvironment({
+                runtimeKind: "standalone",
+                serviceWorkerEnabled: true,
+                document: docTarget as unknown as Document,
+                window: winTarget as unknown as Window,
+            });
+            cleanups.push(() => env.configureAppRuntimeEnvironment(prev));
+
+            vi.useFakeTimers();
+            const reload = vi.fn();
+            Reflect.set(serviceWorkerEvents, "controller", {});
+            const store = await import("../../stores/swStore.svelte");
+            const bootstrap = await import("../../lib/bootstrap/serviceWorkerBootstrap");
+            bootstrap.startServiceWorkerRegistration();
+
+            const registration = new FakeRegistration();
+            registration.waiting = new FakeWorker("installed");
+            testState.registerOptions?.onRegistered?.(registration);
+            const onTimeout = vi.fn();
+            await store.handleSwUpdate({ timeoutMs: 15_000, onTimeout });
+            expect(vi.getTimerCount()).toBe(1);
+
+            bootstrap.stopServiceWorkerRegistration();
+            vi.stubGlobal("window", { location: { reload } });
+
+            expect(vi.getTimerCount()).toBe(0);
+            vi.advanceTimersByTime(2 * 60 * 60 * 1000);
+            expect(onTimeout).not.toHaveBeenCalled();
+
+            registration.waiting = null;
+            docTarget.dispatchEvent(new Event("visibilitychange"));
+            winTarget.dispatchEvent(new Event("online"));
+            expect(registration.update).not.toHaveBeenCalled();
+
+            // 承認を取り消したので、外部から来た control change は reload しない。
+            expect(store.handleServiceWorkerControlChange()).toBe("stale");
+            expect(reload).not.toHaveBeenCalled();
+        });
     });
 });

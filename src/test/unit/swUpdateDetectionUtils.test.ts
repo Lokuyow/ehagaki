@@ -211,6 +211,19 @@ describe("swUpdateDetectionUtils", () => {
             expect(setStatus).toHaveBeenLastCalledWith("ready");
         });
 
+        it("registration.installing の更新より先に installing の statechange が来ても installing を通知する", () => {
+            const { registration, setStatus } = createWatchedRegistration();
+            const worker = new MockServiceWorker("parsed");
+            registration.findUpdate(worker);
+            registration.installing = null;
+            setStatus.mockClear();
+
+            worker.setState("installing");
+
+            expect(setStatus).toHaveBeenLastCalledWith("installing");
+            expect(setStatus).not.toHaveBeenCalledWith("idle");
+        });
+
         it("唯一の更新 worker が redundant になったら idle に戻す", () => {
             const { registration, setStatus } = createWatchedRegistration();
             const worker = new MockServiceWorker("installing");

@@ -5,6 +5,7 @@ import {
     getStatusForServiceWorkerRegistration,
     hasWaitingServiceWorker,
     type ServiceWorkerRegistrationLike,
+    type SwUpdateApplyOptions,
     type SwUpdateStatus,
 } from "../lib/swUpdateDetectionUtils";
 import {
@@ -31,10 +32,7 @@ const updateReloadController = createAcceptedServiceWorkerUpdateReloadController
 
 export const DEFAULT_SW_UPDATE_CONTROLLER_CHANGE_TIMEOUT_MS = 15_000;
 
-export interface HandleSwUpdateOptions {
-    timeoutMs?: number;
-    onTimeout?: () => void;
-}
+export type HandleSwUpdateOptions = SwUpdateApplyOptions;
 
 let awaitingControllerChange = false;
 let controllerChangeTimeoutId: ReturnType<typeof setTimeout> | null = null;
