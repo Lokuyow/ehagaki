@@ -5,8 +5,12 @@ import { PrecacheController, PrecacheRoute } from 'workbox-precaching';
 import { Route, Router } from 'workbox-routing';
 import { CacheFirst } from 'workbox-strategies';
 
-import { createFetchEventListener, type ServiceWorkerFetchEventLike } from '../../lib/swListenerUtils';
-import { resolveServiceWorkerFetchRoute } from '../../lib/swRoutingUtils';
+import {
+    createFetchEventListener,
+    type ServiceWorkerFetchEventLike,
+    type ServiceWorkerFetchHandler,
+} from '../../lib/swListenerUtils';
+import { createServiceWorkerFetchRouteResolver } from '../../lib/swRoutingUtils';
 
 // sw.js と同じ順序で、Workbox のルーターの fetch リスナー（先）と eHagaki の
 // fetch リスナー（後）を 1 つの fake の `self` に登録し、fetch イベントの応答者を確かめる。
@@ -36,7 +40,7 @@ function createRequest(url: string, { method = 'GET', destination = 'image' } = 
 
 describe('Workbox ルーターと eHagaki の fetch リスナーの併用', () => {
     let fetchListeners: FetchListener[];
-    let handleFetch: ReturnType<typeof vi.fn<(event: ServiceWorkerFetchEventLike) => Promise<Response | undefined>>>;
+    let handleFetch: ReturnType<typeof vi.fn<ServiceWorkerFetchHandler>>;
 
     function registerWorkboxRouter() {
         const precacheController = new PrecacheController();
@@ -60,10 +64,11 @@ describe('Workbox ルーターと eHagaki の fetch リスナーの併用', () =
     function registerEhagakiListener() {
         fetchListeners.push(createFetchEventListener({
             handleFetch,
-            currentOrigin: origin,
-            isUploadRequest,
-            isProfileImageRequest,
-            resolveServiceWorkerFetchRoute,
+            resolveRoute: createServiceWorkerFetchRouteResolver({
+                currentOrigin: origin,
+                isUploadRequest,
+                isProfileImageRequest,
+            }),
         }));
     }
 

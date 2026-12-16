@@ -3,12 +3,8 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { dispatchServiceWorkerFetchRoute } from '../../lib/swFetchDispatchUtils';
-import { createFetchEventListener, type ServiceWorkerFetchEventLike } from '../../lib/swListenerUtils';
-import {
-    createServiceWorkerFetchRouteResolver,
-    type ResolvedServiceWorkerFetchRoute,
-    type ServiceWorkerFetchRoute,
-} from '../../lib/swRoutingUtils';
+import { createFetchEventListener, type ServiceWorkerFetchHandler } from '../../lib/swListenerUtils';
+import { createServiceWorkerFetchRouteResolver } from '../../lib/swRoutingUtils';
 import { isChannelImageProxyUrl } from '../../lib/swChannelImageCacheUtils';
 import { isUploadMediaImageProxyUrl } from '../../lib/uploadMediaImageUrl';
 
@@ -21,7 +17,7 @@ function createRequest(url: string, { method = 'GET', destination = 'image' } = 
     return request;
 }
 
-describe('SW fetch route deduplication (Step 2)', () => {
+describe('SW fetch のルート判定を 1 回にまとめる', () => {
     afterEach(() => {
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
@@ -47,7 +43,7 @@ describe('SW fetch route deduplication (Step 2)', () => {
         );
 
         const resolveFetchRoute = vi.fn(createServiceWorkerFetchRouteResolver({
-            currentOrigin: () => origin,
+            currentOrigin: origin,
             isUploadRequest,
             isProfileImageRequest,
             isUploadMediaImageRequest,
@@ -62,24 +58,16 @@ describe('SW fetch route deduplication (Step 2)', () => {
             customEmojiImage: 0,
         };
 
-        async function handleFetch(
-            event: ServiceWorkerFetchEventLike,
-            resolvedRoute?: ServiceWorkerFetchRoute,
-            resolvedUrl?: URL,
-        ) {
-            const { route }: ResolvedServiceWorkerFetchRoute = resolvedRoute !== undefined
-                ? { route: resolvedRoute, url: resolvedUrl ?? new URL(event.request.url) }
-                : resolveFetchRoute(event.request);
-
-            return await dispatchServiceWorkerFetchRoute({
+        // sw.js の ServiceWorkerCore.handleFetch と同じく、受け取ったルートだけで振り分ける。
+        const handleFetch = vi.fn<ServiceWorkerFetchHandler>(async (_event, route) =>
+            await dispatchServiceWorkerFetchRoute({
                 route,
                 uploadHandler: async () => { dispatchCounts.upload += 1; return new Response('upload'); },
                 uploadMediaImageHandler: async () => { dispatchCounts.uploadMediaImage += 1; return new Response('upload-media'); },
                 profileImageHandler: async () => { dispatchCounts.profileImage += 1; return new Response('profile'); },
                 channelImageHandler: async () => { dispatchCounts.channelImage += 1; return new Response('channel'); },
                 customEmojiImageHandler: async () => { dispatchCounts.customEmojiImage += 1; return new Response('emoji'); },
-            });
-        }
+            }));
 
         const listener = createFetchEventListener({
             handleFetch,
@@ -128,6 +116,9 @@ describe('SW fetch route deduplication (Step 2)', () => {
             expect(respondWith).toHaveBeenCalledTimes(1);
             expect(resolveFetchRoute).toHaveBeenCalledTimes(1);
             expect(urlParseCount).toBe(1);
+            // handleFetch は、リスナーが判定したルートと解析済み URL をそのまま受け取る。
+            const resolved = resolveFetchRoute.mock.results[0].value;
+            expect(handleFetch).toHaveBeenLastCalledWith(expect.anything(), resolved.route, resolved.url);
             expect(isUploadRequest).toHaveBeenCalledTimes(testCase.expectedPredicates.upload);
             expect(isUploadMediaImageRequest).toHaveBeenCalledTimes(testCase.expectedPredicates.uploadMedia);
             expect(isProfileImageRequest).toHaveBeenCalledTimes(testCase.expectedPredicates.profile);
@@ -141,34 +132,18 @@ describe('SW fetch route deduplication (Step 2)', () => {
             channelImage: 1,
             customEmojiImage: 1,
         });
-
-        // Direct 1-arg fallback handleFetch(event) without pre-resolved route still resolves once.
-        const directRequest = createRequest('https://cdn.example.com/fallback.png');
-        resolveFetchRoute.mockClear();
-        urlParseCount = 0;
-        const directRes = await handleFetch({
-            request: directRequest,
-            respondWith: vi.fn(),
-        });
-        expect(await directRes?.text()).toBe('emoji');
-        expect(resolveFetchRoute).toHaveBeenCalledTimes(1);
-        expect(urlParseCount).toBe(1);
     });
 
-    it('public/sw.js defines fetch route predicates once and forwards resolved route into handleFetch', () => {
+    it('public/sw.js はルートの述語を 1 か所で定義し、handleFetch でルートを判定し直さない', () => {
         const source = readFileSync(resolve('public/sw.js'), 'utf8');
+        const handleFetchStart = source.indexOf('async handleFetch(');
+        const handleFetchBody = source.slice(handleFetchStart, source.indexOf('\n    }', handleFetchStart));
 
-        // Single shared route resolver definition, zero duplicated proxy predicate lambdas
         expect(source.match(/createServiceWorkerFetchRouteResolver\(/g)).toHaveLength(1);
         expect(source.match(/isUploadMediaImageProxyUrl\(/g)).toHaveLength(1);
         expect(source.match(/isChannelImageProxyUrl\(/g)).toHaveLength(1);
-
-        // No direct resolveServiceWorkerFetchRoute calls left in sw.js (uses shared resolver)
         expect(source).not.toContain('resolveServiceWorkerFetchRoute(');
-
-        // Listener forwards resolved route & url to handleFetch while Workbox remains registered first
-        expect(source).toContain('handleFetch: (event, route, url) => serviceWorkerCore.handleFetch(event, route, url)');
-        expect(source).toContain('resolveRoute: resolveFetchRoute');
-        expect(source.search(/^registerRoute\(/m)).toBeLessThan(source.indexOf('registerServiceWorkerEventListeners({'));
+        expect(handleFetchStart).toBeGreaterThan(-1);
+        expect(handleFetchBody).not.toMatch(/resolveFetchRoute|new URL\(/);
     });
 });

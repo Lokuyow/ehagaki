@@ -1,6 +1,6 @@
 import type {
     ResolvedServiceWorkerFetchRoute,
-    ServiceWorkerFetchRoute,
+    ServiceWorkerFetchRouteName,
 } from './swRoutingUtils';
 
 export interface ServiceWorkerLifecycleEventLike {
@@ -36,73 +36,24 @@ export function createActivateEventListener(
 
 export type ServiceWorkerFetchHandler = (
     event: ServiceWorkerFetchEventLike,
-    route?: ServiceWorkerFetchRoute,
-    url?: URL,
+    route: ServiceWorkerFetchRouteName,
+    url: URL,
 ) => Promise<Response | undefined>;
 
-export interface CreateFetchEventListenerWithResolverOptions {
+/**
+ * Builds the Service Worker fetch listener. The route is resolved once here and
+ * passed to `handleFetch` with the parsed URL, so the handler never re-resolves
+ * it and always dispatches the route this listener decided to respond to.
+ */
+export function createFetchEventListener({
+    handleFetch,
+    resolveRoute,
+}: {
     handleFetch: ServiceWorkerFetchHandler;
     resolveRoute: (request: Request) => ResolvedServiceWorkerFetchRoute;
-}
-
-export interface CreateFetchEventListenerWithRouteFnOptions {
-    handleFetch: ServiceWorkerFetchHandler;
-    currentOrigin: string;
-    isUploadRequest: (request: Request, url: URL) => boolean;
-    isProfileImageRequest: (request: Request, url?: URL) => boolean;
-    isChannelImageRequest?: (request: Request, url: URL) => boolean;
-    isUploadMediaImageRequest?: (request: Request, url: URL) => boolean;
-    resolveServiceWorkerFetchRoute: (params: {
-        request: Request;
-        url: URL;
-        currentOrigin: string;
-        isUploadRequest: (request: Request, url: URL) => boolean;
-        isProfileImageRequest: (request: Request, url?: URL) => boolean;
-        isChannelImageRequest?: (request: Request, url: URL) => boolean;
-        isUploadMediaImageRequest?: (request: Request, url: URL) => boolean;
-    }) => ServiceWorkerFetchRoute;
-}
-
-/**
- * Builds the Service Worker fetch listener and forwards the resolved route and
- * parsed URL to `handleFetch` so handled requests do not resolve routes twice.
- */
-export function createFetchEventListener(
-    options: CreateFetchEventListenerWithResolverOptions | CreateFetchEventListenerWithRouteFnOptions,
-) {
-    const { handleFetch } = options;
-
-    if ('resolveRoute' in options) {
-        const { resolveRoute } = options;
-        return (event: ServiceWorkerFetchEventLike) => {
-            const { route, url } = resolveRoute(event.request);
-            if (route) {
-                event.respondWith(handleFetch(event, route, url));
-            }
-        };
-    }
-
-    const {
-        currentOrigin,
-        isUploadRequest,
-        isProfileImageRequest,
-        isChannelImageRequest,
-        isUploadMediaImageRequest,
-        resolveServiceWorkerFetchRoute,
-    } = options;
-
+}) {
     return (event: ServiceWorkerFetchEventLike) => {
-        const url = new URL(event.request.url);
-        const route = resolveServiceWorkerFetchRoute({
-            request: event.request,
-            url,
-            currentOrigin,
-            isUploadRequest,
-            isProfileImageRequest,
-            isChannelImageRequest,
-            isUploadMediaImageRequest,
-        });
-
+        const { route, url } = resolveRoute(event.request);
         if (route) {
             event.respondWith(handleFetch(event, route, url));
         }

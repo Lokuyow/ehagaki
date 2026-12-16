@@ -671,8 +671,9 @@ class RequestHandler {
 // メインのサービスワーカークラス
 // =============================================================================
 
+// fetch のルート判定はここで 1 回だけ組み立て、リスナーで解決したルートを handleFetch に渡す。
 const resolveFetchRoute = createServiceWorkerFetchRouteResolver({
-    currentOrigin: () => ServiceWorkerDependencies.location.origin,
+    currentOrigin: ServiceWorkerDependencies.location.origin,
     isUploadRequest: Utilities.isUploadRequest,
     isProfileImageRequest: Utilities.isProfileImageRequest,
     isUploadMediaImageRequest: (request, url) =>
@@ -773,12 +774,9 @@ class ServiceWorkerCore {
         await this.databaseUpgradeController.requestUpgrade();
     }
 
-    // フェッチイベント処理を修正
-    async handleFetch(event, resolvedRoute = undefined, resolvedUrl = undefined) {
+    // route と url は fetch リスナーが resolveFetchRoute で解決したもの（判定し直さない）
+    async handleFetch(event, route, url) {
         const registerWork = (work) => event.waitUntil(work);
-        const { route, url } = resolvedRoute !== undefined
-            ? { route: resolvedRoute, url: resolvedUrl ?? new URL(event.request.url) }
-            : resolveFetchRoute(event.request);
 
         logServiceWorkerFetchRoute({
             route,

@@ -1,10 +1,11 @@
-export type ServiceWorkerFetchRoute =
+export type ServiceWorkerFetchRouteName =
     | 'upload'
     | 'profile-image'
     | 'channel-image'
     | 'upload-media-image'
-    | 'custom-emoji-image'
-    | null;
+    | 'custom-emoji-image';
+
+export type ServiceWorkerFetchRoute = ServiceWorkerFetchRouteName | null;
 
 export interface ResolveServiceWorkerFetchRouteParams {
     request: Pick<Request, 'method' | 'destination'>;
@@ -17,7 +18,7 @@ export interface ResolveServiceWorkerFetchRouteParams {
 }
 
 export interface ServiceWorkerFetchRouteMatcherConfig {
-    currentOrigin: string | (() => string);
+    currentOrigin: string;
     isUploadRequest: (request: Request, url: URL) => boolean;
     isProfileImageRequest: (request: Request, url?: URL) => boolean;
     isChannelImageRequest?: (request: Request, url: URL) => boolean;
@@ -62,21 +63,18 @@ export function resolveServiceWorkerFetchRoute({
 }
 
 /**
- * Creates a single-pass fetch route resolver so fetch listeners and fallback
- * callers share one predicate configuration without re-parsing the request URL.
+ * Binds the route predicates once and returns a resolver that parses the request
+ * URL a single time, returning it with the route for the fetch handler to reuse.
  */
 export function createServiceWorkerFetchRouteResolver(
     config: ServiceWorkerFetchRouteMatcherConfig,
 ): (request: Request, url?: URL) => ResolvedServiceWorkerFetchRoute {
     return (request: Request, url?: URL): ResolvedServiceWorkerFetchRoute => {
         const parsedUrl = url ?? new URL(request.url);
-        const currentOrigin = typeof config.currentOrigin === 'function'
-            ? config.currentOrigin()
-            : config.currentOrigin;
         const route = resolveServiceWorkerFetchRoute({
             request,
             url: parsedUrl,
-            currentOrigin,
+            currentOrigin: config.currentOrigin,
             isUploadRequest: config.isUploadRequest,
             isProfileImageRequest: config.isProfileImageRequest,
             isChannelImageRequest: config.isChannelImageRequest,

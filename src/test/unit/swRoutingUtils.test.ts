@@ -99,12 +99,12 @@ describe('swRoutingUtils', () => {
     });
 
     it('createServiceWorkerFetchRouteResolver は 1 回の URL 解析で route と url を返し優先順位を保つ', () => {
-        let origin = 'https://example.com';
+
         const isProfileImageRequest = vi.fn(
             (request: Request, url?: URL) => request.method === 'GET' && url?.searchParams.get('profile') === 'true',
         );
         const resolveRoute = createServiceWorkerFetchRouteResolver({
-            currentOrigin: () => origin,
+            currentOrigin: 'https://example.com',
             isUploadRequest: (request, url) => request.method === 'POST' && url.pathname.endsWith('/upload'),
             isProfileImageRequest,
             isUploadMediaImageRequest: (request, url) =>
@@ -119,11 +119,14 @@ describe('swRoutingUtils', () => {
         expect(profileRes.url.pathname).toBe('/icon.svg');
         expect(isProfileImageRequest.mock.calls[0][1]).toBe(profileRes.url);
 
-        origin = 'https://alt.example.com';
-        const uploadRes = resolveRoute(new Request('https://alt.example.com/upload', { method: 'POST' }));
+        const uploadRes = resolveRoute(new Request('https://example.com/upload', { method: 'POST' }));
         expect(uploadRes.route).toBe('upload');
 
-        const apiRes = resolveRoute(new Request('https://alt.example.com/api/data'));
+        // 外部オリジンの POST は upload にしない（同一オリジン条件を保つ）
+        const crossOriginUpload = resolveRoute(new Request('https://cdn.example.com/upload', { method: 'POST' }));
+        expect(crossOriginUpload.route).toBeNull();
+
+        const apiRes = resolveRoute(new Request('https://example.com/api/data'));
         expect(apiRes.route).toBeNull();
     });
 });
