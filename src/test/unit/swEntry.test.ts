@@ -141,43 +141,76 @@ describe('production Service Worker entry: activate', () => {
         ]);
     });
 
-    it('still claims clients when every image cache reconcile fails', async () => {
+    it('activates without reconciling image caches or opening IndexedDB', async () => {
         const sw = await loadServiceWorkerEntry();
-        const open = sw.caches.open.getMockImplementation()!;
-        sw.caches.open.mockImplementation(async (name: string) => {
-            if (/upload-media|channel|profile|emoji/.test(name)) {
-                throw new Error(`cache unavailable: ${name}`);
-            }
-            return await open(name);
-        });
+        const client = sameOriginClient();
+        sw.clientList.push(client);
 
         const results = await sw.activate().settled();
 
         expect(results.every((result) => result.status === 'fulfilled')).toBe(true);
         expect(sw.clients.claim).toHaveBeenCalledTimes(1);
-        expect(sw.logger.error).toHaveBeenCalledWith('チャンネル画像キャッシュ整合処理エラー:', expect.any(Error));
-        expect(sw.logger.warn).toHaveBeenCalledWith('画像キャッシュの整理に失敗:', expect.any(Error));
+        const openedCaches = sw.caches.open.mock.calls.map(([name]) => name);
+        expect(openedCaches.filter((name) => /upload-media|channel|profile|emoji/.test(name))).toEqual([]);
+        expect(await sw.indexedDB.databases()).toEqual([]);
+        expect(client.postMessage).not.toHaveBeenCalledWith({ type: EHAGAKI_DB_CAPABILITY_PROBE });
     });
 
-    it('rejects activation work before claiming when the precache activation fails', async () => {
+    it('still removes legacy caches and claims clients when the precache activation fails', async () => {
         const sw = await loadServiceWorkerEntry({ manifest: [{ url: 'index.html', revision: 'rev-1' }] });
         await sw.install().settled();
+        await sw.caches.open('ehagaki-cache-v1.0.0');
         const open = sw.caches.open.getMockImplementation()!;
         sw.caches.open.mockImplementation(async (name: string) => {
             if (name.includes('precache')) throw new Error('precache unavailable');
             return await open(name);
         });
 
-        const activate = sw.activate();
-        const results = await activate.settled();
+        await sw.activate().settled();
 
-        // Current behavior: the eHagaki activate promise rejects and clients are
-        // not claimed. The browser still activates the worker.
-        expect(results.some((result) => result.status === 'rejected')).toBe(true);
-        expect(sw.clients.claim).not.toHaveBeenCalled();
+        // Workbox registers its own rejected waitUntil for the failed precache step;
+        // the eHagaki steps after it still run.
+        expect(await sw.caches.keys()).not.toContain('ehagaki-cache-v1.0.0');
+        expect(sw.clients.claim).toHaveBeenCalledTimes(1);
+        expect(sw.logger.error).toHaveBeenCalledWith('SW activate step failed:', 'cleanupOldCaches', expect.any(Error));
     });
 
-    it('requests the IndexedDB upgrade after claiming and completes it when every client reports support', async () => {
+    it('reconciles image caches on a same-origin request after activation, reporting failures without blocking', async () => {
+        const sw = await loadServiceWorkerEntry();
+        await sw.activate().settled();
+        const open = sw.caches.open.getMockImplementation()!;
+        sw.caches.open.mockImplementation(async (name: string) => {
+            if (/upload-media|channel|profile|emoji/.test(name)) throw new Error(`cache unavailable: ${name}`);
+            return await open(name);
+        });
+        const failedPort = createMessagePort();
+        const crossOriginPort = createMessagePort();
+        const retryPort = createMessagePort();
+
+        await sw.message({
+            data: { type: 'EHAGAKI_SW_RECONCILE_CACHES' },
+            source: createFakeWindowClient('evil', 'https://evil.example/ehagaki/'),
+            ports: [crossOriginPort],
+        }).settled();
+        const failed = await sw.message({
+            data: { type: 'EHAGAKI_SW_RECONCILE_CACHES' },
+            source: sameOriginClient(),
+            ports: [failedPort],
+        }).settled();
+        sw.caches.open.mockImplementation(open);
+        await sw.message({
+            data: { type: 'EHAGAKI_SW_RECONCILE_CACHES' },
+            source: sameOriginClient(),
+            ports: [retryPort],
+        }).settled();
+
+        expect(crossOriginPort.postMessage).not.toHaveBeenCalled();
+        expect(failed.every((result) => result.status === 'fulfilled')).toBe(true);
+        expect(failedPort.postMessage).toHaveBeenCalledWith({ ok: false });
+        expect(retryPort.postMessage).toHaveBeenCalledWith({ ok: true });
+    });
+
+    it('runs the IndexedDB upgrade when a page requests it and completes it when every client reports support', async () => {
         const sw = await loadServiceWorkerEntry();
         const client = sameOriginClient();
         sw.clientList.push(client);
@@ -191,12 +224,10 @@ describe('production Service Worker entry: activate', () => {
             });
         });
 
-        const results = await sw.activate().settled();
+        // The message event's waitUntil keeps the worker alive until the upgrade settles.
+        const results = await sw.message({ data: { type: EHAGAKI_DB_UPGRADE_REQUEST }, source: client }).settled();
 
         expect(results.every((result) => result.status === 'fulfilled')).toBe(true);
-        expect(sw.clients.claim.mock.invocationCallOrder[0])
-            .toBeLessThan(client.postMessage.mock.invocationCallOrder[0]);
-        expect(client.postMessage).toHaveBeenCalledWith({ type: EHAGAKI_DB_CAPABILITY_PROBE });
         expect(client.postMessage).toHaveBeenCalledWith({ type: EHAGAKI_DB_UPGRADE_COMPLETE });
         const databases = await sw.indexedDB.databases();
         expect(databases).toContainEqual({ name: EHAGAKI_DB_NAME, version: EHAGAKI_DB_NATIVE_VERSION });
@@ -205,10 +236,8 @@ describe('production Service Worker entry: activate', () => {
     it('does not upgrade IndexedDB to the native version when no client can confirm support', async () => {
         const sw = await loadServiceWorkerEntry();
 
-        await sw.activate().settled();
+        await sw.message({ data: { type: EHAGAKI_DB_UPGRADE_REQUEST }, source: sameOriginClient() }).settled();
 
-        // Activation work may open the database unversioned (native version 1,
-        // already the final schema); only the confirmed upgrade bumps it.
         const databases = await sw.indexedDB.databases();
         expect(databases.every((database) => database.version! < EHAGAKI_DB_NATIVE_VERSION)).toBe(true);
     });

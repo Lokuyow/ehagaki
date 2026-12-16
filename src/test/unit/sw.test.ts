@@ -797,59 +797,104 @@ describe('Service Worker Tests', () => {
             expect(ctx.clients.claim).toHaveBeenCalled();
         });
 
-        it('runs precache activation, cache reconciles, claim, and DB upgrade probe during activate', async () => {
-            const activatePrecache = vi.fn(async () => ({ deletedURLs: [] }));
-            const precacheController: ServiceWorkerPrecacheController = {
-                getURLsToCacheKeys: () => new Map(),
-                getIntegrityForCacheKey: () => undefined,
-                activate: activatePrecache,
-                strategy: {
-                    cacheName: 'workbox-precache-v2-https://example.com/',
-                    handleAll: () => [Promise.resolve(new Response()), Promise.resolve()],
-                },
-            };
-            const withPrecache = createCoreTestContext({ precacheController });
-            const client = withPrecache.clientList[0];
+        it('activates with only the precache version switch and claim, leaving cache reconcile and the DB upgrade out', async () => {
+            const client = ctx.clientList[0];
+
+            await ctx.core.handleActivate({});
+
+            expect(ctx.deps.precacheController.activate).toHaveBeenCalledTimes(1);
+            expect(ctx.clients.claim).toHaveBeenCalledTimes(1);
+            expect(client.postMessage).not.toHaveBeenCalledWith({ type: EHAGAKI_DB_CAPABILITY_PROBE });
+            expect(ctx.openSpy).not.toHaveBeenCalled();
+            const openedCaches = ctx.caches.open.mock.calls.map(([name]) => name);
+            expect(openedCaches.filter((name) => /upload-media|channel|profile|emoji/.test(name))).toEqual([]);
+            expect(ctx.console.log).toHaveBeenCalledWith('SW activate steps', expect.objectContaining({
+                timings: [
+                    expect.objectContaining({ step: 'cleanupOldCaches', ok: true }),
+                    expect.objectContaining({ step: 'claimClients', ok: true }),
+                ],
+            }));
+        });
+
+        it('still removes legacy caches and claims clients when the precache activation fails', async () => {
+            const failing = createEmptyPrecacheController();
+            failing.activate = vi.fn(async () => { throw new Error('precache unavailable'); });
+            const withFailure = createCoreTestContext({ precacheController: failing });
+            await withFailure.caches.open('ehagaki-cache-1.2.0');
+
+            await withFailure.core.handleActivate({});
+
+            expect(withFailure.caches.delete).toHaveBeenCalledWith('ehagaki-cache-1.2.0');
+            expect(withFailure.clients.claim).toHaveBeenCalledTimes(1);
+            expect(withFailure.console.error).toHaveBeenCalledWith(
+                'SW activate step failed:',
+                'cleanupOldCaches',
+                expect.any(Error),
+            );
+        });
+
+        it('runs the requested DB upgrade inside the message handling and completes it when clients report support', async () => {
+            const client = ctx.clientList[0];
             client.postMessage.mockImplementation((message: unknown) => {
-                const msg = message as { type?: string } | undefined;
-                if (msg?.type !== EHAGAKI_DB_CAPABILITY_PROBE) return;
+                if ((message as { type?: string } | undefined)?.type !== EHAGAKI_DB_CAPABILITY_PROBE) return;
                 queueMicrotask(() => {
-                    void withPrecache.core.handleMessage({
-                        data: {
-                            type: EHAGAKI_DB_CAPABILITY_REPORT,
-                            supportedNativeVersion: INDEXEDDB_VERSION,
-                        },
+                    void ctx.core.handleMessage({
+                        data: { type: EHAGAKI_DB_CAPABILITY_REPORT, supportedNativeVersion: INDEXEDDB_VERSION },
                         source: client,
                         waitUntil: vi.fn(),
                     });
                 });
             });
 
-            await withPrecache.core.handleActivate({});
+            await ctx.core.handleMessage({
+                data: { type: EHAGAKI_DB_UPGRADE_REQUEST },
+                source: client,
+                waitUntil: vi.fn(),
+            });
 
-            expect(activatePrecache).toHaveBeenCalledTimes(1);
-            expect(withPrecache.clients.claim).toHaveBeenCalledTimes(1);
-            expect(client.postMessage).toHaveBeenCalledWith({ type: EHAGAKI_DB_CAPABILITY_PROBE });
+            // handleMessage settles only after the upgrade, so the worker stays alive for it.
             expect(client.postMessage).toHaveBeenCalledWith({ type: EHAGAKI_DB_UPGRADE_COMPLETE });
         });
 
-        it('still claims clients when image cache reconciles fail during activate', async () => {
-            const originalOpen = ctx.caches.open;
-            ctx.caches.open = vi.fn(async (name: string) => {
-                if (/upload-media|channel|profile|emoji/.test(name)) {
-                    throw new Error(`cache error: ${name}`);
-                }
+        it('reconciles the deferred caches for same-origin requests and retries failed caches next time', async () => {
+            const client = ctx.clientList[0];
+            const originalOpen = ctx.caches.open.getMockImplementation()!;
+            ctx.caches.open.mockImplementation(async (name: string) => {
+                if (name.includes('channel')) throw new Error(`cache error: ${name}`);
                 return await originalOpen(name);
-            }) as unknown as typeof ctx.caches.open;
+            });
+            const failedPort = createTypedMessagePort();
+            const crossOriginPort = createTypedMessagePort();
+            const retryPort = createTypedMessagePort();
 
-            await ctx.core.handleActivate({});
+            await ctx.core.handleMessage({
+                data: { type: 'EHAGAKI_SW_RECONCILE_CACHES' },
+                source: createTypedWindowClient('evil', 'https://evil.example/'),
+                ports: [crossOriginPort],
+                waitUntil: vi.fn(),
+            });
+            await ctx.core.handleMessage({
+                data: { type: 'EHAGAKI_SW_RECONCILE_CACHES' },
+                source: client,
+                ports: [failedPort],
+                waitUntil: vi.fn(),
+            });
+            ctx.caches.open.mockImplementation(originalOpen);
+            await ctx.core.handleMessage({
+                data: { type: 'EHAGAKI_SW_RECONCILE_CACHES' },
+                source: client,
+                ports: [retryPort],
+                waitUntil: vi.fn(),
+            });
 
-            expect(ctx.clients.claim).toHaveBeenCalledTimes(1);
-            expect(ctx.console.warn).toHaveBeenCalledWith('画像キャッシュの整理に失敗:', expect.any(Error));
+            expect(crossOriginPort.postMessage).not.toHaveBeenCalled();
+            expect(failedPort.postMessage).toHaveBeenCalledWith({ ok: false });
             expect(ctx.console.error).toHaveBeenCalledWith(
-                'チャンネル画像キャッシュ整合処理エラー:',
+                'SW deferred cache reconcile failed:',
+                'channelImages',
                 expect.any(Error),
             );
+            expect(retryPort.postMessage).toHaveBeenCalledWith({ ok: true });
         });
 
         it('should handle fetch event for upload', async () => {

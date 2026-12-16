@@ -177,4 +177,77 @@ describe('Service Worker image cache retention', () => {
         await cache.put(request('image'), readable(4));
         expect(await cache.match(request('image'))).toBeDefined();
     });
+
+    describe('activate で整理しなかった場合の遅延整理（#706 の安全網）', () => {
+        async function seedLegacyAndOverLimit(body: MemoryCache) {
+            // Legacy bodies without metadata, more than maxEntries, one too large.
+            for (const name of ['a', 'b', 'c', 'd']) await body.put(request(name), readable(1));
+            await body.put(request('too-large'), readable(5));
+        }
+        const urls = async (cache: MemoryCache) => (await cache.keys()).map(key => key.url).sort();
+
+        it('最初の match から登録した整理は、activate の reconcile と同じ状態に収束する', async () => {
+            const eager = setup();
+            await seedLegacyAndOverLimit(eager.body);
+            await eager.createCache().reconcile();
+
+            const lazy = setup();
+            await seedLegacyAndOverLimit(lazy.body);
+            const cache = lazy.createCache();
+            const sweeps = vi.spyOn(lazy.body, 'keys');
+            const background: Promise<unknown>[] = [];
+            await Promise.all([
+                cache.match(request('a'), work => background.push(work)),
+                cache.match(request('d'), work => background.push(work)),
+            ]);
+            // Concurrent first lookups share one reconciliation.
+            expect(background).toHaveLength(2);
+            await Promise.all(background);
+            expect(sweeps).toHaveBeenCalledOnce();
+
+            expect(await urls(lazy.body)).toEqual(await urls(eager.body));
+            expect(await urls(lazy.metadata)).toEqual(await urls(eager.metadata));
+            expect(await lazy.body.keys()).toHaveLength(3);
+
+            // The next lookup in the maintenance interval does not sweep again.
+            const later: Promise<unknown>[] = [];
+            await cache.match(request('zzz'), work => later.push(work));
+            expect(later).toHaveLength(0);
+        });
+
+        it('整理の前でも、期限切れや壊れたメタデータのエントリーは返さない', async () => {
+            const { createCache, metadata, advance } = setup();
+            const writer = createCache();
+            await writer.reconcile();
+            await writer.put(request('expired'), opaque());
+            await writer.put(request('corrupt'), readable(1));
+            const corruptKey = (await metadata.keys()).find(key => key.url.includes(encodeURIComponent(request('corrupt').url)))!;
+            await metadata.put(corruptKey, new Response('{'));
+            advance(OPAQUE_CACHE_RETENTION_MS);
+
+            // A new worker instance has not reconciled anything yet.
+            const fresh = createCache();
+            await expect(fresh.match(request('expired'))).resolves.toBeUndefined();
+            await expect(fresh.match(request('corrupt'))).resolves.toBeUndefined();
+        });
+
+        it('整理が途中で止まっても、次の機会にやり直して同じ状態に収束する', async () => {
+            const eager = setup();
+            await seedLegacyAndOverLimit(eager.body);
+            await eager.createCache().reconcile();
+
+            const interrupted = setup();
+            await seedLegacyAndOverLimit(interrupted.body);
+            vi.spyOn(interrupted.body, 'delete').mockRejectedValueOnce(new Error('worker stopped'));
+            await expect(interrupted.createCache().reconcile()).rejects.toThrow('worker stopped');
+            // A restarted worker starts from nextSweepAt = 0 and sweeps on first use.
+            const restarted = interrupted.createCache();
+            const background: Promise<unknown>[] = [];
+            await restarted.match(request('a'), work => background.push(work));
+            expect(background).toHaveLength(1);
+            await Promise.all(background);
+            expect(await urls(interrupted.body)).toEqual(await urls(eager.body));
+            expect(await urls(interrupted.metadata)).toEqual(await urls(eager.metadata));
+        });
+    });
 });

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
 import { createServer, type ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -11,6 +11,8 @@ import { EHAGAKI_DB_NAME } from '../../lib/storage/ehagakiDbConstants';
 import type { runJsonlImportWorkerProbe } from './jsonlImportWorkerProbe';
 import { CUSTOM_EMOJI_IMAGE_CACHE_POLICY, PROFILE_IMAGE_CACHE_POLICY } from '../../lib/swImageCachePolicy';
 import { restoreMentionDraftFixture, saveMentionDraftFixture } from './mentionAvatarDraftFixture';
+import { UPLOAD_MEDIA_IMAGE_CACHE_NAME } from '../../lib/uploadMediaImageCachePolicy';
+import { CHANNEL_IMAGE_CACHE_NAME } from '../../lib/swChannelImageCacheUtils';
 
 const manifestPattern = /\[\{"revision":(?:null|"[^"]*"),"url":"[^"]+"\}(?:,\{"revision":(?:null|"[^"]*"),"url":"[^"]+"\})*\]/;
 interface Entry { url: string; revision: string | null }
@@ -58,6 +60,7 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
     let peakProbes = 0;
     const held = new Map<string, () => void>();
     const requests: Array<{ url: string; bytes: number }> = [];
+    let swRequests = 0;
     // App-entry navigations with a query string (e.g. `?content=`), which only
     // reach the network when the worker does not answer them from the precache.
     const queryNavigations: string[] = [];
@@ -83,6 +86,7 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
             return;
         }
         if (path === 'sw.js') {
+            swRequests++;
             const manifest = entries.map((entry) => ({ ...entry }));
             if (legacy) for (const entry of manifest) {
                 if (HASHED_PRECACHE_ASSET_PATTERN.test(entry.url)) {
@@ -120,6 +124,7 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     return {
         url: `${origin}${basePath}`, entries, probes, requests, held, queryNavigations,
+        get swRequests() { return swRequests; },
         get peakProbes() { return peakProbes; },
         update(options: { additions?: boolean; changedHtml?: boolean; fail?: boolean; hold?: boolean } = {}) {
             version++;
@@ -130,6 +135,7 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
             holdProbes = options.hold ?? false;
             peakProbes = 0;
             requests.length = 0;
+            swRequests = 0;
             queryNavigations.length = 0;
         },
         release() { holdProbes = false; Array.from(held.values()).forEach((finish) => finish()); },
@@ -505,6 +511,145 @@ for (const basePath of ['/ehagaki/', '/'] as const) {
         }
     });
 
+    // #706 safety net: whatever point the reconciliation runs at, each image
+    // cache must end up in the same reconciled state after an update. The
+    // timings are recorded for comparison only; no threshold is asserted.
+    test(`${basePath} reconciles every image cache after an update and records activate timing`, async ({ page, context }, testInfo) => {
+        // Seeding and reconciling several hundred entries is slow in Firefox.
+        test.setTimeout(90_000);
+        const fixture = await createFixture(basePath);
+        try {
+            await enterApp(page, fixture.url);
+            const monitor = await context.newPage();
+            await monitor.goto(`${fixture.url}sw-monitor.html`);
+            const legacyExtra = 40;
+            const orphanCount = 64;
+            const seeded = await monitor.evaluate(async ({ policies, legacyExtra, uploadName, channelName, orphanCount }) => {
+                const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="3" height="3"/>';
+                const put = async (cacheName: string, prefix: string, count: number) => {
+                    const cache = await caches.open(cacheName);
+                    await Promise.all(Array.from({ length: count }, (_, index) => cache.put(
+                        new URL(`${prefix}-${index}.svg`, location.href).href,
+                        new Response(svg, { headers: { 'Content-Type': 'image/svg+xml' } }),
+                    )));
+                    return (await cache.keys()).length;
+                };
+                const counts: Record<string, number> = {};
+                for (const policy of policies) {
+                    // Bodies without metadata take the legacy adoption path (the slowest one).
+                    await caches.delete(policy.metadataName);
+                    counts[policy.bodyName] = await put(policy.bodyName, `legacy-${policy.bodyName}`,
+                        policy.maxEntries + legacyExtra);
+                }
+                counts[uploadName] = await put(uploadName, 'upload-orphan', orphanCount);
+                counts[channelName] = await put(channelName, 'channel-orphan', orphanCount);
+                return counts;
+            }, {
+                policies: [PROFILE_IMAGE_CACHE_POLICY, CUSTOM_EMOJI_IMAGE_CACHE_POLICY],
+                legacyExtra,
+                uploadName: UPLOAD_MEDIA_IMAGE_CACHE_NAME,
+                channelName: CHANNEL_IMAGE_CACHE_NAME,
+                orphanCount,
+            });
+            expect(seeded[PROFILE_IMAGE_CACHE_POLICY.bodyName]).toBe(PROFILE_IMAGE_CACHE_POLICY.maxEntries + legacyExtra);
+
+            fixture.update();
+            await startUpdate(page);
+            await waitForWaiting(page);
+            await monitor.evaluate(async () => {
+                // This page's registration object can still report the new worker as installing.
+                const registration = await navigator.serviceWorker.getRegistration();
+                const worker = registration?.waiting ?? registration?.installing;
+                if (!worker) throw new Error('missing updated worker');
+                const times: Record<string, number> = {};
+                Reflect.set(window, '__activateTimes', times);
+                worker.addEventListener('statechange', () => { times[worker.state] = Date.now(); });
+                if (worker.state === 'installing') {
+                    await new Promise<void>(installed => worker.addEventListener('statechange', () => {
+                        if (worker.state === 'installed') installed();
+                    }));
+                }
+            });
+            // Per-step timings that the worker logs (Chromium exposes worker consoles).
+            const activateSteps: Promise<unknown>[] = [];
+            const collectSteps = (message: ConsoleMessage) => {
+                if (message.text().startsWith('SW activate steps')) {
+                    activateSteps.push(message.args()[1]?.jsonValue().catch(() => null) ?? Promise.resolve(null));
+                }
+            };
+            context.on('console', collectSteps);
+            await page.addInitScript(() => {
+                document.addEventListener('DOMContentLoaded', () => {
+                    document.documentElement.dataset.testDomContentLoadedAt = String(Date.now());
+                }, { once: true });
+            });
+            const clickedAt = Date.now();
+            await Promise.all([
+                page.waitForNavigation({ waitUntil: 'load' }),
+                page.getByRole('button', { name: 'アプリを更新' }).click(),
+            ]);
+            // Firefox can leave page.evaluate pending on the reloaded document, so
+            // read the timestamp written by the init script through a locator.
+            const domContentLoadedAt = Number(await page.locator('html').getAttribute('data-test-dom-content-loaded-at'));
+            await monitor.waitForFunction(() => Boolean(Reflect.get(window, '__activateTimes')?.activated));
+            const times = await monitor.evaluate(() => Reflect.get(window, '__activateTimes') as Record<string, number>);
+
+            const state = () => monitor.evaluate(async ({ policies, uploadName, channelName }) => {
+                const count = async (name: string) => (await (await caches.open(name)).keys()).length;
+                const bounded = [];
+                for (const policy of policies) {
+                    bounded.push({
+                        bodies: await count(policy.bodyName),
+                        metadata: await count(policy.metadataName),
+                        maxEntries: policy.maxEntries,
+                    });
+                }
+                return { bounded, upload: await count(uploadName), channel: await count(channelName) };
+            }, {
+                policies: [PROFILE_IMAGE_CACHE_POLICY, CUSTOM_EMOJI_IMAGE_CACHE_POLICY],
+                uploadName: UPLOAD_MEDIA_IMAGE_CACHE_NAME,
+                channelName: CHANNEL_IMAGE_CACHE_NAME,
+            });
+            // The reconciliation now runs after activate, when the reloaded page
+            // asks the new controller for deferred maintenance after load.
+            await expect.poll(async () => {
+                const current = await state();
+                return {
+                    bounded: current.bounded.map(cache => cache.bodies <= cache.maxEntries
+                        // One extra metadata entry records the completed legacy migration.
+                        && cache.metadata === cache.bodies + 1),
+                    upload: current.upload,
+                    channel: current.channel,
+                };
+            }, { timeout: 15_000 }).toEqual({ bounded: [true, true], upload: 0, channel: 0 });
+
+            const metrics = {
+                basePath,
+                browser: testInfo.project.name,
+                seeded,
+                activatingToActivatedMs: times.activated - times.activating,
+                clickToActivatedMs: times.activated - clickedAt,
+                clickToDomContentLoadedMs: domContentLoadedAt - clickedAt,
+                activateSteps: await (async () => {
+                    const steps = (await Promise.all(activateSteps))[0] as
+                        { startedAt: number; endedAt: number; timings: unknown[] } | null | undefined;
+                    return steps ? {
+                        activatingToHandlerStartMs: steps.startedAt - times.activating,
+                        handlerMs: steps.endedAt - steps.startedAt,
+                        handlerEndToActivatedMs: times.activated - steps.endedAt,
+                        timings: steps.timings,
+                    } : null;
+                })(),
+                finalState: await state(),
+            };
+            context.off('console', collectSteps);
+            await testInfo.attach('activate-metrics', { contentType: 'application/json', body: JSON.stringify(metrics) });
+            console.log('[sw-activate-metrics]', JSON.stringify(metrics));
+        } finally {
+            await fixture.close();
+        }
+    });
+
     test(`${basePath} loads the production JSONL verifier Worker online and offline`, async ({page}) => {
         const fixture = await createFixture(basePath);
         try {
@@ -592,6 +737,91 @@ for (const basePath of ['/ehagaki/', '/'] as const) {
             await waitForWaiting(reopened);
             expect(fixture.requests).toEqual([]);
         } finally { await fixture.close(); }
+    });
+
+    test(`${basePath} detects a newly deployed Service Worker on visibilitychange after cooldown without auto-reloading`, async ({ page }) => {
+        const fixture = await createFixture(basePath);
+        try {
+            await page.addInitScript(() => {
+                let timeOffsetMs = 0;
+                const originalDateNow = Date.now.bind(Date);
+                Date.now = () => originalDateNow() + timeOffsetMs;
+                Reflect.set(window, '__advanceSwUpdateClockMs', (ms: number) => {
+                    timeOffsetMs += ms;
+                });
+
+                let updateCallCount = 0;
+                const originalUpdate = ServiceWorkerRegistration.prototype.update;
+                ServiceWorkerRegistration.prototype.update = function (...args) {
+                    updateCallCount += 1;
+                    return originalUpdate.apply(this, args);
+                };
+                Reflect.set(window, '__getSwUpdateCallCount', () => updateCallCount);
+
+                let visibilityState: DocumentVisibilityState = 'visible';
+                Object.defineProperty(document, 'visibilityState', {
+                    configurable: true,
+                    get: () => visibilityState,
+                });
+                Reflect.set(window, '__dispatchSwVisibilityChange', (nextState: DocumentVisibilityState) => {
+                    visibilityState = nextState;
+                    document.dispatchEvent(new Event('visibilitychange'));
+                });
+            });
+
+            await enterApp(page, fixture.url);
+            await page.evaluate(() => {
+                Reflect.set(window, '__previousController', navigator.serviceWorker.controller);
+            });
+
+            fixture.update({ additions: true });
+
+            // 間隔内（1時間未満）の visibilitychange では sw.js を取りに行かない
+            await page.evaluate(() => {
+                (Reflect.get(window, '__dispatchSwVisibilityChange') as (s: DocumentVisibilityState) => void)('visible');
+            });
+            await expect.poll(() => fixture.swRequests).toBe(0);
+            expect(await page.evaluate(() => (Reflect.get(window, '__getSwUpdateCallCount') as () => number)())).toBe(0);
+            await expect(page.getByRole('button', { name: 'アプリを更新' })).toHaveCount(0);
+
+            // 間隔経過後でも hidden 状態では呼ばない
+            await page.evaluate(() => {
+                (Reflect.get(window, '__advanceSwUpdateClockMs') as (ms: number) => void)(61 * 60 * 1000);
+                (Reflect.get(window, '__dispatchSwVisibilityChange') as (s: DocumentVisibilityState) => void)('hidden');
+            });
+            await expect.poll(() => fixture.swRequests).toBe(0);
+            expect(await page.evaluate(() => (Reflect.get(window, '__getSwUpdateCallCount') as () => number)())).toBe(0);
+
+            // 間隔経過後に visible へ戻ると自動リロードせずに新版を検出して更新ボタンを表示する
+            await page.evaluate(() => {
+                (Reflect.get(window, '__dispatchSwVisibilityChange') as (s: DocumentVisibilityState) => void)('visible');
+            });
+            const updateButton = page.getByRole('button', { name: 'アプリを更新' });
+            await expect(updateButton).toBeVisible();
+            await expect(updateButton).toBeEnabled();
+            // Firefox は no-store の sw.js 更新チェックとインストールで 2 回リクエストするため >= 1 を確認し、
+            // ページ側の registration.update() 呼び出し自体は厳密に 1 回のみであることを検証する。
+            expect(await page.evaluate(() => (Reflect.get(window, '__getSwUpdateCallCount') as () => number)())).toBe(1);
+            expect(fixture.swRequests).toBeGreaterThanOrEqual(1);
+            expect(fixture.requests.map((request) => request.url).sort()).toEqual([...fixture.probes].sort());
+            expect(await page.evaluate(() => navigator.serviceWorker.controller === Reflect.get(window, '__previousController'))).toBe(true);
+
+            // 更新待機中は再度 visible になっても重複して update() を呼ばない
+            await page.evaluate(() => {
+                (Reflect.get(window, '__advanceSwUpdateClockMs') as (ms: number) => void)(61 * 60 * 1000);
+                (Reflect.get(window, '__dispatchSwVisibilityChange') as (s: DocumentVisibilityState) => void)('visible');
+            });
+            expect(await page.evaluate(() => (Reflect.get(window, '__getSwUpdateCallCount') as () => number)())).toBe(1);
+
+            // ユーザーが更新ボタンを押したときだけ適用・リロードされる
+            await Promise.all([page.waitForNavigation({ waitUntil: 'load' }), updateButton.click()]);
+            expect(await page.evaluate(() => Boolean(navigator.serviceWorker.controller) && navigator.serviceWorker.controller !== Reflect.get(window, '__previousController'))).toBe(true);
+            await page.locator('.settings-btn').click();
+            await expect(page.locator('.settings-dialog')).toBeVisible();
+            await expect(page.getByRole('button', { name: 'アプリを更新' })).toHaveCount(0);
+        } finally {
+            await fixture.close();
+        }
     });
 
     test(`${basePath} opens query launches (share target, ?content=) from the precached app shell offline`, async ({ page, context }) => {

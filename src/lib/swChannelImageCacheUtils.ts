@@ -32,6 +32,7 @@ interface ChannelImageCacheControllerDependencies {
     basePath: string;
     now?: () => number;
     logger?: Pick<Console, "error">;
+    lazyReconcileOnFetch?: boolean;
 }
 
 type ParsedProxyRequest =
@@ -74,6 +75,9 @@ export class ChannelImageCacheController {
     private readonly evictionReservations = new Map<string, Promise<void>>();
     private pendingFinalLimitCleanupCache: Cache | null = null;
     private finalLimitCleanup: Promise<void> | null = null;
+    private reconciled = false;
+    private reconciliation: Promise<void> | null = null;
+    private readonly urlVersions = new Map<string, number>();
 
     constructor(private readonly deps: ChannelImageCacheControllerDependencies) {
         this.now = deps.now ?? Date.now;
@@ -124,7 +128,15 @@ export class ChannelImageCacheController {
         }
 
         const registerBackground = (promise: Promise<unknown>) => event.waitUntil(promise);
+        if (this.deps.lazyReconcileOnFetch && !this.reconciled) {
+            registerBackground(
+                this.ensureReconciled().catch((error) => {
+                    this.logger.error("Channel image lazy reconciliation failed", error);
+                }),
+            );
+        }
         this.retainActiveUrl(parsed.normalizedUrl);
+        this.bumpUrlVersion(parsed.normalizedUrl);
         try {
             return await this.handleAuthorized(
                 event,
@@ -435,6 +447,7 @@ export class ChannelImageCacheController {
         existingMetadata: ChannelImageCacheMetaRecord | null;
         rollbackResponse: Response | null;
     }): Promise<void> {
+        this.bumpUrlVersion(url);
         try {
             await cache.put(url, response.clone());
         } catch (error) {
@@ -542,6 +555,7 @@ export class ChannelImageCacheController {
     }
 
     private async safePut(metadata: ChannelImageCacheMetaRecord): Promise<void> {
+        this.bumpUrlVersion(metadata.url);
         try {
             await this.deps.repository.put(metadata);
         } catch (error) {
@@ -594,6 +608,7 @@ export class ChannelImageCacheController {
     }
 
     private async deletePair(cache: Cache, url: string): Promise<void> {
+        this.bumpUrlVersion(url);
         await cache.delete(url).catch(() => false);
         await this.deps.repository.delete(url).catch(() => undefined);
     }
@@ -682,6 +697,30 @@ export class ChannelImageCacheController {
             || this.inFlight.has(url);
     }
 
+    private getUrlVersion(url: string): number {
+        return this.urlVersions.get(url) ?? 0;
+    }
+
+    private bumpUrlVersion(url: string): void {
+        if (
+            this.urlVersions.size > 1024
+            && !this.reconciliation
+            && this.activeUrls.size === 0
+            && this.inFlight.size === 0
+        ) {
+            this.urlVersions.clear();
+        }
+        this.urlVersions.set(url, this.getUrlVersion(url) + 1);
+    }
+
+    private isUrlSafeForReconcile(
+        url: string,
+        snapshotVersions: ReadonlyMap<string, number>,
+    ): boolean {
+        return !this.isUrlProtected(url)
+            && this.getUrlVersion(url) === (snapshotVersions.get(url) ?? 0);
+    }
+
     private async enforceLimits(cache: Cache, currentUrl?: string): Promise<boolean> {
         const records = (await this.deps.repository.getAll()).sort(sortByAccessThenUrl);
         const entries: ChannelImageCacheMetaRecord[] = [];
@@ -755,15 +794,44 @@ export class ChannelImageCacheController {
             && remainingMetadata.length <= CHANNEL_IMAGE_CACHE_META_MAX_RECORDS;
     }
 
-    async reconcile(): Promise<void> {
+    ensureReconciled(): Promise<void> {
+        return this.reconciled ? Promise.resolve() : this.reconcile();
+    }
+
+    reconcile(): Promise<void> {
+        if (this.reconciliation) return this.reconciliation;
+        const run = this.runReconcile().then(() => {
+            this.reconciled = true;
+        }).finally(() => {
+            if (this.reconciliation === run) this.reconciliation = null;
+        });
+        this.reconciliation = run;
+        return run;
+    }
+
+    private async runReconcile(): Promise<void> {
         const cache = await this.deps.cacheStorage.open(CHANNEL_IMAGE_CACHE_NAME);
+        const snapshotVersions = new Map(this.urlVersions);
         const records = await this.deps.repository.getAll();
         const byUrl = new Map(records.map((record) => [record.url, record]));
+        // A URL being served, committed, or updated after the snapshot was
+        // taken may have a body without its metadata yet (or the reverse).
+        // Its own request repairs or completes the pair, so this snapshot must
+        // not delete or reset it even if the request finishes mid-reconcile.
         for (const request of await cache.keys()) {
-            if (!byUrl.has(request.url)) await cache.delete(request);
+            if (
+                !byUrl.has(request.url)
+                && this.isUrlSafeForReconcile(request.url, snapshotVersions)
+            ) {
+                await cache.delete(request);
+            }
         }
         for (const record of records) {
-            if (record.responseType && !await cache.match(record.url)) {
+            if (
+                record.responseType
+                && !await cache.match(record.url)
+                && this.isUrlSafeForReconcile(record.url, snapshotVersions)
+            ) {
                 await this.resetMissingCacheMetadata(record);
             }
         }
