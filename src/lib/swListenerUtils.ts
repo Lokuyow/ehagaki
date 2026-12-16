@@ -1,4 +1,7 @@
-import type { ServiceWorkerFetchRoute } from './swRoutingUtils';
+import type {
+    ResolvedServiceWorkerFetchRoute,
+    ServiceWorkerFetchRouteName,
+} from './swRoutingUtils';
 
 export interface ServiceWorkerLifecycleEventLike {
     waitUntil: (promise: Promise<unknown>) => void;
@@ -31,45 +34,28 @@ export function createActivateEventListener(
     };
 }
 
+export type ServiceWorkerFetchHandler = (
+    event: ServiceWorkerFetchEventLike,
+    route: ServiceWorkerFetchRouteName,
+    url: URL,
+) => Promise<Response | undefined>;
+
+/**
+ * Builds the Service Worker fetch listener. The route is resolved once here and
+ * passed to `handleFetch` with the parsed URL, so the handler never re-resolves
+ * it and always dispatches the route this listener decided to respond to.
+ */
 export function createFetchEventListener({
     handleFetch,
-    currentOrigin,
-    isUploadRequest,
-    isProfileImageRequest,
-    isChannelImageRequest,
-    isUploadMediaImageRequest,
-    resolveServiceWorkerFetchRoute,
+    resolveRoute,
 }: {
-    handleFetch: (event: ServiceWorkerFetchEventLike) => Promise<Response | undefined>;
-    currentOrigin: string;
-    isUploadRequest: (request: Request, url: URL) => boolean;
-    isProfileImageRequest: (request: Request) => boolean;
-    isChannelImageRequest?: (request: Request, url: URL) => boolean;
-    isUploadMediaImageRequest?: (request: Request, url: URL) => boolean;
-    resolveServiceWorkerFetchRoute: (params: {
-        request: Request;
-        url: URL;
-        currentOrigin: string;
-        isUploadRequest: (request: Request, url: URL) => boolean;
-        isProfileImageRequest: (request: Request) => boolean;
-        isChannelImageRequest?: (request: Request, url: URL) => boolean;
-        isUploadMediaImageRequest?: (request: Request, url: URL) => boolean;
-    }) => ServiceWorkerFetchRoute;
+    handleFetch: ServiceWorkerFetchHandler;
+    resolveRoute: (request: Request) => ResolvedServiceWorkerFetchRoute;
 }) {
     return (event: ServiceWorkerFetchEventLike) => {
-        const url = new URL(event.request.url);
-        const route = resolveServiceWorkerFetchRoute({
-            request: event.request,
-            url,
-            currentOrigin,
-            isUploadRequest,
-            isProfileImageRequest,
-            isChannelImageRequest,
-            isUploadMediaImageRequest,
-        });
-
+        const { route, url } = resolveRoute(event.request);
         if (route) {
-            event.respondWith(handleFetch(event));
+            event.respondWith(handleFetch(event, route, url));
         }
     };
 }
