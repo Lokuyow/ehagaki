@@ -424,6 +424,7 @@ describe("controller-local Blossom snapshots", () => {
             expect(s.list.mock.calls[1][0]).toMatchObject({ page: null, context: null });
             await s.controller.load(true);
             expect(s.view.current?.items).toEqual(fresh.items.slice(0, 48));
+            expect(s.view.current?.notice).toBe("cacheCleanupFailed");
             expect(s.list).toHaveBeenCalledTimes(2);
             expect(s.evict).toHaveBeenCalledTimes(2);
         } else if (outcome === "forbidden") {
