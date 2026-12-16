@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+    createServiceWorkerFetchRouteResolver,
     resolveServiceWorkerFetchRoute,
     resolveServiceWorkerMessageRoute,
 } from '../../lib/swRoutingUtils';
@@ -78,5 +79,51 @@ describe('swRoutingUtils', () => {
                 action: 'getSharedMedia',
             }),
         ).toEqual({ kind: 'action', name: 'getSharedMedia' });
+    });
+
+    it('resolveServiceWorkerFetchRoute は解析済み url を isProfileImageRequest へ引き渡す', () => {
+        const parsedUrl = new URL('https://example.com/avatar.png?profile=true');
+        const isProfileImageRequest = vi.fn((_request: Request, url?: URL) => url?.searchParams.get('profile') === 'true');
+
+        const route = resolveServiceWorkerFetchRoute({
+            request: new Request(parsedUrl.toString()),
+            url: parsedUrl,
+            currentOrigin: 'https://example.com',
+            isUploadRequest: () => false,
+            isProfileImageRequest,
+        });
+
+        expect(route).toBe('profile-image');
+        expect(isProfileImageRequest).toHaveBeenCalledTimes(1);
+        expect(isProfileImageRequest.mock.calls[0][1]).toBe(parsedUrl);
+    });
+
+    it('createServiceWorkerFetchRouteResolver は 1 回の URL 解析で route と url を返し優先順位を保つ', () => {
+        let origin = 'https://example.com';
+        const isProfileImageRequest = vi.fn(
+            (request: Request, url?: URL) => request.method === 'GET' && url?.searchParams.get('profile') === 'true',
+        );
+        const resolveRoute = createServiceWorkerFetchRouteResolver({
+            currentOrigin: () => origin,
+            isUploadRequest: (request, url) => request.method === 'POST' && url.pathname.endsWith('/upload'),
+            isProfileImageRequest,
+            isUploadMediaImageRequest: (request, url) =>
+                request.method === 'GET' && url.pathname === '/__ehagaki-image/upload-media',
+            isChannelImageRequest: (request, url) =>
+                request.method === 'GET' && url.pathname === '/__ehagaki-image/channel',
+        });
+
+        const profileReq = new Request('https://example.com/icon.svg?profile=true');
+        const profileRes = resolveRoute(profileReq);
+        expect(profileRes.route).toBe('profile-image');
+        expect(profileRes.url.pathname).toBe('/icon.svg');
+        expect(isProfileImageRequest.mock.calls[0][1]).toBe(profileRes.url);
+
+        origin = 'https://alt.example.com';
+        const uploadRes = resolveRoute(new Request('https://alt.example.com/upload', { method: 'POST' }));
+        expect(uploadRes.route).toBe('upload');
+
+        const apiRes = resolveRoute(new Request('https://alt.example.com/api/data'));
+        expect(apiRes.route).toBeNull();
     });
 });

@@ -1,4 +1,7 @@
-import type { ServiceWorkerFetchRoute } from './swRoutingUtils';
+import type {
+    ResolvedServiceWorkerFetchRoute,
+    ServiceWorkerFetchRoute,
+} from './swRoutingUtils';
 
 export interface ServiceWorkerLifecycleEventLike {
     waitUntil: (promise: Promise<unknown>) => void;
@@ -31,19 +34,22 @@ export function createActivateEventListener(
     };
 }
 
-export function createFetchEventListener({
-    handleFetch,
-    currentOrigin,
-    isUploadRequest,
-    isProfileImageRequest,
-    isChannelImageRequest,
-    isUploadMediaImageRequest,
-    resolveServiceWorkerFetchRoute,
-}: {
-    handleFetch: (event: ServiceWorkerFetchEventLike) => Promise<Response | undefined>;
+export type ServiceWorkerFetchHandler = (
+    event: ServiceWorkerFetchEventLike,
+    route?: ServiceWorkerFetchRoute,
+    url?: URL,
+) => Promise<Response | undefined>;
+
+export interface CreateFetchEventListenerWithResolverOptions {
+    handleFetch: ServiceWorkerFetchHandler;
+    resolveRoute: (request: Request) => ResolvedServiceWorkerFetchRoute;
+}
+
+export interface CreateFetchEventListenerWithRouteFnOptions {
+    handleFetch: ServiceWorkerFetchHandler;
     currentOrigin: string;
     isUploadRequest: (request: Request, url: URL) => boolean;
-    isProfileImageRequest: (request: Request) => boolean;
+    isProfileImageRequest: (request: Request, url?: URL) => boolean;
     isChannelImageRequest?: (request: Request, url: URL) => boolean;
     isUploadMediaImageRequest?: (request: Request, url: URL) => boolean;
     resolveServiceWorkerFetchRoute: (params: {
@@ -51,11 +57,40 @@ export function createFetchEventListener({
         url: URL;
         currentOrigin: string;
         isUploadRequest: (request: Request, url: URL) => boolean;
-        isProfileImageRequest: (request: Request) => boolean;
+        isProfileImageRequest: (request: Request, url?: URL) => boolean;
         isChannelImageRequest?: (request: Request, url: URL) => boolean;
         isUploadMediaImageRequest?: (request: Request, url: URL) => boolean;
     }) => ServiceWorkerFetchRoute;
-}) {
+}
+
+/**
+ * Builds the Service Worker fetch listener and forwards the resolved route and
+ * parsed URL to `handleFetch` so handled requests do not resolve routes twice.
+ */
+export function createFetchEventListener(
+    options: CreateFetchEventListenerWithResolverOptions | CreateFetchEventListenerWithRouteFnOptions,
+) {
+    const { handleFetch } = options;
+
+    if ('resolveRoute' in options) {
+        const { resolveRoute } = options;
+        return (event: ServiceWorkerFetchEventLike) => {
+            const { route, url } = resolveRoute(event.request);
+            if (route) {
+                event.respondWith(handleFetch(event, route, url));
+            }
+        };
+    }
+
+    const {
+        currentOrigin,
+        isUploadRequest,
+        isProfileImageRequest,
+        isChannelImageRequest,
+        isUploadMediaImageRequest,
+        resolveServiceWorkerFetchRoute,
+    } = options;
+
     return (event: ServiceWorkerFetchEventLike) => {
         const url = new URL(event.request.url);
         const route = resolveServiceWorkerFetchRoute({
@@ -69,7 +104,7 @@ export function createFetchEventListener({
         });
 
         if (route) {
-            event.respondWith(handleFetch(event));
+            event.respondWith(handleFetch(event, route, url));
         }
     };
 }
