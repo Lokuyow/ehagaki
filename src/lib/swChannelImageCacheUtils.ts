@@ -759,11 +759,20 @@ export class ChannelImageCacheController {
         const cache = await this.deps.cacheStorage.open(CHANNEL_IMAGE_CACHE_NAME);
         const records = await this.deps.repository.getAll();
         const byUrl = new Map(records.map((record) => [record.url, record]));
+        // A URL being served or committed may have a body without its metadata
+        // yet (or the reverse). Its own request repairs or completes the pair,
+        // and this snapshot must not delete or reset it.
         for (const request of await cache.keys()) {
-            if (!byUrl.has(request.url)) await cache.delete(request);
+            if (!byUrl.has(request.url) && !this.isUrlProtected(request.url)) {
+                await cache.delete(request);
+            }
         }
         for (const record of records) {
-            if (record.responseType && !await cache.match(record.url)) {
+            if (
+                record.responseType
+                && !await cache.match(record.url)
+                && !this.isUrlProtected(record.url)
+            ) {
                 await this.resetMissingCacheMetadata(record);
             }
         }

@@ -731,30 +731,30 @@ class ServiceWorkerCore {
 
     // アクティベートイベント処理
     async handleActivate(event) {
+        const timings = [];
+        const startedAt = Date.now();
+        // Cache failures must not prevent activation, client claim, the DB
+        // upgrade request, or network image display.
         await processServiceWorkerActivate({
             logger: ServiceWorkerDependencies.console,
             version: SW_VERSION,
             cleanupOldCaches: async () => {
-                await precacheController.activate(event);
-                await this.cacheManager.cleanupOldCaches();
-                await this.cacheManager.reconcileImageCaches();
                 try {
-                    await this.uploadMediaImageCacheController.reconcile();
-                } catch {
-                    // Cache failures must not prevent activation or network image display.
-                }
-                try {
-                    await this.channelImageCacheController.reconcile();
-                } catch (error) {
-                    ServiceWorkerDependencies.console.error(
-                        'チャンネル画像キャッシュ整合処理エラー:',
-                        error,
-                    );
+                    await precacheController.activate(event);
+                } finally {
+                    await this.cacheManager.cleanupOldCaches();
                 }
             },
+            reconcileCaches: [
+                { name: 'boundedImages', reconcile: () => this.cacheManager.reconcileImageCaches() },
+                { name: 'uploadMediaImages', reconcile: () => this.uploadMediaImageCacheController.reconcile() },
+                { name: 'channelImages', reconcile: () => this.channelImageCacheController.reconcile() },
+            ],
             claimClients: () => ServiceWorkerDependencies.clients.claim(),
+            requestDatabaseUpgrade: () => this.databaseUpgradeController.requestUpgrade(),
+            onStepSettled: (timing) => timings.push(timing),
         });
-        await this.databaseUpgradeController.requestUpgrade();
+        ServiceWorkerDependencies.console.log('SW activate steps', { startedAt, endedAt: Date.now(), timings });
     }
 
     // フェッチイベント処理を修正

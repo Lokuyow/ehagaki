@@ -1074,4 +1074,114 @@ describe("swChannelImageCacheUtils", () => {
             fetchedAt: null,
         });
     });
+
+    describe("activate 以外の時点で reconcile しても壊さない（#706 の安全網）", () => {
+        it("保存の途中（本体保存後・metadata 保存前）の URL の本体を reconcile が消さない", async () => {
+            const { controller, repository, cache } = setup();
+            let releaseMetadataPut!: () => void;
+            let notifyMetadataPutStarted!: () => void;
+            const metadataPutStarted = new Promise<void>((resolve) => {
+                notifyMetadataPutStarted = resolve;
+            });
+            const pendingMetadataPut = new Promise<void>((resolve) => {
+                releaseMetadataPut = resolve;
+            });
+            repository.put.mockImplementationOnce(async (record) => {
+                notifyMetadataPutStarted();
+                await pendingMetadataPut;
+                repository.metadata.set(record.url, { ...record });
+            });
+            const orphan = "https://images.example.com/orphan.png";
+            cache.entries.set(orphan, new Response("orphan"));
+
+            const requestEvent = eventFor();
+            const response = controller.handle(requestEvent.event);
+            await metadataPutStarted;
+            await controller.reconcile();
+
+            expect(await cache.match(imageUrl)).toBeTruthy();
+            expect(await cache.match(orphan)).toBeUndefined();
+            releaseMetadataPut();
+            expect(await (await response).text()).toBe("image");
+            await Promise.all(requestEvent.background);
+            expect(await cache.match(imageUrl)).toBeTruthy();
+            expect(repository.metadata.get(imageUrl)).toMatchObject({ responseType: "readable" });
+        });
+
+        it("本体なしの snapshot を読んだ後に保存を終えた処理中の URL の metadata を reconcile が上書きしない", async () => {
+            const now = CHANNEL_IMAGE_CACHE_RETRY_INTERVAL_MS * 10;
+            const { controller, repository, cache } = setup({ now });
+            repository.metadata.set(imageUrl, metadata());
+            const reconcileMatch = Promise.withResolvers<void>();
+            const releaseReconcileMatch = Promise.withResolvers<void>();
+            const originalMatch = cache.match.getMockImplementation()!;
+            cache.match.mockImplementationOnce(async (request) => {
+                const result = await originalMatch(request);
+                reconcileMatch.resolve();
+                await releaseReconcileMatch.promise;
+                return result;
+            });
+            const commitLimits = Promise.withResolvers<void>();
+            const releaseCommitLimits = Promise.withResolvers<void>();
+            const originalGetAll = repository.getAll.getMockImplementation()!;
+            repository.getAll
+                .mockImplementationOnce(originalGetAll)
+                .mockImplementationOnce(async () => {
+                    commitLimits.resolve();
+                    await releaseCommitLimits.promise;
+                    return originalGetAll();
+                });
+
+            const reconciliation = controller.reconcile();
+            await reconcileMatch.promise;
+            const requestEvent = eventFor();
+            const response = controller.handle(requestEvent.event);
+            // The request committed its new body and metadata and is still in flight.
+            await commitLimits.promise;
+            expect(repository.metadata.get(imageUrl)).toMatchObject({ fetchedAt: now });
+
+            releaseReconcileMatch.resolve();
+            await reconciliation;
+            releaseCommitLimits.resolve();
+            expect(await (await response).text()).toBe("image");
+            await Promise.all(requestEvent.background);
+            expect(repository.metadata.get(imageUrl)).toMatchObject({
+                responseType: "readable",
+                fetchedAt: now,
+            });
+            expect(await cache.match(imageUrl)).toBeTruthy();
+        });
+
+        it("reconcile を繰り返しても同じ状態に収束する", async () => {
+            const { controller, repository, cache } = setup();
+            for (let index = 0; index < 130; index += 1) {
+                const url = `https://images.example.com/repeat-${String(index).padStart(3, "0")}.png`;
+                repository.metadata.set(url, metadata({ url, lastAccessedAt: index }));
+                cache.entries.set(url, new Response("small"));
+            }
+            cache.entries.set("https://images.example.com/repeat-orphan.png", new Response("orphan"));
+            repository.metadata.set("https://images.example.com/repeat-missing.png", metadata({
+                url: "https://images.example.com/repeat-missing.png",
+                lastAccessedAt: 1000,
+            }));
+
+            await controller.reconcile();
+            const first = {
+                cache: [...cache.entries.keys()].sort(),
+                metadata: [...repository.metadata.values()].sort((a, b) => a.url.localeCompare(b.url)),
+            };
+            await controller.reconcile();
+            expect({
+                cache: [...cache.entries.keys()].sort(),
+                metadata: [...repository.metadata.values()].sort((a, b) => a.url.localeCompare(b.url)),
+            }).toEqual(first);
+            // 131 metadata records exceed the 128-record limit; the newest record
+            // has no body, so 127 bodies remain.
+            expect(first.cache).toHaveLength(127);
+            expect(first.metadata).toHaveLength(128);
+            expect(first.cache).not.toContain("https://images.example.com/repeat-orphan.png");
+            expect(repository.metadata.get("https://images.example.com/repeat-missing.png"))
+                .toMatchObject({ responseType: null, fetchedAt: null });
+        });
+    });
 });
