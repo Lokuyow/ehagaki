@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import {
     createServiceWorkerCore,
+    isServiceWorkerProfileImageRequest,
+    isServiceWorkerUploadRequest,
     CUSTOM_EMOJI_CACHE_NAME,
     INDEXEDDB_NAME,
     INDEXEDDB_VERSION,
@@ -91,6 +93,21 @@ async function seedBoundedImageEntry(
     return { bodyCache, metadataCache };
 }
 
+function createEmptyPrecacheController(): ServiceWorkerPrecacheController {
+    return {
+        getURLsToCacheKeys: () => new Map(),
+        getIntegrityForCacheKey: () => undefined,
+        activate: vi.fn(async () => ({ deletedURLs: [] })),
+        strategy: {
+            cacheName: 'workbox-precache-v2-test',
+            handleAll: vi.fn<ServiceWorkerPrecacheController['strategy']['handleAll']>(() => [
+                Promise.resolve(new Response()),
+                Promise.resolve(),
+            ]),
+        },
+    };
+}
+
 function createCoreTestContext(overrides: {
     origin?: string;
     pathname?: string;
@@ -124,9 +141,8 @@ function createCoreTestContext(overrides: {
         console: consoleMock,
         location: { origin, pathname },
         navigator: { onLine: true },
-        setTimeout: globalThis.setTimeout,
         skipWaiting,
-        precacheController: overrides.precacheController,
+        precacheController: overrides.precacheController ?? createEmptyPrecacheController(),
     };
     const core = createServiceWorkerCore(deps);
 
@@ -178,12 +194,12 @@ describe('Service Worker Tests', () => {
         it('should identify upload requests', () => {
             const request = new Request('https://example.com/upload', { method: 'POST' });
             const url = new URL(request.url);
-            expect(ctx.core.utilities.isUploadRequest(request, url)).toBe(true);
+            expect(isServiceWorkerUploadRequest(request, url)).toBe(true);
         });
 
         it('should identify profile image requests', () => {
             const request = new Request('https://example.com/image.jpg?profile=true');
-            expect(ctx.core.utilities.isProfileImageRequest(request)).toBe(true);
+            expect(isServiceWorkerProfileImageRequest(request)).toBe(true);
         });
 
         it('should extract media from FormData', async () => {
@@ -728,7 +744,9 @@ describe('Service Worker Tests', () => {
                 'SW installing...',
                 SW_VERSION,
             );
-            expect(ctx.caches.open).not.toHaveBeenCalled();
+            // An empty manifest has nothing to fetch.
+            expect(ctx.deps.precacheController.strategy.handleAll).not.toHaveBeenCalled();
+            expect(ctx.fetch).not.toHaveBeenCalled();
         });
 
         it('precaches missing manifest entries when precacheController is provided', async () => {
@@ -1077,5 +1095,31 @@ describe('Service Worker Tests', () => {
                 success: false,
             });
         });
+    });
+});
+
+describe('serviceWorkerCore module boundaries', () => {
+    it('registers nothing on the global scope when imported', async () => {
+        vi.resetModules();
+        const addEventListener = vi.spyOn(globalThis, 'addEventListener');
+        try {
+            const module = await import('../../lib/serviceWorkerCore');
+            expect(typeof module.createServiceWorkerCore).toBe('function');
+            expect(addEventListener).not.toHaveBeenCalled();
+        } finally {
+            addEventListener.mockRestore();
+        }
+    });
+
+    it('does no cache, IndexedDB, client, or network work until an event arrives', () => {
+        const ctx = createCoreTestContext();
+
+        expect(ctx.caches.open).not.toHaveBeenCalled();
+        expect(ctx.caches.keys).not.toHaveBeenCalled();
+        expect(ctx.openSpy).not.toHaveBeenCalled();
+        expect(ctx.clients.matchAll).not.toHaveBeenCalled();
+        expect(ctx.clients.claim).not.toHaveBeenCalled();
+        expect(ctx.fetch).not.toHaveBeenCalled();
+        expect(ctx.deps.precacheController.activate).not.toHaveBeenCalled();
     });
 });

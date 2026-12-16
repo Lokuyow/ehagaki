@@ -37,7 +37,6 @@ const serviceWorkerCore = createServiceWorkerCore({
     console: self.console,
     location: self.location,
     navigator: self.navigator,
-    setTimeout: self.setTimeout.bind(self),
     skipWaiting: () => self.skipWaiting(),
     precacheController,
 });

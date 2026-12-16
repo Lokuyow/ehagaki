@@ -146,19 +146,15 @@ export interface ServiceWorkerCoreDependencies {
     console: Pick<Console, 'log' | 'warn' | 'error'>;
     location: Pick<Location, 'origin'> & { pathname?: string };
     navigator?: Pick<Navigator, 'onLine'>;
-    setTimeout?: typeof globalThis.setTimeout;
     skipWaiting: () => void | Promise<void>;
-    precacheController?: ServiceWorkerPrecacheController;
+    precacheController: ServiceWorkerPrecacheController;
 }
 
 export interface ServiceWorkerLifecycleEvent {
     waitUntil?: (promise: Promise<unknown>) => void;
 }
 
-export interface ServiceWorkerFetchEvent {
-    request: Request;
-    waitUntil: (promise: Promise<unknown>) => void;
-}
+export type ServiceWorkerFetchEvent = ChannelImageFetchEventLike;
 
 export type ServiceWorkerCoreActionEvent = ServiceWorkerActionEvent & SharedMediaResponseEvent;
 
@@ -292,14 +288,6 @@ export function createServiceWorkerCore(deps: ServiceWorkerCoreDependencies) {
                 location,
                 shared,
             });
-        },
-
-        isUploadRequest(request: Request, url: URL) {
-            return isServiceWorkerUploadRequest(request, url);
-        },
-
-        isProfileImageRequest(request: Request) {
-            return isServiceWorkerProfileImageRequest(request);
         },
 
         normalizeProfileImageUrl(url: string) {
@@ -560,7 +548,6 @@ export function createServiceWorkerCore(deps: ServiceWorkerCoreDependencies) {
         readonly clients = deps.clients;
         readonly console = deps.console;
         readonly location = deps.location;
-        readonly setTimeout = deps.setTimeout;
 
         constructor(private readonly dbManager: IndexedDBManager) {}
 
@@ -751,14 +738,11 @@ export function createServiceWorkerCore(deps: ServiceWorkerCoreDependencies) {
         await processServiceWorkerInstall({
             logger: deps.console,
             version: SW_VERSION,
-            installPrecache: async () => {
-                if (!deps.precacheController) return;
-                await installServiceWorkerPrecache({
-                    controller: deps.precacheController,
-                    cacheStorage: deps.caches,
-                    event: event as Parameters<PrecacheController['install']>[0],
-                });
-            },
+            installPrecache: () => installServiceWorkerPrecache({
+                controller: deps.precacheController,
+                cacheStorage: deps.caches,
+                event: event as Parameters<PrecacheController['install']>[0],
+            }),
         });
     }
 
@@ -767,9 +751,7 @@ export function createServiceWorkerCore(deps: ServiceWorkerCoreDependencies) {
             logger: deps.console,
             version: SW_VERSION,
             cleanupOldCaches: async () => {
-                if (deps.precacheController) {
-                    await deps.precacheController.activate(event);
-                }
+                await deps.precacheController.activate(event);
                 await cacheManager.cleanupOldCaches();
                 await cacheManager.reconcileImageCaches();
                 try {
@@ -792,9 +774,7 @@ export function createServiceWorkerCore(deps: ServiceWorkerCoreDependencies) {
     }
 
     async function handleFetch(event: ServiceWorkerFetchEvent): Promise<Response | undefined> {
-        const registerWork: RegisterImageCacheWork | undefined = typeof event.waitUntil === 'function'
-            ? (work) => event.waitUntil(work)
-            : undefined;
+        const registerWork: RegisterImageCacheWork = (work) => event.waitUntil(work);
         const url = new URL(event.request.url);
         const route = resolveServiceWorkerFetchRoute({
             request: event.request,
@@ -816,8 +796,7 @@ export function createServiceWorkerCore(deps: ServiceWorkerCoreDependencies) {
             uploadHandler: () => requestHandler.handleUploadRequest(event.request),
             uploadMediaImageHandler: () => uploadMediaImageCacheController.handle(event),
             profileImageHandler: () => requestHandler.handleProfileImageRequest(event.request, registerWork),
-            channelImageHandler: () =>
-                channelImageCacheController.handle(event as unknown as ChannelImageFetchEventLike),
+            channelImageHandler: () => channelImageCacheController.handle(event),
             customEmojiImageHandler: () =>
                 cacheManager.handleCustomEmojiImageRequest(event.request, registerWork),
         });
