@@ -82,7 +82,7 @@ import {
     extractSharedMediaFromFormData,
 } from "../src/lib/swUtilities";
 import { installServiceWorkerPrecache } from "../src/lib/swPrecacheInstall";
-import { APP_SHELL_PRECACHE_URL, isAppShellNavigationRequest } from "../src/lib/swNavigationUtils";
+import { createAppShellNavigationRoute } from "../src/lib/swNavigationUtils";
 import { cleanupOutdatedCaches, PrecacheController, PrecacheRoute } from "workbox-precaching";
 import { registerRoute } from "workbox-routing";
 import { CacheFirst } from "workbox-strategies";
@@ -118,16 +118,20 @@ const BASE_PATH = (() => {
 
 const precacheController = new PrecacheController();
 precacheController.addToCacheList(self.__WB_MANIFEST);
-registerRoute(new PrecacheRoute(precacheController));
 // アプリ入口へのナビゲーションは、クエリ（?shared=true、?content= など）が
 // あってもプリキャッシュ済みの index.html を返す。オフライン起動を可能にし、
 // 承認前に新しい版のページが読まれる（SW とページの版ずれ）のを防ぐ。
-registerRoute(
-    ({ request, url }) =>
-        isAppShellNavigationRequest(request, url, { origin: self.location.origin, basePath: BASE_PATH })
-        && Boolean(precacheController.getCacheKeyForURL(APP_SHELL_PRECACHE_URL)),
-    (options) => precacheController.createHandlerBoundToURL(APP_SHELL_PRECACHE_URL)(options),
-);
+// PrecacheRoute より先に登録し、クエリ付きナビゲーションの URL 正規化や
+// ルート毎のハンドラー再生成を避ける（非ナビゲーション要求は O(1) で通過する）。
+const appShellNavigationRoute = createAppShellNavigationRoute({
+    precacheController,
+    origin: self.location.origin,
+    basePath: BASE_PATH,
+});
+if (appShellNavigationRoute) {
+    registerRoute(appShellNavigationRoute.match, appShellNavigationRoute.handler);
+}
+registerRoute(new PrecacheRoute(precacheController));
 cleanupOutdatedCaches();
 
 registerRoute(
