@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type ConsoleMessage, type Page } from '@playwright/test';
 import { createServer, type ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -11,6 +11,8 @@ import { EHAGAKI_DB_NAME } from '../../lib/storage/ehagakiDbConstants';
 import type { runJsonlImportWorkerProbe } from './jsonlImportWorkerProbe';
 import { CUSTOM_EMOJI_IMAGE_CACHE_POLICY, PROFILE_IMAGE_CACHE_POLICY } from '../../lib/swImageCachePolicy';
 import { restoreMentionDraftFixture, saveMentionDraftFixture } from './mentionAvatarDraftFixture';
+import { UPLOAD_MEDIA_IMAGE_CACHE_NAME } from '../../lib/uploadMediaImageCachePolicy';
+import { CHANNEL_IMAGE_CACHE_NAME } from '../../lib/swChannelImageCacheUtils';
 
 const manifestPattern = /\[\{"revision":(?:null|"[^"]*"),"url":"[^"]+"\}(?:,\{"revision":(?:null|"[^"]*"),"url":"[^"]+"\})*\]/;
 interface Entry { url: string; revision: string | null }
@@ -447,6 +449,145 @@ for (const basePath of ['/ehagaki/', '/'] as const) {
                     image => (image as HTMLImageElement).naturalWidth,
                 )).toBe(13);
             }
+        } finally {
+            await fixture.close();
+        }
+    });
+
+    // #706 safety net: whatever point the reconciliation runs at, each image
+    // cache must end up in the same reconciled state after an update. The
+    // timings are recorded for comparison only; no threshold is asserted.
+    test(`${basePath} reconciles every image cache after an update and records activate timing`, async ({ page, context }, testInfo) => {
+        // Seeding and reconciling several hundred entries is slow in Firefox.
+        test.setTimeout(90_000);
+        const fixture = await createFixture(basePath);
+        try {
+            await enterApp(page, fixture.url);
+            const monitor = await context.newPage();
+            await monitor.goto(`${fixture.url}sw-monitor.html`);
+            const legacyExtra = 40;
+            const orphanCount = 64;
+            const seeded = await monitor.evaluate(async ({ policies, legacyExtra, uploadName, channelName, orphanCount }) => {
+                const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="3" height="3"/>';
+                const put = async (cacheName: string, prefix: string, count: number) => {
+                    const cache = await caches.open(cacheName);
+                    await Promise.all(Array.from({ length: count }, (_, index) => cache.put(
+                        new URL(`${prefix}-${index}.svg`, location.href).href,
+                        new Response(svg, { headers: { 'Content-Type': 'image/svg+xml' } }),
+                    )));
+                    return (await cache.keys()).length;
+                };
+                const counts: Record<string, number> = {};
+                for (const policy of policies) {
+                    // Bodies without metadata take the legacy adoption path (the slowest one).
+                    await caches.delete(policy.metadataName);
+                    counts[policy.bodyName] = await put(policy.bodyName, `legacy-${policy.bodyName}`,
+                        policy.maxEntries + legacyExtra);
+                }
+                counts[uploadName] = await put(uploadName, 'upload-orphan', orphanCount);
+                counts[channelName] = await put(channelName, 'channel-orphan', orphanCount);
+                return counts;
+            }, {
+                policies: [PROFILE_IMAGE_CACHE_POLICY, CUSTOM_EMOJI_IMAGE_CACHE_POLICY],
+                legacyExtra,
+                uploadName: UPLOAD_MEDIA_IMAGE_CACHE_NAME,
+                channelName: CHANNEL_IMAGE_CACHE_NAME,
+                orphanCount,
+            });
+            expect(seeded[PROFILE_IMAGE_CACHE_POLICY.bodyName]).toBe(PROFILE_IMAGE_CACHE_POLICY.maxEntries + legacyExtra);
+
+            fixture.update();
+            await startUpdate(page);
+            await waitForWaiting(page);
+            await monitor.evaluate(async () => {
+                // This page's registration object can still report the new worker as installing.
+                const registration = await navigator.serviceWorker.getRegistration();
+                const worker = registration?.waiting ?? registration?.installing;
+                if (!worker) throw new Error('missing updated worker');
+                const times: Record<string, number> = {};
+                Reflect.set(window, '__activateTimes', times);
+                worker.addEventListener('statechange', () => { times[worker.state] = Date.now(); });
+                if (worker.state === 'installing') {
+                    await new Promise<void>(installed => worker.addEventListener('statechange', () => {
+                        if (worker.state === 'installed') installed();
+                    }));
+                }
+            });
+            // Per-step timings that the worker logs (Chromium exposes worker consoles).
+            const activateSteps: Promise<unknown>[] = [];
+            const collectSteps = (message: ConsoleMessage) => {
+                if (message.text().startsWith('SW activate steps')) {
+                    activateSteps.push(message.args()[1]?.jsonValue().catch(() => null) ?? Promise.resolve(null));
+                }
+            };
+            context.on('console', collectSteps);
+            await page.addInitScript(() => {
+                document.addEventListener('DOMContentLoaded', () => {
+                    document.documentElement.dataset.testDomContentLoadedAt = String(Date.now());
+                }, { once: true });
+            });
+            const clickedAt = Date.now();
+            await Promise.all([
+                page.waitForNavigation({ waitUntil: 'load' }),
+                page.getByRole('button', { name: 'アプリを更新' }).click(),
+            ]);
+            // Firefox can leave page.evaluate pending on the reloaded document, so
+            // read the timestamp written by the init script through a locator.
+            const domContentLoadedAt = Number(await page.locator('html').getAttribute('data-test-dom-content-loaded-at'));
+            await monitor.waitForFunction(() => Boolean(Reflect.get(window, '__activateTimes')?.activated));
+            const times = await monitor.evaluate(() => Reflect.get(window, '__activateTimes') as Record<string, number>);
+
+            const state = () => monitor.evaluate(async ({ policies, uploadName, channelName }) => {
+                const count = async (name: string) => (await (await caches.open(name)).keys()).length;
+                const bounded = [];
+                for (const policy of policies) {
+                    bounded.push({
+                        bodies: await count(policy.bodyName),
+                        metadata: await count(policy.metadataName),
+                        maxEntries: policy.maxEntries,
+                    });
+                }
+                return { bounded, upload: await count(uploadName), channel: await count(channelName) };
+            }, {
+                policies: [PROFILE_IMAGE_CACHE_POLICY, CUSTOM_EMOJI_IMAGE_CACHE_POLICY],
+                uploadName: UPLOAD_MEDIA_IMAGE_CACHE_NAME,
+                channelName: CHANNEL_IMAGE_CACHE_NAME,
+            });
+            // Today these hold as soon as the worker is activated. If Step 2 defers
+            // a reconciliation to a later trigger, this poll must keep holding.
+            await expect.poll(async () => {
+                const current = await state();
+                return {
+                    bounded: current.bounded.map(cache => cache.bodies <= cache.maxEntries
+                        // One extra metadata entry records the completed legacy migration.
+                        && cache.metadata === cache.bodies + 1),
+                    upload: current.upload,
+                    channel: current.channel,
+                };
+            }, { timeout: 15_000 }).toEqual({ bounded: [true, true], upload: 0, channel: 0 });
+
+            const metrics = {
+                basePath,
+                browser: testInfo.project.name,
+                seeded,
+                activatingToActivatedMs: times.activated - times.activating,
+                clickToActivatedMs: times.activated - clickedAt,
+                clickToDomContentLoadedMs: domContentLoadedAt - clickedAt,
+                activateSteps: await (async () => {
+                    const steps = (await Promise.all(activateSteps))[0] as
+                        { startedAt: number; endedAt: number; timings: unknown[] } | null | undefined;
+                    return steps ? {
+                        activatingToHandlerStartMs: steps.startedAt - times.activating,
+                        handlerMs: steps.endedAt - steps.startedAt,
+                        handlerEndToActivatedMs: times.activated - steps.endedAt,
+                        timings: steps.timings,
+                    } : null;
+                })(),
+                finalState: await state(),
+            };
+            context.off('console', collectSteps);
+            await testInfo.attach('activate-metrics', { contentType: 'application/json', body: JSON.stringify(metrics) });
+            console.log('[sw-activate-metrics]', JSON.stringify(metrics));
         } finally {
             await fixture.close();
         }
