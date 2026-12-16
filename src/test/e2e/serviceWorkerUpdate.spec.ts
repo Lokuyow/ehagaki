@@ -59,6 +59,9 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
     const held = new Map<string, () => void>();
     const requests: Array<{ url: string; bytes: number }> = [];
     let swRequests = 0;
+    // App-entry navigations with a query string (e.g. `?content=`), which only
+    // reach the network when the worker does not answer them from the precache.
+    const queryNavigations: string[] = [];
 
     const send = (response: ServerResponse, bytes: Buffer, type: string, status = 200) => {
         response.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -66,10 +69,11 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
     };
     const server = createServer((request, response) => {
         if (offline) { request.socket.destroy(); return; }
-        const pathname = new URL(request.url!, 'http://localhost').pathname;
+        const { pathname, search } = new URL(request.url!, 'http://localhost');
         if (!pathname.startsWith(basePath)) { response.writeHead(404).end(); return; }
         let path = pathname.slice(basePath.length);
         if (!path) path = 'index.html';
+        if (path === 'index.html' && search && !search.includes('__WB_REVISION__')) queryNavigations.push(search);
         if (path === 'sw-monitor.html') {
             send(response, Buffer.from('<html><body>SW cache inspection</body></html>'), 'text/html');
             return;
@@ -117,7 +121,7 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
     await new Promise<void>((ready) => server.listen(0, '127.0.0.1', ready));
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     return {
-        url: `${origin}${basePath}`, entries, probes, requests, held,
+        url: `${origin}${basePath}`, entries, probes, requests, held, queryNavigations,
         get swRequests() { return swRequests; },
         get peakProbes() { return peakProbes; },
         update(options: { additions?: boolean; changedHtml?: boolean; fail?: boolean; hold?: boolean } = {}) {
@@ -130,6 +134,7 @@ async function createFixture(basePath: '/' | '/ehagaki/', options: { holdImageWr
             peakProbes = 0;
             requests.length = 0;
             swRequests = 0;
+            queryNavigations.length = 0;
         },
         release() { holdProbes = false; Array.from(held.values()).forEach((finish) => finish()); },
         setOffline(value: boolean) { offline = value; },
@@ -399,6 +404,48 @@ for (const basePath of ['/ehagaki/', '/'] as const) {
         }
     });
 
+    test(`${basePath} serves precached icon images from the precache without another network request`, async ({ page }) => {
+        // holdImageWrites also serves cache-test-*.svg, used below as a barrier image.
+        const fixture = await createFixture(basePath, { holdImageWrites: true });
+        try {
+            await page.goto(`${fixture.url}sw-monitor.html`);
+            await page.evaluate(async () => {
+                await navigator.serviceWorker.register('./sw.js');
+                await navigator.serviceWorker.ready;
+            });
+            await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+            const icons = fixture.entries.map((entry) => entry.url)
+                .filter((url) => /^icons\/[^/]+\.svg$/.test(url))
+                .slice(0, 6);
+            expect(icons.length).toBeGreaterThan(0);
+            const show = async (url: string, id: string) => {
+                await page.evaluate(({ url, id }) => {
+                    const image = document.createElement('img');
+                    image.dataset.testid = id;
+                    image.src = url;
+                    document.body.append(image);
+                }, { url, id });
+                await expect.poll(() => page.getByTestId(id).evaluate(
+                    (image) => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0,
+                )).toBe(true);
+            };
+            const before = fixture.requests.length;
+            for (const [index, icon] of icons.entries()) await show(`${fixture.url}${icon}`, `precached-icon-${index}`);
+            // respondWith() stops propagation, so the app listener must not also handle
+            // a precached icon. If it did, its network fetch could arrive after the icon
+            // displays; a later non-precached image takes that same custom-emoji path to
+            // the network, so its arrival orders the assertion after such work.
+            await show(`${fixture.url}cache-test-precache-barrier.svg`, 'barrier-image');
+            expect(fixture.requests.at(-1)?.url).toBe('cache-test-precache-barrier.svg');
+            // The fixture answers with no-store, so a request the precache already
+            // answered would still reach the server if the app listener also handled it.
+            expect(fixture.requests.slice(before).map((request) => request.url)
+                .filter((url) => icons.includes(url))).toEqual([]);
+        } finally {
+            await fixture.close();
+        }
+    });
+
     test(`${basePath} keeps bounded image caches across a Service Worker update and offline display`, async ({ page, context }) => {
         const fixture = await createFixture(basePath);
         try {
@@ -634,6 +681,56 @@ for (const basePath of ['/ehagaki/', '/'] as const) {
         } finally {
             await fixture.close();
         }
+    });
+
+    test(`${basePath} opens query launches (share target, ?content=) from the precached app shell offline`, async ({ page, context }) => {
+        const fixture = await createFixture(basePath);
+        try {
+            await enterApp(page, fixture.url);
+            fixture.setOffline(true);
+            for (const query of [
+                '?shared=true',
+                '?shared=true&error=processing-error',
+                '?content=offline-launch',
+                'index.html?content=offline-launch',
+            ]) {
+                const launched = await context.newPage();
+                try {
+                    await launched.goto(`${fixture.url}${query}`, { waitUntil: 'domcontentloaded' });
+                    await expect(launched.locator('.tiptap-editor'), query).toBeVisible();
+                    if (query.includes('content=')) {
+                        await expect(launched.locator('.tiptap-editor'), query).toContainText('offline-launch');
+                    }
+                } finally { await launched.close(); }
+            }
+            expect(fixture.queryNavigations).toEqual([]);
+        } finally { await fixture.close(); }
+    });
+
+    test(`${basePath} keeps a ?content= launch on the controlling worker's HTML until the update is applied`, async ({ page, context }) => {
+        const fixture = await createFixture(basePath);
+        const hasChangedHtml = (target: Page) => target.evaluate(
+            () => new XMLSerializer().serializeToString(document).includes('<!-- changed -->'),
+        );
+        try {
+            await enterApp(page, fixture.url);
+            fixture.update({ changedHtml: true });
+            const launched = await context.newPage();
+            await launched.goto(`${fixture.url}?content=version-skew`, { waitUntil: 'domcontentloaded' });
+            await expect(launched.locator('.tiptap-editor')).toContainText('version-skew');
+            // The v1 worker answered the launch; the v2 HTML was not loaded behind its back.
+            expect(fixture.queryNavigations).toEqual([]);
+            expect(await hasChangedHtml(launched)).toBe(false);
+
+            // The navigation still lets the browser find and install v2 as waiting.
+            await launched.waitForFunction(async () => Boolean((await navigator.serviceWorker.getRegistration())?.waiting));
+            await launched.locator('.settings-btn').click();
+            const updateButton = launched.getByRole('button', { name: 'アプリを更新' });
+            await expect(updateButton).toBeEnabled();
+            await Promise.all([launched.waitForNavigation({ waitUntil: 'load' }), updateButton.click()]);
+            await expect(launched.locator('.tiptap-editor')).toBeVisible();
+            expect(await hasChangedHtml(launched)).toBe(true);
+        } finally { await fixture.close(); }
     });
 
     test(`${basePath} fails an update without deleting the active worker's cache`, async ({ page, context }) => {
