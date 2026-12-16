@@ -8,6 +8,7 @@ import {
   getImageCompressionLevelPreference,
 } from './settingsStorage';
 import { getAppStorage } from '../appStorage';
+import type { SwUpdateApplyOptions } from '../swUpdateDetectionUtils';
 
 // =============================================================================
 // External Dependencies (Injectable for Testing)
@@ -79,12 +80,30 @@ export function initializeSettingsValues(
 /**
  * Service Worker更新処理
  */
-export function handleServiceWorkerRefresh(
-  handleSwUpdate: () => void | Promise<void>,
+export async function handleServiceWorkerRefresh(
+  handleSwUpdate: (
+    options?: SwUpdateApplyOptions,
+  ) => boolean | void | Promise<boolean | void>,
   setUpdating: (value: boolean) => void,
-) {
+  options: SwUpdateApplyOptions = {},
+): Promise<void> {
   setUpdating(true);
-  return handleSwUpdate();
+  try {
+    const result = await handleSwUpdate({
+      timeoutMs: options.timeoutMs,
+      onTimeout: () => {
+        setUpdating(false);
+        options.onTimeout?.();
+      },
+    });
+    // false: 適用待ちにならなかった（待機中の SW がないなど）。reload は来ない。
+    if (result === false) {
+      setUpdating(false);
+    }
+  } catch (error) {
+    console.warn("Service Worker update failed", error);
+    setUpdating(false);
+  }
 }
 
 /**
