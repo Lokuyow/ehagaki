@@ -239,24 +239,32 @@ for (const kind of [6, 7, 16]) {
         await expect(page.locator('[data-reaction-target-id]')).toHaveAttribute('data-reaction-target-id', h.relatedId);
     });
 }
-test('typed Custom Emoji shortcode becomes one sendable token with keyboard and Android-like IME input', async ({ page, browserName }) => {
+test('typed Custom Emoji shortcode sends with keyboard input and Android IME compositions left open', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'CDP IME input is Chromium-only');
-    for (const input of ['keyboard', 'ime'] as const) {
+    const editor = page.locator('.tiptap-editor');
+    const send = page.getByRole('button', { name: '投稿', exact: true });
+    for (const input of ['keyboard', 'commit', 'open', 'wordThenColon', 'unknown', 'preedit'] as const) {
         await uploadedReaction(page);
-        const editor = page.locator('.tiptap-editor');
         await editor.click();
+        const cdp = await page.context().newCDPSession(page);
+        const compose = async (text: string) => {
+            for (let i = 1; i <= text.length; i++) await cdp.send('Input.imeSetComposition', { text: text.slice(0, i), selectionStart: i, selectionEnd: i });
+        };
         if (input === 'keyboard') await editor.pressSequentially(':blob:');
-        else {
-            const cdp = await page.context().newCDPSession(page);
-            await page.keyboard.insertText(':');
-            for (const text of ['b', 'bl', 'blo', 'blob']) await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
-            await cdp.send('Input.insertText', { text: 'blob' });
-            await page.keyboard.insertText(':');
+        else if (input === 'commit') { await page.keyboard.insertText(':'); await compose('blob'); await cdp.send('Input.insertText', { text: 'blob' }); await page.keyboard.insertText(':'); }
+        else if (input === 'open') await compose(':blob:');
+        else if (input === 'wordThenColon') { await page.keyboard.insertText(':'); await compose('blob'); await cdp.send('Input.insertText', { text: 'blob' }); await compose(':'); }
+        else if (input === 'unknown') await compose(':nanntoka:');
+        else await compose('あい');
+        if (input === 'unknown' || input === 'preedit') {
+            await expect(send).toBeDisabled();
+            continue;
         }
-        await expect(editor.locator('[data-shortcode="blob"]')).toHaveCount(1);
-        await expect.poll(async () => (await read(page)).canPost).toBe(true);
-        await page.getByRole('button', { name: '投稿', exact: true }).click();
+        if (input === 'keyboard' || input === 'commit') await expect(editor.locator('[data-shortcode="blob"]')).toHaveCount(1);
+        await expect(send).toBeEnabled();
+        await send.click();
         await expect.poll(async () => (await read(page)).wire?.content).toBe(':blob:');
+        expect((await read(page)).wire?.emoji[0]?.slice(0, 2)).toEqual(['emoji', 'blob']);
     }
 });
 test('Post History outer and original actions preserve identity; Custom Emoji sends through the picker', async ({ page }) => {

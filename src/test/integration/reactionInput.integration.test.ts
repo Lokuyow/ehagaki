@@ -4,6 +4,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { closeHistory } from '@tiptap/pm/history';
 import { ReactionInput, isReactionComposing } from '../../lib/editor/reactionInput';
 import { inspectReactionDocument, type ReactionInputMode } from '../../lib/reactionValue';
+import type { CustomEmojiItem } from '../../lib/customEmoji';
 
 const editors: Editor[] = [];
 afterEach(() => { editors.splice(0).forEach(editor => editor.destroy()); vi.restoreAllMocks(); });
@@ -112,6 +113,16 @@ describe('Reaction document transactions', () => {
             for (const character of text) other.insert(character);
             expect(other.editor.getText().length).toBeLessThan(text.length);
         }
+    });
+    it('resolves a complete known shortcode left as text, but not unknown, ambiguous or partial ones', () => {
+        const item = (shortcode: string, src: string): CustomEmojiItem => ({ shortcode, shortcodeLower: shortcode.toLowerCase(), src,
+            identityKey: `${shortcode}|${src}`, setAddress: null, sortIndex: 0, sourceType: 'kind10030', sourceAddress: null });
+        const items = [item('blob', 'https://emoji.example/blob.png'), item('dup', 'https://emoji.example/a.png'), item('dup', 'https://emoji.example/b.png')];
+        const value = (text: string) => { const f = fixture(text); return inspectReactionDocument(f.editor.state.doc, false, items).value; };
+        expect(value(':blob:')).toEqual({ type: 'customEmoji', emoji: { identityKey: 'blob|https://emoji.example/blob.png',
+            shortcode: 'blob', src: 'https://emoji.example/blob.png', setAddress: null } });
+        for (const text of [':blob', ':nanntoka:', ':dup:', 'A:blob:']) expect(value(text)).toBeNull();
+        expect(inspectReactionDocument(fixture(':blob:').editor.state.doc, true, items).value).toBeNull();
     });
     it('keeps the original baseline when a composition restarts before reconciliation', () => {
         const f = fixture('A'); f.activate();

@@ -21,7 +21,8 @@
   import { postReactionService, type PostReactionResult } from '../lib/postReactionService';
   import { authState } from '../stores/authStore.svelte';
   import { reactionComposerState, clearReactionTarget } from '../stores/reactionComposerStore.svelte';
-  import { inspectReactionDocument } from '../lib/reactionValue';
+  import { inspectReactionDocument, isCustomEmojiShortcodeDraft } from '../lib/reactionValue';
+  import { customEmojiStore } from '../stores/customEmojiStore.svelte';
   import { createReactionMediaController } from '../lib/reactionMediaController';
   import { getAppRuntimeEnvironment } from '../lib/appRuntimeEnvironment';
   import { isReactionComposing } from '../lib/editor/reactionInput';
@@ -250,7 +251,32 @@
   });
   function inspectCurrentReaction(instance: TipTapEditor) {
     reactionMediaRevision;
-    return inspectReactionDocument(instance.state.doc, reactionMedia?.getContext() ?? false);
+    return inspectReactionDocument(instance.state.doc, reactionMedia?.getContext() ?? false, customEmojiStore.items);
+  }
+  function isReactionInputSettled(instance: TipTapEditor): boolean {
+    return !isReactionComposing(instance) && !instance.view.composing;
+  }
+  /** A known `:shortcode:` left in an open IME composition is final; other composition text is not. */
+  function canSubmitCurrentReaction(instance: TipTapEditor): boolean {
+    return Boolean(inspectCurrentReaction(instance).value)
+      && (isReactionInputSettled(instance) || isCustomEmojiShortcodeDraft(instance.state.doc));
+  }
+  /** Commit the IME composition by releasing focus, then wait for ProseMirror and reaction reconciliation. */
+  async function settleReactionComposition(instance: TipTapEditor): Promise<boolean> {
+    if (isReactionInputSettled(instance)) return true;
+    const dom = instance.view.dom as HTMLElement;
+    const win = dom.ownerDocument.defaultView;
+    if (!win) return false;
+    dom.blur();
+    for (let frame = 0; frame < 30 && !instance.isDestroyed; frame++) {
+      await new Promise<void>(resolve => win.requestAnimationFrame(() => resolve()));
+      if (isReactionInputSettled(instance)) {
+        // Let Tiptap's compositionend input rule run before reading the document.
+        await new Promise<void>(resolve => win.setTimeout(resolve));
+        return !instance.isDestroyed;
+      }
+    }
+    return false;
   }
   $effect(() => {
     authState.value; rxNostr; currentEditorStore.value; reactionComposerState.value;
@@ -301,7 +327,7 @@
   function syncPostEligibility(instance: TipTapEditor | null, hasGalleryMedia: boolean): void {
     const reaction = reactionComposerState.value && instance ? inspectCurrentReaction(instance).value : null;
     updateEditorPostEligibility(instance, hasGalleryMedia,
-      reactionComposerState.value ? Boolean(reaction) && Boolean(instance && !isReactionComposing(instance)) : undefined,
+      reactionComposerState.value ? Boolean(instance && canSubmitCurrentReaction(instance)) : undefined,
       reaction?.type === 'text' && reaction.text === '+' ? 'favorite' : 'plane');
   }
 
@@ -1220,8 +1246,7 @@
     return (
       canSendNormalPost() &&
       (reactionComposerState.value && currentEditor ?
-        Boolean(inspectCurrentReaction(currentEditor).value)
-          && !isReactionComposing(currentEditor) && !currentEditor.view.composing : resolveLivePostEligibility(
+        canSubmitCurrentReaction(currentEditor) : resolveLivePostEligibility(
         currentEditor,
         mediaGalleryStore.hasNonPlaceholderItems(),
       )) &&
@@ -1433,6 +1458,13 @@
     const editorInstance = currentEditor;
     const reactionTarget = reactionComposerState.value;
     if (reactionTarget) {
+      if (!isReactionInputSettled(editorInstance)) {
+        editorState.isSubmitPending = true;
+        const settled = await settleReactionComposition(editorInstance);
+        if (currentEditorStore.value === editorInstance) editorState.isSubmitPending = false;
+        if (!settled || componentDestroyed || currentEditorStore.value !== editorInstance
+          || reactionComposerState.value !== reactionTarget || !canStartSubmit() || !isReactionInputSettled(editorInstance)) return;
+      }
       const value = inspectCurrentReaction(editorInstance).value;
       if (!value) return;
       const runtime = rxNostr;
