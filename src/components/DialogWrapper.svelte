@@ -37,7 +37,7 @@
         placement?: "default" | "above-footer";
         /**
          * 中身を読みやすい幅の列にまとめる（フッター上パネルのプロフィールやログインなど、
-         * 中身の少ない画面向け）。大きい画面では列をパネルの上下中央に置く
+         * 中身の少ない画面向け）。大きい画面では上に少し余白を取る
          */
         contentColumn?: boolean;
         /** フッターのバリエーション: "default" = シンプル, "close-button" = 閉じるボタン付き */
@@ -406,7 +406,7 @@
         max-height: none;
     }
 
-    /* 中身の少ない画面: 幅を絞った列。広い画面ではパネルの上下中央に置く */
+    /* 中身の少ない画面: 幅を絞った列。広い画面では上に少し余白を取って上詰めで置く */
     .dialog-content-column {
         display: flex;
         flex-direction: column;
@@ -417,9 +417,9 @@
     }
 
     @media (min-width: 600px) {
-        /* 中身が収まらないときは上詰めのままスクロールする（margin auto は溢れると 0 になる） */
+        /* 上下中央だと縦長の画面で上にも大きな空白ができるため、上の余白は画面の高さに応じて少しだけ */
         .dialog-content-column {
-            margin-block: auto;
+            padding-top: clamp(0px, 6svh, 64px);
         }
     }
 
