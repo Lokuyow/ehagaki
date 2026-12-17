@@ -21,7 +21,7 @@
   import { postReactionService, type PostReactionResult } from '../lib/postReactionService';
   import { authState } from '../stores/authStore.svelte';
   import { reactionComposerState, clearReactionTarget } from '../stores/reactionComposerStore.svelte';
-  import { inspectReactionDocument } from '../lib/reactionValue';
+  import { inspectReactionDocument, isSingleCustomEmojiToken } from '../lib/reactionValue';
   import { createReactionMediaController } from '../lib/reactionMediaController';
   import { getAppRuntimeEnvironment } from '../lib/appRuntimeEnvironment';
   import { isReactionComposing } from '../lib/editor/reactionInput';
@@ -252,6 +252,17 @@
     reactionMediaRevision;
     return inspectReactionDocument(instance.state.doc, reactionMedia?.getContext() ?? false);
   }
+  function isReactionInputSettled(instance: TipTapEditor): boolean {
+    return !isReactionComposing(instance) && !instance.view.composing;
+  }
+  /**
+   * Android IMEs can keep a composition open after a suggestion replaces the typed `:query` with a
+   * customEmoji token. That token is final; other composition text is not.
+   */
+  function canSubmitCurrentReaction(instance: TipTapEditor): boolean {
+    return Boolean(inspectCurrentReaction(instance).value)
+      && (isReactionInputSettled(instance) || isSingleCustomEmojiToken(instance.state.doc));
+  }
   $effect(() => {
     authState.value; rxNostr; currentEditorStore.value; reactionComposerState.value;
     untrack(() => reactionMedia?.sync());
@@ -301,7 +312,7 @@
   function syncPostEligibility(instance: TipTapEditor | null, hasGalleryMedia: boolean): void {
     const reaction = reactionComposerState.value && instance ? inspectCurrentReaction(instance).value : null;
     updateEditorPostEligibility(instance, hasGalleryMedia,
-      reactionComposerState.value ? Boolean(reaction) && Boolean(instance && !isReactionComposing(instance)) : undefined,
+      reactionComposerState.value ? Boolean(instance && canSubmitCurrentReaction(instance)) : undefined,
       reaction?.type === 'text' && reaction.text === '+' ? 'favorite' : 'plane');
   }
 
@@ -1220,8 +1231,7 @@
     return (
       canSendNormalPost() &&
       (reactionComposerState.value && currentEditor ?
-        Boolean(inspectCurrentReaction(currentEditor).value)
-          && !isReactionComposing(currentEditor) && !currentEditor.view.composing : resolveLivePostEligibility(
+        canSubmitCurrentReaction(currentEditor) : resolveLivePostEligibility(
         currentEditor,
         mediaGalleryStore.hasNonPlaceholderItems(),
       )) &&

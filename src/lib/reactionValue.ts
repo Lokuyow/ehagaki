@@ -33,11 +33,37 @@ export function inspectShortcodeDocument(doc: PMNode) {
     return { text, forbidden, count: [...segmentGraphemes(text)].length };
 }
 
+const CUSTOM_EMOJI_SHORTCODE_DRAFT_REGEX = /^:[\p{L}\p{N}_+-]{1,64}:?$/u;
+
+/**
+ * A plain `:shortcode` / `:shortcode:` being typed is not a reaction value yet, but must stay editable
+ * so the Custom Emoji suggestion or input rule can replace it with one customEmoji token.
+ */
+export function isCustomEmojiShortcodeDraft(doc: PMNode): boolean {
+    const paragraph = doc.childCount === 1 ? doc.firstChild : null;
+    if (paragraph?.type.name !== 'paragraph') return false;
+    let text = '';
+    let plain = true;
+    paragraph.forEach(node => {
+        if (!node.isText || node.marks.length) plain = false;
+        else text += node.text ?? '';
+    });
+    return plain && CUSTOM_EMOJI_SHORTCODE_DRAFT_REGEX.test(text);
+}
+
+/** One customEmoji token is final even while an IME still reports an open composition around it. */
+export function isSingleCustomEmojiToken(doc: PMNode): boolean {
+    const paragraph = doc.childCount === 1 ? doc.firstChild : null;
+    return paragraph?.type.name === 'paragraph' && paragraph.childCount === 1
+        && paragraph.firstChild?.type.name === 'customEmoji';
+}
+
 /** Editing permits incomplete/invalid text; wire validation is a separate boundary. */
 export function canApplyReactionEdit(before: PMNode, after: PMNode, mode: ReactionInputMode): boolean {
     const previous = mode === 'uploadedShortcode' ? inspectShortcodeDocument(before) : inspectReactionDocument(before);
     const next = mode === 'uploadedShortcode' ? inspectShortcodeDocument(after) : inspectReactionDocument(after);
     if (next.forbidden === 0 && (mode === 'uploadedShortcode' || next.count <= 1)) return true;
+    if (mode === 'singleValue' && isCustomEmojiShortcodeDraft(after)) return true;
     return (previous.count > 1 || previous.forbidden > 0)
         && next.count <= previous.count && next.forbidden <= previous.forbidden;
 }

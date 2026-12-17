@@ -3,7 +3,7 @@ import { Editor, Node } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { closeHistory } from '@tiptap/pm/history';
 import { ReactionInput, isReactionComposing } from '../../lib/editor/reactionInput';
-import { inspectReactionDocument, type ReactionInputMode } from '../../lib/reactionValue';
+import { inspectReactionDocument, isSingleCustomEmojiToken, type ReactionInputMode } from '../../lib/reactionValue';
 
 const editors: Editor[] = [];
 afterEach(() => { editors.splice(0).forEach(editor => editor.destroy()); vi.restoreAllMocks(); });
@@ -97,6 +97,30 @@ describe('Reaction document transactions', () => {
         expect(f.editor.getText()).toBe('A');
         f.editor.commands.insertContent('<p>B</p>'); expect(f.editor.getText()).toBe('A');
         expect(inspectReactionDocument(f.editor.state.doc, true).value).toBeNull();
+    });
+    it('keeps a typed Custom Emoji query editable but unsendable until it becomes one token', () => {
+        const f = fixture(); f.activate();
+        for (const character of ':nanntoka:') f.insert(character);
+        expect(f.editor.getText()).toBe(':nanntoka:');
+        expect(inspectReactionDocument(f.editor.state.doc).value).toBeNull();
+        f.insert('x'); expect(f.editor.getText()).toBe(':nanntoka:');
+        f.editor.view.dispatch(f.editor.state.tr.replaceWith(1, f.editor.state.doc.content.size - 1,
+            f.editor.schema.nodes.customEmoji.create({ shortcode: 'nanntoka', src: 'https://emoji.example/nanntoka.png' })));
+        expect(inspectReactionDocument(f.editor.state.doc).value?.type).toBe('customEmoji');
+        for (const text of ['A:b', '::b', ':b c']) {
+            const other = fixture(); other.activate();
+            for (const character of text) other.insert(character);
+            expect(other.editor.getText().length).toBeLessThan(text.length);
+        }
+    });
+    it('treats only a document holding exactly one customEmoji token as a final token', () => {
+        const f = fixture(); f.activate();
+        f.editor.commands.insertContent({ type: 'customEmoji' });
+        expect(isSingleCustomEmojiToken(f.editor.state.doc)).toBe(true);
+        for (const content of ['<p>:blob:</p>', '<p>A</p>', '<p></p>']) {
+            const other = fixture(); other.editor.commands.setContent(content);
+            expect(isSingleCustomEmojiToken(other.editor.state.doc)).toBe(false);
+        }
     });
     it('allows IME preedit but rolls invalid commit back to the original document and selection', () => {
         const f = fixture('A'); f.activate();
