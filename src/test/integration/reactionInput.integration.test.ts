@@ -98,6 +98,33 @@ describe('Reaction document transactions', () => {
         f.editor.commands.insertContent('<p>B</p>'); expect(f.editor.getText()).toBe('A');
         expect(inspectReactionDocument(f.editor.state.doc, true).value).toBeNull();
     });
+    it('keeps a typed Custom Emoji shortcode editable but unsendable until it becomes one token', () => {
+        const f = fixture(); f.activate();
+        for (const character of ':nanntoka:') f.insert(character);
+        expect(f.editor.getText()).toBe(':nanntoka:');
+        expect(inspectReactionDocument(f.editor.state.doc).value).toBeNull();
+        f.insert('x'); expect(f.editor.getText()).toBe(':nanntoka:');
+        f.editor.view.dispatch(f.editor.state.tr.replaceWith(1, f.editor.state.doc.content.size - 1,
+            f.editor.schema.nodes.customEmoji.create({ shortcode: 'nanntoka', src: 'https://emoji.example/nanntoka.png' })));
+        expect(inspectReactionDocument(f.editor.state.doc).value?.type).toBe('customEmoji');
+        for (const text of ['A:b', '::b', ':b c']) {
+            const other = fixture(); other.activate();
+            for (const character of text) other.insert(character);
+            expect(other.editor.getText().length).toBeLessThan(text.length);
+        }
+    });
+    it('keeps the original baseline when a composition restarts before reconciliation', () => {
+        const f = fixture('A'); f.activate();
+        const frames: FrameRequestCallback[] = [];
+        vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback));
+        vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+        f.editor.view.dom.dispatchEvent(new Event('compositionstart')); f.insert('あ');
+        f.editor.view.dom.dispatchEvent(new Event('compositionend'));
+        f.editor.view.dom.dispatchEvent(new Event('compositionstart')); f.insert('い');
+        f.editor.view.dom.dispatchEvent(new Event('compositionend'));
+        frames.at(-1)!(0);
+        expect(f.editor.getText()).toBe('A'); expect(isReactionComposing(f.editor)).toBe(false);
+    });
     it('allows IME preedit but rolls invalid commit back to the original document and selection', () => {
         const f = fixture('A'); f.activate();
         let reconcile: FrameRequestCallback | undefined;

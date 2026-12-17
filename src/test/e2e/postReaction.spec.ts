@@ -239,6 +239,26 @@ for (const kind of [6, 7, 16]) {
         await expect(page.locator('[data-reaction-target-id]')).toHaveAttribute('data-reaction-target-id', h.relatedId);
     });
 }
+test('typed Custom Emoji shortcode becomes one sendable token with keyboard and Android-like IME input', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'CDP IME input is Chromium-only');
+    for (const input of ['keyboard', 'ime'] as const) {
+        await uploadedReaction(page);
+        const editor = page.locator('.tiptap-editor');
+        await editor.click();
+        if (input === 'keyboard') await editor.pressSequentially(':blob:');
+        else {
+            const cdp = await page.context().newCDPSession(page);
+            await page.keyboard.insertText(':');
+            for (const text of ['b', 'bl', 'blo', 'blob']) await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+            await cdp.send('Input.insertText', { text: 'blob' });
+            await page.keyboard.insertText(':');
+        }
+        await expect(editor.locator('[data-shortcode="blob"]')).toHaveCount(1);
+        await expect.poll(async () => (await read(page)).canPost).toBe(true);
+        await page.getByRole('button', { name: '投稿', exact: true }).click();
+        await expect.poll(async () => (await read(page)).wire?.content).toBe(':blob:');
+    }
+});
 test('Post History outer and original actions preserve identity; Custom Emoji sends through the picker', async ({ page }) => {
     const h = await open(page, '?kind=6'); await page.getByTestId('open-history').click();
     await page.getByRole('button', { name: 'リアクションする', exact: true }).last().click();
