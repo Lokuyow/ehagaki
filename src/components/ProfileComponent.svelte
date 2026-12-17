@@ -1,7 +1,6 @@
 <script lang="ts">
     import NosskeyNotice from "./NosskeyNotice.svelte";
     import { _ } from "svelte-i18n";
-    import { Dialog } from "bits-ui";
     import Button from "./Button.svelte";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
@@ -78,6 +77,12 @@
         onClose?.();
     }
 
+    /** フッターの切り替えなど外部からの閉じ要求 */
+    export function requestClose(): boolean {
+        if (show) handleClose();
+        return true;
+    }
+
     // ブラウザ履歴統合
     useDialogHistory(() => show, handleClose, true);
 
@@ -135,7 +140,7 @@
     title={$_("profileDialog.title")}
     description={$_("profileDialog.npub")}
     contentClass="profile-dialog"
-    footerVariant="close-button"
+    placement="above-footer"
 >
     <div class="profile-container">
         <div class="current-account-section">
@@ -360,20 +365,6 @@
         {/if}
     </div>
 
-    {#snippet footer()}
-        <Dialog.Close>
-            {#snippet child({ props })}
-                <Button
-                    {...props}
-                    className="modal-close"
-                    shape="square"
-                    ariaLabel={$_("global.close")}
-                >
-                    <div class="xmark-icon svg-icon" aria-hidden="true"></div>
-                </Button>
-            {/snippet}
-        </Dialog.Close>
-    {/snippet}
 </DialogWrapper>
 
 <style>
@@ -399,9 +390,6 @@
         padding: 4px 14px;
     }
 
-    .xmark-icon {
-        mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-    }
 
     .profile-container {
         display: flex;

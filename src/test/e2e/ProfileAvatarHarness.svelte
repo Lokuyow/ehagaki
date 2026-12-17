@@ -44,6 +44,6 @@
     <PostHistoryReactionDetails readModel={{totalCount: 1, groups: [{content: '+', count: 1, reactors: [{eventId: 'react', pubkey, profile, createdAt: 1}]}]}} />
     <PostHistoryRelatedEventCard {event} {profile} />
     <FooterComponent isAuthenticated={true} isAuthInitialized={true} isSwitchingAccount={false} swNeedRefresh={false}
-        onShowLoginDialog={noop} onOpenPostHistoryDialog={noop} onOpenSettingsDialog={noop} onOpenLogoutDialog={noop} />
+        onShowLoginDialog={noop} onTogglePostHistory={noop} onToggleSettings={noop} onToggleProfile={noop} />
 </div>
 <style>.sizes { display: flex; gap: 12px; margin: 20px; } .ehagaki-app-root { padding-bottom: 100px; }</style>

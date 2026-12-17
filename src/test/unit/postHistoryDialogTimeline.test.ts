@@ -2069,7 +2069,7 @@ describe('PostHistoryDialog timeline navigation', () => {
         repositoryMock.countForPubkey.mockClear();
         repositoryMock.hasPostsBeforeCreatedAt.mockClear();
 
-        await fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+        await fireEvent.keyDown(document, { key: 'Escape' });
         await waitFor(() => {
             expect(onClose).toHaveBeenCalledTimes(1);
         });
@@ -2175,7 +2175,7 @@ describe('PostHistoryDialog timeline navigation', () => {
         repositoryMock.getVisibleChunkAroundEventId.mockClear();
         repositoryMock.countForPubkey.mockClear();
 
-        await fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+        await fireEvent.keyDown(document, { key: 'Escape' });
         await waitFor(() => {
             expect(onClose).toHaveBeenCalledTimes(1);
         });
@@ -2306,7 +2306,7 @@ describe('PostHistoryDialog timeline navigation', () => {
         repositoryMock.countForPubkey.mockClear();
         localSearchServiceMock.searchLocalPosts.mockClear();
 
-        await fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+        await fireEvent.keyDown(document, { key: 'Escape' });
         await waitFor(() => {
             expect(onClose).toHaveBeenCalledTimes(1);
         });
@@ -2454,7 +2454,7 @@ describe('PostHistoryDialog timeline navigation', () => {
         repositoryMock.countForPubkey.mockClear();
         localSearchServiceMock.searchLocalPosts.mockClear();
 
-        await fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+        await fireEvent.keyDown(document, { key: 'Escape' });
         await waitFor(() => {
             expect(onClose).toHaveBeenCalledTimes(1);
         });
@@ -2552,7 +2552,7 @@ describe('PostHistoryDialog timeline navigation', () => {
 
         repositoryMock.getLatestVisibleChunk.mockClear();
 
-        await fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+        await fireEvent.keyDown(document, { key: 'Escape' });
         await waitFor(() => {
             expect(onClose).toHaveBeenCalledTimes(1);
         });
@@ -2695,7 +2695,7 @@ describe('PostHistoryDialog timeline navigation', () => {
             );
         });
 
-        await fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+        await fireEvent.keyDown(document, { key: 'Escape' });
         await waitFor(() => {
             expect(onClose).toHaveBeenCalledTimes(1);
         });

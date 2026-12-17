@@ -521,9 +521,8 @@ for (const base of ["/", "/ehagaki/"] as const) {
             await entry.focus(); await page.keyboard.press("Enter");
             const dialog = page.getByRole("dialog", { name: "履歴", exact: true });
             await dialog.getByRole("tab", { name: "メディア", exact: true }).click();
-            const footerClose = dialog.getByRole("button", { name: "閉じる", exact: true });
-            await expect(footerClose).toHaveText("");
-            await expect(footerClose.locator(".svg-icon")).toBeVisible();
+            // The history panel is closed from the footer toggle and has no close button of its own.
+            await expect(dialog.getByRole("button", { name: "閉じる", exact: true })).toHaveCount(0);
             await dialog.getByRole("combobox").selectOption("fixture");
             await expect(dialog.locator("article")).toHaveCount(4);
             await expect(dialog.locator('article[data-media-kind="audio"]')).toHaveCount(1);
@@ -679,7 +678,6 @@ for (const base of ["/", "/ehagaki/"] as const) {
             await remove.click(); await confirm.getByRole("button", { name: "削除" }).click();
             await expect.poll(() => f.counts.get("DELETE /" + imageHash)).toBe(1);
             await expect(dialog.getByRole("tab", { name: "投稿", exact: true })).toBeDisabled();
-            await expect(footerClose).toBeDisabled();
             await expect(dialog.getByRole("combobox")).toBeDisabled();
             await page.keyboard.press("Escape"); await expect(confirm).toBeVisible();
             await page.goBack(); await expect(confirm).toBeVisible(); await expect(dialog).toBeVisible();
@@ -695,7 +693,7 @@ for (const base of ["/", "/ehagaki/"] as const) {
             await expect(page.locator(".settings-dialog")).toHaveCount(0);
             await context.setOffline(true);
             await entry.click(); await expect(dialog).toBeVisible(); await context.setOffline(false);
-            await footerClose.click(); await expect(dialog).toBeHidden(); await expect(entry).toBeFocused();
+            await entry.click(); await expect(dialog).toBeHidden(); await expect(entry).toBeFocused();
             // The same full application runtime inside a 320px host iframe.
             await page.goto(f.url + "monitor.html");
             await page.evaluate((url) => {

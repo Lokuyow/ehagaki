@@ -237,6 +237,7 @@
   } from "./lib/appComponentLoaders";
   import { createNip46AuthFlowController } from "./lib/nip46AuthFlowCoordinator";
   import { createDialogVisibilityHandlers } from "./lib/appDialogUtils";
+  import { beginDialogHistoryHandoff, cancelDialogHistoryHandoff } from "./lib/hooks/useDialogHistory.svelte";
   import {
     clearNip46RuntimeForAuthChange,
     disposeNostrSession,
@@ -383,10 +384,14 @@
   let ProfileComponent: ProfileComponent | null = $state(null);
   let SettingsDialogComponent: SettingsDialogComponent | null = $state(null);
   let NotificationDialogComponent = $state<typeof import("./components/NotificationDialog.svelte").default | null>(null);
-  let notificationDialogRef: { invalidateSession(): void } | null = $state(null);
+  type FooterPanelCloser = { requestClose(restoreFocus?: boolean): boolean };
+  type FooterPanelRef = FooterPanelCloser & { invalidateSession(): void };
+  let notificationDialogRef: FooterPanelRef | null = $state(null);
+  let profileDialogRef: FooterPanelCloser | null = $state(null);
+  let settingsDialogRef: FooterPanelCloser | null = $state(null);
   let notificationReturnFocus = $state<HTMLElement | null>(null);
   let historyReturnFocus: HTMLElement | null = $state(null);
-  let postHistoryDialogRef: { invalidateSession(): void } | null = $state(null);
+  let postHistoryDialogRef: FooterPanelRef | null = $state(null);
   let WelcomeDialogComponent: WelcomeDialogComponent | null = $state(null);
   let DraftListDialogComponent: DraftListDialogComponent | null = $state(null);
   let PostHistoryDialogComponent: PostHistoryDialogComponent | null =
@@ -1030,6 +1035,76 @@
   const postHistoryDialog = createDialogVisibilityHandlers(
     showPostHistoryDialogStore,
   );
+  /*
+   * フッター上パネル（プロフィール・履歴・通知・設定）。フッターは見えたままで、
+   * 各ボタンで開閉し、開いているパネルがあればそのまま別のパネルへ切り替える。
+   */
+  type FooterPanelId = "profile" | "postHistory" | "notifications" | "settings";
+  type FooterPanelStore = { value: boolean; set(value: boolean): void };
+  const footerPanels: Record<FooterPanelId, { store: FooterPanelStore; ref: () => FooterPanelCloser | null }> = {
+    profile: { store: showLogoutDialogStore, ref: () => profileDialogRef },
+    postHistory: { store: showPostHistoryDialogStore, ref: () => postHistoryDialogRef },
+    notifications: { store: showNotificationDialogStore, ref: () => notificationDialogRef },
+    settings: { store: showSettingsDialogStore, ref: () => settingsDialogRef },
+  };
+  /**
+   * パネルを閉じる。処理中などで閉じられないときは false。
+   * 未マウント（読み込み中）のときは表示要求だけを取り消す。
+   */
+  function closeFooterPanel(id: FooterPanelId, restoreFocus: boolean): boolean {
+    const { store, ref } = footerPanels[id];
+    if (!store.value) return true;
+    const component = ref();
+    if (component) return component.requestClose(restoreFocus);
+    store.set(false);
+    return true;
+  }
+  /** 他に開いているパネルを閉じる。戻る履歴は次に開くパネルへ引き継ぐ */
+  function closeOtherFooterPanels(id: FooterPanelId): boolean {
+    for (const other of Object.keys(footerPanels) as FooterPanelId[]) {
+      if (other === id || !footerPanels[other].store.value) continue;
+      const mounted = footerPanels[other].ref() !== null;
+      // 閉じる側が履歴を戻さないよう、閉じる要求より前に受け渡しを始める
+      if (mounted) beginDialogHistoryHandoff();
+      if (!closeFooterPanel(other, false)) {
+        if (mounted) cancelDialogHistoryHandoff();
+        return false;
+      }
+    }
+    return true;
+  }
+  /** フッターのボタン押下。open が false なら閉じ、true なら他を閉じてから openPanel で開く */
+  function toggleFooterPanel(id: FooterPanelId, open: boolean, openPanel: () => void): void {
+    if (!open) {
+      closeFooterPanel(id, true);
+      return;
+    }
+    if (!closeOtherFooterPanels(id)) return;
+    openPanel();
+  }
+  function toggleProfilePanel(open: boolean): void {
+    toggleFooterPanel("profile", open, logoutDialog.open);
+  }
+  function togglePostHistoryPanel(open: boolean, trigger: HTMLElement | null): void {
+    toggleFooterPanel("postHistory", open, () => {
+      historyReturnFocus = trigger;
+      postHistoryDialog.open();
+    });
+  }
+  function toggleNotificationPanel(open: boolean, trigger: HTMLElement | null): void {
+    if (open && !footerSettingShortcutsStore.notificationsEnabled) return;
+    toggleFooterPanel("notifications", open, () => {
+      notificationReturnFocus = trigger;
+      notificationDialog.open();
+    });
+  }
+  function toggleSettingsPanel(open: boolean): void {
+    if (open && staleAssetReloadRequired) {
+      requestStaleReloadPrompt();
+      return;
+    }
+    toggleFooterPanel("settings", open, handleOpenSettingsFromFooter);
+  }
   let notificationTargetInput = $state("");
   $effect(() => { if (!showComposerTargetDialogStore.value) notificationTargetInput = ""; });
   const composerTargetDialog = createDialogVisibilityHandlers(
@@ -2750,10 +2825,14 @@
           ($swNeedRefresh || staleAssetReloadRequired)}
         onShowLoginDialog={openLoginOrUnlockDialog}
         onPreloadPostHistoryDialog={handlePreloadPostHistoryDialog}
-        onOpenNotificationDialog={(trigger) => { if (!footerSettingShortcutsStore.notificationsEnabled) return; notificationReturnFocus = trigger; notificationDialog.open(); }}
-        onOpenPostHistoryDialog={(trigger) => { historyReturnFocus = trigger ?? null; postHistoryDialog.open(); }}
-        onOpenSettingsDialog={handleOpenSettingsFromFooter}
-        onOpenLogoutDialog={logoutDialog.open}
+        postHistoryOpen={showPostHistoryDialogStore.value}
+        notificationOpen={showNotificationDialogStore.value}
+        onToggleNotification={toggleNotificationPanel}
+        onTogglePostHistory={togglePostHistoryPanel}
+        profileOpen={showLogoutDialogStore.value}
+        settingsOpen={showSettingsDialogStore.value}
+        onToggleProfile={toggleProfilePanel}
+        onToggleSettings={toggleSettingsPanel}
       />
       <ConfirmDialog
         open={showStaleAssetReloadPrompt}
@@ -2870,6 +2949,7 @@
       {/if}
       {#if showLogoutDialogStore.value && ProfileComponent}
         <ProfileComponent
+          bind:this={profileDialogRef}
           profilePending={profileFetchPending}
           show={showLogoutDialogStore.value}
           onClose={() => { appAccountSessionController.cancelNosskeyConfirmation(); logoutDialog.close(); }}
@@ -3027,6 +3107,7 @@
       {/if}
       {#if SettingsDialogComponent}
         <SettingsDialogComponent
+          bind:this={settingsDialogRef}
           show={showSettingsDialogStore.value}
           onClose={settingsDialog.close}
           onRefreshRelaysAndProfile={handleRefreshRelaysAndProfile}

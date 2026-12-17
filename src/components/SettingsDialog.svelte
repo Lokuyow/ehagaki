@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onDestroy, onMount, tick } from "svelte";
     import { locale, _ } from "svelte-i18n";
-    import { Dialog, RadioGroup, Switch } from "bits-ui";
+    import { RadioGroup, Switch } from "bits-ui";
     import Button from "./Button.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
     import InfoPopoverButton from "./InfoPopoverButton.svelte";
@@ -39,7 +39,11 @@
     import { nostrZapView } from "nostr-zap-view";
     import "nostr-zap";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
-    import { useDialogHistory } from "../lib/hooks/useDialogHistory.svelte";
+    import {
+        isDialogHistoryHandoffClosing,
+        orphanDialogHistoryEntry,
+        useDialogHistory,
+    } from "../lib/hooks/useDialogHistory.svelte";
     import SettingsRelaySection from "./settings/SettingsRelaySection.svelte";
     import SettingsLocalRelaySection from "./settings/SettingsLocalRelaySection.svelte";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
@@ -95,7 +99,8 @@
         if (!settingsHistoryEnabled() || categoryHistoryToken !== null) return;
         const token = generateSimpleUUID();
         history.pushState(
-            { settingsCategoryDepth: token },
+            // dialogSubEntry: パネル切り替え時に次のダイアログがこのエントリを引き継げる目印
+            { settingsCategoryDepth: token, dialogSubEntry: true },
             "",
             window.location.href,
         );
@@ -120,19 +125,29 @@
     // ダイアログを閉じるハンドラ
     function handleClose() {
         const hadCategoryHistory = categoryHistoryToken !== null;
+        // 別のパネルへ切り替えるときは、次のパネルがカテゴリのエントリを引き継ぐ。
+        // 下に残る設定自体のエントリは、戻るで着いたときに読み飛ばす。
+        const handoff = isDialogHistoryHandoffClosing();
+        if (hadCategoryHistory && handoff) orphanDialogHistoryEntry(dialogHistory.getModalId());
         if (hadCategoryHistory) {
             categoryHistoryToken = null;
             category = null;
         }
         show = false;
         onClose?.();
-        if (hadCategoryHistory && settingsHistoryEnabled()) {
+        if (hadCategoryHistory && !handoff && settingsHistoryEnabled()) {
             history.go(-2);
         }
     }
 
+    /** フッターの切り替えなど外部からの閉じ要求 */
+    export function requestClose(): boolean {
+        if (show) handleClose();
+        return true;
+    }
+
     // ブラウザ履歴統合
-    useDialogHistory(() => show, handleClose, true);
+    const dialogHistory = useDialogHistory(() => show, handleClose, true);
 
     onMount(() => {
         window.addEventListener("popstate", handleCategoryPopState);
@@ -320,7 +335,7 @@
     title={$_("settings") || "設定"}
     description={$_("settingsDialog.image_quality_setting")}
     contentClass="settings-dialog"
-    footerVariant="close-button"
+    placement="above-footer"
 >
     {#if category === null}
         <div class="settings-header">
@@ -1083,20 +1098,6 @@
         {/if}
     </div>
 
-    {#snippet footer()}
-        <Dialog.Close>
-            {#snippet child({ props })}
-                <Button
-                    {...props}
-                    className="modal-close"
-                    shape="square"
-                    ariaLabel={$_("global.close")}
-                >
-                    <div class="xmark-icon svg-icon" aria-hidden="true"></div>
-                </Button>
-            {/snippet}
-        </Dialog.Close>
-    {/snippet}
 </DialogWrapper>
 
 <style>
@@ -1114,9 +1115,6 @@
         font-weight: normal;
     }
 
-    .xmark-icon {
-        mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-    }
 
     .settings-header {
         display: flex;

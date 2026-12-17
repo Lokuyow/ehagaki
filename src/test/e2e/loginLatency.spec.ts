@@ -209,7 +209,7 @@ for (const format of ['npub', 'nprofile'] as const) {
         await profile.click();
         await expect(page.getByText('公開鍵ログイン中', { exact: true })).toBeVisible();
         await expect(page.getByText('Delayed profile', { exact: true }).first()).toBeVisible();
-        await page.getByRole('dialog').getByRole('button', { name: '閉じる', exact: true }).click();
+        await profile.click();
 
         await page.locator('.post-history-btn').click();
         const historyPost = page.locator('.post-history-item').filter({ hasText: 'Public history fixture' }).first();
@@ -229,7 +229,7 @@ for (const format of ['npub', 'nprofile'] as const) {
         await expect(page.getByRole('menuitem', { name: /^(削除|ブロードキャスト)$/ })).toHaveCount(0);
         await page.keyboard.press('Escape');
         await page.setViewportSize({ width: 360, height: 844 });
-        await page.getByRole('dialog').getByRole('button', { name: '閉じる', exact: true }).click();
+        await page.locator('.post-history-btn').click();
 
         await page.locator('.notification-btn').click();
         await expect(page.getByText('Public notification fixture', { exact: true }).first()).toBeVisible();

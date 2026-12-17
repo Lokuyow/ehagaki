@@ -122,7 +122,7 @@ test.describe("related history layout", () => {
         await open(page, "external=layout&related-layout=quote");
         const hasPending = () => page.evaluate(() => (window as unknown as FixtureWindow).__REPOST__.hasPendingTarget());
         await expect.poll(hasPending).toBe(true);
-        await page.getByRole("button", { name: "閉じる", exact: true }).click();
+        await page.getByRole("button", { name: "Close history", exact: true }).click();
         await expect.poll(hasPending).toBe(false);
         await page.evaluate(() => (window as unknown as FixtureWindow).__REPOST__.releaseTarget());
         await expect(page.locator(list).locator(card)).toHaveCount(0);
@@ -288,9 +288,7 @@ for (const entry of ['history', 'Composer', 'resolved target'] as const) {
             // Saving a known deletion can remove the related card and its menu
             // before a click. Reopen to assert the persisted, stable UI state.
             await page.keyboard.press('Escape');
-            await page.locator('.post-history-dialog')
-                .getByRole('button', { name: '閉じる', exact: true })
-                .click();
+            await page.getByRole('button', { name: 'Close history', exact: true }).click();
             await page.getByRole('button', { name: 'Open history' }).click();
             await expect(container).toContainText('元投稿は削除済みです');
             await expect(container.getByRole('button', { name: '元投稿の操作', exact: true })).toHaveCount(0);
@@ -369,7 +367,7 @@ test("history menu publishes empty-content Repost and retains the snapshot after
     expect(state.sends).toBe(1);
     await expect(page.locator('.post-history-repost')).toContainText('original searchable post');
     await context.setOffline(true);
-    await page.getByRole('button', { name: '閉じる', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Close history', exact: true }).click();
     await page.getByRole('button', { name: 'Open history' }).click();
     await expect(page.locator('.post-history-repost')).toContainText('original searchable post');
     await context.setOffline(false);
@@ -395,8 +393,9 @@ test("Composer target uses the menu, persists only the outer row, and retries th
     await page.getByRole('button', { name: 'Open history' }).click();
     await expect(page.getByRole('button', { name: '再保存', exact: true })).toBeVisible();
     const retryBox = await page.getByRole('button', { name: '再保存', exact: true }).boundingBox();
-    const closeBox = await page.getByRole('button', { name: '閉じる', exact: true }).boundingBox();
-    expect(retryBox!.y + retryBox!.height).toBeLessThanOrEqual(closeBox!.y);
+    // The retry control stays inside the history panel, above the footer area.
+    const panelBox = await page.locator('.post-history-dialog').boundingBox();
+    expect(retryBox!.y + retryBox!.height).toBeLessThanOrEqual(panelBox!.y + panelBox!.height);
     await page.getByRole('button', { name: '再保存', exact: true }).click();
     await expect(page.getByRole('button', { name: '再保存', exact: true })).toHaveCount(0);
     await expect.poll(async () => (await read(page)).rows.length).toBe(1);
