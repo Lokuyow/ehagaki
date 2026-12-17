@@ -86,6 +86,13 @@
         if (nosskeyBusy) return false;
         show = false;
         onClose?.();
+        return true;
+    }
+
+    /** フッターのプロフィールボタンなどから閉じる。Nosskey の処理中は閉じず false */
+    export function requestClose(): boolean {
+        if (!show) return true;
+        return handleClose();
     }
 
     // ブラウザ履歴統合
@@ -145,6 +152,23 @@
     </div>
 {/if}
 
+<!-- アカウント追加はフッターの上のパネルで、フッターのプロフィールボタンで閉じる -->
+{#snippet closeFooter()}
+    <Dialog.Close>
+        {#snippet child({ props })}
+            <Button
+                {...props}
+                className="modal-close"
+                disabled={nosskeyBusy}
+                shape="square"
+                ariaLabel={$_("global.close")}
+            >
+                <div class="xmark-icon svg-icon" aria-hidden="true"></div>
+            </Button>
+        {/snippet}
+    </Dialog.Close>
+{/snippet}
+
 <DialogWrapper
     bind:open={show}
     onOpenChange={(open) => !open && handleClose()}
@@ -161,7 +185,9 @@
           ? $_("loginDialog.hint_input_secret")
           : $_("loginDialog.login_methods_hint")}
     contentClass="login-dialog"
-    footerVariant="close-button"
+    placement={isAddAccountMode ? "above-footer" : "default"}
+    footerVariant={isAddAccountMode ? "default" : "close-button"}
+    footer={isAddAccountMode ? undefined : closeFooter}
 >
     <div class="login-dialog-header" aria-hidden="true">
         <div class="login-dialog-heading">
@@ -243,21 +269,6 @@
 
     </fieldset>
 
-    {#snippet footer()}
-        <Dialog.Close>
-            {#snippet child({ props })}
-                <Button
-                    {...props}
-                    className="modal-close"
-                    disabled={nosskeyBusy}
-                    shape="square"
-                    ariaLabel={$_("global.close")}
-                >
-                    <div class="xmark-icon svg-icon" aria-hidden="true"></div>
-                </Button>
-            {/snippet}
-        </Dialog.Close>
-    {/snippet}
 </DialogWrapper>
 
 <style>

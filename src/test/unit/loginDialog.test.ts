@@ -91,6 +91,35 @@ describe('LoginDialog', () => {
         ).toBeTruthy();
     });
 
+    it('通常のログインは下部の閉じるボタンを持つ全画面ダイアログのまま', () => {
+        render(LoginDialog, { props: defaultProps });
+
+        expect(screen.getByRole('button', { name: '閉じる' })).toBeTruthy();
+        expect(document.body.querySelector('.login-dialog.dialog-above-footer')).toBeNull();
+    });
+
+    it('アカウント追加はフッターの上のパネルで、閉じるボタンを持たず requestClose で閉じる', () => {
+        const onClose = vi.fn();
+        const view = render(LoginDialog, {
+            props: { ...defaultProps, isAddAccountMode: true, onClose },
+        });
+
+        expect(document.body.querySelector('.login-dialog.dialog-above-footer')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: '閉じる' })).toBeNull();
+        expect(view.component.requestClose()).toBe(true);
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('Nosskey の処理中はアカウント追加パネルを閉じない', () => {
+        const onClose = vi.fn();
+        const view = render(LoginDialog, {
+            props: { ...defaultProps, isAddAccountMode: true, nosskeyBusy: true, onClose },
+        });
+
+        expect(view.component.requestClose()).toBe(false);
+        expect(onClose).not.toHaveBeenCalled();
+    });
+
     it('認証方法の区切りは日本語ロケールで表示される', () => {
         render(LoginDialog, {
             props: defaultProps,

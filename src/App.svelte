@@ -388,6 +388,7 @@
   type FooterPanelRef = FooterPanelCloser & { invalidateSession(): void };
   let notificationDialogRef: FooterPanelRef | null = $state(null);
   let profileDialogRef: FooterPanelCloser | null = $state(null);
+  let addAccountDialogRef: FooterPanelCloser | null = $state(null);
   let settingsDialogRef: FooterPanelCloser | null = $state(null);
   let notificationReturnFocus = $state<HTMLElement | null>(null);
   let historyReturnFocus: HTMLElement | null = $state(null);
@@ -1039,10 +1040,12 @@
    * フッター上パネル（プロフィール・履歴・通知・設定）。フッターは見えたままで、
    * 各ボタンで開閉し、開いているパネルがあればそのまま別のパネルへ切り替える。
    */
-  type FooterPanelId = "profile" | "postHistory" | "notifications" | "settings";
+  /** addAccount はプロフィールから開くパネルで、フッターではプロフィールボタンが受け持つ */
+  type FooterPanelId = "profile" | "addAccount" | "postHistory" | "notifications" | "settings";
   type FooterPanelStore = { value: boolean; set(value: boolean): void };
   const footerPanels: Record<FooterPanelId, { store: FooterPanelStore; ref: () => FooterPanelCloser | null }> = {
     profile: { store: showLogoutDialogStore, ref: () => profileDialogRef },
+    addAccount: { store: showAddAccountDialogStore, ref: () => addAccountDialogRef },
     postHistory: { store: showPostHistoryDialogStore, ref: () => postHistoryDialogRef },
     notifications: { store: showNotificationDialogStore, ref: () => notificationDialogRef },
     settings: { store: showSettingsDialogStore, ref: () => settingsDialogRef },
@@ -1083,6 +1086,12 @@
     openPanel();
   }
   function toggleProfilePanel(open: boolean): void {
+    if (!open) {
+      // アカウント追加を開いているときも、プロフィールボタンで閉じる
+      closeFooterPanel("profile", true);
+      closeFooterPanel("addAccount", true);
+      return;
+    }
     toggleFooterPanel("profile", open, logoutDialog.open);
   }
   function togglePostHistoryPanel(open: boolean, trigger: HTMLElement | null): void {
@@ -1194,7 +1203,6 @@
     accountManager,
     requestLogoutAccount: (pubkeyHex) => logoutAccount(pubkeyHex),
     closeLogoutDialog: logoutDialog.close,
-    openAddAccountDialog: addAccountDialog.open,
     getPendingLastLogoutPubkey: () => pendingLastLogoutPubkey,
     setPendingLastLogoutPubkey: (next) => {
       pendingLastLogoutPubkey = next;
@@ -2103,13 +2111,12 @@
   }
 
   /**
-   * アカウント追加ダイアログを表示
-   * closeLogoutDialogのhistory.back()が非同期popstateを発火するため、
-   * LoginDialogのpushStateが巻き戻されないよう遅延して開く。
-   * 切替中はtransition overlayでちらつきを防止。
+   * プロフィールからアカウント追加パネルへ切り替える。
+   * フッターのパネル切り替えと同じく、戻る履歴をアカウント追加へ引き継ぐ。
    */
   function handleAddAccount() {
-    appAccountDialogController.handleAddAccount();
+    if (!closeOtherFooterPanels("addAccount")) return;
+    addAccountDialog.open();
   }
 
   async function handleNip07Login(): Promise<string | undefined> {
@@ -2829,7 +2836,7 @@
         notificationOpen={showNotificationDialogStore.value}
         onToggleNotification={toggleNotificationPanel}
         onTogglePostHistory={togglePostHistoryPanel}
-        profileOpen={showLogoutDialogStore.value}
+        profileOpen={showLogoutDialogStore.value || showAddAccountDialogStore.value}
         settingsOpen={showSettingsDialogStore.value}
         onToggleProfile={toggleProfilePanel}
         onToggleSettings={toggleSettingsPanel}
@@ -2915,6 +2922,7 @@
       {/if}
       {#if showAddAccountDialogStore.value && LoginDialogComponent}
         <LoginDialogComponent
+          bind:this={addAccountDialogRef}
           show={showAddAccountDialogStore.value}
           bind:secretKey
           onClose={handleAddAccountDialogClose}
