@@ -190,6 +190,7 @@
           : $_("loginDialog.login_methods_hint")}
     contentClass="login-dialog"
     placement={isAddAccountMode ? "above-footer" : "default"}
+    panelHeight="content"
     footerVariant={isAddAccountMode ? "default" : "close-button"}
     footer={isAddAccountMode ? undefined : closeFooter}
 >

@@ -142,6 +142,7 @@
     description={$_("profileDialog.npub")}
     contentClass="profile-dialog"
     placement="above-footer"
+    panelHeight="content"
 >
     <PanelPageHeader title={$_("profileDialog.title")} />
     <!-- 狭い画面は 1 列。パネルが広いときは「自分の情報」と「アカウント」を 2 列に並べる -->
