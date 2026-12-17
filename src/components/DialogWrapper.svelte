@@ -35,6 +35,11 @@
          * "above-footer" = アプリのフッターより上だけを覆い、フッターは操作できるまま残す
          */
         placement?: "default" | "above-footer";
+        /**
+         * 中身を読みやすい幅の列にまとめる（フッター上パネルのプロフィールやログインなど、
+         * 中身の少ない画面向け）。大きい画面では列をパネルの上下中央に置く
+         */
+        contentColumn?: boolean;
         /** フッターのバリエーション: "default" = シンプル, "close-button" = 閉じるボタン付き */
         footerVariant?: "default" | "close-button";
         /** フッターにページ送りを表示するか */
@@ -92,6 +97,7 @@
         contentClass = "",
         overlayClass = "",
         placement = "default",
+        contentColumn = false,
         footerVariant = "default",
         showPagination = false,
         paginationLabel = "",
@@ -176,7 +182,13 @@
     </Dialog.Description>
 
     <div class="dialog-content">
-        {@render children?.()}
+        {#if contentColumn}
+            <div class="dialog-content-column">
+                {@render children?.()}
+            </div>
+        {:else}
+            {@render children?.()}
+        {/if}
     </div>
 
     {#if footer || showPagination}
@@ -392,6 +404,23 @@
         flex: 1;
         min-height: 0;
         max-height: none;
+    }
+
+    /* 中身の少ない画面: 幅を絞った列。広い画面ではパネルの上下中央に置く */
+    .dialog-content-column {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        flex: none;
+        width: 100%;
+        max-width: 520px;
+    }
+
+    @media (min-width: 600px) {
+        /* 中身が収まらないときは上詰めのままスクロールする（margin auto は溢れると 0 になる） */
+        .dialog-content-column {
+            margin-block: auto;
+        }
     }
 
     .dialog-footer {

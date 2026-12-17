@@ -141,6 +141,7 @@
     description={$_("profileDialog.npub")}
     contentClass="profile-dialog"
     placement="above-footer"
+    contentColumn
 >
     <div class="profile-container">
         <div class="current-account-section">
