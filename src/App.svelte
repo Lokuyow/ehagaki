@@ -2119,6 +2119,12 @@
     addAccountDialog.open();
   }
 
+  /** アカウント追加の見出しの戻るボタン。プロフィールへ切り替える */
+  function handleBackFromAddAccount() {
+    if (!closeOtherFooterPanels("profile")) return;
+    logoutDialog.open();
+  }
+
   async function handleNip07Login(): Promise<string | undefined> {
     beginAuthTransition();
     const generation = authTransitionGeneration;
@@ -2950,6 +2956,7 @@
           {nip46NostrConnectErrorMessage}
           initialNostrConnectRelayCandidates={getInitialNip46ConnectRelayCandidates()}
           isAddAccountMode={true}
+          onBack={handleBackFromAddAccount}
           localNsecAuthEnabled={appRuntimeEnvironment.localNsecAuthEnabled}
           publicKeyAuthEnabled={appRuntimeEnvironment.publicKeyAuthEnabled}
           {passkeyStorageAvailable}

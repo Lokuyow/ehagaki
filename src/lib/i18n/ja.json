@@ -221,7 +221,8 @@
     "login": "ログイン"
   },
   "global": {
-    "close": "閉じる"
+    "close": "閉じる",
+    "back": "戻る"
   },
   "common": {
     "ok": "OK",
@@ -355,6 +356,7 @@
     "nostrconnect_local_final_relay_unreachable": "リモートサイナーが指定したローカルリレーに接続できませんでした。同じ端末内のローカルリレーを使用する場合は、Citrine などのリレーアプリが起動していることを確認してください。iframe 内で開いている場合は、親フレームでローカルネットワークへのアクセスの許可が必要になることがあります。別端末のリモートサイナーを使用する場合は、共有可能な wss:// のリレーを設定してください。",
     "nostrconnect_final_relay_verification_failed": "リモートサイナーが指定した接続リレーでは通信を確認できませんでした。リレーの状態とリモートサイナーの設定を確認してください。",
     "nostrconnect_connection_failed": "リモートサイナーとの接続に失敗しました。接続リレーまたはリモートサイナーの状態を確認してください。",
+    "back_to_profile": "プロフィールに戻る",
     "add_account_title": "アカウントを追加",
     "add_account_hint": "追加するアカウントでログイン",
     "storage_label": "この端末への保存",

@@ -4,6 +4,7 @@
     import Button from "./Button.svelte";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
+    import PanelPageHeader from "./PanelPageHeader.svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
     import { profileDataStore } from "../stores/profileStore.svelte";
     import { authState } from "../stores/authStore.svelte";
@@ -141,9 +142,12 @@
     description={$_("profileDialog.npub")}
     contentClass="profile-dialog"
     placement="above-footer"
-    contentColumn
 >
+    <PanelPageHeader title={$_("profileDialog.title")} />
+    <!-- 狭い画面は 1 列。パネルが広いときは「自分の情報」と「アカウント」を 2 列に並べる -->
+    <div class="profile-page">
     <div class="profile-container">
+        <div class="profile-column">
         <div class="current-account-section">
             <div class="profile-summary">
                 <!-- プロフィール画像 -->
@@ -160,17 +164,18 @@
                     fallbackAriaLabel={profileAvatarFallbackLabel}
                 />
 
-                <!-- 名前 -->
-                <div class="profile-name">
-                    {displayedProfile.displayName ||
-                        displayedProfile.name ||
-                        $_("profileDialog.anonymous")}
+                <div class="profile-identity">
+                    <!-- 名前 -->
+                    <div class="profile-name">
+                        {displayedProfile.displayName ||
+                            displayedProfile.name ||
+                            $_("profileDialog.anonymous")}
+                    </div>
+                    {#if auth.type === "npub"}
+                        <span class="account-type-badge public-key-status">{$_("profileDialog.public_key_login_active")}</span>
+                    {/if}
                 </div>
             </div>
-
-            {#if auth.type === "npub"}
-                <span class="account-type-badge public-key-status">{$_("profileDialog.public_key_login_active")}</span>
-            {/if}
 
             <div class="nostr-ids">
                 <div class="profile-info-label">
@@ -254,6 +259,9 @@
             </div>
         {/if}
 
+        </div>
+
+        <div class="profile-column">
         {#if onSwitchNosskeyAccount}<NosskeyNotice />{/if}
         {#if nosskeySwitching}
             <div class="nosskey-switch-status" role="status">
@@ -364,6 +372,8 @@
                 </Button>
             </div>
         {/if}
+        </div>
+    </div>
     </div>
 
 </DialogWrapper>
@@ -392,35 +402,61 @@
     }
 
 
+    /* ページの余白は自分で持ち、見出し行をパネルの端まで広げる */
+    :global(.profile-dialog .dialog-content) {
+        align-items: stretch;
+        padding: 0;
+    }
+
+    .profile-page {
+        container-type: inline-size;
+        width: 100%;
+        padding: 16px;
+    }
+
     .profile-container {
         display: flex;
         flex-direction: column;
-        align-items: center;
-        gap: 28px;
+        gap: 24px;
         width: 100%;
-        height: 100%;
+    }
+
+    .profile-column {
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+        min-width: 0;
+    }
+
+    /* パネルが広いときは「自分の情報」と「アカウント」を左右に並べる */
+    @container (min-width: 640px) {
+        .profile-container {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            align-items: start;
+            gap: 24px 32px;
+        }
     }
 
     .current-account-section {
         display: flex;
         flex-direction: column;
-        align-items: center;
         width: 100%;
-        gap: 16px;
-        padding: 8px 0;
-        border-bottom: 1px solid var(--border-hr);
+        gap: 20px;
     }
 
+    /* アバターと名前を横に並べる（狭い画面でも縦に積まない） */
     .profile-summary {
         display: flex;
-        flex-direction: column;
         align-items: center;
         width: 100%;
-        gap: 10px;
+        min-width: 0;
+        gap: 14px;
 
         :global(.profile-image-container) {
-            width: 80px;
-            height: 80px;
+            width: 72px;
+            height: 72px;
+            flex: 0 0 72px;
             border-radius: 50%;
             overflow: hidden;
         }
@@ -435,18 +471,27 @@
             width: 100%;
             height: 100%;
         }
-
-        .profile-name {
-            font-size: 1.375rem;
-            font-weight: 600;
-            color: var(--text);
-            text-align: center;
-            max-width: 100%;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
     }
+
+    .profile-identity {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+        min-width: 0;
+    }
+
+    .profile-name {
+        max-width: 100%;
+        overflow: hidden;
+        color: var(--text);
+        font-size: 1.375rem;
+        font-weight: 600;
+        line-height: 1.3;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
     .nostr-ids {
         display: flex;
         flex-direction: column;
@@ -690,7 +735,8 @@
     }
 
     .public-key-status {
-        align-self: flex-start;
+        color: var(--text-light);
+        font-size: 0.85rem;
     }
 
     .recovery-section {

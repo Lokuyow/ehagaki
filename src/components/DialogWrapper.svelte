@@ -35,11 +35,6 @@
          * "above-footer" = アプリのフッターより上だけを覆い、フッターは操作できるまま残す
          */
         placement?: "default" | "above-footer";
-        /**
-         * 中身を読みやすい幅の列にまとめる（フッター上パネルのプロフィールやログインなど、
-         * 中身の少ない画面向け）。大きい画面では上に少し余白を取る
-         */
-        contentColumn?: boolean;
         /** フッターのバリエーション: "default" = シンプル, "close-button" = 閉じるボタン付き */
         footerVariant?: "default" | "close-button";
         /** フッターにページ送りを表示するか */
@@ -97,7 +92,6 @@
         contentClass = "",
         overlayClass = "",
         placement = "default",
-        contentColumn = false,
         footerVariant = "default",
         showPagination = false,
         paginationLabel = "",
@@ -182,13 +176,7 @@
     </Dialog.Description>
 
     <div class="dialog-content">
-        {#if contentColumn}
-            <div class="dialog-content-column">
-                {@render children?.()}
-            </div>
-        {:else}
-            {@render children?.()}
-        {/if}
+        {@render children?.()}
     </div>
 
     {#if footer || showPagination}
@@ -404,23 +392,6 @@
         flex: 1;
         min-height: 0;
         max-height: none;
-    }
-
-    /* 中身の少ない画面: 幅を絞った列。広い画面では上に少し余白を取って上詰めで置く */
-    .dialog-content-column {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        flex: none;
-        width: 100%;
-        max-width: 520px;
-    }
-
-    @media (min-width: 600px) {
-        /* 上下中央だと縦長の画面で上にも大きな空白ができるため、上の余白は画面の高さに応じて少しだけ */
-        .dialog-content-column {
-            padding-top: clamp(0px, 6svh, 64px);
-        }
     }
 
     .dialog-footer {

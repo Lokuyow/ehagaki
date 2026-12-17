@@ -110,6 +110,23 @@ describe('LoginDialog', () => {
         expect(onClose).toHaveBeenCalledTimes(1);
     });
 
+    it('アカウント追加はページの見出しを持ち、戻るボタンでプロフィールへ戻る', async () => {
+        const onBack = vi.fn();
+        render(LoginDialog, {
+            props: { ...defaultProps, isAddAccountMode: true, onBack },
+        });
+
+        expect(document.body.querySelector('.panel-page-title')?.textContent).toBe('アカウントを追加');
+        await fireEvent.click(screen.getByRole('button', { name: 'プロフィールに戻る' }));
+        expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('通常のログインはページの見出しを持たない', () => {
+        render(LoginDialog, { props: defaultProps });
+
+        expect(document.body.querySelector('.panel-page-header')).toBeNull();
+    });
+
     it('Nosskey の処理中はアカウント追加パネルを閉じない', () => {
         const onClose = vi.fn();
         const view = render(LoginDialog, {

@@ -5,6 +5,7 @@
     import type { SecretKeyLoginOptions } from "../lib/appAuthLoginController";
     import Button from "./Button.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
+    import PanelPageHeader from "./PanelPageHeader.svelte";
     import LoginParentClientSection from "./login/LoginParentClientSection.svelte";
     import LoginNip07Section from "./login/LoginNip07Section.svelte";
     import LoginNosskeySection from "./login/LoginNosskeySection.svelte";
@@ -40,6 +41,8 @@
         nip46NostrConnectErrorMessage?: string;
         initialNostrConnectRelayCandidates?: string[];
         isAddAccountMode?: boolean;
+        /** アカウント追加のページで、見出しの戻るボタンからプロフィールへ戻る */
+        onBack?: () => void;
         localNsecAuthEnabled?: boolean;
         /** Read-only npub / nprofile sign-in; available without local nsec. */
         publicKeyAuthEnabled?: boolean;
@@ -72,6 +75,7 @@
         nip46NostrConnectErrorMessage = "",
         initialNostrConnectRelayCandidates = [],
         isAddAccountMode = false,
+        onBack = undefined,
         localNsecAuthEnabled = true,
         publicKeyAuthEnabled = true,
         passkeyStorageAvailable = false,
@@ -186,23 +190,28 @@
           : $_("loginDialog.login_methods_hint")}
     contentClass="login-dialog"
     placement={isAddAccountMode ? "above-footer" : "default"}
-    contentColumn={isAddAccountMode}
     footerVariant={isAddAccountMode ? "default" : "close-button"}
     footer={isAddAccountMode ? undefined : closeFooter}
 >
-    <div class="login-dialog-header" aria-hidden="true">
-        <div class="login-dialog-heading">
-            {isAddAccountMode
-                ? $_("loginDialog.add_account_title")
-                : $_("app.login")}
+    {#if isAddAccountMode}
+        <!-- アカウント追加はフッター上のページ。見出し行と、広いときは 2 列の本文 -->
+        <PanelPageHeader
+            title={$_("loginDialog.add_account_title")}
+            {onBack}
+            backLabel={$_("loginDialog.back_to_profile")}
+        />
+    {:else}
+        <div class="login-dialog-header" aria-hidden="true">
+            <div class="login-dialog-heading">{$_("app.login")}</div>
+            <div class="login-dialog-subtitle">{$_("loginDialog.login_methods_hint")}</div>
         </div>
-        <div class="login-dialog-subtitle">
-            {isAddAccountMode
-                ? $_("loginDialog.add_account_hint")
-                : $_("loginDialog.login_methods_hint")}
-        </div>
-    </div>
+    {/if}
 
+    <div class="login-body" class:login-page={isAddAccountMode}>
+    {#if isAddAccountMode}
+        <p class="login-page-hint">{$_("loginDialog.add_account_hint")}</p>
+    {/if}
+    <div class="login-columns" class:has-key-section={localNsecAuthEnabled || publicKeyAuthEnabled}>
     <div class="login-method-list">
     <fieldset class="existing-login-methods" disabled={nosskeyBusy}>
     {#if isParentClientAvailable}
@@ -269,6 +278,8 @@
     {/if}
 
     </fieldset>
+    </div>
+    </div>
 
 </DialogWrapper>
 
@@ -489,6 +500,59 @@
         :global(.login-dialog .bunker-input-row),
         :global(.login-dialog .secret-input-row) {
             flex-direction: column;
+        }
+    }
+
+    .login-body {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+    }
+
+    /* アカウント追加のページ: 余白は自分で持ち、見出し行をパネルの端まで広げる */
+    :global(.login-dialog.dialog-above-footer .dialog-content) {
+        align-items: stretch;
+        padding: 0;
+    }
+
+    .login-page {
+        container-type: inline-size;
+        padding: 16px;
+    }
+
+    .login-page-hint {
+        margin: 0 0 16px;
+        color: var(--text-light);
+        font-size: 0.9rem;
+    }
+
+    /*
+     * パネルが広いときは、署名アプリなどの方法と鍵の入力を左右に並べ、
+     * 「または」は縦の区切りにする
+     */
+    @container (min-width: 640px) {
+        .login-page .login-columns.has-key-section {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+            align-items: start;
+            column-gap: 20px;
+        }
+
+        .login-page .login-columns.has-key-section .divider {
+            flex-direction: column;
+            align-self: stretch;
+            width: auto;
+            margin: 0;
+        }
+
+        .login-page .login-columns.has-key-section .divider::before,
+        .login-page .login-columns.has-key-section .divider::after {
+            width: 1px;
+            height: auto;
+        }
+
+        .login-page .login-columns.has-key-section .divider span {
+            padding: 10px 0;
         }
     }
 
