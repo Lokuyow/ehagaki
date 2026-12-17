@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { readable } from 'svelte/store';
+import { tick } from 'svelte';
 
 const mockTranslate = vi.hoisted(() => (key: string) => {
     const translations: Record<string, string> = {
@@ -25,6 +26,7 @@ import { MockStorage } from '../helpers';
 
 describe('HeaderComponent', () => {
     it('celebrates full delivery and accepted timeout restoration without filling to 100%', async () => {
+        vi.useFakeTimers();
         const props = { onResetPostContent: vi.fn(), onShowDraftList: vi.fn() };
         const view = render(HeaderComponent, { props: { ...props, deliveryProgress: {
             progress: { id: 1, total: 2, accepted: 2, discovering: false, state: 'complete' as const }, fading: false, fadeMs: 0,
@@ -35,6 +37,12 @@ describe('HeaderComponent', () => {
         } });
         expect(view.container.querySelector('.mascot-delivery-complete')).toBeTruthy();
         expect(view.container.querySelector('.mascot-progress-clip')?.getAttribute('style')).toContain('350px');
+        // The celebration outlives the delivery row, then ends on its own clock.
+        await view.rerender(props);
+        expect(view.container.querySelector('.mascot-delivery-complete')).toBeTruthy();
+        vi.advanceTimersByTime(700);
+        await tick();
+        expect(view.container.querySelector('.mascot-delivery-complete')).toBeNull();
         for (const state of ['sending', 'incomplete', 'cancelled'] as const) {
             await view.rerender({ ...props, deliveryProgress: {
                 progress: { id: 3, total: 2, accepted: state === 'cancelled' ? 1 : 0, discovering: false, state }, fading: true, fadeMs: 300,
@@ -52,7 +60,7 @@ describe('HeaderComponent', () => {
         const second = render(HeaderComponent, { props });
         expect(first.container.querySelector('clipPath')?.id).not.toBe(second.container.querySelector('clipPath')?.id);
         expect(first.container.querySelector('.mascot-progress-clip')?.getAttribute('style')).toContain('350px');
-        expect(first.container.querySelector('.mascot-progress-base')?.getAttribute('style')).toContain('0.3');
+        expect(first.container.querySelector('.mascot-progress-base')?.getAttribute('style')).toContain('opacity: 0.15');
         await first.rerender({ ...props, deliveryProgress: {
             progress: { id: 1, total: 1, accepted: 1, discovering: true, state: 'sending' }, fading: false, fadeMs: 0,
         } });
@@ -75,6 +83,7 @@ describe('HeaderComponent', () => {
     });
 
     afterEach(() => {
+        vi.useRealTimers();
         configureAppRuntimeEnvironment({
             runtimeKind: 'standalone',
             appHomeHref: './',

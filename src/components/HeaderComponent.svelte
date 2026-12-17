@@ -63,6 +63,22 @@
     const deliveryRatio = $derived(!deliveryProgress || deliveryProgress.progress.discovering ? 0
         : deliveryProgress.progress.state === "complete" ? 1
         : Math.min(.95, deliveryProgress.progress.total ? deliveryProgress.progress.accepted / deliveryProgress.progress.total : 0));
+    // Faint enough that the filling stamp clearly stands out from what is still pending.
+    const MASCOT_PENDING_OPACITY = .15;
+    // The delivery row retires ~400ms after completion, so the celebration keeps its own clock.
+    const MASCOT_CELEBRATION_MS = 700;
+    const deliveryCelebrates = $derived(!!deliveryProgress && deliveryProgress.progress.accepted > 0
+        && deliveryProgress.progress.state !== "cancelled"
+        && (deliveryProgress.progress.state === "complete" || deliveryProgress.fading));
+    let celebrating = $state(false);
+    let celebrationTimer: ReturnType<typeof setTimeout> | undefined;
+    $effect(() => {
+        if (!deliveryCelebrates) return;
+        celebrating = true;
+        clearTimeout(celebrationTimer);
+        celebrationTimer = setTimeout(() => { celebrating = false; }, MASCOT_CELEBRATION_MS);
+    });
+    $effect(() => () => clearTimeout(celebrationTimer));
 </script>
 
 <div
@@ -80,7 +96,8 @@
             >
                 <svg
                     class="site-icon"
-                    class:mascot-delivery-complete={deliveryProgress && deliveryProgress.progress.accepted > 0 && deliveryProgress.progress.state !== "cancelled" && (deliveryProgress.progress.state === "complete" || deliveryProgress.fading)}
+                    class:mascot-delivery-complete={celebrating}
+                    style={`--mascot-celebration-ms:${MASCOT_CELEBRATION_MS}ms`}
                     viewBox="0 0 700 700"
                     aria-hidden="true"
                     xmlns="http://www.w3.org/2000/svg"
@@ -126,7 +143,7 @@
                         </clipPath>
                     </defs>
                     <use href={`#${mascotId}-art`} class="mascot-progress-base"
-                        style={`opacity:${deliveryProgress && !deliveryProgress.fading ? .3 : 1};transition-duration:${deliveryProgress?.fading ? deliveryProgress.fadeMs : 150}ms`} />
+                        style={`opacity:${deliveryProgress && !deliveryProgress.fading ? MASCOT_PENDING_OPACITY : 1};transition-duration:${deliveryProgress?.fading ? deliveryProgress.fadeMs : 150}ms`} />
                     {#if deliveryProgress}
                         <use href={`#${mascotId}-art`} clip-path={`url(#${mascotId}-progress)`} />
                     {/if}
@@ -263,10 +280,13 @@
     .mascot-progress-base { transition: opacity 150ms ease-out; }
     .mascot-progress-clip { transition: transform 150ms ease-out; }
     .mascot-progress-accessible { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .mascot-delivery-complete { animation: mascot-delivery-complete 250ms ease-out; transform-origin: center; }
+    .mascot-delivery-complete { animation: mascot-delivery-complete var(--mascot-celebration-ms) ease-out; transform-origin: center; }
     @keyframes mascot-delivery-complete {
-        0%, 100% { transform: scale(1); filter: brightness(1); }
-        70% { transform: scale(1.08); filter: brightness(1.25) drop-shadow(0 0 3px var(--mascot-accent-color, #3FB57E)); }
+        0%, 100% { transform: scale(1) rotate(0); filter: brightness(1) drop-shadow(0 0 0 transparent); }
+        25% { transform: scale(1.2) rotate(-5deg); filter: brightness(1.3) drop-shadow(0 0 10px var(--mascot-accent-color, #3FB57E)); }
+        45% { transform: scale(0.94) rotate(3deg); filter: brightness(1.15) drop-shadow(0 0 6px var(--mascot-accent-color, #3FB57E)); }
+        65% { transform: scale(1.08) rotate(-1deg); filter: brightness(1.1) drop-shadow(0 0 4px var(--mascot-accent-color, #3FB57E)); }
+        85% { transform: scale(0.98) rotate(0); }
     }
     @media (prefers-reduced-motion: reduce) { .mascot-delivery-complete { animation: none; } }
     @media (prefers-reduced-motion: reduce) { .mascot-progress-base, .mascot-progress-clip { transition: none; } }

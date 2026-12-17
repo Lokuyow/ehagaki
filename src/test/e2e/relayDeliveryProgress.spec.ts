@@ -80,7 +80,7 @@ for (const theme of ["light", "dark"]) for (const surface of ["standalone", "ifr
         const progress = frame.locator(".mascot-progress-accessible");
         const base = frame.locator(".mascot-progress-base");
         await expect(progress).toHaveAttribute("aria-valuenow", "0");
-        await expect(base).toHaveCSS("opacity", "0.3");
+        await expect(base).toHaveCSS("opacity", "0.15");
         await expect(frame.locator(".relay-delivery-toast")).toHaveCount(0);
         await frame.evaluate(() => window.__deliveryHarness!.ack(0, 0));
         await expect(progress).toHaveAttribute("aria-valuenow", "33");
