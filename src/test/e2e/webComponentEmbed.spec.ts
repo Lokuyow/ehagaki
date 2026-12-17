@@ -3276,3 +3276,47 @@ test("Full Web Component contains compact quote and reply pair pills at 320px", 
         expect(rect.iconGap).toBe(2);
     }
 });
+
+test("toggles and switches Web Component footer panels with real pointer clicks", async ({ page }) => {
+    await page.goto(hostOrigin);
+    await page.evaluate(async ({ componentStoragePrefix, testPubkeyHex }) => {
+        window.nostr = {
+            getPublicKey: async () => testPubkeyHex,
+            signEvent: async (event: any) => ({ ...event, id: "44".repeat(32), sig: "55".repeat(64) }),
+        };
+        localStorage.setItem(
+            `${componentStoragePrefix}nostr-accounts`,
+            JSON.stringify([{ pubkeyHex: testPubkeyHex, type: "nip07", addedAt: 1 }]),
+        );
+        localStorage.setItem(`${componentStoragePrefix}nostr-active-account`, testPubkeyHex);
+        await import(`${window.__componentOrigin}/ehagaki-composer.js`);
+        const composer = document.createElement("ehagaki-composer") as HTMLElement & { whenReady(): Promise<void> };
+        composer.style.width = "360px";
+        composer.style.height = "520px";
+        document.body.append(composer);
+        await composer.whenReady();
+    }, { componentStoragePrefix, testPubkeyHex });
+    const composer = page.locator("ehagaki-composer");
+    const historyButton = composer.locator("button.post-history-btn");
+    const settingsButton = composer.locator("button.settings-btn");
+    const history = composer.locator(".post-history-dialog");
+    const settings = composer.locator(".settings-dialog");
+
+    // A pointer press on the footer toggle reaches bits-ui retargeted to the shadow host;
+    // the panel must still treat it as a footer press and close only through the toggle.
+    await historyButton.click();
+    await expect(history).toBeVisible();
+    await expect(historyButton).toHaveAttribute("aria-pressed", "true");
+    await historyButton.click();
+    await expect(history).toHaveCount(0);
+    await expect(historyButton).toHaveAttribute("aria-pressed", "false");
+
+    await historyButton.click();
+    await expect(history).toBeVisible();
+    await settingsButton.click();
+    await expect(settings).toBeVisible();
+    await expect(history).toHaveCount(0);
+    await expect(settingsButton).toHaveAttribute("aria-pressed", "true");
+    await settingsButton.click();
+    await expect(settings).toHaveCount(0);
+});
