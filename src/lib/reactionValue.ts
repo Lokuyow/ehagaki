@@ -1,7 +1,7 @@
 import { isHex64 } from './utils/nostrHexUtils';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { normalizeCustomEmojiSelection, type CustomEmojiSelection } from './customEmojiUsage';
-import { findUniqueCustomEmojiByShortcode, normalizeEmojiShortcode, parseEmojiSetAddress, type CustomEmojiItem } from './customEmoji';
+import { normalizeEmojiShortcode, parseEmojiSetAddress } from './customEmoji';
 import type { MediaGalleryItem } from './types/media';
 import { segmentGraphemes } from './utils/graphemeUtils';
 
@@ -51,18 +51,11 @@ export function isCustomEmojiShortcodeDraft(doc: PMNode): boolean {
     return plain && CUSTOM_EMOJI_SHORTCODE_DRAFT_REGEX.test(text);
 }
 
-/**
- * A complete `:shortcode:` naming exactly one known Custom Emoji is that emoji. Android IMEs can keep the
- * shortcode in an open composition, where the input rule cannot replace it with a customEmoji token.
- */
-export function resolveCustomEmojiShortcodeDraft(doc: PMNode, items: CustomEmojiItem[]): ReactionValue | null {
-    if (!isCustomEmojiShortcodeDraft(doc)) return null;
-    const match = /^:(.+):$/u.exec(doc.textContent);
-    const item = match ? findUniqueCustomEmojiByShortcode(items, match[1]) : null;
-    if (!item) return null;
-    const value: ReactionValue = { type: 'customEmoji', emoji: { identityKey: item.identityKey,
-        shortcode: normalizeEmojiShortcode(item.shortcode), src: item.src, setAddress: item.setAddress } };
-    try { normalizeReactionValue(value); return value; } catch { return null; }
+/** One customEmoji token is final even while an IME still reports an open composition around it. */
+export function isSingleCustomEmojiToken(doc: PMNode): boolean {
+    const paragraph = doc.childCount === 1 ? doc.firstChild : null;
+    return paragraph?.type.name === 'paragraph' && paragraph.childCount === 1
+        && paragraph.firstChild?.type.name === 'customEmoji';
 }
 
 /** Editing permits incomplete/invalid text; wire validation is a separate boundary. */
@@ -91,8 +84,7 @@ export function normalizeReactionValue(value: ReactionValue): { content: string;
 }
 
 /** Count rich tokens before serialization: a customEmoji is one value, never its shortcode text. */
-export function inspectReactionDocument(doc: PMNode, media: boolean | ReactionMediaContext = false,
-    customEmojiItems: CustomEmojiItem[] = []) {
+export function inspectReactionDocument(doc: PMNode, media: boolean | ReactionMediaContext = false) {
     if (typeof media !== 'boolean' && media.items.length > 0) {
         const inspection = inspectShortcodeDocument(doc);
         const item = media.items[0];
@@ -128,8 +120,6 @@ export function inspectReactionDocument(doc: PMNode, media: boolean | ReactionMe
     } else if (!forbidden && count === 1) {
         const candidate: ReactionValue = emojis.length ? { type: 'customEmoji', emoji: { ...emojis[0] } } : { type: 'text', text };
         try { normalizeReactionValue(candidate); value = candidate; } catch { /* Invalid rich attributes remain editable. */ }
-    } else if (!forbidden && customEmojiItems.length) {
-        value = resolveCustomEmojiShortcodeDraft(doc, customEmojiItems);
     }
     return { value, count, forbidden };
 }

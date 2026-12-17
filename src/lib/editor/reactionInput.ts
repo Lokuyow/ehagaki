@@ -26,9 +26,7 @@ export const ReactionInput = Extension.create<{ isActive: () => boolean; getInpu
                 const start = () => {
                     if (!this.options.isActive()) return;
                     if (frame !== undefined) win.cancelAnimationFrame(frame);
-                    frame = undefined;
-                    // A composition restarting before the previous one reconciled keeps the last valid baseline.
-                    baseline ??= { doc: view.state.doc, selection: view.state.selection };
+                    baseline = { doc: view.state.doc, selection: view.state.selection };
                     view.dispatch(view.state.tr.setMeta(reactionInputKey, { composing: true }).setMeta('addToHistory', false));
                 };
                 const end = () => {

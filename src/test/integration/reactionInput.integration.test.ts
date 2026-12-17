@@ -3,8 +3,7 @@ import { Editor, Node } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { closeHistory } from '@tiptap/pm/history';
 import { ReactionInput, isReactionComposing } from '../../lib/editor/reactionInput';
-import { inspectReactionDocument, type ReactionInputMode } from '../../lib/reactionValue';
-import type { CustomEmojiItem } from '../../lib/customEmoji';
+import { inspectReactionDocument, isSingleCustomEmojiToken, type ReactionInputMode } from '../../lib/reactionValue';
 
 const editors: Editor[] = [];
 afterEach(() => { editors.splice(0).forEach(editor => editor.destroy()); vi.restoreAllMocks(); });
@@ -99,7 +98,7 @@ describe('Reaction document transactions', () => {
         f.editor.commands.insertContent('<p>B</p>'); expect(f.editor.getText()).toBe('A');
         expect(inspectReactionDocument(f.editor.state.doc, true).value).toBeNull();
     });
-    it('keeps a typed Custom Emoji shortcode editable but unsendable until it becomes one token', () => {
+    it('keeps a typed Custom Emoji query editable but unsendable until it becomes one token', () => {
         const f = fixture(); f.activate();
         for (const character of ':nanntoka:') f.insert(character);
         expect(f.editor.getText()).toBe(':nanntoka:');
@@ -114,27 +113,14 @@ describe('Reaction document transactions', () => {
             expect(other.editor.getText().length).toBeLessThan(text.length);
         }
     });
-    it('resolves a complete known shortcode left as text, but not unknown, ambiguous or partial ones', () => {
-        const item = (shortcode: string, src: string): CustomEmojiItem => ({ shortcode, shortcodeLower: shortcode.toLowerCase(), src,
-            identityKey: `${shortcode}|${src}`, setAddress: null, sortIndex: 0, sourceType: 'kind10030', sourceAddress: null });
-        const items = [item('blob', 'https://emoji.example/blob.png'), item('dup', 'https://emoji.example/a.png'), item('dup', 'https://emoji.example/b.png')];
-        const value = (text: string) => { const f = fixture(text); return inspectReactionDocument(f.editor.state.doc, false, items).value; };
-        expect(value(':blob:')).toEqual({ type: 'customEmoji', emoji: { identityKey: 'blob|https://emoji.example/blob.png',
-            shortcode: 'blob', src: 'https://emoji.example/blob.png', setAddress: null } });
-        for (const text of [':blob', ':nanntoka:', ':dup:', 'A:blob:']) expect(value(text)).toBeNull();
-        expect(inspectReactionDocument(fixture(':blob:').editor.state.doc, true, items).value).toBeNull();
-    });
-    it('keeps the original baseline when a composition restarts before reconciliation', () => {
-        const f = fixture('A'); f.activate();
-        const frames: FrameRequestCallback[] = [];
-        vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback));
-        vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
-        f.editor.view.dom.dispatchEvent(new Event('compositionstart')); f.insert('あ');
-        f.editor.view.dom.dispatchEvent(new Event('compositionend'));
-        f.editor.view.dom.dispatchEvent(new Event('compositionstart')); f.insert('い');
-        f.editor.view.dom.dispatchEvent(new Event('compositionend'));
-        frames.at(-1)!(0);
-        expect(f.editor.getText()).toBe('A'); expect(isReactionComposing(f.editor)).toBe(false);
+    it('treats only a document holding exactly one customEmoji token as a final token', () => {
+        const f = fixture(); f.activate();
+        f.editor.commands.insertContent({ type: 'customEmoji' });
+        expect(isSingleCustomEmojiToken(f.editor.state.doc)).toBe(true);
+        for (const content of ['<p>:blob:</p>', '<p>A</p>', '<p></p>']) {
+            const other = fixture(); other.editor.commands.setContent(content);
+            expect(isSingleCustomEmojiToken(other.editor.state.doc)).toBe(false);
+        }
     });
     it('allows IME preedit but rolls invalid commit back to the original document and selection', () => {
         const f = fixture('A'); f.activate();

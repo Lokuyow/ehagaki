@@ -6,4 +6,4 @@ export const reactionComposerState = { value: null };
 export function clearReactionTarget(): void {}
 export function isReactionComposing(): boolean { return false; }
 export function inspectReactionDocument() { return { value: null, count: 0, forbidden: 0 }; }
-export function isCustomEmojiShortcodeDraft(): boolean { return false; }
+export function isSingleCustomEmojiToken(): boolean { return false; }

@@ -239,28 +239,30 @@ for (const kind of [6, 7, 16]) {
         await expect(page.locator('[data-reaction-target-id]')).toHaveAttribute('data-reaction-target-id', h.relatedId);
     });
 }
-test('typed Custom Emoji shortcode sends with keyboard input and Android IME compositions left open', async ({ page, browserName }) => {
+test('Custom Emoji suggestion sends after keyboard input and while an Android IME composition stays open', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'CDP IME input is Chromium-only');
     const editor = page.locator('.tiptap-editor');
     const send = page.getByRole('button', { name: '投稿', exact: true });
-    for (const input of ['keyboard', 'commit', 'open', 'wordThenColon', 'unknown', 'preedit'] as const) {
+    for (const input of ['keyboard', 'ime', 'typedShortcode', 'preedit'] as const) {
         await uploadedReaction(page);
         await editor.click();
         const cdp = await page.context().newCDPSession(page);
-        const compose = async (text: string) => {
+        if (input === 'keyboard') await editor.pressSequentially(':bl');
+        else if (input === 'typedShortcode') await editor.pressSequentially(':blob:');
+        else {
+            if (input === 'ime') await page.keyboard.insertText(':');
+            const text = input === 'ime' ? 'bl' : 'あい';
             for (let i = 1; i <= text.length; i++) await cdp.send('Input.imeSetComposition', { text: text.slice(0, i), selectionStart: i, selectionEnd: i });
-        };
-        if (input === 'keyboard') await editor.pressSequentially(':blob:');
-        else if (input === 'commit') { await page.keyboard.insertText(':'); await compose('blob'); await cdp.send('Input.insertText', { text: 'blob' }); await page.keyboard.insertText(':'); }
-        else if (input === 'open') await compose(':blob:');
-        else if (input === 'wordThenColon') { await page.keyboard.insertText(':'); await compose('blob'); await cdp.send('Input.insertText', { text: 'blob' }); await compose(':'); }
-        else if (input === 'unknown') await compose(':nanntoka:');
-        else await compose('あい');
-        if (input === 'unknown' || input === 'preedit') {
+        }
+        if (input === 'preedit') {
             await expect(send).toBeDisabled();
             continue;
         }
-        if (input === 'keyboard' || input === 'commit') await expect(editor.locator('[data-shortcode="blob"]')).toHaveCount(1);
+        if (input !== 'typedShortcode') {
+            await expect(send).toBeDisabled();
+            await page.locator('.custom-emoji-suggestion-popover [role="option"], .custom-emoji-suggestion-popover button').first().click();
+        }
+        await expect(editor.locator('[data-shortcode="blob"]')).toHaveCount(1);
         await expect(send).toBeEnabled();
         await send.click();
         await expect.poll(async () => (await read(page)).wire?.content).toBe(':blob:');
