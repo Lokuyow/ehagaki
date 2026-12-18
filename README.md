@@ -165,7 +165,7 @@ https://lokuyow.github.io/ehagaki/?target=nevent1...
 https://lokuyow.github.io/ehagaki/?target=nostr:nevent1...
 ```
 
-`reply` / `quote` / `channel` と同時に指定した場合は、それらを優先し、`target` では「宛先を指定」を開きません。
+`reply` / `quote` / `channel` と同時に指定した場合は、それらが有効な値なら優先し、`target` では「宛先を指定」を開きません。初回の案内など、ほかのダイアログが開いているときは、閉じたあとに開きます。
 
 ## 埋め込み
 

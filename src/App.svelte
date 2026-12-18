@@ -1035,14 +1035,24 @@
   const composerTargetDialog = createDialogVisibilityHandlers(
     showComposerTargetDialogStore,
   );
-  // `?target=` の ID。初回の案内などほかのダイアログが開いている間は待ち、閉じたら入力済みで開く。
+  // `?target=` の ID。起動処理（ロック中の鍵の解除案内を含む）が終わり、
+  // ほかのダイアログが閉じてから入力済みで開く。
   let pendingUrlComposerTargetInput = $state<string | null>(null);
+  let urlComposerTargetStartupSettled = $state(false);
+  // ダイアログを閉じたときの履歴の戻り（非同期）と、閉じたあと 50ms で次のダイアログを
+  // 開く既存の受け渡し（ようこそ→ログインなど）が済むまで待つ。その間にダイアログが
+  // 開けば effect が再実行されてタイマーは取り消され、閉じたあとにまた待ち直す。
+  const URL_COMPOSER_TARGET_OPEN_DELAY_MS = 100;
   $effect(() => {
     const input = pendingUrlComposerTargetInput;
-    if (input === null || isAnyDialogOpen()) return;
-    pendingUrlComposerTargetInput = null;
-    notificationTargetInput = input;
-    composerTargetDialog.open();
+    if (input === null || !urlComposerTargetStartupSettled || isAnyDialogOpen()) return;
+    const timer = setTimeout(() => {
+      if (pendingUrlComposerTargetInput !== input || isAnyDialogOpen()) return;
+      pendingUrlComposerTargetInput = null;
+      notificationTargetInput = input;
+      composerTargetDialog.open();
+    }, URL_COMPOSER_TARGET_OPEN_DELAY_MS);
+    return () => clearTimeout(timer);
   });
   const addAccountDialog = createDialogVisibilityHandlers(
     showAddAccountDialogStore,
@@ -2208,6 +2218,7 @@
       if (!isAuthenticated && !isAnyDialogOpen()) {
         secretKeyUnlockController.promptIfLocked(accountManager.getActiveAccountPubkey());
       }
+      urlComposerTargetStartupSettled = true;
       const recoveryCheck = {
         startupAuthResult,
         activePubkey: accountManager.getActiveAccountPubkey(),

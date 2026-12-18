@@ -299,6 +299,7 @@ describe('urlQueryHandler', () => {
     const note = nip19.noteEncode(eventId);
     const nevent = nip19.neventEncode({ id: eventId, relays: ['wss://relay.example.com'] });
     const npub = nip19.npubEncode(pubkey);
+    const nprofile = nip19.nprofileEncode({ pubkey, relays: ['wss://relay.example.com'] });
     const nsec = nip19.nsecEncode(new Uint8Array(32).fill(1));
 
     function setSearch(search: string) {
@@ -319,6 +320,8 @@ describe('urlQueryHandler', () => {
       ['nostr: 付き note', `nostr:${note}`],
       ['nostr: 付き nevent', `nostr:${nevent}`],
       ['npub', npub],
+      ['nprofile', nprofile],
+      ['nostr: 付き nprofile', `nostr:${nprofile}`],
     ])('%s をそのまま返す', (_label, value) => {
       setSearch(`?target=${encodeURIComponent(value)}`);
       expect(getComposerTargetInputFromUrlQuery()).toBe(value);

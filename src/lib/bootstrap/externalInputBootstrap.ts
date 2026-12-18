@@ -215,8 +215,12 @@ function bootstrapComposerTargetInput({
     }
 
     // reply / quote / channel は起動時点で宛先の使い方を確定させる指定なので、
-    // それらがある場合はそちらを優先し、`target` ではダイアログを開かない。
-    if (hasReplyQuoteQueryParam() || hasChannelQueryParam()) {
+    // それらが有効な値で適用される場合はそちらを優先し、`target` ではダイアログを開かない。
+    // 空や解釈できない値しかない場合は何も適用されないので、`target` を使う。
+    if (
+        (hasReplyQuoteQueryParam() && getReplyQuoteFromUrlQuery() !== null)
+        || (hasChannelQueryParam() && getChannelFromUrlQuery() !== null)
+    ) {
         return;
     }
 

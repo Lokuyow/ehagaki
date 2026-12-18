@@ -498,6 +498,20 @@ describe('runExternalInputBootstrap', () => {
             expect(params.openComposerTargetInput).not.toHaveBeenCalled();
         });
 
+        it('reply/quote/channel が空や不正で何も適用されない場合は target を使う', async () => {
+            mockState.hasReplyQuoteQueryParam.mockReturnValue(true);
+            mockState.getReplyQuoteFromUrlQuery.mockReturnValue(null as any);
+            mockState.hasChannelQueryParam.mockReturnValue(true);
+            mockState.getChannelFromUrlQuery.mockReturnValue(null);
+            const params = { ...createParams(), openComposerTargetInput: vi.fn() };
+
+            await runExternalInputBootstrap(params as never);
+
+            expect(params.setReplyQuote).not.toHaveBeenCalled();
+            expect(params.applyChannelContextQuery).not.toHaveBeenCalled();
+            expect(params.openComposerTargetInput).toHaveBeenCalledExactlyOnceWith('nostr:note1target');
+        });
+
         it('解釈できない target は渡さずに cleanup する', async () => {
             mockState.getComposerTargetInputFromUrlQuery.mockReturnValue(null);
             const params = { ...createParams(), openComposerTargetInput: vi.fn() };
