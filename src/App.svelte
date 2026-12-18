@@ -1037,7 +1037,7 @@
   const composerTargetDialog = createDialogVisibilityHandlers(
     showComposerTargetDialogStore,
   );
-  // `?target=` の ID を、起動処理（ロック中の鍵の解除案内を含む）とほかのモーダルが済んでから開く。
+  // `?target=` の ID を、起動処理（ロック中の鍵の解除案内と、起動中に届いた親ページの操作の反映を含む）とほかのモーダルが済んでから開く。
   let urlComposerTargetStartupSettled = $state(false);
   // dialogStore のダイアログに加え、App 側で開閉を持つモーダルと Nosskey の承認も見る。
   function isAnyAppModalOpen(): boolean {
@@ -1055,6 +1055,8 @@
       || isSwitchingAccount
       || isLoggingOut
       || showTransitionOverlay
+      // 親クライアントのログイン待ちの間は、保留中の composer.setContext がまだ反映されていない。
+      || isLoadingParentClient
       || isAnyAppModalOpen();
   }
   const urlComposerTargetLaunch = createUrlComposerTargetLaunchController({
@@ -2241,7 +2243,6 @@
       if (!isAuthenticated && !isAnyDialogOpen()) {
         secretKeyUnlockController.promptIfLocked(accountManager.getActiveAccountPubkey());
       }
-      urlComposerTargetStartupSettled = true;
       const recoveryCheck = {
         startupAuthResult,
         activePubkey: accountManager.getActiveAccountPubkey(),
@@ -2254,6 +2255,8 @@
       void flushPendingRemoteParentClientAndEmbedActions().finally(() => {
         void flushPendingReplyQuoteHydrationWhenRuntimeReady();
         appEmbedController.notifyComposerContextUpdatedIfChanged();
+        // 起動中に親ページから届いた composer.setContext を反映してから `?target=` を判定する。
+        urlComposerTargetStartupSettled = true;
       });
     });
 
