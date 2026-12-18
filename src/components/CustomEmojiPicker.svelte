@@ -43,6 +43,8 @@
         open?: boolean;
         maxHeight?: number | null;
         customEmojiUsageItems?: CustomEmojiUsageItem[];
+        /** While true, the open picker keeps following usage items until loading finishes. */
+        customEmojiUsageLoading?: boolean;
         onSelect?: (emoji: CustomEmojiSelection) => void;
         onMoveCaretLeft?: () => void;
         onMoveCaretRight?: () => void;
@@ -58,6 +60,7 @@
         open = false,
         maxHeight = null,
         customEmojiUsageItems = [],
+        customEmojiUsageLoading = false,
         onSelect,
         onMoveCaretLeft,
         onMoveCaretRight,
@@ -85,6 +88,13 @@
     let previousSearch: string | undefined = undefined;
     let previousPubkey: string | null | undefined = undefined;
     const requestedImageCacheUrls = new Set<string>();
+    // Recent/frequent sections show the usage history captured when the picker
+    // opens, so selections made while it is open reorder them only on reopen.
+    // While the history is still loading, keep following it instead.
+    let displayedUsageItems = $state<CustomEmojiUsageItem[]>([]);
+    let previousUsageOpen = false;
+    let previousUsagePubkey: string | null | undefined = undefined;
+    let previousUsageLoading = false;
 
     let items = $derived(hostCustomEmojiItems ?? customEmojiStore.items);
     let loading = $derived(hostCustomEmojiItems === undefined && customEmojiStore.loading);
@@ -94,7 +104,7 @@
         return items.filter((item) => item.shortcodeLower.includes(query));
     });
     let showUsageSections = $derived(
-        search.trim().length === 0 && customEmojiUsageItems.length > 0,
+        search.trim().length === 0 && displayedUsageItems.length > 0,
     );
     let columnCount = $derived(
         Math.max(1, Math.floor(pickerWidth / CUSTOM_EMOJI_GRID_CELL_SIZE)),
@@ -103,10 +113,10 @@
         getCustomEmojiUsageDisplayLimit(columnCount),
     );
     let visibleRecentItems = $derived(
-        customEmojiUsageItems.slice(0, recentDisplayLimit),
+        displayedUsageItems.slice(0, recentDisplayLimit),
     );
     let visibleFrequentItems = $derived(
-        [...customEmojiUsageItems]
+        [...displayedUsageItems]
             .sort(sortCustomEmojiUsageByFrequency)
             .slice(0, recentDisplayLimit),
     );
@@ -265,6 +275,27 @@
                 schedulePickerLayoutUpdate,
             );
         };
+    });
+
+    $effect.pre(() => {
+        const currentOpen = open;
+        const currentPubkey = pubkey;
+        const currentItems = customEmojiUsageItems;
+        const currentLoading = customEmojiUsageLoading;
+        const shouldRefresh =
+            currentOpen &&
+            (!previousUsageOpen ||
+                currentPubkey !== previousUsagePubkey ||
+                currentLoading ||
+                previousUsageLoading);
+
+        previousUsageOpen = currentOpen;
+        previousUsagePubkey = currentPubkey;
+        previousUsageLoading = currentLoading;
+
+        if (shouldRefresh) {
+            displayedUsageItems = currentItems;
+        }
     });
 
     $effect(() => {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { readable } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
@@ -22,6 +22,7 @@ vi.mock('svelte-i18n', () => ({
 }));
 
 import CustomEmojiPicker from '../../components/CustomEmojiPicker.svelte';
+import type { CustomEmojiUsageItem } from '../../lib/customEmojiUsage';
 import { CUSTOM_EMOJI_PICKER_MIN_HEIGHT } from '../../lib/customEmoji';
 import { customEmojiStore } from '../../stores/customEmojiStore.svelte';
 
@@ -738,5 +739,135 @@ describe('CustomEmojiPicker pointer resize persistence batching', () => {
         expect(
             setItem.mock.calls.filter(([key]) => key === PICKER_HEIGHT_KEY),
         ).toHaveLength(0);
+    });
+});
+
+const usageItem = (
+    shortcode: string,
+    lastUsedAt: number,
+    count: number,
+): CustomEmojiUsageItem => ({
+    identityKey: `${shortcode}\u0000https://example.com/usage/${shortcode}.webp`,
+    shortcode,
+    shortcodeLower: shortcode,
+    src: `https://example.com/usage/${shortcode}.webp`,
+    setAddress: null,
+    lastUsedAt,
+    count,
+});
+
+async function readUsageSectionOrder(name: string): Promise<string[]> {
+    const section = await screen.findByRole('region', { name });
+    return within(section)
+        .getAllByRole('img')
+        .map((image) => image.getAttribute('alt') ?? '');
+}
+
+describe('CustomEmojiPicker usage sections', () => {
+    const alpha = usageItem('alpha', 300, 1);
+    const beta = usageItem('beta', 200, 3);
+    const gamma = usageItem('gamma', 100, 2);
+    const usedGamma = { ...gamma, lastUsedAt: 400, count: 4 };
+
+    it('keeps the recent and frequent order while open and applies new usage on reopen', async () => {
+        const baseProps = { rxNostr: {} as never, pubkey: 'pubkey' };
+        const { rerender } = render(CustomEmojiPicker, {
+            props: {
+                ...baseProps,
+                open: true,
+                customEmojiUsageItems: [alpha, beta, gamma],
+            },
+        });
+
+        expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
+            ':alpha:',
+            ':beta:',
+            ':gamma:',
+        ]);
+        expect(await readUsageSectionOrder('customEmoji.frequent')).toEqual([
+            ':beta:',
+            ':gamma:',
+            ':alpha:',
+        ]);
+
+        await rerender({
+            ...baseProps,
+            open: true,
+            customEmojiUsageItems: [usedGamma, alpha, beta],
+        });
+
+        expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
+            ':alpha:',
+            ':beta:',
+            ':gamma:',
+        ]);
+        expect(await readUsageSectionOrder('customEmoji.frequent')).toEqual([
+            ':beta:',
+            ':gamma:',
+            ':alpha:',
+        ]);
+
+        await rerender({
+            ...baseProps,
+            open: false,
+            customEmojiUsageItems: [usedGamma, alpha, beta],
+        });
+        await rerender({
+            ...baseProps,
+            open: true,
+            customEmojiUsageItems: [usedGamma, alpha, beta],
+        });
+
+        await vi.waitFor(async () => {
+            expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
+                ':gamma:',
+                ':alpha:',
+                ':beta:',
+            ]);
+        });
+        expect(await readUsageSectionOrder('customEmoji.frequent')).toEqual([
+            ':gamma:',
+            ':beta:',
+            ':alpha:',
+        ]);
+    });
+
+    it('follows the usage history while it is loading and keeps it fixed afterwards', async () => {
+        const baseProps = { rxNostr: {} as never, pubkey: 'pubkey' };
+        const { rerender } = render(CustomEmojiPicker, {
+            props: {
+                ...baseProps,
+                open: true,
+                customEmojiUsageItems: [],
+                customEmojiUsageLoading: true,
+            },
+        });
+
+        await screen.findByAltText(':inukoukaijidai:');
+        expect(screen.queryByRole('region', { name: 'customEmoji.recent' })).toBeNull();
+
+        await rerender({
+            ...baseProps,
+            open: true,
+            customEmojiUsageItems: [alpha, beta],
+            customEmojiUsageLoading: false,
+        });
+
+        expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
+            ':alpha:',
+            ':beta:',
+        ]);
+
+        await rerender({
+            ...baseProps,
+            open: true,
+            customEmojiUsageItems: [usedGamma, alpha, beta],
+            customEmojiUsageLoading: false,
+        });
+
+        expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
+            ':alpha:',
+            ':beta:',
+        ]);
     });
 });
