@@ -1,6 +1,7 @@
 import { onDestroy } from "svelte";
 import type { RxNostr } from "rx-nostr";
 import { buildPostContentRenderModel, type PostContentRenderModel } from "../postContentPreview";
+import { buildComposerInteractionRenderModel, isComposerInteractionKind } from "../composerTargetRelatedPreview";
 import { buildQuoteSourceRenderModel } from "../postHistoryQuoteUtils";
 import {
     createPostHistoryRelatedTargetResolver,
@@ -68,11 +69,16 @@ export function useEventQuotePreviews(params: {
         for (const source of params.getSourceEvents()) {
             for (const quote of quotes.getQuotePreviewsByEventId(source.event.id)) {
                 if (quote.status !== "resolved") continue;
-                models[quote.event.id] = cached(modelByEvent, quote.event, buildQuoteSourceRenderModel);
+                models[quote.event.id] = cached(modelByEvent, quote.event, (event) =>
+                    isComposerInteractionKind(event.kind)
+                        ? buildComposerInteractionRenderModel(event)
+                        : buildQuoteSourceRenderModel(event));
                 for (const nested of quotes.getNestedQuotePreviews(quote.event.id)) {
                     if (nested.status !== "resolved") continue;
                     nestedModels[nested.event.id] = cached(nestedModelByEvent, nested.event, (event) =>
-                        buildPostContentRenderModel({ kind: event.kind, eventId: event.id, sourceContent: event.content, tags: event.tags }));
+                        isComposerInteractionKind(event.kind)
+                            ? buildComposerInteractionRenderModel(event)
+                            : buildPostContentRenderModel({ kind: event.kind, eventId: event.id, sourceContent: event.content, tags: event.tags }));
                 }
             }
         }

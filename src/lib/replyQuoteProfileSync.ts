@@ -6,6 +6,12 @@ import type {
     ReplyQuoteState,
     ReplyQuoteUpdateTarget,
 } from "./types";
+import {
+    isZapReceiptKind,
+    parseZapReceipt,
+    resolveEventDisplayProfileRelayHints,
+    resolveReplyQuoteDisplayAuthorPubkey,
+} from "./zap/zapReceipt";
 
 interface ReplyQuoteProfileTarget {
     key: string;
@@ -92,6 +98,7 @@ function appendReferenceTargets(
     const appendTarget = (
         pubkey: string,
         target: ReplyQuoteProfileTarget,
+        relayHints: readonly string[] = reference.relayHints,
     ) => {
         if (!pubkey) {
             return;
@@ -104,7 +111,7 @@ function appendReferenceTargets(
         };
         current.relayHints = RelayConfigUtils.sanitizeExternalRelayUrls([
             ...current.relayHints,
-            ...reference.relayHints,
+            ...relayHints,
         ], {
             limit: RelayConfigUtils.EXTERNAL_INPUT_RELAY_LIMIT,
         });
@@ -112,9 +119,14 @@ function appendReferenceTargets(
         desiredByPubkey.set(pubkey, current);
     };
 
-    if (reference.authorPubkey) {
-        appendTarget(reference.authorPubkey, {
-            key: `${reference.mode}:author:${reference.eventId}:${reference.authorPubkey}`,
+    const displayAuthorPubkey = resolveReplyQuoteDisplayAuthorPubkey(reference);
+    const authorRelayHints = resolveEventDisplayProfileRelayHints(
+        reference.referencedEvent,
+        reference.relayHints,
+    );
+    if (displayAuthorPubkey) {
+        appendTarget(displayAuthorPubkey, {
+            key: `${reference.mode}:author:${reference.eventId}:${displayAuthorPubkey}`,
             presentation: {
                 displayName: reference.authorDisplayName,
                 picture: reference.authorPicture,
@@ -125,11 +137,24 @@ function appendReferenceTargets(
             applyProfile: (profile) => {
                 deps.updateAuthorProfile(
                     updateTarget,
-                    reference.authorPubkey!,
+                    displayAuthorPubkey,
                     profile,
                 );
             },
-        });
+        }, authorRelayHints);
+    }
+
+    if (isZapReceiptKind(reference.referencedEvent?.kind)) {
+        const parsedZap = parseZapReceipt(reference.referencedEvent);
+        if (parsedZap) {
+            appendTarget(parsedZap.recipientPubkey, {
+                key: `${reference.mode}:zap-recipient:${reference.eventId}:${parsedZap.recipientPubkey}`,
+                presentation: { displayName: null, picture: null },
+                requiresProfileSyncPresentation: false,
+                ownerToken: reference.ownerToken,
+                applyProfile: () => undefined,
+            }, authorRelayHints);
+        }
     }
 
     for (const recipient of reference.replyNotificationRecipients ?? []) {

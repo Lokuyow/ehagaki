@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { readable } from 'svelte/store';
 import type { NostrEvent, ReplyQuoteState } from '../../lib/types';
 
-const mockTranslate = vi.hoisted(() => (key: string) => {
+const mockTranslate = vi.hoisted(() => (key: string, options?: { values?: Record<string, unknown> }) => {
     const translations: Record<string, string> = {
         'replyQuote.reply_label': 'リプライ',
         'replyQuote.quote_label': '引用',
@@ -21,6 +21,11 @@ const mockTranslate = vi.hoisted(() => (key: string) => {
         'replyQuote.enable_reply_notification': 'リプライ通知をオン',
         'replyQuote.disable_reply_notification': 'リプライ通知をオフ',
     };
+
+    if (options?.values) {
+        if (key === 'zap.receipt.amount') return `${options.values.amount} sats`;
+        if (key === 'zap.receipt.to') return `→ ${options.values.name}`;
+    }
 
     return translations[key] || key;
 });
@@ -425,5 +430,125 @@ describe('ReplyQuotePreview', () => {
         expect(button.dispatchEvent(event)).toBe(false);
         expect(event.defaultPrevented).toBe(true);
         expect(document.activeElement).toBe(editor);
+    });
+});
+
+import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
+import { formatShortNpub } from '../../lib/utils/nostrUtils';
+import { signedZapReceipt, ZAP_SERVICE_PUBKEY, zapServiceKey } from './fixtures/zapReceiptFixture';
+
+describe('ReplyQuotePreview kind 9735 zap receipts', () => {
+    it.each(['reply', 'quote'] as const)('displays zap sender, expands even with empty comment, and shows zap metadata in %s mode', async (mode) => {
+        const senderKey = generateSecretKey();
+        const senderPubkey = getPublicKey(senderKey);
+        const recipientPubkey = 'b'.repeat(64);
+        const zapEvent = {
+            ...signedZapReceipt({
+                senderKey,
+                recipient: recipientPubkey,
+                targetEventId: null,
+                amountSats: 21,
+                comment: '',
+            }),
+        };
+        const untrustedEvent = finalizeEvent({
+            kind: 9735,
+            created_at: zapEvent.created_at,
+            content: 'UNTRUSTED RECEIPT CONTENT',
+            tags: zapEvent.tags,
+        }, zapServiceKey) as NostrEvent;
+
+        const { container } = render(ReplyQuotePreview, {
+            props: {
+                reference: createReference({
+                    mode,
+                    eventId: untrustedEvent.id,
+                    authorPubkey: ZAP_SERVICE_PUBKEY,
+                    authorDisplayName: null,
+                    referencedEvent: untrustedEvent,
+                }),
+                mode,
+                zapRecipientName: 'Recipient Bob',
+                zapSignerStatus: 'mismatch',
+                onClear: vi.fn(),
+            },
+        });
+
+        expect(container.querySelector('.author-name')?.textContent).toBe(formatShortNpub(senderPubkey));
+        expect(container.textContent).not.toContain(formatShortNpub(ZAP_SERVICE_PUBKEY));
+
+        const expand = screen.getByRole('button', { name: '展開する' });
+        expect(expand.hasAttribute('disabled')).toBe(false);
+        await fireEvent.click(expand);
+
+        expect(screen.getByText('21 sats')).toBeTruthy();
+        expect(screen.getByText('→ Recipient Bob')).toBeTruthy();
+        expect(screen.getByText('zap.receipt.unverified')).toBeTruthy();
+        expect(screen.getByText('zap.receipt.profileZap')).toBeTruthy();
+        expect(container.textContent).not.toContain('UNTRUSTED RECEIPT CONTENT');
+    });
+
+    it('falls back to recipient short npub and displays verified comment', async () => {
+        const senderKey = generateSecretKey();
+        const senderPubkey = getPublicKey(senderKey);
+        const recipientPubkey = 'c'.repeat(64);
+        const receiptEvent = signedZapReceipt({
+            senderKey,
+            recipient: recipientPubkey,
+            amountSats: 50,
+            comment: 'Great quote!',
+        });
+
+        render(ReplyQuotePreview, {
+            props: {
+                reference: createReference({
+                    mode: 'quote',
+                    eventId: receiptEvent.id,
+                    authorPubkey: senderPubkey,
+                    authorDisplayName: 'Alice Sender',
+                    referencedEvent: receiptEvent,
+                }),
+                mode: 'quote',
+                zapRecipientName: null,
+                zapSignerStatus: 'verified',
+                onClear: vi.fn(),
+            },
+        });
+
+        expect(screen.getByText('Alice Sender')).toBeTruthy();
+        await fireEvent.click(screen.getByRole('button', { name: '展開する' }));
+        expect(screen.getByText('50 sats')).toBeTruthy();
+        expect(screen.getByText(`→ ${formatShortNpub(recipientPubkey)}`)).toBeTruthy();
+        expect(screen.getByText('Great quote!')).toBeTruthy();
+        expect(screen.queryByText('zap.receipt.unverified')).toBeNull();
+    });
+
+    it('hides LNURL signer identity and content for invalid kind 9735 receipts', async () => {
+        const invalidEvent = finalizeEvent({
+            kind: 9735,
+            created_at: 1_700_000_000,
+            content: 'UNTRUSTED INVALID CONTENT',
+            tags: [['p', 'd'.repeat(64)], ['description', '{invalid']],
+        }, zapServiceKey) as NostrEvent;
+
+        const { container } = render(ReplyQuotePreview, {
+            props: {
+                reference: createReference({
+                    mode: 'quote',
+                    eventId: invalidEvent.id,
+                    authorPubkey: ZAP_SERVICE_PUBKEY,
+                    authorDisplayName: null,
+                    authorPicture: null,
+                    referencedEvent: invalidEvent,
+                }),
+                mode: 'quote',
+                onClear: vi.fn(),
+            },
+        });
+
+        expect(container.textContent).not.toContain(formatShortNpub(ZAP_SERVICE_PUBKEY));
+        await fireEvent.click(screen.getByRole('button', { name: '展開する' }));
+        expect(screen.getByRole('status').textContent).toBe('zap.receipt.invalid');
+        expect(container.textContent).not.toContain('UNTRUSTED INVALID CONTENT');
     });
 });

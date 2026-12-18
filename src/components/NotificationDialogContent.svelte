@@ -41,7 +41,7 @@
     import type { FullscreenMediaItem, NostrEvent, ProfileData } from '../lib/types';
     import type { PostHistoryRecord } from '../lib/storage/ehagakiDb';
     import ZapReceiptSummary from './ZapReceiptSummary.svelte';
-    import { ZAP_RECEIPT_KIND, msatToSats, parseZapReceipt } from '../lib/zap/zapReceipt';
+    import { ZAP_RECEIPT_KIND, msatToSats, parseZapReceipt, resolveEventDisplayAuthorPubkey } from '../lib/zap/zapReceipt';
     import { isDisplayableZapReceipt, zapSignerDirectory } from '../lib/zap/zapSignerDirectory.svelte';
 
     interface Props extends NotificationDialogProps {
@@ -278,7 +278,10 @@
     });
     $effect(() => {
         if (!show || !visible || invalidated) return;
-        for (const record of preparedRecords) profileSync.ensureProfile(record.event.pubkey, record.relayUrls);
+        for (const record of preparedRecords) {
+            const displayAuthor = resolveEventDisplayAuthorPubkey(record.event);
+            if (displayAuthor) profileSync.ensureProfile(displayAuthor, record.relayUrls);
+        }
     });
     function descriptor(record: NotificationRecord): RelatedTargetDescriptor | null {
         const reference = notificationTargetReference(record);
@@ -517,7 +520,7 @@
                             onClick={() => toggleReplyParent(record)}
                         />
                     {/if}
-                    <NotificationPost plain={true} event={record.event} profile={profiles.get(record.event.pubkey)} relayUrls={record.relayUrls} loadSensitiveBody={sensitiveBody(record.event, record.relayUrls)}
+                    <NotificationPost plain={true} event={record.event} profile={profiles.get(resolveEventDisplayAuthorPubkey(record.event) ?? '')} relayUrls={record.relayUrls} loadSensitiveBody={sensitiveBody(record.event, record.relayUrls)}
                         onImageOpen={openImage} />
                     {@render quoteCards(record.eventId)}
                 {/if}

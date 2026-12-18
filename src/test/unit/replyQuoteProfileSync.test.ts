@@ -13,7 +13,10 @@ import {
     replyQuoteState,
     setReplyQuote,
     updateAuthorProfile,
+    updateReferencedEvent,
 } from "../../stores/replyQuoteStore.svelte";
+import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
+import { signedZapReceipt, ZAP_SERVICE_PUBKEY, zapServiceKey } from "./fixtures/zapReceiptFixture";
 
 const ownerTokens = new Map<string, symbol>();
 
@@ -683,5 +686,154 @@ describe("replyQuoteProfileSync", () => {
 
         expect(subscribeProfile).toHaveBeenCalledOnce();
         expect(fetchProfileRealtime).toHaveBeenCalledOnce();
+    });
+
+    it("syncs the zap sender and warms the recipient for valid kind 9735 without overwriting author presentation", async () => {
+        clearReplyQuote();
+        const senderKey = generateSecretKey();
+        const senderPubkey = getPublicKey(senderKey);
+        const recipientPubkey = "b".repeat(64);
+        const request = finalizeEvent({
+            kind: 9734,
+            created_at: 1_700_000_000,
+            content: "Hello",
+            tags: [
+                ["relays", "wss://zap-relay.example"],
+                ["p", recipientPubkey],
+                ["amount", "21000"],
+            ],
+        }, senderKey);
+        const zapEvent = finalizeEvent({
+            kind: 9735,
+            created_at: 1_700_000_005,
+            content: "",
+            tags: [
+                ["p", recipientPubkey],
+                ["P", senderPubkey],
+                ["bolt11", `lnbc210n1${"p".repeat(60)}`],
+                ["description", JSON.stringify(request)],
+            ],
+        }, zapServiceKey);
+
+        const subscribeProfile = vi.fn(() => vi.fn());
+        const fetchProfileRealtime = vi.fn(async (pubkey: string) =>
+            pubkey === senderPubkey
+                ? createProfile("Zap Sender")
+                : pubkey === recipientPubkey
+                    ? createProfile("Zap Recipient")
+                    : createProfile("Alby Zapper"));
+        const controller = createReplyQuoteProfileSyncController({
+            relayProfileService: { fetchProfileRealtime, subscribeProfile },
+            updateAuthorProfile,
+            updateReplyNotificationRecipientProfile: vi.fn(),
+        });
+
+        const targets = setReplyQuote({
+            reply: null,
+            quotes: [{
+                eventId: zapEvent.id,
+                relayHints: ["wss://hint.example"],
+                authorPubkey: ZAP_SERVICE_PUBKEY,
+            }],
+        });
+        applyPreloadedAuthorPreviewPresentation(targets, {
+            [ZAP_SERVICE_PUBKEY]: {
+                displayName: "Alby Zapper",
+                picture: "https://example.com/alby.png",
+            },
+        });
+        expect(replyQuoteState.value.quotes[0]?.authorDisplayName).toBe("Alby Zapper");
+
+        updateReferencedEvent(targets[0], zapEvent as never);
+        expect(replyQuoteState.value.quotes[0]).toMatchObject({
+            authorPubkey: ZAP_SERVICE_PUBKEY,
+            authorDisplayName: null,
+            authorPicture: null,
+            authorPreviewPresentationSource: "none",
+        });
+
+        applyPreloadedAuthorPreviewPresentation(targets, {
+            [ZAP_SERVICE_PUBKEY]: {
+                displayName: "Alby Zapper",
+                picture: "https://example.com/alby.png",
+            },
+            [senderPubkey]: {
+                displayName: "Preloaded Sender",
+                picture: "https://example.com/preloaded-sender.png",
+            },
+            [recipientPubkey]: {
+                displayName: "Wrong Recipient",
+                picture: "https://example.com/recipient.png",
+            },
+        });
+        expect(replyQuoteState.value.quotes[0]).toMatchObject({
+            authorDisplayName: "Preloaded Sender",
+            authorPicture: "https://example.com/preloaded-sender.png",
+            authorPreviewPresentationSource: "host-preload",
+        });
+
+        controller.sync(replyQuoteState.value);
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(subscribeProfile).toHaveBeenCalledWith(senderPubkey, expect.any(Function));
+        expect(subscribeProfile).toHaveBeenCalledWith(recipientPubkey, expect.any(Function));
+        expect(subscribeProfile).not.toHaveBeenCalledWith(ZAP_SERVICE_PUBKEY, expect.any(Function));
+        expect(fetchProfileRealtime).toHaveBeenCalledWith(senderPubkey, {
+            additionalRelays: ["wss://hint.example/", "wss://zap-relay.example/"],
+        });
+        expect(fetchProfileRealtime).toHaveBeenCalledWith(recipientPubkey, {
+            additionalRelays: ["wss://hint.example/", "wss://zap-relay.example/"],
+        });
+        expect(replyQuoteState.value.quotes[0]).toMatchObject({
+            authorDisplayName: "Zap Sender",
+            authorPicture: "https://example.com/Zap Sender.png",
+            authorPreviewPresentationSource: "profile-sync",
+        });
+    });
+
+    it("does not sync any profile when a referenced kind 9735 receipt is invalid", () => {
+        clearReplyQuote();
+        const invalidZap = finalizeEvent({
+            kind: 9735,
+            created_at: 1_700_000_000,
+            content: "",
+            tags: [["p", "c".repeat(64)], ["description", "{broken"]],
+        }, zapServiceKey);
+        const validBase = signedZapReceipt({ recipient: "c".repeat(64) });
+        expect(validBase.pubkey).toBe(ZAP_SERVICE_PUBKEY);
+
+        const subscribeProfile = vi.fn(() => vi.fn());
+        const fetchProfileRealtime = vi.fn(async () => createProfile("Should Not Fetch"));
+        const controller = createReplyQuoteProfileSyncController({
+            relayProfileService: { fetchProfileRealtime, subscribeProfile },
+            updateAuthorProfile,
+            updateReplyNotificationRecipientProfile: vi.fn(),
+        });
+
+        const targets = setReplyQuote({
+            reply: null,
+            quotes: [{
+                eventId: invalidZap.id,
+                relayHints: [],
+                authorPubkey: ZAP_SERVICE_PUBKEY,
+            }],
+        });
+        applyPreloadedAuthorPreviewPresentation(targets, {
+            [ZAP_SERVICE_PUBKEY]: {
+                displayName: "Alby Zapper",
+                picture: "https://example.com/alby.png",
+            },
+        });
+        updateReferencedEvent(targets[0], invalidZap as never);
+
+        controller.sync(replyQuoteState.value);
+        expect(subscribeProfile).not.toHaveBeenCalled();
+        expect(fetchProfileRealtime).not.toHaveBeenCalled();
+        expect(replyQuoteState.value.quotes[0]).toMatchObject({
+            authorDisplayName: null,
+            authorPicture: null,
+            authorPreviewPresentationSource: "none",
+        });
     });
 });

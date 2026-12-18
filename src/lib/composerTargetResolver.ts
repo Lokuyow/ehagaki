@@ -23,6 +23,10 @@ import type {
 } from "./types";
 import type { ComposerTargetPointer } from "./composerTargetUtils";
 import type { PostHistoryDeletionRequestsRepository } from "./storage/postHistoryDeletionRequestsRepository";
+import {
+    resolveEventDisplayAuthorPubkey,
+    resolveEventDisplayProfileRelayHints,
+} from "./zap/zapReceipt";
 
 export type ComposerTargetResolvePhase =
     | "event-loading"
@@ -275,9 +279,11 @@ export function createComposerTargetResolver(
                 ],
                 { limit: RelayConfigUtils.EXTERNAL_INPUT_RELAY_LIMIT },
             );
-            const authorProfilePromise = params.profileService
-                ? params.profileService.fetchProfileRealtime(event.pubkey, {
-                    additionalRelays: relayHints,
+            const displayAuthorPubkey = resolveEventDisplayAuthorPubkey(event);
+            const authorProfileRelayHints = resolveEventDisplayProfileRelayHints(event, relayHints);
+            const authorProfilePromise = params.profileService && displayAuthorPubkey
+                ? params.profileService.fetchProfileRealtime(displayAuthorPubkey, {
+                    additionalRelays: authorProfileRelayHints,
                 }).catch(() => null)
                 : Promise.resolve(null);
 

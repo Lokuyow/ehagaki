@@ -174,4 +174,108 @@ describe('createDraftListDisplay', () => {
 
         expect(display.bodyPreview).toBe('Hello [画像][動画]');
     });
+
+    it('valid kind 9735 zap receipt quotes and replies use the zap sender and verified comment', async () => {
+        const { finalizeEvent, generateSecretKey, getPublicKey } = await import('nostr-tools');
+        const { toNpub } = await import('../../lib/utils/nostrUtils');
+        const { signedZapReceipt, ZAP_SERVICE_PUBKEY, zapServiceKey } = await import('./fixtures/zapReceiptFixture');
+        const senderKey = generateSecretKey();
+        const senderPubkey = getPublicKey(senderKey);
+        const baseReceipt = signedZapReceipt({
+            senderKey,
+            recipient: 'b'.repeat(64),
+            comment: 'Verified zap comment',
+        });
+        const receiptWithServiceText = finalizeEvent({
+            kind: 9735,
+            created_at: baseReceipt.created_at,
+            content: 'UNTRUSTED SERVICE TEXT',
+            tags: baseReceipt.tags,
+        }, zapServiceKey) as NostrEvent;
+
+        const senderPrefix = `${toNpub(senderPubkey).slice(0, 12)}...${toNpub(senderPubkey).slice(-4)}`;
+        const signerPrefix = `${toNpub(ZAP_SERVICE_PUBKEY).slice(0, 12)}...`;
+
+        const draft: Draft = {
+            id: 'draft-zap-valid',
+            content: '<p></p>',
+            preview: '[引用]',
+            timestamp: 1,
+            replyQuoteData: {
+                reply: createReference('reply', {
+                    eventId: receiptWithServiceText.id,
+                    authorPubkey: ZAP_SERVICE_PUBKEY,
+                    authorDisplayName: null,
+                    referencedEvent: receiptWithServiceText,
+                }),
+                quotes: [
+                    createReference('quote', {
+                        eventId: receiptWithServiceText.id,
+                        authorPubkey: ZAP_SERVICE_PUBKEY,
+                        authorDisplayName: null,
+                        referencedEvent: receiptWithServiceText,
+                    }),
+                ],
+            },
+        };
+
+        const display = createDraftListDisplay(draft, labels, document);
+        expect(display.contexts).toEqual([
+            {
+                kind: 'reply',
+                label: 'リプライ',
+                name: senderPrefix,
+                detail: 'Verified zap comment',
+            },
+            {
+                kind: 'quote',
+                label: '引用',
+                name: senderPrefix,
+                detail: 'Verified zap comment',
+            },
+        ]);
+        expect(display.title).not.toContain(signerPrefix);
+    });
+
+    it('invalid kind 9735 zap receipt falls back to eventId and hides LNURL signer and content', async () => {
+        const { finalizeEvent } = await import('nostr-tools');
+        const { toNpub } = await import('../../lib/utils/nostrUtils');
+        const { ZAP_SERVICE_PUBKEY, zapServiceKey } = await import('./fixtures/zapReceiptFixture');
+        const invalidReceipt = finalizeEvent({
+            kind: 9735,
+            created_at: 1_700_000_000,
+            content: 'UNTRUSTED INVALID TEXT',
+            tags: [['p', 'c'.repeat(64)], ['description', '{broken']],
+        }, zapServiceKey) as NostrEvent;
+
+        const draft: Draft = {
+            id: 'draft-zap-invalid',
+            content: '<p></p>',
+            preview: '[引用]',
+            timestamp: 1,
+            replyQuoteData: {
+                reply: null,
+                quotes: [
+                    createReference('quote', {
+                        eventId: invalidReceipt.id,
+                        authorPubkey: ZAP_SERVICE_PUBKEY,
+                        authorDisplayName: 'Alby Zapper',
+                        referencedEvent: invalidReceipt,
+                    }),
+                ],
+            },
+        };
+
+        const display = createDraftListDisplay(draft, labels, document);
+        expect(display.contexts).toEqual([
+            {
+                kind: 'quote',
+                label: '引用',
+                name: `${invalidReceipt.id.slice(0, 10)}...${invalidReceipt.id.slice(-4)}`,
+                detail: '',
+            },
+        ]);
+        expect(display.title).not.toContain('Alby Zapper');
+        expect(display.title).not.toContain(toNpub(ZAP_SERVICE_PUBKEY).slice(0, 12));
+    });
 });

@@ -213,3 +213,47 @@ export function formatCompactSats(sats: number): string {
     }
     return String(sats);
 }
+
+/**
+ * Display author pubkey for an event: for a kind 9735 zap receipt this is the
+ * verified zap request sender (never the LNURL service signer), or null when
+ * the receipt is invalid so the signer is never shown as the zap sender.
+ */
+export function resolveEventDisplayAuthorPubkey(
+    event: NostrEvent | null | undefined,
+): string | null {
+    if (!event) return null;
+    if (event.kind === ZAP_RECEIPT_KIND) {
+        return parseZapReceipt(event)?.senderPubkey ?? null;
+    }
+    return event.pubkey || null;
+}
+
+/** Relay hints for fetching the display author's profile. */
+export function resolveEventDisplayProfileRelayHints(
+    event: NostrEvent | null | undefined,
+    relayHints: readonly string[] = [],
+): string[] {
+    if (event?.kind === ZAP_RECEIPT_KIND) {
+        const parsed = parseZapReceipt(event);
+        if (!parsed) return [];
+        return RelayConfigUtils.sanitizeExternalRelayUrls(
+            [...relayHints, ...parsed.relayHints],
+            { limit: RelayConfigUtils.EXTERNAL_INPUT_RELAY_LIMIT },
+        );
+    }
+    return RelayConfigUtils.sanitizeExternalRelayUrls([...relayHints], {
+        limit: RelayConfigUtils.EXTERNAL_INPUT_RELAY_LIMIT,
+    });
+}
+
+/** Display author pubkey for a reply/quote reference (falls back to authorHint only before hydration). */
+export function resolveReplyQuoteDisplayAuthorPubkey(reference: {
+    authorPubkey: string | null;
+    referencedEvent?: NostrEvent | null;
+}): string | null {
+    if (reference.referencedEvent) {
+        return resolveEventDisplayAuthorPubkey(reference.referencedEvent);
+    }
+    return reference.authorPubkey;
+}

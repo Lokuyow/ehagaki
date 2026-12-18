@@ -14,6 +14,11 @@ import type {
 import { settingsStore } from './settingsStore.svelte';
 import { clearReactionTarget } from './reactionComposerStore.svelte';
 import type { EmbedPreloadedProfilePresentation } from '../lib/embedProtocol';
+import {
+    isZapReceiptKind,
+    parseZapReceipt,
+    resolveReplyQuoteDisplayAuthorPubkey,
+} from '../lib/zap/zapReceipt';
 
 // --- リプライ・引用状態管理 ---
 let replyQuote = $state<ReplyQuoteComposerState>({
@@ -57,13 +62,15 @@ function createReplyQuoteState(params: {
 function createDraftEntryState(data: DraftReplyQuoteEntryData): ReplyQuoteState {
     const normalizePresentationValue = (value: unknown): string | null =>
         typeof value === 'string' && value.trim() ? value.trim() : null;
+    const isInvalidZapReceipt = isZapReceiptKind(data.referencedEvent?.kind)
+        && !parseZapReceipt(data.referencedEvent);
 
     return {
         ...data,
         quoteNotificationEnabled: data.quoteNotificationEnabled === true,
-        authorDisplayName: normalizePresentationValue(data.authorDisplayName),
-        authorPicture: normalizePresentationValue(data.authorPicture),
-        authorPreviewPresentationSource: 'draft',
+        authorDisplayName: isInvalidZapReceipt ? null : normalizePresentationValue(data.authorDisplayName),
+        authorPicture: isInvalidZapReceipt ? null : normalizePresentationValue(data.authorPicture),
+        authorPreviewPresentationSource: isInvalidZapReceipt ? 'none' : 'draft',
         replyNotificationRecipients: data.replyNotificationRecipients
             ? data.replyNotificationRecipients.map((recipient) => ({
                 ...recipient,
@@ -197,9 +204,16 @@ export function updateReferencedEvent(
     }
 ): void {
     const matched = updateMatchingReferences(target, (reference) => {
+        const previousDisplayAuthor = resolveReplyQuoteDisplayAuthorPubkey(reference);
         reference.eventId = event.id;
         reference.referencedEvent = event;
         reference.authorPubkey = event.pubkey;
+        const nextDisplayAuthor = resolveReplyQuoteDisplayAuthorPubkey(reference);
+        if (nextDisplayAuthor !== previousDisplayAuthor) {
+            reference.authorDisplayName = null;
+            reference.authorPicture = null;
+            reference.authorPreviewPresentationSource = 'none';
+        }
         if (target.relayHints) {
             reference.relayHints = [...target.relayHints];
         }
@@ -336,7 +350,7 @@ export function updateAuthorProfile(
     let changed = false;
     updateMatchingReferences(target, (reference) => {
         if (
-            reference.authorPubkey !== pubkey
+            resolveReplyQuoteDisplayAuthorPubkey(reference) !== pubkey
             || (
                 reference.authorDisplayName === displayName
                 && reference.authorPicture === picture
@@ -363,8 +377,9 @@ export function applyPreloadedAuthorPreviewPresentation(
     let changed = false;
     for (const target of targets) {
         updateMatchingReferences(target, (reference) => {
-            const profile = reference.authorPubkey
-                ? profiles[reference.authorPubkey]
+            const displayAuthorPubkey = resolveReplyQuoteDisplayAuthorPubkey(reference);
+            const profile = displayAuthorPubkey
+                ? profiles[displayAuthorPubkey]
                 : undefined;
             if (!profile || reference.authorPreviewPresentationSource === 'profile-sync') {
                 return;

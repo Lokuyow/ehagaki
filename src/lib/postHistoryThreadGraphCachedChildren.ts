@@ -28,6 +28,7 @@ import {
 import { RelayConfigUtils } from "./relayConfigUtils";
 import type { PostHistoryChildInteractionRecord, PostHistoryRecord } from "./storage/ehagakiDb";
 import type { PostHistoryDirectReplyFetchMetadata } from "./storage/postHistoryDirectReplyFetchMetadataRepository";
+import { resolveEventDisplayAuthorPubkey } from "./zap/zapReceipt";
 import type { ProfileData } from "./types";
 
 /** The thread graph state that cached child interactions read and update. */
@@ -142,7 +143,10 @@ export function partitionCachedChildInteractionRecords(input: {
         if (!anchorNode) {
             continue;
         }
-        rememberProfileRelayUrls(anchorNode.authorPubkey, anchorNode.relayUrls);
+        const anchorDisplayAuthor = resolveEventDisplayAuthorPubkey(anchorNode.event);
+        if (anchorDisplayAuthor) {
+            rememberProfileRelayUrls(anchorDisplayAuthor, anchorNode.relayUrls);
+        }
         const reactionRecords: PostHistoryChildInteractionRecord[] = [];
         const directReplyRecords: PostHistoryChildInteractionRecord[] = [];
         for (const record of input.visibleRecordsByParentId.get(parentEventId) ?? []) {
@@ -338,7 +342,7 @@ export function applyCachedChildInteractionBatch(
             continue;
         }
         for (const [eventId, node] of Object.entries(nextNodesById)) {
-            if (node.authorPubkey === pubkey) {
+            if (resolveEventDisplayAuthorPubkey(node.event) === pubkey) {
                 nextNodesById[eventId] = mergeThreadGraphNode(node, {
                     ...node,
                     profile,

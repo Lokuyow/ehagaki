@@ -144,7 +144,8 @@
   import { postReactionService, type PostReactionResult } from './lib/postReactionService';
   import { postHistoryContextFetchService } from './lib/postHistoryContextFetchService';
   import { buildPostHistoryComposerEventTarget } from './lib/postHistoryReplyUtils';
-  import { buildComposerInteractionRenderModel } from './lib/composerTargetRelatedPreview';
+  import { buildComposerInteractionRenderModel, isComposerInteractionKind } from './lib/composerTargetRelatedPreview';
+  import { isZapReceiptKind, parseZapReceipt } from './lib/zap/zapReceipt';
   import { mediaGalleryStore } from "./stores/mediaGalleryStore.svelte";
   import {
     addQuoteReference,
@@ -684,6 +685,11 @@
         continue;
       }
 
+      if (isComposerInteractionKind(event.kind)) {
+        models[reference.eventId] = buildComposerInteractionRenderModel(event);
+        continue;
+      }
+
       const content = resolveEventContentBody(event.content, event.tags);
 
       // Its quotes are shown as cards beneath it, so their URIs leave the text.
@@ -719,7 +725,7 @@
     const urls = new Set<string>();
     const reaction = reactionComposerState.value;
     if (reaction) {
-      const model = [6, 7, 16].includes(reaction.kind) ? buildComposerInteractionRenderModel(reaction.event)
+      const model = isComposerInteractionKind(reaction.kind) ? buildComposerInteractionRenderModel(reaction.event)
         : buildPostContentRenderModel({ kind: reaction.kind, sourceContent: reaction.event.content, tags: reaction.event.tags });
       for (const url of model.previewContent.emojiUrls) urls.add(url);
     }
@@ -740,6 +746,25 @@
     reference: ReplyQuoteState,
   ): PostContentRenderModel | undefined {
     return composerReferencePreviewModels[reference.eventId];
+  }
+
+  function getComposerReferenceZapRecipientName(
+    reference: ReplyQuoteState,
+  ): string | null {
+    const event = reference.referencedEvent;
+    if (!event || !isZapReceiptKind(event.kind)) return null;
+    const parsed = parseZapReceipt(event);
+    if (!parsed) return null;
+    const profile = profileMetadataCache.getReactiveEntry(parsed.recipientPubkey)?.profile;
+    return profile?.displayName?.trim() || profile?.name?.trim() || null;
+  }
+
+  function getComposerReferenceZapSignerStatus(
+    reference: ReplyQuoteState,
+  ): "verified" | "mismatch" | "unknown" {
+    const event = reference.referencedEvent;
+    if (!event || !isZapReceiptKind(event.kind)) return "unknown";
+    return zapSignerDirectory.status(event);
   }
 
   function handleReferenceImageOpen(params: {
@@ -2644,6 +2669,12 @@
                   model={getComposerReferencePreviewModel(
                     replyQuoteState.value.reply,
                   )}
+                  zapRecipientName={getComposerReferenceZapRecipientName(
+                    replyQuoteState.value.reply,
+                  )}
+                  zapSignerStatus={getComposerReferenceZapSignerStatus(
+                    replyQuoteState.value.reply,
+                  )}
                   loadSensitiveBody={createLazySensitivePayloadBodyLoader({
                     ownerPubkey: authState.value.pubkey,
                     structure: replyQuoteState.value.reply.referencedEvent,
@@ -2738,6 +2769,8 @@
                   reference={quote}
                   mode="quote"
                   model={getComposerReferencePreviewModel(quote)}
+                  zapRecipientName={getComposerReferenceZapRecipientName(quote)}
+                  zapSignerStatus={getComposerReferenceZapSignerStatus(quote)}
                   loadSensitiveBody={createLazySensitivePayloadBodyLoader({
                     ownerPubkey: authState.value.pubkey,
                     structure: quote.referencedEvent,

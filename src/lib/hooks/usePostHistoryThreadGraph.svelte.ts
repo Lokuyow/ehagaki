@@ -137,6 +137,7 @@ import {
 } from "../postHistoryProfileSync";
 import { areStringArraysEqual } from "../utils/arrayEqualityUtils";
 import { sharePostHistoryThreadGraphState } from "../postHistoryThreadGraphStateSharing";
+import { isZapReceiptKind, parseZapReceipt, resolveEventDisplayAuthorPubkey } from "../zap/zapReceipt";
 
 export type PostHistoryThreadGraphRepliesStatus =
     | "unloaded"
@@ -563,7 +564,7 @@ export function usePostHistoryThreadGraph({
             sources: anchorNode.sources,
         });
         upsertParentEdge(node.eventId, node.parentEventId);
-        refreshProfileForPubkeyInBackground(node.authorPubkey, node.relayUrls);
+        refreshProfileForEventInBackground(node.event, node.relayUrls);
         return node;
     }
 
@@ -575,7 +576,7 @@ export function usePostHistoryThreadGraph({
         let changed = false;
         const nextNodesById = { ...nodesById };
         for (const [eventId, node] of Object.entries(nodesById)) {
-            if (node.authorPubkey !== pubkey) {
+            if (resolveEventDisplayAuthorPubkey(node.event) !== pubkey) {
                 continue;
             }
 
@@ -599,6 +600,21 @@ export function usePostHistoryThreadGraph({
         mergeProfileForPubkey(pubkey, knownProfile);
     }
 
+    function refreshProfileForEventInBackground(
+        event: NostrEvent,
+        additionalRelays: string[] = [],
+    ): void {
+        if (isZapReceiptKind(event.kind)) {
+            const parsed = parseZapReceipt(event);
+            if (!parsed) return;
+            const merged = sanitizeRelayUrls([...additionalRelays, ...parsed.relayHints]);
+            refreshProfileForPubkeyInBackground(parsed.senderPubkey, merged);
+            profileSync.ensureProfile(parsed.recipientPubkey, merged);
+            return;
+        }
+        refreshProfileForPubkeyInBackground(event.pubkey, additionalRelays);
+    }
+
     const unsubscribeProfileUpdates = profileSync.subscribe((pubkey, profile) => {
         if (!getShow()) {
             return;
@@ -617,7 +633,7 @@ export function usePostHistoryThreadGraph({
             ...input,
             relayUrls,
         });
-        refreshProfileForPubkeyInBackground(input.event.pubkey, relayUrls);
+        refreshProfileForEventInBackground(input.event, relayUrls);
         return node;
     }
 
@@ -2675,8 +2691,8 @@ export function usePostHistoryThreadGraph({
                     sources,
                 });
             if (!shouldResolveProfiles) {
-                refreshProfileForPubkeyInBackground(
-                    event.pubkey,
+                refreshProfileForEventInBackground(
+                    event,
                     sanitizeRelayUrls(record.relayUrls),
                 );
             }

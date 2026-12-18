@@ -96,3 +96,59 @@ describe("formatCompactSats", () => {
         expect(formatCompactSats(sats)).toBe(label);
     });
 });
+
+import {
+    resolveEventDisplayAuthorPubkey,
+    resolveEventDisplayProfileRelayHints,
+    resolveReplyQuoteDisplayAuthorPubkey,
+} from "../../lib/zap/zapReceipt";
+
+describe("resolveEventDisplayAuthorPubkey", () => {
+    it("returns the zap sender pubkey for valid kind 9735 receipts instead of the LNURL service pubkey", () => {
+        const event = receipt();
+        expect(event.pubkey).toBe(SERVICE);
+        expect(resolveEventDisplayAuthorPubkey(event)).toBe(SENDER);
+    });
+
+    it("returns null for invalid kind 9735 receipts so the LNURL signer pubkey is never used", () => {
+        const invalidReceipt = receipt({ description: "{not-json" });
+        expect(invalidReceipt.pubkey).toBe(SERVICE);
+        expect(resolveEventDisplayAuthorPubkey(invalidReceipt)).toBeNull();
+    });
+
+    it("returns event.pubkey unchanged for regular non-zap events and null for missing events", () => {
+        const note = finalizeEvent({ kind: 1, created_at: 1_700_000_000, content: "hello", tags: [] }, senderKey) as NostrEvent;
+        expect(resolveEventDisplayAuthorPubkey(note)).toBe(SENDER);
+        expect(resolveEventDisplayAuthorPubkey(null)).toBeNull();
+        expect(resolveEventDisplayAuthorPubkey(undefined)).toBeNull();
+    });
+});
+
+describe("resolveEventDisplayProfileRelayHints", () => {
+    it("includes zap request relays for valid kind 9735 receipts and ignores hints for invalid receipts", () => {
+        const valid = receipt();
+        const invalid = receipt({ description: "invalid" });
+        const note = finalizeEvent({ kind: 1, created_at: 1_700_000_000, content: "hello", tags: [] }, senderKey) as NostrEvent;
+
+        expect(resolveEventDisplayProfileRelayHints(valid, ["wss://shared.example", "wss://extra.example"])).toEqual([
+            "wss://shared.example/",
+            "wss://extra.example/",
+            "wss://relay.example/",
+        ]);
+        expect(resolveEventDisplayProfileRelayHints(invalid, ["wss://extra.example"])).toEqual([]);
+        expect(resolveEventDisplayProfileRelayHints(note, ["wss://target.example"])).toEqual(["wss://target.example/"]);
+    });
+});
+
+describe("resolveReplyQuoteDisplayAuthorPubkey", () => {
+    it("resolves zap sender for valid 9735 references, null for invalid 9735, and authorPubkey otherwise", () => {
+        const valid = receipt();
+        const invalid = receipt({ description: "{}" });
+        const note = finalizeEvent({ kind: 1, created_at: 1_700_000_000, content: "hello", tags: [] }, senderKey) as NostrEvent;
+
+        expect(resolveReplyQuoteDisplayAuthorPubkey({ authorPubkey: SERVICE, referencedEvent: valid })).toBe(SENDER);
+        expect(resolveReplyQuoteDisplayAuthorPubkey({ authorPubkey: SERVICE, referencedEvent: invalid })).toBeNull();
+        expect(resolveReplyQuoteDisplayAuthorPubkey({ authorPubkey: note.pubkey, referencedEvent: note })).toBe(note.pubkey);
+        expect(resolveReplyQuoteDisplayAuthorPubkey({ authorPubkey: SERVICE, referencedEvent: null })).toBe(SERVICE);
+    });
+});

@@ -96,7 +96,7 @@
         stripPostHistoryInlineQuoteUrisForDisplay,
     } from "../lib/postHistoryQuoteUtils";
     import { createPostHistoryRelatedTargetResolver } from "../lib/postHistoryRelatedTargetResolver.svelte";
-    import { buildComposerInteractionRenderModel } from "../lib/composerTargetRelatedPreview";
+    import { buildComposerInteractionRenderModel, isComposerInteractionKind } from "../lib/composerTargetRelatedPreview";
     import { createPostHistoryProfileSyncCoordinator } from "../lib/postHistoryProfileSync";
     import { postHistoryQuoteTargetDiscoveryAdapter } from "../lib/postHistoryRelatedTargetDiscoveryAdapter";
     import { POST_HISTORY_PAGE_SIZE } from "../lib/postHistoryRelayFetchService";
@@ -921,7 +921,7 @@
         // Each of these cards shows its quotes beneath it, so their URIs leave the text.
         let model = relatedPreviewModelByEvent.get(event);
         if (!model) {
-            model = isRepostOuterKind(event.kind)
+            model = isComposerInteractionKind(event.kind)
                 ? buildComposerInteractionRenderModel(event)
                 : buildQuoteSourceRenderModel(event);
             relatedPreviewModelByEvent.set(event, model);
@@ -1013,8 +1013,10 @@
                         if (nested.status !== "resolved" || models[nested.event.id]) continue;
                         let model = nestedQuoteModelByEvent.get(nested.event);
                         if (!model) {
-                            model = buildPostContentRenderModel({ kind: nested.event.kind, eventId: nested.event.id,
-                                sourceContent: nested.event.content, tags: nested.event.tags });
+                            model = isComposerInteractionKind(nested.event.kind)
+                                ? buildComposerInteractionRenderModel(nested.event)
+                                : buildPostContentRenderModel({ kind: nested.event.kind, eventId: nested.event.id,
+                                    sourceContent: nested.event.content, tags: nested.event.tags });
                             nestedQuoteModelByEvent.set(nested.event, model);
                         }
                         models[nested.event.id] = model;

@@ -1,7 +1,8 @@
 import "fake-indexeddb/auto";
 import Dexie from "dexie";
-import { finalizeEvent, generateSecretKey } from "nostr-tools";
+import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { signedZapReceipt, ZAP_SERVICE_PUBKEY, zapServiceKey } from "./fixtures/zapReceiptFixture";
 import { EHAGAKI_DB_NAME, EHagakiDB, type PostHistoryRecord } from "../../lib/storage/ehagakiDb";
 import {
     DexiePostHistoryDeletionRequestsRepository,
@@ -1012,6 +1013,211 @@ describe("createPostHistoryRelatedTargetResolver", () => {
         } finally {
             db.close();
             await Dexie.delete(dbName);
+        }
+    });
+
+    it("resolves kind 9735 targets by fetching zap sender, warming recipient, evicting authorHint profile, and keeping wire authorPubkey for deletions", async () => {
+        const senderKey = generateSecretKey();
+        const senderPubkey = getPublicKey(senderKey);
+        const recipientPubkey = "b".repeat(64);
+        const request = finalizeEvent({
+            kind: 9734,
+            created_at: 1_700_000_000,
+            content: "Nice!",
+            tags: [["relays", "wss://zap-relay.example"], ["p", recipientPubkey], ["amount", "21000"]],
+        }, senderKey);
+        const receiptEvent = finalizeEvent({
+            kind: 9735,
+            created_at: 1_700_000_010,
+            content: "",
+            tags: [
+                ["p", recipientPubkey],
+                ["P", senderPubkey],
+                ["bolt11", `lnbc210n1${"p".repeat(60)}`],
+                ["description", JSON.stringify(request)],
+            ],
+        }, zapServiceKey) as NostrEvent;
+
+        const signerProfile: ProfileData = {
+            name: "Alby",
+            displayName: "Alby Zapper",
+            picture: "https://example.com/alby.png",
+            npub: "npub1alby",
+            nprofile: "nprofile1alby",
+        };
+        const senderProfile: ProfileData = {
+            name: "sender",
+            displayName: "Zap Sender",
+            picture: "https://example.com/sender.png",
+            npub: "npub1sender",
+            nprofile: "nprofile1sender",
+        };
+        const recipientProfile: ProfileData = {
+            name: "recipient",
+            displayName: "Zap Recipient",
+            picture: "",
+            npub: "npub1recipient",
+            nprofile: "nprofile1recipient",
+        };
+
+        const ensuredCalls: Array<{ pubkey: string; relayHints?: string[] }> = [];
+        const listeners = new Set<(pubkey: string, profile: ProfileData) => void>();
+        const subscribe = vi.fn((_pubkey: string, callback: (profile: ProfileData | null) => void) => {
+            return () => undefined;
+        });
+        const deferred = createDeferred<{ event: NostrEvent | null; relayUrl: string | null }>();
+        const innerCoordinator = createPostHistoryProfileSyncCoordinator({
+            getShow: () => true,
+            getRxNostr: () => undefined,
+            profileCache: {
+                getProfile: vi.fn(async (pubkey: string) => {
+                    if (pubkey === ZAP_SERVICE_PUBKEY) return signerProfile;
+                    if (pubkey === senderPubkey) return senderProfile;
+                    if (pubkey === recipientPubkey) return recipientProfile;
+                    return null;
+                }),
+                subscribe,
+            },
+        });
+        const profileSyncCoordinator: PostHistoryProfileSyncCoordinator = {
+            ensureProfile(pubkey, relayHints) {
+                ensuredCalls.push({ pubkey, relayHints });
+                return innerCoordinator.ensureProfile(pubkey, relayHints);
+            },
+            subscribe(listener) {
+                listeners.add(listener);
+                const unsub = innerCoordinator.subscribe((pubkey, profile) => {
+                    listener(pubkey, profile);
+                });
+                return () => {
+                    listeners.delete(listener);
+                    unsub();
+                };
+            },
+            reset: () => innerCoordinator.reset(),
+            dispose: () => innerCoordinator.dispose(),
+        };
+
+        const deletionRepository = {
+            getDeletedTargets: vi.fn().mockResolvedValue(new Map()),
+            upsertValidDeletionRequests: vi.fn().mockResolvedValue({
+                insertedCount: 0,
+                updatedCount: 0,
+                unchangedCount: 0,
+                ignoredCount: 0,
+            }),
+        };
+        const { resolver, contextFetchService } = createResolver({
+            profileSyncCoordinator,
+            deletionRequestsRepositoryImpl: deletionRepository,
+        });
+        contextFetchService.fetchEventById.mockReturnValue({
+            promise: deferred.promise,
+            cancel: vi.fn(),
+        });
+
+        try {
+            const pending = resolver.ensureTarget(createDescriptor({
+                targetEventId: receiptEvent.id,
+                authorHint: ZAP_SERVICE_PUBKEY,
+                relayHints: ["wss://relay.example.com/"],
+            }));
+            await flushMicrotasks();
+
+            // Simulate a pre-resolution profile emission for the authorHint (LNURL signer).
+            for (const listener of listeners) {
+                listener(ZAP_SERVICE_PUBKEY, signerProfile);
+            }
+            expect(resolver.getTargetSnapshot(receiptEvent.id)?.profile).toEqual(signerProfile);
+
+            deferred.resolve({ event: receiptEvent, relayUrl: "wss://relay.example.com/" });
+            const snapshot = await pending;
+            // Immediately after resolution, the stale authorHint profile is evicted before sender profile arrives.
+            expect(snapshot?.profile).toBeNull();
+            await flushMicrotasks();
+
+            const resolvedWithProfile = resolver.getTargetSnapshot(receiptEvent.id);
+            expect(resolvedWithProfile?.status).toBe("resolved");
+            expect(resolvedWithProfile?.authorPubkey).toBe(ZAP_SERVICE_PUBKEY);
+            expect(resolvedWithProfile?.profile).toEqual(senderProfile);
+            expect(ensuredCalls).toEqual(expect.arrayContaining([
+                expect.objectContaining({
+                    pubkey: senderPubkey,
+                    relayHints: ["wss://relay.example.com/", "wss://zap-relay.example/"],
+                }),
+                expect.objectContaining({
+                    pubkey: recipientPubkey,
+                    relayHints: ["wss://relay.example.com/", "wss://zap-relay.example/"],
+                }),
+            ]));
+            expect(ensuredCalls.some((call) => call.pubkey === ZAP_SERVICE_PUBKEY)).toBe(false);
+            expect(deletionRepository.getDeletedTargets).toHaveBeenCalledWith([
+                { targetAuthorPubkey: ZAP_SERVICE_PUBKEY, targetEventId: receiptEvent.id },
+            ]);
+        } finally {
+            resolver.reset();
+        }
+    });
+
+    it("evicts any pre-resolution authorHint profile and skips profile fetch for invalid kind 9735 receipts", async () => {
+        const base = signedZapReceipt({ recipient: "b".repeat(64) });
+        expect(base.pubkey).toBe(ZAP_SERVICE_PUBKEY);
+        const invalidReceipt = finalizeEvent({
+            kind: 9735,
+            created_at: 1_700_000_010,
+            content: "",
+            tags: [["p", "b".repeat(64)], ["description", "{broken"]],
+        }, zapServiceKey) as NostrEvent;
+
+        const signerProfile: ProfileData = {
+            name: "Alby",
+            displayName: "Alby Zapper",
+            picture: "https://example.com/alby.png",
+            npub: "npub1alby",
+            nprofile: "nprofile1alby",
+        };
+        const ensuredPubkeys: string[] = [];
+        const listeners = new Set<(pubkey: string, profile: ProfileData) => void>();
+        const deferred = createDeferred<{ event: NostrEvent | null; relayUrl: string | null }>();
+        const profileSyncCoordinator: PostHistoryProfileSyncCoordinator = {
+            ensureProfile(pubkey) {
+                ensuredPubkeys.push(pubkey);
+                return null;
+            },
+            subscribe(listener) {
+                listeners.add(listener);
+                return () => listeners.delete(listener);
+            },
+            reset: vi.fn(),
+            dispose: vi.fn(),
+        };
+        const { resolver, contextFetchService } = createResolver({ profileSyncCoordinator });
+        contextFetchService.fetchEventById.mockReturnValue({
+            promise: deferred.promise,
+            cancel: vi.fn(),
+        });
+
+        try {
+            const pending = resolver.ensureTarget(createDescriptor({
+                targetEventId: invalidReceipt.id,
+                authorHint: ZAP_SERVICE_PUBKEY,
+            }));
+            await flushMicrotasks();
+
+            for (const listener of listeners) {
+                listener(ZAP_SERVICE_PUBKEY, signerProfile);
+            }
+            expect(resolver.getTargetSnapshot(invalidReceipt.id)?.profile).toEqual(signerProfile);
+
+            deferred.resolve({ event: invalidReceipt, relayUrl: "wss://relay.example.com/" });
+            const snapshot = await pending;
+            await flushMicrotasks();
+
+            expect(snapshot?.status).toBe("resolved");
+            expect(snapshot?.profile).toBeNull();
+            expect(ensuredPubkeys).toEqual([]);
+        } finally {
+            resolver.reset();
         }
     });
 });

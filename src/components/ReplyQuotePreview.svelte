@@ -20,13 +20,21 @@
     } from "../lib/types";
     import { formatShortNpub } from "../lib/utils/nostrUtils";
     import { buildComposerInteractionRenderModel } from "../lib/composerTargetRelatedPreview";
-    import { ZAP_RECEIPT_KIND } from "../lib/zap/zapReceipt";
+    import {
+        ZAP_RECEIPT_KIND,
+        isZapReceiptKind,
+        msatToSats,
+        parseZapReceipt,
+        resolveReplyQuoteDisplayAuthorPubkey,
+    } from "../lib/zap/zapReceipt";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
 
     interface Props {
         reference: ReplyQuoteState;
         mode: ReplyQuoteMode;
         model?: PostContentRenderModel;
+        zapRecipientName?: string | null;
+        zapSignerStatus?: "verified" | "mismatch" | "unknown";
         loadSensitiveBody?: () => Promise<string | null>;
         emojiLoadStateByUrl?: Record<
             string,
@@ -55,6 +63,8 @@
         reference,
         mode,
         model = undefined,
+        zapRecipientName = null,
+        zapSignerStatus = "unknown",
         loadSensitiveBody = undefined,
         emojiLoadStateByUrl = {},
         emojiImageMetaByUrl = {},
@@ -77,11 +87,21 @@
 
     let modeIconClass = $derived(isReply ? "reply-icon" : "quote-icon");
 
+    let isZapReceipt = $derived(isZapReceiptKind(reference.referencedEvent?.kind));
+    let zapReceipt = $derived(isZapReceipt ? parseZapReceipt(reference.referencedEvent) : null);
+    let displayAuthorPubkey = $derived(resolveReplyQuoteDisplayAuthorPubkey(reference));
+
     let authorDisplay = $derived.by(() => {
-        if (!reference.authorPubkey) return "";
+        if (!displayAuthorPubkey) return "";
         if (reference.authorDisplayName) return reference.authorDisplayName;
-        return formatShortNpub(reference.authorPubkey);
+        return formatShortNpub(displayAuthorPubkey);
     });
+
+    let zapRecipientDisplay = $derived(
+        zapReceipt
+            ? (zapRecipientName?.trim() || formatShortNpub(zapReceipt.recipientPubkey))
+            : "",
+    );
 
     let resolvedModel = $derived.by(() => {
         if (model) {
@@ -114,7 +134,7 @@
     });
 
     let canToggleExpand = $derived(
-        resolvedModel.hasRenderableText || resolvedModel.hasRenderableMedia || !!resolvedModel.contentWarning
+        isZapReceipt || resolvedModel.hasRenderableText || resolvedModel.hasRenderableMedia || !!resolvedModel.contentWarning
             || !!quotes,
     );
 
@@ -219,8 +239,9 @@
     {modeIconClass}
     {modeLabel}
     {authorDisplay}
-    authorPicture={reference.authorPicture ?? ""}
-    authorPubkeyHex={reference.authorPubkey ?? ""} authorAvatarName={reference.authorDisplayName ?? ""}
+    authorPicture={displayAuthorPubkey ? (reference.authorPicture ?? "") : ""}
+    authorPubkeyHex={displayAuthorPubkey ?? ""}
+    authorAvatarName={displayAuthorPubkey ? (reference.authorDisplayName ?? "") : ""}
     {expanded}
     {canToggleExpand}
     {toggleAriaLabel}
@@ -360,16 +381,35 @@
     {/snippet}
 
     {#snippet content()}
-        <PostContentPreview
-            model={resolvedModel}
-            {loadSensitiveBody}
-            contentWarningEventId={reference.eventId}
-            density="reply"
-            {emojiLoadStateByUrl}
-            {emojiImageMetaByUrl}
-            {onImageOpen}
-            afterContentAndMedia={quotes}
-        />
+        {#if isZapReceipt && !zapReceipt}
+            <p class="zap-receipt-invalid" role="status">{$_("zap.receipt.invalid")}</p>
+        {:else}
+            {#if isZapReceipt && zapReceipt}
+                <div class="reply-quote-zap-meta" data-zap-receipt-id={reference.referencedEvent?.id} data-zap-signer={zapSignerStatus}>
+                    <span class="reply-quote-zap-amount">
+                        <span class="reply-quote-zap-icon svg-icon" aria-hidden="true"></span>
+                        <span>{$_("zap.receipt.amount", { values: { amount: msatToSats(zapReceipt.amountMsat).toLocaleString() } })}</span>
+                    </span>
+                    <span class="reply-quote-zap-to" title={zapRecipientDisplay}>{$_("zap.receipt.to", { values: { name: zapRecipientDisplay } })}</span>
+                    {#if zapSignerStatus === "mismatch"}
+                        <span class="reply-quote-zap-unverified" title={$_("zap.receipt.unverifiedTitle")}>{$_("zap.receipt.unverified")}</span>
+                    {/if}
+                </div>
+            {/if}
+            <PostContentPreview
+                model={resolvedModel}
+                {loadSensitiveBody}
+                contentWarningEventId={reference.eventId}
+                density="reply"
+                {emojiLoadStateByUrl}
+                {emojiImageMetaByUrl}
+                {onImageOpen}
+                afterContentAndMedia={quotes}
+            />
+            {#if isZapReceipt && zapReceipt && !zapReceipt.targetEventId}
+                <p class="zap-receipt-profile-zap">{$_("zap.receipt.profileZap")}</p>
+            {/if}
+        {/if}
     {/snippet}
 </ComposerContextPreviewShell>
 
@@ -418,6 +458,59 @@
 
     .quote-notification-icon {
         --icon-size: 24px;
+    }
+
+    .reply-quote-zap-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 8px;
+        margin-bottom: 4px;
+        min-width: 0;
+        color: var(--btn-post-preview-action);
+        font-size: 0.9rem;
+    }
+
+    .reply-quote-zap-amount {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        gap: 2px;
+        color: var(--text);
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .reply-quote-zap-icon {
+        --icon-size: 18px;
+        --svg: currentColor;
+        mask-image: url("/icons/bolt_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
+    }
+
+    .reply-quote-zap-to {
+        flex: 0 1 auto;
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        color: var(--text-muted);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .reply-quote-zap-unverified {
+        flex: none;
+        padding: 0 6px;
+        border: 1px solid currentColor;
+        border-radius: 4px;
+        color: var(--text-muted);
+        font-size: 0.75rem;
+    }
+
+    .zap-receipt-profile-zap,
+    .zap-receipt-invalid {
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 0.875rem;
     }
 
     .reply-notification-recipients {

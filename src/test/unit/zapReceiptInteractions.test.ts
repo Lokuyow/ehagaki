@@ -67,7 +67,25 @@ describe("zap receipts as composer targets", () => {
         const model = buildComposerInteractionRenderModel(zapReceipt());
         expect(model.kind).toBe(9735);
         expect(JSON.stringify(model.previewContent)).toContain("thanks");
+        expect(JSON.stringify(model.previewContent)).toContain("https://emoji.example/wave.png");
         expect(JSON.stringify(model.previewContent)).not.toContain("service text");
+    });
+
+    it("yields an empty preview model for invalid kind 9735 receipts instead of exposing receipt content", () => {
+        const invalid = finalizeEvent({
+            kind: 9735,
+            created_at: 1_700_000_100,
+            content: "untrusted receipt text :fake:",
+            tags: [
+                ["p", RECIPIENT],
+                ["emoji", "fake", "https://emoji.example/fake.png"],
+                ["description", "{not-json"],
+            ],
+        }, serviceKey) as NostrEvent;
+        const model = buildComposerInteractionRenderModel(invalid);
+        expect(model.hasRenderableText).toBe(false);
+        expect(model.previewContent.emojiUrls).toEqual([]);
+        expect(JSON.stringify(model.previewContent)).not.toContain("untrusted receipt text");
     });
 
     it("points at the zapped event with the recipient as author hint", () => {
