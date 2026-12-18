@@ -266,7 +266,7 @@
     let relatedChannelText = $derived(relatedChannelPosts[0]
         ? relatedChannelDisplay.getChannelText(relatedChannelPosts[0], $_) : null);
     let relatedRenderModel = $derived(relatedPreview?.event
-        ? [6, 7, 16].includes(relatedPreview.event.kind)
+        ? isComposerInteractionKind(relatedPreview.event.kind)
             ? buildComposerInteractionRenderModel(relatedPreview.event)
             : buildQuoteSourceRenderModel(relatedPreview.event)
         : null);
@@ -277,7 +277,7 @@
             return [{ event: target.event, relayHints: target.relayHints }];
         }
         return relatedPreview?.status === "resolved" && relatedPreview.event
-            && ![6, 7, 16].includes(relatedPreview.event.kind)
+            && !isComposerInteractionKind(relatedPreview.event.kind)
             ? [{ event: relatedPreview.event, relayHints: relatedPreview.relayHints }] : [];
     });
     const targetQuotes = useEventQuotePreviews({

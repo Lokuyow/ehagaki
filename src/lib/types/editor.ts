@@ -204,6 +204,8 @@ export interface DraftReplyQuoteEntryData {
     replyNotificationRecipients?: DraftReplyNotificationRecipientData[];
     authorDisplayName: string | null;
     authorPicture?: string | null;
+    /** Pubkey whose profile `authorDisplayName` / `authorPicture` came from. Absent in older drafts. */
+    authorPresentationPubkey?: string | null;
     referencedEvent: import('./nostr').NostrEvent | null;
     rootEventId: string | null;
     rootRelayHint: string | null;

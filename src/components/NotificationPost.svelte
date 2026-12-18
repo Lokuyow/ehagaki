@@ -8,9 +8,10 @@
     import PostHistoryRelatedEventCard from './PostHistoryRelatedEventCard.svelte';
     import PostHistoryPostActions from './PostHistoryPostActions.svelte';
     import { repostTargetToPost } from '../lib/postRepostUtils';
-    import { buildComposerInteractionRenderModel } from '../lib/composerTargetRelatedPreview';
+    import { buildComposerInteractionRenderModel, isComposerInteractionKind } from '../lib/composerTargetRelatedPreview';
     import { buildPostContentRenderModel, type SensitiveBodyLoader } from '../lib/postContentPreview';
     import { stripPostHistoryInlineQuoteUrisForDisplay } from '../lib/postHistoryQuoteUtils';
+    import { isZapReceiptKind, parseZapReceipt } from '../lib/zap/zapReceipt';
     import PostPreviewToggleButton from './PostPreviewToggleButton.svelte';
     interface Props {
         event: NostrEvent;
@@ -31,15 +32,16 @@
     const interactions = getNotificationPostInteractions();
     // Collapse measurement and emoji loading are owned by the list, as in post history.
     const preview = interactions.preview!;
-    const collapsePost = $derived({ eventId: previewId, content: event.content });
+    const collapseContent = $derived(isZapReceiptKind(event.kind) ? (parseZapReceipt(event)?.comment ?? '') : event.content);
+    const collapsePost = $derived({ eventId: previewId, content: collapseContent });
     const basePost = $derived(repostTargetToPost(event, relayUrls));
     const deleted = $derived(interactions.isDeleted(event.id));
     const post = $derived(deleted ? { ...basePost, deletedAt: 1 } : basePost);
-    const model = $derived(deleted ? buildPostContentRenderModel({ kind: event.kind, sourceContent: $_('postHistory.deleted'), tags: [] }) : [6, 7, 16].includes(event.kind) ? buildComposerInteractionRenderModel(event) : buildPostContentRenderModel({ kind: event.kind, sourceContent: event.content, eventId: event.id,
+    const model = $derived(deleted ? buildPostContentRenderModel({ kind: event.kind, sourceContent: $_('postHistory.deleted'), tags: [] }) : isComposerInteractionKind(event.kind) ? buildComposerInteractionRenderModel(event) : buildPostContentRenderModel({ kind: event.kind, sourceContent: event.content, eventId: event.id,
         tags: event.tags, displayContent: keepQuoteUris ? undefined : stripPostHistoryInlineQuoteUrisForDisplay(event) }));
     const emojiUrls = $derived(model.previewContent.segments.flatMap(segment => segment.type === 'emoji' ? [segment.url] : []));
     $effect(() => {
-        const entry = { eventId: previewId, content: event.content, emojiUrls };
+        const entry = { eventId: previewId, content: collapseContent, emojiUrls };
         untrack(() => interactions.registerPreview(entry));
     });
     $effect(() => () => untrack(() => interactions.unregisterPreview(previewId)));

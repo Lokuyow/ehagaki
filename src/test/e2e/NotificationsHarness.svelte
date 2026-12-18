@@ -247,6 +247,51 @@
                 await notificationRepository.upsert(owner, [receipt(21, 'Zap comment one', now + 30), receipt(1000, 'Zap comment two', now + 31)]
                     .map(event => ({ event, relayUrls: [relay] })));
             },
+            addQuotedZap: async () => {
+                const zapServiceKey = generateSecretKey(), zapServicePubkey = getPublicKey(zapServiceKey);
+                const zapSenderKey = generateSecretKey(), zapSenderPubkey = getPublicKey(zapSenderKey);
+                const zapRecipientPubkey = getPublicKey(generateSecretKey());
+                await profilesRepository.put(zapServicePubkey, {
+                    name: 'Alby Zapper', displayName: 'Alby Zapper',
+                    picture: 'https://profiles.example/large-avatar.png', npub: nip19.npubEncode(zapServicePubkey), nprofile: '',
+                });
+                await profilesRepository.put(zapSenderPubkey, {
+                    name: 'Zap Sender', displayName: 'Zap Sender',
+                    picture: 'https://profiles.example/second-reposter.png', npub: nip19.npubEncode(zapSenderPubkey), nprofile: '',
+                });
+                await profilesRepository.put(zapRecipientPubkey, {
+                    name: 'Zap Recipient', displayName: 'Zap Recipient',
+                    picture: '', npub: nip19.npubEncode(zapRecipientPubkey), nprofile: '',
+                });
+                const request = finalizeEvent({
+                    kind: 9734,
+                    content: 'Nice zap comment!',
+                    created_at: now + 39,
+                    tags: [['relays', relay], ['p', zapRecipientPubkey], ['e', original.id], ['k', '1'], ['amount', '21000']],
+                }, zapSenderKey);
+                const receiptEvent = finalizeEvent({
+                    kind: 9735,
+                    content: 'UNTRUSTED SERVICE TEXT',
+                    created_at: now + 40,
+                    tags: [
+                        ['p', zapRecipientPubkey],
+                        ['e', original.id],
+                        ['P', zapSenderPubkey],
+                        ['bolt11', `lnbc210n1${'p'.repeat(60)}`],
+                        ['description', JSON.stringify(request)],
+                    ],
+                }, zapServiceKey);
+                relayTargets.set(receiptEvent.id, receiptEvent);
+                const quoteUri = `nostr:${nip19.neventEncode({ id: receiptEvent.id, relays: [relay], author: zapServicePubkey })}`;
+                const quotingPost = finalizeEvent({
+                    kind: 1,
+                    content: `QUOTED-ZAP-HOST\n${quoteUri}`,
+                    created_at: now + 41,
+                    tags: [['p', owner], ['q', receiptEvent.id, relay, zapServicePubkey]],
+                }, authorKey);
+                await notificationRepository.upsert(owner, [{ event: quotingPost, relayUrls: [relay] }]);
+                return { receiptId: receiptEvent.id, quotingPostId: quotingPost.id };
+            },
             addMismatchedReaction: async () => notificationRepository.upsert(owner, [{ event: finalizeEvent({ kind: 7,
                 content: '-', tags: [['p', owner], ['e', original.id], ['k', '42']], created_at: now + 4 }, authorKey) }]),
             addConflictingReposts: async () => {

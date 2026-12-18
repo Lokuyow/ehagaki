@@ -6,6 +6,8 @@
     import ComposerContextPreviewShell from "./ComposerContextPreviewShell.svelte";
     import PostContentPreview from "./PostContentPreview.svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
+    import ZapReceiptMeta from "./ZapReceiptMeta.svelte";
+    import ZapReceiptNotice from "./ZapReceiptNotice.svelte";
     import {
         buildPostContentRenderModel,
         resolveEventContentBody,
@@ -20,13 +22,21 @@
     } from "../lib/types";
     import { formatShortNpub } from "../lib/utils/nostrUtils";
     import { buildComposerInteractionRenderModel } from "../lib/composerTargetRelatedPreview";
-    import { ZAP_RECEIPT_KIND } from "../lib/zap/zapReceipt";
+    import {
+        ZAP_RECEIPT_KIND,
+        isZapReceiptKind,
+        parseZapReceipt,
+        resolveReplyQuoteDisplayAuthorPubkey,
+    } from "../lib/zap/zapReceipt";
+    import type { ZapSignerStatus } from "../lib/zap/zapSignerDirectory.svelte";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
 
     interface Props {
         reference: ReplyQuoteState;
         mode: ReplyQuoteMode;
         model?: PostContentRenderModel;
+        zapRecipientName?: string | null;
+        zapSignerStatus?: ZapSignerStatus;
         loadSensitiveBody?: () => Promise<string | null>;
         emojiLoadStateByUrl?: Record<
             string,
@@ -55,6 +65,8 @@
         reference,
         mode,
         model = undefined,
+        zapRecipientName = null,
+        zapSignerStatus = "unknown",
         loadSensitiveBody = undefined,
         emojiLoadStateByUrl = {},
         emojiImageMetaByUrl = {},
@@ -77,11 +89,21 @@
 
     let modeIconClass = $derived(isReply ? "reply-icon" : "quote-icon");
 
+    let isZapReceipt = $derived(isZapReceiptKind(reference.referencedEvent?.kind));
+    let zapReceipt = $derived(isZapReceipt ? parseZapReceipt(reference.referencedEvent) : null);
+    let displayAuthorPubkey = $derived(resolveReplyQuoteDisplayAuthorPubkey(reference));
+
     let authorDisplay = $derived.by(() => {
-        if (!reference.authorPubkey) return "";
+        if (!displayAuthorPubkey) return "";
         if (reference.authorDisplayName) return reference.authorDisplayName;
-        return formatShortNpub(reference.authorPubkey);
+        return formatShortNpub(displayAuthorPubkey);
     });
+
+    let zapRecipientDisplay = $derived(
+        zapReceipt
+            ? (zapRecipientName?.trim() || formatShortNpub(zapReceipt.recipientPubkey))
+            : "",
+    );
 
     let resolvedModel = $derived.by(() => {
         if (model) {
@@ -114,7 +136,7 @@
     });
 
     let canToggleExpand = $derived(
-        resolvedModel.hasRenderableText || resolvedModel.hasRenderableMedia || !!resolvedModel.contentWarning
+        isZapReceipt || resolvedModel.hasRenderableText || resolvedModel.hasRenderableMedia || !!resolvedModel.contentWarning
             || !!quotes,
     );
 
@@ -219,8 +241,9 @@
     {modeIconClass}
     {modeLabel}
     {authorDisplay}
-    authorPicture={reference.authorPicture ?? ""}
-    authorPubkeyHex={reference.authorPubkey ?? ""} authorAvatarName={reference.authorDisplayName ?? ""}
+    authorPicture={displayAuthorPubkey ? (reference.authorPicture ?? "") : ""}
+    authorPubkeyHex={displayAuthorPubkey ?? ""}
+    authorAvatarName={displayAuthorPubkey ? (reference.authorDisplayName ?? "") : ""}
     {expanded}
     {canToggleExpand}
     {toggleAriaLabel}
@@ -360,16 +383,29 @@
     {/snippet}
 
     {#snippet content()}
-        <PostContentPreview
-            model={resolvedModel}
-            {loadSensitiveBody}
-            contentWarningEventId={reference.eventId}
-            density="reply"
-            {emojiLoadStateByUrl}
-            {emojiImageMetaByUrl}
-            {onImageOpen}
-            afterContentAndMedia={quotes}
-        />
+        {#if isZapReceipt && !zapReceipt}
+            <ZapReceiptNotice kind="invalid" />
+        {:else}
+            {#if isZapReceipt && zapReceipt}
+                <div class="reply-quote-zap-meta" data-zap-receipt-id={reference.referencedEvent?.id} data-zap-signer={zapSignerStatus}>
+                    <ZapReceiptMeta amountMsat={zapReceipt.amountMsat} recipientName={zapRecipientDisplay}
+                        signerStatus={zapSignerStatus} />
+                </div>
+            {/if}
+            <PostContentPreview
+                model={resolvedModel}
+                {loadSensitiveBody}
+                contentWarningEventId={reference.eventId}
+                density="reply"
+                {emojiLoadStateByUrl}
+                {emojiImageMetaByUrl}
+                {onImageOpen}
+                afterContentAndMedia={quotes}
+            />
+            {#if isZapReceipt && zapReceipt && !zapReceipt.targetEventId}
+                <ZapReceiptNotice kind="profileZap" />
+            {/if}
+        {/if}
     {/snippet}
 </ComposerContextPreviewShell>
 
@@ -418,6 +454,17 @@
 
     .quote-notification-icon {
         --icon-size: 24px;
+    }
+
+    .reply-quote-zap-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 8px;
+        margin-bottom: 4px;
+        min-width: 0;
+        color: var(--btn-post-preview-action);
+        font-size: 0.9rem;
     }
 
     .reply-notification-recipients {

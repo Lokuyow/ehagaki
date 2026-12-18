@@ -35,6 +35,7 @@ import {
 } from "./postHistoryProfileSync";
 import { areStringArraysEqual } from "./utils/arrayEqualityUtils";
 import { createNotificationTargetWorkQueue } from "./notificationTargetQueue";
+import { isZapReceiptKind, parseZapReceipt, resolveEventDisplayAuthorPubkey } from "./zap/zapReceipt";
 
 const POST_HISTORY_RELATED_TARGET_RELAY_LIMIT = 8;
 
@@ -211,7 +212,14 @@ export function createPostHistoryRelatedTargetResolver({
         }
     }
 
-    /** Keeps `targetIdsByAuthorPubkey` in step with each snapshot's author. */
+    /** Keeps `targetIdsByAuthorPubkey` in step with each snapshot's display author. */
+    function resolveSnapshotProfilePubkey(
+        event: NostrEvent | null,
+        fallbackAuthorPubkey: string | null,
+    ): string | null {
+        return event ? resolveEventDisplayAuthorPubkey(event) : fallbackAuthorPubkey;
+    }
+
     function reindexTargetAuthor(targetEventId: string, previous: string | null, next: string | null): void {
         if (previous === next) return;
         const previousTargets = previous ? targetIdsByAuthorPubkey.get(previous) : undefined;
@@ -244,7 +252,11 @@ export function createPostHistoryRelatedTargetResolver({
             return current;
         }
 
-        reindexTargetAuthor(targetEventId, current?.authorPubkey ?? null, next.authorPubkey ?? null);
+        reindexTargetAuthor(
+            targetEventId,
+            current ? resolveSnapshotProfilePubkey(current.event, current.authorPubkey) : null,
+            resolveSnapshotProfilePubkey(next.event, next.authorPubkey),
+        );
         snapshotsByTargetId.set(targetEventId, next);
         bumpTargetScopeRevisions(targetEventId);
         return next;
@@ -264,14 +276,27 @@ export function createPostHistoryRelatedTargetResolver({
             const authorPubkey = update.authorPubkey !== undefined
                 ? update.authorPubkey
                 : base.authorPubkey;
-            // A profile belongs to its author: one merged for an unverified
-            // author hint must not stay on a target resolved to another author.
-            const baseProfile = authorPubkey === base.authorPubkey ? base.profile : null;
+            const nextEvent = update.event !== undefined
+                ? update.event
+                : base.event;
+            const previousProfilePubkey = resolveSnapshotProfilePubkey(
+                base.event,
+                base.authorPubkey,
+            );
+            const nextProfilePubkey = resolveSnapshotProfilePubkey(
+                nextEvent,
+                authorPubkey,
+            );
+            // A profile belongs to its display author: one merged for an unverified
+            // author hint or LNURL signer must not stay on a target resolved to another author.
+            const baseProfile = nextProfilePubkey !== null && nextProfilePubkey === previousProfilePubkey
+                ? base.profile
+                : null;
 
             return {
                 targetEventId,
                 status: update.status ?? base.status,
-                event: update.event !== undefined ? update.event : base.event,
+                event: nextEvent,
                 profile: update.profile !== undefined ? update.profile : baseProfile,
                 authorPubkey,
                 relayHints: update.relayHints
@@ -413,6 +438,21 @@ export function createPostHistoryRelatedTargetResolver({
         mergeProfileForPubkey(pubkey, knownProfile);
     }
 
+    function ensureProfileForEvent(
+        event: NostrEvent,
+        relayHints: string[],
+    ): void {
+        if (isZapReceiptKind(event.kind)) {
+            const parsed = parseZapReceipt(event);
+            if (!parsed) return;
+            const combinedHints = sanitizeRelayHints([...relayHints, ...parsed.relayHints]);
+            ensureProfileForTarget(parsed.senderPubkey, combinedHints);
+            profileSync.ensureProfile(parsed.recipientPubkey, combinedHints);
+            return;
+        }
+        ensureProfileForTarget(event.pubkey, relayHints);
+    }
+
     profileSync.subscribe((pubkey, profile) => {
         if (getShow()) {
             mergeProfileForPubkey(pubkey, profile);
@@ -550,7 +590,7 @@ export function createPostHistoryRelatedTargetResolver({
             updatedAt: Date.now(),
         });
         if (!deleted) {
-            ensureProfileForTarget(event.pubkey, relayHints);
+            ensureProfileForEvent(event, relayHints);
             schedulePreviewDeletionCheck(event, relayHints);
         }
         return snapshot;
@@ -609,12 +649,14 @@ export function createPostHistoryRelatedTargetResolver({
                     && !verifyRepostTarget(existingBeforeMerge.event, { eventId: descriptor.targetEventId, authorHint: null, relayHints: [] })) {
                     return await resolveTarget(descriptor, { ...options, force: true }, repostPreparation);
                 }
-                if (existingBeforeMerge.status === "resolved" && existingBeforeMerge.authorPubkey) {
-                    ensureProfileForTarget(
-                        existingBeforeMerge.authorPubkey,
-                        snapshotsByTargetId.get(descriptor.targetEventId)?.relayHints
-                            ?? existingBeforeMerge.relayHints,
-                    );
+                if (existingBeforeMerge.status === "resolved") {
+                    const hints = snapshotsByTargetId.get(descriptor.targetEventId)?.relayHints
+                        ?? existingBeforeMerge.relayHints;
+                    if (existingBeforeMerge.event) {
+                        ensureProfileForEvent(existingBeforeMerge.event, hints);
+                    } else if (existingBeforeMerge.authorPubkey) {
+                        ensureProfileForTarget(existingBeforeMerge.authorPubkey, hints);
+                    }
                     // A listing refresh can replace the watching scope and cancel
                     // its background check while retaining the resolved snapshot.
                     const event = existingBeforeMerge.event;
@@ -691,7 +733,7 @@ export function createPostHistoryRelatedTargetResolver({
                 const snapshot = applySnapshotUpdate(descriptor.targetEventId, { status: 'resolved',
                     event: cached.rawEvent, authorPubkey: cached.rawEvent.pubkey, relayHints: hints,
                     errorCode: null, updatedAt: Date.now() });
-                ensureProfileForTarget(cached.rawEvent.pubkey, hints);
+                ensureProfileForEvent(cached.rawEvent, hints);
                 if (!repostPreparation) void runDeletionCheck(cached.rawEvent, hints, { background: true });
                 return snapshot;
             }
@@ -708,7 +750,7 @@ export function createPostHistoryRelatedTargetResolver({
                 const snapshot = applySnapshotUpdate(descriptor.targetEventId, { status: "resolved",
                     event: localVerified.event, authorPubkey: localVerified.event.pubkey, relayHints: hints,
                     errorCode: null, updatedAt: Date.now() });
-                ensureProfileForTarget(localVerified.event.pubkey, hints);
+                ensureProfileForEvent(localVerified.event, hints);
                 if (!repostPreparation) void runDeletionCheck(localVerified.event, hints, { background: true });
                 return snapshot;
             }
@@ -761,7 +803,7 @@ export function createPostHistoryRelatedTargetResolver({
                     errorCode: null,
                     updatedAt: Date.now(),
                 });
-                ensureProfileForTarget(event.pubkey, targetRelayHints);
+                ensureProfileForEvent(event, targetRelayHints);
                 if (!repostPreparation) void runDeletionCheck(event, targetRelayHints, { background: true });
                 return snapshotsByTargetId.get(descriptor.targetEventId) ?? snapshot;
             }
@@ -939,8 +981,8 @@ export function createPostHistoryRelatedTargetResolver({
                     errorCode: null,
                     updatedAt: Date.now(),
                 });
-                ensureProfileForTarget(
-                    resolvedEvent.pubkey,
+                ensureProfileForEvent(
+                    resolvedEvent,
                     resolvedRelayHints,
                 );
                 return snapshotsByTargetId.get(descriptor.targetEventId) ?? snapshot;

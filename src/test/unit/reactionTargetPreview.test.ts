@@ -1,12 +1,23 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { readable } from 'svelte/store';
-import { finalizeEvent, generateSecretKey } from 'nostr-tools';
+import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
 import { buildComposerInteractionRenderModel } from '../../lib/composerTargetRelatedPreview';
 import ReactionTargetPreview from '../../components/ReactionTargetPreview.svelte';
-import type { ProfileData } from '../../lib/types';
+import { profileMetadataCache, type ProfileMetadataCacheEntry } from '../../lib/profileMetadataCache.svelte';
+import type { NostrEvent, ProfileData } from '../../lib/types';
+import { formatShortNpub, toNpub } from '../../lib/utils/nostrUtils';
 import type { ReactionComposerState } from '../../stores/reactionComposerStore.svelte';
-vi.mock('svelte-i18n', () => ({ _: readable((key: string) => key) }));
+import { signedZapReceipt, ZAP_SERVICE_PUBKEY, zapServiceKey } from './fixtures/zapReceiptFixture';
+
+vi.mock('svelte-i18n', () => ({
+    _: readable((key: string, options?: { values?: Record<string, unknown> }) => {
+        if (!options?.values) return key;
+        if (key === 'zap.receipt.amount') return `${options.values.amount} sats`;
+        if (key === 'zap.receipt.to') return `→ ${options.values.name}`;
+        return `${key}:${JSON.stringify(options.values)}`;
+    }),
+}));
 
 describe('Reaction target main presentation', () => {
     it.each([6, 16])('kind %s keeps embedded JSON opaque and displays outer identity', async kind => {
@@ -90,5 +101,101 @@ describe('Reaction target main presentation', () => {
         expect(unsubscribe).toHaveBeenCalledTimes(2);
         await unmount(); updates[2](profile);
         expect(unsubscribe).toHaveBeenCalledTimes(3);
+    });
+});
+
+function createReactionCacheEntry(pubkey: string, profile: ProfileData): ProfileMetadataCacheEntry {
+    return {
+        pubkey, status: 'hit', profile, profileSummary: null, metadataRaw: null,
+        fetchedAtMs: 1_000, sourceEventCreatedAtSec: 100, sourceEventId: null,
+        staleAtMs: 60_000, expireAtMs: 120_000, negativeUntilMs: null,
+        sourceRelay: null, lastValidatedAtMs: 1_000, persistence: 'temporary',
+    };
+}
+
+describe('Reaction target kind 9735 zap receipts', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('subscribes and renders the zap sender instead of the LNURL service and shows zap metadata and comment', async () => {
+        const senderKey = generateSecretKey();
+        const senderPubkey = getPublicKey(senderKey);
+        const recipientPubkey = 'b'.repeat(64);
+        const request = finalizeEvent({
+            kind: 9734, created_at: 1_700_000_000, content: 'Great zap note',
+            tags: [['relays', 'wss://zap-relay.example'], ['p', recipientPubkey], ['amount', '21000']],
+        }, senderKey);
+        const event = finalizeEvent({
+            kind: 9735, created_at: 1_700_000_010, content: 'UNTRUSTED SERVICE TEXT',
+            tags: [['p', recipientPubkey], ['P', senderPubkey], ['bolt11', `lnbc210n1${'p'.repeat(60)}`], ['description', JSON.stringify(request)]],
+        }, zapServiceKey) as NostrEvent;
+
+        const senderProfile: ProfileData = {
+            name: 'sender', displayName: 'Zap Sender', picture: 'https://example.com/sender.png',
+            npub: toNpub(senderPubkey), nprofile: '',
+        };
+        const recipientProfile: ProfileData = {
+            name: 'recipient', displayName: 'Zap Recipient', picture: '',
+            npub: toNpub(recipientPubkey), nprofile: '',
+        };
+        vi.spyOn(profileMetadataCache, 'getReactiveEntry').mockImplementation((key) =>
+            key === recipientPubkey ? createReactionCacheEntry(recipientPubkey, recipientProfile) : null);
+
+        const profileService = {
+            fetchProfileRealtime: vi.fn(async (pubkey: string) =>
+                pubkey === senderPubkey ? senderProfile : pubkey === recipientPubkey ? recipientProfile : null),
+            subscribeProfile: vi.fn(() => vi.fn()),
+        };
+        const target: ReactionComposerState = {
+            event, eventId: event.id, authorPubkey: event.pubkey, kind: 9735,
+            relayHints: ['wss://hint.example/'], ownerToken: Symbol(), sessionToken: Symbol(),
+        };
+
+        const { container } = render(ReactionTargetPreview, { props: { target, profileService, onClear: vi.fn() } });
+        await waitFor(() => expect(container.querySelector('.author-name')?.textContent).toBe('Zap Sender'));
+
+        expect(profileService.subscribeProfile).toHaveBeenCalledWith(senderPubkey, expect.any(Function));
+        expect(profileService.subscribeProfile).not.toHaveBeenCalledWith(ZAP_SERVICE_PUBKEY, expect.any(Function));
+        expect(profileService.fetchProfileRealtime).toHaveBeenCalledWith(senderPubkey, {
+            additionalRelays: ['wss://hint.example/', 'wss://zap-relay.example/'],
+        });
+        expect(profileService.fetchProfileRealtime).toHaveBeenCalledWith(recipientPubkey, {
+            additionalRelays: ['wss://hint.example/', 'wss://zap-relay.example/'],
+        });
+
+        await fireEvent.click(screen.getByRole('button', { name: 'reaction.target' }));
+        expect(screen.getByText('21 sats')).toBeTruthy();
+        expect(screen.getByText('→ Zap Recipient')).toBeTruthy();
+        expect(screen.getByText('Great zap note')).toBeTruthy();
+        expect(screen.getByText('zap.receipt.profileZap')).toBeTruthy();
+        expect(container.textContent).not.toContain('UNTRUSTED SERVICE TEXT');
+    });
+
+    it('skips profile sync and displays zap.receipt.invalid for invalid kind 9735 receipts', async () => {
+        const invalidEvent = finalizeEvent({
+            kind: 9735, created_at: 1_700_000_010, content: 'UNTRUSTED SERVICE TEXT',
+            tags: [['p', 'c'.repeat(64)], ['description', '{broken']],
+        }, zapServiceKey) as NostrEvent;
+        const base = signedZapReceipt({ recipient: 'c'.repeat(64) });
+        expect(base.pubkey).toBe(ZAP_SERVICE_PUBKEY);
+
+        const profileService = {
+            fetchProfileRealtime: vi.fn(async () => null),
+            subscribeProfile: vi.fn(() => vi.fn()),
+        };
+        const target: ReactionComposerState = {
+            event: invalidEvent, eventId: invalidEvent.id, authorPubkey: invalidEvent.pubkey, kind: 9735,
+            relayHints: [], ownerToken: Symbol(), sessionToken: Symbol(),
+        };
+
+        const { container } = render(ReactionTargetPreview, { props: { target, profileService, onClear: vi.fn() } });
+        expect(profileService.subscribeProfile).not.toHaveBeenCalled();
+        expect(profileService.fetchProfileRealtime).not.toHaveBeenCalled();
+        expect(container.textContent).not.toContain(formatShortNpub(ZAP_SERVICE_PUBKEY));
+
+        await fireEvent.click(screen.getByRole('button', { name: 'reaction.target' }));
+        expect(screen.getByRole('status').textContent).toBe('zap.receipt.invalid');
+        expect(container.textContent).not.toContain('UNTRUSTED SERVICE TEXT');
     });
 });

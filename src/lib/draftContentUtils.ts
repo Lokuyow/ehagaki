@@ -13,6 +13,7 @@ import type {
 import { createSanitizedDraftContainer, sanitizeDraftHtml } from './draftHtmlSanitizer';
 import { serializeDraftChannelContext } from './draftChannelContext';
 import type { ChannelContextProvenance } from './channelContextRuntime';
+import { resolveReplyQuoteDisplayAuthorPubkey } from './zap/zapReceipt';
 
 type DraftReplyQuoteStateLike = Pick<
     ReplyQuoteState,
@@ -118,6 +119,9 @@ function buildDraftReplyQuoteEntry(
     const authorPicture = hasHostPreloadedPresentation
         ? null
         : normalizePresentationValue(replyQuoteState.authorPicture);
+    const authorDisplayName = hasHostPreloadedPresentation
+        ? null
+        : normalizePresentationValue(replyQuoteState.authorDisplayName);
     const replyNotificationRecipients = replyQuoteState.replyNotificationRecipients?.map(
         buildDraftReplyNotificationRecipient,
     );
@@ -128,10 +132,11 @@ function buildDraftReplyQuoteEntry(
         authorPubkey: replyQuoteState.authorPubkey,
         quoteNotificationEnabled: replyQuoteState.quoteNotificationEnabled,
         ...(replyNotificationRecipients ? { replyNotificationRecipients } : {}),
-        authorDisplayName: hasHostPreloadedPresentation
-            ? null
-            : normalizePresentationValue(replyQuoteState.authorDisplayName),
+        authorDisplayName,
         ...(authorPicture ? { authorPicture } : {}),
+        ...(authorDisplayName || authorPicture
+            ? { authorPresentationPubkey: resolveReplyQuoteDisplayAuthorPubkey(replyQuoteState) }
+            : {}),
         referencedEvent: cloneReferencedEvent(replyQuoteState.referencedEvent),
         rootEventId: replyQuoteState.rootEventId,
         rootRelayHint: replyQuoteState.rootRelayHint,

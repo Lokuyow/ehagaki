@@ -96,6 +96,7 @@ describe('buildDraftReplyQuoteData', () => {
                 authorPubkey: 'author',
                 quoteNotificationEnabled: false,
                 authorDisplayName: 'author-name',
+                authorPresentationPubkey: 'author',
                 referencedEvent: null,
                 rootEventId: 'root-event',
                 rootRelayHint: 'wss://root-relay',
@@ -108,6 +109,7 @@ describe('buildDraftReplyQuoteData', () => {
                 authorPubkey: 'author',
                 quoteNotificationEnabled: true,
                 authorDisplayName: 'author-name',
+                authorPresentationPubkey: 'author',
                 referencedEvent: null,
                 rootEventId: 'root-event',
                 rootRelayHint: 'wss://root-relay',
@@ -139,6 +141,35 @@ describe('buildDraftReplyQuoteData', () => {
         expect(data && 'reply' in data ? data.reply?.referencedEvent?.tags : undefined).not.toBe(referencedEvent.tags);
         expect(data && 'reply' in data ? data.reply?.referencedEvent?.tags[0] : undefined).not.toBe(referencedEvent.tags[0]);
         expect(() => structuredClone(data)).not.toThrow();
+    });
+
+    it('kind 9735 では表示名の持ち主として zap 送信者の pubkey を保存する', async () => {
+        const { generateSecretKey, getPublicKey } = await import('nostr-tools');
+        const { signedZapReceipt, ZAP_SERVICE_PUBKEY } = await import('./fixtures/zapReceiptFixture');
+        const senderKey = generateSecretKey();
+        const receipt = signedZapReceipt({ senderKey, recipient: 'b'.repeat(64), comment: 'thanks' });
+        const data = buildDraftReplyQuoteData({
+            reply: {
+                ...createReplyState(),
+                eventId: receipt.id,
+                authorPubkey: ZAP_SERVICE_PUBKEY,
+                authorDisplayName: 'Sender',
+                referencedEvent: receipt,
+            },
+            quotes: [],
+        });
+
+        expect(data && 'reply' in data ? data.reply?.authorPresentationPubkey : undefined)
+            .toBe(getPublicKey(senderKey));
+    });
+
+    it('表示名も画像もない場合は表示名の持ち主を保存しない', () => {
+        const data = buildDraftReplyQuoteData({
+            reply: { ...createReplyState(), authorDisplayName: null },
+            quotes: [],
+        });
+
+        expect(data && 'reply' in data ? data.reply : null).not.toHaveProperty('authorPresentationPubkey');
     });
 
     it('作者画像と通知対象一覧を正規化して保存する', () => {
@@ -286,6 +317,7 @@ describe('createDraftSavePayload', () => {
                 authorPubkey: 'author',
                 quoteNotificationEnabled: false,
                 authorDisplayName: 'author-name',
+                authorPresentationPubkey: 'author',
                 referencedEvent: null,
                 rootEventId: 'root-event',
                 rootRelayHint: 'wss://root-relay',
@@ -310,6 +342,7 @@ describe('createDraftSavePayload', () => {
                 authorPubkey: 'author',
                 quoteNotificationEnabled: true,
                 authorDisplayName: 'author-name',
+                authorPresentationPubkey: 'author',
                 referencedEvent: null,
                 rootEventId: 'root-event',
                 rootRelayHint: 'wss://root-relay',
@@ -341,6 +374,7 @@ describe('createDraftSavePayload', () => {
                     authorPubkey: 'author',
                     quoteNotificationEnabled: false,
                     authorDisplayName: 'author-name',
+                    authorPresentationPubkey: 'author',
                     referencedEvent: null,
                     rootEventId: 'root-event',
                     rootRelayHint: 'wss://root-relay',
@@ -353,6 +387,7 @@ describe('createDraftSavePayload', () => {
                     authorPubkey: 'author',
                     quoteNotificationEnabled: true,
                     authorDisplayName: 'author-name',
+                    authorPresentationPubkey: 'author',
                     referencedEvent: null,
                     rootEventId: 'root-event',
                     rootRelayHint: 'wss://root-relay',

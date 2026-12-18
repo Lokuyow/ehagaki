@@ -9,7 +9,7 @@ import { isRepostOuterKind, parseRepostReference, resolveRepostPreview } from ".
 import { verifyRelatedEvent } from "../relatedEventVerification";
 import { RelayConfigUtils } from "../relayConfigUtils";
 import type { RelayConfig } from "../types";
-import { ZAP_RECEIPT_KIND, parseZapReceiptReference } from "../zap/zapReceipt";
+import { ZAP_RECEIPT_KIND, isZapReceiptKind, parseZapReceiptReference } from "../zap/zapReceipt";
 import { loadStoredRepostTarget } from "./usePostHistoryRepostPreviews.svelte";
 
 let nextScope = 0;
@@ -83,7 +83,11 @@ export function useComposerTargetRelatedPreview(params: {
         if (snapshot?.event && !verifyRelatedEvent(snapshot.event, parsed.reference)) {
             return { ...empty, status: "invalid-target" as const };
         }
-        if (snapshot?.event && !(COMPOSER_RELATED_PREVIEW_KINDS as readonly number[]).includes(snapshot.event.kind)) {
+        if (
+            snapshot?.event
+            && !(COMPOSER_RELATED_PREVIEW_KINDS as readonly number[]).includes(snapshot.event.kind)
+            && !isZapReceiptKind(snapshot.event.kind)
+        ) {
             return { ...empty, status: "unsupported-target-kind" as const };
         }
         return { status: snapshot?.status ?? "loading", event: snapshot?.event ?? null,

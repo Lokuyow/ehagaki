@@ -176,3 +176,11 @@ export function formatShortNpub(pubkeyHex: string): string {
         return shortenMiddle(pubkeyHex, 10, 4);
     }
 }
+
+/** Profile label: display name, then name, then a shortened npub. */
+export function formatProfileName(
+    profile: { displayName?: string | null; name?: string | null } | null | undefined,
+    pubkeyHex: string,
+): string {
+    return profile?.displayName?.trim() || profile?.name?.trim() || formatShortNpub(pubkeyHex);
+}

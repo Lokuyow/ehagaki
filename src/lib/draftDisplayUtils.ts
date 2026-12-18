@@ -10,6 +10,12 @@ import type {
     DraftReplyQuoteEntryData,
 } from './types';
 import { getDraftEffectiveChannelContext } from './draftChannelContext';
+import {
+    isDraftAuthorPresentationForDisplayAuthor,
+    isZapReceiptKind,
+    parseZapReceipt,
+    resolveReplyQuoteDisplayAuthorPubkey,
+} from './zap/zapReceipt';
 
 export type DraftContextKind = 'channel' | 'reply' | 'quote';
 
@@ -60,9 +66,22 @@ function formatPubkey(pubkey: string | null): string {
 }
 
 function getReplyQuoteName(entry: DraftReplyQuoteEntryData): string {
-    return entry.authorDisplayName?.trim()
-        || formatPubkey(entry.authorPubkey)
+    if (isZapReceiptKind(entry.referencedEvent?.kind) && !parseZapReceipt(entry.referencedEvent)) {
+        return shortenIdentifier(entry.eventId);
+    }
+    const savedName = isDraftAuthorPresentationForDisplayAuthor(entry)
+        ? entry.authorDisplayName?.trim()
+        : null;
+    return savedName
+        || formatPubkey(resolveReplyQuoteDisplayAuthorPubkey(entry))
         || shortenIdentifier(entry.eventId);
+}
+
+function getReplyQuoteDetail(entry: DraftReplyQuoteEntryData): string {
+    if (isZapReceiptKind(entry.referencedEvent?.kind)) {
+        return sanitizeText(parseZapReceipt(entry.referencedEvent)?.comment);
+    }
+    return sanitizeText(entry.referencedEvent?.content);
 }
 
 function getChannelName(channel: DraftChannelData): string {
@@ -169,7 +188,7 @@ export function createDraftListDisplay(
             kind: 'reply',
             label: labels.reply,
             name: getReplyQuoteName(reply),
-            detail: sanitizeText(reply.referencedEvent?.content),
+            detail: getReplyQuoteDetail(reply),
         });
     }
 
@@ -178,7 +197,7 @@ export function createDraftListDisplay(
             kind: 'quote',
             label: labels.quote,
             name: getReplyQuoteName(quote),
-            detail: sanitizeText(quote.referencedEvent?.content),
+            detail: getReplyQuoteDetail(quote),
         });
     });
 

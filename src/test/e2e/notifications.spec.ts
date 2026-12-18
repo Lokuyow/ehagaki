@@ -1385,3 +1385,26 @@ test('cold notification target appears before the deletion response and is hidde
     await expect(dialog.getByText('元の投稿を表示できません', { exact: true })).toBeVisible();
     await expect(target).toHaveCount(0);
 });
+
+for (const width of [360, 280]) test(`quoted kind 9735 zap shows verified zap sender instead of LNURL signer at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width: width === 280 ? 800 : width, height: 850 });
+    await page.goto(width === 280 ? 'post-history-dialog-playwright.html?notifications-host=1' : 'post-history-dialog-playwright.html?notifications=1');
+    const content = width === 280 ? page.frameLocator('iframe[title="Notifications in a narrow host"]') : page;
+    await content.locator('.notification-btn').waitFor({ state: 'attached' });
+    await content.locator('body').evaluate(node => Reflect.get(node.ownerDocument.defaultView!, '__NOTIFICATIONS__').addQuotedZap());
+    await content.locator('.notification-btn').click();
+    const dialog = content.getByRole('dialog');
+    const entry = dialog.locator('.notification-entry').filter({ hasText: 'QUOTED-ZAP-HOST' });
+    const zapCard = entry.locator('.post-history-related-card:has(.post-history-related-zap-header)');
+    await expect(zapCard).toBeVisible();
+    await expect(zapCard).toContainText('Zap Sender');
+    await expect(zapCard).toContainText('21 sats');
+    await expect(zapCard).toContainText('→ Zap Recipient');
+    await expect(zapCard).toContainText('Nice zap comment!');
+    await expect(dialog).not.toContainText('Alby Zapper');
+    await expect(dialog).not.toContainText('UNTRUSTED SERVICE TEXT');
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    expect(await zapCard.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await zapCard.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`quoted-zap-${width}.png`) });
+});

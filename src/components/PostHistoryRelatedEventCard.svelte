@@ -1,8 +1,11 @@
 <script lang="ts">
     import type { Snippet } from "svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
+    import ZapReceiptMeta from "./ZapReceiptMeta.svelte";
+    import ZapReceiptNotice from "./ZapReceiptNotice.svelte";
     import PostContentPreview from "./PostContentPreview.svelte";
     import PostHistoryPreviewFooter from "./PostHistoryPreviewFooter.svelte";
+    import { buildComposerInteractionRenderModel } from "../lib/composerTargetRelatedPreview";
     import { formatPostedAtCompact } from "../lib/postHistoryDialogUtils";
     import {
         buildPostContentRenderModel,
@@ -10,13 +13,16 @@
         type PostContentEmojiLoadState,
         type PostContentRenderModel,
     } from "../lib/postContentPreview";
+    import { profileMetadataCache } from "../lib/profileMetadataCache.svelte";
     import type { PostHistoryMediaRecord } from "../lib/storage/ehagakiDb";
     import type {
         FullscreenMediaItem,
         NostrEvent,
         ProfileData,
     } from "../lib/types";
-    import { formatShortNpub } from "../lib/utils/nostrUtils";
+    import { formatProfileName, toNpub } from "../lib/utils/nostrUtils";
+    import { isZapReceiptKind, parseZapReceipt } from "../lib/zap/zapReceipt";
+    import { zapSignerDirectory } from "../lib/zap/zapSignerDirectory.svelte";
 
     interface Props {
         event: NostrEvent;
@@ -74,24 +80,32 @@
         footerMenu = undefined,
     }: Props = $props();
 
-    let authorName = $derived.by(() => {
-        const displayName =
-            profile?.displayName?.trim() || profile?.name?.trim();
-        if (displayName) {
-            return displayName;
-        }
-
-        return formatShortNpub(event.pubkey);
+    let isZapReceipt = $derived(isZapReceiptKind(event.kind));
+    let zapReceipt = $derived(isZapReceipt ? parseZapReceipt(event) : null);
+    let signerNpub = $derived(zapReceipt && zapReceipt.senderPubkey !== event.pubkey ? toNpub(event.pubkey) : null);
+    let senderProfile = $derived.by(() => {
+        if (!zapReceipt) return profile;
+        if (profile && (!signerNpub || profile.npub !== signerNpub)) return profile;
+        return profileMetadataCache.getReactiveEntry(zapReceipt.senderPubkey)?.profile ?? null;
     });
+    let recipientProfile = $derived(
+        zapReceipt ? profileMetadataCache.getReactiveEntry(zapReceipt.recipientPubkey)?.profile ?? null : null,
+    );
+    let recipientName = $derived(zapReceipt ? formatProfileName(recipientProfile, zapReceipt.recipientPubkey) : "");
+    let zapSignerStatus = $derived(zapReceipt ? zapSignerDirectory.status(event) : "unknown");
+    let authorPubkeyHex = $derived(zapReceipt ? zapReceipt.senderPubkey : event.pubkey);
+    let authorName = $derived(formatProfileName(senderProfile, authorPubkeyHex));
     let previewModel = $derived.by(() =>
         model ??
-            buildPostContentRenderModel({
-                kind: event.kind,
-                eventId: event.id,
-                sourceContent: event.content,
-                tags: event.tags,
-                media,
-            }),
+            (isZapReceipt
+                ? buildComposerInteractionRenderModel(event)
+                : buildPostContentRenderModel({
+                    kind: event.kind,
+                    eventId: event.id,
+                    sourceContent: event.content,
+                    tags: event.tags,
+                    media,
+                })),
     );
     let postedAt = $derived(formatPostedAtCompact(event.created_at * 1000));
 </script>
@@ -99,29 +113,44 @@
 <article class="post-history-related-card">
     {@render topActions?.()}
     <div class="post-history-related-card-body">
-        <div class="post-history-related-author">
-            <ProfileAvatar pubkeyHex={event.pubkey} displayName={profile?.displayName} name={profile?.name}
-                src={profile?.picture} alt={authorName} fallbackAriaLabel={authorName}
+        {#snippet authorIdentity()}
+            <ProfileAvatar pubkeyHex={authorPubkeyHex} displayName={senderProfile?.displayName} name={senderProfile?.name}
+                src={senderProfile?.picture} alt={authorName} fallbackAriaLabel={authorName}
                 rootClassName="post-history-related-avatar" imageClassName="post-history-related-avatar-image" />
-            <span class="post-history-related-author-name">{authorName}</span>
-        </div>
-        <PostContentPreview
-            model={previewModel}
-            {loadSensitiveBody}
-            contentWarningEventId={event.id}
-            density="compact"
-            contentClass="post-history-related-content"
-            {emojiLoadStateByUrl}
-            {emojiImageMetaByUrl}
-            {scrollRoot}
-            {onImageOpen}
-            {isTextCollapsed}
-            {previewCollapseAction}
-            {previewCollapseEventId}
-            {previewContentId}
-            {textOverlay}
-            afterContentAndMedia={afterContent}
-        />
+            <span class="post-history-related-author-name" title={zapReceipt ? authorName : undefined}>{authorName}</span>
+        {/snippet}
+        {#if isZapReceipt && !zapReceipt}
+            <ZapReceiptNotice kind="invalid" />
+        {:else}
+            {#if zapReceipt}
+                <div class="post-history-related-author post-history-related-zap-header" data-zap-receipt-id={event.id} data-zap-signer={zapSignerStatus}>
+                    <span class="post-history-related-zap-sender">{@render authorIdentity()}</span>
+                    <ZapReceiptMeta amountMsat={zapReceipt.amountMsat} {recipientName} signerStatus={zapSignerStatus} />
+                </div>
+            {:else}
+                <div class="post-history-related-author">{@render authorIdentity()}</div>
+            {/if}
+            <PostContentPreview
+                model={previewModel}
+                {loadSensitiveBody}
+                contentWarningEventId={event.id}
+                density="compact"
+                contentClass="post-history-related-content"
+                {emojiLoadStateByUrl}
+                {emojiImageMetaByUrl}
+                {scrollRoot}
+                {onImageOpen}
+                {isTextCollapsed}
+                {previewCollapseAction}
+                {previewCollapseEventId}
+                {previewContentId}
+                {textOverlay}
+                afterContentAndMedia={afterContent}
+            />
+            {#if zapReceipt && !zapReceipt.targetEventId}
+                <ZapReceiptNotice kind="profileZap" />
+            {/if}
+        {/if}
         <PostHistoryPreviewFooter
             formattedDate={postedAt}
             density="compact"
@@ -166,6 +195,22 @@
         align-items: center;
         min-width: 0;
         gap: 8px;
+    }
+
+    .post-history-related-zap-header {
+        flex-wrap: wrap;
+        gap: 4px 8px;
+        color: var(--btn-post-preview-action);
+    }
+
+    .post-history-related-zap-sender {
+        display: inline-flex;
+        flex: 0 1 auto;
+        align-items: center;
+        gap: 8px;
+        max-width: 100%;
+        min-width: 0;
+        color: var(--text);
     }
 
     :global(.post-history-related-avatar) {
