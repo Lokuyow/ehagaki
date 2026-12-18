@@ -43,8 +43,11 @@
         open?: boolean;
         maxHeight?: number | null;
         customEmojiUsageItems?: CustomEmojiUsageItem[];
-        /** While true, the open picker keeps following usage items until loading finishes. */
-        customEmojiUsageLoading?: boolean;
+        /**
+         * Whether `customEmojiUsageItems` is the finished history for `pubkey`.
+         * While false, the open picker keeps following the items.
+         */
+        customEmojiUsageReady?: boolean;
         onSelect?: (emoji: CustomEmojiSelection) => void;
         onMoveCaretLeft?: () => void;
         onMoveCaretRight?: () => void;
@@ -60,7 +63,7 @@
         open = false,
         maxHeight = null,
         customEmojiUsageItems = [],
-        customEmojiUsageLoading = false,
+        customEmojiUsageReady = true,
         onSelect,
         onMoveCaretLeft,
         onMoveCaretRight,
@@ -90,9 +93,10 @@
     const requestedImageCacheUrls = new Set<string>();
     // Recent/frequent sections show the usage history captured when the picker
     // opens, so selections made while it is open reorder them only on reopen.
-    // If the history is still loading when the picker opens (or the account
-    // changes), keep following it until that load finishes, then stay fixed even
-    // if the history is reloaded later while the picker remains open.
+    // If the history for the current account is not ready when the picker opens
+    // (or the account changes), keep following it until it is ready, then stay
+    // fixed even if the history is reloaded later. Selecting an emoji in the
+    // picker also fixes the sections so they never move under the pointer.
     let displayedUsageItems = $state.raw<CustomEmojiUsageItem[]>([]);
     let previousUsageOpen = false;
     let previousUsagePubkey: string | null | undefined = undefined;
@@ -283,7 +287,7 @@
         const currentOpen = open;
         const currentPubkey = pubkey;
         const currentItems = customEmojiUsageItems;
-        const currentLoading = customEmojiUsageLoading;
+        const currentReady = customEmojiUsageReady;
         const startsSnapshot =
             currentOpen &&
             (!previousUsageOpen || currentPubkey !== previousUsagePubkey);
@@ -301,7 +305,7 @@
         if (usageSnapshotSettled) return;
 
         displayedUsageItems = currentItems;
-        usageSnapshotSettled = !currentLoading;
+        usageSnapshotSettled = currentReady;
     });
 
     $effect(() => {
@@ -415,6 +419,7 @@
     });
 
     function selectEmoji(emoji: CustomEmojiSelection): void {
+        usageSnapshotSettled = true;
         onSelect?.(emoji);
     }
 

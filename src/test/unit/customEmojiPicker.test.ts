@@ -839,7 +839,7 @@ describe('CustomEmojiPicker usage sections', () => {
                 ...baseProps,
                 open: true,
                 customEmojiUsageItems: [],
-                customEmojiUsageLoading: true,
+                customEmojiUsageReady: false,
             },
         });
 
@@ -850,7 +850,7 @@ describe('CustomEmojiPicker usage sections', () => {
             ...baseProps,
             open: true,
             customEmojiUsageItems: [alpha, beta],
-            customEmojiUsageLoading: false,
+            customEmojiUsageReady: true,
         });
 
         expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
@@ -862,7 +862,7 @@ describe('CustomEmojiPicker usage sections', () => {
             ...baseProps,
             open: true,
             customEmojiUsageItems: [usedGamma, alpha, beta],
-            customEmojiUsageLoading: false,
+            customEmojiUsageReady: true,
         });
 
         expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
@@ -874,13 +874,13 @@ describe('CustomEmojiPicker usage sections', () => {
             ...baseProps,
             open: false,
             customEmojiUsageItems: [usedGamma, alpha, beta],
-            customEmojiUsageLoading: false,
+            customEmojiUsageReady: true,
         });
         await rerender({
             ...baseProps,
             open: true,
             customEmojiUsageItems: [usedGamma, alpha, beta],
-            customEmojiUsageLoading: false,
+            customEmojiUsageReady: true,
         });
 
         await vi.waitFor(async () => {
@@ -899,7 +899,7 @@ describe('CustomEmojiPicker usage sections', () => {
                 ...baseProps,
                 open: true,
                 customEmojiUsageItems: [alpha, beta],
-                customEmojiUsageLoading: false,
+                customEmojiUsageReady: true,
             },
         });
 
@@ -912,13 +912,13 @@ describe('CustomEmojiPicker usage sections', () => {
             ...baseProps,
             open: true,
             customEmojiUsageItems: [usedGamma, alpha, beta],
-            customEmojiUsageLoading: true,
+            customEmojiUsageReady: false,
         });
         await rerender({
             ...baseProps,
             open: true,
             customEmojiUsageItems: [usedGamma, alpha, beta],
-            customEmojiUsageLoading: false,
+            customEmojiUsageReady: true,
         });
 
         expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
@@ -942,11 +942,20 @@ describe('CustomEmojiPicker usage sections', () => {
             ':beta:',
         ]);
 
+        // The account changes first; its history arrives on a later update.
+        await rerender({
+            rxNostr: {} as never,
+            pubkey: 'other-pubkey',
+            open: true,
+            customEmojiUsageItems: [alpha, beta],
+            customEmojiUsageReady: false,
+        });
         await rerender({
             rxNostr: {} as never,
             pubkey: 'other-pubkey',
             open: true,
             customEmojiUsageItems: [gamma],
+            customEmojiUsageReady: true,
         });
 
         await vi.waitFor(async () => {
@@ -954,5 +963,34 @@ describe('CustomEmojiPicker usage sections', () => {
                 ':gamma:',
             ]);
         });
+    });
+
+    it('stops following a loading history once an emoji is selected in the picker', async () => {
+        const onSelect = vi.fn();
+        const baseProps = { rxNostr: {} as never, pubkey: 'pubkey', onSelect };
+        const { rerender } = render(CustomEmojiPicker, {
+            props: {
+                ...baseProps,
+                open: true,
+                customEmojiUsageItems: [alpha, beta],
+                customEmojiUsageReady: false,
+            },
+        });
+
+        const recent = await screen.findByRole('region', { name: 'customEmoji.recent' });
+        await fireEvent.click(within(recent).getByAltText(':beta:'));
+        expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ shortcode: 'beta' }));
+
+        await rerender({
+            ...baseProps,
+            open: true,
+            customEmojiUsageItems: [{ ...beta, lastUsedAt: 500, count: 4 }, alpha],
+            customEmojiUsageReady: false,
+        });
+
+        expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
+            ':alpha:',
+            ':beta:',
+        ]);
     });
 });

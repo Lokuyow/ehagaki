@@ -2656,7 +2656,9 @@
                       maxHeight={customEmojiPickerMaxHeight}
                       onSelect={handleCustomEmojiSelect}
                       customEmojiUsageItems={customEmojiUsageStore.items}
-                      customEmojiUsageLoading={customEmojiUsageStore.loading}
+                      customEmojiUsageReady={!customEmojiUsageStore.loading &&
+                        customEmojiUsageStore.loadedPubkey ===
+                          (authState.value.pubkey || null)}
                       onMoveCaretLeft={() =>
                         postComponentRef?.moveCaretLeft?.()}
                       onMoveCaretRight={() =>
