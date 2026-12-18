@@ -1,7 +1,8 @@
 <script lang="ts">
     import type { Snippet } from "svelte";
-    import { _ } from "svelte-i18n";
     import ProfileAvatar from "./ProfileAvatar.svelte";
+    import ZapReceiptMeta from "./ZapReceiptMeta.svelte";
+    import ZapReceiptNotice from "./ZapReceiptNotice.svelte";
     import PostContentPreview from "./PostContentPreview.svelte";
     import PostHistoryPreviewFooter from "./PostHistoryPreviewFooter.svelte";
     import { buildComposerInteractionRenderModel } from "../lib/composerTargetRelatedPreview";
@@ -19,8 +20,8 @@
         NostrEvent,
         ProfileData,
     } from "../lib/types";
-    import { formatShortNpub, toNpub } from "../lib/utils/nostrUtils";
-    import { isZapReceiptKind, msatToSats, parseZapReceipt } from "../lib/zap/zapReceipt";
+    import { formatProfileName, toNpub } from "../lib/utils/nostrUtils";
+    import { isZapReceiptKind, parseZapReceipt } from "../lib/zap/zapReceipt";
     import { zapSignerDirectory } from "../lib/zap/zapSignerDirectory.svelte";
 
     interface Props {
@@ -90,25 +91,10 @@
     let recipientProfile = $derived(
         zapReceipt ? profileMetadataCache.getReactiveEntry(zapReceipt.recipientPubkey)?.profile ?? null : null,
     );
-    let recipientName = $derived.by(() => {
-        if (!zapReceipt) return "";
-        return (
-            recipientProfile?.displayName?.trim()
-            || recipientProfile?.name?.trim()
-            || formatShortNpub(zapReceipt.recipientPubkey)
-        );
-    });
+    let recipientName = $derived(zapReceipt ? formatProfileName(recipientProfile, zapReceipt.recipientPubkey) : "");
     let zapSignerStatus = $derived(zapReceipt ? zapSignerDirectory.status(event) : "unknown");
     let authorPubkeyHex = $derived(zapReceipt ? zapReceipt.senderPubkey : event.pubkey);
-    let authorName = $derived.by(() => {
-        const displayName =
-            senderProfile?.displayName?.trim() || senderProfile?.name?.trim();
-        if (displayName) {
-            return displayName;
-        }
-
-        return formatShortNpub(authorPubkeyHex);
-    });
+    let authorName = $derived(formatProfileName(senderProfile, authorPubkeyHex));
     let previewModel = $derived.by(() =>
         model ??
             (isZapReceipt
@@ -127,52 +113,23 @@
 <article class="post-history-related-card">
     {@render topActions?.()}
     <div class="post-history-related-card-body">
+        {#snippet authorIdentity()}
+            <ProfileAvatar pubkeyHex={authorPubkeyHex} displayName={senderProfile?.displayName} name={senderProfile?.name}
+                src={senderProfile?.picture} alt={authorName} fallbackAriaLabel={authorName}
+                rootClassName="post-history-related-avatar" imageClassName="post-history-related-avatar-image" />
+            <span class="post-history-related-author-name" title={zapReceipt ? authorName : undefined}>{authorName}</span>
+        {/snippet}
         {#if isZapReceipt && !zapReceipt}
-            <p class="post-history-related-zap-invalid" role="status">{$_("zap.receipt.invalid")}</p>
-        {:else if isZapReceipt && zapReceipt}
-            <div class="post-history-related-author post-history-related-zap-header" data-zap-receipt-id={event.id} data-zap-signer={zapSignerStatus}>
-                <span class="post-history-related-zap-sender">
-                    <ProfileAvatar pubkeyHex={authorPubkeyHex} displayName={senderProfile?.displayName} name={senderProfile?.name}
-                        src={senderProfile?.picture} alt={authorName} fallbackAriaLabel={authorName}
-                        rootClassName="post-history-related-avatar" imageClassName="post-history-related-avatar-image" />
-                    <span class="post-history-related-author-name" title={authorName}>{authorName}</span>
-                </span>
-                <span class="post-history-related-zap-amount">
-                    <span class="post-history-related-zap-icon svg-icon" aria-hidden="true"></span>
-                    <span>{$_("zap.receipt.amount", { values: { amount: msatToSats(zapReceipt.amountMsat).toLocaleString() } })}</span>
-                </span>
-                <span class="post-history-related-zap-to" title={recipientName}>{$_("zap.receipt.to", { values: { name: recipientName } })}</span>
-                {#if zapSignerStatus === "mismatch"}
-                    <span class="post-history-related-zap-unverified" title={$_("zap.receipt.unverifiedTitle")}>{$_("zap.receipt.unverified")}</span>
-                {/if}
-            </div>
-            <PostContentPreview
-                model={previewModel}
-                {loadSensitiveBody}
-                contentWarningEventId={event.id}
-                density="compact"
-                contentClass="post-history-related-content"
-                {emojiLoadStateByUrl}
-                {emojiImageMetaByUrl}
-                {scrollRoot}
-                {onImageOpen}
-                {isTextCollapsed}
-                {previewCollapseAction}
-                {previewCollapseEventId}
-                {previewContentId}
-                {textOverlay}
-                afterContentAndMedia={afterContent}
-            />
-            {#if !zapReceipt.targetEventId}
-                <p class="post-history-related-zap-profile">{$_("zap.receipt.profileZap")}</p>
-            {/if}
+            <ZapReceiptNotice kind="invalid" />
         {:else}
-            <div class="post-history-related-author">
-                <ProfileAvatar pubkeyHex={event.pubkey} displayName={profile?.displayName} name={profile?.name}
-                    src={profile?.picture} alt={authorName} fallbackAriaLabel={authorName}
-                    rootClassName="post-history-related-avatar" imageClassName="post-history-related-avatar-image" />
-                <span class="post-history-related-author-name">{authorName}</span>
-            </div>
+            {#if zapReceipt}
+                <div class="post-history-related-author post-history-related-zap-header" data-zap-receipt-id={event.id} data-zap-signer={zapSignerStatus}>
+                    <span class="post-history-related-zap-sender">{@render authorIdentity()}</span>
+                    <ZapReceiptMeta amountMsat={zapReceipt.amountMsat} {recipientName} signerStatus={zapSignerStatus} />
+                </div>
+            {:else}
+                <div class="post-history-related-author">{@render authorIdentity()}</div>
+            {/if}
             <PostContentPreview
                 model={previewModel}
                 {loadSensitiveBody}
@@ -190,6 +147,9 @@
                 {textOverlay}
                 afterContentAndMedia={afterContent}
             />
+            {#if zapReceipt && !zapReceipt.targetEventId}
+                <ZapReceiptNotice kind="profileZap" />
+            {/if}
         {/if}
         <PostHistoryPreviewFooter
             formattedDate={postedAt}
@@ -251,48 +211,6 @@
         max-width: 100%;
         min-width: 0;
         color: var(--text);
-    }
-
-    .post-history-related-zap-amount {
-        display: inline-flex;
-        flex: none;
-        align-items: center;
-        gap: 2px;
-        color: var(--text);
-        font-weight: 600;
-        white-space: nowrap;
-    }
-
-    .post-history-related-zap-icon {
-        --icon-size: 18px;
-        --svg: currentColor;
-        mask-image: url("/icons/bolt_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
-    }
-
-    .post-history-related-zap-to {
-        flex: 0 1 auto;
-        max-width: 100%;
-        min-width: 0;
-        overflow: hidden;
-        color: var(--text-muted);
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .post-history-related-zap-unverified {
-        flex: none;
-        padding: 0 6px;
-        border: 1px solid currentColor;
-        border-radius: 4px;
-        color: var(--text-muted);
-        font-size: 0.75rem;
-    }
-
-    .post-history-related-zap-profile,
-    .post-history-related-zap-invalid {
-        margin: 0;
-        color: var(--text-muted);
-        font-size: 0.875rem;
     }
 
     :global(.post-history-related-avatar) {

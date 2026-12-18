@@ -246,8 +246,8 @@ describe("PostHistoryRelatedEventCard kind 9735 zap receipts", () => {
         expect(container.textContent).toContain("Awesome post");
         expect(container.textContent).not.toContain("Alby Zapper");
         expect(container.textContent).not.toContain("UNTRUSTED SERVICE CONTENT");
-        expect(container.querySelector(".post-history-related-zap-unverified")).toBeNull();
-        expect(container.querySelector(".post-history-related-zap-profile")).toBeNull();
+        expect(container.querySelector(".zap-receipt-unverified")).toBeNull();
+        expect(container.querySelector(".zap-receipt-profile-zap")).toBeNull();
     });
 
     it("falls back to recipient short npub, shows unverified badge on mismatch, marks profile zaps, and respects model override", () => {

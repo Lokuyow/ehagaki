@@ -6,6 +6,8 @@
     import ComposerContextPreviewShell from "./ComposerContextPreviewShell.svelte";
     import PostContentPreview from "./PostContentPreview.svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
+    import ZapReceiptMeta from "./ZapReceiptMeta.svelte";
+    import ZapReceiptNotice from "./ZapReceiptNotice.svelte";
     import {
         buildPostContentRenderModel,
         resolveEventContentBody,
@@ -23,10 +25,10 @@
     import {
         ZAP_RECEIPT_KIND,
         isZapReceiptKind,
-        msatToSats,
         parseZapReceipt,
         resolveReplyQuoteDisplayAuthorPubkey,
     } from "../lib/zap/zapReceipt";
+    import type { ZapSignerStatus } from "../lib/zap/zapSignerDirectory.svelte";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
 
     interface Props {
@@ -34,7 +36,7 @@
         mode: ReplyQuoteMode;
         model?: PostContentRenderModel;
         zapRecipientName?: string | null;
-        zapSignerStatus?: "verified" | "mismatch" | "unknown";
+        zapSignerStatus?: ZapSignerStatus;
         loadSensitiveBody?: () => Promise<string | null>;
         emojiLoadStateByUrl?: Record<
             string,
@@ -382,18 +384,12 @@
 
     {#snippet content()}
         {#if isZapReceipt && !zapReceipt}
-            <p class="zap-receipt-invalid" role="status">{$_("zap.receipt.invalid")}</p>
+            <ZapReceiptNotice kind="invalid" />
         {:else}
             {#if isZapReceipt && zapReceipt}
                 <div class="reply-quote-zap-meta" data-zap-receipt-id={reference.referencedEvent?.id} data-zap-signer={zapSignerStatus}>
-                    <span class="reply-quote-zap-amount">
-                        <span class="reply-quote-zap-icon svg-icon" aria-hidden="true"></span>
-                        <span>{$_("zap.receipt.amount", { values: { amount: msatToSats(zapReceipt.amountMsat).toLocaleString() } })}</span>
-                    </span>
-                    <span class="reply-quote-zap-to" title={zapRecipientDisplay}>{$_("zap.receipt.to", { values: { name: zapRecipientDisplay } })}</span>
-                    {#if zapSignerStatus === "mismatch"}
-                        <span class="reply-quote-zap-unverified" title={$_("zap.receipt.unverifiedTitle")}>{$_("zap.receipt.unverified")}</span>
-                    {/if}
+                    <ZapReceiptMeta amountMsat={zapReceipt.amountMsat} recipientName={zapRecipientDisplay}
+                        signerStatus={zapSignerStatus} />
                 </div>
             {/if}
             <PostContentPreview
@@ -407,7 +403,7 @@
                 afterContentAndMedia={quotes}
             />
             {#if isZapReceipt && zapReceipt && !zapReceipt.targetEventId}
-                <p class="zap-receipt-profile-zap">{$_("zap.receipt.profileZap")}</p>
+                <ZapReceiptNotice kind="profileZap" />
             {/if}
         {/if}
     {/snippet}
@@ -469,48 +465,6 @@
         min-width: 0;
         color: var(--btn-post-preview-action);
         font-size: 0.9rem;
-    }
-
-    .reply-quote-zap-amount {
-        display: inline-flex;
-        flex: none;
-        align-items: center;
-        gap: 2px;
-        color: var(--text);
-        font-weight: 600;
-        white-space: nowrap;
-    }
-
-    .reply-quote-zap-icon {
-        --icon-size: 18px;
-        --svg: currentColor;
-        mask-image: url("/icons/bolt_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
-    }
-
-    .reply-quote-zap-to {
-        flex: 0 1 auto;
-        max-width: 100%;
-        min-width: 0;
-        overflow: hidden;
-        color: var(--text-muted);
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .reply-quote-zap-unverified {
-        flex: none;
-        padding: 0 6px;
-        border: 1px solid currentColor;
-        border-radius: 4px;
-        color: var(--text-muted);
-        font-size: 0.75rem;
-    }
-
-    .zap-receipt-profile-zap,
-    .zap-receipt-invalid {
-        margin: 0;
-        color: var(--text-muted);
-        font-size: 0.875rem;
     }
 
     .reply-notification-recipients {

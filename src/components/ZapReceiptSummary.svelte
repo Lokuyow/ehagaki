@@ -1,11 +1,13 @@
 <script lang="ts">
     import { _ } from "svelte-i18n";
-    import { nip19 } from "nostr-tools";
     import type { RxNostr } from "rx-nostr";
     import ProfileAvatar from "./ProfileAvatar.svelte";
+    import ZapReceiptMeta from "./ZapReceiptMeta.svelte";
+    import ZapReceiptNotice from "./ZapReceiptNotice.svelte";
     import { profileMetadataCache } from "../lib/profileMetadataCache.svelte";
     import type { NostrEvent } from "../lib/types";
-    import { msatToSats, parseZapReceipt } from "../lib/zap/zapReceipt";
+    import { formatProfileName } from "../lib/utils/nostrUtils";
+    import { parseZapReceipt } from "../lib/zap/zapReceipt";
     import { zapSignerDirectory, type ZapSignerStatus } from "../lib/zap/zapSignerDirectory.svelte";
 
     interface Props {
@@ -45,18 +47,7 @@
         if (verifySigner) zapSignerDirectory.ensure(current.recipientPubkey, { rxNostr, relayHints });
     });
 
-    function shortNpub(pubkey: string): string {
-        try {
-            const npub = nip19.npubEncode(pubkey);
-            return `${npub.slice(0, 12)}…${npub.slice(-4)}`;
-        } catch {
-            return pubkey.slice(0, 12);
-        }
-    }
-
-    function nameOf(profile: { displayName?: string; name?: string } | null, pubkey: string): string {
-        return profile?.displayName?.trim() || profile?.name?.trim() || shortNpub(pubkey);
-    }
+    const senderName = $derived(parsed ? formatProfileName(sender, parsed.senderPubkey) : "");
 </script>
 
 {#if parsed}
@@ -67,28 +58,20 @@
                     src={sender?.picture ?? ""} alt="" rootClassName="zap-receipt-avatar"
                     imageClassName="zap-receipt-avatar-image" fallbackClassName="zap-receipt-avatar-fallback"
                     fallbackAriaLabel="" />
-                <span class="zap-receipt-name" title={nameOf(sender, parsed.senderPubkey)}>{nameOf(sender, parsed.senderPubkey)}</span>
+                <span class="zap-receipt-name" title={senderName}>{senderName}</span>
             </span>
-            <span class="zap-receipt-amount">
-                <span class="zap-receipt-icon svg-icon" aria-hidden="true"></span>
-                <span>{$_("zap.receipt.amount", { values: { amount: msatToSats(parsed.amountMsat).toLocaleString() } })}</span>
-            </span>
-            {#if showRecipient}
-                <span class="zap-receipt-to">{$_("zap.receipt.to", { values: { name: nameOf(recipient, parsed.recipientPubkey) } })}</span>
-            {/if}
-            {#if signerStatus === "mismatch"}
-                <span class="zap-receipt-unverified" title={$_("zap.receipt.unverifiedTitle")}>{$_("zap.receipt.unverified")}</span>
-            {/if}
+            <ZapReceiptMeta amountMsat={parsed.amountMsat} {signerStatus}
+                recipientName={showRecipient ? formatProfileName(recipient, parsed.recipientPubkey) : null} />
         </div>
         {#if showComment && parsed.comment.trim()}
             <p class="zap-receipt-comment">{parsed.comment}</p>
         {/if}
         {#if !parsed.targetEventId}
-            <p class="zap-receipt-profile-zap">{$_("zap.receipt.profileZap")}</p>
+            <div class="zap-receipt-indented"><ZapReceiptNotice kind="profileZap" /></div>
         {/if}
     </div>
 {:else}
-    <p class="zap-receipt-invalid" role="status">{$_("zap.receipt.invalid")}</p>
+    <ZapReceiptNotice kind="invalid" />
 {/if}
 
 <style>
@@ -108,6 +91,7 @@
         gap: 8px;
         min-width: 0;
         color: var(--btn-post-preview-action);
+        --zap-receipt-icon-size: 20px;
     }
 
     .zap-receipt-person {
@@ -142,40 +126,6 @@
         object-fit: cover;
     }
 
-    .zap-receipt-amount {
-        display: inline-flex;
-        flex: none;
-        align-items: center;
-        gap: 2px;
-        color: var(--text);
-        font-weight: 600;
-        white-space: nowrap;
-    }
-
-    .zap-receipt-icon {
-        --icon-size: 20px;
-        --svg: currentColor;
-        mask-image: url("/icons/bolt_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
-    }
-
-    .zap-receipt-to {
-        flex: 0 1 auto;
-        min-width: 0;
-        overflow: hidden;
-        color: var(--text-muted);
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .zap-receipt-unverified {
-        flex: none;
-        padding: 0 6px;
-        border: 1px solid currentColor;
-        border-radius: 4px;
-        color: var(--text-muted);
-        font-size: 0.75rem;
-    }
-
     .zap-receipt-comment {
         margin: 0;
         padding-inline-start: 30px;
@@ -184,14 +134,7 @@
         white-space: pre-wrap;
     }
 
-    .zap-receipt-profile-zap {
+    .zap-receipt-indented {
         padding-inline-start: 30px;
-    }
-
-    .zap-receipt-profile-zap,
-    .zap-receipt-invalid {
-        margin: 0;
-        color: var(--text-muted);
-        font-size: 0.875rem;
     }
 </style>
