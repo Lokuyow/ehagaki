@@ -222,6 +222,8 @@
     createComposerTargetApplyController,
     type ComposerEventTarget,
   } from "./lib/composerTargetApplyController";
+  import { createUrlComposerTargetLaunchController } from "./lib/urlComposerTargetLaunchController";
+  import { appModalBarrier } from "./stores/appModalBarrier.svelte";
   import { buildPostHistoryNevent } from "./lib/postHistoryNevent";
   import type { ComposerTargetAction } from "./lib/composerTargetUtils";
   import type { PostHistoryRecord } from "./lib/storage/ehagakiDb";
@@ -1035,17 +1037,12 @@
   const composerTargetDialog = createDialogVisibilityHandlers(
     showComposerTargetDialogStore,
   );
-  // `?target=` の ID。起動処理（ロック中の鍵の解除案内を含む）が終わり、
-  // ほかのダイアログが閉じてから入力済みで開く。
-  let pendingUrlComposerTargetInput = $state<string | null>(null);
+  // `?target=` の ID を、起動処理（ロック中の鍵の解除案内を含む）とほかのモーダルが済んでから開く。
   let urlComposerTargetStartupSettled = $state(false);
-  // ダイアログを閉じたときの履歴の戻り（非同期）と、閉じたあと 50ms で次のダイアログを
-  // 開く既存の受け渡し（ようこそ→ログインなど）が済むまで待つ。その間にダイアログが
-  // 開けば effect が再実行されてタイマーは取り消され、閉じたあとにまた待ち直す。
-  const URL_COMPOSER_TARGET_OPEN_DELAY_MS = 100;
-  // dialogStore のダイアログに加え、App 側で開閉を持つモーダルも見る。
+  // dialogStore のダイアログに加え、App 側で開閉を持つモーダルと Nosskey の承認も見る。
   function isAnyAppModalOpen(): boolean {
     return isAnyDialogOpen()
+      || appModalBarrier.active
       || customEmojiPickerOpen
       || pollDialogOpen
       || showLastAccountLogoutConfirm
@@ -1053,17 +1050,35 @@
       || transientComponentLoadFailure !== null
       || showReferenceImageFullscreen;
   }
-  $effect(() => {
-    const input = pendingUrlComposerTargetInput;
-    if (input === null || !urlComposerTargetStartupSettled || isAnyAppModalOpen()) return;
-    const timer = setTimeout(() => {
-      if (pendingUrlComposerTargetInput !== input || isAnyAppModalOpen()) return;
-      pendingUrlComposerTargetInput = null;
+  function isUrlComposerTargetLaunchBlocked(): boolean {
+    return !urlComposerTargetStartupSettled
+      || isSwitchingAccount
+      || isLoggingOut
+      || showTransitionOverlay
+      || isAnyAppModalOpen();
+  }
+  const urlComposerTargetLaunch = createUrlComposerTargetLaunchController({
+    isBlocked: isUrlComposerTargetLaunchBlocked,
+    hasComposerContext: () => hasDraftComposerContext || !!reactionComposerState.value,
+    hasPendingDialogHistoryEntry: () =>
+      appRuntimeEnvironment.historyEnabled
+      && typeof window !== "undefined"
+      && !!window.history.state?.modalId,
+    onceHistoryPop: (callback) => {
+      if (typeof window === "undefined") return () => {};
+      window.addEventListener("popstate", callback, { once: true });
+      return () => window.removeEventListener("popstate", callback);
+    },
+    open: (input) => {
       notificationTargetInput = input;
       composerTargetDialog.open();
-    }, URL_COMPOSER_TARGET_OPEN_DELAY_MS);
-    return () => clearTimeout(timer);
+    },
   });
+  $effect(() => {
+    isUrlComposerTargetLaunchBlocked();
+    untrack(() => urlComposerTargetLaunch.evaluate());
+  });
+  $effect(() => () => urlComposerTargetLaunch.dispose());
   const addAccountDialog = createDialogVisibilityHandlers(
     showAddAccountDialogStore,
   );
@@ -2162,9 +2177,7 @@
       consumeFirstVisitFlag,
       showWelcomeDialog: welcomeDialog.open,
       updateUrlQueryContentStore,
-      openComposerTargetInput: (input) => {
-        pendingUrlComposerTargetInput = input;
-      },
+      openComposerTargetInput: (input) => urlComposerTargetLaunch.setPending(input),
       applyChannelContextQuery: (query) => {
         channelContextApplyController.applyExternal({
           query,
@@ -2549,7 +2562,7 @@
           deliveryProgress={deliveryFeedback.mascot}
           onResetPostContent={handleResetPostContent}
           onShowDraftList={draftListDialog.open}
-          onChooseTarget={composerTargetDialog.open}
+          onChooseTarget={() => { urlComposerTargetLaunch.cancel(); composerTargetDialog.open(); }}
           canResetPostContent={hasDraftComposerContext || undefined}
           balloonMessage={showHeaderBalloonMessage
             ? balloon.finalMessage
@@ -2975,7 +2988,7 @@
           returnFocus={notificationReturnFocus} onClose={notificationDialog.close}
           onLoadFailure={handleAppComponentLoadFailure} isStaleAssetReloadRequired={() => staleAssetReloadRequired}
           onReplyPost={handlePostHistoryReply} onReactionPost={handlePostHistoryReaction} onZapPost={zapPostHandler}
-          onOpenTarget={(post) => { notificationTargetInput = buildPostHistoryNevent(post, []); composerTargetDialog.open(); }}
+          onOpenTarget={(post) => { urlComposerTargetLaunch.cancel(); notificationTargetInput = buildPostHistoryNevent(post, []); composerTargetDialog.open(); }}
           onQuotePost={handlePostHistoryQuote} onRepostPost={repostOperation.execute} repostPending={repostOperation.pending}
           repostSaveFailure={repostOperation.saveFailure} onRetryRepostSave={repostOperation.retrySave}
           reconcileDirectReplyCandidates={postHistoryInboundReplyReconciliation.reconcileDirectReplyCandidates} />
