@@ -288,6 +288,7 @@ iframe の `src` に URL クエリを付けることで、起動時の composer 
 | `channelRelays=wss://...,wss://...` | kind 42 の送受信に使う relay です。カンマ区切りで複数指定できます |
 | `channelName=...` / `channelAbout=...` / `channelPicture=...` | パブリックチャットの preview metadata です。指定した値を iframe 側でそのまま使います |
 | `content=...` | 本文の初期値です |
+| `target=nevent1...` / `note1...` / `npub1...` / `nprofile1...` | 「宛先を指定」に入力した状態で開きます。返信・引用などは開いた人が選びます。`nostr:` 付きも受け付けます。`reply`、`quote`、`channel` のいずれかがある場合は無視されます |
 
 `reply`、`quote`、`channel`、`content` は同時に指定できます。`nevent1...` を使う場合は、できるだけ relay hint を含めてください。
 

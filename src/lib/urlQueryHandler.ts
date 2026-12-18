@@ -8,6 +8,10 @@ import type { EmbedComposerSetContextPayload } from './embedProtocol';
 import type { ChannelContextQueryTarget, ReplyQuoteQueryResult } from './types';
 import { decodeEventPointerValue } from './eventPointerUtils';
 import { normalizeChannelPictureUrl } from './channelPictureUrlUtils';
+import { parseComposerTargetInput } from './composerTargetUtils';
+
+/** 「宛先を指定」へ入れて起動する ID のクエリ名（`?target=nevent1...`） */
+export const COMPOSER_TARGET_QUERY_PARAM = 'target';
 
 export { decodeEventPointerValue } from './eventPointerUtils';
 
@@ -224,6 +228,34 @@ export function getChannelFromUrlQuery(): ChannelContextQueryTarget | null {
 }
 
 /**
+ * URLクエリパラメータから「宛先を指定」に入れる ID を取得する
+ * ?target=nevent1... / ?target=note1... / ?target=npub1... / ?target=nprofile1...
+ * （`nostr:` 接頭辞付きも可）
+ *
+ * 「宛先を指定」で解釈できるイベント・プロフィール参照だけを返す。
+ * 秘密鍵・未対応形式・不正な値は入力欄へ入れないよう null を返す。
+ */
+export function getComposerTargetInputFromUrlQuery(): string | null {
+  const urlParams = getCurrentUrlParams();
+
+  if (!urlParams) return null;
+
+  const value = urlParams.get(COMPOSER_TARGET_QUERY_PARAM)?.trim();
+  if (!value) return null;
+
+  const parsed = parseComposerTargetInput(value);
+  return parsed.status === 'supported' || parsed.status === 'profile'
+    ? value
+    : null;
+}
+
+export function hasComposerTargetQueryParam(): boolean {
+  const urlParams = getCurrentUrlParams();
+
+  return !!urlParams && urlParams.has(COMPOSER_TARGET_QUERY_PARAM);
+}
+
+/**
  * URLクエリパラメータにreplyまたはquoteが含まれているかチェック
  */
 export function hasReplyQuoteQueryParam(): boolean {
@@ -263,6 +295,11 @@ export function cleanupAllQueryParams(): void {
   }
   if (urlParams.has('quote')) {
     urlParams.delete('quote');
+    needsCleanup = true;
+  }
+
+  if (urlParams.has(COMPOSER_TARGET_QUERY_PARAM)) {
+    urlParams.delete(COMPOSER_TARGET_QUERY_PARAM);
     needsCleanup = true;
   }
 

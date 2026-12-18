@@ -156,6 +156,17 @@ https://lokuyow.github.io/ehagaki/?quote=nevent1...
 https://lokuyow.github.io/ehagaki/?quote=note1...
 ```
 
+返信・引用などを起動時に決めず、「宛先を指定」にIDを入れた状態で開くこともできます。プレビューを取得したあと、返信・引用・リアクションなどを開いた人が選べます。`note1...` / `nevent1...` / `npub1...` / `nprofile1...` 形式に対応し、`nostr:` が付いていても受け付けます。
+
+```
+https://lokuyow.github.io/ehagaki/?target=nevent1...
+
+# nostr: 付きでも可
+https://lokuyow.github.io/ehagaki/?target=nostr:nevent1...
+```
+
+`reply` / `quote` / `channel` と同時に指定した場合は、それらを優先し、`target` では「宛先を指定」を開きません。
+
 ## 埋め込み
 
 iframe、Full Web Component、Host-owned Composer Lite Web Componentの方式選択と最小例は、公式入口の [docs/EMBEDDING.md](docs/EMBEDDING.md) を参照してください。

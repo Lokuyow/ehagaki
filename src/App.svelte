@@ -1035,6 +1035,15 @@
   const composerTargetDialog = createDialogVisibilityHandlers(
     showComposerTargetDialogStore,
   );
+  // `?target=` の ID。初回の案内などほかのダイアログが開いている間は待ち、閉じたら入力済みで開く。
+  let pendingUrlComposerTargetInput = $state<string | null>(null);
+  $effect(() => {
+    const input = pendingUrlComposerTargetInput;
+    if (input === null || isAnyDialogOpen()) return;
+    pendingUrlComposerTargetInput = null;
+    notificationTargetInput = input;
+    composerTargetDialog.open();
+  });
   const addAccountDialog = createDialogVisibilityHandlers(
     showAddAccountDialogStore,
   );
@@ -2133,6 +2142,9 @@
       consumeFirstVisitFlag,
       showWelcomeDialog: welcomeDialog.open,
       updateUrlQueryContentStore,
+      openComposerTargetInput: (input) => {
+        pendingUrlComposerTargetInput = input;
+      },
       applyChannelContextQuery: (query) => {
         channelContextApplyController.applyExternal({
           query,

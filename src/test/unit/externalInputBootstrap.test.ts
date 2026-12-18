@@ -15,6 +15,8 @@ const mockState = vi.hoisted(() => {
         })),
         hasContentQueryParam: vi.fn(() => false),
         getContentFromUrlQuery: vi.fn(() => null),
+        hasComposerTargetQueryParam: vi.fn(() => false),
+        getComposerTargetInputFromUrlQuery: vi.fn((): string | null => null),
         cleanupAllQueryParams: vi.fn(),
         fetchReferencedEvent: vi.fn(() => new Promise((resolve) => {
             state.resolveReferencedEvent = resolve;
@@ -45,6 +47,8 @@ vi.mock('../../lib/urlQueryHandler', () => ({
     hasChannelQueryParam: mockState.hasChannelQueryParam,
     getReplyQuoteFromUrlQuery: mockState.getReplyQuoteFromUrlQuery,
     hasReplyQuoteQueryParam: mockState.hasReplyQuoteQueryParam,
+    hasComposerTargetQueryParam: mockState.hasComposerTargetQueryParam,
+    getComposerTargetInputFromUrlQuery: mockState.getComposerTargetInputFromUrlQuery,
 }));
 
 vi.mock('../../lib/replyQuoteService', () => ({
@@ -132,6 +136,8 @@ describe('runExternalInputBootstrap', () => {
         });
         mockState.hasContentQueryParam.mockReturnValue(false);
         mockState.getContentFromUrlQuery.mockReturnValue(null);
+        mockState.hasComposerTargetQueryParam.mockReturnValue(false);
+        mockState.getComposerTargetInputFromUrlQuery.mockReturnValue(null);
         mockState.checkIfOpenedFromShare.mockReturnValue(false);
         mockState.getLatestSharedMedia.mockResolvedValue(null);
     });
@@ -442,5 +448,64 @@ describe('runExternalInputBootstrap', () => {
             picture: null,
         });
         expect(mockState.cleanupAllQueryParams).toHaveBeenCalledOnce();
+    });
+
+    describe('target query', () => {
+        beforeEach(() => {
+            mockState.hasReplyQuoteQueryParam.mockReturnValue(false);
+            mockState.getReplyQuoteFromUrlQuery.mockReturnValue(null as any);
+            mockState.hasComposerTargetQueryParam.mockReturnValue(true);
+            mockState.getComposerTargetInputFromUrlQuery.mockReturnValue('nostr:note1target');
+        });
+
+        it('target の ID を「宛先を指定」へ渡し、reply/quote は確定させずに cleanup する', async () => {
+            const params = { ...createParams(), openComposerTargetInput: vi.fn() };
+
+            await runExternalInputBootstrap(params as never);
+
+            expect(params.openComposerTargetInput).toHaveBeenCalledExactlyOnceWith('nostr:note1target');
+            expect(params.setReplyQuote).not.toHaveBeenCalled();
+            expect(params.applyChannelContextQuery).not.toHaveBeenCalled();
+            expect(mockState.cleanupAllQueryParams).toHaveBeenCalledOnce();
+        });
+
+        it('reply/quote がある場合は target でダイアログを開かない', async () => {
+            mockState.hasReplyQuoteQueryParam.mockReturnValue(true);
+            mockState.getReplyQuoteFromUrlQuery.mockReturnValue({
+                reply: { eventId: 'event-1', relayHints: [] },
+                quotes: [],
+            });
+            const params = { ...createParams(), openComposerTargetInput: vi.fn() };
+
+            await runExternalInputBootstrap(params as never);
+
+            expect(params.setReplyQuote).toHaveBeenCalledOnce();
+            expect(params.openComposerTargetInput).not.toHaveBeenCalled();
+            expect(mockState.cleanupAllQueryParams).toHaveBeenCalledOnce();
+        });
+
+        it('channel がある場合は target でダイアログを開かない', async () => {
+            mockState.hasChannelQueryParam.mockReturnValue(true);
+            mockState.getChannelFromUrlQuery.mockReturnValue({
+                eventId: 'channel-root-event',
+                relayHints: [],
+            } as any);
+            const params = { ...createParams(), openComposerTargetInput: vi.fn() };
+
+            await runExternalInputBootstrap(params as never);
+
+            expect(params.applyChannelContextQuery).toHaveBeenCalledOnce();
+            expect(params.openComposerTargetInput).not.toHaveBeenCalled();
+        });
+
+        it('解釈できない target は渡さずに cleanup する', async () => {
+            mockState.getComposerTargetInputFromUrlQuery.mockReturnValue(null);
+            const params = { ...createParams(), openComposerTargetInput: vi.fn() };
+
+            await runExternalInputBootstrap(params as never);
+
+            expect(params.openComposerTargetInput).not.toHaveBeenCalled();
+            expect(mockState.cleanupAllQueryParams).toHaveBeenCalledOnce();
+        });
     });
 });

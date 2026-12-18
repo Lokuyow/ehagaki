@@ -3,7 +3,9 @@ import type { RxNostr } from "rx-nostr";
 import { checkIfOpenedFromShare } from "../shareHandler";
 import {
     getChannelFromUrlQuery,
+    getComposerTargetInputFromUrlQuery,
     getContentFromUrlQuery,
+    hasComposerTargetQueryParam,
     hasContentQueryParam,
     cleanupAllQueryParams,
     getReplyQuoteFromUrlQuery,
@@ -49,6 +51,11 @@ export interface RunExternalInputBootstrapParams {
     showWelcomeDialog: () => void;
     updateUrlQueryContentStore: (content: string) => void;
     applyChannelContextQuery: (query: ChannelContextQueryTarget) => void;
+    /**
+     * `?target=` の ID を入力済みにして「宛先を指定」を開く。
+     * 未指定なら `?target=` は読み捨てる。
+     */
+    openComposerTargetInput?: (input: string) => void;
     setReplyQuote: (value: ReplyQuoteQueryResult) => ReplyQuoteHydrationTarget[];
     updateReferencedEvent: (
         target: ReplyQuoteUpdateTarget,
@@ -198,6 +205,27 @@ async function bootstrapChannelContext({
     }
 
     applyChannelContextQuery(channelContext);
+}
+
+function bootstrapComposerTargetInput({
+    openComposerTargetInput,
+}: Pick<RunExternalInputBootstrapParams, 'openComposerTargetInput'>): void {
+    if (!openComposerTargetInput || !hasComposerTargetQueryParam()) {
+        return;
+    }
+
+    // reply / quote / channel は起動時点で宛先の使い方を確定させる指定なので、
+    // それらがある場合はそちらを優先し、`target` ではダイアログを開かない。
+    if (hasReplyQuoteQueryParam() || hasChannelQueryParam()) {
+        return;
+    }
+
+    const input = getComposerTargetInputFromUrlQuery();
+    if (!input) {
+        return;
+    }
+
+    openComposerTargetInput(input);
 }
 
 export interface ApplyReplyQuoteQueryParams extends Pick<
@@ -358,6 +386,7 @@ export async function runExternalInputBootstrap({
     showWelcomeDialog,
     updateUrlQueryContentStore,
     applyChannelContextQuery,
+    openComposerTargetInput,
     setReplyQuote,
     updateReferencedEvent,
     initializeReplyNotificationRecipients,
@@ -409,6 +438,10 @@ export async function runExternalInputBootstrap({
         updateReferencedEvent,
         initializeReplyNotificationRecipients,
         setReplyQuoteError,
+    });
+
+    bootstrapComposerTargetInput({
+        openComposerTargetInput,
     });
 
     cleanupAllQueryParams();
