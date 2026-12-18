@@ -1043,11 +1043,21 @@
   // 開く既存の受け渡し（ようこそ→ログインなど）が済むまで待つ。その間にダイアログが
   // 開けば effect が再実行されてタイマーは取り消され、閉じたあとにまた待ち直す。
   const URL_COMPOSER_TARGET_OPEN_DELAY_MS = 100;
+  // dialogStore のダイアログに加え、App 側で開閉を持つモーダルも見る。
+  function isAnyAppModalOpen(): boolean {
+    return isAnyDialogOpen()
+      || customEmojiPickerOpen
+      || pollDialogOpen
+      || showLastAccountLogoutConfirm
+      || showStaleAssetReloadPrompt
+      || transientComponentLoadFailure !== null
+      || showReferenceImageFullscreen;
+  }
   $effect(() => {
     const input = pendingUrlComposerTargetInput;
-    if (input === null || !urlComposerTargetStartupSettled || isAnyDialogOpen()) return;
+    if (input === null || !urlComposerTargetStartupSettled || isAnyAppModalOpen()) return;
     const timer = setTimeout(() => {
-      if (pendingUrlComposerTargetInput !== input || isAnyDialogOpen()) return;
+      if (pendingUrlComposerTargetInput !== input || isAnyAppModalOpen()) return;
       pendingUrlComposerTargetInput = null;
       notificationTargetInput = input;
       composerTargetDialog.open();

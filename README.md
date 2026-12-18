@@ -156,7 +156,7 @@ https://lokuyow.github.io/ehagaki/?quote=nevent1...
 https://lokuyow.github.io/ehagaki/?quote=note1...
 ```
 
-返信・引用などを起動時に決めず、「宛先を指定」にIDを入れた状態で開くこともできます。プレビューを取得したあと、返信・引用・リアクションなどを開いた人が選べます。`note1...` / `nevent1...` / `npub1...` / `nprofile1...` 形式に対応し、`nostr:` が付いていても受け付けます。
+返信・引用などを起動時に決めず、「宛先を指定」にIDを入れた状態で開くこともできます。プレビューを取得したあと、イベントIDなら返信・引用・リアクションなどを、プロフィールならメンションの挿入を、開いた人が選べます。`note1...` / `nevent1...` / `npub1...` / `nprofile1...` 形式に対応し、`nostr:` が付いていても受け付けます。
 
 ```
 https://lokuyow.github.io/ehagaki/?target=nevent1...
@@ -165,7 +165,7 @@ https://lokuyow.github.io/ehagaki/?target=nevent1...
 https://lokuyow.github.io/ehagaki/?target=nostr:nevent1...
 ```
 
-`reply` / `quote` / `channel` と同時に指定した場合は、それらが有効な値なら優先し、`target` では「宛先を指定」を開きません。初回の案内など、ほかのダイアログが開いているときは、閉じたあとに開きます。
+`reply` / `quote` / `channel` と同時に指定した場合は、それらが書式として有効な値なら優先し（チャンネルの取得に失敗した場合も `target` は使いません）、`target` では「宛先を指定」を開きません。初回の案内など、ほかのダイアログが開いているときは、閉じたあとに開きます。
 
 ## 埋め込み
 
