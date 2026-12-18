@@ -90,11 +90,13 @@
     const requestedImageCacheUrls = new Set<string>();
     // Recent/frequent sections show the usage history captured when the picker
     // opens, so selections made while it is open reorder them only on reopen.
-    // While the history is still loading, keep following it instead.
-    let displayedUsageItems = $state<CustomEmojiUsageItem[]>([]);
+    // If the history is still loading when the picker opens (or the account
+    // changes), keep following it until that load finishes, then stay fixed even
+    // if the history is reloaded later while the picker remains open.
+    let displayedUsageItems = $state.raw<CustomEmojiUsageItem[]>([]);
     let previousUsageOpen = false;
     let previousUsagePubkey: string | null | undefined = undefined;
-    let previousUsageLoading = false;
+    let usageSnapshotSettled = false;
 
     let items = $derived(hostCustomEmojiItems ?? customEmojiStore.items);
     let loading = $derived(hostCustomEmojiItems === undefined && customEmojiStore.loading);
@@ -282,20 +284,24 @@
         const currentPubkey = pubkey;
         const currentItems = customEmojiUsageItems;
         const currentLoading = customEmojiUsageLoading;
-        const shouldRefresh =
+        const startsSnapshot =
             currentOpen &&
-            (!previousUsageOpen ||
-                currentPubkey !== previousUsagePubkey ||
-                currentLoading ||
-                previousUsageLoading);
+            (!previousUsageOpen || currentPubkey !== previousUsagePubkey);
 
         previousUsageOpen = currentOpen;
         previousUsagePubkey = currentPubkey;
-        previousUsageLoading = currentLoading;
 
-        if (shouldRefresh) {
-            displayedUsageItems = currentItems;
+        if (!currentOpen) {
+            usageSnapshotSettled = false;
+            return;
         }
+        if (startsSnapshot) {
+            usageSnapshotSettled = false;
+        }
+        if (usageSnapshotSettled) return;
+
+        displayedUsageItems = currentItems;
+        usageSnapshotSettled = !currentLoading;
     });
 
     $effect(() => {

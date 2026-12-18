@@ -869,5 +869,90 @@ describe('CustomEmojiPicker usage sections', () => {
             ':alpha:',
             ':beta:',
         ]);
+
+        await rerender({
+            ...baseProps,
+            open: false,
+            customEmojiUsageItems: [usedGamma, alpha, beta],
+            customEmojiUsageLoading: false,
+        });
+        await rerender({
+            ...baseProps,
+            open: true,
+            customEmojiUsageItems: [usedGamma, alpha, beta],
+            customEmojiUsageLoading: false,
+        });
+
+        await vi.waitFor(async () => {
+            expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
+                ':gamma:',
+                ':alpha:',
+                ':beta:',
+            ]);
+        });
+    });
+
+    it('stays fixed when the usage history is reloaded while the picker is open', async () => {
+        const baseProps = { rxNostr: {} as never, pubkey: 'pubkey' };
+        const { rerender } = render(CustomEmojiPicker, {
+            props: {
+                ...baseProps,
+                open: true,
+                customEmojiUsageItems: [alpha, beta],
+                customEmojiUsageLoading: false,
+            },
+        });
+
+        expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
+            ':alpha:',
+            ':beta:',
+        ]);
+
+        await rerender({
+            ...baseProps,
+            open: true,
+            customEmojiUsageItems: [usedGamma, alpha, beta],
+            customEmojiUsageLoading: true,
+        });
+        await rerender({
+            ...baseProps,
+            open: true,
+            customEmojiUsageItems: [usedGamma, alpha, beta],
+            customEmojiUsageLoading: false,
+        });
+
+        expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
+            ':alpha:',
+            ':beta:',
+        ]);
+    });
+
+    it('shows the new account history when the account changes while open', async () => {
+        const { rerender } = render(CustomEmojiPicker, {
+            props: {
+                rxNostr: {} as never,
+                pubkey: 'pubkey',
+                open: true,
+                customEmojiUsageItems: [alpha, beta],
+            },
+        });
+
+        expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
+            ':alpha:',
+            ':beta:',
+        ]);
+
+        await rerender({
+            rxNostr: {} as never,
+            pubkey: 'other-pubkey',
+            open: true,
+            customEmojiUsageItems: [gamma],
+        });
+
+        await vi.waitFor(async () => {
+            expect(await readUsageSectionOrder('customEmoji.recent')).toEqual([
+                ':gamma:',
+            ]);
+        });
     });
 });
