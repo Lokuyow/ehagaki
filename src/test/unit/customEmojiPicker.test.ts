@@ -943,12 +943,16 @@ describe('CustomEmojiPicker usage sections', () => {
         ]);
 
         // The account changes first; its history arrives on a later update.
+        // App passes no items until the history belongs to the new account.
         await rerender({
             rxNostr: {} as never,
             pubkey: 'other-pubkey',
             open: true,
-            customEmojiUsageItems: [alpha, beta],
+            customEmojiUsageItems: [],
             customEmojiUsageReady: false,
+        });
+        await vi.waitFor(() => {
+            expect(screen.queryByRole('region', { name: 'customEmoji.recent' })).toBeNull();
         });
         await rerender({
             rxNostr: {} as never,

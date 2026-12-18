@@ -304,7 +304,7 @@
         }
         if (usageSnapshotSettled) return;
 
-        displayedUsageItems = currentItems;
+        displayedUsageItems = $state.snapshot(currentItems);
         usageSnapshotSettled = currentReady;
     });
 

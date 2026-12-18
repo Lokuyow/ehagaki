@@ -660,6 +660,11 @@
   let composerScrollContentEl: HTMLDivElement | null = $state(null);
   let customEmojiPickerRegionEl: HTMLDivElement | null = $state(null);
   let customEmojiPickerOpen = $state(false);
+  // Usage history is shown only once it belongs to the current account, so a
+  // picker left open across an account switch never shows another account's.
+  let customEmojiUsageForCurrentAccount = $derived(
+    customEmojiUsageStore.loadedPubkey === (authState.value.pubkey || null),
+  );
   let referenceFullscreenMediaItems = $state<FullscreenMediaItem[]>([]);
   let referenceFullscreenIndex = $state(-1);
   let showReferenceImageFullscreen = $state(false);
@@ -2655,10 +2660,11 @@
                       open={customEmojiPickerOpen}
                       maxHeight={customEmojiPickerMaxHeight}
                       onSelect={handleCustomEmojiSelect}
-                      customEmojiUsageItems={customEmojiUsageStore.items}
-                      customEmojiUsageReady={!customEmojiUsageStore.loading &&
-                        customEmojiUsageStore.loadedPubkey ===
-                          (authState.value.pubkey || null)}
+                      customEmojiUsageItems={customEmojiUsageForCurrentAccount
+                        ? customEmojiUsageStore.items
+                        : []}
+                      customEmojiUsageReady={customEmojiUsageForCurrentAccount &&
+                        !customEmojiUsageStore.loading}
                       onMoveCaretLeft={() =>
                         postComponentRef?.moveCaretLeft?.()}
                       onMoveCaretRight={() =>
