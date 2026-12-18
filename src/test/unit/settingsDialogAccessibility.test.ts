@@ -641,9 +641,8 @@ describe('SettingsDialog accessibility', () => {
             expect(rotateRightIcon.getAttribute('aria-hidden')).toBe('true');
         }
         expect(document.body.querySelector('.lang-icon-btn')).toBeNull();
-        expect(
-            document.body.querySelector('.xmark-icon')?.getAttribute('aria-hidden'),
-        ).toBe('true');
+        // 設定はフッターの設定ボタンで閉じるパネルなので、下部の閉じるボタンはない
+        expect(document.body.querySelector('.modal-close')).toBeNull();
     });
 
     it('英語ロケールでもテーマのラジオグループが表示ラベルに合わせて取得できる', async () => {

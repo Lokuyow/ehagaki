@@ -12,7 +12,6 @@ function createController(overrides: Record<string, unknown> = {}) {
         },
         requestLogoutAccount: vi.fn(async () => undefined),
         closeLogoutDialog: vi.fn(),
-        openAddAccountDialog: vi.fn(),
         getPendingLastLogoutPubkey: () => pendingLastLogoutPubkey,
         setPendingLastLogoutPubkey: (next: string | null) => {
             pendingLastLogoutPubkey = next;
@@ -126,20 +125,5 @@ describe('createAppAccountDialogController', () => {
         expect(deps.clearAccountScopedAsyncState).not.toHaveBeenCalled();
         expect(deps.clearPersistedPostHistoryListingSnapshots).not.toHaveBeenCalled();
         expect(deps.reloadWindow).not.toHaveBeenCalled();
-    });
-
-    it('handleAddAccount は overlay つきで add account dialog を開く', () => {
-        vi.useFakeTimers();
-        const { deps, controller } = createController();
-
-        controller.handleAddAccount();
-
-        expect(deps.setShowTransitionOverlay).toHaveBeenNthCalledWith(1, true);
-        expect(deps.closeLogoutDialog).toHaveBeenCalledTimes(1);
-
-        vi.advanceTimersByTime(50);
-
-        expect(deps.openAddAccountDialog).toHaveBeenCalledTimes(1);
-        expect(deps.setShowTransitionOverlay).toHaveBeenNthCalledWith(2, false);
     });
 });

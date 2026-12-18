@@ -884,7 +884,7 @@ test("SettingsDialog edits both slots, disables only a duplicate in the opposite
     await right.selectOption("image-quality");
     await expect.poll(() => page.evaluate(() => localStorage.getItem("footerSettingShortcuts")))
         .toBe('{"version":1,"left":"language","right":"image-quality"}');
-    await page.getByRole("button", { name: "閉じる" }).click();
+    await page.locator(".settings-btn").click();
     await expect(page.locator(".footer-setting-shortcut-button")).toHaveCount(2);
     await expect(page.locator(".footer-setting-shortcut-button").first()).toHaveAttribute("aria-label", "言語: 日本語");
 });
@@ -965,13 +965,13 @@ test("aligns Footer shortcut slots with its icon heading without narrow dialog o
         await left.selectOption("language");
         await expect(right.locator('option[value="language"]')).toHaveAttribute("disabled", "");
         await expect(dialog.locator("select.footer-shortcut-select")).toHaveCount(2);
-        await page.getByRole("button", { name: "閉じる" }).click();
+        await page.locator(".settings-btn").click();
         await expect(page.locator(".footer-setting-shortcut-button")).toHaveCount(1);
         await expect(page.locator(".footer-setting-shortcut-button")).toHaveAttribute("aria-label", "言語: 日本語");
         await page.getByRole("button", { name: "設定", exact: true }).click();
         await openSettingsCategoryId(page, "display");
         await page.locator("#footer-shortcut-left").selectOption("");
-        await page.getByRole("button", { name: "閉じる" }).click();
+        await page.locator(".settings-btn").click();
         await expect(page.locator(".footer-setting-shortcut-button")).toHaveCount(0);
     }
 });

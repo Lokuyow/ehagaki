@@ -6,7 +6,6 @@ export interface AppAccountDialogControllerDependencies {
     accountManager: AccountManagerLike;
     requestLogoutAccount(pubkeyHex: string): Promise<void>;
     closeLogoutDialog(): void;
-    openAddAccountDialog(): void;
     getPendingLastLogoutPubkey(): string | null;
     setPendingLastLogoutPubkey(next: string | null): void;
     setLastAccountLogoutError(next: string): void;
@@ -31,7 +30,6 @@ export interface AppAccountDialogController {
     requestLogoutAccount(pubkeyHex: string): void;
     cancelLastAccountLogout(): void;
     confirmLastAccountLogout(): Promise<void>;
-    handleAddAccount(): void;
     /**
      * Opens another dialog after the profile dialog closes itself, so its
      * history entry is not undone by the profile dialog's history back.
@@ -105,15 +103,6 @@ export function createAppAccountDialogController(
         }
     }
 
-    function handleAddAccount(): void {
-        deps.setShowTransitionOverlay(true);
-        deps.closeLogoutDialog();
-        setTimeout(() => {
-            deps.openAddAccountDialog();
-            deps.setShowTransitionOverlay(false);
-        }, transitionDelayMs);
-    }
-
     function openAfterProfileDialogClose(open: () => void): void {
         deps.setShowTransitionOverlay(true);
         setTimeout(() => {
@@ -126,7 +115,6 @@ export function createAppAccountDialogController(
         requestLogoutAccount,
         cancelLastAccountLogout,
         confirmLastAccountLogout,
-        handleAddAccount,
         openAfterProfileDialogClose,
     };
 }

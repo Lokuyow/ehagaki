@@ -14,10 +14,10 @@
 <script lang="ts">
     import { untrack } from "svelte";
     import { _ } from "svelte-i18n";
-    import { Dialog } from "bits-ui";
     import { nip19 } from "nostr-tools";
     import Button from "./Button.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
+    import PanelPageHeader from "./PanelPageHeader.svelte";
     import IconTile from "./IconTile.svelte";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
@@ -96,6 +96,13 @@
         show = false;
         value = "";
         onClose();
+        return true;
+    }
+
+    /** フッターのログイン・プロフィールボタンなどから閉じる。解除の処理中は閉じず false */
+    export function requestClose(): boolean {
+        if (!show) return true;
+        return handleClose();
     }
 
     useDialogHistory(() => show, handleClose, true);
@@ -228,15 +235,20 @@
     title={$_("unlockDialog.title")}
     description={description}
     contentClass="unlock-dialog"
-    footerVariant="close-button"
+    placement="above-footer"
+    panelHeight="content"
 >
+    <!--
+        ログインと同じく、フッターの上に中身の高さだけ伸びるページ。閉じるのはフッターの
+        ログイン（ログイン中はプロフィール）ボタン。広いときは他のアカウントを右の列に置く
+    -->
+    <PanelPageHeader title={$_("unlockDialog.title")} />
+    <div class="unlock-page">
+    <div class="unlock-columns" class:has-other-accounts={otherAccounts.length > 0 && !!onSwitchAccount}>
     <div class="unlock-content">
-        <div class="unlock-heading">
-            <h2>{$_("unlockDialog.title")}</h2>
-            <p class="unlock-description">
-                {description}
-            </p>
-        </div>
+        <p class="unlock-description">
+            {description}
+        </p>
 
         <!-- The locked account, shown as a card like the login methods. -->
         <div class="account-card">
@@ -330,6 +342,7 @@
         >
             {$_("unlockDialog.use_another_method")}
         </Button>
+    </div>
 
         {#if otherAccounts.length > 0 && onSwitchAccount}
             <section class="other-accounts" aria-labelledby="unlock-other-accounts-label">
@@ -375,25 +388,45 @@
             </section>
         {/if}
     </div>
-
-    {#snippet footer()}
-        <Dialog.Close>
-            {#snippet child({ props })}
-                <Button
-                    {...props}
-                    className="modal-close"
-                    disabled={isUnlocking}
-                    shape="square"
-                    ariaLabel={$_("global.close")}
-                >
-                    <div class="xmark-icon svg-icon" aria-hidden="true"></div>
-                </Button>
-            {/snippet}
-        </Dialog.Close>
-    {/snippet}
+    </div>
 </DialogWrapper>
 
 <style>
+    /* ページの余白は自分で持ち、見出し行をパネルの端まで広げる */
+    :global(.unlock-dialog.dialog-above-footer .dialog-content) {
+        align-items: stretch;
+        padding: 0;
+    }
+
+    .unlock-page {
+        container-type: inline-size;
+        width: 100%;
+        padding: 16px;
+    }
+
+    .unlock-columns {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        min-width: 0;
+    }
+
+    /* パネルが広く、他のアカウントがあるときは、解除の操作と他のアカウントを左右に並べる */
+    @container (min-width: 640px) {
+        .unlock-columns.has-other-accounts {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            align-items: start;
+            gap: 20px 32px;
+        }
+
+        /* 横に並ぶときは区切り線を使わない */
+        .unlock-columns.has-other-accounts .other-accounts {
+            padding-top: 0;
+            border-top: none;
+        }
+    }
+
     .unlock-content {
         display: flex;
         flex-direction: column;
@@ -403,20 +436,7 @@
         min-width: 0;
     }
 
-    .unlock-heading {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 4px;
-        margin-bottom: 4px;
-        text-align: center;
-    }
 
-    .unlock-heading h2 {
-        margin: 0;
-        font-size: 1.4rem;
-        font-weight: 700;
-    }
 
     .account-card {
         display: flex;
@@ -428,9 +448,6 @@
         border: 1px solid var(--border-hr);
     }
 
-    .xmark-icon {
-        mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-    }
 
     .lock-icon {
         mask-image: url("/icons/key_vertical_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");

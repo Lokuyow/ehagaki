@@ -91,6 +91,51 @@ describe('LoginDialog', () => {
         ).toBeTruthy();
     });
 
+    it('通常のログインもフッターの上のページで、閉じるボタンや戻るボタンを持たない', () => {
+        const onClose = vi.fn();
+        const view = render(LoginDialog, { props: { ...defaultProps, onClose } });
+
+        expect(document.body.querySelector('.login-dialog.dialog-above-footer.dialog-fit-content')).toBeTruthy();
+        expect(document.body.querySelector('.panel-page-title')?.textContent).toBe('ログイン');
+        expect(screen.queryByRole('button', { name: '閉じる' })).toBeNull();
+        expect(document.body.querySelector('.panel-page-back-button')).toBeNull();
+        expect(view.component.requestClose()).toBe(true);
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('アカウント追加はフッターの上のパネルで、閉じるボタンを持たず requestClose で閉じる', () => {
+        const onClose = vi.fn();
+        const view = render(LoginDialog, {
+            props: { ...defaultProps, isAddAccountMode: true, onClose },
+        });
+
+        expect(document.body.querySelector('.login-dialog.dialog-above-footer')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: '閉じる' })).toBeNull();
+        expect(view.component.requestClose()).toBe(true);
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('アカウント追加はページの見出しを持ち、戻るボタンでプロフィールへ戻る', async () => {
+        const onBack = vi.fn();
+        render(LoginDialog, {
+            props: { ...defaultProps, isAddAccountMode: true, onBack },
+        });
+
+        expect(document.body.querySelector('.panel-page-title')?.textContent).toBe('アカウントを追加');
+        await fireEvent.click(screen.getByRole('button', { name: 'プロフィールに戻る' }));
+        expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('Nosskey の処理中はアカウント追加パネルを閉じない', () => {
+        const onClose = vi.fn();
+        const view = render(LoginDialog, {
+            props: { ...defaultProps, isAddAccountMode: true, nosskeyBusy: true, onClose },
+        });
+
+        expect(view.component.requestClose()).toBe(false);
+        expect(onClose).not.toHaveBeenCalled();
+    });
+
     it('認証方法の区切りは日本語ロケールで表示される', () => {
         render(LoginDialog, {
             props: defaultProps,

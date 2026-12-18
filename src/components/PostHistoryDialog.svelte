@@ -6,7 +6,6 @@
     import Button from "./Button.svelte";
     import { createComponentLoader } from "../lib/appComponentLoader";
     import { importPostHistoryPosts, importPostHistoryMedia } from "../lib/postHistoryTabImports";
-    import { resolveAppAssetUrl } from "../lib/appAssetUrl";
     import type { AppComponentLoadFailure } from "../lib/appComponentLoaders";
     import type { PostHistoryDialogProps } from "../lib/postHistoryDialogTypes";
     import { useDialogHistory } from "../lib/hooks/useDialogHistory.svelte";
@@ -23,7 +22,6 @@
     let restoreFocusOnClose = $state(true);
     let selectedTab = $state<HistoryTab>(untrack(() => historyTabStore.restore()));
     const activeTab = $derived(readOnly ? "posts" : selectedTab);
-    const closeIconUrl = resolveAppAssetUrl("icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     let Posts = $state<typeof import("./PostHistoryTabContent.svelte").default | null>(null);
     let Media = $state<typeof import("./UploadedMediaTabContent.svelte").default | null>(null);
     let postsRef: { activate(): void; suspend(): void; invalidateSession(): void; prepareClose(): void; isFullscreen(): boolean } | null = $state(null);
@@ -73,6 +71,10 @@
         selectedTab = value;
         historyTabStore.select(value);
         if (value === "posts") postsRef?.activate(); else mediaRef?.activate();
+    }
+    /** フッターの切り替えなど外部からの閉じ要求。処理中などで閉じられないときは false を返す。 */
+    export function requestClose(restoreFocus = true): boolean {
+        return close(restoreFocus);
     }
     function close(restoreFocus = true): boolean {
         if (busy()) return false;
@@ -152,7 +154,7 @@
 
 <DialogWrapper bind:open={show} onOpenChange={(open) => { if (!open && !close()) show = true; }}
     title={$_("postHistory.title")} description={$_("postHistory.description")}
-    contentClass="post-history-dialog" footerVariant="close-button" initialFocus="content" trapFocus={false}
+    contentClass="post-history-dialog" placement="above-footer" initialFocus="content" trapFocus={false}
     onEscapeKeydown={escape} onInteractOutside={outside}
     returnFocus={returnFocus} bind:restoreFocusOnClose>
     <Tabs.Root value={activeTab} onValueChange={selectTab} activationMode="manual" class="history-tabs">
@@ -245,19 +247,12 @@
             </div>
         </div>
     </Tabs.Root>
-    {#snippet footer()}
-        <Button className="modal-close" shape="square" ariaLabel={$_("global.close")} disabled={mediaBusy} onClick={() => close()}>
-            <span class="xmark-icon svg-icon" style:mask-image={`url("${closeIconUrl}")`} aria-hidden="true"></span>
-        </Button>
-    {/snippet}
 </DialogWrapper>
 
 <style>
-    :global(.post-history-dialog.dialog) { top: 0; translate: -50% 0; height: 100svh; max-height: 100svh; --btn-post-preview-action-hover: var(--svg); }
+    :global(.post-history-dialog.dialog) { --btn-post-preview-action-hover: var(--svg); }
     :global(.post-history-dialog.dialog[data-state="open"]) { animation: history-open 250ms ease-out; }
-    :global(.post-history-dialog.dialog.dialog-container-layout) { height: 100%; max-height: 100%; }
     :global(.post-history-dialog .dialog-content) { position: relative; display: flex; flex: 1; min-height: 0; max-height: none; overflow: hidden; padding: 0; }
-    :global(.post-history-dialog .dialog-footer) { flex: none; }
     .single-tab :global(.history-tab-list) { grid-template-columns: 1fr; }
     :global(.history-tabs) { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 0; flex: 1; }
     :global(.history-tab-list) {

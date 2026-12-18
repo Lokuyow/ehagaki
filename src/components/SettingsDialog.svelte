@@ -1,9 +1,10 @@
 <script lang="ts">
     import { onDestroy, onMount, tick } from "svelte";
     import { locale, _ } from "svelte-i18n";
-    import { Dialog, RadioGroup, Switch } from "bits-ui";
+    import { RadioGroup, Switch } from "bits-ui";
     import Button from "./Button.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
+    import PanelPageHeader from "./PanelPageHeader.svelte";
     import InfoPopoverButton from "./InfoPopoverButton.svelte";
     import { authState } from "../stores/authStore.svelte";
     import {
@@ -39,7 +40,11 @@
     import { nostrZapView } from "nostr-zap-view";
     import "nostr-zap";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
-    import { useDialogHistory } from "../lib/hooks/useDialogHistory.svelte";
+    import {
+        isDialogHistoryHandoffClosing,
+        orphanDialogHistoryEntry,
+        useDialogHistory,
+    } from "../lib/hooks/useDialogHistory.svelte";
     import SettingsRelaySection from "./settings/SettingsRelaySection.svelte";
     import SettingsLocalRelaySection from "./settings/SettingsLocalRelaySection.svelte";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
@@ -95,7 +100,8 @@
         if (!settingsHistoryEnabled() || categoryHistoryToken !== null) return;
         const token = generateSimpleUUID();
         history.pushState(
-            { settingsCategoryDepth: token },
+            // dialogSubEntry: パネル切り替え時に次のダイアログがこのエントリを引き継げる目印
+            { settingsCategoryDepth: token, dialogSubEntry: true },
             "",
             window.location.href,
         );
@@ -120,19 +126,29 @@
     // ダイアログを閉じるハンドラ
     function handleClose() {
         const hadCategoryHistory = categoryHistoryToken !== null;
+        // 別のパネルへ切り替えるときは、次のパネルがカテゴリのエントリを引き継ぐ。
+        // 下に残る設定自体のエントリは、戻るで着いたときに読み飛ばす。
+        const handoff = isDialogHistoryHandoffClosing();
+        if (hadCategoryHistory && handoff) orphanDialogHistoryEntry(dialogHistory.getModalId());
         if (hadCategoryHistory) {
             categoryHistoryToken = null;
             category = null;
         }
         show = false;
         onClose?.();
-        if (hadCategoryHistory && settingsHistoryEnabled()) {
+        if (hadCategoryHistory && !handoff && settingsHistoryEnabled()) {
             history.go(-2);
         }
     }
 
+    /** フッターの切り替えなど外部からの閉じ要求 */
+    export function requestClose(): boolean {
+        if (show) handleClose();
+        return true;
+    }
+
     // ブラウザ履歴統合
-    useDialogHistory(() => show, handleClose, true);
+    const dialogHistory = useDialogHistory(() => show, handleClose, true);
 
     onMount(() => {
         window.addEventListener("popstate", handleCategoryPopState);
@@ -320,8 +336,13 @@
     title={$_("settings") || "設定"}
     description={$_("settingsDialog.image_quality_setting")}
     contentClass="settings-dialog"
-    footerVariant="close-button"
+    placement="above-footer"
+    panelHeight="content"
 >
+    <!--
+        プロフィールやログインと同じく、フッターの上に中身の高さだけ伸びるシート。
+        カテゴリの見出しは本文と一緒にスクロールせず、上端に残す
+    -->
     {#if category === null}
         <div class="settings-header">
             <div class="first-row">
@@ -347,22 +368,15 @@
         </div>
     {/if}
 
+    {#if category}
+        <PanelPageHeader
+            title={$_(categoryLabelKey)}
+            onBack={leaveCategoryFromUi}
+            backLabel={$_("settingsDialog.back")}
+            heading
+        />
+    {/if}
     <div class="modal-body">
-        {#if category}
-            <div class="settings-category-back">
-                <Button
-                    variant="default"
-                    shape="square"
-                    contentLayout="icon"
-                    className="settings-back-button"
-                    ariaLabel={$_("settingsDialog.back")}
-                    onClick={leaveCategoryFromUi}
-                >
-                    <span class="settings-back-icon svg-icon" aria-hidden="true"></span>
-                </Button>
-                <h2 class="settings-category-title">{$_(categoryLabelKey)}</h2>
-            </div>
-        {/if}
         {#if category === null}
         <!-- SW更新セクション -->
         {#if $swNeedRefresh || isStaleAssetReloadRequired}
@@ -1083,20 +1097,6 @@
         {/if}
     </div>
 
-    {#snippet footer()}
-        <Dialog.Close>
-            {#snippet child({ props })}
-                <Button
-                    {...props}
-                    className="modal-close"
-                    shape="square"
-                    ariaLabel={$_("global.close")}
-                >
-                    <div class="xmark-icon svg-icon" aria-hidden="true"></div>
-                </Button>
-            {/snippet}
-        </Dialog.Close>
-    {/snippet}
 </DialogWrapper>
 
 <style>
@@ -1114,9 +1114,6 @@
         font-weight: normal;
     }
 
-    .xmark-icon {
-        mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-    }
 
     .settings-header {
         display: flex;
@@ -1252,8 +1249,7 @@
         font-weight: normal;
     }
 
-    .settings-category-chevron,
-    .settings-back-icon {
+    .settings-category-chevron {
         width: 24px;
         height: 24px;
         flex: 0 0 24px;
@@ -1266,64 +1262,11 @@
         mask-image: url("/icons/keyboard_arrow_right_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
-    .settings-back-icon {
-        mask-image: url("/icons/arrow_back_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-    }
 
-    :global(.ehagaki-app-root .settings-dialog button.settings-back-button) {
-        position: relative;
-        display: inline-flex;
-        width: 50px;
-        height: 50px;
-        min-width: 50px;
-        min-height: 50px;
-        flex: 0 0 50px;
-        justify-content: flex-start;
-        align-items: center;
-        padding: 0;
-        border: none;
-        border-radius: 0;
-        --btn-bg: transparent;
-        background-color: transparent;
-        background-image: none;
-    }
 
-    :global(.settings-category-back button.settings-back-button) .settings-back-icon {
-        position: absolute;
-        inset-inline-start: 0;
-        top: 50%;
-        transform: translateY(-50%);
-        width: 24px;
-        height: 24px;
-        inline-size: 24px;
-        block-size: 24px;
-        margin: 0;
-        flex: none;
-    }
 
-    :global(.ehagaki-app-root .settings-dialog button.settings-back-button:hover:not(:disabled)),
-    :global(.ehagaki-app-root .settings-dialog button.settings-back-button:active:not(:disabled)),
-    :global(.ehagaki-app-root .settings-dialog button.settings-back-button:focus-visible) {
-        --btn-bg: transparent;
-        background-color: transparent;
-        background-image: none;
-        border: none;
-    }
 
-    .settings-category-back {
-        display: flex;
-        align-items: center;
-        min-width: 0;
-        min-height: 50px;
-    }
 
-    .settings-category-title {
-        margin: 0;
-        min-width: 0;
-        font-size: 1.125rem;
-        font-weight: 600;
-        line-height: 1.3;
-    }
 
     .settings-about-author-link {
         font-size: 1rem;

@@ -1,10 +1,9 @@
 <script lang="ts">
     import { _ } from "svelte-i18n";
-    import { Dialog } from "bits-ui";
     import { PublicKeyState } from "../lib/keyManager.svelte";
     import type { SecretKeyLoginOptions } from "../lib/appAuthLoginController";
-    import Button from "./Button.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
+    import PanelPageHeader from "./PanelPageHeader.svelte";
     import LoginParentClientSection from "./login/LoginParentClientSection.svelte";
     import LoginNip07Section from "./login/LoginNip07Section.svelte";
     import LoginNosskeySection from "./login/LoginNosskeySection.svelte";
@@ -40,6 +39,8 @@
         nip46NostrConnectErrorMessage?: string;
         initialNostrConnectRelayCandidates?: string[];
         isAddAccountMode?: boolean;
+        /** アカウント追加のページで、見出しの戻るボタンからプロフィールへ戻る */
+        onBack?: () => void;
         localNsecAuthEnabled?: boolean;
         /** Read-only npub / nprofile sign-in; available without local nsec. */
         publicKeyAuthEnabled?: boolean;
@@ -72,6 +73,7 @@
         nip46NostrConnectErrorMessage = "",
         initialNostrConnectRelayCandidates = [],
         isAddAccountMode = false,
+        onBack = undefined,
         localNsecAuthEnabled = true,
         publicKeyAuthEnabled = true,
         passkeyStorageAvailable = false,
@@ -86,6 +88,13 @@
         if (nosskeyBusy) return false;
         show = false;
         onClose?.();
+        return true;
+    }
+
+    /** フッターのプロフィールボタンなどから閉じる。Nosskey の処理中は閉じず false */
+    export function requestClose(): boolean {
+        if (!show) return true;
+        return handleClose();
     }
 
     // ブラウザ履歴統合
@@ -161,21 +170,30 @@
           ? $_("loginDialog.hint_input_secret")
           : $_("loginDialog.login_methods_hint")}
     contentClass="login-dialog"
-    footerVariant="close-button"
+    placement="above-footer"
+    panelHeight="content"
 >
-    <div class="login-dialog-header" aria-hidden="true">
-        <div class="login-dialog-heading">
-            {isAddAccountMode
-                ? $_("loginDialog.add_account_title")
-                : $_("app.login")}
-        </div>
-        <div class="login-dialog-subtitle">
-            {isAddAccountMode
-                ? $_("loginDialog.add_account_hint")
-                : $_("loginDialog.login_methods_hint")}
-        </div>
-    </div>
+    <!--
+        フッターの上に中身の高さだけ伸びるページ。閉じるのはフッターのログイン（アカウント追加は
+        プロフィール）ボタン。見出し行と、広いときは 2 列の本文
+    -->
+    {#if isAddAccountMode}
+        <PanelPageHeader
+            title={$_("loginDialog.add_account_title")}
+            {onBack}
+            backLabel={$_("loginDialog.back_to_profile")}
+        />
+    {:else}
+        <PanelPageHeader title={$_("app.login")} />
+    {/if}
 
+    <div class="login-body login-page">
+    <p class="login-page-hint">
+        {isAddAccountMode
+            ? $_("loginDialog.add_account_hint")
+            : $_("loginDialog.login_methods_hint")}
+    </p>
+    <div class="login-columns" class:has-key-section={localNsecAuthEnabled || publicKeyAuthEnabled}>
     <div class="login-method-list">
     <fieldset class="existing-login-methods" disabled={nosskeyBusy}>
     {#if isParentClientAvailable}
@@ -242,45 +260,16 @@
     {/if}
 
     </fieldset>
+    </div>
+    </div>
 
-    {#snippet footer()}
-        <Dialog.Close>
-            {#snippet child({ props })}
-                <Button
-                    {...props}
-                    className="modal-close"
-                    disabled={nosskeyBusy}
-                    shape="square"
-                    ariaLabel={$_("global.close")}
-                >
-                    <div class="xmark-icon svg-icon" aria-hidden="true"></div>
-                </Button>
-            {/snippet}
-        </Dialog.Close>
-    {/snippet}
 </DialogWrapper>
 
 <style>
     .existing-login-methods { display: contents; }
 
-    .login-dialog-header {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        width: 100%;
-        margin-bottom: 16px;
-        text-align: center;
-    }
 
-    .login-dialog-heading {
-        font-size: 1.4rem;
-        font-weight: 700;
-    }
 
-    .login-dialog-subtitle {
-        color: var(--text-light);
-        font-size: 0.9rem;
-    }
 
     .login-method-list {
         display: flex;
@@ -337,9 +326,6 @@
         font-size: 0.95rem;
     }
 
-    .xmark-icon {
-        mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-    }
 
     :global(.login-dialog form) {
         width: 100%;
@@ -477,6 +463,59 @@
         :global(.login-dialog .bunker-input-row),
         :global(.login-dialog .secret-input-row) {
             flex-direction: column;
+        }
+    }
+
+    .login-body {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+    }
+
+    /* ログインのページ: 余白は自分で持ち、見出し行をパネルの端まで広げる */
+    :global(.login-dialog.dialog-above-footer .dialog-content) {
+        align-items: stretch;
+        padding: 0;
+    }
+
+    .login-page {
+        container-type: inline-size;
+        padding: 16px;
+    }
+
+    .login-page-hint {
+        margin: 0 0 16px;
+        color: var(--text-light);
+        font-size: 0.9rem;
+    }
+
+    /*
+     * パネルが広いときは、署名アプリなどの方法と鍵の入力を左右に並べ、
+     * 「または」は縦の区切りにする
+     */
+    @container (min-width: 640px) {
+        .login-page .login-columns.has-key-section {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+            align-items: start;
+            column-gap: 20px;
+        }
+
+        .login-page .login-columns.has-key-section .divider {
+            flex-direction: column;
+            align-self: stretch;
+            width: auto;
+            margin: 0;
+        }
+
+        .login-page .login-columns.has-key-section .divider::before,
+        .login-page .login-columns.has-key-section .divider::after {
+            width: 1px;
+            height: auto;
+        }
+
+        .login-page .login-columns.has-key-section .divider span {
+            padding: 10px 0;
         }
     }
 

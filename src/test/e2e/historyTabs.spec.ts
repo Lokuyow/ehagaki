@@ -125,9 +125,8 @@ test.describe("mobile tab swipes", () => {
                     await expect(dialog.getByRole("tab", { name: from === "posts" ? "メディア" : "投稿", exact: true })).toHaveAttribute("aria-selected", "true");
                 }
 
-                const button = await dialog.locator(".modal-close").boundingBox();
-                expect(button).not.toBeNull();
-                await page.touchscreen.tap(button!.x + button!.width / 2, button!.y + button!.height / 2);
+                // The panel has no bottom close button; Escape still closes it after a swipe.
+                await page.keyboard.press("Escape");
                 await expect(dialog).toHaveCount(0);
             });
         }
@@ -183,7 +182,7 @@ test("saved Media survives refresh and activates Posts only after explicit selec
         expect(rects[0]).toBeCloseTo(rects[1], 0);
         await page.screenshot({ path: testInfo.outputPath(`history-media-${width}.png`) });
     }
-    await dismissAndWaitForHistory(page, () => dialog.getByRole("button", { name: "閉じる", exact: true }).click());
+    await dismissAndWaitForHistory(page, () => page.getByTestId("history-launch").click());
     await expect(page.getByTestId("history-launch")).toBeFocused();
     await page.getByTestId("history-launch").click();
     await expect(dialog).toBeVisible();
@@ -225,7 +224,7 @@ test("tab roundtrip retains post search and page; close keeps existing search re
     await expect(search).toHaveValue("alpha");
     await expect(dialog.locator(".post-history-item")).toHaveCount(55);
     await expect(dialog.locator(".post-history-item").first()).toHaveAttribute("data-post-history-event-id", firstId!);
-    await dismissAndWaitForHistory(page, () => dialog.getByRole("button", { name: "閉じる", exact: true }).click());
+    await dismissAndWaitForHistory(page, () => page.getByTestId("history-launch").click());
     await page.getByTestId("history-launch").click();
     await expect(dialog.locator(".post-history-item").first()).toBeVisible();
     await expect(search).toHaveCount(0);

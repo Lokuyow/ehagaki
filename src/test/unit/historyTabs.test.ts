@@ -87,7 +87,7 @@ describe("history tabs", () => {
         expect(document.querySelector(".history-opening-placeholder")).toBeTruthy();
         expect(screen.queryByText("loadingPlaceholder.loading")).toBeNull();
         expect(document.querySelector(".history-tab-viewport")?.getAttribute("aria-busy")).toBe("true");
-        await fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+        await fireEvent.keyDown(document, { key: "Escape" });
         gate.resolve(); await tick();
         expect(document.querySelector(".history-opening-placeholder")).toBeNull();
         expect(counters.posts).toBe(0);
@@ -290,7 +290,7 @@ describe("history tabs", () => {
         view.unmount();
         const closedGate = createDeferred<void>(); counters.hold = closedGate.promise;
         const closed = open();
-        await fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+        await fireEvent.keyDown(document, { key: "Escape" });
         closedGate.resolve(); await tick();
         expect(counters.posts).toBe(1);
         closed.unmount();
@@ -330,16 +330,20 @@ describe("history tabs", () => {
         await fireEvent.click(await screen.findByRole("button", { name: "uploadedMedia.delete" }));
         await fireEvent.click(screen.getByRole("alertdialog").querySelector(".danger")!);
         expect(tab("posts").hasAttribute("disabled")).toBe(true);
-        const close = screen.getByRole("button", { name: "閉じる" });
-        expect(close.hasAttribute("disabled")).toBe(true);
+        const dialog = view.component as unknown as { requestClose(restoreFocus?: boolean): boolean };
+        // The footer toggle goes through requestClose, which refuses while the delete runs.
+        expect(dialog.requestClose()).toBe(false);
         await view.rerender({ show: true, onClose, pubkeyHex: mediaPubkey, rxNostr: {} as any });
         expect(counters.remove.mock.calls[0][0].signal.aborted).toBe(false);
-        expect(close.hasAttribute("disabled")).toBe(true);
-        await fireEvent.click(tab("posts")); await fireEvent.click(close);
+        await fireEvent.click(tab("posts"));
+        await fireEvent.keyDown(document, { key: "Escape" });
+        expect(dialog.requestClose()).toBe(false);
         expect(onClose).not.toHaveBeenCalled();
         gate.resolve();
-        await waitFor(() => expect(close.hasAttribute("disabled")).toBe(false));
+        await waitFor(() => expect(tab("posts").hasAttribute("disabled")).toBe(false));
         expect(counters.remove).toHaveBeenCalledTimes(1);
+        expect(dialog.requestClose()).toBe(true);
+        expect(onClose).toHaveBeenCalledOnce();
     });
     it("keeps the history dialog open when Escape is pressed during media fullscreen", async () => {
         class ImmediateIntersectionObserver {

@@ -94,11 +94,11 @@ describe('FooterComponent', () => {
                 isAuthInitialized: true,
                 isSwitchingAccount: false,
                 swNeedRefresh: false,
-                onShowLoginDialog: vi.fn(),
+                onToggleLogin: vi.fn(),
                 onPreloadPostHistoryDialog: vi.fn(),
-                onOpenPostHistoryDialog: vi.fn(),
-                onOpenSettingsDialog: vi.fn(),
-                onOpenLogoutDialog: vi.fn(),
+                onTogglePostHistory: vi.fn(),
+                onToggleSettings: vi.fn(),
+                onToggleProfile: vi.fn(),
                 ...props,
             },
         });
@@ -124,10 +124,10 @@ describe('FooterComponent', () => {
     });
 
     it('更新通知があるときの設定ボタンは更新通知を含むアクセシブルネームを持つ', async () => {
-        const onOpenSettingsDialog = vi.fn();
+        const onToggleSettings = vi.fn();
         const { container } = renderFooter({
             swNeedRefresh: true,
-            onOpenSettingsDialog,
+            onToggleSettings,
         });
 
         const button = screen.getByRole('button', {
@@ -141,21 +141,92 @@ describe('FooterComponent', () => {
 
         await fireEvent.click(button);
 
-        expect(onOpenSettingsDialog).toHaveBeenCalledOnce();
+        expect(onToggleSettings).toHaveBeenCalledExactlyOnceWith(true, button);
     });
 
     it('情報表示なし、かつ認証済みなら投稿履歴ボタンを表示して押下できる', async () => {
-        const onOpenPostHistoryDialog = vi.fn();
+        const onTogglePostHistory = vi.fn();
 
-        renderFooter({ onOpenPostHistoryDialog });
+        renderFooter({ onTogglePostHistory });
 
         const button = screen.getByRole('button', { name: '履歴' });
         expect(button.className).toContain('post-history-btn');
         expect(button.querySelector('.post-history-icon')).toBeTruthy();
+        expect(button.getAttribute('aria-pressed')).toBe('false');
 
         await fireEvent.click(button);
 
-        expect(onOpenPostHistoryDialog).toHaveBeenCalledOnce();
+        expect(onTogglePostHistory).toHaveBeenCalledExactlyOnceWith(true, button);
+    });
+
+    it('履歴が開いている間は押下状態で表示し、押すと閉じる要求を出す', async () => {
+        const onTogglePostHistory = vi.fn();
+
+        renderFooter({ onTogglePostHistory, postHistoryOpen: true });
+
+        const button = screen.getByRole('button', { name: '履歴' });
+        expect(button.getAttribute('aria-pressed')).toBe('true');
+        expect(button.dataset.state).toBe('on');
+
+        await fireEvent.click(button);
+
+        expect(onTogglePostHistory).toHaveBeenCalledExactlyOnceWith(false, button);
+        // 表示は親の状態に従う（親が閉じるまで押下状態のまま）
+        expect(button.getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('通知ボタンも開閉状態をトグルとして伝える', async () => {
+        footerSettingShortcutsStore.set({ left: 'notifications', right: null });
+        const onToggleNotification = vi.fn();
+
+        renderFooter({ onToggleNotification, notificationOpen: false });
+
+        const button = document.querySelector('button.notification-btn') as HTMLButtonElement;
+        expect(button.getAttribute('aria-pressed')).toBe('false');
+
+        await fireEvent.click(button);
+
+        expect(onToggleNotification).toHaveBeenCalledExactlyOnceWith(true, button);
+    });
+
+    it('プロフィールと設定も開いている間は押下状態で、押すと閉じる要求を出す', async () => {
+        const onToggleProfile = vi.fn();
+        const onToggleSettings = vi.fn();
+        isLoadingProfileStore.set(false);
+        profileLoadedStore.set(true);
+        const { container } = renderFooter({ onToggleProfile, onToggleSettings, profileOpen: true, settingsOpen: true });
+
+        const profile = container.querySelector('button.profile-display') as HTMLButtonElement;
+        const settings = screen.getByRole('button', { name: '設定' });
+        expect(profile.getAttribute('aria-pressed')).toBe('true');
+        expect(settings.getAttribute('aria-pressed')).toBe('true');
+
+        await fireEvent.click(profile);
+        await fireEvent.click(settings);
+
+        expect(onToggleProfile).toHaveBeenCalledExactlyOnceWith(false, profile);
+        expect(onToggleSettings).toHaveBeenCalledExactlyOnceWith(false, settings);
+    });
+
+    it('未ログインのログインボタンはログインページの開閉トグルになる', async () => {
+        const onToggleLogin = vi.fn();
+        isLoadingProfileStore.set(false);
+        const view = renderFooter({ isAuthenticated: false, onToggleLogin });
+
+        const login = view.container.querySelector('button.login-btn') as HTMLButtonElement;
+        expect(login.getAttribute('aria-pressed')).toBe('false');
+        await fireEvent.click(login);
+        expect(onToggleLogin).toHaveBeenCalledExactlyOnceWith(true, login);
+
+        await view.rerender({ loginOpen: true });
+        expect(login.getAttribute('aria-pressed')).toBe('true');
+        await fireEvent.click(login);
+        expect(onToggleLogin).toHaveBeenLastCalledWith(false, login);
+    });
+
+    it('フッターにパネルの外側判定用の目印を付ける', () => {
+        const { container } = renderFooter();
+        expect(container.querySelector('.footer-bar')?.hasAttribute('data-app-footer')).toBe(true);
     });
 
     it('選択したshortcutを直接操作し、設定同期と左右順を保つ', async () => {
@@ -317,11 +388,11 @@ describe('FooterComponent', () => {
     });
 
     it('プロフィール読込中でも profile-display ボタン押下でログアウトダイアログを開ける', async () => {
-        const onOpenLogoutDialog = vi.fn();
+        const onToggleProfile = vi.fn();
         isLoadingProfileStore.set(true);
         profileLoadedStore.set(true);
 
-        const { container } = renderFooter({ onOpenLogoutDialog });
+        const { container } = renderFooter({ onToggleProfile });
         const button = container.querySelector('button.profile-display');
 
         expect(button).toBeTruthy();
@@ -330,18 +401,18 @@ describe('FooterComponent', () => {
 
         await fireEvent.click(button as HTMLButtonElement);
 
-        expect(onOpenLogoutDialog).toHaveBeenCalledOnce();
+        expect(onToggleProfile).toHaveBeenCalledExactlyOnceWith(true, button);
     });
 
     it('アカウント切替中はスピナーを優先し、profile-display を無効化する', async () => {
-        const onOpenLogoutDialog = vi.fn();
+        const onToggleProfile = vi.fn();
         profileDataState.profileData.picture = 'https://example.com/avatar.png';
         isLoadingProfileStore.set(false);
         profileLoadedStore.set(true);
 
         const { container } = renderFooter({
             isSwitchingAccount: true,
-            onOpenLogoutDialog,
+            onToggleProfile,
         });
         const button = screen.getByRole('button', {
             name: 'アカウントを切り替えています',
@@ -357,7 +428,7 @@ describe('FooterComponent', () => {
 
         await fireEvent.click(button);
 
-        expect(onOpenLogoutDialog).not.toHaveBeenCalled();
+        expect(onToggleProfile).not.toHaveBeenCalled();
     });
 
     it('アカウント切替中のアクセシブルネームを英語でも表示する', async () => {
@@ -384,12 +455,12 @@ describe('FooterComponent', () => {
     });
 
     it('初期化中でも認証済みなら profile-display ボタン押下でログアウトダイアログを開ける', async () => {
-        const onOpenLogoutDialog = vi.fn();
+        const onToggleProfile = vi.fn();
 
         const { container } = renderFooter({
             isAuthInitialized: false,
             isAuthenticated: true,
-            onOpenLogoutDialog,
+            onToggleProfile,
         });
         const button = container.querySelector('button.profile-display');
 
@@ -402,16 +473,16 @@ describe('FooterComponent', () => {
 
         await fireEvent.click(button as HTMLButtonElement);
 
-        expect(onOpenLogoutDialog).toHaveBeenCalledOnce();
+        expect(onToggleProfile).toHaveBeenCalledOnce();
     });
 
     it('初期化中かつ未認証でも profile-display ボタン押下でログアウトダイアログを開ける', async () => {
-        const onOpenLogoutDialog = vi.fn();
+        const onToggleProfile = vi.fn();
 
         const { container } = renderFooter({
             isAuthInitialized: false,
             isAuthenticated: false,
-            onOpenLogoutDialog,
+            onToggleProfile,
         });
         const button = container.querySelector('button.profile-display');
 
@@ -424,6 +495,6 @@ describe('FooterComponent', () => {
 
         await fireEvent.click(button as HTMLButtonElement);
 
-        expect(onOpenLogoutDialog).toHaveBeenCalledOnce();
+        expect(onToggleProfile).toHaveBeenCalledOnce();
     });
 });

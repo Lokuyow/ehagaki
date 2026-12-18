@@ -66,6 +66,7 @@
     let open = $state(false), ready = $state(false), applied = $state('');
     let targetOpen = $state(false), targetInput = $state('');
     let trigger = $state<HTMLElement | null>(null);
+    let dialogRef = $state<{ requestClose(restoreFocus?: boolean): boolean } | null>(null);
     let liveSequence = 0;
     const liveReceivers = new Set<(event: NostrEvent) => void>();
     const performanceTargets = new Map<string, NostrEvent>();
@@ -315,10 +316,11 @@
     <p data-testid="applied">{applied}</p>
     {#if ready}
         <FooterComponent isAuthenticated={true} isAuthInitialized={true} isSwitchingAccount={false} swNeedRefresh={false}
-            onShowLoginDialog={() => {}} onOpenPostHistoryDialog={() => {}} onOpenSettingsDialog={() => {}} onOpenLogoutDialog={() => {}}
-            onOpenNotificationDialog={(element) => { trigger = element; open = true; }} />
+            onToggleLogin={() => {}} onTogglePostHistory={() => {}} onToggleSettings={() => {}} onToggleProfile={() => {}}
+            notificationOpen={open}
+            onToggleNotification={(next, element) => { if (!next) { dialogRef?.requestClose(); return; } trigger = element; open = true; }} />
         {#if open}
-            <NotificationDialog show={true} pubkeyHex={owner} rxNostr={runtime} relayConfig={config} returnFocus={trigger}
+            <NotificationDialog bind:this={dialogRef} show={true} pubkeyHex={owner} rxNostr={runtime} relayConfig={config} returnFocus={trigger}
                 readOnly={new URLSearchParams(location.search).has('read-only')}
                 onOpenTarget={post => { targetInput = buildPostHistoryNevent(post, []); targetOpen = true; }}
                 onClose={() => open = false} onReplyPost={async post => { applied = `reply:${post.content}`; return true; }}

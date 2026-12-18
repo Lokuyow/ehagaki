@@ -31,6 +31,12 @@
 
     const isHistoryTabsScenario = new URLSearchParams(location.search).has("history-tabs");
     let historyTrigger: HTMLButtonElement | null = $state(null);
+    let historyRef = $state<{ requestClose(restoreFocus?: boolean): boolean } | null>(null);
+    // The app footer history button toggles the panel; the harness footer does the same.
+    function toggleHistory() {
+        if (showDialog) historyRef?.requestClose();
+        else showDialog = true;
+    }
     const tabCounters = { localReads: 0, relayRequests: 0 };
     const tabRuntime = { use: () => { tabCounters.relayRequests++; return EMPTY; } } as unknown as RxNostr;
     const relatedEventsToastRuntime = new URLSearchParams(location.search).has("related-events-toast")
@@ -838,12 +844,17 @@
 </svelte:head>
 
 <div class="post-history-playwright-harness">
-    {#if isHistoryTabsScenario}
-        <button bind:this={historyTrigger} data-testid="history-launch" onclick={() => showDialog = true}>履歴</button>
-    {/if}
+    <div class="harness-footer" data-app-footer>
+        {#if isHistoryTabsScenario}
+            <button bind:this={historyTrigger} data-testid="history-launch" aria-pressed={showDialog} onclick={toggleHistory}>履歴</button>
+        {:else}
+            <button data-testid="post-history-toggle" aria-pressed={showDialog} onclick={toggleHistory}>履歴を開閉</button>
+        {/if}
+    </div>
     {#if ready && showDialog}
         <div data-testid="post-history-mounted">
             <PostHistoryDialog
+                bind:this={historyRef}
                 readOnly={isPublicKeyScenario}
                 show={showDialog}
                 returnFocus={historyTrigger}
@@ -878,6 +889,14 @@
 </div>
 
 <style>
+    .harness-footer {
+        position: fixed;
+        inset: auto 0 0 0;
+        height: var(--footer-height);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
     :global(body) {
         min-height: 100vh;
         margin: 0;

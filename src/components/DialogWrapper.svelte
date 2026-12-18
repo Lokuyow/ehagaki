@@ -30,6 +30,16 @@
         contentClass?: string;
         /** Dialog.Overlayに追加するCSSクラス */
         overlayClass?: string;
+        /**
+         * 配置: "default" = 画面全体を覆うモーダル,
+         * "above-footer" = アプリのフッターより上だけを覆い、フッターは操作できるまま残す
+         */
+        placement?: "default" | "above-footer";
+        /**
+         * フッター上パネルの高さ: "fill" = フッターより上をすべて覆う（一覧など）,
+         * "content" = 中身の高さだけフッターから伸ばす（プロフィールなど中身の少ない画面）
+         */
+        panelHeight?: "fill" | "content";
         /** フッターのバリエーション: "default" = シンプル, "close-button" = 閉じるボタン付き */
         footerVariant?: "default" | "close-button";
         /** フッターにページ送りを表示するか */
@@ -86,6 +96,8 @@
         description,
         contentClass = "",
         overlayClass = "",
+        placement = "default",
+        panelHeight = "fill",
         footerVariant = "default",
         showPagination = false,
         paginationLabel = "",
@@ -116,6 +128,14 @@
     const overlayTarget = runtimeEnvironment.overlayTarget;
     const isContainerLayout = runtimeEnvironment.layoutMode === "container";
     let shouldFocusContent = $derived(initialFocus === "content");
+    let aboveFooter = $derived(placement === "above-footer");
+    let layoutClass = $derived(
+        `${isContainerLayout ? "dialog-container-layout" : ""} ${aboveFooter ? "dialog-above-footer" : ""} ${aboveFooter && panelHeight === "content" ? "dialog-fit-content" : ""}`,
+    );
+
+    function isAppFooterTarget(target: EventTarget | null): boolean {
+        return target instanceof Element && target.closest("[data-app-footer]") !== null;
+    }
 
     function handleOpenChange(newOpen: boolean) {
         if (!newOpen) {
@@ -150,19 +170,141 @@
     }
 </script>
 
+{#snippet dialogBody()}
+    <!-- スクリーンリーダー用タイトル -->
+    <Dialog.Title class="visually-hidden">
+        {title}
+    </Dialog.Title>
+
+    <!-- スクリーンリーダー用説明 -->
+    <Dialog.Description class="visually-hidden">
+        {description}
+    </Dialog.Description>
+
+    <div class="dialog-content">
+        {@render children?.()}
+    </div>
+
+    {#if footer || showPagination}
+        <div
+            class="dialog-footer"
+            class:close-button-footer={footerVariant === "close-button"}
+            class:has-pagination={showPagination}
+        >
+            {#if showPagination}
+                <div
+                    class="dialog-pagination"
+                    aria-label={paginationLabel}
+                >
+                    <div class="dialog-page-button-group">
+                        {#if firstPageLabel || onFirstPage}
+                            <Button
+                                className="dialog-page-button dialog-page-icon-button dialog-page-first-button"
+                                variant="default"
+                                shape="pill"
+                                contentLayout="icon"
+                                disabled={!canGoFirst}
+                                ariaLabel={firstPageLabel}
+                                title={firstPageLabel}
+                                onClick={onFirstPage}
+                            >
+                                <span class="svg-icon"></span>
+                            </Button>
+                        {/if}
+
+                        <Button
+                            className="dialog-page-button dialog-page-icon-button dialog-page-previous-button"
+                            variant="default"
+                            shape="pill"
+                            contentLayout="icon"
+                            disabled={!canGoPrevious}
+                            ariaLabel={previousPageLabel}
+                            title={previousPageLabel}
+                            onClick={onPreviousPage}
+                        >
+                            <span class="svg-icon"></span>
+                        </Button>
+                    </div>
+
+                    <div class="dialog-page-center">
+                        <div class="dialog-page-indicator">
+                            {paginationLabel}
+                        </div>
+                        {@render footer?.()}
+                    </div>
+
+                    <div class="dialog-page-button-group">
+                        <Button
+                            className={`dialog-page-button dialog-page-icon-button dialog-page-next-button ${nextPageLoading ? "loading" : ""}`}
+                            variant="default"
+                            shape="pill"
+                            contentLayout="icon"
+                            disabled={!canGoNext || nextPageLoading}
+                            ariaLabel={nextPageLabel}
+                            title={nextPageLabel}
+                            onClick={onNextPage}
+                        >
+                            {#if nextPageLoading}
+                                <LoadingPlaceholder
+                                    showLoader={true}
+                                    loaderSize={30}
+                                    state="loading"
+                                    customClass="dialog-page-loading-placeholder"
+                                />
+                            {:else}
+                                <span class="svg-icon"></span>
+                            {/if}
+                        </Button>
+
+                        {#if lastPageLabel || onLastPage}
+                            <Button
+                                className="dialog-page-button dialog-page-icon-button dialog-page-last-button"
+                                variant="default"
+                                shape="pill"
+                                contentLayout="icon"
+                                disabled={!canGoLast || nextPageLoading}
+                                ariaLabel={lastPageLabel}
+                                title={lastPageLabel}
+                                onClick={onLastPage}
+                            >
+                                <span class="svg-icon"></span>
+                            </Button>
+                        {/if}
+                    </div>
+                </div>
+            {:else}
+                {@render footer?.()}
+            {/if}
+        </div>
+    {/if}
+{/snippet}
+
+<!--
+    フッター上パネルはフッターを操作できるまま残すため、bits-ui の aria-modal="true" を
+    child スニペットで上書きする（フォーカスも閉じ込めない前提）。
+-->
+{#snippet nonModalContent({ props }: { props: Record<string, unknown> })}
+    <div {...props} aria-modal="false">
+        {@render dialogBody()}
+    </div>
+{/snippet}
+
 <Dialog.Root bind:open onOpenChange={handleOpenChange}>
     <Dialog.Portal to={overlayTarget}>
         <Dialog.Overlay
-            class={`dialog-overlay ${overlayClass} ${isContainerLayout ? "dialog-container-layout" : ""}`}
+            class={`dialog-overlay ${overlayClass} ${layoutClass}`}
         />
         <Dialog.Content
             bind:ref={contentRef}
-            class={`dialog ${contentClass} ${isContainerLayout ? "dialog-container-layout" : ""}`}
+            class={`dialog ${contentClass} ${layoutClass}`}
             tabindex={shouldFocusContent ? -1 : undefined}
-            {trapFocus}
+            trapFocus={aboveFooter ? false : trapFocus}
             preventScroll={false}
+            child={aboveFooter ? nonModalContent : undefined}
             onInteractOutside={(event) => {
                 if (appModalBarrier.active) event.preventDefault();
+                // フッターの操作（履歴・通知の切り替えなど）ではパネルを閉じない
+                else if (aboveFooter && isAppFooterTarget(event.target)) event.preventDefault();
                 else onInteractOutside?.(event);
             }}
             onEscapeKeydown={(event) => {
@@ -172,112 +314,7 @@
             onOpenAutoFocus={handleOpenAutoFocus}
             onCloseAutoFocus={handleCloseAutoFocus}
         >
-            <!-- スクリーンリーダー用タイトル -->
-            <Dialog.Title class="visually-hidden">
-                {title}
-            </Dialog.Title>
-
-            <!-- スクリーンリーダー用説明 -->
-            <Dialog.Description class="visually-hidden">
-                {description}
-            </Dialog.Description>
-
-            <div class="dialog-content">
-                {@render children?.()}
-            </div>
-
-            {#if footer || showPagination}
-                <div
-                    class="dialog-footer"
-                    class:close-button-footer={footerVariant === "close-button"}
-                    class:has-pagination={showPagination}
-                >
-                    {#if showPagination}
-                        <div
-                            class="dialog-pagination"
-                            aria-label={paginationLabel}
-                        >
-                            <div class="dialog-page-button-group">
-                                {#if firstPageLabel || onFirstPage}
-                                    <Button
-                                        className="dialog-page-button dialog-page-icon-button dialog-page-first-button"
-                                        variant="default"
-                                        shape="pill"
-                                        contentLayout="icon"
-                                        disabled={!canGoFirst}
-                                        ariaLabel={firstPageLabel}
-                                        title={firstPageLabel}
-                                        onClick={onFirstPage}
-                                    >
-                                        <span class="svg-icon"></span>
-                                    </Button>
-                                {/if}
-
-                                <Button
-                                    className="dialog-page-button dialog-page-icon-button dialog-page-previous-button"
-                                    variant="default"
-                                    shape="pill"
-                                    contentLayout="icon"
-                                    disabled={!canGoPrevious}
-                                    ariaLabel={previousPageLabel}
-                                    title={previousPageLabel}
-                                    onClick={onPreviousPage}
-                                >
-                                    <span class="svg-icon"></span>
-                                </Button>
-                            </div>
-
-                            <div class="dialog-page-center">
-                                <div class="dialog-page-indicator">
-                                    {paginationLabel}
-                                </div>
-                                {@render footer?.()}
-                            </div>
-
-                            <div class="dialog-page-button-group">
-                                <Button
-                                    className={`dialog-page-button dialog-page-icon-button dialog-page-next-button ${nextPageLoading ? "loading" : ""}`}
-                                    variant="default"
-                                    shape="pill"
-                                    contentLayout="icon"
-                                    disabled={!canGoNext || nextPageLoading}
-                                    ariaLabel={nextPageLabel}
-                                    title={nextPageLabel}
-                                    onClick={onNextPage}
-                                >
-                                    {#if nextPageLoading}
-                                        <LoadingPlaceholder
-                                            showLoader={true}
-                                            loaderSize={30}
-                                            state="loading"
-                                            customClass="dialog-page-loading-placeholder"
-                                        />
-                                    {:else}
-                                        <span class="svg-icon"></span>
-                                    {/if}
-                                </Button>
-
-                                {#if lastPageLabel || onLastPage}
-                                    <Button
-                                        className="dialog-page-button dialog-page-icon-button dialog-page-last-button"
-                                        variant="default"
-                                        shape="pill"
-                                        contentLayout="icon"
-                                        disabled={!canGoLast || nextPageLoading}
-                                        ariaLabel={lastPageLabel}
-                                        title={lastPageLabel}
-                                        onClick={onLastPage}
-                                    >
-                                        <span class="svg-icon"></span>
-                                    </Button>
-                                {/if}
-                            </div>
-                        </div>
-                    {:else}
-                        {@render footer?.()}
-                    {/if}
-                </div>
-            {/if}
+            {@render dialogBody()}
         </Dialog.Content>
     </Dialog.Portal>
 </Dialog.Root>
@@ -315,6 +352,39 @@
         max-height: 100%;
     }
 
+    /* フッター上パネル: フッターの上端までを覆う（キーボード表示でフッターが隠れると全高） */
+    /*
+     * 中身の高さだけのパネル: フッターの上端に付けて上へ伸ばし、収まらなければ上端で止めて中でスクロールする。
+     * 上の領域は overlay が暗くするので、パネルの上端には境界線を引く
+     */
+    :global(.dialog.dialog-above-footer.dialog-fit-content) {
+        top: auto;
+        max-height: calc(100% - max(0px, calc(var(--footer-height) + var(--footer-bottom))));
+        border-top: 1px solid var(--border-hr);
+    }
+
+    :global(.dialog-overlay.dialog-above-footer) {
+        bottom: max(0px, calc(var(--footer-height) + var(--footer-bottom)));
+    }
+
+    :global(.dialog.dialog-above-footer) {
+        top: 0;
+        bottom: max(0px, calc(var(--footer-height) + var(--footer-bottom)));
+        translate: -50% 0;
+        width: 100%;
+        /* エディターやフッターと同じ最大幅 */
+        max-width: 800px;
+        min-width: 0;
+        height: auto;
+        max-height: none;
+        /*
+         * フッターが見えたままなので、パネルを開いたまま設定などの通常ダイアログを開ける。
+         * 通常ダイアログの overlay（100）と同じ層に置き、後から開いたダイアログの
+         * overlay が DOM 順でパネルを覆うようにする。
+         */
+        z-index: calc(100 + var(--bits-dialog-depth, 0) * 2);
+    }
+
     :global(.dialog:focus) {
         outline: none;
     }
@@ -331,6 +401,13 @@
 
     :global(.dialog.dialog-container-layout) .dialog-content {
         max-height: calc(100% - 50px);
+    }
+
+    /* フッター上パネル: 中身がパネルの高さいっぱいに広がり、その中でスクロールする */
+    :global(.dialog.dialog-above-footer) .dialog-content {
+        flex: 1;
+        min-height: 0;
+        max-height: none;
     }
 
     .dialog-footer {

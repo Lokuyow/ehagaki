@@ -190,7 +190,7 @@ for (const width of [360, 280]) test(`a saturated notification page loads more f
     await page.locator('.notification-btn').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.locator('.notification-load-more')).toBeEnabled();
-    await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
+    await page.locator('.notification-btn').click();
     await expect(dialog).toHaveCount(0);
     await page.waitForFunction(() => !history.state?.modalId);
     const requestCount = await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').notificationRequests().length);
@@ -282,7 +282,8 @@ test('reply parent missing state offers retry and closing clears expansion', asy
     expect(await requests()).toBe(1);
     await entry.getByRole('button', { name: '再試行', exact: true }).click();
     await expect.poll(requests).toBe(2);
-    await page.getByRole('button', { name: '閉じる', exact: true }).click();
+    await page.locator('.notification-btn').click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.locator('.notification-btn').click();
     await expect(entry.getByRole('button', { name: '返信先を見る', exact: true })).toHaveAttribute('aria-expanded', 'false');
 });
@@ -296,19 +297,19 @@ test('a delayed content module leaves the 280px shell closable and reopens safel
     await frame.locator('.notification-btn').click();
     const dialog = frame.getByRole('dialog');
     await expect(dialog.locator('.notification-opening-placeholder')).toBeVisible();
-    const hostHeight = await frame.locator('body').evaluate(node => node.ownerDocument.documentElement.clientHeight);
     const bounds = (await dialog.boundingBox())!;
     const hostBounds = (await page.locator('iframe').boundingBox())!;
+    const footerBounds = (await frame.locator('.footer-bar').boundingBox())!;
     expect(bounds.y - hostBounds.y).toBeCloseTo(0, 0);
-    expect(bounds.height).toBeCloseTo(hostHeight, 0);
-    const closeButton = dialog.locator('.modal-close');
-    await expect(closeButton).toBeVisible();
-    const closeBounds = (await closeButton.boundingBox())!;
-    expect(closeBounds.y + closeBounds.height).toBeCloseTo(bounds.y + bounds.height, 0);
+    // The panel covers everything above the footer and leaves the footer usable.
+    expect(bounds.y + bounds.height).toBeCloseTo(footerBounds.y, 0);
+    await expect(dialog.locator('.modal-close')).toHaveCount(0);
     expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('notification-skeleton-280.png') });
-    await dialog.getByRole('button', { name: '閉じる', exact: true }).first().click();
+    await expect(frame.locator('.notification-btn')).toHaveAttribute('aria-pressed', 'true');
+    await frame.locator('.notification-btn').click();
     await expect(dialog).toHaveCount(0);
+    await expect(frame.locator('.notification-btn')).toHaveAttribute('aria-pressed', 'false');
     await frame.locator('.notification-btn').click();
     await expect(dialog.locator('.notification-opening-placeholder')).toBeVisible();
     release();
@@ -323,7 +324,8 @@ test('opening shows a noninteractive skeleton until local data renders without w
     const dialog = page.getByRole('dialog');
     const bounds = (await dialog.boundingBox())!;
     expect(bounds.y).toBeCloseTo(0, 0);
-    expect(bounds.height).toBeCloseTo(844, 0);
+    // The panel ends at the top of the footer, which stays visible below it.
+    expect(bounds.y + bounds.height).toBeCloseTo((await page.locator('.footer-bar').boundingBox())!.y, 0);
     await expect(dialog.locator('.notification-opening-placeholder')).toBeVisible();
     await expect(dialog.getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
     await expect(dialog.locator('.notification-viewport')).toHaveAttribute('aria-busy', 'true');
@@ -349,7 +351,7 @@ for (const mode of ['empty', 'fail']) test(`opening exits the skeleton for local
     await expect(dialog.locator('.notification-opening-placeholder')).toHaveCount(0);
     await expect(dialog.locator('.notification-viewport')).toHaveAttribute('aria-busy', 'false');
     expect(await dialog.evaluate(node => getComputedStyle(node).animationName)).toBe('none');
-    await dialog.getByRole('button', { name: '閉じる', exact: true }).first().click();
+    await page.locator('.notification-btn').click();
     await expect(dialog).toHaveCount(0);
 });
 
@@ -440,7 +442,7 @@ test('opening, scrolling and reopening never read or fetch post replies or react
         await dialog.locator('.notification-entry').last().scrollIntoViewIfNeeded();
         await expect(dialog.getByRole('button', { name: /返信 .*件を表示|リアクション .*件を表示/ })).toHaveCount(0);
         await expect(dialog.getByText('関連イベントを取得できませんでした', { exact: true })).toHaveCount(0);
-        await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
+        await page.locator('.notification-btn').click();
         await expect(dialog).toHaveCount(0);
     }
     expect(await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').relatedActivity())).toEqual({ childReads: 0, repairs: 0 });
@@ -487,12 +489,13 @@ test('notification headers omit labels and times and identify reposts and replie
     await expect(replyCard).toHaveCSS('border-inline-start-width', '0px');
     await expect(replyCard).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await page.screenshot({ path: info.outputPath('notification-headers-360.png') });
-    await expect(dialog.getByRole('button', { name: '閉じる', exact: true })).toHaveCount(1);
-    const bottomClose = dialog.locator('.modal-close');
-    await expect(bottomClose).toBeVisible();
-    const closeBounds = (await bottomClose.boundingBox())!;
-    expect(closeBounds.y + closeBounds.height).toBeCloseTo(844, 0);
-    await bottomClose.click();
+    await expect(dialog.getByRole('button', { name: '閉じる', exact: true })).toHaveCount(0);
+    const panelBounds = (await dialog.boundingBox())!;
+    const footerBounds = (await page.locator('.footer-bar').boundingBox())!;
+    expect(panelBounds.y + panelBounds.height).toBeCloseTo(footerBounds.y, 0);
+    expect(footerBounds.y + footerBounds.height).toBeCloseTo(844, 0);
+    // The footer toggle closes the panel and keeps focus on itself.
+    await page.locator('.notification-btn').click();
     await expect(dialog).toHaveCount(0);
     await expect(page.locator('.notification-btn')).toBeFocused();
 });
@@ -772,7 +775,7 @@ for (const width of [360, 280]) test(`combines reposts and reactions in one targ
     await expect(dialog.locator('.notification-entry').first()).toHaveAttribute('data-notification-target', await combined.getAttribute('data-notification-target') as string);
     expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath(`combined-${width}.png`) });
-    await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
+    await content.locator('.notification-btn').click();
     await content.locator('body').evaluate(node => Reflect.get(node.ownerDocument.defaultView!, '__NOTIFICATIONS__').replay());
     await content.locator('.notification-btn').click();
     await expect(combined.locator('.notification-reposter')).toHaveCount(2);
@@ -825,7 +828,7 @@ for (const width of [360, 280]) test(`live receiving keeps the head and shares o
     await api('live');
     await expect(dialog.getByText('Live notification 1', { exact: true })).toHaveCount(1);
     expect(await dialog.locator('.dialog-content').evaluate(node => node.scrollTop)).toBe(0);
-    await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
+    await content.locator('.notification-btn').click();
     expect(await api('count')).toBe(1);
     await api('live');
     await expect(content.locator('.notification-badge')).toBeVisible();
@@ -1170,7 +1173,7 @@ test('notification controls reflow in a 280px embedded viewport with both shortc
     await expectContainedActorAvatar(embedded.getByRole('dialog'));
     expect(await embedded.getByRole('dialog').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('notifications-280.png') });
-    await embedded.getByRole('dialog').getByRole('button', { name: '閉じる', exact: true }).first().click();
+    await embedded.locator('.notification-btn').click();
     await expect(embedded.getByRole('dialog')).toHaveCount(0);
 });
 
@@ -1192,7 +1195,7 @@ test('read state survives reloads and is shared across tabs, while hidden dialog
         document.dispatchEvent(new Event('visibilitychange'));
     });
     await expect.poll(() => page.evaluate(() => (window as any).__NOTIFICATIONS__.unread())).toBe(false);
-    await page.getByRole('dialog').getByRole('button', { name: '閉じる', exact: true }).first().click();
+    await page.locator('.notification-btn').click();
     const second = await context.newPage(); await second.goto(url);
     await expect(second.getByRole('button', { name: '通知', exact: true })).toBeVisible();
     await second.evaluate(() => (window as any).__NOTIFICATIONS__.add());
@@ -1231,7 +1234,7 @@ test('opening notifications clears unread saved beyond the first local page with
     await expect.poll(() => page.evaluate(() => (window as any).__NOTIFICATIONS__.unread())).toBe(false);
     expect(await page.evaluate(() => (window as any).__NOTIFICATIONS__.requests()
         .flat().some((filter: { since?: number }) => filter.since === 0))).toBe(false);
-    await page.getByRole('dialog').getByRole('button', { name: '閉じる', exact: true }).first().click();
+    await page.locator('.notification-btn').click();
     await page.reload();
     await expect(page.getByRole('button', { name: '通知', exact: true })).toBeVisible();
     expect(await page.evaluate(() => (window as any).__NOTIFICATIONS__.count())).toBe(106);
@@ -1376,7 +1379,8 @@ test('cold notification target appears before the deletion response and is hidde
     await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').releaseDeletion());
     await expect(target).toHaveCount(0);
     await expect(dialog.getByText('元の投稿を表示できません', { exact: true })).toBeVisible();
-    await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
+    await page.locator('.notification-btn').click();
+    await expect(dialog).toHaveCount(0);
     await page.getByRole('button', { name: '通知', exact: true }).click();
     await expect(dialog.getByText('元の投稿を表示できません', { exact: true })).toBeVisible();
     await expect(target).toHaveCount(0);

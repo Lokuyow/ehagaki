@@ -64,7 +64,7 @@ test.describe('history opening presentation', () => {
             }
             expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
             await expect(dialog.locator('.history-tab-viewport')).toHaveAttribute('aria-busy', 'true');
-            await expect(dialog.getByRole('button', { name: '閉じる', exact: true })).toBeEnabled();
+            await expect(page.getByTestId('history-launch')).toBeEnabled();
             await dialog.evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
             await page.screenshot({ path: testInfo.outputPath(`opening-${tab}-pending.png`) });
             release();
@@ -100,7 +100,7 @@ test.describe('history opening presentation', () => {
         await expect(dialog.getByText('Opening fixture post', { exact: true })).toBeVisible();
         expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
         const entry = await page.evaluate(() => history.state?.modalId);
-        await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
+        await page.getByTestId('history-launch').click();
         await expect(dialog).toHaveCount(0);
         await page.waitForFunction(id => history.state?.modalId !== id, entry);
         await expect(page.getByTestId('history-launch')).toBeFocused();
@@ -1246,7 +1246,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         await expect(page.getByRole('button', { name: '保存済みの古い投稿を表示' })).toBeVisible();
         expect(await page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.olderRequests.length)).toBe(0);
         await page.screenshot({ path: testInfo.outputPath('citrine-restored-history.png') });
-        await page.getByRole('button', { name: '閉じる', exact: true }).click();
+        await page.getByTestId('post-history-toggle').click();
         await page.getByTestId('post-history-reopen').click();
         await expect.poll(async () => (await historyEventIds(page)).at(-1)).toBe(ids[309]);
         await page.reload();
@@ -1609,7 +1609,7 @@ test.describe('PostHistoryDialog Playwright', () => {
             await scrollHistoryToBottom(page);
             await expect(fetchButton).toBeVisible();
             await expect.poll(() => page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.olderRequests.length)).toBe(5);
-            await page.getByRole('button', { name: '閉じる', exact: true }).click();
+            await page.getByTestId('post-history-toggle').click();
             await page.getByTestId('post-history-reopen').click();
             await expect.poll(async () => (await rows()).at(-1)).toBe(ids[309]);
             // Reopening retries the automatic fetch at the local end when the
@@ -1628,7 +1628,7 @@ test.describe('PostHistoryDialog Playwright', () => {
             }
             await expect.poll(() => page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.olderRequests.length)).toBe(0);
 
-            await page.getByRole('button', { name: '閉じる', exact: true }).click();
+            await page.getByTestId('post-history-toggle').click();
             const localPostId = await page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.postLocal());
             await page.getByTestId('post-history-reopen').click();
             await expect.poll(rows).toEqual([localPostId, ...expectedIds.slice(0, 49)]);
@@ -2963,7 +2963,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         await page.getByRole('searchbox', { name: '検索' }).fill('alpha');
         await page.waitForFunction(() => (window as HarnessWindow).__POST_HISTORY_SEARCH_SCAN_GATE__?.entered);
         await expectVisiblePostCount(page, 25);
-        await page.getByRole('button', { name: '閉じる', exact: true }).click();
+        await page.getByTestId('post-history-toggle').click();
         await expect(page.getByTestId('post-history-mounted')).toHaveCount(0);
         await page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_SEARCH_SCAN_GATE__?.release?.());
         await page.waitForFunction(() => (window as HarnessWindow).__POST_HISTORY_SEARCH_SCAN_GATE__?.finished);
@@ -2990,7 +2990,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         await expectVisiblePostCount(page, harness.matchingPosts);
 
         await expect(page.getByTestId('post-history-mounted')).toHaveCount(1);
-        await page.getByRole('button', { name: '閉じる', exact: true }).click();
+        await page.getByTestId('post-history-toggle').click();
         await expect(page.locator('.post-history-dialog')).toHaveCount(0);
         await expect(page.getByTestId('post-history-mounted')).toHaveCount(0);
 

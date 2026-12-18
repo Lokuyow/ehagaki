@@ -1652,6 +1652,9 @@ test("layers Web Component user, default, and forced colors across updates and r
             base: localStorage.getItem(`${storagePrefix}baseColor`),
         };
 
+        // Close the settings panel with its footer toggle so the next composers start without an open panel.
+        settingsButton.click();
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
         first.remove();
         const second = await create({ accent: "#ABCDEF", base: "#CDEFAB" });
         const restoredColors = readColors(second);
@@ -2523,7 +2526,9 @@ test("keeps authenticated profile and post history dialogs inside the component"
         return profile;
     });
 
-    await profileDialog.locator(".modal-close").click();
+    // The profile panel has no close button; the footer profile toggle closes it.
+    await expect(profileDialog.locator(".modal-close")).toHaveCount(0);
+    await profileButton.click();
     await expect(profileDialog).toBeHidden();
     const historyButton = composer.locator(".post-history-btn");
     await expect(historyButton).toBeVisible();
@@ -2532,7 +2537,8 @@ test("keeps authenticated profile and post history dialogs inside the component"
     await expect(historyDialog).toBeVisible();
     await expect(dialogOverlay).toBeVisible();
     await expect(historyDialog.locator(".post-history-container")).toBeVisible();
-    await expect(historyDialog.locator(".dialog-footer")).toBeVisible();
+    await expect(historyDialog.locator(".dialog-footer")).toHaveCount(0);
+    await expect(historyButton).toHaveAttribute("aria-pressed", "true");
     const history = await composer.evaluate((element) => {
         const overlayRoot = element.shadowRoot!.querySelector<HTMLElement>(".ehagaki-web-component-overlays")!;
         const rect = (element: Element | null) => {
@@ -2543,7 +2549,7 @@ test("keeps authenticated profile and post history dialogs inside the component"
         const historyDialog = overlayRoot.querySelector<HTMLElement>(".post-history-dialog");
         const historyOverlay = overlayRoot.querySelector<HTMLElement>(".dialog-overlay");
         const historyList = overlayRoot.querySelector<HTMLElement>(".post-history-container");
-        const historyFooter = overlayRoot.querySelector<HTMLElement>(".dialog-footer");
+        const historyFooter = element.shadowRoot!.querySelector<HTMLElement>(".footer-bar");
         const history = {
             dialog: rect(historyDialog),
             overlay: rect(historyOverlay),
@@ -2554,8 +2560,10 @@ test("keeps authenticated profile and post history dialogs inside the component"
         };
         return history;
     });
-    await historyDialog.locator(".modal-close").click();
+    // The footer history toggle closes the panel.
+    await historyButton.click();
     await expect(historyDialog).toBeHidden();
+    await expect(historyButton).toHaveAttribute("aria-pressed", "false");
 
     const result = {
         component: await composer.evaluate((element) => {
@@ -2581,8 +2589,9 @@ test("keeps authenticated profile and post history dialogs inside the component"
         expect(surface!.bottom).toBeLessThanOrEqual(component.bottom + 1);
     }
     expect(result.history.dialog!.top).toBeCloseTo(component.top, 0);
-    expect(result.history.dialog!.bottom).toBeCloseTo(component.bottom, 0);
+    // The panel stops at the app footer, which stays at the bottom of the component.
     expect(result.history.footer!.bottom).toBeCloseTo(component.bottom, 0);
+    expect(result.history.dialog!.bottom).toBeCloseTo(result.history.footer!.top, 0);
     expect(result.history.list!.bottom).toBeCloseTo(result.history.footer!.top, 0);
     expect(result.history.listScrollHeight).toBeLessThanOrEqual(result.history.listClientHeight + 1);
     // The History preference is runtime-local and stays inside the component Storage namespace.
@@ -2595,14 +2604,10 @@ test("keeps authenticated profile and post history dialogs inside the component"
     expect(await page.evaluate(() => localStorage.getItem("historyActiveTab"))).toBeNull();
     await composer.evaluate(element => { (element as HTMLElement).style.width = "320px"; });
     expect(await historyDialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-    const closeMask = await historyDialog.locator(".dialog-footer .xmark-icon").evaluate(node => getComputedStyle(node).maskImage);
-    const closeAsset = closeMask.match(/url\(["']?([^"')]+)["']?\)/)?.[1];
-    expect(closeAsset).toBeTruthy();
-    expect(new URL(closeAsset!).origin).toBe(componentOrigin);
-    expect((await page.request.get(closeAsset!)).ok(), closeAsset).toBe(true);
     await expect(historyDialog.locator(".media-management .loading-placeholder")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("history-media-full-320.png") });
-    await historyDialog.getByRole("button", { name: /^(閉じる|Close)$/ }).click();
+    await historyButton.click();
+    await expect(historyDialog).toBeHidden();
     await composer.locator(".post-history-btn").click();
     await expect(composer.locator(".post-history-dialog").getByRole("tab", { name: /^(メディア|Media)$/ })).toHaveAttribute("aria-selected", "true");
     await expect(composer.locator(".post-history-container")).toHaveCount(0);
@@ -2768,7 +2773,8 @@ test("keeps a large Web Component post history list scrolling above its footer",
         }
         const overlayRoot = shadow.querySelector<HTMLElement>('.ehagaki-web-component-overlays')!;
         const list = overlayRoot.querySelector<HTMLElement>(".post-history-container")!;
-        const footer = overlayRoot.querySelector<HTMLElement>(".dialog-footer")!;
+        // The panel stops above the app footer, which stays visible below it.
+        const footer = shadow.querySelector<HTMLElement>(".footer-bar")!;
         const dialog = overlayRoot.querySelector<HTMLElement>(".post-history-dialog")!;
         const overlay = overlayRoot.querySelector<HTMLElement>(".dialog-overlay")!;
         const componentRect = composer.getBoundingClientRect();
@@ -2811,7 +2817,7 @@ test("keeps a large Web Component post history list scrolling above its footer",
         expect(surface.bottom).toBeLessThanOrEqual(component.bottom + 1);
     }
     expect(result.beforeScroll.dialog.top).toBeCloseTo(component.top, 0);
-    expect(result.beforeScroll.dialog.bottom).toBeCloseTo(component.bottom, 0);
+    expect(result.beforeScroll.dialog.bottom).toBeCloseTo(result.beforeScroll.footer.top, 0);
     expect(result.beforeScroll.list.bottom).toBeLessThanOrEqual(result.beforeScroll.footer.top + 1);
     expect(result.beforeScroll.footer.bottom).toBeCloseTo(component.bottom, 0);
     expect(result.afterScroll.scrollTop).toBeGreaterThan(0);
@@ -3269,4 +3275,48 @@ test("Full Web Component contains compact quote and reply pair pills at 320px", 
         expect(rect.notification).toEqual({ width: 24, height: 24 });
         expect(rect.iconGap).toBe(2);
     }
+});
+
+test("toggles and switches Web Component footer panels with real pointer clicks", async ({ page }) => {
+    await page.goto(hostOrigin);
+    await page.evaluate(async ({ componentStoragePrefix, testPubkeyHex }) => {
+        window.nostr = {
+            getPublicKey: async () => testPubkeyHex,
+            signEvent: async (event: any) => ({ ...event, id: "44".repeat(32), sig: "55".repeat(64) }),
+        };
+        localStorage.setItem(
+            `${componentStoragePrefix}nostr-accounts`,
+            JSON.stringify([{ pubkeyHex: testPubkeyHex, type: "nip07", addedAt: 1 }]),
+        );
+        localStorage.setItem(`${componentStoragePrefix}nostr-active-account`, testPubkeyHex);
+        await import(`${window.__componentOrigin}/ehagaki-composer.js`);
+        const composer = document.createElement("ehagaki-composer") as HTMLElement & { whenReady(): Promise<void> };
+        composer.style.width = "360px";
+        composer.style.height = "520px";
+        document.body.append(composer);
+        await composer.whenReady();
+    }, { componentStoragePrefix, testPubkeyHex });
+    const composer = page.locator("ehagaki-composer");
+    const historyButton = composer.locator("button.post-history-btn");
+    const settingsButton = composer.locator("button.settings-btn");
+    const history = composer.locator(".post-history-dialog");
+    const settings = composer.locator(".settings-dialog");
+
+    // A pointer press on the footer toggle reaches bits-ui retargeted to the shadow host;
+    // the panel must still treat it as a footer press and close only through the toggle.
+    await historyButton.click();
+    await expect(history).toBeVisible();
+    await expect(historyButton).toHaveAttribute("aria-pressed", "true");
+    await historyButton.click();
+    await expect(history).toHaveCount(0);
+    await expect(historyButton).toHaveAttribute("aria-pressed", "false");
+
+    await historyButton.click();
+    await expect(history).toBeVisible();
+    await settingsButton.click();
+    await expect(settings).toBeVisible();
+    await expect(history).toHaveCount(0);
+    await expect(settingsButton).toHaveAttribute("aria-pressed", "true");
+    await settingsButton.click();
+    await expect(settings).toHaveCount(0);
 });

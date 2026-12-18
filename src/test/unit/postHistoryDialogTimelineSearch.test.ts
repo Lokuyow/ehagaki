@@ -1356,7 +1356,7 @@ describe('PostHistoryDialog timeline search', () => {
             expect(repositoryMock.getVisibleChunkAroundEventId).toHaveBeenCalledTimes(1);
         });
 
-        await fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+        await fireEvent.keyDown(document, { key: 'Escape' });
         await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
         targetWindow.resolve([target]);
         await Promise.resolve();
@@ -1588,7 +1588,7 @@ describe('PostHistoryDialog timeline search', () => {
             expect(screen.getByText('reopen 検索結果 2')).toBeTruthy();
         });
 
-        await fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+        await fireEvent.keyDown(document, { key: 'Escape' });
         await waitFor(() => {
             expect(onClose).toHaveBeenCalledTimes(1);
         });
@@ -1679,7 +1679,7 @@ describe('PostHistoryDialog timeline search', () => {
             savedAt: 101,
         });
 
-        await fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+        await fireEvent.keyDown(document, { key: 'Escape' });
 
         expect(readPostHistoryDialogScrollState({
             pubkeyHex: PUBKEY_HEX,

@@ -50,6 +50,7 @@
     let owner = $state(getPublicKey(ownerKey));
     let ready = $state(false);
     let historyOpen = $state(query.get("source") !== "target");
+    let historyRef = $state<{ requestClose(restoreFocus?: boolean): boolean } | null>(null);
     let targetOpen = $state(query.get("source") === "target");
     let saved = $state<{ revision: number; eventIds: string[] } | null>(null);
     let allowTarget = !query.has("missing");
@@ -317,7 +318,11 @@
 {#if ready}
     <button onclick={() => { targetOpen = false; historyOpen = true; }}>Open history</button>
     <button onclick={() => { historyOpen = false; targetOpen = true; }}>Open target</button>
-    <PostHistoryDialog show={historyOpen} onClose={() => historyOpen = false} pubkeyHex={owner} rxNostr={rx}
+    <!-- The app closes the history panel from its footer toggle; the harness footer does the same. -->
+    <div class="harness-footer" data-app-footer>
+        <button onclick={() => historyRef?.requestClose()}>Close history</button>
+    </div>
+    <PostHistoryDialog bind:this={historyRef} show={historyOpen} onClose={() => historyOpen = false} pubkeyHex={owner} rxNostr={rx}
         {relayConfig} authoredSelfPostSave={saved}
         onReplyPost={post => { replyId = post.eventId; }} onQuotePost={post => { quoteId = post.eventId; }}
         onReactionPost={post => { reactionId = post.eventId; return true; }}
@@ -328,3 +333,6 @@
         onRepostPost={execute} repostPending={operation.pending} onRetryRepostSave={operation.retrySave}
         repostSaveFailure={operation.saveFailure} />
 {/if}
+<style>
+    .harness-footer { position: fixed; inset: auto 0 0 0; height: var(--footer-height); display: flex; align-items: center; justify-content: center; }
+</style>

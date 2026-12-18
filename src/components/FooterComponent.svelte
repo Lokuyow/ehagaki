@@ -1,6 +1,7 @@
 <script lang="ts">
     import FooterInfoDisplay from "./FooterMiddleDisplay.svelte";
     import Button from "./Button.svelte";
+    import FooterPanelToggle from "./FooterPanelToggle.svelte";
     import FooterSettingShortcutButton from "./FooterSettingShortcutButton.svelte";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
@@ -22,12 +23,21 @@
         isSwitchingAccount: boolean;
         profilePending?: boolean;
         swNeedRefresh: boolean;
-        onShowLoginDialog: () => void;
         onPreloadPostHistoryDialog?: () => void;
-        onOpenPostHistoryDialog: (trigger?: HTMLElement) => void;
-        onOpenNotificationDialog?: (trigger: HTMLElement) => void;
-        onOpenSettingsDialog: () => void;
-        onOpenLogoutDialog: () => void;
+        /*
+         * フッター上パネルの開閉状態（フッターのトグル表示に使う）と、各ボタンの押下。
+         * onToggle の open は押下後に望む状態、trigger はボタン要素。
+         */
+        loginOpen?: boolean;
+        profileOpen?: boolean;
+        postHistoryOpen?: boolean;
+        notificationOpen?: boolean;
+        settingsOpen?: boolean;
+        onToggleLogin: (open: boolean, trigger: HTMLElement | null) => void;
+        onToggleProfile: (open: boolean, trigger: HTMLElement | null) => void;
+        onTogglePostHistory: (open: boolean, trigger: HTMLElement | null) => void;
+        onToggleNotification?: (open: boolean, trigger: HTMLElement | null) => void;
+        onToggleSettings: (open: boolean, trigger: HTMLElement | null) => void;
     }
 
     let {
@@ -36,12 +46,17 @@
         isSwitchingAccount,
         profilePending = false,
         swNeedRefresh,
-        onShowLoginDialog,
         onPreloadPostHistoryDialog = undefined,
-        onOpenPostHistoryDialog,
-        onOpenNotificationDialog,
-        onOpenSettingsDialog,
-        onOpenLogoutDialog,
+        loginOpen = false,
+        profileOpen = false,
+        postHistoryOpen = false,
+        notificationOpen = false,
+        settingsOpen = false,
+        onToggleLogin,
+        onToggleProfile,
+        onTogglePostHistory,
+        onToggleNotification,
+        onToggleSettings,
     }: Props = $props();
 
     let compact = $state(false);
@@ -105,14 +120,14 @@
 </script>
 
 {#snippet notificationShortcut()}
-    {#if isAuthenticated && onOpenNotificationDialog}
-        <Button variant="default" shape="circle" contentLayout="icon" className="notification-btn footer-setting-shortcut-button"
-            onClick={(event) => onOpenNotificationDialog?.(event.currentTarget as HTMLElement)}
+    {#if isAuthenticated && onToggleNotification}
+        <FooterPanelToggle pressed={notificationOpen} onToggle={onToggleNotification}
+            shape="circle" contentLayout="icon" className="notification-btn footer-setting-shortcut-button"
             ariaLabel={$_(notificationStore.hasUnread ? "notifications.openUnread" : "notifications.open")}>
             <div class="notification-icon svg-icon" aria-hidden="true"
                 style:mask-image={`url("${resolveAppAssetUrl('icons/notifications_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg')}")`}></div>
             {#if notificationStore.hasUnread}<span class="notification-badge" aria-hidden="true"></span>{/if}
-        </Button>
+        </FooterPanelToggle>
     {/if}
 {/snippet}
 
@@ -124,7 +139,7 @@
     {/if}
 {/snippet}
 
-<div class="footer-bar" class:compact {@attach observeFooter}>
+<div class="footer-bar" class:compact data-app-footer {@attach observeFooter}>
     {#if isSwitchingAccount}
         <Button
             variant="default"
@@ -141,11 +156,11 @@
             />
         </Button>
     {:else if !isAuthInitialized}
-        <Button
-            variant="default"
+        <FooterPanelToggle
+            pressed={profileOpen}
+            onToggle={onToggleProfile}
             shape="circle"
             className="profile-display loading"
-            onClick={onOpenLogoutDialog}
             ariaLabel={$_("profileDialog.title")}
         >
             <LoadingPlaceholder
@@ -153,13 +168,13 @@
                 variant="spinner"
                 loaderSize={24}
             />
-        </Button>
+        </FooterPanelToggle>
     {:else if isAuthenticated && isLoadingProfile}
-        <Button
-            variant="default"
+        <FooterPanelToggle
+            pressed={profileOpen}
+            onToggle={onToggleProfile}
             shape="circle"
             className="profile-display loading"
-            onClick={onOpenLogoutDialog}
             ariaLabel={profileLabel}
         >
             <LoadingPlaceholder
@@ -168,13 +183,13 @@
                 loaderSize={24}
             />
             {@render publicKeyBadge()}
-        </Button>
+        </FooterPanelToggle>
     {:else if isAuthenticated && profileLoaded}
-        <Button
-            variant="default"
+        <FooterPanelToggle
+            pressed={profileOpen}
+            onToggle={onToggleProfile}
             shape="circle"
             className="profile-display"
-            onClick={onOpenLogoutDialog}
             ariaLabel={profileLabel}
         >
             <ProfileAvatar
@@ -191,18 +206,19 @@
                 onLoadingStatusChange={handleAvatarLoadingStatusChange}
             />
             {@render publicKeyBadge()}
-        </Button>
+        </FooterPanelToggle>
     {:else if !isLoadingProfile && !isAuthenticated}
-        <Button
+        <FooterPanelToggle
+            pressed={loginOpen}
+            onToggle={onToggleLogin}
             className="login-btn"
             variant="primary"
             shape="pill"
             contentLayout="iconText"
-            onClick={onShowLoginDialog}
         >
             <div class="login-icon svg-icon"></div>
             <span class="btn-text">{$_("app.login")}</span>
-        </Button>
+        </FooterPanelToggle>
     {/if}
 
     <FooterInfoDisplay>
@@ -219,19 +235,14 @@
                     {/if}
                 {/if}
                 {#if isAuthenticated}
-                    <Button
-                        variant="default"
-                        shape="pill"
-                        contentLayout="icon"
-                        className="post-history-btn"
+                    <FooterPanelToggle pressed={postHistoryOpen} onToggle={onTogglePostHistory}
+                        shape="pill" contentLayout="icon" className="post-history-btn"
                         onmouseenter={handlePostHistoryIntent}
                         onfocus={handlePostHistoryIntent}
                         onpointerdown={handlePostHistoryIntent}
-                        onClick={(event) => onOpenPostHistoryDialog(event.currentTarget as HTMLElement)}
-                        ariaLabel={$_("postHistory.open")}
-                    >
+                        ariaLabel={$_("postHistory.open")}>
                         <div class="post-history-icon svg-icon" aria-hidden="true"></div>
-                    </Button>
+                    </FooterPanelToggle>
                 {/if}
                 {#if footerSettingShortcutsStore.value.right}
                     {#if footerSettingShortcutsStore.value.right === 'notifications'}
@@ -244,19 +255,19 @@
         {/snippet}
     </FooterInfoDisplay>
 
-    <Button
-        variant="default"
+    <FooterPanelToggle
+        pressed={settingsOpen}
+        onToggle={onToggleSettings}
         shape="circle"
         contentLayout="icon"
         className="settings-btn {swNeedRefresh ? 'has-update' : ''}"
-        onClick={onOpenSettingsDialog}
         ariaLabel={settingsButtonAriaLabel}
     >
         <div class="settings-icon svg-icon" aria-hidden="true"></div>
         {#if swNeedRefresh}
             <div class="update-indicator"></div>
         {/if}
-    </Button>
+    </FooterPanelToggle>
 </div>
 
 <style>
@@ -309,6 +320,27 @@
     }
     .post-history-icon {
         mask-image: url("/icons/history_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+    }
+    /* 開いているパネルのボタン: bits-ui Toggle の data-state="on" でボタンの下に線を出す */
+    :global(.footer-bar button.footer-panel-toggle) {
+        position: relative;
+        overflow: visible;
+    }
+    /* ログインボタンは主ボタンの色を保ち、下の線だけで開いていることを示す */
+    :global(.footer-bar button.footer-panel-toggle[data-state="on"]:not(.login-btn)) {
+        --btn-bg: var(--dialog-bg);
+        background-color: var(--dialog-bg);
+    }
+    :global(.footer-bar button.footer-panel-toggle[data-state="on"])::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        bottom: -6px;
+        translate: -50% 0;
+        width: min(2rem, 60%);
+        height: 3px;
+        background: var(--theme);
+        pointer-events: none;
     }
     .footer-setting-controls {
         display: flex;

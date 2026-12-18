@@ -37,6 +37,23 @@ describe('UnlockDialog', () => {
         return { input, form: input.closest('form') as HTMLFormElement, onUnlock, onUseAnotherMethod };
     }
 
+    it('is a page above the footer, closed from outside with requestClose instead of a close button', () => {
+        const account = createAccount();
+        const onClose = vi.fn();
+        const view = render(UnlockDialog, {
+            props: {
+                show: true, pubkeyHex: account.pubkey, mode: 'password', onClose,
+                onUnlock: vi.fn(), onUseAnotherMethod: vi.fn(),
+            },
+        });
+
+        expect(document.body.querySelector('.unlock-dialog.dialog-above-footer.dialog-fit-content')).toBeTruthy();
+        expect(document.body.querySelector('.panel-page-title')?.textContent).toBe('ロック解除');
+        expect(screen.queryByRole('button', { name: '閉じる' })).toBeNull();
+        expect(view.component.requestClose()).toBe(true);
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
     it('passes the password as typed and shows a wrong password', async () => {
         const account = createAccount();
         const { input, form, onUnlock } = renderDialog('password', account.pubkey, vi.fn().mockResolvedValue('wrong_password'));

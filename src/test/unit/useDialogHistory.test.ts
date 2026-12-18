@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import DialogHistoryHarness from "../mocks/DialogHistoryHarness.svelte";
+import DialogHistorySwitchHarness from "../mocks/DialogHistorySwitchHarness.svelte";
+import { resetDialogHistoryHandoffForTest } from "../../lib/hooks/useDialogHistory.svelte";
 
 async function openHarness(onHistoryClose: () => void | boolean) {
     render(DialogHistoryHarness, {
@@ -25,6 +27,7 @@ async function goBackAndWaitForPopState(): Promise<void> {
 describe("useDialogHistory", () => {
     beforeEach(() => {
         history.replaceState({ testBase: true }, "", window.location.href);
+        resetDialogHistoryHandoffForTest();
     });
 
     it("open時にmodal IDを追加し、close拒否時は同じIDを復元してopenを維持する", async () => {
@@ -79,5 +82,53 @@ describe("useDialogHistory", () => {
 
         expect(screen.getByTestId("open-state").textContent).toBe("closed");
         expect(history.state?.testBase).toBe(true);
+    });
+
+    it.each([
+        ["閉じる側が先", false],
+        ["開く側が先", true],
+    ] as const)("別ダイアログへ切り替えると履歴エントリを引き継ぎ、戻る1回で閉じる（%s）", async (_label, openNextFirst) => {
+        render(DialogHistorySwitchHarness, { props: { openNextFirst } });
+        await fireEvent.click(screen.getByRole("button", { name: "open-a" }));
+        await waitFor(() => expect(screen.getByTestId("panel").textContent).toBe("a"));
+        const firstModalId = history.state?.modalId;
+        const lengthAfterOpen = history.length;
+        const back = vi.spyOn(history, "back");
+
+        await fireEvent.click(screen.getByRole("button", { name: "switch-b" }));
+        await waitFor(() => expect(screen.getByTestId("panel").textContent).toBe("b"));
+
+        expect(back).not.toHaveBeenCalled();
+        back.mockRestore();
+        expect(history.length).toBe(lengthAfterOpen);
+        expect(typeof history.state?.modalId).toBe("string");
+        expect(history.state?.modalId).not.toBe(firstModalId);
+
+        await goBackAndWaitForPopState();
+
+        await waitFor(() => expect(screen.queryByTestId("panel")).toBeNull());
+        expect(history.state?.testBase).toBe(true);
+    });
+
+    it("下位エントリを積んだダイアログから切り替えても、戻る1回で閉じて元のstateまで戻る", async () => {
+        render(DialogHistorySwitchHarness, { props: { fromSubEntry: true } });
+        await fireEvent.click(screen.getByRole("button", { name: "open-a" }));
+        await waitFor(() => expect(history.state?.dialogSubEntry).toBe(true));
+        const back = vi.spyOn(history, "back");
+        const go = vi.spyOn(history, "go");
+
+        await fireEvent.click(screen.getByRole("button", { name: "switch-b" }));
+        await waitFor(() => expect(screen.getByTestId("panel").textContent).toBe("b"));
+
+        expect(back).not.toHaveBeenCalled();
+        expect(go).not.toHaveBeenCalled();
+        back.mockRestore();
+        go.mockRestore();
+        expect(typeof history.state?.modalId).toBe("string");
+
+        // B を閉じると A の残したエントリに着くので、自動でもう 1 つ戻る
+        await goBackAndWaitForPopState();
+        await waitFor(() => expect(screen.queryByTestId("panel")).toBeNull());
+        await waitFor(() => expect(history.state?.testBase).toBe(true));
     });
 });
