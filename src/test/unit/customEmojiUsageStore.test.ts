@@ -68,4 +68,31 @@ describe("customEmojiUsageStore", () => {
         });
         expect(customEmojiUsageStore.items).toEqual(items);
     });
+
+    it("reports which pubkey the loaded items belong to", async () => {
+        let resolveB!: (items: CustomEmojiUsageItem[]) => void;
+        const repository = {
+            getUsageHistory: vi.fn((pubkey: string) =>
+                pubkey === "pubkey-a"
+                    ? Promise.resolve([createUsageItem("blobcat")])
+                    : new Promise<CustomEmojiUsageItem[]>((resolve) => {
+                        resolveB = resolve;
+                    })),
+        };
+
+        expect(customEmojiUsageStore.loadedPubkey).toBeNull();
+        await customEmojiUsageStore.load({ pubkey: "pubkey-a", repository });
+        expect(customEmojiUsageStore.loadedPubkey).toBe("pubkey-a");
+
+        const loadB = customEmojiUsageStore.load({ pubkey: "pubkey-b", repository });
+        expect(customEmojiUsageStore.loading).toBe(true);
+        expect(customEmojiUsageStore.loadedPubkey).toBe("pubkey-a");
+
+        resolveB([createUsageItem("party")]);
+        await loadB;
+        expect(customEmojiUsageStore.loadedPubkey).toBe("pubkey-b");
+
+        await customEmojiUsageStore.load({ pubkey: null, repository });
+        expect(customEmojiUsageStore.loadedPubkey).toBeNull();
+    });
 });

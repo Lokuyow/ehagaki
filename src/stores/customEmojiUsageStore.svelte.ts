@@ -8,6 +8,7 @@ import type { CustomEmojiUsageRepository } from "../lib/storage/customEmojiUsage
 let items = $state<CustomEmojiUsageItem[]>([]);
 let loading = $state(false);
 let error = $state<string | null>(null);
+let loadedPubkey = $state<string | null>(null);
 let activePubkey: string | null = null;
 
 async function getDefaultRepository(): Promise<CustomEmojiUsageRepository> {
@@ -25,6 +26,10 @@ export const customEmojiUsageStore = {
     get error() {
         return error;
     },
+    /** The pubkey whose history `items` currently holds (null before any load). */
+    get loadedPubkey() {
+        return loadedPubkey;
+    },
 
     async load(params: {
         pubkey?: string | null;
@@ -36,6 +41,7 @@ export const customEmojiUsageStore = {
             loading = false;
             error = null;
             activePubkey = null;
+            loadedPubkey = null;
             return;
         }
 
@@ -52,11 +58,13 @@ export const customEmojiUsageStore = {
             );
             if (activePubkey === pubkey) {
                 items = nextItems;
+                loadedPubkey = pubkey;
             }
         } catch {
             if (activePubkey === pubkey) {
                 error = "customEmoji.usage_load_failed";
                 items = [];
+                loadedPubkey = pubkey;
             }
         } finally {
             if (activePubkey === pubkey) {
@@ -81,6 +89,7 @@ export const customEmojiUsageStore = {
             const nextItems = await repository.recordUse(pubkey, params.emoji);
             if (activePubkey === pubkey) {
                 items = nextItems;
+                loadedPubkey = pubkey;
             }
         } catch {
             if (activePubkey === pubkey) {
@@ -93,6 +102,7 @@ export const customEmojiUsageStore = {
         items = [];
         loading = false;
         error = null;
+        loadedPubkey = null;
         activePubkey = null;
     },
 };

@@ -43,6 +43,11 @@
         open?: boolean;
         maxHeight?: number | null;
         customEmojiUsageItems?: CustomEmojiUsageItem[];
+        /**
+         * Whether `customEmojiUsageItems` is the finished history for `pubkey`.
+         * While false, the open picker keeps following the items.
+         */
+        customEmojiUsageReady?: boolean;
         onSelect?: (emoji: CustomEmojiSelection) => void;
         onMoveCaretLeft?: () => void;
         onMoveCaretRight?: () => void;
@@ -58,6 +63,7 @@
         open = false,
         maxHeight = null,
         customEmojiUsageItems = [],
+        customEmojiUsageReady = true,
         onSelect,
         onMoveCaretLeft,
         onMoveCaretRight,
@@ -85,6 +91,16 @@
     let previousSearch: string | undefined = undefined;
     let previousPubkey: string | null | undefined = undefined;
     const requestedImageCacheUrls = new Set<string>();
+    // Recent/frequent sections show the usage history captured when the picker
+    // opens, so selections made while it is open reorder them only on reopen.
+    // If the history for the current account is not ready when the picker opens
+    // (or the account changes), keep following it until it is ready, then stay
+    // fixed even if the history is reloaded later. Selecting an emoji in the
+    // picker also fixes the sections so they never move under the pointer.
+    let displayedUsageItems = $state.raw<CustomEmojiUsageItem[]>([]);
+    let previousUsageOpen = false;
+    let previousUsagePubkey: string | null | undefined = undefined;
+    let usageSnapshotSettled = false;
 
     let items = $derived(hostCustomEmojiItems ?? customEmojiStore.items);
     let loading = $derived(hostCustomEmojiItems === undefined && customEmojiStore.loading);
@@ -94,7 +110,7 @@
         return items.filter((item) => item.shortcodeLower.includes(query));
     });
     let showUsageSections = $derived(
-        search.trim().length === 0 && customEmojiUsageItems.length > 0,
+        search.trim().length === 0 && displayedUsageItems.length > 0,
     );
     let columnCount = $derived(
         Math.max(1, Math.floor(pickerWidth / CUSTOM_EMOJI_GRID_CELL_SIZE)),
@@ -103,10 +119,10 @@
         getCustomEmojiUsageDisplayLimit(columnCount),
     );
     let visibleRecentItems = $derived(
-        customEmojiUsageItems.slice(0, recentDisplayLimit),
+        displayedUsageItems.slice(0, recentDisplayLimit),
     );
     let visibleFrequentItems = $derived(
-        [...customEmojiUsageItems]
+        [...displayedUsageItems]
             .sort(sortCustomEmojiUsageByFrequency)
             .slice(0, recentDisplayLimit),
     );
@@ -267,6 +283,31 @@
         };
     });
 
+    $effect.pre(() => {
+        const currentOpen = open;
+        const currentPubkey = pubkey;
+        const currentItems = customEmojiUsageItems;
+        const currentReady = customEmojiUsageReady;
+        const startsSnapshot =
+            currentOpen &&
+            (!previousUsageOpen || currentPubkey !== previousUsagePubkey);
+
+        previousUsageOpen = currentOpen;
+        previousUsagePubkey = currentPubkey;
+
+        if (!currentOpen) {
+            usageSnapshotSettled = false;
+            return;
+        }
+        if (startsSnapshot) {
+            usageSnapshotSettled = false;
+        }
+        if (usageSnapshotSettled) return;
+
+        displayedUsageItems = $state.snapshot(currentItems);
+        usageSnapshotSettled = currentReady;
+    });
+
     $effect(() => {
         const currentOpen = open;
         const currentRxNostr = rxNostr;
@@ -378,6 +419,7 @@
     });
 
     function selectEmoji(emoji: CustomEmojiSelection): void {
+        usageSnapshotSettled = true;
         onSelect?.(emoji);
     }
 
