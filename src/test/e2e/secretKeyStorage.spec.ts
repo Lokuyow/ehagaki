@@ -139,8 +139,11 @@ test('the login button reopens the unlock dialog, which offers another method', 
 
     await page.reload();
     await expect(unlockDialog(page)).toBeVisible({ timeout: 15000 });
-    await unlockDialog(page).getByRole('button', { name: '閉じる' }).click();
+    // ロック解除はフッターの上のページで、フッターのログインボタンで閉じる
+    await expect(page.locator('.login-btn')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('.login-btn').click();
     await expect(unlockDialog(page)).toBeHidden();
+    await expect(page.locator('.login-btn')).toHaveAttribute('aria-pressed', 'false');
 
     await page.locator('.login-btn').click();
     await expect(unlockDialog(page)).toBeVisible();

@@ -94,7 +94,7 @@ describe('FooterComponent', () => {
                 isAuthInitialized: true,
                 isSwitchingAccount: false,
                 swNeedRefresh: false,
-                onShowLoginDialog: vi.fn(),
+                onToggleLogin: vi.fn(),
                 onPreloadPostHistoryDialog: vi.fn(),
                 onTogglePostHistory: vi.fn(),
                 onToggleSettings: vi.fn(),
@@ -206,6 +206,22 @@ describe('FooterComponent', () => {
 
         expect(onToggleProfile).toHaveBeenCalledExactlyOnceWith(false, profile);
         expect(onToggleSettings).toHaveBeenCalledExactlyOnceWith(false, settings);
+    });
+
+    it('未ログインのログインボタンはログインページの開閉トグルになる', async () => {
+        const onToggleLogin = vi.fn();
+        isLoadingProfileStore.set(false);
+        const view = renderFooter({ isAuthenticated: false, onToggleLogin });
+
+        const login = view.container.querySelector('button.login-btn') as HTMLButtonElement;
+        expect(login.getAttribute('aria-pressed')).toBe('false');
+        await fireEvent.click(login);
+        expect(onToggleLogin).toHaveBeenCalledExactlyOnceWith(true, login);
+
+        await view.rerender({ loginOpen: true });
+        expect(login.getAttribute('aria-pressed')).toBe('true');
+        await fireEvent.click(login);
+        expect(onToggleLogin).toHaveBeenLastCalledWith(false, login);
     });
 
     it('フッターにパネルの外側判定用の目印を付ける', () => {

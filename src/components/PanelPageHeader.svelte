@@ -2,6 +2,8 @@
     /**
      * フッター上パネルをページとして見せるときの見出し行（設定のカテゴリ見出しと同じ形）。
      * onBack を渡すと左端に戻るボタンを置く。
+     * heading: パネル内の小ページ（設定のカテゴリなど）で、題がダイアログ名と別のときは
+     * 見出しとして支援技術に伝える
      */
     import { _ } from "svelte-i18n";
     import Button from "./Button.svelte";
@@ -10,9 +12,10 @@
         title: string;
         onBack?: () => void;
         backLabel?: string;
+        heading?: boolean;
     }
 
-    let { title, onBack, backLabel }: Props = $props();
+    let { title, onBack, backLabel, heading = false }: Props = $props();
 </script>
 
 <header class="panel-page-header" class:has-back={!!onBack}>
@@ -28,8 +31,12 @@
             <span class="panel-page-back-icon svg-icon" aria-hidden="true"></span>
         </Button>
     {/if}
-    <!-- 支援技術には DialogWrapper の Dialog.Title が同じ名前で伝わるので、見出しを重ねない -->
-    <div class="panel-page-title" aria-hidden="true">{title}</div>
+    {#if heading}
+        <h2 class="panel-page-title">{title}</h2>
+    {:else}
+        <!-- 支援技術には DialogWrapper の Dialog.Title が同じ名前で伝わるので、見出しを重ねない -->
+        <div class="panel-page-title" aria-hidden="true">{title}</div>
+    {/if}
 </header>
 
 <style>

@@ -1,9 +1,7 @@
 <script lang="ts">
     import { _ } from "svelte-i18n";
-    import { Dialog } from "bits-ui";
     import { PublicKeyState } from "../lib/keyManager.svelte";
     import type { SecretKeyLoginOptions } from "../lib/appAuthLoginController";
-    import Button from "./Button.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
     import PanelPageHeader from "./PanelPageHeader.svelte";
     import LoginParentClientSection from "./login/LoginParentClientSection.svelte";
@@ -156,23 +154,6 @@
     </div>
 {/if}
 
-<!-- アカウント追加はフッターの上のパネルで、フッターのプロフィールボタンで閉じる -->
-{#snippet closeFooter()}
-    <Dialog.Close>
-        {#snippet child({ props })}
-            <Button
-                {...props}
-                className="modal-close"
-                disabled={nosskeyBusy}
-                shape="square"
-                ariaLabel={$_("global.close")}
-            >
-                <div class="xmark-icon svg-icon" aria-hidden="true"></div>
-            </Button>
-        {/snippet}
-    </Dialog.Close>
-{/snippet}
-
 <DialogWrapper
     bind:open={show}
     onOpenChange={(open) => !open && handleClose()}
@@ -189,29 +170,29 @@
           ? $_("loginDialog.hint_input_secret")
           : $_("loginDialog.login_methods_hint")}
     contentClass="login-dialog"
-    placement={isAddAccountMode ? "above-footer" : "default"}
+    placement="above-footer"
     panelHeight="content"
-    footerVariant={isAddAccountMode ? "default" : "close-button"}
-    footer={isAddAccountMode ? undefined : closeFooter}
 >
+    <!--
+        フッターの上に中身の高さだけ伸びるページ。閉じるのはフッターのログイン（アカウント追加は
+        プロフィール）ボタン。見出し行と、広いときは 2 列の本文
+    -->
     {#if isAddAccountMode}
-        <!-- アカウント追加はフッター上のページ。見出し行と、広いときは 2 列の本文 -->
         <PanelPageHeader
             title={$_("loginDialog.add_account_title")}
             {onBack}
             backLabel={$_("loginDialog.back_to_profile")}
         />
     {:else}
-        <div class="login-dialog-header" aria-hidden="true">
-            <div class="login-dialog-heading">{$_("app.login")}</div>
-            <div class="login-dialog-subtitle">{$_("loginDialog.login_methods_hint")}</div>
-        </div>
+        <PanelPageHeader title={$_("app.login")} />
     {/if}
 
-    <div class="login-body" class:login-page={isAddAccountMode}>
-    {#if isAddAccountMode}
-        <p class="login-page-hint">{$_("loginDialog.add_account_hint")}</p>
-    {/if}
+    <div class="login-body login-page">
+    <p class="login-page-hint">
+        {isAddAccountMode
+            ? $_("loginDialog.add_account_hint")
+            : $_("loginDialog.login_methods_hint")}
+    </p>
     <div class="login-columns" class:has-key-section={localNsecAuthEnabled || publicKeyAuthEnabled}>
     <div class="login-method-list">
     <fieldset class="existing-login-methods" disabled={nosskeyBusy}>
@@ -287,24 +268,8 @@
 <style>
     .existing-login-methods { display: contents; }
 
-    .login-dialog-header {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        width: 100%;
-        margin-bottom: 16px;
-        text-align: center;
-    }
 
-    .login-dialog-heading {
-        font-size: 1.4rem;
-        font-weight: 700;
-    }
 
-    .login-dialog-subtitle {
-        color: var(--text-light);
-        font-size: 0.9rem;
-    }
 
     .login-method-list {
         display: flex;
@@ -361,9 +326,6 @@
         font-size: 0.95rem;
     }
 
-    .xmark-icon {
-        mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-    }
 
     :global(.login-dialog form) {
         width: 100%;
@@ -510,7 +472,7 @@
         width: 100%;
     }
 
-    /* アカウント追加のページ: 余白は自分で持ち、見出し行をパネルの端まで広げる */
+    /* ログインのページ: 余白は自分で持ち、見出し行をパネルの端まで広げる */
     :global(.login-dialog.dialog-above-footer .dialog-content) {
         align-items: stretch;
         padding: 0;

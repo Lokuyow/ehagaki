@@ -91,11 +91,16 @@ describe('LoginDialog', () => {
         ).toBeTruthy();
     });
 
-    it('通常のログインは下部の閉じるボタンを持つ全画面ダイアログのまま', () => {
-        render(LoginDialog, { props: defaultProps });
+    it('通常のログインもフッターの上のページで、閉じるボタンや戻るボタンを持たない', () => {
+        const onClose = vi.fn();
+        const view = render(LoginDialog, { props: { ...defaultProps, onClose } });
 
-        expect(screen.getByRole('button', { name: '閉じる' })).toBeTruthy();
-        expect(document.body.querySelector('.login-dialog.dialog-above-footer')).toBeNull();
+        expect(document.body.querySelector('.login-dialog.dialog-above-footer.dialog-fit-content')).toBeTruthy();
+        expect(document.body.querySelector('.panel-page-title')?.textContent).toBe('ログイン');
+        expect(screen.queryByRole('button', { name: '閉じる' })).toBeNull();
+        expect(document.body.querySelector('.panel-page-back-button')).toBeNull();
+        expect(view.component.requestClose()).toBe(true);
+        expect(onClose).toHaveBeenCalledTimes(1);
     });
 
     it('アカウント追加はフッターの上のパネルで、閉じるボタンを持たず requestClose で閉じる', () => {
@@ -119,12 +124,6 @@ describe('LoginDialog', () => {
         expect(document.body.querySelector('.panel-page-title')?.textContent).toBe('アカウントを追加');
         await fireEvent.click(screen.getByRole('button', { name: 'プロフィールに戻る' }));
         expect(onBack).toHaveBeenCalledTimes(1);
-    });
-
-    it('通常のログインはページの見出しを持たない', () => {
-        render(LoginDialog, { props: defaultProps });
-
-        expect(document.body.querySelector('.panel-page-header')).toBeNull();
     });
 
     it('Nosskey の処理中はアカウント追加パネルを閉じない', () => {

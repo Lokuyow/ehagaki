@@ -23,16 +23,17 @@
         isSwitchingAccount: boolean;
         profilePending?: boolean;
         swNeedRefresh: boolean;
-        onShowLoginDialog: () => void;
         onPreloadPostHistoryDialog?: () => void;
         /*
          * フッター上パネルの開閉状態（フッターのトグル表示に使う）と、各ボタンの押下。
          * onToggle の open は押下後に望む状態、trigger はボタン要素。
          */
+        loginOpen?: boolean;
         profileOpen?: boolean;
         postHistoryOpen?: boolean;
         notificationOpen?: boolean;
         settingsOpen?: boolean;
+        onToggleLogin: (open: boolean, trigger: HTMLElement | null) => void;
         onToggleProfile: (open: boolean, trigger: HTMLElement | null) => void;
         onTogglePostHistory: (open: boolean, trigger: HTMLElement | null) => void;
         onToggleNotification?: (open: boolean, trigger: HTMLElement | null) => void;
@@ -45,12 +46,13 @@
         isSwitchingAccount,
         profilePending = false,
         swNeedRefresh,
-        onShowLoginDialog,
         onPreloadPostHistoryDialog = undefined,
+        loginOpen = false,
         profileOpen = false,
         postHistoryOpen = false,
         notificationOpen = false,
         settingsOpen = false,
+        onToggleLogin,
         onToggleProfile,
         onTogglePostHistory,
         onToggleNotification,
@@ -206,16 +208,17 @@
             {@render publicKeyBadge()}
         </FooterPanelToggle>
     {:else if !isLoadingProfile && !isAuthenticated}
-        <Button
+        <FooterPanelToggle
+            pressed={loginOpen}
+            onToggle={onToggleLogin}
             className="login-btn"
             variant="primary"
             shape="pill"
             contentLayout="iconText"
-            onClick={onShowLoginDialog}
         >
             <div class="login-icon svg-icon"></div>
             <span class="btn-text">{$_("app.login")}</span>
-        </Button>
+        </FooterPanelToggle>
     {/if}
 
     <FooterInfoDisplay>
@@ -323,7 +326,8 @@
         position: relative;
         overflow: visible;
     }
-    :global(.footer-bar button.footer-panel-toggle[data-state="on"]) {
+    /* ログインボタンは主ボタンの色を保ち、下の線だけで開いていることを示す */
+    :global(.footer-bar button.footer-panel-toggle[data-state="on"]:not(.login-btn)) {
         --btn-bg: var(--dialog-bg);
         background-color: var(--dialog-bg);
     }

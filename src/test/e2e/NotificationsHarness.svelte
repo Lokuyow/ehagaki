@@ -316,7 +316,7 @@
     <p data-testid="applied">{applied}</p>
     {#if ready}
         <FooterComponent isAuthenticated={true} isAuthInitialized={true} isSwitchingAccount={false} swNeedRefresh={false}
-            onShowLoginDialog={() => {}} onTogglePostHistory={() => {}} onToggleSettings={() => {}} onToggleProfile={() => {}}
+            onToggleLogin={() => {}} onTogglePostHistory={() => {}} onToggleSettings={() => {}} onToggleProfile={() => {}}
             notificationOpen={open}
             onToggleNotification={(next, element) => { if (!next) { dialogRef?.requestClose(); return; } trigger = element; open = true; }} />
         {#if open}

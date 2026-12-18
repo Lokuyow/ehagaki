@@ -389,6 +389,8 @@
   let notificationDialogRef: FooterPanelRef | null = $state(null);
   let profileDialogRef: FooterPanelCloser | null = $state(null);
   let addAccountDialogRef: FooterPanelCloser | null = $state(null);
+  let loginDialogRef: FooterPanelCloser | null = $state(null);
+  let unlockDialogRef: FooterPanelCloser | null = $state(null);
   let settingsDialogRef: FooterPanelCloser | null = $state(null);
   let notificationReturnFocus = $state<HTMLElement | null>(null);
   let historyReturnFocus: HTMLElement | null = $state(null);
@@ -1040,10 +1042,17 @@
    * フッター上パネル（プロフィール・履歴・通知・設定）。フッターは見えたままで、
    * 各ボタンで開閉し、開いているパネルがあればそのまま別のパネルへ切り替える。
    */
-  /** addAccount はプロフィールから開くパネルで、フッターではプロフィールボタンが受け持つ */
-  type FooterPanelId = "profile" | "addAccount" | "postHistory" | "notifications" | "settings";
+  /**
+   * addAccount はプロフィールから開くパネルで、フッターではプロフィールボタンが受け持つ。
+   * login は未ログイン時のフッターのログインボタンが受け持つ。unlock（鍵のロック解除）は
+   * ログインの代わりに開くので、ログインボタン（ログイン中はプロフィールボタン）が受け持つ
+   */
+  type FooterPanelId =
+    | "login" | "unlock" | "profile" | "addAccount" | "postHistory" | "notifications" | "settings";
   type FooterPanelStore = { value: boolean; set(value: boolean): void };
   const footerPanels: Record<FooterPanelId, { store: FooterPanelStore; ref: () => FooterPanelCloser | null }> = {
+    login: { store: showLoginDialogStore, ref: () => loginDialogRef },
+    unlock: { store: showUnlockDialogStore, ref: () => unlockDialogRef },
     profile: { store: showLogoutDialogStore, ref: () => profileDialogRef },
     addAccount: { store: showAddAccountDialogStore, ref: () => addAccountDialogRef },
     postHistory: { store: showPostHistoryDialogStore, ref: () => postHistoryDialogRef },
@@ -1085,11 +1094,21 @@
     if (!closeOtherFooterPanels(id)) return;
     openPanel();
   }
+  function toggleLoginPanel(open: boolean): void {
+    if (!open) {
+      closeFooterPanel("login", true);
+      closeFooterPanel("unlock", true);
+      return;
+    }
+    // 秘密鍵が保護されているときは、ログインの代わりにロック解除のページを開く
+    toggleFooterPanel("login", open, openLoginOrUnlockDialog);
+  }
   function toggleProfilePanel(open: boolean): void {
     if (!open) {
-      // アカウント追加を開いているときも、プロフィールボタンで閉じる
+      // アカウント追加やロック解除を開いているときも、プロフィールボタンで閉じる
       closeFooterPanel("profile", true);
       closeFooterPanel("addAccount", true);
+      closeFooterPanel("unlock", true);
       return;
     }
     toggleFooterPanel("profile", open, logoutDialog.open);
@@ -1313,9 +1332,10 @@
     showUnlockDialogStore.set(false);
   }
 
+  /** ロック解除の「別の方法でログイン」: フッターのパネル切り替えと同じく、そのままログインへ */
   function openLoginAfterUnlockDialog(): void {
-    closeUnlockDialog();
-    setTimeout(() => loginDialog.open(), 50);
+    if (!closeOtherFooterPanels("login")) return;
+    loginDialog.open();
   }
 
   const getSecretKeyStorage = (pubkeyHex: string) => authService.getSecretKeyStorageMode(pubkeyHex);
@@ -2836,13 +2856,14 @@
         {isSwitchingAccount}
         swNeedRefresh={appRuntimeEnvironment.serviceWorkerEnabled &&
           ($swNeedRefresh || staleAssetReloadRequired)}
-        onShowLoginDialog={openLoginOrUnlockDialog}
+        loginOpen={showLoginDialogStore.value || showUnlockDialogStore.value}
+        onToggleLogin={toggleLoginPanel}
         onPreloadPostHistoryDialog={handlePreloadPostHistoryDialog}
         postHistoryOpen={showPostHistoryDialogStore.value}
         notificationOpen={showNotificationDialogStore.value}
         onToggleNotification={toggleNotificationPanel}
         onTogglePostHistory={togglePostHistoryPanel}
-        profileOpen={showLogoutDialogStore.value || showAddAccountDialogStore.value}
+        profileOpen={showLogoutDialogStore.value || showAddAccountDialogStore.value || showUnlockDialogStore.value}
         settingsOpen={showSettingsDialogStore.value}
         onToggleProfile={toggleProfilePanel}
         onToggleSettings={toggleSettingsPanel}
@@ -2876,6 +2897,7 @@
       {#if showUnlockDialogStore.value && unlockTarget && UnlockDialogComponent}
         {@const unlockProfile = accountProfileCacheStore.value.get(unlockTarget.pubkeyHex)}
         <UnlockDialogComponent
+          bind:this={unlockDialogRef}
           show={showUnlockDialogStore.value}
           pubkeyHex={unlockTarget.pubkeyHex}
           displayName={unlockProfile?.displayName || unlockProfile?.name || ""}
@@ -2891,6 +2913,7 @@
       {/if}
       {#if showLoginDialogStore.value && LoginDialogComponent}
         <LoginDialogComponent
+          bind:this={loginDialogRef}
           show={showLoginDialogStore.value}
           bind:secretKey
           onClose={handleLoginDialogClose}
