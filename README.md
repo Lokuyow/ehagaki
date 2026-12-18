@@ -156,6 +156,17 @@ https://lokuyow.github.io/ehagaki/?quote=nevent1...
 https://lokuyow.github.io/ehagaki/?quote=note1...
 ```
 
+`?target=` クエリにIDを付けてアクセスすると、そのIDを「宛先を指定」に入れた状態で起動します。プレビューを取得したあと、イベントIDなら返信・引用・リアクションなどを、プロフィールならメンションの挿入を、開いた人が選べます。`note1...` / `nevent1...` / `npub1...` / `nprofile1...` 形式に対応し、`nostr:` が付いていても受け付けます。
+
+```
+https://lokuyow.github.io/ehagaki/?target=nevent1...
+
+# nostr: 付きでも可
+https://lokuyow.github.io/ehagaki/?target=nostr:nevent1...
+```
+
+`reply` / `quote` / `channel` と同時に指定した場合は、それらが書式として有効な値なら優先し（チャンネルの取得に失敗した場合も `target` は使いません）、`target` では「宛先を指定」を開きません。初回の案内など、ほかのダイアログが開いているときは、閉じたあとに開きます。
+
 ## 埋め込み
 
 iframe、Full Web Component、Host-owned Composer Lite Web Componentの方式選択と最小例は、公式入口の [docs/EMBEDDING.md](docs/EMBEDDING.md) を参照してください。

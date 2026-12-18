@@ -10,6 +10,8 @@ import {
   getReplyQuoteFromEmbedPayload,
   getReplyQuoteFromUrlQuery,
   hasReplyQuoteQueryParam,
+  getComposerTargetInputFromUrlQuery,
+  hasComposerTargetQueryParam,
 } from '../../lib/urlQueryHandler';
 
 describe('urlQueryHandler', () => {
@@ -154,6 +156,23 @@ describe('urlQueryHandler', () => {
   });
 
   describe('cleanupAllQueryParams', () => {
+    it('targetパラメータを削除し、他のパラメータは保持する', () => {
+      const mockReplaceState = vi.fn();
+      // @ts-ignore
+      window.location = {
+        search: '?target=note1xxx&other=value',
+        pathname: '/test',
+      } as Location;
+      // @ts-ignore
+      window.history = {
+        replaceState: mockReplaceState,
+      } as History;
+
+      cleanupAllQueryParams();
+
+      expect(mockReplaceState).toHaveBeenCalledWith({}, '', '/test?other=value');
+    });
+
     it('contentパラメータを削除する', () => {
       const mockReplaceState = vi.fn();
       // @ts-ignore
@@ -271,6 +290,58 @@ describe('urlQueryHandler', () => {
       cleanupAllQueryParams();
 
       expect(mockReplaceState).toHaveBeenCalledWith({}, '', '/test?other=value');
+    });
+  });
+
+  describe('target query helpers', () => {
+    const eventId = 'a'.repeat(64);
+    const pubkey = 'b'.repeat(64);
+    const note = nip19.noteEncode(eventId);
+    const nevent = nip19.neventEncode({ id: eventId, relays: ['wss://relay.example.com'] });
+    const npub = nip19.npubEncode(pubkey);
+    const nprofile = nip19.nprofileEncode({ pubkey, relays: ['wss://relay.example.com'] });
+    const nsec = nip19.nsecEncode(new Uint8Array(32).fill(1));
+
+    function setSearch(search: string) {
+      // @ts-ignore
+      window.location = { search } as Location;
+    }
+
+    it('target パラメータの有無を判定できる', () => {
+      setSearch(`?target=${note}`);
+      expect(hasComposerTargetQueryParam()).toBe(true);
+      setSearch('?reply=note1xxx');
+      expect(hasComposerTargetQueryParam()).toBe(false);
+    });
+
+    it.each([
+      ['note', note],
+      ['nevent', nevent],
+      ['nostr: 付き note', `nostr:${note}`],
+      ['nostr: 付き nevent', `nostr:${nevent}`],
+      ['npub', npub],
+      ['nprofile', nprofile],
+      ['nostr: 付き nprofile', `nostr:${nprofile}`],
+    ])('%s をそのまま返す', (_label, value) => {
+      setSearch(`?target=${encodeURIComponent(value)}`);
+      expect(getComposerTargetInputFromUrlQuery()).toBe(value);
+    });
+
+    it('前後の空白を除く', () => {
+      setSearch(`?target=%20${note}%20`);
+      expect(getComposerTargetInputFromUrlQuery()).toBe(note);
+    });
+
+    it.each([
+      ['未指定', ''],
+      ['空', '?target='],
+      ['不正な文字列', '?target=hello'],
+      ['64桁hex', `?target=${eventId}`],
+      ['秘密鍵', `?target=${nsec}`],
+      ['nostr: 付き秘密鍵', `?target=nostr:${nsec}`],
+    ])('%s は null を返す', (_label, search) => {
+      setSearch(search);
+      expect(getComposerTargetInputFromUrlQuery()).toBeNull();
     });
   });
 

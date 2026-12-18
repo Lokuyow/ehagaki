@@ -222,6 +222,8 @@
     createComposerTargetApplyController,
     type ComposerEventTarget,
   } from "./lib/composerTargetApplyController";
+  import { createUrlComposerTargetLaunchController } from "./lib/urlComposerTargetLaunchController";
+  import { appModalBarrier } from "./stores/appModalBarrier.svelte";
   import { buildPostHistoryNevent } from "./lib/postHistoryNevent";
   import type { ComposerTargetAction } from "./lib/composerTargetUtils";
   import type { PostHistoryRecord } from "./lib/storage/ehagakiDb";
@@ -1035,6 +1037,50 @@
   const composerTargetDialog = createDialogVisibilityHandlers(
     showComposerTargetDialogStore,
   );
+  // `?target=` の ID を、起動処理（ロック中の鍵の解除案内と、起動中に届いた親ページの操作の反映を含む）とほかのモーダルが済んでから開く。
+  let urlComposerTargetStartupSettled = $state(false);
+  // dialogStore のダイアログに加え、App 側で開閉を持つモーダルと Nosskey の承認も見る。
+  function isAnyAppModalOpen(): boolean {
+    return isAnyDialogOpen()
+      || appModalBarrier.active
+      || customEmojiPickerOpen
+      || pollDialogOpen
+      || showLastAccountLogoutConfirm
+      || showStaleAssetReloadPrompt
+      || transientComponentLoadFailure !== null
+      || showReferenceImageFullscreen;
+  }
+  function isUrlComposerTargetLaunchBlocked(): boolean {
+    return !urlComposerTargetStartupSettled
+      || isSwitchingAccount
+      || isLoggingOut
+      || showTransitionOverlay
+      // 親クライアントのログイン待ちの間は、保留中の composer.setContext がまだ反映されていない。
+      || isLoadingParentClient
+      || isAnyAppModalOpen();
+  }
+  const urlComposerTargetLaunch = createUrlComposerTargetLaunchController({
+    isBlocked: isUrlComposerTargetLaunchBlocked,
+    hasComposerContext: () => hasDraftComposerContext || !!reactionComposerState.value,
+    hasPendingDialogHistoryEntry: () =>
+      appRuntimeEnvironment.historyEnabled
+      && typeof window !== "undefined"
+      && !!window.history.state?.modalId,
+    onceHistoryPop: (callback) => {
+      if (typeof window === "undefined") return () => {};
+      window.addEventListener("popstate", callback, { once: true });
+      return () => window.removeEventListener("popstate", callback);
+    },
+    open: (input) => {
+      notificationTargetInput = input;
+      composerTargetDialog.open();
+    },
+  });
+  $effect(() => {
+    isUrlComposerTargetLaunchBlocked();
+    untrack(() => urlComposerTargetLaunch.evaluate());
+  });
+  $effect(() => () => urlComposerTargetLaunch.dispose());
   const addAccountDialog = createDialogVisibilityHandlers(
     showAddAccountDialogStore,
   );
@@ -2133,6 +2179,7 @@
       consumeFirstVisitFlag,
       showWelcomeDialog: welcomeDialog.open,
       updateUrlQueryContentStore,
+      openComposerTargetInput: (input) => urlComposerTargetLaunch.setPending(input),
       applyChannelContextQuery: (query) => {
         channelContextApplyController.applyExternal({
           query,
@@ -2208,6 +2255,8 @@
       void flushPendingRemoteParentClientAndEmbedActions().finally(() => {
         void flushPendingReplyQuoteHydrationWhenRuntimeReady();
         appEmbedController.notifyComposerContextUpdatedIfChanged();
+        // 起動中に親ページから届いた composer.setContext を反映してから `?target=` を判定する。
+        urlComposerTargetStartupSettled = true;
       });
     });
 
@@ -2516,7 +2565,7 @@
           deliveryProgress={deliveryFeedback.mascot}
           onResetPostContent={handleResetPostContent}
           onShowDraftList={draftListDialog.open}
-          onChooseTarget={composerTargetDialog.open}
+          onChooseTarget={() => { urlComposerTargetLaunch.cancel(); composerTargetDialog.open(); }}
           canResetPostContent={hasDraftComposerContext || undefined}
           balloonMessage={showHeaderBalloonMessage
             ? balloon.finalMessage
@@ -2942,7 +2991,7 @@
           returnFocus={notificationReturnFocus} onClose={notificationDialog.close}
           onLoadFailure={handleAppComponentLoadFailure} isStaleAssetReloadRequired={() => staleAssetReloadRequired}
           onReplyPost={handlePostHistoryReply} onReactionPost={handlePostHistoryReaction} onZapPost={zapPostHandler}
-          onOpenTarget={(post) => { notificationTargetInput = buildPostHistoryNevent(post, []); composerTargetDialog.open(); }}
+          onOpenTarget={(post) => { urlComposerTargetLaunch.cancel(); notificationTargetInput = buildPostHistoryNevent(post, []); composerTargetDialog.open(); }}
           onQuotePost={handlePostHistoryQuote} onRepostPost={repostOperation.execute} repostPending={repostOperation.pending}
           repostSaveFailure={repostOperation.saveFailure} onRetryRepostSave={repostOperation.retrySave}
           reconcileDirectReplyCandidates={postHistoryInboundReplyReconciliation.reconcileDirectReplyCandidates} />
