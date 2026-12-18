@@ -1039,13 +1039,14 @@
     showPostHistoryDialogStore,
   );
   /*
-   * フッター上パネル（プロフィール・履歴・通知・設定）。フッターは見えたままで、
+   * フッター上パネル（ログイン・ロック解除・プロフィール・履歴・通知・設定）。フッターは見えたままで、
    * 各ボタンで開閉し、開いているパネルがあればそのまま別のパネルへ切り替える。
    */
   /**
    * addAccount はプロフィールから開くパネルで、フッターではプロフィールボタンが受け持つ。
    * login は未ログイン時のフッターのログインボタンが受け持つ。unlock（鍵のロック解除）は
-   * ログインの代わりに開くので、ログインボタン（ログイン中はプロフィールボタン）が受け持つ
+   * ログインの代わりに開くので、ログインボタン（ログイン中はプロフィールボタン）が受け持つ。
+   * ログイン中にロック解除の「別の方法でログイン」から開いたログインも、プロフィールボタンが受け持つ
    */
   type FooterPanelId =
     | "login" | "unlock" | "profile" | "addAccount" | "postHistory" | "notifications" | "settings";
@@ -1105,10 +1106,11 @@
   }
   function toggleProfilePanel(open: boolean): void {
     if (!open) {
-      // アカウント追加やロック解除を開いているときも、プロフィールボタンで閉じる
+      // アカウント追加・ロック解除・そこから開いたログインも、プロフィールボタンで閉じる
       closeFooterPanel("profile", true);
       closeFooterPanel("addAccount", true);
       closeFooterPanel("unlock", true);
+      closeFooterPanel("login", true);
       return;
     }
     toggleFooterPanel("profile", open, logoutDialog.open);
@@ -2863,7 +2865,10 @@
         notificationOpen={showNotificationDialogStore.value}
         onToggleNotification={toggleNotificationPanel}
         onTogglePostHistory={togglePostHistoryPanel}
-        profileOpen={showLogoutDialogStore.value || showAddAccountDialogStore.value || showUnlockDialogStore.value}
+        profileOpen={showLogoutDialogStore.value ||
+          showAddAccountDialogStore.value ||
+          showUnlockDialogStore.value ||
+          (isAuthenticated && showLoginDialogStore.value)}
         settingsOpen={showSettingsDialogStore.value}
         onToggleProfile={toggleProfilePanel}
         onToggleSettings={toggleSettingsPanel}

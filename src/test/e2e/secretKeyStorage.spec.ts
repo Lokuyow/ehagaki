@@ -202,6 +202,40 @@ test('switching to a locked account unlocks it first', async ({ page }) => {
         .toContain(locked.pubkey);
 });
 
+test('while signed in, the profile button closes the unlock page and the login opened from it', async ({ page }) => {
+    const locked = createAccount();
+    const plain = createAccount();
+    await setup(page);
+    await page.locator('.login-btn').click();
+    await login(page, locked.nsec, 'encrypted');
+    await account(page).click();
+    await page.locator('.add-account-btn').click();
+    await login(page, plain.nsec, 'plain');
+
+    await page.reload();
+    await expect(account(page)).toBeVisible({ timeout: 15000 });
+    const profileButton = page.locator('.footer-bar button.profile-display');
+    const switchToLocked = async () => {
+        await account(page).click();
+        await page.locator('.account-info-button').filter({ hasText: '暗号化して保存' }).click();
+        await expect(unlockDialog(page)).toBeVisible();
+    };
+
+    await switchToLocked();
+    await expect(profileButton).toHaveAttribute('aria-pressed', 'true');
+    await profileButton.click();
+    await expect(unlockDialog(page)).toBeHidden();
+    await expect(profileButton).toHaveAttribute('aria-pressed', 'false');
+
+    await switchToLocked();
+    await unlockDialog(page).getByRole('button', { name: '別の方法でログイン' }).click();
+    await expect(page.locator('.login-dialog')).toBeVisible();
+    await expect(profileButton).toHaveAttribute('aria-pressed', 'true');
+    await profileButton.click();
+    await expect(page.locator('.login-dialog')).toBeHidden();
+    await expect(profileButton).toHaveAttribute('aria-pressed', 'false');
+});
+
 async function openSecretKeySettings(page: Page) {
     await page.locator('.settings-btn').click();
     await expect(page.locator('.settings-dialog')).toBeVisible();
