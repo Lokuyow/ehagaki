@@ -247,6 +247,26 @@ export function resolveEventDisplayProfileRelayHints(
     });
 }
 
+/**
+ * Whether a draft's saved author name/picture belong to the author it displays now.
+ * Older drafts did not record the pubkey and saved the profile of `event.pubkey`,
+ * which for a zap receipt is the LNURL service, not the displayed sender.
+ */
+export function isDraftAuthorPresentationForDisplayAuthor(entry: {
+    authorPubkey: string | null;
+    authorPresentationPubkey?: string | null;
+    referencedEvent?: NostrEvent | null;
+}): boolean {
+    const isZapReceipt = isZapReceiptKind(entry.referencedEvent?.kind);
+    const displayAuthorPubkey = resolveReplyQuoteDisplayAuthorPubkey(entry);
+    // An invalid receipt has no sender to show a profile for.
+    if (isZapReceipt && !displayAuthorPubkey) return false;
+    if (entry.authorPresentationPubkey !== undefined) {
+        return entry.authorPresentationPubkey === displayAuthorPubkey;
+    }
+    return !isZapReceipt;
+}
+
 /** Display author pubkey for a reply/quote reference (falls back to authorHint only before hydration). */
 export function resolveReplyQuoteDisplayAuthorPubkey(reference: {
     authorPubkey: string | null;

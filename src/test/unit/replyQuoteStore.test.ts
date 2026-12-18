@@ -135,6 +135,66 @@ describe('replyQuoteStore', () => {
         cleanup();
     });
 
+    it('kind 9735 の下書きは zap 送信者のものと記録された表示名だけを復元する', async () => {
+        const { generateSecretKey, getPublicKey } = await import('nostr-tools');
+        const { signedZapReceipt, ZAP_SERVICE_PUBKEY } = await import('./fixtures/zapReceiptFixture');
+        const senderKey = generateSecretKey();
+        const senderPubkey = getPublicKey(senderKey);
+        const receipt = signedZapReceipt({ senderKey, recipient: 'b'.repeat(64), comment: 'thanks' });
+        const entry = (overrides: Record<string, unknown>) => ({
+            mode: 'quote' as const,
+            eventId: receipt.id,
+            relayHints: [],
+            authorPubkey: ZAP_SERVICE_PUBKEY,
+            authorDisplayName: 'Alby Zapper',
+            authorPicture: 'https://example.com/alby.png',
+            referencedEvent: receipt,
+            rootEventId: null,
+            rootRelayHint: null,
+            rootPubkey: null,
+            ...overrides,
+        });
+
+        restoreReplyQuote({ reply: null, quotes: [entry({})] });
+        expect(replyQuoteState.value.quotes[0]).toMatchObject({
+            authorDisplayName: null,
+            authorPicture: null,
+            authorPreviewPresentationSource: 'none',
+        });
+
+        restoreReplyQuote({
+            reply: null,
+            quotes: [entry({ authorDisplayName: 'Zap Sender', authorPresentationPubkey: senderPubkey })],
+        });
+        expect(replyQuoteState.value.quotes[0]).toMatchObject({
+            authorDisplayName: 'Zap Sender',
+            authorPreviewPresentationSource: 'draft',
+        });
+        expect(replyQuoteState.value.quotes[0]).not.toHaveProperty('authorPresentationPubkey');
+    });
+
+    it('記録のない非 zap の下書きは従来どおり表示名を復元する', () => {
+        restoreReplyQuote({
+            reply: null,
+            quotes: [{
+                mode: 'quote',
+                eventId: '44'.repeat(32),
+                relayHints: [],
+                authorPubkey: 'a'.repeat(64),
+                authorDisplayName: 'Alice',
+                referencedEvent: null,
+                rootEventId: null,
+                rootRelayHint: null,
+                rootPubkey: null,
+            }],
+        });
+
+        expect(replyQuoteState.value.quotes[0]).toMatchObject({
+            authorDisplayName: 'Alice',
+            authorPreviewPresentationSource: 'draft',
+        });
+    });
+
     it('古い下書きのquoteNotificationEnabled未指定はfalseで復元する', () => {
         restoreReplyQuote({
             reply: null,

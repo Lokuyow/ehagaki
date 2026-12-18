@@ -11,6 +11,7 @@ import type {
 } from './types';
 import { getDraftEffectiveChannelContext } from './draftChannelContext';
 import {
+    isDraftAuthorPresentationForDisplayAuthor,
     isZapReceiptKind,
     parseZapReceipt,
     resolveReplyQuoteDisplayAuthorPubkey,
@@ -68,7 +69,10 @@ function getReplyQuoteName(entry: DraftReplyQuoteEntryData): string {
     if (isZapReceiptKind(entry.referencedEvent?.kind) && !parseZapReceipt(entry.referencedEvent)) {
         return shortenIdentifier(entry.eventId);
     }
-    return entry.authorDisplayName?.trim()
+    const savedName = isDraftAuthorPresentationForDisplayAuthor(entry)
+        ? entry.authorDisplayName?.trim()
+        : null;
+    return savedName
         || formatPubkey(resolveReplyQuoteDisplayAuthorPubkey(entry))
         || shortenIdentifier(entry.eventId);
 }

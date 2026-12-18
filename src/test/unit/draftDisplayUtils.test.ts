@@ -237,6 +237,41 @@ describe('createDraftListDisplay', () => {
         expect(display.title).not.toContain(signerPrefix);
     });
 
+    it('kind 9735 drafts use a saved name only when it was saved for the zap sender', async () => {
+        const { generateSecretKey, getPublicKey } = await import('nostr-tools');
+        const { toNpub } = await import('../../lib/utils/nostrUtils');
+        const { signedZapReceipt, ZAP_SERVICE_PUBKEY } = await import('./fixtures/zapReceiptFixture');
+        const senderKey = generateSecretKey();
+        const senderPubkey = getPublicKey(senderKey);
+        const receipt = signedZapReceipt({ senderKey, recipient: 'b'.repeat(64), comment: 'Verified zap comment' });
+        const senderPrefix = `${toNpub(senderPubkey).slice(0, 12)}...${toNpub(senderPubkey).slice(-4)}`;
+        const zapReference = (overrides: Partial<DraftReplyQuoteEntryData>) => createReference('quote', {
+            eventId: receipt.id,
+            authorPubkey: ZAP_SERVICE_PUBKEY,
+            referencedEvent: receipt,
+            ...overrides,
+        });
+
+        const display = createDraftListDisplay({
+            id: 'draft-zap-presentation',
+            content: '<p></p>',
+            preview: '[引用]',
+            timestamp: 1,
+            replyQuoteData: {
+                reply: null,
+                quotes: [
+                    // Saved before the pubkey was recorded: the name is the LNURL service's.
+                    zapReference({ authorDisplayName: 'Alby Zapper' }),
+                    zapReference({ authorDisplayName: 'Zap Sender', authorPresentationPubkey: senderPubkey }),
+                    zapReference({ authorDisplayName: 'Other', authorPresentationPubkey: ZAP_SERVICE_PUBKEY }),
+                ],
+            },
+        }, labels, document);
+
+        expect(display.contexts.map((context) => context.name)).toEqual([senderPrefix, 'Zap Sender', senderPrefix]);
+        expect(display.title).not.toContain('Alby Zapper');
+    });
+
     it('invalid kind 9735 zap receipt falls back to eventId and hides LNURL signer and content', async () => {
         const { finalizeEvent } = await import('nostr-tools');
         const { toNpub } = await import('../../lib/utils/nostrUtils');

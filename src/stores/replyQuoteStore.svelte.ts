@@ -15,8 +15,7 @@ import { settingsStore } from './settingsStore.svelte';
 import { clearReactionTarget } from './reactionComposerStore.svelte';
 import type { EmbedPreloadedProfilePresentation } from '../lib/embedProtocol';
 import {
-    isZapReceiptKind,
-    parseZapReceipt,
+    isDraftAuthorPresentationForDisplayAuthor,
     resolveReplyQuoteDisplayAuthorPubkey,
 } from '../lib/zap/zapReceipt';
 
@@ -62,15 +61,19 @@ function createReplyQuoteState(params: {
 function createDraftEntryState(data: DraftReplyQuoteEntryData): ReplyQuoteState {
     const normalizePresentationValue = (value: unknown): string | null =>
         typeof value === 'string' && value.trim() ? value.trim() : null;
-    const isInvalidZapReceipt = isZapReceiptKind(data.referencedEvent?.kind)
-        && !parseZapReceipt(data.referencedEvent);
+    // The presentation pubkey is a draft-only field; the live state tracks its source instead.
+    const entry: DraftReplyQuoteEntryData = { ...data };
+    delete entry.authorPresentationPubkey;
+    const keepPresentation = isDraftAuthorPresentationForDisplayAuthor(data);
+    const authorDisplayName = keepPresentation ? normalizePresentationValue(data.authorDisplayName) : null;
+    const authorPicture = keepPresentation ? normalizePresentationValue(data.authorPicture) : null;
 
     return {
-        ...data,
+        ...entry,
         quoteNotificationEnabled: data.quoteNotificationEnabled === true,
-        authorDisplayName: isInvalidZapReceipt ? null : normalizePresentationValue(data.authorDisplayName),
-        authorPicture: isInvalidZapReceipt ? null : normalizePresentationValue(data.authorPicture),
-        authorPreviewPresentationSource: isInvalidZapReceipt ? 'none' : 'draft',
+        authorDisplayName,
+        authorPicture,
+        authorPreviewPresentationSource: keepPresentation ? 'draft' : 'none',
         replyNotificationRecipients: data.replyNotificationRecipients
             ? data.replyNotificationRecipients.map((recipient) => ({
                 ...recipient,
