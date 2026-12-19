@@ -96,6 +96,50 @@ describe('KeyStorage', () => {
         });
     });
 
+    describe('ncryptsec', () => {
+        const NCRYPTSEC = 'ncryptsec1' + 'q'.repeat(150);
+
+        it('loadFromStorage は ncryptsec を返さず、メモリにも入れない', () => {
+            mockLocalStorage.setItem('nostr-secret-key-pubkey', NCRYPTSEC);
+
+            expect(storage.loadFromStorage('pubkey')).toBeNull();
+            expect(mockSecretKeyStore.set).not.toHaveBeenCalled();
+        });
+
+        it('readStoredKey は ncryptsec を encrypted として返す', () => {
+            mockLocalStorage.setItem('nostr-secret-key-pubkey', NCRYPTSEC);
+
+            expect(storage.readStoredKey('pubkey')).toEqual({ status: 'encrypted', ncryptsec: NCRYPTSEC });
+        });
+    });
+
+    it('pubkey を指定した loadFromStorage は、メモリの鍵ではなくそのアカウントの保存キーを読む', () => {
+        mockSecretKeyStore.value = 'memory-key';
+        mockLocalStorage.setItem('nostr-secret-key-pubkey', 'saved-key');
+
+        expect(storage.loadFromStorage('pubkey')).toBe('saved-key');
+        expect(mockSecretKeyStore.set).toHaveBeenCalledWith('saved-key');
+    });
+
+    describe('removeFromStorage', () => {
+        it('アカウントの保存キーを消す', () => {
+            mockLocalStorage.setItem('nostr-secret-key-pubkey', 'saved-key');
+
+            storage.removeFromStorage('pubkey');
+
+            expect(mockLocalStorage.getItem('nostr-secret-key-pubkey')).toBeNull();
+        });
+
+        it('ストレージエラーを投げずに記録する', () => {
+            mockLocalStorage.removeItem = vi.fn(() => {
+                throw new Error('Storage error');
+            });
+
+            expect(() => storage.removeFromStorage('pubkey')).not.toThrow();
+            expect(mockConsole.error).toHaveBeenCalled();
+        });
+    });
+
     describe('readStoredKey', () => {
         it('指定アカウントの保存済みキーを秘密鍵ストアへ反映せずに読む', () => {
             mockLocalStorage.setItem('nostr-secret-key-test-pubkey', 'stored-key');

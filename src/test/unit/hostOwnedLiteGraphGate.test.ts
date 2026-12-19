@@ -82,18 +82,20 @@ describe("Web Component forbidden module patterns", () => {
         }
     });
 
-    it.each([
-        "packages/nostr-login-core/src/passkeyUnlock.ts",
-        "node_modules/@ehagaki/nostr-login-core/src/passkeyUnlock.ts",
-    ])("rejects the passkey unlock module %s from the Lite graph", (path) => {
+    it.each(["passkeyUnlock", "nip49", "keyStorage"].flatMap((name) => [
+        `packages/nostr-login-core/src/${name}.ts`,
+        `node_modules/@ehagaki/nostr-login-core/src/${name}.ts`,
+    ]))("rejects the secret-key module %s from the Lite graph", (path) => {
         for (const id of idsFor(path)) {
             expect(isLiteForbiddenModule(id), id).toBe(true);
         }
     });
 
     it("allows the side-effect-free login core modules in the Lite graph", () => {
-        for (const id of idsFor("packages/nostr-login-core/src/sessionLiveness.ts")) {
-            expect(isLiteForbiddenModule(id), id).toBe(false);
+        for (const name of ["sessionLiveness", "storageKeys"]) {
+            for (const id of idsFor(`packages/nostr-login-core/src/${name}.ts`)) {
+                expect(isLiteForbiddenModule(id), id).toBe(false);
+            }
         }
     });
 
