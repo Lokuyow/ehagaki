@@ -10,14 +10,11 @@ import {
     NIP46_REQUESTED_PERMS,
     normalizeSupportedNip46FinalRelay,
     sanitizeNip46NostrConnectRelays,
-} from '../../lib/nip46Service';
-import { EHAGAKI_NIP46_CLIENT_METADATA } from '../../lib/appNip46Service';
-import { createDeviceBoundClientKeyProtection } from '../../lib/nip46/clientKeyProtection';
-import { DECOMMISSIONED_RELAYS } from '../../lib/relayLists';
-import { createDeferred } from '../deferredTestUtils';
-import type { Nip46SessionData } from '../../lib/types';
-import { MockStorage } from '../helpers';
-import { expectConsoleCallsNotToContain } from '../logAssertions';
+} from '@ehagaki/nostr-login-core/nip46Service';
+import { createDeviceBoundClientKeyProtection } from '@ehagaki/nostr-login-core/nip46/clientKeyProtection';
+import { DECOMMISSIONED_RELAYS } from '@ehagaki/nostr-login-core/relayUrl';
+import type { Nip46SessionData } from '@ehagaki/nostr-login-core/nip46/types';
+import { createDeferred, expectConsoleCallsNotToContain, MockStorage } from './support';
 
 const TEST_USER_PUBKEY = 'b'.repeat(64);
 const TEST_RECONNECT_PUBKEY = 'c'.repeat(64);
@@ -323,7 +320,7 @@ describe('Nip46Service', () => {
     });
 
     beforeEach(async () => {
-        service = new Nip46Service({ clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA });
+        service = new Nip46Service({ clientMetadata: EXPECTED_NIP46_CLIENT_METADATA });
         mockStorage = new MockStorage();
         mockPool.ensureRelay.mockReset().mockResolvedValue({});
         mockPool.subscribe.mockReset();
@@ -2353,7 +2350,7 @@ describe('Nip46Service', () => {
                 relayResolution: 'client-initial-fallback',
             });
 
-            const restoredService = new Nip46Service({ clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA });
+            const restoredService = new Nip46Service({ clientMetadata: EXPECTED_NIP46_CLIENT_METADATA });
             const { BunkerSigner } = await import('nostr-tools/nip46');
             const reconnectSigner = {
                 sendRequest: vi.fn().mockImplementation((method: string) =>
@@ -2582,7 +2579,7 @@ describe('Nip46Service', () => {
                 databaseName: 'nip46-service-test-device-keys',
             });
             service = new Nip46Service({
-                clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
                 clientKeyProtection: protection,
             });
             await connectService({

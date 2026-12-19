@@ -126,7 +126,7 @@ describe('resolveNip46NostrConnectErrorDisplay', () => {
 
     it('maps every message nip46Service throws to a key present in both locales', async () => {
         const { resolveNip46NostrConnectErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
-        const { NIP46_ERROR_MESSAGES } = await import('../../lib/nip46ErrorMessages');
+        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
         const ja = new Set(flatten((await import('../../lib/i18n/ja.json')).default));
         const en = new Set(flatten((await import('../../lib/i18n/en.json')).default));
 
@@ -145,7 +145,7 @@ describe('resolveNip46NostrConnectErrorDisplay', () => {
 
     it('treats any relay connection failure detail as a connection failure', async () => {
         const { resolveNip46NostrConnectErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
-        const { formatNip46RelayConnectionFailure } = await import('../../lib/nip46ErrorMessages');
+        const { formatNip46RelayConnectionFailure } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
 
         expect(resolveNip46NostrConnectErrorDisplay(formatNip46RelayConnectionFailure('no reachable relays')))
             .toEqual({ kind: 'key', key: 'loginDialog.nostrconnect_connection_failed' });

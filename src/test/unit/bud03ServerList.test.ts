@@ -10,7 +10,7 @@ import {
     parseBud03ServerTags,
     publishBud03ServerList,
 } from "../../lib/upload/bud03ServerList";
-import { DECOMMISSIONED_RELAYS } from "../../lib/relayLists";
+import { DECOMMISSIONED_RELAYS } from "@ehagaki/nostr-login-core/relayUrl";
 import { fetchUploadRelayLists } from "../../lib/upload/relayUploadDestinationSync";
 
 vi.mock("@ehagaki/nostr-login-core/signedEventResult", async (importOriginal) => ({

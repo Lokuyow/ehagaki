@@ -10,6 +10,7 @@
     "./*": "./src/*.ts"
   },
   "peerDependencies": {
+    "ipaddr.js": "^2.5.0",
     "nostr-tools": "^2.25.2"
   }
 }

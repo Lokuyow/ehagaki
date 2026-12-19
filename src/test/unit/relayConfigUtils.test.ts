@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { RelayConfigUtils } from '../../lib/relayConfigUtils';
-import { DECOMMISSIONED_RELAYS } from '../../lib/relayLists';
+import { DECOMMISSIONED_RELAYS } from '@ehagaki/nostr-login-core/relayUrl';
 
 describe('RelayConfigUtils', () => {
     describe('normalizeExternalRelayUrl', () => {

@@ -1,7 +1,7 @@
 <script lang="ts">
     import { _ } from "svelte-i18n";
     import { Tabs } from "bits-ui";
-    import { BUNKER_REGEX } from "../../lib/nip46Service";
+    import { BUNKER_REGEX } from "@ehagaki/nostr-login-core/nip46Service";
     import { preventKeyboardFocusChange } from "../../lib/utils/keyboardFocusUtils";
     import {
         createNip46ConnectionRelayDrafts,

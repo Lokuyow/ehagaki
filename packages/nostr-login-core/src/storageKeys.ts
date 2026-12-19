@@ -25,3 +25,25 @@ export function getNsecStorageKey(pubkeyHex?: string): string {
 export function getPasskeyUnlockStorageKey(pubkeyHex: string): string {
     return SECRET_KEY_STORAGE_KEYS.passkeyPrefix + pubkeyHex;
 }
+
+/** localStorage keys for saved NIP-46 sessions and the Nostr Connect relays. */
+export const NIP46_STORAGE_KEYS = {
+    /** The session of one account: the prefix plus its hex public key. */
+    sessionPrefix: "nostr-nip46-session-",
+    /** The single session saved before sessions were kept per account. */
+    sessionLegacy: "nostr-nip46-session",
+    /** The relays last used for a Nostr Connect login. */
+    connectRelays: "nostr-nip46-connect-relays",
+} as const;
+
+/** The key a NIP-46 session is saved under: per account, or the legacy one. */
+export function getNip46SessionStorageKey(pubkeyHex?: string): string {
+    return pubkeyHex
+        ? NIP46_STORAGE_KEYS.sessionPrefix + pubkeyHex
+        : NIP46_STORAGE_KEYS.sessionLegacy;
+}
+
+/** The key the Nostr Connect relays are saved under. */
+export function getNip46ConnectRelaysStorageKey(): string {
+    return NIP46_STORAGE_KEYS.connectRelays;
+}

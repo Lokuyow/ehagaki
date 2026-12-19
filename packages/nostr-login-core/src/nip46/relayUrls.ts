@@ -3,8 +3,8 @@
  * local (loopback) relays that cannot be reached, for example from an iframe.
  */
 import * as ipaddr from 'ipaddr.js';
-import type { Nip46RelayResolution } from '../types';
-import { RelayConfigUtils } from '../relayConfigUtils';
+import type { Nip46RelayResolution } from './types';
+import { normalizeExternalRelayUrl } from '../relayUrl';
 
 export const LOCAL_NETWORK_IFRAME_ALLOW_VALUE = 'local-network-access; local-network; loopback-network';
 
@@ -138,7 +138,7 @@ export function getRelayConnectionFailureHint(relays: string[]): string | null {
 }
 
 export function normalizePublicWssRelay(relay: string): string | null {
-    const normalized = RelayConfigUtils.normalizeExternalRelayUrl(relay);
+    const normalized = normalizeExternalRelayUrl(relay);
     if (!normalized) {
         return null;
     }
@@ -168,7 +168,7 @@ export function normalizePublicWssRelay(relay: string): string | null {
 }
 
 export function normalizeSupportedNip46FinalRelay(relay: string): string | null {
-    const normalized = RelayConfigUtils.normalizeExternalRelayUrl(relay);
+    const normalized = normalizeExternalRelayUrl(relay);
     if (!normalized) {
         return null;
     }

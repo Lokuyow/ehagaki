@@ -4,7 +4,7 @@ import type { RxNostr } from 'rx-nostr';
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
 import { PostManager } from '../../lib/postManager';
 import { PostReactionService } from '../../lib/postReactionService';
-import { NIP46_REQUESTED_PERMISSIONS } from '../../lib/nip46Service';
+import { NIP46_REQUESTED_PERMISSIONS } from '@ehagaki/nostr-login-core/nip46Service';
 import { createDeferred } from '../deferredTestUtils';
 import type { AuthState, NostrEvent } from '../../lib/types';
 

@@ -4,7 +4,6 @@ import { BunkerSigner, createNostrConnectURI, parseBunkerInput } from 'nostr-too
 import { SimplePool } from 'nostr-tools/pool';
 import { bytesToHex, hexToBytes } from 'nostr-tools/utils';
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure';
-import type { Nip46SessionData } from '../types';
 import {
     NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS,
     NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS,
@@ -38,7 +37,7 @@ import {
 import { Nip46SignerAdapter } from './signerAdapter';
 import { writeNip46Session } from './sessionStorage';
 import type { Nip46ClientKeyProtection } from './clientKeyProtection';
-import type { Nip46PendingNostrConnectSession, Nip46ServiceOptions } from './types';
+import type { Nip46PendingNostrConnectSession, Nip46ServiceOptions, Nip46SessionData } from './types';
 
 const NIP46_FINAL_LOCAL_RELAY_UNREACHABLE_MESSAGE = NIP46_ERROR_MESSAGES.finalLocalRelayUnreachable;
 const NIP46_FINAL_RELAY_VERIFICATION_FAILED_MESSAGE = NIP46_ERROR_MESSAGES.finalRelayVerificationFailed;
