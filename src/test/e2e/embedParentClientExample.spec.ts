@@ -172,6 +172,11 @@ test("routes an opted-in iframe session through the trusted Host Relay Config", 
         const NativeWebSocket = window.WebSocket;
         class RoutedWebSocket extends NativeWebSocket {
             constructor(url: string | URL, protocols?: string | string[]) {
+                const parsed = new URL(String(url), location.href);
+                if (parsed.host === location.host) {
+                    super(url, protocols as string | string[]);
+                    return;
+                }
                 state.originalUrls.push(String(url));
                 super(relayOrigin, protocols as string | string[]);
             }
@@ -186,7 +191,7 @@ test("routes an opted-in iframe session through the trusted Host Relay Config", 
         await route.fulfill({
             contentType: "text/html",
             body: `<!doctype html><body>
-<iframe id="child" src="${childUrl.toString()}" style="width:100%;height:640px"></iframe>
+<iframe id="child" style="width:100%;height:640px"></iframe>
 <script>
 const iframe = document.querySelector("#child");
 const state = window.__iframeHostRelayState = { requestIds: [], applied: 0, ready: 0, authRequests: 0 };
@@ -231,15 +236,16 @@ window.addEventListener("message", (event) => {
     post("idb.result", { timestamp: Date.now(), store: message.payload.store, scopeKey: message.payload.scopeKey, records: [] }, message.requestId);
   }
 });
+iframe.src = ${JSON.stringify(childUrl.toString())};
 </script>`,
         });
     });
 
     await page.goto("/ehagaki/e2e-host-relay-parent.html");
     const frame = page.frameLocator("#child");
-    await expect(frame.locator(".tiptap-editor")).toBeVisible({ timeout: 15_000 });
-    await expect.poll(() => page.evaluate(() => (window as any).__iframeHostRelayState))
+    await expect.poll(() => page.evaluate(() => (window as any).__iframeHostRelayState), { timeout: 15_000 })
         .toMatchObject({ requestIds: [expect.any(String)], applied: 1, ready: expect.any(Number) });
+    await expect(frame.locator(".tiptap-editor")).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => page.evaluate(() =>
         (window as any).__iframeHostRelayRoutingState?.originalUrls ?? [],
     )).toContain(hostRelay);
@@ -270,7 +276,7 @@ test("keeps a failed Host Relay iframe terminal after later auth messages", asyn
         await route.fulfill({
             contentType: "text/html",
             body: `<!doctype html><body>
-<iframe id="child" src="${childUrl.toString()}" style="width:100%;height:640px"></iframe>
+<iframe id="child" style="width:100%;height:640px"></iframe>
 <script>
 const iframe = document.querySelector("#child");
 const state = window.__iframeHostRelayFailureState = { requests: 0, errors: 0, ready: 0, authRequests: 0 };
@@ -289,6 +295,7 @@ window.addEventListener("message", (event) => {
   if (message.type === "ready") state.ready += 1;
   if (message.type === "auth.request") state.authRequests += 1;
 });
+iframe.src = ${JSON.stringify(childUrl.toString())};
 </script>`,
         });
     });
@@ -546,6 +553,11 @@ test("hydrates a preload-free reply sent once with auth.login on the first ready
         const NativeWebSocket = window.WebSocket;
         class RoutedWebSocket extends NativeWebSocket {
             constructor(url: string | URL, protocols?: string | string[]) {
+                const parsed = new URL(String(url), location.href);
+                if (parsed.host === location.host) {
+                    super(url, protocols as string | string[]);
+                    return;
+                }
                 super(relayOrigin, protocols as string | string[]);
             }
         }
