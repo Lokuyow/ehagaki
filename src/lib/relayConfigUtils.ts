@@ -1,10 +1,5 @@
-// Subpath import keeps the startup graph off the nostr-tools barrel bundle.
-import { normalizeURL } from 'nostr-tools/utils';
-import { DECOMMISSIONED_RELAYS } from './relayLists';
+import { isDecommissionedRelayUrl, normalizeExternalRelayUrl } from '@ehagaki/nostr-login-core/relayUrl';
 import type { RelayConfig } from "./types";
-
-const ALLOWED_EXTERNAL_RELAY_PROTOCOLS = new Set(['ws:', 'wss:']);
-const DECOMMISSIONED_RELAY_URLS = new Set<string>(DECOMMISSIONED_RELAYS);
 
 // --- 純粋関数（依存性なし） ---
 export class RelayConfigParser {
@@ -89,10 +84,7 @@ export class RelayConfigUtils {
     }
 
     static normalizeExternalRelayUrl(url: string): string | null {
-        const normalized = this.normalizeExternalRelayUrlCandidate(url);
-        return normalized && !this.isDecommissionedRelayUrl(url)
-            ? normalized
-            : null;
+        return normalizeExternalRelayUrl(url);
     }
 
     static filterDecommissionedRelayConfig(config: RelayConfig): RelayConfig {
@@ -110,47 +102,7 @@ export class RelayConfigUtils {
     }
 
     private static isDecommissionedRelayUrl(url: string): boolean {
-        const normalized = this.normalizeExternalRelayUrlCandidate(url);
-        return normalized !== null && DECOMMISSIONED_RELAY_URLS.has(normalized);
-    }
-
-    private static normalizeExternalRelayUrlCandidate(url: string): string | null {
-        if (typeof url !== 'string') {
-            return null;
-        }
-
-        const trimmed = url.trim();
-        if (!trimmed) {
-            return null;
-        }
-
-        try {
-            if (trimmed.includes('://')) {
-                const explicitUrl = new URL(trimmed);
-                if (!ALLOWED_EXTERNAL_RELAY_PROTOCOLS.has(explicitUrl.protocol)) {
-                    return null;
-                }
-                if (explicitUrl.username || explicitUrl.password) {
-                    return null;
-                }
-            }
-
-            const normalized = normalizeURL(trimmed);
-            const normalizedUrl = new URL(normalized);
-            if (!ALLOWED_EXTERNAL_RELAY_PROTOCOLS.has(normalizedUrl.protocol)) {
-                return null;
-            }
-            if (!normalizedUrl.hostname) {
-                return null;
-            }
-            if (normalizedUrl.username || normalizedUrl.password) {
-                return null;
-            }
-
-            return normalized;
-        } catch {
-            return null;
-        }
+        return isDecommissionedRelayUrl(url);
     }
 
     static sanitizeExternalRelayUrls(

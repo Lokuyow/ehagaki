@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { getNip46SessionStorageKey, getParentClientSessionStorageKey } from "../../lib/authStorageKeys";
+import { getParentClientSessionStorageKey } from "../../lib/authStorageKeys";
+import { getNip46SessionStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
 import { getNsecStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
 import { STORAGE_KEYS } from "../../lib/constants";
 

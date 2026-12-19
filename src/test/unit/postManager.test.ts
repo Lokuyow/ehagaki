@@ -19,7 +19,7 @@ import { hashtagDataStore } from '../../stores/tagsStore.svelte';
 import type { RxNostr } from 'rx-nostr';
 import { createMockConsole, createMockRxNostr, MockKeyManager } from '../helpers';
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19 } from 'nostr-tools';
-import { DECOMMISSIONED_RELAYS } from '../../lib/relayLists';
+import { DECOMMISSIONED_RELAYS } from '@ehagaki/nostr-login-core/relayUrl';
 import { ReplyQuoteService } from '../../lib/replyQuoteService';
 import { activateHostRelayConfig, deactivateHostRelayConfig } from '../../lib/hostRelayRuntime';
 import { createPostStatusHandlers } from '../../lib/postComponentUtils';

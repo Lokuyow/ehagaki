@@ -69,7 +69,7 @@ class FakeWebSocket extends EventTarget {
 }
 
 describe('NIP-46 WebSocket logging', () => {
-    let Nip46Service: typeof import('../../lib/nip46Service').Nip46Service;
+    let Nip46Service: typeof import('@ehagaki/nostr-login-core/nip46Service').Nip46Service;
     let webSocketImplementation: new (
         url: string | URL,
         protocols?: string | string[],
@@ -77,7 +77,7 @@ describe('NIP-46 WebSocket logging', () => {
 
     beforeAll(async () => {
         vi.stubGlobal('WebSocket', FakeWebSocket);
-        ({ Nip46Service } = await import('../../lib/nip46Service'));
+        ({ Nip46Service } = await import('@ehagaki/nostr-login-core/nip46Service'));
     });
 
     afterAll(() => {

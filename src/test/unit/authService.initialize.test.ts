@@ -88,7 +88,7 @@ describe('startup active selection persistence', () => {
 
     it('preserves active NIP-46 when its session cannot be restored instead of restoring B', async () => {
         const { nip46Service } = await import('../../lib/appNip46Service');
-        const { Nip46Service } = await import('../../lib/nip46Service');
+        const { Nip46Service } = await import('@ehagaki/nostr-login-core/nip46Service');
         const loadSession = vi.spyOn(Nip46Service, 'loadSession')
             .mockResolvedValue(createMockNip46Session(ACTIVE_PUBKEY));
         vi.spyOn(nip46Service, 'restoreSessionInBackground')
@@ -868,7 +868,7 @@ describe('AuthService.initializeAuth', () => {
     it('アカウントなし→レガシーNIP-46検出', async () => {
         const validPubkey = 'cd'.repeat(32);
         const { nip46Service } = await import('../../lib/appNip46Service');
-        const { Nip46Service: Nip46ServiceClass } = await import('../../lib/nip46Service');
+        const { Nip46Service: Nip46ServiceClass } = await import('@ehagaki/nostr-login-core/nip46Service');
         mockKeyManager.loadFromStorage.mockReturnValue(null);
 
         const session = createMockNip46Session(validPubkey);

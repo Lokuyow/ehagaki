@@ -7,8 +7,8 @@
  * (`sealedClientSecretKey`) instead of as `clientSecretKeyHex`. A session
  * saved in the clear by an older version is still read, and sealed in place.
  */
-import type { Nip46SessionData } from '../types';
-import { getNip46SessionStorageKey } from '../authStorageKeys';
+import type { Nip46SessionData } from './types';
+import { getNip46SessionStorageKey } from '../storageKeys';
 import {
     isSealedNip46ClientKey,
     type Nip46ClientKeyProtection,

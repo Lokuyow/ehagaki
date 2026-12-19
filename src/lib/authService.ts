@@ -20,7 +20,7 @@ import { createPublicKeyFormats } from '@ehagaki/nostr-login-core/keys';
 import { RelayConfigUtils } from './relayConfigUtils';
 import { ParentClientAuthService, type ParentClientConnectOptions } from './parentClientAuthService';
 import { resetManagedAccountData } from './accountDataReset';
-import { Nip46Service, type Nip46PendingNostrConnectSession } from './nip46Service';
+import { Nip46Service, type Nip46PendingNostrConnectSession } from '@ehagaki/nostr-login-core/nip46Service';
 import {
     captureLegacyNsecMigrationSnapshot,
     migrateLegacyNsec,

@@ -5,7 +5,7 @@
 import { formatNip46RelayConnectionFailure, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import { BunkerSigner } from 'nostr-tools/nip46';
 import { SimplePool, useWebSocketImplementation } from 'nostr-tools/pool';
-import type { Nip46RelayResolution } from '../types';
+import type { Nip46RelayResolution } from './types';
 import { type Nip46LogFailureReason, logNip46PhaseDuration } from './logging';
 import { getRelayConnectionFailureHint, normalizeSupportedNip46FinalRelay, sanitizeNip46NostrConnectRelays } from './relayUrls';
 

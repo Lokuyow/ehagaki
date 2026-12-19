@@ -1,9 +1,9 @@
-import { getNip46ConnectRelaysStorageKey } from './authStorageKeys';
-import { sanitizeNip46NostrConnectRelays } from './nip46/relayUrls';
+import { getNip46ConnectRelaysStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
+import { sanitizeNip46NostrConnectRelays } from '@ehagaki/nostr-login-core/nip46/relayUrls';
 import {
     NIP46_ERROR_MESSAGES,
     NIP46_RELAY_CONNECTION_FAILED_PREFIX,
-} from './nip46ErrorMessages';
+} from '@ehagaki/nostr-login-core/nip46ErrorMessages';
 
 // Default relay candidates for the initial NIP-46 connection attempt.
 // The published nostrconnect URI is rebuilt from the ready relay subset,

@@ -17,7 +17,8 @@ import {
     migrateLegacyNsec,
 } from '../../lib/legacyNsecMigration';
 import { buildManagedRestoreCandidates } from '../../lib/authManagedRestoreUtils';
-import { getNip46SessionStorageKey, getParentClientSessionStorageKey } from '../../lib/authStorageKeys';
+import { getParentClientSessionStorageKey } from '../../lib/authStorageKeys';
+import { getNip46SessionStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { getNsecStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { STORAGE_KEYS } from '../../lib/constants';
 import type { StoredAccount } from '../../lib/types';

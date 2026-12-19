@@ -82,10 +82,10 @@ describe("Web Component forbidden module patterns", () => {
         }
     });
 
-    it.each(["passkeyUnlock", "nip49", "keyStorage"].flatMap((name) => [
+    it.each(["passkeyUnlock", "nip49", "keyStorage", "nip46Service", "nip46/nip46Runtime"].flatMap((name) => [
         `packages/nostr-login-core/src/${name}.ts`,
         `node_modules/@ehagaki/nostr-login-core/src/${name}.ts`,
-    ]))("rejects the secret-key module %s from the Lite graph", (path) => {
+    ]))("rejects the login core module %s from the Lite graph", (path) => {
         for (const id of idsFor(path)) {
             expect(isLiteForbiddenModule(id), id).toBe(true);
         }
