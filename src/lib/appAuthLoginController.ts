@@ -1,5 +1,5 @@
 import { isPublicKeyLoginInput } from './utils/nostrUtils';
-import { isNcryptsec } from './auth/nip49';
+import { isNcryptsec } from '@ehagaki/nostr-login-core/nip49';
 import type { SecretKeyStorageMode } from '@ehagaki/nostr-login-core/storedSecretKey';
 import { NosskeyError } from './nosskeyErrors';
 import type { AccountAuthType, AuthResult } from './types';

@@ -5,7 +5,7 @@ import {
     parsePasskeyUnlockRecord,
     serializePasskeyUnlockRecord,
     type PasskeyUnlockEnvironment,
-} from '../../lib/auth/passkeyUnlock';
+} from '@ehagaki/nostr-login-core/passkeyUnlock';
 
 type PrfMode = 'on-create' | 'on-get' | 'disabled' | 'missing';
 

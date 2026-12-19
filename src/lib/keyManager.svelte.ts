@@ -1,8 +1,7 @@
 import type { PublicKeyData, KeyManagerDeps, KeyManagerError } from "./types";
 import { toNpub } from './utils/nostrUtils';
 import { isValidNsec, derivePublicKeyFromNsec } from '@ehagaki/nostr-login-core/keys';
-import { getNsecStorageKey } from './authStorageKeys';
-import { isNcryptsec } from './auth/nip49';
+import { KeyStorage } from '@ehagaki/nostr-login-core/keyStorage';
 import type { StoredSecretKeyReadResult } from '@ehagaki/nostr-login-core/storedSecretKey';
 
 // --- 純粋関数（テストしやすい） ---
@@ -22,131 +21,6 @@ export class KeyValidator {
         } catch (error) {
             console.error('pubkeyからnpubへの変換エラー:', error);
             return '';
-        }
-    }
-}
-
-// --- ストレージ操作の分離 ---
-export class KeyStorage {
-    constructor(
-        private localStorage: Storage,
-        private console: Console,
-        private secretKeyStore: { value: string | null; set: (value: string | null) => void }
-    ) { }
-
-    saveToStorage(key: string, pubkeyHex?: string): { success: boolean; error?: KeyManagerError } {
-        if (!key?.trim()) {
-            return {
-                success: false,
-                error: { type: 'validation', message: 'Key cannot be empty' }
-            };
-        }
-        try {
-            const trimmedKey = key.trim();
-            this.localStorage.setItem(getNsecStorageKey(pubkeyHex), trimmedKey);
-            this.secretKeyStore.set(trimmedKey);
-            return { success: true };
-        } catch (error) {
-            const keyError: KeyManagerError = {
-                type: 'storage',
-                message: '鍵の保存に失敗しました',
-                originalError: error
-            };
-            this.console.error("鍵の保存に失敗:", error);
-            return { success: false, error: keyError };
-        }
-    }
-
-    loadFromStorage(pubkeyHex?: string): string | null {
-        // pubkeyHex未指定の場合のみストアから取得を試行
-        if (!pubkeyHex) {
-            let key = this.secretKeyStore.value;
-            if (key) return key;
-        }
-
-        try {
-            const key = this.localStorage.getItem(getNsecStorageKey(pubkeyHex));
-            // An ncryptsec is locked: it is never an in-memory signing key.
-            if (!key || isNcryptsec(key)) {
-                return null;
-            }
-            this.secretKeyStore.set(key);
-            return key;
-        } catch (error) {
-            this.console.error("鍵の読み込みに失敗:", error);
-            return null;
-        }
-    }
-
-    readStoredKey(pubkeyHex?: string): StoredSecretKeyReadResult {
-        try {
-            const secretKey = this.localStorage.getItem(getNsecStorageKey(pubkeyHex));
-            if (!secretKey) return { status: 'missing' };
-            return isNcryptsec(secretKey)
-                ? { status: 'encrypted', ncryptsec: secretKey }
-                : { status: 'found', secretKey };
-        } catch {
-            return { status: 'error' };
-        }
-    }
-
-    /**
-     * Legacy migration only: persist a per-account key without changing the
-     * runtime secret-key store, and confirm the stored value immediately.
-     */
-    writeStoredKeyForMigration(pubkeyHex: string, secretKey: string):
-        | { status: 'saved' }
-        | { status: 'error' } {
-        try {
-            this.localStorage.setItem(getNsecStorageKey(pubkeyHex), secretKey);
-            return this.localStorage.getItem(getNsecStorageKey(pubkeyHex)) === secretKey
-                ? { status: 'saved' }
-                : { status: 'error' };
-        } catch {
-            return { status: 'error' };
-        }
-    }
-
-    /**
-     * Legacy migration only: remove a stored key without changing the runtime
-     * secret-key store, and confirm that the key is absent immediately.
-     */
-    removeStoredKeyForMigration(pubkeyHex?: string):
-        | { status: 'removed' }
-        | { status: 'error' } {
-        try {
-            const storageKey = getNsecStorageKey(pubkeyHex);
-            this.localStorage.removeItem(storageKey);
-            return this.localStorage.getItem(storageKey) === null
-                ? { status: 'removed' }
-                : { status: 'error' };
-        } catch {
-            return { status: 'error' };
-        }
-    }
-
-    setCurrentSecretKey(secretKey: string | null): void {
-        this.secretKeyStore.set(secretKey);
-    }
-
-    getFromStore(): string | null {
-        return this.secretKeyStore.value;
-    }
-
-    hasStoredKey(pubkeyHex?: string): boolean {
-        try {
-            return !!this.localStorage.getItem(getNsecStorageKey(pubkeyHex));
-        } catch (error) {
-            this.console.error("ストレージアクセスエラー:", error);
-            return false;
-        }
-    }
-
-    removeFromStorage(pubkeyHex: string): void {
-        try {
-            this.localStorage.removeItem(getNsecStorageKey(pubkeyHex));
-        } catch (error) {
-            this.console.error("鍵の削除に失敗:", error);
         }
     }
 }

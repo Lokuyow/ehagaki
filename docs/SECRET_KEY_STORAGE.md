@@ -22,7 +22,7 @@ nsec でログインしたときの秘密鍵の保存方式を見直す設計メ
 | NIP-46 のクライアント鍵 | localStorage の `nostr-nip46-session-<pubkey>` | この端末だけにある鍵で AES-GCM をかけたもの（[NIP-46 のクライアント鍵](#nip-46-のクライアント鍵)）。古い版が保存した平文の hex も読む |
 | Nosskey | 保存しない（パスキーから毎回作る） | — |
 
-- 読み書きは `KeyStorage`（`src/lib/keyManager.svelte.ts`）が受け持つ。`loadFromStorage(pubkey)` は読んだ値を `secretKeyStore` にも入れる。
+- 読み書きは `KeyStorage`（`packages/nostr-login-core/src/keyStorage.ts`）が受け持つ。保存キーは `packages/nostr-login-core/src/storageKeys.ts` にあり、eHagaki の `STORAGE_KEYS` も同じ値を使う。`loadFromStorage(pubkey)` は読んだ値を `secretKeyStore` にも入れる。
 - 署名のときは [`readSessionSecretKey`](../packages/nostr-login-core/src/sessionSecretKey.ts) が、メモリの鍵、保存した鍵の順に読み、セッションの pubkey と一致する鍵だけを返す。
 - 起動時の復元（`restoreManagedNsecAccount`、`src/lib/authRestoreUtils.ts`）は、鍵がないと `credential-missing`、`nsec1` として読めないと `credential-invalid` を返す。どちらの場合も鍵は消さない。
 - アクティブなアカウントが選ばれているときは、そのアカウントだけを復元する。失敗しても選択は消さず、`activeSelectionPreserved` を付けて未ログインになる。NIP-07 の自動ログイン（`nip07AutoLoginBootstrap.ts`、`delayedNip07Recovery.ts`）は、この印があると別のアカウントに切り替えない。
@@ -124,7 +124,7 @@ NIP-46 のクライアント鍵は、リモート署名者が許可した範囲�
 - **パスワードとパスキー**：暗号化した鍵を、パスワードの代わりにパスキーでも解除できるようにする。設定の「秘密鍵の保存」から登録する。
 - **パスキーだけ**：パスワードを使わず、パスキーだけで鍵を守る。ログインダイアログの「パスキーで保護して保存」か、設定から選ぶ（[パスキーだけで保護](#パスキーだけで保護)）。
 
-### 仕組み（`src/lib/auth/passkeyUnlock.ts`）
+### 仕組み（`packages/nostr-login-core/src/passkeyUnlock.ts`）
 
 1. この端末でパスキーを作る。RP ID はページのホスト名、ユーザー名は npub、`userVerification` は `required` にする。ユーザー ID は乱数で、pubkey は入れない。
 2. 乱数の32バイトを PRF の入力にして、パスキーから PRF の出力を得る。作成のときに返さない環境が多いので、そのときは続けて `get` で求める。作成のときに返したら `get` は求めない（Android の Google パスワードマネージャーでは、作った直後のパスキーが `get` で見つからず「利用可能なサインインなし」になることがある）。
@@ -285,7 +285,7 @@ nsec のアカウントの表示の横に、暗号化したアカウントには
 
 ## 共通部品の API
 
-共通部品（`src/lib/auth/`）には、Worker や画面に依存しない部分だけを置きます。
+共通部品（`packages/nostr-login-core/`）には、Worker や画面に依存しない部分だけを置きます。
 
 ```ts
 interface Nip49Codec {

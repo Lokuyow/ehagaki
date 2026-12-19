@@ -1,11 +1,7 @@
 import type { StoredAccount } from './types';
 import { STORAGE_KEYS } from './constants';
-import {
-    getNip46SessionStorageKey,
-    getNsecStorageKey,
-    getPasskeyUnlockStorageKey,
-    getParentClientSessionStorageKey,
-} from './authStorageKeys';
+import { getNip46SessionStorageKey, getParentClientSessionStorageKey } from './authStorageKeys';
+import { getNsecStorageKey, getPasskeyUnlockStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { clearNip46Session } from './nip46/sessionStorage';
 import { profilesRepository } from './storage/profilesRepository';
 import { relayConfigsRepository } from './storage/relayConfigsRepository';

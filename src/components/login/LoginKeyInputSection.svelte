@@ -15,7 +15,7 @@
         isNip49PasswordLongEnough,
         NIP49_MIN_PASSWORD_LENGTH,
         readNcryptsecParams,
-    } from "../../lib/auth/nip49";
+    } from "@ehagaki/nostr-login-core/nip49";
     import type { SecretKeyStorageMode } from "@ehagaki/nostr-login-core/storedSecretKey";
     import type { SecretKeyLoginOptions } from "../../lib/appAuthLoginController";
     import { preventKeyboardFocusChange } from "../../lib/utils/keyboardFocusUtils";

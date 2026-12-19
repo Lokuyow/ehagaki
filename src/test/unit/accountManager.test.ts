@@ -19,7 +19,7 @@ vi.mock('../../lib/storage/relayConfigsRepository', () => ({
 
 import { AccountManager } from '../../lib/accountManager';
 import { STORAGE_KEYS } from '../../lib/constants';
-import { getNsecStorageKey, getPasskeyUnlockStorageKey } from '../../lib/authStorageKeys';
+import { getNsecStorageKey, getPasskeyUnlockStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { createMockConsole, type MockConsole, MockStorage } from '../helpers';
 
 describe('AccountManager', () => {

@@ -1,4 +1,4 @@
-import { createInlineNip49Codec, isNip49ErrorCode, Nip49Error, type Nip49Codec } from './auth/nip49';
+import { createInlineNip49Codec, isNip49ErrorCode, Nip49Error, type Nip49Codec } from '@ehagaki/nostr-login-core/nip49';
 import type { Nip49WorkerRequest, Nip49WorkerResponse } from './nip49WorkerProtocol';
 
 /** The subset of Worker this module drives; kept structural so tests can supply a fake. */

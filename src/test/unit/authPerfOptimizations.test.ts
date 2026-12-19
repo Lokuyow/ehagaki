@@ -6,7 +6,7 @@ vi.unmock('../../stores/authStore.svelte');
 vi.unmock('../../lib/keyManager.svelte.ts');
 
 import { AccountManager } from '../../lib/accountManager';
-import { createInlineNip49Codec } from '../../lib/auth/nip49';
+import { createInlineNip49Codec } from '@ehagaki/nostr-login-core/nip49';
 import { AuthService } from '../../lib/authService';
 import { configureAppRuntimeEnvironment } from '../../lib/appRuntimeEnvironment';
 import { runAppInitializationBootstrap } from '../../lib/bootstrap/appInitializationBootstrap';
@@ -199,7 +199,7 @@ describe('auth performance optimizations (Step 2)', () => {
         });
 
         try {
-            const { createInlineNip49Codec } = await import('../../lib/auth/nip49');
+            const { createInlineNip49Codec } = await import('@ehagaki/nostr-login-core/nip49');
             const codec = createInlineNip49Codec();
             await expect(codec.decrypt('not-an-ncryptsec', 'pass')).rejects.toMatchObject({
                 code: 'invalid-ncryptsec',

@@ -1,7 +1,7 @@
 import { AuthService } from './authService';
 import { authStoreSessionSink, keyManager } from './appAuthSession';
 import { createAppNip49Codec } from './appNip49Codec';
-import { createPasskeyUnlock, type PasskeyUnlock } from './auth/passkeyUnlock';
+import { createPasskeyUnlock, type PasskeyUnlock } from '@ehagaki/nostr-login-core/passkeyUnlock';
 import { getAppRuntimeEnvironment } from './appRuntimeEnvironment';
 import { getAppStorage } from './appStorage';
 import { nip46Service } from './appNip46Service';
