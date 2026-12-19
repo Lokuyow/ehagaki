@@ -3,7 +3,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
 import {
     prepareSignedEventTemplate,
     validateSignedEventResult,
-} from "../../lib/signedEventResultValidator";
+} from "@ehagaki/nostr-login-core/signedEventResult";
 
 const secretKey = generateSecretKey();
 const pubkey = getPublicKey(secretKey);

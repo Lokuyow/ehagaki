@@ -12,7 +12,7 @@ import { KeyManager } from '../../lib/keyManager.svelte';
 import { createInlineNip49Codec, readNcryptsecParams, type Nip49Codec } from '../../lib/auth/nip49';
 import { getNsecStorageKey } from '../../lib/authStorageKeys';
 import { STORAGE_KEYS } from '../../lib/constants';
-import { isValidNsec } from '../../lib/utils/nostrUtils';
+import { isValidNsec } from '@ehagaki/nostr-login-core/keys';
 import { createMockDependencies } from './authServiceTestUtils';
 import { expectConsoleCallsNotToContain } from '../logAssertions';
 

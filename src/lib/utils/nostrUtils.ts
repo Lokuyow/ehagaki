@@ -1,6 +1,5 @@
-import { getPublicKey, nip19 } from "nostr-tools";
-import type { PublicKeyData } from "../types";
-import { NSEC_PATTERN, NSEC_FULL_PATTERN } from "../constants";
+import { nip19 } from "nostr-tools";
+import { NSEC_PATTERN } from "../constants";
 import { isLowerHex64 } from "./nostrHexUtils";
 import { shortenMiddle } from "./textDisplayUtils";
 
@@ -33,51 +32,6 @@ export function parsePublicKeyLogin(input: string): { pubkeyHex: string; relayHi
         // Invalid Bech32 or TLV input.
     }
     return null;
-}
-
-/**
- * nsec形式の秘密鍵が有効かチェック
- */
-export function isValidNsec(key: string): boolean {
-    return NSEC_FULL_PATTERN.test(key);
-}
-
-/**
- * nsecから公開鍵のhex形式を導出
- */
-export function derivePublicKeyHex(nsecData: Uint8Array): string {
-    return getPublicKey(nsecData);
-}
-
-/**
- * 公開鍵のhex形式からnpubとnprofileを生成
- */
-export function createPublicKeyFormats(hex: string): { npub: string; nprofile: string } {
-    return {
-        npub: nip19.npubEncode(hex),
-        nprofile: nip19.nprofileEncode({ pubkey: hex, relays: [] })
-    };
-}
-
-/**
- * nsec形式の秘密鍵から公開鍵情報を導出する
- */
-export function derivePublicKeyFromNsec(nsec: string): PublicKeyData {
-    try {
-        const { type, data } = nip19.decode(nsec);
-        if (type !== "nsec") {
-            console.warn("無効なnsec形式です");
-            return { hex: "", npub: "", nprofile: "" };
-        }
-
-        const hex = derivePublicKeyHex(data as Uint8Array);
-        const { npub, nprofile } = createPublicKeyFormats(hex);
-
-        return { hex, npub, nprofile };
-    } catch (e) {
-        // エラー時は静かに空データを返す（テスト時のエラーログ抑制）
-        return { hex: "", npub: "", nprofile: "" };
-    }
 }
 
 /**

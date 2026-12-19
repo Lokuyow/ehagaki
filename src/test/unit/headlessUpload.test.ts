@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { encode } from "blurhash";
 import { File as NodeFile } from "node:buffer";
 import { readFileSync } from "node:fs";
-import { AuthenticationRequiredError } from "../../lib/sessionLiveness";
+import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
 
 const managerMocks = vi.hoisted(() => ({
     instances: [] as Array<{ isUploadAborted?: () => boolean }>,

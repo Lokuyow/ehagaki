@@ -11,7 +11,7 @@ Use Node 24.22.1 from `.node-version` and npm 12.2.1 from `package.json`'s `pack
 | Develop / preview | `npm run dev` / `npm run preview` |
 | Web Component sample | `npm run dev:web-component` |
 | Focused Vitest | `npm run test -- <file-or-filter>` |
-| Full Vitest / unit directory | `npm test` / `npm run test:unit` |
+| Full Vitest / unit directory (with `packages/*/test`) | `npm test` / `npm run test:unit` |
 | Svelte / TypeScript | `npm run check` |
 | Build | `npm run build` |
 | Combined Vitest, check, build, and diff check | `npm run validate` |

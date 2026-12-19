@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { UploadMediaManagementController, emptyUploadMediaManagementView } from "../../lib/upload/uploadMediaManagementController";
 import { UploadMediaError, type UploadMediaPage, type UploadMediaListParams, type UploadMediaDeleteParams } from "../../lib/upload/mediaManagementTypes";
-import type { AuthStateSource } from "../../lib/sessionLiveness";
+import type { AuthStateSource } from "@ehagaki/nostr-login-core/sessionLiveness";
 import type { UploadProtocolAdapter } from "../../lib/types/upload";
 import { mediaAuth, mediaDestination, mediaHash, mediaItem, mediaPage, mediaPubkey } from "../uploadMediaManagementTestUtils";
 import { createDeferred } from "../deferredTestUtils";

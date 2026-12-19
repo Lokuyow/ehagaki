@@ -13,8 +13,8 @@ import {
 import { DECOMMISSIONED_RELAYS } from "../../lib/relayLists";
 import { fetchUploadRelayLists } from "../../lib/upload/relayUploadDestinationSync";
 
-vi.mock("../../lib/signedEventResultValidator", async (importOriginal) => ({
-    ...await importOriginal<typeof import("../../lib/signedEventResultValidator")>(),
+vi.mock("@ehagaki/nostr-login-core/signedEventResult", async (importOriginal) => ({
+    ...await importOriginal<typeof import("@ehagaki/nostr-login-core/signedEventResult")>(),
     validateSignedEventResult: (_template: unknown, signedEvent: unknown) => signedEvent,
 }));
 

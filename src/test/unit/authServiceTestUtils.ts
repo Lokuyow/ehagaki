@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import type { AuthServiceDependencies, Nip46SessionData, ParentClientSessionData } from '../../lib/types';
-import type { AuthSessionSink } from '../../lib/auth/authSessionSink';
+import type { AuthSessionSink } from '@ehagaki/nostr-login-core/authSessionSink';
 import { MockStorage, MockKeyManager } from '../helpers';
 // Test files mock these modules (authServiceModuleMocks.ts); the mocks are injected here.
 import { nip46Service } from '../../lib/appNip46Service';

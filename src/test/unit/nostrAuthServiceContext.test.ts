@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { seckeySigner } from "@rx-nostr/crypto";
 import { generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools/pure";
 import { createNip42Authenticator, NostrAuthService, type NostrAuthContext } from "../../lib/nostrAuthService";
-import { AuthenticationRequiredError } from "../../lib/sessionLiveness";
+import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
 import type { AuthState } from "../../lib/types";
 
 /**

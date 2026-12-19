@@ -7,7 +7,7 @@ import { createAppNostrAuthService } from "../appNostrAuth";
 import { VideoCompressionService } from "../videoCompression/videoCompressionService";
 import { getAppStorage } from "../appStorage";
 import { resolveCurrentUploadDestination } from "./resolveCurrentUploadDestination";
-import { AuthenticationRequiredError } from "../sessionLiveness";
+import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
 import { normalizeAvifFile } from "../utils/avifFile";
 import { throwIfUploadAborted } from "./uploadOperation";
 import type { EHagakiUploadResult } from "../../web-component/types";

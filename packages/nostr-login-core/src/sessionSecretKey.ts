@@ -1,4 +1,4 @@
-import { derivePublicKeyFromNsec } from '../utils/nostrUtils';
+import { derivePublicKeyFromNsec } from './keys';
 
 /** Where the nsec of an nsec session can be read from. */
 export interface SessionSecretKeySource {

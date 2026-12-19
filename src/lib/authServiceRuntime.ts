@@ -1,12 +1,12 @@
 import { KeyManager, PublicKeyState } from './keyManager.svelte';
-import type { AuthSessionSetter } from './auth/authSessionSink';
+import type { AuthSessionSetter } from '@ehagaki/nostr-login-core/authSessionSink';
 import type { AuthServiceDependencies, PublicKeyData } from './types';
 import { Nip07AuthService } from './nip07AuthService';
 import type { Nip46Service } from './nip46Service';
 import type { ParentClientAuthService } from './parentClientAuthService';
 import type { Nip49Codec } from './auth/nip49';
 import type { PasskeyUnlock } from './auth/passkeyUnlock';
-import type { StoredSecretKeyReadResult } from './auth/storedSecretKey';
+import type { StoredSecretKeyReadResult } from '@ehagaki/nostr-login-core/storedSecretKey';
 
 interface AuthServiceKeyManager {
     isValidNsec(secretKey: string): boolean;

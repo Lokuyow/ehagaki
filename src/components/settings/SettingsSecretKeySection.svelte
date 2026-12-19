@@ -8,7 +8,7 @@
         isNip49PasswordLongEnough,
         NIP49_MIN_PASSWORD_LENGTH,
     } from "../../lib/auth/nip49";
-    import { appendPasskeyErrorDetail, splitPasskeyErrorDetail } from "../../lib/auth/passkeyErrorDetail";
+    import { appendPasskeyErrorDetail, splitPasskeyErrorDetail } from "@ehagaki/nostr-login-core/passkeyErrorDetail";
     import { tryCopyToClipboard } from "../../lib/utils/clipboardUtils";
     import type {
         SettingsSecretKeyStorage,

@@ -1,0 +1,38 @@
+# @ehagaki/nostr-login-core
+
+eHagaki のログイン処理のうち、ほかの Nostr クライアントでも使える部品です。UI、Svelte、IndexedDB の掃除、iframe の親ページとの連携は含みません。
+
+構成と切り出しの方針は [ログイン処理の構成と切り出し方針](../../docs/AUTH_ARCHITECTURE.md) にあります。
+
+## 使い方
+
+まだ npm に公開していません。同じリポジトリの npm workspaces から使います。ビルドはせず、`.ts` のソースをそのまま import します。使う側のバンドラー（Vite など）が TypeScript を変換する前提です。
+
+モジュールごとにサブパスで import します。
+
+```ts
+import { resolveSessionSigner } from "@ehagaki/nostr-login-core/sessionSigner";
+import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey";
+```
+
+## モジュール
+
+| サブパス | 内容 |
+| --- | --- |
+| `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す |
+| `sessionSecretKey` | セッションのアカウントのものだけを返す nsec の読み出し `readSessionSecretKey` |
+| `sessionLiveness` | 処理の途中でセッションが変わっていないかの確認 |
+| `signedEventResult` | 署名者が返したイベントが、頼んだ内容とセッションの公開鍵に合っているかの検証 |
+| `keys` | nsec の形式の確認と、公開鍵（hex / npub / nprofile）の導出 |
+| `session` | パッケージが読む認証状態の型 `SessionAuthSnapshot` |
+| `authSessionSink` | ログインで決まったセッションを書き込む先の型 |
+| `storedSecretKey` | 保存した秘密鍵の読み出し結果と保存方式の型 |
+| `passkeyErrorDetail` | パスキーのエラーコードに、失敗した段階を添える書式 |
+
+## 依存
+
+`nostr-tools` を peerDependency にしています。使う側の1つだけを使います。
+
+## テスト
+
+`packages/nostr-login-core/test/` にあり、リポジトリのルートで `npm test` を実行すると一緒に走ります。`packageBoundary.test.ts` は、ソースがパッケージ内のファイルと peerDependencies 以外を import しないことを確かめます。

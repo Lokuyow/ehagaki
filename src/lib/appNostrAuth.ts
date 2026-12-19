@@ -1,7 +1,7 @@
 import { seckeySigner } from "@rx-nostr/crypto";
 import type { Authenticator } from "rx-nostr";
 import { keyManager } from "./appAuthSession";
-import { readSessionSecretKey } from "./auth/sessionSecretKey";
+import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey";
 import { nip46Service } from "./appNip46Service";
 import { nosskeySignerForSession } from "./nosskeyBridge.svelte";
 import {

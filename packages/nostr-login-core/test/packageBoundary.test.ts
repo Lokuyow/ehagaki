@@ -1,0 +1,86 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+import manifest from "../package.json";
+
+/**
+ * The package must work outside eHagaki: its source may import only its own
+ * files and its peer dependencies, never the app's `src/`, Svelte, Dexie or
+ * i18n.
+ */
+const PACKAGE_ROOT = resolve(import.meta.dirname, "..");
+const SOURCE_ROOT = join(PACKAGE_ROOT, "src");
+const PEERS = Object.keys(manifest.peerDependencies ?? {});
+
+function listFiles(dir: string): string[] {
+    return readdirSync(dir).flatMap((name) => {
+        const path = join(dir, name);
+        return statSync(path).isDirectory() ? listFiles(path) : [path];
+    });
+}
+
+/** Every module the file loads: static, side-effect, re-export and dynamic imports. */
+function importSpecifiers(source: string): string[] {
+    const { importedFiles } = ts.preProcessFile(source, true, true);
+    return importedFiles.map((file) => file.fileName);
+}
+
+/** The source without comments, so prose in JSDoc does not count as code. */
+function code(source: string): string {
+    const printer = ts.createPrinter({ removeComments: true });
+    return printer.printFile(ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest));
+}
+
+const ALL_FILES = listFiles(SOURCE_ROOT);
+const FILES = ALL_FILES.filter((path) => path.endsWith(".ts"));
+
+describe("nostr-login-core package boundary", () => {
+    it("has only TypeScript source files", () => {
+        expect(FILES.length).toBeGreaterThan(0);
+        expect(ALL_FILES.filter((path) => !path.endsWith(".ts") || path.endsWith(".svelte.ts"))).toEqual([]);
+    });
+
+    it.each(FILES)("%s imports only package files and peer dependencies", (path) => {
+        for (const specifier of importSpecifiers(readFileSync(path, "utf8"))) {
+            if (specifier.startsWith(".")) {
+                const target = relative(SOURCE_ROOT, join(path, "..", specifier)).replaceAll("\\", "/");
+                expect(target.startsWith(".."), `${path} -> ${specifier}`).toBe(false);
+                continue;
+            }
+            const isPeer = PEERS.some((peer) => specifier === peer || specifier.startsWith(`${peer}/`));
+            expect(isPeer, `${path} -> ${specifier}`).toBe(true);
+        }
+    });
+
+    it.each(FILES)("%s does not use Svelte runes or the browser window", (path) => {
+        const source = code(readFileSync(path, "utf8"));
+        expect(source).not.toMatch(/\$(?:state|derived|effect|props|bindable|inspect|host)\b/);
+        expect(source).not.toMatch(/\bwindow\s*(?:\?\.|\.|\[)|\btypeof\s+window\b/);
+    });
+});
+
+describe("package boundary checks", () => {
+    it("see side-effect, re-export, dynamic and commented imports", () => {
+        const source = [
+            'import "fake-indexeddb/auto";',
+            "import {",
+            "    // the user's key",
+            "    a,",
+            '} from "../../../src/stores/authStore.svelte";',
+            'export { b } from "./b";',
+            'const c = () => import("dexie");',
+        ].join("\n");
+        expect(importSpecifiers(source)).toEqual([
+            "fake-indexeddb/auto",
+            "../../../src/stores/authStore.svelte",
+            "./b",
+            "dexie",
+        ]);
+    });
+
+    it("ignore window and runes in comments only", () => {
+        expect(code("/** Reads window.nostr. */\nexport const a = 1;")).not.toMatch(/window/);
+        expect(code("const x = $state.raw(1);")).toMatch(/\$state\b/);
+    });
+});

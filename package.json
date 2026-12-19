@@ -4,6 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "packageManager": "npm@12.2.1",
+  "workspaces": [
+    "packages/*"
+  ],
   "engines": {
     "node": ">=24.22.1 <25",
     "npm": ">=12.2.1 <13"
@@ -26,7 +29,7 @@
     "validate": "npm test && npm run check && npm run build && git diff --check",
     "complexity:thread-graph": "node scripts/threadGraphComplexityCheck.mjs",
     "test": "npm run complexity:thread-graph && vitest run",
-    "test:unit": "npm run complexity:thread-graph && vitest run src/test/unit",
+    "test:unit": "npm run complexity:thread-graph && vitest run src/test/unit packages",
     "test:e2e": "npm run test:e2e:dev-server && npm run test:e2e:parallel",
     "test:e2e:dev-server": "playwright test --config=playwright.web-component-dev.config.ts",
     "test:e2e:parallel": "playwright test",
@@ -60,6 +63,7 @@
     "ws": "^8.22.0"
   },
   "dependencies": {
+    "@ehagaki/nostr-login-core": "*",
     "@jsquash/webp": "^1.5.0",
     "@mediabunny/aac-encoder": "1.62.1",
     "@rx-nostr/crypto": "^3.1.6",

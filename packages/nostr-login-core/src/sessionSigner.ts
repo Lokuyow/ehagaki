@@ -1,5 +1,5 @@
 import type { EventTemplate } from "nostr-tools";
-import type { AuthState } from "../types";
+import type { SessionAuthSnapshot } from "./session";
 
 /**
  * Picks the signer for the current login, the one rule shared by posting,
@@ -55,18 +55,18 @@ export interface SessionSignerProviders {
     nip07: () => MaybeSigner;
     nip46: (pubkey: string) => MaybeSigner | Promise<MaybeSigner>;
     parentClient: () => MaybeSigner;
-    nosskey: (auth: AuthState, isActive: () => boolean) => MaybeSigner;
+    nosskey: (auth: SessionAuthSnapshot, isActive: () => boolean) => MaybeSigner;
     getSecretKey: (pubkey: string) => string | null | undefined;
     createSecretKeySigner: (secretKey: string) => SessionSignerCandidate;
 }
 
 export interface ResolveSessionSignerParams {
     /** The auth snapshot the operation started with. */
-    auth: AuthState;
+    auth: SessionAuthSnapshot;
     /** The session pubkey the signer must belong to. */
     pubkey: string;
     /** Reads the live auth state for the NIP-46 re-check after awaiting. */
-    getCurrentAuth: () => Pick<AuthState, "isAuthenticated" | "type" | "pubkey">;
+    getCurrentAuth: () => Pick<SessionAuthSnapshot, "isAuthenticated" | "type" | "pubkey">;
     /** Extra liveness condition handed to signers that check it per request. */
     isActive?: () => boolean;
     providers: SessionSignerProviders;

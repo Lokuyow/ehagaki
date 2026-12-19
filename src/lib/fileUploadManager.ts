@@ -37,7 +37,7 @@ import { createLegacyUploadDestination } from "./upload/uploadDestinationPresets
 import { postMediaCacheService } from "./postMediaCacheService";
 import { getAppStorage } from "./appStorage";
 import { getAppRuntimeEnvironment } from "./appRuntimeEnvironment";
-import { AuthenticationRequiredError } from "./sessionLiveness";
+import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
 
 // ファイルアップロード専用マネージャークラス
 export class FileUploadManager implements FileUploadManagerInterface {

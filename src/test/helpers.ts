@@ -3,7 +3,7 @@
 import { vi } from 'vitest';
 import type { RxNostr } from 'rx-nostr';
 import type { KeyManagerInterface } from '../lib/types';
-import type { StoredSecretKeyReadResult as StoredKeyReadResult } from '../lib/auth/storedSecretKey';
+import type { StoredSecretKeyReadResult as StoredKeyReadResult } from '@ehagaki/nostr-login-core/storedSecretKey';
 
 export type MockConsole = Console & {
     log: ReturnType<typeof vi.fn>;

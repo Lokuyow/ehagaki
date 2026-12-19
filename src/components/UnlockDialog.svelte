@@ -22,10 +22,11 @@
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
     import { getAccountLoginMethodLabelKeys } from "../lib/accountLoginMethodLabel";
-    import { appendPasskeyErrorDetail, splitPasskeyErrorDetail } from "../lib/auth/passkeyErrorDetail";
+    import { appendPasskeyErrorDetail, splitPasskeyErrorDetail } from "@ehagaki/nostr-login-core/passkeyErrorDetail";
     import { useDialogHistory } from "../lib/hooks/useDialogHistory.svelte";
     import { useOnDialogOpen } from "../lib/hooks/useOnDialogOpen.svelte";
-    import { derivePublicKeyFromNsec, formatShortNpub, isValidNsec } from "../lib/utils/nostrUtils";
+    import { formatShortNpub } from "../lib/utils/nostrUtils";
+    import { derivePublicKeyFromNsec, isValidNsec } from "@ehagaki/nostr-login-core/keys";
 
     interface Props {
         show: boolean;

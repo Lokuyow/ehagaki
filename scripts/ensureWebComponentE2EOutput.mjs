@@ -57,6 +57,14 @@ async function getBuildInputPaths() {
         files.push(...await listFiles(join(repositoryRoot, directory)));
     }
 
+    // Workspace packages are bundled from source; their tests are not inputs.
+    const packagesRoot = join(repositoryRoot, "packages");
+    for (const entry of await readdir(packagesRoot, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const packageRoot = join(packagesRoot, entry.name);
+        files.push(join(packageRoot, "package.json"), ...await listFiles(join(packageRoot, "src")));
+    }
+
     return files.sort((left, right) => left.localeCompare(right));
 }
 

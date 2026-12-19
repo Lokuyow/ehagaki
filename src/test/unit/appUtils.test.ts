@@ -17,14 +17,9 @@ import {
     // File Utilities
     processFilesForUpload,
 } from '../../lib/utils/fileUtils';
-import {
-    // Nostr Key Utilities
-    containsSecretKey,
-    isValidNsec,
-    derivePublicKeyFromNsec,
-    toNpub,
-    toNprofile,
-} from '../../lib/utils/nostrUtils';
+import { // Nostr Key Utilities
+    containsSecretKey, toNpub, toNprofile } from '../../lib/utils/nostrUtils';
+import { isValidNsec, derivePublicKeyFromNsec } from '@ehagaki/nostr-login-core/keys';
 import type {
     StorageAdapter,
     NavigatorAdapter,
