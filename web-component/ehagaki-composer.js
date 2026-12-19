@@ -1,5 +1,5 @@
 import { t as e } from "./assets/typeGuards-sYrWcEbK.js";
-import { H as t, W as n } from "./assets/index-client-CqCiFHFs.js";
+import { H as t, W as n } from "./assets/index-client-BT0G1IZp.js";
 import { i as r, t as i } from "./assets/appRuntimeEnvironment-COhOGhyf.js";
 import { n as a } from "./assets/relayConfigUtils-DCjtcA7g.js";
 import { t as o } from "./assets/embedComposerContextValidation-C6stDCSx.js";
@@ -253,7 +253,7 @@ var E = class extends HTMLElement {
 				childList: !0,
 				subtree: !0
 			});
-			let { installEhagakiDatabaseGateForRuntime: p } = await import("./assets/ehagakiDbPageGate-B7iHyuay.js");
+			let { installEhagakiDatabaseGateForRuntime: p } = await import("./assets/ehagakiDbPageGate-DP9_rRkI.js");
 			i({
 				storage: r(window.localStorage),
 				window,
@@ -426,7 +426,7 @@ var A = class extends E {
 		}
 	}
 	loadApp() {
-		return import("./assets/App-DLNzR2tf.js").then((e) => e.t);
+		return import("./assets/App-CJLvP9Ut.js").then((e) => e.t);
 	}
 	getConnectionError() {
 		return this.#t ? {

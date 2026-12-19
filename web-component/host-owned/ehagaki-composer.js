@@ -1,5 +1,5 @@
-import { g as e, t } from "./assets/embedComposerContextValidation-CaRZ22KW.js";
-import { F as n, N as r } from "./assets/index-client-D98GDamQ.js";
+import { b as e, t } from "./assets/embedComposerContextValidation-DU6JB8qJ.js";
+import { I as n, P as r } from "./assets/index-client-CQ9cnjRx.js";
 import { r as i, t as a } from "./assets/appRuntimeEnvironment-BIK-u_gS.js";
 var o = "ehagaki-composer", s = 1, c = Symbol.for("ehagaki-composer.distribution");
 function l(e, t) {
@@ -264,7 +264,7 @@ var D = class extends HTMLElement {
 				childList: !0,
 				subtree: !0
 			});
-			let { installEhagakiDatabaseGateForRuntime: p } = await import("./assets/ehagakiDbPageGate-DPJ7gU6d.js");
+			let { installEhagakiDatabaseGateForRuntime: p } = await import("./assets/ehagakiDbPageGate-C-VA-9yM.js");
 			a({
 				storage: i(window.localStorage),
 				window,
@@ -489,7 +489,7 @@ var I = class extends D {
 		});
 	}
 	loadApp() {
-		return import("./assets/HostOwnedComposerLiteApp-C-rICu68.js").then((e) => e.t);
+		return import("./assets/HostOwnedComposerLiteApp-BR7DuP9i.js").then((e) => e.t);
 	}
 	onConnectionAttempt() {
 		this.#r = !0, this.#a += 1, this.#i = null;

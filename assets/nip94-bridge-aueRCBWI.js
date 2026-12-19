@@ -1,1 +1,0 @@
-export{H as generateEventTemplate}from"./vendor-nostr-bridge-B_ptc-nn.js";

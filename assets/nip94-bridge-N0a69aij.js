@@ -1,0 +1,1 @@
+export{J as generateEventTemplate}from"./vendor-nostr-bridge-Bmi2TLYN.js";
