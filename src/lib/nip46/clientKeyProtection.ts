@@ -150,10 +150,17 @@ export function createDeviceBoundClientKeyProtection(
     };
 
     const getExistingKey = (): Promise<CryptoKey | null> => {
-        existingKey ??= readKey().catch((error) => {
-            existingKey = null;
-            throw error;
-        });
+        // Only a found key is kept: another tab may create one later.
+        existingKey ??= readKey().then(
+            (key) => {
+                if (!key) existingKey = null;
+                return key;
+            },
+            (error) => {
+                existingKey = null;
+                throw error;
+            },
+        );
         return existingKey;
     };
 

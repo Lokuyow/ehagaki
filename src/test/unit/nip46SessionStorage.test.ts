@@ -5,6 +5,7 @@ import {
     type Nip46ClientKeyProtection,
 } from "../../lib/nip46/clientKeyProtection";
 import {
+    cancelPendingNip46SessionWrites,
     clearNip46Session,
     loadNip46Session,
     writeNip46Session,
@@ -132,6 +133,60 @@ describe("nip46 session storage with protection", () => {
         expect(storage.getItem(getNip46SessionStorageKey(PUBKEY))).toBeNull();
     });
 
+    it("drops a pending write when another wrapper of the same storage clears it", async () => {
+        const backing = new MockStorage();
+        const wrap = (): Storage => ({
+            get length() { return backing.length; },
+            clear: () => backing.clear(),
+            getItem: (key) => backing.getItem(key),
+            key: (index) => backing.key(index),
+            removeItem: (key) => backing.removeItem(key),
+            setItem: (key, value) => backing.setItem(key, value),
+        });
+        const pending = writeNip46Session(wrap(), PUBKEY, session, createProtection());
+
+        clearNip46Session(wrap(), PUBKEY);
+        await pending;
+
+        expect(backing.getItem(getNip46SessionStorageKey(PUBKEY))).toBeNull();
+    });
+
+    it("drops every pending write when they are cancelled", async () => {
+        const storage = new MockStorage();
+        const pending = writeNip46Session(storage, PUBKEY, session, createProtection());
+
+        cancelPendingNip46SessionWrites();
+        storage.removeItem(getNip46SessionStorageKey(PUBKEY));
+        await pending;
+
+        expect(storage.getItem(getNip46SessionStorageKey(PUBKEY))).toBeNull();
+    });
+
+    it("forgets the sealed key when the session is cleared", async () => {
+        const storage = new MockStorage();
+        const protection = createProtection();
+        await writeNip46Session(storage, PUBKEY, session, protection);
+
+        clearNip46Session(storage, PUBKEY);
+        const pending = writeNip46Session(storage, PUBKEY, session, protection);
+
+        // Without a remembered sealed key the write waits for sealing again.
+        expect(storage.getItem(getNip46SessionStorageKey(PUBKEY))).toBeNull();
+        await pending;
+        expect(await loadNip46Session(storage, PUBKEY, protection)).toEqual(session);
+    });
+
+    it("does not reject when storage refuses the sealed write", async () => {
+        const storage = new MockStorage();
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        vi.spyOn(storage, "setItem").mockImplementation(() => {
+            throw new DOMException("full", "QuotaExceededError");
+        });
+
+        await expect(writeNip46Session(storage, PUBKEY, session, createProtection())).resolves.toBeUndefined();
+        expect(storage.getItem(getNip46SessionStorageKey(PUBKEY))).toBeNull();
+    });
+
     it("drops a pending write when a newer write lands first", async () => {
         const storage = new MockStorage();
         const protection = createProtection();
@@ -195,5 +250,25 @@ describe("nip46 session storage with protection", () => {
         await writeNip46Session(storage, PUBKEY, session, createProtection(databaseName));
 
         expect(await loadNip46Session(storage, PUBKEY, createProtection(databaseName))).toEqual(session);
+    });
+});
+
+describe("device-bound client key protection", () => {
+    it("finds a key that another tab created after it first looked", async () => {
+        const databaseName = `nip46-device-keys-late-${++databaseCount}`;
+        const reader = createProtection(databaseName);
+        const writer = createProtection(databaseName);
+        const storage = new MockStorage();
+        storage.setItem(getNip46SessionStorageKey(PUBKEY), JSON.stringify({
+            ...session,
+            clientSecretKeyHex: undefined,
+            sealedClientSecretKey: { version: 1, iv: "AAAAAAAAAAAAAAAA", ciphertext: "AAAA" },
+        }));
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        expect(await loadNip46Session(storage, PUBKEY, reader)).toBeNull();
+
+        await writeNip46Session(storage, PUBKEY, session, writer);
+
+        expect(await loadNip46Session(storage, PUBKEY, reader)).toEqual(session);
     });
 });

@@ -23,38 +23,52 @@ type SavedNip46Session = Omit<Nip46SessionData, 'clientSecretKeyHex'> & (
 
 /**
  * Bumped on every write and clear of a storage key, so a write that waits for
- * sealing lands only if nothing newer happened to that key meanwhile.
+ * sealing lands only if nothing newer happened to that key meanwhile. Keyed by
+ * the storage key rather than the Storage object, so a clear through another
+ * wrapper of the same storage still counts.
  */
-const writeGenerations = new WeakMap<Storage, Map<string, number>>();
-/** Sealed values by client key, so writes after the first need no wait. */
-const sealedClientKeys = new WeakMap<Nip46ClientKeyProtection, Map<string, SealedNip46ClientKey>>();
+const writeGenerations = new Map<string, number>();
 
-function nextGeneration(storage: Storage, key: string): number {
-    let generations = writeGenerations.get(storage);
-    if (!generations) {
-        generations = new Map();
-        writeGenerations.set(storage, generations);
-    }
-    const generation = (generations.get(key) ?? 0) + 1;
-    generations.set(key, generation);
+interface SealedEntry {
+    protection: Nip46ClientKeyProtection;
+    clientSecretKeyHex: string;
+    sealed: SealedNip46ClientKey;
+}
+/**
+ * The sealed client key of each saved session, so writes after the first need
+ * no wait. Dropped when the session is cleared, so the key is not kept here
+ * after logout.
+ */
+const sealedSessions = new Map<string, SealedEntry>();
+
+function nextGeneration(storageKey: string): number {
+    const generation = (writeGenerations.get(storageKey) ?? 0) + 1;
+    writeGenerations.set(storageKey, generation);
     return generation;
 }
 
-function isCurrentGeneration(storage: Storage, key: string, generation: number): boolean {
-    return writeGenerations.get(storage)?.get(key) === generation;
+function isCurrentGeneration(storageKey: string, generation: number | undefined): boolean {
+    return writeGenerations.get(storageKey) === generation;
 }
 
 function rememberSealed(
+    storageKey: string,
     protection: Nip46ClientKeyProtection,
     clientSecretKeyHex: string,
     sealed: SealedNip46ClientKey,
 ): void {
-    let sealedKeys = sealedClientKeys.get(protection);
-    if (!sealedKeys) {
-        sealedKeys = new Map();
-        sealedClientKeys.set(protection, sealedKeys);
-    }
-    sealedKeys.set(clientSecretKeyHex, sealed);
+    sealedSessions.set(storageKey, { protection, clientSecretKeyHex, sealed });
+}
+
+function findSealed(
+    storageKey: string,
+    protection: Nip46ClientKeyProtection,
+    clientSecretKeyHex: string,
+): SealedNip46ClientKey | null {
+    const entry = sealedSessions.get(storageKey);
+    return entry?.protection === protection && entry.clientSecretKeyHex === clientSecretKeyHex
+        ? entry.sealed
+        : null;
 }
 
 function serializeSealed(session: Nip46SessionData, sealed: SealedNip46ClientKey): string {
@@ -125,8 +139,11 @@ export async function loadNip46Session(
     if (!protection) return null;
     const { sealedClientSecretKey, ...rest } = saved;
     try {
+        const generation = writeGenerations.get(storageKey);
         const clientSecretKeyHex = await protection.unseal(sealedClientSecretKey);
-        rememberSealed(protection, clientSecretKeyHex, sealedClientSecretKey);
+        if (isCurrentGeneration(storageKey, generation)) {
+            rememberSealed(storageKey, protection, clientSecretKeyHex, sealedClientSecretKey);
+        }
         return { ...rest, clientSecretKeyHex };
     } catch {
         console.warn('nip46_session_client_key_unavailable', { stage: 'unseal', reason: 'unsealable' });
@@ -142,13 +159,13 @@ async function sealInPlace(
     session: Nip46SessionData,
     protection: Nip46ClientKeyProtection,
 ): Promise<void> {
-    const generation = writeGenerations.get(storage)?.get(storageKey);
+    const generation = writeGenerations.get(storageKey);
     try {
         const sealed = await protection.seal(session.clientSecretKeyHex);
-        rememberSealed(protection, session.clientSecretKeyHex, sealed);
-        if (writeGenerations.get(storage)?.get(storageKey) !== generation) return;
+        if (!isCurrentGeneration(storageKey, generation)) return;
         if (storage.getItem(storageKey) !== data) return;
         storage.setItem(storageKey, serializeSealed(session, sealed));
+        rememberSealed(storageKey, protection, session.clientSecretKeyHex, sealed);
     } catch {
         // Left as it was; the next write tries again.
     }
@@ -167,13 +184,14 @@ export function writeNip46Session(
     protection?: Nip46ClientKeyProtection,
 ): Promise<void> {
     const storageKey = getNip46SessionStorageKey(pubkeyHex);
-    const generation = nextGeneration(storage, storageKey);
+    const generation = nextGeneration(storageKey);
     if (!protection) {
+        sealedSessions.delete(storageKey);
         storage.setItem(storageKey, JSON.stringify(session));
         return Promise.resolve();
     }
 
-    const sealed = sealedClientKeys.get(protection)?.get(session.clientSecretKeyHex);
+    const sealed = findSealed(storageKey, protection, session.clientSecretKeyHex);
     if (sealed) {
         storage.setItem(storageKey, serializeSealed(session, sealed));
         return Promise.resolve();
@@ -182,20 +200,35 @@ export function writeNip46Session(
     const snapshot: Nip46SessionData = { ...session, relays: [...session.relays] };
     return protection.seal(snapshot.clientSecretKeyHex).then(
         (sealedKey) => {
-            rememberSealed(protection, snapshot.clientSecretKeyHex, sealedKey);
-            if (!isCurrentGeneration(storage, storageKey, generation)) return;
+            if (!isCurrentGeneration(storageKey, generation)) return;
             storage.setItem(storageKey, serializeSealed(snapshot, sealedKey));
+            rememberSealed(storageKey, protection, snapshot.clientSecretKeyHex, sealedKey);
         },
         () => {
-            if (!isCurrentGeneration(storage, storageKey, generation)) return;
+            if (!isCurrentGeneration(storageKey, generation)) return;
             console.warn('nip46_session_client_key_unprotected', { stage: 'seal', reason: 'unavailable' });
             storage.setItem(storageKey, JSON.stringify(snapshot));
         },
-    );
+    ).catch(() => {
+        // The write itself failed (storage full or blocked); the session stays
+        // as it was, as a failed synchronous write would leave it.
+        console.warn('nip46_session_write_failed', { stage: 'write', reason: 'storage' });
+    });
 }
 
 export function clearNip46Session(storage: Storage, pubkeyHex?: string): void {
     const storageKey = getNip46SessionStorageKey(pubkeyHex);
-    nextGeneration(storage, storageKey);
+    nextGeneration(storageKey);
+    sealedSessions.delete(storageKey);
     storage.removeItem(storageKey);
+}
+
+/**
+ * Cancels every write still waiting for sealing and forgets the sealed keys,
+ * for code that removes saved sessions without {@link clearNip46Session}
+ * (the reset after the last logout).
+ */
+export function cancelPendingNip46SessionWrites(): void {
+    for (const storageKey of writeGenerations.keys()) nextGeneration(storageKey);
+    sealedSessions.clear();
 }
