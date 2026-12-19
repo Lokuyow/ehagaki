@@ -76,7 +76,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/vitest-fs-cache
-          key: vitest-fs-v1-${{ runner.os }}-shard${{ matrix.shard }}-${{ hashFiles('package.json', 'package-lock.json', 'patches/**', 'vitest.config.ts', 'svelte.config.js', 'tsconfig*.json', '.node-version', '.github/workflows/test-reliability.yml') }}
+          key: vitest-fs-v1-${{ runner.os }}-shard${{ matrix.shard }}-${{ hashFiles('package.json', 'package-lock.json', 'packages/*/package.json', 'patches/**', 'vitest.config.ts', 'svelte.config.js', 'tsconfig*.json', '.node-version', '.github/workflows/test-reliability.yml') }}
       - name: Discard a missed or failed cache restore
         if: vars.VITEST_FS_CACHE != 'off' && steps.vitest-cache.outputs.cache-hit != 'true'
         env:
