@@ -13,7 +13,7 @@ export default defineConfig({
     clearMocks: false,
     setupFiles: ['src/test/setup.ts'],
     testTimeout: 20000,
-    include: ['src/**/*.{test,spec}.{js,ts}'],
+    include: ['src/**/*.{test,spec}.{js,ts}', 'packages/*/test/**/*.test.ts'],
     exclude: [
       ...configDefaults.exclude,
       'src/test/e2e/**',

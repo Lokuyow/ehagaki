@@ -1,7 +1,7 @@
 import { vi, describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 
 // Fixtures here sign with placeholder keys that derive to no account.
-vi.mock('../../lib/auth/sessionSecretKey', () => import('../sessionSecretKeyPlaceholder'));
+vi.mock('@ehagaki/nostr-login-core/sessionSecretKey', () => import('../sessionSecretKeyPlaceholder'));
 import {
     PostManager,
     PostValidator,
@@ -33,8 +33,8 @@ vi.mock('../../lib/postHistoryRawEventVerification', () => ({
     }),
 }));
 
-vi.mock('../../lib/signedEventResultValidator', async (importOriginal) => ({
-    ...await importOriginal<typeof import('../../lib/signedEventResultValidator')>(),
+vi.mock('@ehagaki/nostr-login-core/signedEventResult', async (importOriginal) => ({
+    ...await importOriginal<typeof import('@ehagaki/nostr-login-core/signedEventResult')>(),
     validateSignedEventResult: (_template: unknown, signedEvent: unknown) => signedEvent,
 }));
 

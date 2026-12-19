@@ -3,7 +3,7 @@ import {
     appendPasskeyErrorDetail,
     splitPasskeyErrorDetail,
     withPasskeyErrorDetail,
-} from '../../lib/auth/passkeyErrorDetail';
+} from '@ehagaki/nostr-login-core/passkeyErrorDetail';
 
 describe('passkey error detail', () => {
     it('carries a detail after the code and splits it back', () => {

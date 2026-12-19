@@ -16,10 +16,10 @@
         NIP49_MIN_PASSWORD_LENGTH,
         readNcryptsecParams,
     } from "../../lib/auth/nip49";
-    import type { SecretKeyStorageMode } from "../../lib/auth/storedSecretKey";
+    import type { SecretKeyStorageMode } from "@ehagaki/nostr-login-core/storedSecretKey";
     import type { SecretKeyLoginOptions } from "../../lib/appAuthLoginController";
     import { preventKeyboardFocusChange } from "../../lib/utils/keyboardFocusUtils";
-    import { appendPasskeyErrorDetail, splitPasskeyErrorDetail } from "../../lib/auth/passkeyErrorDetail";
+    import { appendPasskeyErrorDetail, splitPasskeyErrorDetail } from "@ehagaki/nostr-login-core/passkeyErrorDetail";
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
     import Button from "../Button.svelte";
     import LoadingPlaceholder from "../LoadingPlaceholder.svelte";

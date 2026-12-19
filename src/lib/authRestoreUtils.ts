@@ -1,4 +1,4 @@
-import { createPublicKeyFormats } from './utils/nostrUtils';
+import { createPublicKeyFormats } from '@ehagaki/nostr-login-core/keys';
 import { isHex64, isLowerHex64 } from './utils/nostrHexUtils';
 import { buildManagedRestoreCandidates } from './authManagedRestoreUtils';
 import { restoreManagedSessionAccount } from './authManagedSessionRestoreUtils';
@@ -9,7 +9,7 @@ import type { Nip07AuthService } from './nip07AuthService';
 import type { Nip46Service } from './nip46Service';
 import type { PublicKeyData, StoredAccount } from './types';
 import type { ParentClientAuthService } from './parentClientAuthService';
-import type { StoredSecretKeyReadResult } from './auth/storedSecretKey';
+import type { StoredSecretKeyReadResult } from '@ehagaki/nostr-login-core/storedSecretKey';
 
 const LEGACY_NIP07_STORAGE_KEY = 'nostr-nip07-pubkey';
 

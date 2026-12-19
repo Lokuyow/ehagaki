@@ -3,7 +3,7 @@ import type { RxNostr } from "rx-nostr";
 
 // UI and Component types
 export interface SettingsSecretKeyStorageChange {
-    storage: import("../auth/storedSecretKey").SecretKeyStorageMode;
+    storage: import("@ehagaki/nostr-login-core/storedSecretKey").SecretKeyStorageMode;
     /** The new password, when encrypting. */
     password?: string;
     /** The password of the saved ncryptsec, when replacing or removing it. */

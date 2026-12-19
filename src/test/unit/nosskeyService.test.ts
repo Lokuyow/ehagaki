@@ -2,7 +2,7 @@ import type { NostrEvent } from "nosskey-iframe";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
 import { authState, clearAuthState, setAuthInitialized, setNosskeyAuth, setNsecAuth } from "../../stores/authStore.svelte";
-import { isSameAuthSession } from "../../lib/sessionLiveness";
+import { isSameAuthSession } from "@ehagaki/nostr-login-core/sessionLiveness";
 import { canUseNosskey, createNosskeyService, nosskeySignerForSession } from "../../lib/nosskeyService.svelte";
 import { configureAppRuntimeEnvironment, getAppRuntimeEnvironment } from "../../lib/appRuntimeEnvironment";
 import { NosskeyError } from "../../lib/nosskeyErrors";

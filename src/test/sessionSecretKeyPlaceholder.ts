@@ -1,4 +1,4 @@
-import type { SessionSecretKeySource } from '../lib/auth/sessionSecretKey';
+import type { SessionSecretKeySource } from '@ehagaki/nostr-login-core/sessionSecretKey';
 
 /**
  * Stand-in for `readSessionSecretKey` in suites about posting and delivery.

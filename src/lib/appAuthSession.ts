@@ -1,4 +1,4 @@
-import type { AuthSessionSink } from './auth/authSessionSink';
+import type { AuthSessionSink } from '@ehagaki/nostr-login-core/authSessionSink';
 import { getAppStorage } from './appStorage';
 import { KeyManager } from './keyManager.svelte';
 import {

@@ -18,7 +18,7 @@ import type {
     UploadDestinationCapabilities,
     UploadProtocolAdapter,
 } from "../types";
-import { AuthenticationRequiredError } from "../sessionLiveness";
+import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
 import { throwIfUploadAborted, waitForUploadDelay } from "./uploadOperation";
 import { getNip96DiscoveryServer, normalizeNip96ServerUrl } from "./nip96ServerIdentity";
 import { fetchNip96DiscoveryConfig } from "./nip96Discovery";

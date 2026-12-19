@@ -1,5 +1,4 @@
-import { getEventHash, validateEvent, verifyEvent, type EventTemplate, type VerifiedEvent } from "nostr-tools";
-import type { NostrEvent } from "./types";
+import { getEventHash, validateEvent, verifyEvent, type Event, type EventTemplate, type VerifiedEvent } from "nostr-tools";
 
 type SignerEventTemplate = EventTemplate & Record<string, unknown>;
 
@@ -92,7 +91,7 @@ export function validateSignedEventResult(
         tags: returnedTags,
         content: returned.content,
         sig: returned.sig,
-    } as NostrEvent;
+    } as Event;
 
     try {
         if (!validateEvent(snapshot)

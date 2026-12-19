@@ -1,5 +1,5 @@
 import type { EventTemplate } from "nostr-tools";
-import { isSameAuthSession, type AuthStateSource } from "./sessionLiveness";
+import { isSameAuthSession, type AuthStateSource } from "@ehagaki/nostr-login-core/sessionLiveness";
 import {
     NosskeyError,
     type NosskeyErrorCode,

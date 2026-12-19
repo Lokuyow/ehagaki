@@ -1,6 +1,6 @@
 import { isHex64 } from "../utils/nostrHexUtils";
 import { inferPostMediaKind } from "../postMediaCacheUtils";
-import { AuthenticationRequiredError } from "../sessionLiveness";
+import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
 import { throwIfUploadAborted } from "./uploadOperation";
 import {
     canonicalizeNip96UploadUrl,

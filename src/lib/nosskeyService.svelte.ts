@@ -8,7 +8,7 @@ import {
     nosskeySignerForSession,
     syncNosskeyUiState,
 } from "./nosskeyBridge.svelte";
-import { validateSignedEventResult } from "./signedEventResultValidator";
+import { validateSignedEventResult } from "@ehagaki/nostr-login-core/signedEventResult";
 import { isLowerHex64 } from "./utils/nostrHexUtils";
 
 type Client = Pick<NosskeyIframeClient, "iframe" | "ready" | "getPublicKey" | "signEvent" | "destroy">;

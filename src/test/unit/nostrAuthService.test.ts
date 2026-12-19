@@ -17,8 +17,8 @@ const TEST_SECRET_KEY = generateSecretKey();
 const TEST_NSEC = nip19.nsecEncode(TEST_SECRET_KEY);
 const TEST_PUBKEY = getPublicKey(TEST_SECRET_KEY);
 
-vi.mock('../../lib/signedEventResultValidator', async (importOriginal) => ({
-    ...await importOriginal<typeof import('../../lib/signedEventResultValidator')>(),
+vi.mock('@ehagaki/nostr-login-core/signedEventResult', async (importOriginal) => ({
+    ...await importOriginal<typeof import('@ehagaki/nostr-login-core/signedEventResult')>(),
     validateSignedEventResult: (_template: unknown, signedEvent: unknown) => signedEvent,
 }));
 

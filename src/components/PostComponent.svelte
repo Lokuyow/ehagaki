@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isSameAuthSession } from "../lib/sessionLiveness";
+  import { isSameAuthSession } from "@ehagaki/nostr-login-core/sessionLiveness";
   import { isNosskeyErrorMessage } from "../lib/nosskeyErrors";
   import { _ } from "svelte-i18n";
   import { onDestroy, onMount } from "svelte";

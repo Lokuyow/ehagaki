@@ -7,13 +7,15 @@ import type { WindowNostr } from "nostr-tools/nip07";
 import type { ImetaField, ImageImetaMetadataMap } from "./media";
 import type { AppPostNotificationPort } from "../appNotificationPort";
 import type { PostHistoryRawEventAttestation } from "../postHistoryRawEventVerification";
-import type { AuthSessionSink } from "../auth/authSessionSink";
+import type { AuthSessionSink } from "@ehagaki/nostr-login-core/authSessionSink";
+import type { PublicKeyData } from "@ehagaki/nostr-login-core/keys";
+import type { LoginMethod } from "@ehagaki/nostr-login-core/session";
 import type { Nip49Codec } from "../auth/nip49";
 import type { Nip46Service } from "../nip46Service";
 import type { ParentClientAuthService } from "../parentClientAuthService";
 
 // App Store types
-export type AccountAuthType = 'nsec' | 'nip07' | 'nip46' | 'parentClient' | 'npub' | 'nosskey';
+export type AccountAuthType = LoginMethod;
 
 export interface AuthState {
     type: 'none' | AccountAuthType;
@@ -74,11 +76,7 @@ export type NcryptsecExportResult =
     | { success: true; ncryptsec: string }
     | { success: false; error: string };
 
-export interface PublicKeyData {
-    hex: string;
-    npub: string;
-    nprofile: string;
-}
+export type { PublicKeyData };
 
 export interface AuthServiceDependencies {
     /** Receives the session the login services establish (eHagaki: `authStore`). */

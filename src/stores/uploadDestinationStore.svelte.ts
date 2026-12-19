@@ -8,7 +8,7 @@ import { createAppNostrAuthService } from "../lib/appNostrAuth";
 import { getCurrentUploadIdentity } from "../lib/upload/resolveCurrentUploadDestination";
 import { authState } from "./authStore.svelte";
 import type { RxNostr } from "rx-nostr";
-import { assertActiveSession } from "../lib/sessionLiveness";
+import { assertActiveSession } from "@ehagaki/nostr-login-core/sessionLiveness";
 
 interface UploadDestinationState {
     destinations: UploadDestination[];

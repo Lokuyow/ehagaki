@@ -1,7 +1,7 @@
-import type { AuthState } from "./types";
+import type { SessionAuthSnapshot } from "./session";
 
 export type AuthStateSource = {
-    value: Pick<AuthState, "isAuthenticated" | "pubkey"> & Partial<Pick<AuthState, "type" | "nosskeySessionGeneration">>;
+    value: Pick<SessionAuthSnapshot, "isAuthenticated" | "pubkey"> & Partial<Pick<SessionAuthSnapshot, "type" | "nosskeySessionGeneration">>;
 };
 
 export function isSameAuthSession(current: AuthStateSource["value"], initial: AuthStateSource["value"]): boolean {

@@ -3,23 +3,19 @@ import {
     resolveSessionSigner as resolveSessionSignerNow,
     type ResolveSessionSignerParams,
     type SessionSignerProviders,
-} from "../../lib/auth/sessionSigner";
-import type { AuthState } from "../../lib/types";
+} from "@ehagaki/nostr-login-core/sessionSigner";
+import type { SessionAuthSnapshot } from "@ehagaki/nostr-login-core/session";
 
 /** Wraps the sync-or-async result (and sync throws) in a promise for assertions. */
 const resolveSessionSigner = async (input: ResolveSessionSignerParams) => resolveSessionSignerNow(input);
 
 const PUBKEY = "a".repeat(64);
 
-function authOf(type: AuthState["type"], pubkey = PUBKEY): AuthState {
+function authOf(type: SessionAuthSnapshot["type"], pubkey = PUBKEY): SessionAuthSnapshot {
     return {
         type,
         isAuthenticated: type !== "none",
         pubkey,
-        npub: "",
-        nprofile: "",
-        isValid: type !== "none",
-        isInitialized: true,
     };
 }
 
@@ -36,7 +32,7 @@ function providers(overrides: Partial<SessionSignerProviders> = {}): SessionSign
 }
 
 function params(
-    type: AuthState["type"],
+    type: SessionAuthSnapshot["type"],
     overrides: Partial<SessionSignerProviders> = {},
     extra: Partial<ResolveSessionSignerParams> = {},
 ): ResolveSessionSignerParams {
@@ -93,7 +89,7 @@ describe("resolveSessionSigner", () => {
 
     it("rejects the NIP-46 signer when the session changed while it was fetched", async () => {
         const signer = { signEvent: vi.fn() };
-        const changedSessions: Array<Pick<AuthState, "isAuthenticated" | "type" | "pubkey">> = [
+        const changedSessions: Array<Pick<SessionAuthSnapshot, "isAuthenticated" | "type" | "pubkey">> = [
             { isAuthenticated: false, type: "none", pubkey: "" },
             { isAuthenticated: true, type: "nsec", pubkey: PUBKEY },
             { isAuthenticated: true, type: "nip46", pubkey: "b".repeat(64) },

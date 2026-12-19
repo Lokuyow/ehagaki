@@ -1,6 +1,6 @@
 import { nosskeySignerForSession, nosskeyErrorMessage } from "./nosskeyBridge.svelte";
-import { resolveSessionSigner, type SessionSignerResolution } from "./auth/sessionSigner";
-import { readSessionSecretKey } from "./auth/sessionSecretKey";
+import { resolveSessionSigner, type SessionSignerResolution } from "@ehagaki/nostr-login-core/sessionSigner";
+import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey";
 import { isHex64 } from "./utils/nostrHexUtils";
 import { followPostHistoryDelivery } from "./storage/postHistoryDeliveryReceipt";
 import { RelayOperation } from "./relay/operation";
@@ -34,11 +34,11 @@ import {
   attestFullyVerifiedPostHistoryRawEvent,
   type PostHistoryRawEventAttestation,
 } from "./postHistoryRawEventVerification";
-import { assertActiveSession, captureActiveSessionPubkey, isSameAuthSession } from "./sessionLiveness";
+import { assertActiveSession, captureActiveSessionPubkey, isSameAuthSession } from "@ehagaki/nostr-login-core/sessionLiveness";
 import {
   prepareSignedEventTemplate,
   validateSignedEventResult,
-} from "./signedEventResultValidator";
+} from "@ehagaki/nostr-login-core/signedEventResult";
 import {
   buildNip22ReplyTags,
   resolveSubmissionKind,

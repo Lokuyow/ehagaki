@@ -29,6 +29,8 @@
     "src/**/*.js",
     "src/**/*.ts",
     "src/**/*.svelte",
+    "packages/*/src/**/*.ts",
+    "packages/*/test/**/*.ts",
     "vite.config.ts"
   ],
   "exclude": [

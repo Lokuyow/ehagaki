@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Fixtures here sign with placeholder keys that derive to no account.
-vi.mock("../../lib/auth/sessionSecretKey", () => import("../sessionSecretKeyPlaceholder"));
+vi.mock("@ehagaki/nostr-login-core/sessionSecretKey", () => import("../sessionSecretKeyPlaceholder"));
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
 
 const localRevision = vi.hoisted(() => ({ fail: false }));
@@ -19,8 +19,8 @@ vi.mock("../../lib/postHistoryRawEventVerification", () => ({
     RAW_EVENT_VERIFICATION_RULE_VERSION: 1,
     attestFullyVerifiedPostHistoryRawEvent: (event: unknown) => ({ event, attestation: {} }),
 }));
-vi.mock("../../lib/signedEventResultValidator", async (importOriginal) => ({
-    ...await importOriginal<typeof import("../../lib/signedEventResultValidator")>(),
+vi.mock("@ehagaki/nostr-login-core/signedEventResult", async (importOriginal) => ({
+    ...await importOriginal<typeof import("@ehagaki/nostr-login-core/signedEventResult")>(),
     validateSignedEventResult: (_template: unknown, signedEvent: unknown) => signedEvent,
 }));
 

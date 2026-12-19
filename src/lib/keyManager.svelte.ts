@@ -1,8 +1,9 @@
 import type { PublicKeyData, KeyManagerDeps, KeyManagerError } from "./types";
-import { isValidNsec, derivePublicKeyFromNsec, toNpub } from './utils/nostrUtils';
+import { toNpub } from './utils/nostrUtils';
+import { isValidNsec, derivePublicKeyFromNsec } from '@ehagaki/nostr-login-core/keys';
 import { getNsecStorageKey } from './authStorageKeys';
 import { isNcryptsec } from './auth/nip49';
-import type { StoredSecretKeyReadResult } from './auth/storedSecretKey';
+import type { StoredSecretKeyReadResult } from '@ehagaki/nostr-login-core/storedSecretKey';
 
 // --- 純粋関数（テストしやすい） ---
 export class KeyValidator {

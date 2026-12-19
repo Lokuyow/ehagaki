@@ -11,7 +11,7 @@ import {
 import {
     prepareSignedEventTemplate,
     validateSignedEventResult,
-} from "../signedEventResultValidator";
+} from "@ehagaki/nostr-login-core/signedEventResult";
 import type {
     FileUploadResponse,
     UploadAdapterUploadParams,
@@ -20,7 +20,7 @@ import type {
     UploadDestinationCapabilities,
     UploadProtocolAdapter,
 } from "../types";
-import { AuthenticationRequiredError } from "../sessionLiveness";
+import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
 import { throwIfUploadAborted } from "./uploadOperation";
 import { listBlossomMediaPage, deleteBlossomMedia } from "./blossomMediaManagement";
 

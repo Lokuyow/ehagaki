@@ -1,6 +1,6 @@
 import { nosskeySignerForSession, nosskeyErrorMessage } from "./nosskeyBridge.svelte";
-import { resolveSessionSigner, type SessionSignerResolution } from "./auth/sessionSigner";
-import { readSessionSecretKey } from "./auth/sessionSecretKey";
+import { resolveSessionSigner, type SessionSignerResolution } from "@ehagaki/nostr-login-core/sessionSigner";
+import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey";
 import { seckeySigner } from "@rx-nostr/crypto";
 import type { RxNostr } from "rx-nostr";
 import type { EventTemplate } from "nostr-tools";
@@ -32,11 +32,11 @@ import {
     type PostHistoryDeletionRequestsRepository,
 } from "./storage/postHistoryDeletionRequestsRepository";
 import type { PostResult, AuthState, KeyManagerInterface, NostrEvent } from "./types";
-import { assertActiveSession, isSameAuthSession } from "./sessionLiveness";
+import { assertActiveSession, isSameAuthSession } from "@ehagaki/nostr-login-core/sessionLiveness";
 import {
     prepareSignedEventTemplate,
     validateSignedEventResult,
-} from "./signedEventResultValidator";
+} from "@ehagaki/nostr-login-core/signedEventResult";
 
 export const POST_DELETION_SUPPORTED_KINDS = [1, 6, 7, 16, 42, 1111] as const;
 

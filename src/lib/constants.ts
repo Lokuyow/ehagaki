@@ -194,7 +194,6 @@ export const UPLOADED_MEDIA_AVAILABILITY_CONFIG = {
 export const AUTH_SUPERSEDED_ERROR = 'auth_superseded';
 
 export const NSEC_PATTERN = /nsec1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{10,}/;
-export const NSEC_FULL_PATTERN = /^nsec1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$/;
 
 // 共有ハンドラー設定
 export const SHARE_HANDLER_CONFIG = {

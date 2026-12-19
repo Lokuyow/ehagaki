@@ -1,4 +1,4 @@
-import { resolveSessionSigner, type SessionSigner, type SessionSignerProviders } from "./auth/sessionSigner";
+import { resolveSessionSigner, type SessionSigner, type SessionSignerProviders } from "@ehagaki/nostr-login-core/sessionSigner";
 import { isRecord } from "./utils/typeGuards";
 import type { Authenticator } from "rx-nostr";
 import { makeAuthEvent } from "nostr-tools/nip42";
@@ -9,11 +9,11 @@ import {
     assertActiveSession,
     AuthenticationRequiredError,
     captureActiveSessionPubkey,
-} from "./sessionLiveness";
+} from "@ehagaki/nostr-login-core/sessionLiveness";
 import {
     prepareSignedEventTemplate,
     validateSignedEventResult,
-} from "./signedEventResultValidator";
+} from "@ehagaki/nostr-login-core/signedEventResult";
 import { encodeBlossomAuthorizationHeader } from "./upload/blossomAuthorization";
 import { awaitUploadOperation, throwIfUploadAborted } from "./upload/uploadOperation";
 import { normalizeBlossomManagementServer, normalizeMediaHash } from "./upload/mediaManagementUtils";
