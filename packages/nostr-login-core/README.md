@@ -28,6 +28,10 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 | `authSessionSink` | ログインで決まったセッションを書き込む先の型 |
 | `storedSecretKey` | 保存した秘密鍵の読み出し結果と保存方式の型 |
 | `passkeyErrorDetail` | パスキーのエラーコードに、失敗した段階を添える書式 |
+| `nip49` | NIP-49（ncryptsec）の判定、パラメーターの読み取り、暗号化と復号の `Nip49Codec`。`createInlineNip49Codec` は同じスレッドで scrypt を動かす |
+| `passkeyUnlock` | パスキー（WebAuthn PRF）で秘密鍵を包んで保存する仕組み。WebAuthn と WebCrypto は `PasskeyUnlockEnvironment` として渡す |
+| `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す |
+| `storageKeys` | 秘密鍵とパスキーの記録を保存するキー |
 
 ## 依存
 

@@ -1,15 +1,5 @@
 import { STORAGE_KEYS } from "./constants";
 
-export function getNsecStorageKey(pubkeyHex?: string): string {
-    return pubkeyHex
-        ? STORAGE_KEYS.NOSTR_SECRET_KEY_PREFIX + pubkeyHex
-        : STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY;
-}
-
-export function getPasskeyUnlockStorageKey(pubkeyHex: string): string {
-    return STORAGE_KEYS.NOSTR_SECRET_KEY_PASSKEY_PREFIX + pubkeyHex;
-}
-
 export function getNip46SessionStorageKey(pubkeyHex?: string): string {
     return pubkeyHex
         ? STORAGE_KEYS.NOSTR_NIP46_SESSION_PREFIX + pubkeyHex

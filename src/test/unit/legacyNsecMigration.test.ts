@@ -5,7 +5,6 @@ vi.mock('../../lib/keyManager.svelte', async () => {
     const actual = await import('../../lib/keyManager.svelte');
     return {
         KeyManager: actual.KeyManager,
-        KeyStorage: actual.KeyStorage,
         ExternalAuthChecker: actual.ExternalAuthChecker,
         PublicKeyState: actual.PublicKeyState,
         KeyValidator: actual.KeyValidator,
@@ -18,7 +17,8 @@ import {
     migrateLegacyNsec,
 } from '../../lib/legacyNsecMigration';
 import { buildManagedRestoreCandidates } from '../../lib/authManagedRestoreUtils';
-import { getNip46SessionStorageKey, getParentClientSessionStorageKey, getNsecStorageKey } from '../../lib/authStorageKeys';
+import { getNip46SessionStorageKey, getParentClientSessionStorageKey } from '../../lib/authStorageKeys';
+import { getNsecStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { STORAGE_KEYS } from '../../lib/constants';
 import type { StoredAccount } from '../../lib/types';
 import { MockStorage, createMockConsole } from '../helpers';

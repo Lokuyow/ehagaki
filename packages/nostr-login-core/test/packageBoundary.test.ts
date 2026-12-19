@@ -60,6 +60,19 @@ describe("nostr-login-core package boundary", () => {
     });
 });
 
+const TEST_ROOT = join(PACKAGE_ROOT, "test");
+const TEST_FILES = listFiles(TEST_ROOT).filter((path) => path.endsWith(".ts"));
+
+describe("nostr-login-core package tests", () => {
+    it.each(TEST_FILES)("%s does not import files outside the package", (path) => {
+        for (const specifier of importSpecifiers(readFileSync(path, "utf8"))) {
+            if (!specifier.startsWith(".")) continue;
+            const target = relative(PACKAGE_ROOT, join(path, "..", specifier)).replaceAll("\\", "/");
+            expect(target.startsWith(".."), `${path} -> ${specifier}`).toBe(false);
+        }
+    });
+});
+
 describe("package boundary checks", () => {
     it("see side-effect, re-export, dynamic and commented imports", () => {
         const source = [

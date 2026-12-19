@@ -8,9 +8,9 @@ import './authServiceModuleMocks';
 import { AuthService } from '../../lib/authService';
 import { AccountManager } from '../../lib/accountManager';
 import { KeyManager } from '../../lib/keyManager.svelte';
-import { createInlineNip49Codec, type Nip49Codec } from '../../lib/auth/nip49';
-import type { PasskeyUnlock, PasskeyUnlockRecord } from '../../lib/auth/passkeyUnlock';
-import { getNsecStorageKey, getPasskeyUnlockStorageKey } from '../../lib/authStorageKeys';
+import { createInlineNip49Codec, type Nip49Codec } from '@ehagaki/nostr-login-core/nip49';
+import type { PasskeyUnlock, PasskeyUnlockRecord } from '@ehagaki/nostr-login-core/passkeyUnlock';
+import { getNsecStorageKey, getPasskeyUnlockStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { createMockDependencies } from './authServiceTestUtils';
 import { expectConsoleCallsNotToContain } from '../logAssertions';
 

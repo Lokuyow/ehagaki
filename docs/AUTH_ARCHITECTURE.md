@@ -65,7 +65,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 - nsec の `getSecretKey` は、ほかの呼び出し側と同じく `readSessionSecretKey` を使います（[署名者を選ぶ境界](#署名者を選ぶ境界)）。
 - NIP-42 AUTH への答え方は、`src/lib/relayAuthDemand.ts` の `relayAuthModeForLogin` がログイン方式から決めます。npub は答えません（`off`）。Nosskey は署名のたびにパスキーの承認が要るので、challenge を受け取っても署名せず、そのリレーが `CLOSED` か `OK` で `auth-required:` を返したときに初めて署名します（`on-demand`）。投稿履歴の全件取得が EOSE の `auth` ヒントで認証を待つときは、`requestRelayAuth` で署名を求めます。ほかの方式は challenge を受け取ったときに署名します（`eager`）。
 
-`src/test/unit/authModuleBoundary.test.ts` で、`AuthService`、その runtime、`KeyManager`、`NostrAuthService`、`src/lib/auth/` が stores、アプリのサービスのインスタンス、アプリの設定（`appRuntimeEnvironment`、`appStorage`、アプリ名）を import していないことを確かめています。
+`src/test/unit/authModuleBoundary.test.ts` で、`AuthService`、その runtime、`KeyManager`、`NostrAuthService`、`src/lib/nip46/` が stores、アプリのサービスのインスタンス、アプリの設定（`appRuntimeEnvironment`、`appStorage`、アプリ名）を import していないことを確かめています。
 
 ## NIP-46 の構成
 
@@ -138,6 +138,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - ~~NIP-46 と Nosskey の処理を、使うときに読み込むようにする。~~ NIP-46 は `Nip46Runtime`（[NIP-46 の構成](#nip-46-の構成)）、Nosskey は `nosskeyService.svelte.ts` と承認画面を、最初に使うときに読み込むようにした。
 3. **パッケージ化**：npm workspaces を導入し、同じリポジトリの `packages/` に共通部品を移す。npm への公開は API が固まってから（[共通部品のパッケージ](#共通部品のパッケージ)）。
    - 署名者の選択、セッションの生存確認、署名結果の検証、nsec の照合、鍵の導出、認証状態を書き込む型を `packages/nostr-login-core/` に移した。
-   - 残り：NIP-49 とパスキー、鍵の保存（`KeyStorage`）、NIP-46、NIP-42 の署名と `NostrAuthService`。`authService.ts`（ログインの指揮役）を移すかは、ほかを移してから決める。
+   - NIP-49（`nip49.ts`）、パスキーでの鍵の保護（`passkeyUnlock.ts`）、秘密鍵の保存（`keyStorage.ts` の `KeyStorage`）と保存キー（`storageKeys.ts`）を移した。NIP-49 を Worker で動かす部分（`appNip49Codec.ts`、`nip49Worker.ts`）と、Svelte の状態を持つ `KeyManager` は eHagaki に残した。
+   - 残り：NIP-46、NIP-42 の署名と `NostrAuthService`。`authService.ts`（ログインの指揮役）を移すかは、ほかを移してから決める。
 4. **検証**：eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。
 5. **必要になったら**：NIP-55（Amber）などの方式の追加や、ログイン用の Web Component を作る。

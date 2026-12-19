@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { createInlineNip49Codec, isNip49ErrorCode } from './auth/nip49';
+import { createInlineNip49Codec, isNip49ErrorCode } from '@ehagaki/nostr-login-core/nip49';
 import type { Nip49WorkerRequest, Nip49WorkerResponse } from './nip49WorkerProtocol';
 
 // Runs scrypt off the UI thread. The worker handles one request and is then

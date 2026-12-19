@@ -1,3 +1,5 @@
+import { SECRET_KEY_STORAGE_KEYS } from "@ehagaki/nostr-login-core/storageKeys";
+
 // --- fileUploadManager用定数 ---
 export const DEFAULT_API_URL = "https://nostr.build/api/v2/upload/files";
 export const MAX_FILE_SIZE = 1024 * 1024 * 1024; // 1GB
@@ -86,17 +88,14 @@ export const STORAGE_KEYS = {
     NOSTR_ACTIVE_ACCOUNT: "nostr-active-account",
     /** Per-tab active account, kept in sessionStorage (standalone only). */
     NOSTR_TAB_ACTIVE_ACCOUNT: "nostr-tab-active-account",
-    NOSTR_SECRET_KEY_PREFIX: "nostr-secret-key-",
-    /**
-     * The passkey-wrapped key of an encrypted nsec account. It shares the
-     * secret-key prefix, so removing every saved key also removes these.
-     */
-    NOSTR_SECRET_KEY_PASSKEY_PREFIX: "nostr-secret-key-passkey-",
+    NOSTR_SECRET_KEY_PREFIX: SECRET_KEY_STORAGE_KEYS.prefix,
+    /** The passkey-wrapped key of an nsec account (shares the secret-key prefix). */
+    NOSTR_SECRET_KEY_PASSKEY_PREFIX: SECRET_KEY_STORAGE_KEYS.passkeyPrefix,
     NOSTR_NIP46_SESSION_PREFIX: "nostr-nip46-session-",
     NOSTR_PARENT_CLIENT_SESSION_PREFIX: "nostr-parent-client-session-",
     NOSTR_NIP46_CONNECT_RELAYS: "nostr-nip46-connect-relays",
     NOSTR_NIP07_PUBKEY: "nostr-nip07-pubkey",
-    NOSTR_SECRET_KEY_LEGACY: "nostr-secret-key",
+    NOSTR_SECRET_KEY_LEGACY: SECRET_KEY_STORAGE_KEYS.legacy,
     NOSTR_NIP46_SESSION_LEGACY: "nostr-nip46-session",
     NOSTR_PROFILE: "nostr-profile-",
     /** Per-account state of the automatic own replaceable event check. */

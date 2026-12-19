@@ -9,7 +9,7 @@ import {
     NIP49_KEY_SECURITY_BYTE_INSECURE,
     readNcryptsecParams,
     type Nip49Codec,
-} from '../../lib/auth/nip49';
+} from '@ehagaki/nostr-login-core/nip49';
 
 // Tests use a small cost; the format is the same at the production cost.
 const TEST_LOG_N = 4;

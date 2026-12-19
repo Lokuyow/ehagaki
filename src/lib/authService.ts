@@ -25,13 +25,13 @@ import {
     captureLegacyNsecMigrationSnapshot,
     migrateLegacyNsec,
 } from './legacyNsecMigration';
-import { getNsecStorageKey, getPasskeyUnlockStorageKey } from './authStorageKeys';
+import { getNsecStorageKey, getPasskeyUnlockStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import {
     parsePasskeyUnlockRecord,
     serializePasskeyUnlockRecord,
     type PasskeyUnlockErrorCode,
     type PasskeyUnlockRecord,
-} from './auth/passkeyUnlock';
+} from '@ehagaki/nostr-login-core/passkeyUnlock';
 import { withPasskeyErrorDetail } from '@ehagaki/nostr-login-core/passkeyErrorDetail';
 import { AUTH_SUPERSEDED_ERROR } from './constants';
 import type { PublicKeyData, StoredAccount } from './types';
@@ -44,7 +44,7 @@ import {
     readNcryptsecParams,
     type Nip49ErrorCode,
     type Nip49KeySecurityByte,
-} from './auth/nip49';
+} from '@ehagaki/nostr-login-core/nip49';
 import type { SecretKeyStorageMode } from '@ehagaki/nostr-login-core/storedSecretKey';
 
 import { canUseNosskey } from './nosskeyBridge.svelte';

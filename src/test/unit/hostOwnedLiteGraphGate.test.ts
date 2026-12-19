@@ -82,6 +82,23 @@ describe("Web Component forbidden module patterns", () => {
         }
     });
 
+    it.each(["passkeyUnlock", "nip49", "keyStorage"].flatMap((name) => [
+        `packages/nostr-login-core/src/${name}.ts`,
+        `node_modules/@ehagaki/nostr-login-core/src/${name}.ts`,
+    ]))("rejects the secret-key module %s from the Lite graph", (path) => {
+        for (const id of idsFor(path)) {
+            expect(isLiteForbiddenModule(id), id).toBe(true);
+        }
+    });
+
+    it("allows the side-effect-free login core modules in the Lite graph", () => {
+        for (const name of ["sessionLiveness", "storageKeys"]) {
+            for (const id of idsFor(`packages/nostr-login-core/src/${name}.ts`)) {
+                expect(isLiteForbiddenModule(id), id).toBe(false);
+            }
+        }
+    });
+
     it("rejects the PWA registration from the Lite graph", () => {
         expect(isLiteForbiddenModule("virtual:pwa-register/svelte")).toBe(true);
         for (const id of idsFor("src/lib/bootstrap/serviceWorkerBootstrap.ts")) {

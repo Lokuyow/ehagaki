@@ -8,7 +8,8 @@ import { AuthService } from '../../lib/authService';
 import { createMockAccountManager, createMockDependencies, createMockNip07Dependencies, createMockParentClientSession } from './authServiceTestUtils';
 import { expectConsoleCallsNotToContain } from '../logAssertions';
 import { AccountManager } from '../../lib/accountManager';
-import { getNip46SessionStorageKey, getNsecStorageKey } from '../../lib/authStorageKeys';
+import { getNip46SessionStorageKey } from '../../lib/authStorageKeys';
+import { getNsecStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { STORAGE_KEYS } from '../../lib/constants';
 
 describe('AuthService.authenticateWithPublicKey', () => {

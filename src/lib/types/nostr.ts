@@ -9,8 +9,9 @@ import type { AppPostNotificationPort } from "../appNotificationPort";
 import type { PostHistoryRawEventAttestation } from "../postHistoryRawEventVerification";
 import type { AuthSessionSink } from "@ehagaki/nostr-login-core/authSessionSink";
 import type { PublicKeyData } from "@ehagaki/nostr-login-core/keys";
+import type { KeyManagerError } from "@ehagaki/nostr-login-core/keyStorage";
 import type { LoginMethod } from "@ehagaki/nostr-login-core/session";
-import type { Nip49Codec } from "../auth/nip49";
+import type { Nip49Codec } from "@ehagaki/nostr-login-core/nip49";
 import type { Nip46Service } from "../nip46Service";
 import type { ParentClientAuthService } from "../parentClientAuthService";
 
@@ -95,7 +96,7 @@ export interface AuthServiceDependencies {
      * Wraps the key of an encrypted account with a passkey (WebAuthn PRF).
      * Without it, passkey unlock is not offered.
      */
-    passkeyUnlock?: import('../auth/passkeyUnlock').PasskeyUnlock;
+    passkeyUnlock?: import('@ehagaki/nostr-login-core/passkeyUnlock').PasskeyUnlock;
     /** Where accounts, saved keys and NIP-46 sessions are kept. */
     localStorage: Storage;
     indexedDB?: IDBFactory;
@@ -140,11 +141,7 @@ export interface KeyManagerDeps {
     clearAuthStateFn?: () => void;
 }
 
-export interface KeyManagerError {
-    type: 'storage' | 'network' | 'validation';
-    message: string;
-    originalError?: unknown;
-}
+export type { KeyManagerError };
 
 // Relay and Profile types
 export type RelayConfig = { [url: string]: { read: boolean; write: boolean } } | string[];
