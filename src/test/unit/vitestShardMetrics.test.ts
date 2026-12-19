@@ -50,6 +50,16 @@ describe('Vitest shard metrics', () => {
         expect(inventoryPaths([...names].reverse().map(file => ({ file: join(root, file) })), root)).toEqual([...names].sort());
     });
 
+    it('accepts test files of a workspace package and nothing else outside src', () => {
+        const packageTest = 'packages/nostr-login-core/test/keys.test.ts';
+        mkdirSync(join(root, 'packages/nostr-login-core/test'), { recursive: true });
+        mkdirSync(join(root, 'packages/nostr-login-core/src'), { recursive: true });
+        writeFileSync(join(root, packageTest), '');
+        writeFileSync(join(root, 'packages/nostr-login-core/src/keys.test.ts'), '');
+        expect(canonicalTestPath(root, join(root, packageTest))).toBe(packageTest);
+        expect(() => canonicalTestPath(root, 'packages/nostr-login-core/src/keys.test.ts')).toThrow('Invalid Vitest shard data');
+    });
+
     it('conserves passed, skipped and todo counts while checking the exact file union', () => {
         const values = shards();
         values[0].files.reverse();
