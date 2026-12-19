@@ -90,7 +90,7 @@ export interface ManagedAuthRestoreDependencies extends NsecRestoreDependencies,
     nip46Svc: Pick<
         Nip46Service,
         'restoreSessionInBackground' | 'bindSessionPersistence' | 'disconnect'
-    >;
+    > & Partial<Pick<Nip46Service, 'clientKeyProtection'>>;
     parentClientSvc: Pick<ParentClientAuthService, 'reconnect' | 'getSessionData' | 'disconnect'>;
     setPublicKeyAuthFn: SetAuthFn;
     setNosskeyAuthFn?: SetAuthFn;
@@ -113,7 +113,8 @@ interface LegacyNip07Dependencies extends PublicKeyAuthDependencies {
 
 interface LegacyNip46Dependencies extends PublicKeyAuthDependencies {
     localStorage: Storage;
-    nip46Svc: Pick<Nip46Service, 'reconnect' | 'saveSession'>;
+    nip46Svc: Pick<Nip46Service, 'reconnect' | 'saveSession'>
+        & Partial<Pick<Nip46Service, 'clientKeyProtection'>>;
     accountManager?: AccountMigrationTarget | null;
     console: Console;
 }
@@ -293,7 +294,11 @@ export async function restoreManagedNip46Account(
     return restoreManagedSessionAccount({
         pubkeyHex,
         loadSession: (targetPubkeyHex) =>
-            Nip46Storage.loadSession(dependencies.localStorage, targetPubkeyHex),
+            Nip46Storage.loadSession(
+                dependencies.localStorage,
+                targetPubkeyHex,
+                dependencies.nip46Svc.clientKeyProtection,
+            ),
         validateStoredIdentity: (session, targetPubkeyHex) =>
             session.userPubkey === targetPubkeyHex,
         // The saved session is adopted without waiting for the remote signer.
@@ -469,7 +474,11 @@ export async function checkLegacyNip07Auth(
 export async function checkLegacyNip46Auth(
     dependencies: LegacyNip46Dependencies,
 ): Promise<RestoreResult> {
-    const session = Nip46Storage.loadSession(dependencies.localStorage);
+    const session = await Nip46Storage.loadSession(
+        dependencies.localStorage,
+        undefined,
+        dependencies.nip46Svc.clientKeyProtection,
+    );
     if (!session) return { hasAuth: false };
 
     try {

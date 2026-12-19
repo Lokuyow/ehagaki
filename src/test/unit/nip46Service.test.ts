@@ -12,6 +12,7 @@ import {
     sanitizeNip46NostrConnectRelays,
 } from '../../lib/nip46Service';
 import { EHAGAKI_NIP46_CLIENT_METADATA } from '../../lib/appNip46Service';
+import { createDeviceBoundClientKeyProtection } from '../../lib/nip46/clientKeyProtection';
 import { DECOMMISSIONED_RELAYS } from '../../lib/relayLists';
 import { createDeferred } from '../deferredTestUtils';
 import type { Nip46SessionData } from '../../lib/types';
@@ -797,7 +798,7 @@ describe('Nip46Service', () => {
             );
             expect((BunkerSigner.fromBunker as any).mock.calls[0][1].relays).toEqual(relays);
             service.saveSession(mockStorage, TEST_USER_PUBKEY);
-            expect(Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY)?.relays).toEqual(relays);
+            expect((await Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY))?.relays).toEqual(relays);
         });
 
         it('対話的な初回接続ではget_public_key permission拒否時だけ検証済みsign_eventをfallbackに使う', async () => {
@@ -1300,7 +1301,7 @@ describe('Nip46Service', () => {
             expect(interimSigner.close).toHaveBeenCalled();
 
             service.saveSession(mockStorage, pubkey);
-            expect(Nip46Service.loadSession(mockStorage, pubkey)).toEqual({
+            expect(await Nip46Service.loadSession(mockStorage, pubkey)).toEqual({
                 clientSecretKeyHex: 'ab'.repeat(32),
                 remoteSignerPubkey,
                 relays: finalRelays,
@@ -1351,7 +1352,7 @@ describe('Nip46Service', () => {
             ).toHaveLength(0);
 
             service.saveSession(mockStorage, TEST_USER_PUBKEY);
-            expect(Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY)).toEqual({
+            expect(await Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY)).toEqual({
                 clientSecretKeyHex: 'ab'.repeat(32),
                 remoteSignerPubkey: pendingFlow.remoteSignerPubkey,
                 relays: [
@@ -1389,7 +1390,7 @@ describe('Nip46Service', () => {
                 TEST_USER_PUBKEY,
             );
             service.saveSession(mockStorage, TEST_USER_PUBKEY);
-            expect(Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY)).toEqual({
+            expect(await Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY)).toEqual({
                 clientSecretKeyHex: 'ab'.repeat(32),
                 remoteSignerPubkey: pendingFlow.remoteSignerPubkey,
                 relays: ['ws://127.0.0.1:4869/'],
@@ -1446,7 +1447,7 @@ describe('Nip46Service', () => {
             );
 
             service.saveSession(mockStorage, TEST_USER_PUBKEY);
-            expect(Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY)).toEqual({
+            expect(await Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY)).toEqual({
                 clientSecretKeyHex: 'ab'.repeat(32),
                 remoteSignerPubkey: pendingFlow.remoteSignerPubkey,
                 relays: finalRelayCandidates,
@@ -1485,7 +1486,7 @@ describe('Nip46Service', () => {
                 expect.any(Object),
             );
             service.saveSession(mockStorage, TEST_USER_PUBKEY);
-            expect(Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY)?.relays).toEqual(
+            expect((await Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY))?.relays).toEqual(
                 finalRelayCandidates,
             );
         });
@@ -1771,7 +1772,7 @@ describe('Nip46Service', () => {
                 interimSigner.sendRequest.mock.invocationCallOrder[0],
             ).toBeLessThan(interimSigner.sendRequest.mock.invocationCallOrder[1]);
             service.saveSession(mockStorage, pubkey);
-            expect(Nip46Service.loadSession(mockStorage, pubkey)).toEqual({
+            expect(await Nip46Service.loadSession(mockStorage, pubkey)).toEqual({
                 clientSecretKeyHex: 'ab'.repeat(32),
                 remoteSignerPubkey,
                 relays: [
@@ -1828,7 +1829,7 @@ describe('Nip46Service', () => {
                 initialReadyRelays,
             );
             service.saveSession(mockStorage, pubkey);
-            expect(Nip46Service.loadSession(mockStorage, pubkey)).toEqual({
+            expect(await Nip46Service.loadSession(mockStorage, pubkey)).toEqual({
                 clientSecretKeyHex: 'ab'.repeat(32),
                 remoteSignerPubkey,
                 relays: initialReadyRelays,
@@ -2179,7 +2180,7 @@ describe('Nip46Service', () => {
             expect(pendingFlow.fallbackSigner.getPublicKey).toHaveBeenCalledTimes(1);
 
             service.saveSession(mockStorage, TEST_USER_PUBKEY);
-            expect(Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY)).toEqual({
+            expect(await Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY)).toEqual({
                 clientSecretKeyHex: 'ab'.repeat(32),
                 remoteSignerPubkey: pendingFlow.remoteSignerPubkey,
                 relays: [
@@ -2319,7 +2320,7 @@ describe('Nip46Service', () => {
             await Promise.resolve();
 
             service.saveSession(mockStorage, TEST_USER_PUBKEY);
-            expect(Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY)).toEqual({
+            expect(await Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY)).toEqual({
                 clientSecretKeyHex: 'ab'.repeat(32),
                 remoteSignerPubkey: pendingFlow.remoteSignerPubkey,
                 relays: pendingFlow.initialRelays,
@@ -2342,7 +2343,7 @@ describe('Nip46Service', () => {
 
             const pubkey = await pendingFlow.pending.completion;
             service.saveSession(mockStorage, pubkey);
-            const savedSession = Nip46Service.loadSession(mockStorage, pubkey);
+            const savedSession = await Nip46Service.loadSession(mockStorage, pubkey);
 
             expect(savedSession).toEqual({
                 clientSecretKeyHex: 'ab'.repeat(32),
@@ -2538,7 +2539,7 @@ describe('Nip46Service', () => {
     });
 
     describe('セッション管理', () => {
-        it.each([undefined, false, true])('loadSession: 旧pingVerified=%sを無視して既存保存形式を読み取る', (pingVerified) => {
+        it.each([undefined, false, true])('loadSession: 旧pingVerified=%sを無視して既存保存形式を読み取る', async (pingVerified) => {
             const session: Nip46SessionData = {
                 clientSecretKeyHex: 'ab'.repeat(32),
                 remoteSignerPubkey: 'd'.repeat(64),
@@ -2551,7 +2552,7 @@ describe('Nip46Service', () => {
                 const stored = JSON.stringify({ ...session, pingVerified });
                 mockStorage.setItem(key, stored);
 
-                expect(Nip46Service.loadSession(mockStorage, pubkeyHex)).toEqual(session);
+                expect(await Nip46Service.loadSession(mockStorage, pubkeyHex)).toEqual(session);
                 expect(mockStorage.getItem(key)).toBe(stored);
             }
         });
@@ -2572,6 +2573,32 @@ describe('Nip46Service', () => {
             expect(parsed.userPubkey).toBe(TEST_USER_PUBKEY);
             expect(typeof parsed.clientSecretKeyHex).toBe('string');
             expect(parsed).not.toHaveProperty('pingVerified');
+        });
+
+        it('saveSession: clientKeyProtection があればクライアント鍵を封をして保存する', async () => {
+            const protection = createDeviceBoundClientKeyProtection({
+                indexedDB,
+                crypto: globalThis.crypto,
+                databaseName: 'nip46-service-test-device-keys',
+            });
+            service = new Nip46Service({
+                clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA,
+                clientKeyProtection: protection,
+            });
+            await connectService({
+                remoteSignerPubkey: 'b'.repeat(64),
+                relays: ['wss://relay1.example.com'],
+            });
+            service.saveSession(mockStorage, TEST_USER_PUBKEY);
+
+            const key = `nostr-nip46-session-${TEST_USER_PUBKEY}`;
+            await vi.waitFor(() => expect(mockStorage.getItem(key)).not.toBeNull());
+            const parsed = JSON.parse(mockStorage.getItem(key)!);
+            expect(parsed).not.toHaveProperty('clientSecretKeyHex');
+            expect(parsed.sealedClientSecretKey).toMatchObject({ version: 1 });
+            const loaded = await Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY, service.clientKeyProtection);
+            expect(loaded?.clientSecretKeyHex).toMatch(/^[0-9a-f]{64}$/);
+            expect(loaded?.remoteSignerPubkey).toBe('b'.repeat(64));
         });
 
         it('saveSession: pubkeyHex指定時にprefixキーで保存', async () => {
@@ -2605,7 +2632,7 @@ describe('Nip46Service', () => {
             );
         });
 
-        it('loadSession: 保存済みセッションを復元', () => {
+        it('loadSession: 保存済みセッションを復元', async () => {
             const sessionData = {
                 clientSecretKeyHex: 'ab'.repeat(32),
                 remoteSignerPubkey: 'c'.repeat(64),
@@ -2615,11 +2642,11 @@ describe('Nip46Service', () => {
             };
             mockStorage.setItem('nostr-nip46-session', JSON.stringify(sessionData));
 
-            const loaded = Nip46Service.loadSession(mockStorage);
+            const loaded = await Nip46Service.loadSession(mockStorage);
             expect(loaded).toEqual(sessionData);
         });
 
-        it('loadSession: 保存済み relay の終了済み URL を除外する', () => {
+        it('loadSession: 保存済み relay の終了済み URL を除外する', async () => {
             const sessionData = {
                 clientSecretKeyHex: 'ab'.repeat(32),
                 remoteSignerPubkey: 'c'.repeat(64),
@@ -2628,13 +2655,13 @@ describe('Nip46Service', () => {
             };
             mockStorage.setItem('nostr-nip46-session', JSON.stringify(sessionData));
 
-            expect(Nip46Service.loadSession(mockStorage)).toEqual({
+            expect(await Nip46Service.loadSession(mockStorage)).toEqual({
                 ...sessionData,
                 relays: ['wss://relay.test.com'],
             });
         });
 
-        it('loadSession: pubkeyHex指定時にprefixキーから読み取る', () => {
+        it('loadSession: pubkeyHex指定時にprefixキーから読み取る', async () => {
             const sessionData = {
                 clientSecretKeyHex: 'ab'.repeat(32),
                 remoteSignerPubkey: 'c'.repeat(64),
@@ -2643,13 +2670,13 @@ describe('Nip46Service', () => {
             };
             mockStorage.setItem('nostr-nip46-session-user-pub', JSON.stringify(sessionData));
 
-            const loaded = Nip46Service.loadSession(mockStorage, 'user-pub');
+            const loaded = await Nip46Service.loadSession(mockStorage, 'user-pub');
             expect(loaded).toEqual(sessionData);
             // legacyキーからは読まない
-            expect(Nip46Service.loadSession(mockStorage)).toBeNull();
+            expect(await Nip46Service.loadSession(mockStorage)).toBeNull();
         });
 
-        it('loadSession: 追加属性がないlegacyセッションを読み取る', () => {
+        it('loadSession: 追加属性がないlegacyセッションを読み取る', async () => {
             const sessionData = {
                 clientSecretKeyHex: 'ab'.repeat(32),
                 remoteSignerPubkey: 'c'.repeat(64),
@@ -2658,7 +2685,7 @@ describe('Nip46Service', () => {
             };
             mockStorage.setItem('nostr-nip46-session', JSON.stringify(sessionData));
 
-            expect(Nip46Service.loadSession(mockStorage)).toEqual({
+            expect(await Nip46Service.loadSession(mockStorage)).toEqual({
                 ...sessionData,
             });
         });
@@ -2672,14 +2699,14 @@ describe('Nip46Service', () => {
             expect(mockStorage.getItem('nostr-nip46-session')).toBe('legacy-data');
         });
 
-        it('loadSession: データがない場合null', () => {
-            const loaded = Nip46Service.loadSession(mockStorage);
+        it('loadSession: データがない場合null', async () => {
+            const loaded = await Nip46Service.loadSession(mockStorage);
             expect(loaded).toBeNull();
         });
 
-        it('loadSession: 不正なJSONの場合null', () => {
+        it('loadSession: 不正なJSONの場合null', async () => {
             mockStorage.setItem('nostr-nip46-session', 'not-json');
-            const loaded = Nip46Service.loadSession(mockStorage);
+            const loaded = await Nip46Service.loadSession(mockStorage);
             expect(loaded).toBeNull();
         });
 
@@ -2786,7 +2813,7 @@ describe('Nip46Service', () => {
             expect(mockPool.ensureRelay).toHaveBeenCalledWith(relays[1], expect.any(Object));
             expect((BunkerSigner.fromBunker as any).mock.calls[0][1].relays).toEqual(relays);
             service.saveSession(mockStorage, sessionData.userPubkey);
-            expect(Nip46Service.loadSession(mockStorage, sessionData.userPubkey)?.relays).toEqual(relays);
+            expect((await Nip46Service.loadSession(mockStorage, sessionData.userPubkey))?.relays).toEqual(relays);
         });
 
         it('get_public_keyがerror応答ならconnectを送ってから再検証し、metadataなしfallbackも試す', async () => {
@@ -2985,7 +3012,7 @@ describe('Nip46Service', () => {
             expect(verifiedSigner).toBe(service.getSigner());
             expect(service.isConnected()).toBe(true);
             expect(signer.sendRequest.mock.calls).toEqual([['get_public_key', []]]);
-            expect(Nip46Service.loadSession(mockStorage, session.userPubkey)).toEqual(session);
+            expect(await Nip46Service.loadSession(mockStorage, session.userPubkey)).toEqual(session);
         });
 
         it('検証中のsessionも、そのアカウントのsessionとして扱い、disconnect後は扱わない', async () => {
@@ -3217,7 +3244,7 @@ describe('Nip46Service', () => {
                 .mockReturnValueOnce(restoredSigner as any)
                 .mockReturnValueOnce(rebuiltSigner as any);
 
-            await expect(service.reconnect(Nip46Service.loadSession(mockStorage, session.userPubkey)!))
+            await expect(service.reconnect((await Nip46Service.loadSession(mockStorage, session.userPubkey))!))
                 .resolves.toBe(session.userPubkey);
             service.bindSessionPersistence(mockStorage, session.userPubkey);
             await expect(service.ensureConnection()).resolves.toBe(true);
@@ -3270,7 +3297,7 @@ describe('Nip46Service', () => {
             expect(service.hasRecoverableSession()).toBe(true);
             expect(candidate.close).toHaveBeenCalledOnce();
             expect(mockSigner.close).toHaveBeenCalledOnce();
-            expect(Nip46Service.loadSession(mockStorage, sessionData.userPubkey)).toEqual(sessionData);
+            expect(await Nip46Service.loadSession(mockStorage, sessionData.userPubkey)).toEqual(sessionData);
         });
 
         it('自動identity検証のauth challengeでは追加操作を促さず失敗する', async () => {
@@ -3340,7 +3367,7 @@ describe('Nip46Service', () => {
             expect(mockPool.ensureRelay).toHaveBeenCalledWith(relays[1], expect.any(Object));
             expect((BunkerSigner.fromBunker as any).mock.calls.at(-1)?.[1].relays).toEqual(relays);
             service.saveSession(mockStorage, TEST_USER_PUBKEY);
-            expect(Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY)?.relays).toEqual(relays);
+            expect((await Nip46Service.loadSession(mockStorage, TEST_USER_PUBKEY))?.relays).toEqual(relays);
         });
 
         it('リレー再接続失敗時はfalseを返す', async () => {
@@ -3374,7 +3401,7 @@ describe('Nip46Service', () => {
             expect(service.getSigner()).toBeNull();
             expect(service.getUserPubkey()).toBeNull();
             expect(runtimeOf(service).currentSession).toEqual(sessionData);
-            expect(Nip46Service.loadSession(mockStorage, sessionData.userPubkey)).toEqual(sessionData);
+            expect(await Nip46Service.loadSession(mockStorage, sessionData.userPubkey)).toEqual(sessionData);
         });
 
         it('rebuild persistence failureではcandidateをcommitせず旧runtimeを無効化する', async () => {

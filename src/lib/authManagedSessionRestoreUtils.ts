@@ -14,7 +14,7 @@ export async function restoreManagedSessionAccount<TSession>({
     onError,
 }: {
     pubkeyHex: string;
-    loadSession: (pubkeyHex: string) => TSession | null;
+    loadSession: (pubkeyHex: string) => TSession | null | Promise<TSession | null>;
     validateStoredIdentity: (session: TSession, pubkeyHex: string) => boolean;
     reconnect: (session: TSession) => Promise<string>;
     isExpectedAccount: () => boolean;
@@ -22,7 +22,7 @@ export async function restoreManagedSessionAccount<TSession>({
     cleanupRuntime: () => Promise<void> | void;
     onError: (reason: ManagedRestoreFailureReason) => void;
 }): Promise<ManagedRestoreResult> {
-    const session = loadSession(pubkeyHex);
+    const session = await loadSession(pubkeyHex);
     if (!session) {
         return { hasAuth: false, reason: 'session-unavailable' };
     }

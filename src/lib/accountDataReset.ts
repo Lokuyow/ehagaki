@@ -2,6 +2,7 @@ import Dexie from "dexie";
 import { STORAGE_KEYS } from "./constants";
 import { EHAGAKI_DB_NAME, ehagakiDb, ehagakiStartupDb } from "./storage/ehagakiDb";
 import { getAppStorage } from "./appStorage";
+import { cancelPendingNip46SessionWrites } from "./nip46/sessionStorage";
 import { UPLOAD_MEDIA_IMAGE_CACHE_NAMES, UPLOAD_MEDIA_IMAGE_LEGACY_CACHE_NAMES } from "./uploadMediaImageCachePolicy";
 import { CUSTOM_EMOJI_IMAGE_CACHE_POLICY, PROFILE_IMAGE_CACHE_POLICY } from "./swImageCachePolicy";
 
@@ -42,6 +43,9 @@ export interface AccountDataResetDependencies {
 }
 
 function removeManagedLocalStorageKeys(localStorage: Storage): void {
+    // A NIP-46 session write still waiting to seal its client key must not
+    // put the session back after this.
+    cancelPendingNip46SessionWrites();
     for (const key of LOCAL_STORAGE_FIXED_KEYS) {
         localStorage.removeItem(key);
     }

@@ -90,7 +90,7 @@ describe('startup active selection persistence', () => {
         const { nip46Service } = await import('../../lib/appNip46Service');
         const { Nip46Service } = await import('../../lib/nip46Service');
         const loadSession = vi.spyOn(Nip46Service, 'loadSession')
-            .mockReturnValue(createMockNip46Session(ACTIVE_PUBKEY));
+            .mockResolvedValue(createMockNip46Session(ACTIVE_PUBKEY));
         vi.spyOn(nip46Service, 'restoreSessionInBackground')
             .mockRejectedValue(new Error('no usable relays'));
         const deps = createMockDependencies();
@@ -106,7 +106,7 @@ describe('startup active selection persistence', () => {
         expect(nip46Service.restoreSessionInBackground).toHaveBeenCalled();
         expect((deps.keyManager as MockKeyManager).readStoredKey).not.toHaveBeenCalledWith(FALLBACK_PUBKEY);
         expect(manager.getActiveAccountPubkey()).toBe(ACTIVE_PUBKEY);
-        loadSession.mockReturnValue(null);
+        loadSession.mockResolvedValue(null);
     });
 
     it.each(['missing', 'error'] as const)('does not replace active nsec after credential %s', async status => {
@@ -872,7 +872,7 @@ describe('AuthService.initializeAuth', () => {
         mockKeyManager.loadFromStorage.mockReturnValue(null);
 
         const session = createMockNip46Session(validPubkey);
-        vi.mocked(Nip46ServiceClass.loadSession).mockReturnValue(session);
+        vi.mocked(Nip46ServiceClass.loadSession).mockResolvedValue(session);
         vi.mocked(nip46Service.reconnect).mockResolvedValue(validPubkey);
         vi.mocked(nip46Service.saveSession).mockImplementation(() => { });
 
