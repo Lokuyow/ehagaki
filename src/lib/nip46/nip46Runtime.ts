@@ -37,6 +37,7 @@ import {
 } from './identity';
 import { Nip46SignerAdapter } from './signerAdapter';
 import { writeNip46Session } from './sessionStorage';
+import type { Nip46ClientKeyProtection } from './clientKeyProtection';
 import type { Nip46PendingNostrConnectSession, Nip46ServiceOptions } from './types';
 
 const NIP46_FINAL_LOCAL_RELAY_UNREACHABLE_MESSAGE = NIP46_ERROR_MESSAGES.finalLocalRelayUnreachable;
@@ -66,6 +67,7 @@ type Nip46SessionIdentity = Pick<
  */
 export class Nip46Runtime {
     private readonly clientMetadata: Nip46ClientMetadata;
+    private readonly clientKeyProtection: Nip46ClientKeyProtection | undefined;
     private bunkerSigner: BunkerSigner | null = null;
     private signerAdapter: Nip46SignerAdapter | null = null;
     private userPubkey: string | null = null;
@@ -87,6 +89,7 @@ export class Nip46Runtime {
 
     constructor(options: Nip46ServiceOptions) {
         this.clientMetadata = options.clientMetadata;
+        this.clientKeyProtection = options.clientKeyProtection;
     }
 
     /** Installs a verified runtime and publishes its session in one step. */
@@ -145,7 +148,7 @@ export class Nip46Runtime {
         pubkeyHex: string | undefined,
         session: Nip46SessionData,
     ): void {
-        writeNip46Session(storage, pubkeyHex, session);
+        void writeNip46Session(storage, pubkeyHex, session, this.clientKeyProtection);
     }
 
     private writeSession(storage: Storage, pubkeyHex?: string): void {

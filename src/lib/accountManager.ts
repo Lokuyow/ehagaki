@@ -6,6 +6,7 @@ import {
     getPasskeyUnlockStorageKey,
     getParentClientSessionStorageKey,
 } from './authStorageKeys';
+import { clearNip46Session } from './nip46/sessionStorage';
 import { profilesRepository } from './storage/profilesRepository';
 import { relayConfigsRepository } from './storage/relayConfigsRepository';
 import { ehagakiDb } from './storage/ehagakiDb';
@@ -458,7 +459,12 @@ export class AccountManager {
 
         for (const { key, target } of localStorageKeys) {
             try {
-                this.localStorage.removeItem(key);
+                if (target === 'nip46-session') {
+                    // Also drops a write still waiting to seal the client key.
+                    clearNip46Session(this.localStorage, pubkeyHex);
+                } else {
+                    this.localStorage.removeItem(key);
+                }
             } catch {
                 this.console.error('アカウントデータ削除に失敗しました', {
                     stage: 'local-storage',

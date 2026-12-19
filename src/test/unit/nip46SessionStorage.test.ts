@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { getNip46SessionStorageKey } from "../../lib/authStorageKeys";
+import {
+    createDeviceBoundClientKeyProtection,
+    type Nip46ClientKeyProtection,
+} from "../../lib/nip46/clientKeyProtection";
 import {
     clearNip46Session,
     loadNip46Session,
@@ -9,27 +13,42 @@ import type { Nip46SessionData } from "../../lib/types";
 import { MockStorage } from "../helpers";
 
 const PUBKEY = "ab".repeat(32);
+const OTHER = "ef".repeat(32);
+const CLIENT_KEY = "01".repeat(32);
 
 // Test-only values; no real keys.
 const session: Nip46SessionData = {
-    clientSecretKeyHex: "01".repeat(32),
+    clientSecretKeyHex: CLIENT_KEY,
     remoteSignerPubkey: "cd".repeat(32),
     relays: ["wss://relay.example.com/"],
     userPubkey: PUBKEY,
     relayResolution: "signer-negotiated",
 };
 
-describe("nip46 session storage", () => {
-    it("reads back a written session for the account", () => {
+let databaseCount = 0;
+function createProtection(databaseName = `nip46-device-keys-test-${++databaseCount}`): Nip46ClientKeyProtection {
+    return createDeviceBoundClientKeyProtection({ indexedDB, crypto: globalThis.crypto, databaseName });
+}
+
+function stored(storage: Storage, pubkey = PUBKEY): Record<string, unknown> {
+    return JSON.parse(storage.getItem(getNip46SessionStorageKey(pubkey)) ?? "null");
+}
+
+afterEach(() => {
+    vi.restoreAllMocks();
+});
+
+describe("nip46 session storage without protection", () => {
+    it("reads back a written session for the account", async () => {
         const storage = new MockStorage();
 
-        writeNip46Session(storage, PUBKEY, session);
+        await writeNip46Session(storage, PUBKEY, session);
 
-        expect(loadNip46Session(storage, PUBKEY)).toEqual(session);
-        expect(loadNip46Session(storage, "ef".repeat(32))).toBeNull();
+        expect(await loadNip46Session(storage, PUBKEY)).toEqual(session);
+        expect(await loadNip46Session(storage, OTHER)).toBeNull();
     });
 
-    it("drops unusable relays and an unknown relay resolution when reading", () => {
+    it("drops unusable relays and an unknown relay resolution when reading", async () => {
         const storage = new MockStorage();
         storage.setItem(getNip46SessionStorageKey(PUBKEY), JSON.stringify({
             ...session,
@@ -39,29 +58,142 @@ describe("nip46 session storage", () => {
 
         const { relayResolution, ...expected } = session;
         void relayResolution;
-        expect(loadNip46Session(storage, PUBKEY)).toEqual(expected);
+        expect(await loadNip46Session(storage, PUBKEY)).toEqual(expected);
     });
 
     it.each([
         ["not JSON", "{"],
         ["missing fields", JSON.stringify({ userPubkey: PUBKEY })],
         ["null", "null"],
-    ])("reads %s as no session", (_label, value) => {
+        ["a malformed sealed key", JSON.stringify({ ...session, clientSecretKeyHex: undefined, sealedClientSecretKey: { version: 2 } })],
+    ])("reads %s as no session", async (_label, value) => {
         const storage = new MockStorage();
         storage.setItem(getNip46SessionStorageKey(PUBKEY), value);
 
-        expect(loadNip46Session(storage, PUBKEY)).toBeNull();
+        expect(await loadNip46Session(storage, PUBKEY)).toBeNull();
     });
 
-    it("clears only the account's session", () => {
+    it("clears only the account's session", async () => {
         const storage = new MockStorage();
-        const other = "ef".repeat(32);
-        writeNip46Session(storage, PUBKEY, session);
-        writeNip46Session(storage, other, { ...session, userPubkey: other });
+        await writeNip46Session(storage, PUBKEY, session);
+        await writeNip46Session(storage, OTHER, { ...session, userPubkey: OTHER });
 
         clearNip46Session(storage, PUBKEY);
 
-        expect(loadNip46Session(storage, PUBKEY)).toBeNull();
-        expect(loadNip46Session(storage, other)).not.toBeNull();
+        expect(await loadNip46Session(storage, PUBKEY)).toBeNull();
+        expect(await loadNip46Session(storage, OTHER)).not.toBeNull();
+    });
+
+    it("reads a sealed session as none", async () => {
+        const storage = new MockStorage();
+        await writeNip46Session(storage, PUBKEY, session, createProtection());
+
+        expect(await loadNip46Session(storage, PUBKEY)).toBeNull();
+    });
+});
+
+describe("nip46 session storage with protection", () => {
+    it("saves the client key sealed, never in the clear", async () => {
+        const storage = new MockStorage();
+        const protection = createProtection();
+
+        await writeNip46Session(storage, PUBKEY, session, protection);
+
+        const raw = storage.getItem(getNip46SessionStorageKey(PUBKEY)) ?? "";
+        expect(raw).not.toContain(CLIENT_KEY);
+        expect(stored(storage)).toMatchObject({
+            remoteSignerPubkey: session.remoteSignerPubkey,
+            relays: session.relays,
+            userPubkey: PUBKEY,
+            sealedClientSecretKey: { version: 1 },
+        });
+        expect(stored(storage)).not.toHaveProperty("clientSecretKeyHex");
+        expect(await loadNip46Session(storage, PUBKEY, protection)).toEqual(session);
+    });
+
+    it("writes at once once the key is sealed, and keeps the newest write", async () => {
+        const storage = new MockStorage();
+        const protection = createProtection();
+        await writeNip46Session(storage, PUBKEY, session, protection);
+
+        const relays = ["wss://other.example.com/"];
+        void writeNip46Session(storage, PUBKEY, { ...session, relays }, protection);
+
+        expect(stored(storage).relays).toEqual(relays);
+    });
+
+    it("drops a pending write when the session is cleared first", async () => {
+        const storage = new MockStorage();
+        const pending = writeNip46Session(storage, PUBKEY, session, createProtection());
+
+        clearNip46Session(storage, PUBKEY);
+        await pending;
+
+        expect(storage.getItem(getNip46SessionStorageKey(PUBKEY))).toBeNull();
+    });
+
+    it("drops a pending write when a newer write lands first", async () => {
+        const storage = new MockStorage();
+        const protection = createProtection();
+        const first = writeNip46Session(storage, PUBKEY, session, protection);
+        const second = writeNip46Session(storage, PUBKEY, { ...session, relays: ["wss://newer.example.com/"] }, protection);
+
+        await Promise.all([first, second]);
+
+        expect(stored(storage).relays).toEqual(["wss://newer.example.com/"]);
+    });
+
+    it("seals a session saved in the clear by an older version", async () => {
+        const storage = new MockStorage();
+        const protection = createProtection();
+        storage.setItem(getNip46SessionStorageKey(PUBKEY), JSON.stringify(session));
+
+        expect(await loadNip46Session(storage, PUBKEY, protection)).toEqual(session);
+
+        expect(storage.getItem(getNip46SessionStorageKey(PUBKEY))).not.toContain(CLIENT_KEY);
+        expect(await loadNip46Session(storage, PUBKEY, protection)).toEqual(session);
+    });
+
+    it("leaves an older session in the clear when sealing fails", async () => {
+        const storage = new MockStorage();
+        const raw = JSON.stringify(session);
+        storage.setItem(getNip46SessionStorageKey(PUBKEY), raw);
+        const protection: Nip46ClientKeyProtection = {
+            seal: () => Promise.reject(new Error("no IndexedDB")),
+            unseal: () => Promise.reject(new Error("no IndexedDB")),
+        };
+
+        expect(await loadNip46Session(storage, PUBKEY, protection)).toEqual(session);
+        expect(storage.getItem(getNip46SessionStorageKey(PUBKEY))).toBe(raw);
+    });
+
+    it("saves in the clear when sealing fails, so the login survives a reload", async () => {
+        const storage = new MockStorage();
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        const protection: Nip46ClientKeyProtection = {
+            seal: () => Promise.reject(new Error("no IndexedDB")),
+            unseal: () => Promise.reject(new Error("no IndexedDB")),
+        };
+
+        await writeNip46Session(storage, PUBKEY, session, protection);
+
+        expect(await loadNip46Session(storage, PUBKEY)).toEqual(session);
+    });
+
+    it("reads as no session when this browser no longer has the sealing key", async () => {
+        const storage = new MockStorage();
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        await writeNip46Session(storage, PUBKEY, session, createProtection());
+
+        expect(await loadNip46Session(storage, PUBKEY, createProtection())).toBeNull();
+        expect(storage.getItem(getNip46SessionStorageKey(PUBKEY))).not.toBeNull();
+    });
+
+    it("shares one sealing key between protections on the same database", async () => {
+        const storage = new MockStorage();
+        const databaseName = `nip46-device-keys-shared-${++databaseCount}`;
+        await writeNip46Session(storage, PUBKEY, session, createProtection(databaseName));
+
+        expect(await loadNip46Session(storage, PUBKEY, createProtection(databaseName))).toEqual(session);
     });
 });

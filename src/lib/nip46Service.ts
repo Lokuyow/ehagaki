@@ -6,6 +6,7 @@ import type { Nip46Runtime } from './nip46/nip46Runtime';
 import type { Nip46SignerAdapter } from './nip46/signerAdapter';
 import { clearNip46Session, loadNip46Session } from './nip46/sessionStorage';
 import type { Nip46PendingNostrConnectSession, Nip46ServiceOptions } from './nip46/types';
+import type { Nip46ClientKeyProtection } from './nip46/clientKeyProtection';
 
 export const BUNKER_REGEX = /^bunker:\/\/([0-9a-f]{64})\??([?\/\w:.=&%-]*)$/;
 export { NIP46_REQUESTED_PERMISSIONS, NIP46_REQUESTED_PERMS } from './nip46/permissions';
@@ -184,8 +185,17 @@ export class Nip46Service {
         this.runtime?.saveSession(storage, pubkeyHex);
     }
 
-    static loadSession(storage: Storage, pubkeyHex?: string): Nip46SessionData | null {
-        return loadNip46Session(storage, pubkeyHex);
+    /** How saved sessions seal the client key; pass it to {@link Nip46Service.loadSession}. */
+    get clientKeyProtection(): Nip46ClientKeyProtection | undefined {
+        return this.options.clientKeyProtection;
+    }
+
+    static loadSession(
+        storage: Storage,
+        pubkeyHex?: string,
+        protection?: Nip46ClientKeyProtection,
+    ): Promise<Nip46SessionData | null> {
+        return loadNip46Session(storage, pubkeyHex, protection);
     }
 
     static clearSession(storage: Storage, pubkeyHex?: string): void {

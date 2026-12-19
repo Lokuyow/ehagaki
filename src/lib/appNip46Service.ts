@@ -1,4 +1,5 @@
 import { Nip46Service, type Nip46ClientMetadata } from './nip46Service';
+import { createBrowserClientKeyProtection } from './nip46/clientKeyProtection';
 import { EHAGAKI_APP_NAME } from './tags/clientTag';
 
 /** How eHagaki introduces itself to remote signers. */
@@ -9,4 +10,8 @@ export const EHAGAKI_NIP46_CLIENT_METADATA: Nip46ClientMetadata = {
 };
 
 /** The app's NIP-46 remote signer service. */
-export const nip46Service = new Nip46Service({ clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA });
+export const nip46Service = new Nip46Service({
+    clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA,
+    // Saved sessions keep the client key sealed with a key that stays in this browser.
+    clientKeyProtection: createBrowserClientKeyProtection(),
+});

@@ -28,7 +28,7 @@ vi.mock('../../lib/appNip46Service', () => ({
 
 vi.mock('../../lib/nip46Service', () => ({
     Nip46Service: {
-        loadSession: vi.fn().mockReturnValue(null),
+        loadSession: vi.fn().mockResolvedValue(null),
         clearSession: vi.fn(),
     },
     BUNKER_REGEX: /^bunker:\/\/[0-9a-f]{64}\??[?\/\w:.=&%-]*$/,
@@ -49,7 +49,7 @@ vi.mock('../../lib/parentClientAuthService', () => ({
         getSessionData: vi.fn().mockReturnValue(null),
     },
     ParentClientAuthService: {
-        loadSession: vi.fn().mockReturnValue(null),
+        loadSession: vi.fn().mockResolvedValue(null),
         saveSession: vi.fn(),
         clearSession: vi.fn(),
     },
