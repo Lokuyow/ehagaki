@@ -142,6 +142,19 @@ describe('ReplyQuotePreview', () => {
         expect(document.querySelector('script')).toBeNull();
     });
 
+    it.each(['reply', 'quote'] as const)('本文が空のアンケート（kind 1068）も%sで展開して選択肢を表示する', async (mode) => {
+        const poll = { ...createReferencedEvent(''), kind: 1068,
+            tags: [['option', 'red', '赤'], ['option', 'blue', '青'], ['polltype', 'singlechoice']] };
+        render(ReplyQuotePreview, {
+            props: { reference: createReference({ mode, referencedEvent: poll }), mode, onClear: vi.fn() },
+        });
+
+        const expand = screen.getByRole('button', { name: '展開する' });
+        expect(expand.hasAttribute('disabled')).toBe(false);
+        await fireEvent.click(expand);
+        expect(document.querySelector('.post-preview-poll')?.textContent).toContain('赤');
+    });
+
     it('展開後の本文URLをnative linkとして描画し、クリックしても展開・取消状態を変えない', async () => {
         const onClear = vi.fn();
         render(ReplyQuotePreview, {

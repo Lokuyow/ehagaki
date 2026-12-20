@@ -1507,12 +1507,20 @@ describe('PostManager統合テスト', () => {
         { kind: 6, mode: 'quote', sensitive: false },
         { kind: 16, mode: 'reply', sensitive: true },
         { kind: 16, mode: 'quote', sensitive: false },
+        { kind: 1068, mode: 'reply', sensitive: false },
+        { kind: 1068, mode: 'reply', sensitive: true },
+        { kind: 1068, mode: 'quote', sensitive: false },
     ] as const)('targets the selected kind $kind in a $mode (Sensitive: $sensitive)', async ({ kind, mode, sensitive }) => {
         const originalId = 'a'.repeat(64);
         const originalAuthor = 'b'.repeat(64);
-        const parent = finalizeEvent({ kind, content: kind === 7 ? '+' : '', created_at: 100, tags: [
-            ['e', originalId], ['p', originalAuthor], ...(kind === 6 ? [] : [['k', kind === 16 ? '42' : '1']]),
-        ] }, generateSecretKey());
+        const parent = finalizeEvent(kind === 1068
+            ? { kind, content: 'Which one?', created_at: 100, tags: [
+                ['option', 'a1', 'A'], ['option', 'b2', 'B'], ['polltype', 'singlechoice'],
+                ['e', originalId], ['p', originalAuthor],
+            ] }
+            : { kind, content: kind === 7 ? '+' : '', created_at: 100, tags: [
+                ['e', originalId], ['p', originalAuthor], ...(kind === 6 ? [] : [['k', kind === 16 ? '42' : '1']]),
+            ] }, generateSecretKey());
         const reference = {
             mode, eventId: parent.id, authorPubkey: parent.pubkey,
             relayHints: ['wss://parent.example.com/'], referencedEvent: parent,

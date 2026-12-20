@@ -2,13 +2,15 @@ import {
     hasUnambiguousPostHistoryParentReference,
     parsePostHistoryThreadReferences,
 } from "./postHistoryNip10Utils";
+import { isNip22ReplyRootKind, type Nip22ReplyRootKind } from "./sensitiveEventUtils";
 import type { NostrEvent } from "./types";
 
 export type PostHistoryDirectReplyEventKind = 1 | 42 | 1111;
 
 export interface PostHistoryDirectReplyParentContext {
     eventId: string;
-    eventKind: PostHistoryDirectReplyEventKind;
+    /** Root-only NIP-22 parents (reposts, reactions, polls, zap receipts) come only from the display validation context. */
+    eventKind: PostHistoryDirectReplyEventKind | Nip22ReplyRootKind;
     channelEventId: string | null;
     rootEventId?: string;
     rootKind?: number | string;
@@ -88,6 +90,33 @@ export function buildPostHistoryDirectReplyParentContext(input: {
         rootPubkey,
         eventPubkey: input.event.pubkey ?? null,
         rootReferenceTags,
+        createdAt: input.event.created_at,
+        relayHints: [...(input.relayHints ?? [])],
+    };
+}
+
+/**
+ * Parent context used only to check that a displayed parent matches its child.
+ * Besides the reply kinds, it accepts a NIP-22 root-only parent (a repost, reaction,
+ * NIP-88 poll or zap receipt), whose comments start their scope at the parent itself.
+ * Child fetches keep using `buildPostHistoryDirectReplyParentContext`.
+ */
+export function buildPostHistoryParentValidationContext(input: {
+    event: Pick<NostrEvent, "id" | "kind" | "tags" | "created_at"> & Partial<Pick<NostrEvent, "pubkey">>;
+    relayHints?: string[];
+}): PostHistoryDirectReplyParentContext | null {
+    const context = buildPostHistoryDirectReplyParentContext(input);
+    if (context || !input.event.id || !isNip22ReplyRootKind(input.event.kind)) return context;
+    const pubkey = input.event.pubkey ?? null;
+    return {
+        eventId: input.event.id,
+        eventKind: input.event.kind,
+        channelEventId: null,
+        rootEventId: input.event.id,
+        rootKind: input.event.kind,
+        rootPubkey: pubkey,
+        eventPubkey: pubkey,
+        rootReferenceTags: [["E", input.event.id, "", pubkey ?? ""]],
         createdAt: input.event.created_at,
         relayHints: [...(input.relayHints ?? [])],
     };

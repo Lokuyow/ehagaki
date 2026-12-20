@@ -8,6 +8,7 @@ import {
 import { finalizeEvent, generateSecretKey, nip19 } from "nostr-tools";
 import { createPostHistoryRelatedTargetResolver } from "../../lib/postHistoryRelatedTargetResolver.svelte";
 import type { NostrEvent } from "../../lib/types";
+import { signedZapReceipt } from "./fixtures/zapReceiptFixture";
 import { readable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ComposerTargetDialog from "../../components/ComposerTargetDialog.svelte";
@@ -583,6 +584,50 @@ describe("ComposerTargetDialog", () => {
         expect(document.querySelector(".composer-target-reaction-preview .post-history-related-card")!.textContent).toContain("👀");
         expect(fetchEventById).toHaveBeenCalledOnce();
         expect(screen.queryByText("next-level-hidden")).toBeNull();
+    });
+
+    it.each([7, 16, 9735])("kind %s の宛先がアンケートを指すとき、元のアンケートを表示して操作できる", async kind => {
+        const poll = signInteraction(1068, "好きな色は？", [["option", "red", "赤"], ["option", "blue", "青"],
+            ["polltype", "singlechoice"]]);
+        const outer = kind === 9735
+            ? signedZapReceipt({ recipient: poll.pubkey, targetEventId: poll.id, targetKind: 1068 })
+            : signInteraction(kind, kind === 7 ? "+" : "", [["e", poll.id, "wss://related.example/"],
+                ["p", poll.pubkey], ["k", "1068"]]);
+        const { onApply } = renderRelatedTarget(outer, poll);
+        await enterNoteFor(outer.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(screen.queryByText("composerTarget.relatedUnsupported")).toBeNull();
+        const card = document.querySelector(".post-history-related-card") as HTMLElement;
+        expect(card.textContent).toContain("好きな色は？");
+        expect(card.querySelector(".post-preview-poll")).toBeTruthy();
+        for (const [action, label] of [["reply", "リプライ"], ["quote", "引用"], ["reaction", "reaction.action"]] as const) {
+            onApply.mockReturnValueOnce(false);
+            await fireEvent.click(within(card).getByRole("button", { name: label }));
+            expect(onApply).toHaveBeenLastCalledWith(action, expect.objectContaining({ kind: 1068, eventId: poll.id }));
+        }
+    });
+
+    it("アンケート（kind 1068）の宛先から Zap できる", async () => {
+        const poll = signInteraction(1068, "好きな色は？", [["option", "red", "赤"], ["option", "blue", "青"]]);
+        const { rerender } = renderRelatedTarget(poll, null);
+        const onZapPost = vi.fn();
+        await rerender({ onZapPost });
+        await enterNoteFor(poll.id);
+        await fireEvent.click(screen.getByRole("button", { name: "zap.action" }));
+        expect(onZapPost).toHaveBeenCalledWith(expect.objectContaining({ eventId: poll.id, kind: 1068, rawEvent: poll }));
+    });
+
+    it("アンケート（kind 1068）の宛先からリポストできる", async () => {
+        const poll = signInteraction(1068, "好きな色は？", [["option", "red", "赤"], ["option", "blue", "青"]]);
+        const { rerender } = renderRelatedTarget(poll, null);
+        const onRepostPost = vi.fn(async () => ({ success: true }));
+        await rerender({ onRepostPost });
+        await enterNoteFor(poll.id);
+        await openActionMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: "repost.action" }));
+        expect(onRepostPost).toHaveBeenCalledWith(expect.objectContaining({
+            eventId: poll.id, kind: 1068, rawEvent: poll,
+        }), expect.any(Function));
     });
 
     it.each(["not-found", "network"])("keeps the main reaction and menu on %s, and retries only the related fetch", async failure => {
@@ -1363,6 +1408,33 @@ describe("ComposerTargetDialog", () => {
         });
         expect(rawJsonDialog.textContent).toContain('"content": "Preview body"');
         expect(screen.getByRole("dialog", { name: "宛先を指定" })).toBeTruthy();
+    });
+
+    it("NIP-88 アンケート（kind 1068）を表示し、返信・引用・リアクションを適用できる", async () => {
+        const onApply = vi.fn(() => false);
+        const target = resolvedTarget(1068, null, "好きな色は？", [
+            ["option", "red", "赤"], ["option", "blue", "青"], ["polltype", "singlechoice"],
+        ]);
+        render(ComposerTargetDialog, {
+            show: true,
+            onClose: vi.fn(),
+            onApply,
+            rxNostr: {} as never,
+            resolver: createResolver({ status: "resolved", target }),
+        });
+
+        await enterNote();
+
+        expect(screen.queryByText("このkindには対応していません。")).toBeNull();
+        expect(document.querySelector(".target-preview-body")?.textContent).toContain("好きな色は？");
+        expect(document.querySelector(".post-preview-poll")).toBeTruthy();
+        for (const [action, label] of [["reply", "リプライ"], ["quote", "引用"], ["reaction", "reaction.action"]] as const) {
+            await fireEvent.click(screen.getByRole("button", { name: label }));
+            expect(onApply).toHaveBeenLastCalledWith(action, expect.objectContaining({
+                kind: 1068, eventId: target.event.id, authorPubkey: target.event.pubkey,
+                event: target.event, channelQuery: null,
+            }));
+        }
     });
 
     it("kind 42も投稿履歴と同じ返信・引用・空スロット構造を使用する", async () => {

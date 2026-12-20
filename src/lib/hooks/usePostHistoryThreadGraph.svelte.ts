@@ -53,6 +53,7 @@ import {
 import { parsePostHistoryThreadReferences } from "../postHistoryNip10Utils";
 import {
     buildPostHistoryDirectReplyParentContext,
+    buildPostHistoryParentValidationContext,
     validatePostHistoryDirectReplyRelation,
 } from "../postHistoryDirectReplyRelationUtils";
 import {
@@ -299,7 +300,7 @@ export function resolveValidPostHistoryParentNode(input: {
         return null;
     }
 
-    const parentContext = buildPostHistoryDirectReplyParentContext({
+    const parentContext = buildPostHistoryParentValidationContext({
         event: input.parentNode.event,
         relayHints: input.parentNode.relayUrls,
     });
@@ -1359,7 +1360,7 @@ export function usePostHistoryThreadGraph({
 
         const cachedParentNode = resolveNodeWithParentTargetSnapshot(nodesById[parentEventId] ?? null);
         if (cachedParentNode) {
-            const parentContext = buildPostHistoryDirectReplyParentContext({
+            const parentContext = buildPostHistoryParentValidationContext({
                 event: cachedParentNode.event,
                 relayHints: cachedParentNode.relayUrls,
             });
@@ -1412,7 +1413,7 @@ export function usePostHistoryThreadGraph({
         }
 
         if (parentSnapshot.status === "resolved" && parentSnapshot.event) {
-            const parentContext = buildPostHistoryDirectReplyParentContext({
+            const parentContext = buildPostHistoryParentValidationContext({
                 event: parentSnapshot.event,
                 relayHints: parentSnapshot.relayHints,
             });
@@ -1523,7 +1524,7 @@ export function usePostHistoryThreadGraph({
                 }
 
                 if (snapshot.status === "resolved" && snapshot.event) {
-                    const parentContext = buildPostHistoryDirectReplyParentContext({
+                    const parentContext = buildPostHistoryParentValidationContext({
                         event: snapshot.event,
                         relayHints: snapshot.relayHints,
                     });
@@ -2792,7 +2793,7 @@ export function usePostHistoryThreadGraph({
         if (!parentNode) {
             return false;
         }
-        const parentContext = buildPostHistoryDirectReplyParentContext({
+        const parentContext = buildPostHistoryParentValidationContext({
             event: parentNode.event,
             relayHints: parentNode.relayUrls,
         });

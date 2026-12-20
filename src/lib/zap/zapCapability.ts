@@ -3,8 +3,8 @@
  * Keep this module free of stores, signers and network code: action bars import it on every card.
  */
 
-/** Kinds a Zap button is offered for: text notes, public chat messages and NIP-22 comments. */
-export const ZAP_TARGET_KINDS = [1, 42, 1111] as const;
+/** Kinds a Zap button is offered for: text notes, public chat messages, NIP-88 polls and NIP-22 comments. */
+export const ZAP_TARGET_KINDS = [1, 42, 1068, 1111] as const;
 
 export function isZapTargetKind(kind: number): boolean {
     return (ZAP_TARGET_KINDS as readonly number[]).includes(kind);

@@ -2,15 +2,19 @@ import { validateEvent, verifyEvent } from "nostr-tools";
 import { RelayConfigUtils } from "./relayConfigUtils";
 import { parseNip22CommentReferences } from "./postHistoryNip22Utils";
 import { createPlainNostrEventSnapshot, isSignedNostrEvent } from "./postHistoryEventUtils";
+import { POLL_KIND } from "./tags/pollTags";
 import type { NostrEvent } from "./types";
 
 export const NIP22_COMMENT_KIND = 1111;
 
 export type SensitivePostKind = 1 | 42 | typeof NIP22_COMMENT_KIND;
 
-/** Non-kind-1 events replied to with NIP-22 comments: reposts, reactions and zap receipts (9735). */
-function isNip22ReplyRootKind(kind: number | undefined): boolean {
-    return kind === 6 || kind === 7 || kind === 16 || kind === 9735;
+/** Non-kind-1 events replied to with NIP-22 comments: reposts, reactions, NIP-88 polls (1068) and zap receipts (9735). */
+export const NIP22_REPLY_ROOT_KINDS = [6, 7, 16, POLL_KIND, 9735] as const;
+export type Nip22ReplyRootKind = typeof NIP22_REPLY_ROOT_KINDS[number];
+
+export function isNip22ReplyRootKind(kind: number | undefined): kind is Nip22ReplyRootKind {
+    return (NIP22_REPLY_ROOT_KINDS as readonly (number | undefined)[]).includes(kind);
 }
 
 export function resolveSubmissionKind(input: {
