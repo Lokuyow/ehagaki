@@ -1,8 +1,11 @@
 import { nip19 } from "nostr-tools";
 import { SimplePool } from "nostr-tools/pool";
+import { createBrowserClientKeyProtection } from "@ehagaki/nostr-login-core/nip46/clientKeyProtection";
+import { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
 import { createInlineNip49Codec } from "@ehagaki/nostr-login-core/nip49";
+import { createNosskeyService } from "@ehagaki/nostr-login-core/nosskey/nosskeyService";
 import { createPasskeyUnlock } from "@ehagaki/nostr-login-core/passkeyUnlock";
-import { CLIENT_NAME, readRelays } from "./config";
+import { CLIENT_NAME, readNostrConnectRelays, readRelays } from "./config";
 import { mountComposer, publishNote } from "./composer";
 import { createLoginClient, type LoginResult, type SecretKeyStorage } from "./loginClient";
 
@@ -20,7 +23,30 @@ const accountSection = element("account");
 const published = element<HTMLUListElement>("published");
 
 const relays = readRelays(location.search);
+const nostrConnectRelays = readNostrConnectRelays(location.search);
 const pool = new SimplePool();
+
+const nosskeyLayer = element("nosskey-layer");
+const nosskey = createNosskeyService({
+    environment: {
+        isSecureContext,
+        publicKeyCredential: typeof PublicKeyCredential === "undefined" ? undefined : PublicKeyCredential,
+        credentials: navigator.credentials,
+    },
+    onStateChange: (state) => {
+        // The package reports what to show; the layer itself is the page's.
+        nosskeyLayer.hidden = !state.visible;
+        for (const section of document.querySelectorAll<HTMLElement>("body > :not(#nosskey-layer)")) {
+            section.inert = state.visible;
+        }
+    },
+});
+nosskey.attach(element("nosskey-frame"));
+element("nosskey-cancel").addEventListener("click", () => nosskey.dismissApproval());
+document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !nosskeyLayer.hidden) nosskey.dismissApproval();
+});
+
 const client = createLoginClient({
     storage: localStorage,
     console,
@@ -34,6 +60,12 @@ const client = createLoginClient({
         rpName: CLIENT_NAME,
     }),
     nip07Host: window,
+    nip46: new Nip46Service({
+        clientMetadata: { name: CLIENT_NAME, url: location.origin },
+        // Saved sessions keep the client key sealed with a key that stays in this browser.
+        clientKeyProtection: createBrowserClientKeyProtection(),
+    }),
+    nosskey,
 });
 
 function show(section: "login" | "unlock" | "account"): void {
@@ -43,6 +75,8 @@ function show(section: "login" | "unlock" | "account"): void {
 }
 
 function report(result: LoginResult): void {
+    // A login replaced by a newer one has nothing to tell; the newer one reports.
+    if (!result.ok && result.error === "cancelled") return;
     message.textContent = result.ok ? "" : `失敗しました：${result.error}`;
 }
 
@@ -71,7 +105,17 @@ function onClick(id: string, action: () => Promise<void> | void): void {
     });
 }
 
+/**
+ * Hides a shown nostrconnect:// URI. The login client cancels its wait when
+ * another login starts, so only the display is left to clear here.
+ */
+function hideNostrConnect(): void {
+    element("nostrconnect").hidden = true;
+    element("nostrconnect-uri").textContent = "";
+}
+
 onClick("nsec-login", async () => {
+    hideNostrConnect();
     const mode = (document.querySelector<HTMLInputElement>('input[name="storage"]:checked')?.value ?? "plain") as SecretKeyStorage;
     const nsecInput = element<HTMLInputElement>("nsec");
     const passwordInput = element<HTMLInputElement>("password");
@@ -84,7 +128,46 @@ onClick("nsec-login", async () => {
 });
 
 onClick("nip07-login", async () => {
+    hideNostrConnect();
     report(await client.loginWithNip07());
+});
+
+onClick("bunker-login", async () => {
+    hideNostrConnect();
+    const input = element<HTMLInputElement>("bunker-url");
+    message.textContent = "署名アプリに接続しています";
+    const result = await client.loginWithBunker(input.value);
+    if (result.ok) input.value = "";
+    report(result);
+});
+
+onClick("nostrconnect-start", async () => {
+    hideNostrConnect();
+    message.textContent = "リレーに接続しています";
+    // Resolves once the client listens on the relays that answered, with the URI narrowed to them.
+    const started = await client.startNostrConnect(nostrConnectRelays);
+    if ("ok" in started) {
+        report(started);
+        return;
+    }
+    message.textContent = "";
+    element("nostrconnect-uri").textContent = started.uri;
+    element("nostrconnect").hidden = false;
+    const result = await started.completion;
+    // A cancelled wait was replaced by another login or the cancel button, which handle the screen.
+    if (!result.ok && result.error === "cancelled") return;
+    hideNostrConnect();
+    report(result);
+});
+
+onClick("nostrconnect-cancel", async () => {
+    hideNostrConnect();
+    await client.cancelNostrConnect();
+});
+
+onClick("nosskey-login", async () => {
+    hideNostrConnect();
+    report(await client.loginWithNosskey());
 });
 
 onClick("unlock-password-button", async () => {
@@ -100,6 +183,7 @@ onClick("unlock-passkey-button", async () => {
 
 for (const id of ["logout", "unlock-cancel"]) {
     onClick(id, () => {
+        hideNostrConnect();
         client.logout();
         message.textContent = "";
         show("login");

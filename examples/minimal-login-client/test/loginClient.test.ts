@@ -1,93 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { finalizeEvent, generateSecretKey, getPublicKey, nip19, verifyEvent, type EventTemplate } from "nostr-tools";
-import { createInlineNip49Codec } from "@ehagaki/nostr-login-core/nip49";
-import type { PasskeyUnlock, PasskeyUnlockRecord } from "@ehagaki/nostr-login-core/passkeyUnlock";
+import { verifyEvent } from "nostr-tools";
 import { getNsecStorageKey, getPasskeyUnlockStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
 import { publishNote } from "../src/composer";
-import { readRelays } from "../src/config";
-import { createLoginClient, type LoginClientOptions } from "../src/loginClient";
+import { readNostrConnectRelays, readRelays } from "../src/config";
 import { SESSION_STORAGE_KEY } from "../src/session";
-
-class MemoryStorage implements Storage {
-    private items = new Map<string, string>();
-    get length() { return this.items.size; }
-    clear() { this.items.clear(); }
-    getItem(key: string) { return this.items.get(key) ?? null; }
-    key(index: number) { return [...this.items.keys()][index] ?? null; }
-    removeItem(key: string) { this.items.delete(key); }
-    setItem(key: string, value: string) { this.items.set(key, value); }
-}
-
-/** A storage whose writes fail once `blocked` is set, as a full quota would. */
-class BlockedStorage extends MemoryStorage {
-    blocked = false;
-    override setItem(key: string, value: string) {
-        if (this.blocked) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
-        super.setItem(key, value);
-    }
-}
-
-const PASSWORD = "correct horse battery";
-
-function account() {
-    const key = generateSecretKey();
-    return { key, nsec: nip19.nsecEncode(key), pubkey: getPublicKey(key) };
-}
-
-function fakeNip07(key: Uint8Array) {
-    return {
-        nostr: {
-            getPublicKey: vi.fn(async () => getPublicKey(key)),
-            signEvent: vi.fn(async (template: EventTemplate) => finalizeEvent(template, key)),
-        },
-    };
-}
-
-function base64Url(bytes: Uint8Array): string {
-    return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
-/** A passkey that keeps the wrapped key in memory, as the authenticator would. */
-function fakePasskey() {
-    const wrapped = new Map<string, Uint8Array>();
-    return {
-        isSupported: async () => true,
-        register: vi.fn(async ({ secretKey }) => {
-            const credentialId = base64Url(new Uint8Array([wrapped.size + 1]));
-            wrapped.set(credentialId, new Uint8Array(secretKey));
-            const record: PasskeyUnlockRecord = {
-                version: 1,
-                credentialId,
-                prfSalt: base64Url(new Uint8Array(32)),
-                iv: base64Url(new Uint8Array(12)),
-                ciphertext: base64Url(new Uint8Array(48)),
-            };
-            return { ok: true as const, record };
-        }),
-        unlock: vi.fn(async (record: PasskeyUnlockRecord) => {
-            const key = wrapped.get(record.credentialId);
-            return key ? { ok: true as const, secretKey: new Uint8Array(key) } : { ok: false as const, error: "passkey_failed" as const };
-        }),
-        forget: vi.fn<(record: PasskeyUnlockRecord) => void>(),
-    } satisfies PasskeyUnlock;
-}
-
-function createClient(storage: Storage, overrides: Partial<LoginClientOptions> = {}) {
-    return createLoginClient({
-        storage,
-        console: { ...console, error: vi.fn() },
-        nip49Codec: createInlineNip49Codec(),
-        nip07Host: {},
-        nip07WaitMs: 10,
-        ...overrides,
-    });
-}
-
-/** Signs a note through the package's session signer. */
-async function signNote(client: ReturnType<typeof createClient>) {
-    const signer = await client.createAuthService().getEventSigner(client.session.value.pubkey);
-    return signer.signEvent({ kind: 1, content: "hello", tags: [], created_at: 1 });
-}
+import { BlockedStorage, MemoryStorage, PASSWORD, account, createClient, fakeNip07, fakePasskey, signNote } from "./support";
 
 describe("minimal login client", () => {
     it("signs with a plain nsec and restores it after a reload", async () => {
@@ -181,6 +98,25 @@ describe("minimal login client", () => {
         expect(passkeyUnlock.forget).toHaveBeenCalledWith(registered.record);
         expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBe(user.nsec);
         expect(storage.getItem(getPasskeyUnlockStorageKey(user.pubkey))).toBeNull();
+    });
+
+    it("drops an extension answer that comes after another login", async () => {
+        const user = account();
+        const other = account();
+        let answer!: (pubkey: string) => void;
+        const host = { nostr: {
+            getPublicKey: () => new Promise<string>((resolve) => { answer = resolve; }),
+            signEvent: async () => { throw new Error("not used"); },
+        } };
+        const client = createClient(new MemoryStorage(), { nip07Host: host });
+
+        const late = client.loginWithNip07();
+        await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+        await client.loginWithNsec(other.nsec, "none");
+        answer(user.pubkey);
+
+        await expect(late).resolves.toEqual({ ok: false, error: "cancelled" });
+        expect(client.session.value).toMatchObject({ type: "nsec", pubkey: other.pubkey });
     });
 
     it("signs with the extension after switching from an nsec to NIP-07", async () => {
@@ -313,5 +249,10 @@ describe("minimal login client", () => {
     it("reads relays from the page URL through the package's relay check", () => {
         expect(readRelays("?relay=wss://a.example&relay=https://b.example&relay=wss://a.example/")).toEqual(["wss://a.example/"]);
         expect(readRelays("")).toEqual(["wss://nos.lol/", "wss://yabu.me/"]);
+    });
+
+    it("reads nostrconnect relays from the page URL, keeping only public wss relays", () => {
+        expect(readNostrConnectRelays("?nip46-relay=wss://a.example&nip46-relay=ws://b.example")).toEqual(["wss://a.example/"]);
+        expect(readNostrConnectRelays("")).toHaveLength(4);
     });
 });

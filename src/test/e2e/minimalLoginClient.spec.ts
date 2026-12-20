@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { build } from "vite";
 import {
-    finalizeEvent, generateSecretKey, getPublicKey, nip19, verifyEvent,
-    type EventTemplate, type NostrEvent,
+    finalizeEvent, generateSecretKey, getPublicKey, matchFilters, nip19, nip44, verifyEvent,
+    type EventTemplate, type Filter, type NostrEvent,
 } from "nostr-tools";
 import { ensureWebComponentE2EOutput } from "../../../scripts/ensureWebComponentE2EOutput.mjs";
 
@@ -107,8 +107,104 @@ async function routeRelay(page: Page): Promise<NostrEvent[]> {
     return received;
 }
 
-async function open(page: Page) {
-    await page.goto(`${clientOrigin}/?relay=${encodeURIComponent(RELAY)}`);
+/**
+ * A relay that delivers events between its sockets, with a NIP-46 remote
+ * signer for the account listening on it. The signer answers with NIP-44 and
+ * signs with the account's key, as a bunker would.
+ */
+async function routeRelayWithSigner(page: Page, user: { key: Uint8Array; pubkey: string }) {
+    const received: NostrEvent[] = [];
+    const methods: string[] = [];
+    const remoteKey = generateSecretKey();
+    const remotePubkey = getPublicKey(remoteKey);
+    const sockets = new Set<{ send(data: string): void; subscriptions: Map<string, Filter[]> }>();
+
+    function deliver(event: NostrEvent): void {
+        received.push(event);
+        for (const socket of sockets) {
+            for (const [id, filters] of socket.subscriptions) {
+                if (matchFilters(filters, event)) socket.send(JSON.stringify(["EVENT", id, event]));
+            }
+        }
+    }
+
+    function reply(clientPubkey: string, payload: { id: string; result?: string; error?: string }): void {
+        const conversationKey = nip44.v2.utils.getConversationKey(remoteKey, clientPubkey);
+        deliver(finalizeEvent({
+            kind: 24133,
+            created_at: Math.floor(Date.now() / 1000),
+            tags: [["p", clientPubkey]],
+            content: nip44.v2.encrypt(JSON.stringify(payload), conversationKey),
+        }, remoteKey));
+    }
+
+    function answer(request: NostrEvent): void {
+        const conversationKey = nip44.v2.utils.getConversationKey(remoteKey, request.pubkey);
+        const { id, method, params } = JSON.parse(nip44.v2.decrypt(request.content, conversationKey)) as {
+            id: string; method: string; params: string[];
+        };
+        methods.push(method);
+        switch (method) {
+            case "connect": return reply(request.pubkey, { id, result: "ack" });
+            case "get_public_key": return reply(request.pubkey, { id, result: user.pubkey });
+            case "ping": return reply(request.pubkey, { id, result: "pong" });
+            case "sign_event": {
+                const signed = finalizeEvent(JSON.parse(params[0]) as EventTemplate, user.key);
+                return reply(request.pubkey, { id, result: JSON.stringify(signed) });
+            }
+            // switch_relays included: the client then keeps the relays it started with.
+            default: return reply(request.pubkey, { id, error: "unknown method" });
+        }
+    }
+
+    await page.routeWebSocket(/^wss:\/\//, (route) => {
+        const socket = { send: (data: string) => route.send(data), subscriptions: new Map<string, Filter[]>() };
+        sockets.add(socket);
+        route.onClose(() => sockets.delete(socket));
+        route.onMessage((raw) => {
+            try {
+                const [type, ...rest] = JSON.parse(raw.toString());
+                if (type === "REQ") {
+                    const [id, ...filters] = rest as [string, ...Filter[]];
+                    socket.subscriptions.set(id, filters);
+                    // Like a real relay, it keeps no ephemeral events (NIP-46's kind 24133 among them).
+                    for (const event of received) {
+                        const ephemeral = event.kind >= 20000 && event.kind < 30000;
+                        if (!ephemeral && matchFilters(filters, event)) socket.send(JSON.stringify(["EVENT", id, event]));
+                    }
+                    socket.send(JSON.stringify(["EOSE", id]));
+                } else if (type === "CLOSE") {
+                    socket.subscriptions.delete(rest[0]);
+                } else if (type === "EVENT") {
+                    const event = rest[0] as NostrEvent;
+                    socket.send(JSON.stringify(["OK", event.id, true, ""]));
+                    deliver(event);
+                    const toSigner = event.kind === 24133 && event.tags.some(([name, value]) => name === "p" && value === remotePubkey);
+                    if (toSigner) answer(event);
+                }
+            } catch { /* A socket of the previous page may already be closed. */ }
+        });
+    });
+
+    return {
+        received,
+        methods,
+        bunkerUrl: `bunker://${remotePubkey}?relay=${encodeURIComponent(RELAY)}`,
+        /** Answers a nostrconnect:// URI as the signer app would after the user scans it. */
+        async acceptNostrConnect(uri: string): Promise<void> {
+            const url = new URL(uri);
+            const clientPubkey = url.host || url.pathname.replace(/^\/\//, "");
+            // The relay keeps no ephemeral events, so answer once the client listens.
+            await expect.poll(() => [...sockets].some((socket) => [...socket.subscriptions.values()].some((filters) =>
+                filters.some((filter) => filter.kinds?.includes(24133) && filter["#p"]?.includes(clientPubkey)))),
+            ).toBe(true);
+            reply(clientPubkey, { id: "connect", result: url.searchParams.get("secret") ?? "" });
+        },
+    };
+}
+
+async function open(page: Page, query = "") {
+    await page.goto(`${clientOrigin}/?relay=${encodeURIComponent(RELAY)}${query}`);
     await expect(page.locator("body[data-ready='true']")).toBeAttached({ timeout: 30_000 });
 }
 
@@ -290,6 +386,126 @@ test("a NIP-07 extension logs in, signs, comes back after a reload and logs out"
     await expectSignedIn(page, user.pubkey, "nip07");
     expectNote(await post(page, received, "nip07 after reload"), user.pubkey, "nip07 after reload");
     expect(signed).toHaveLength(2);
+
+    await logout(page);
+});
+
+function nip46SessionItem(page: Page, pubkey: string) {
+    return storedItem(page, `nostr-nip46-session-${pubkey}`);
+}
+
+test("a bunker logs in, signs remotely, comes back after a reload and disconnects", async ({ page }) => {
+    test.setTimeout(90_000);
+    const user = createAccount();
+    const relay = await routeRelayWithSigner(page, user);
+    await open(page);
+
+    await setValue(page.locator("#bunker-url"), relay.bunkerUrl);
+    await page.locator("#bunker-login").click();
+    await expectSignedIn(page, user.pubkey, "nip46");
+    expectNote(await post(page, relay.received, "bunker note"), user.pubkey, "bunker note");
+    expect(relay.methods).toContain("sign_event");
+    const saved = await nip46SessionItem(page, user.pubkey);
+    expect(saved).toBeTruthy();
+    // The client key is sealed with a key that stays in this browser.
+    expect(JSON.parse(saved!)).not.toHaveProperty("clientSecretKeyHex");
+
+    await page.reload();
+    await expect(page.locator("body[data-ready='true']")).toBeAttached({ timeout: 30_000 });
+    await expectSignedIn(page, user.pubkey, "nip46");
+    expectNote(await post(page, relay.received, "bunker after reload"), user.pubkey, "bunker after reload");
+
+    await logout(page);
+    expect(await nip46SessionItem(page, user.pubkey)).toBeNull();
+});
+
+test("a nostrconnect URI logs in once the signer answers it", async ({ page }) => {
+    test.setTimeout(90_000);
+    const user = createAccount();
+    const relay = await routeRelayWithSigner(page, user);
+    await open(page, `&nip46-relay=${encodeURIComponent(RELAY)}`);
+
+    await page.locator("#nostrconnect-start").click();
+    const uri = page.locator("#nostrconnect-uri");
+    await expect(uri).toHaveText(/^nostrconnect:\/\//, { timeout: 15_000 });
+    await relay.acceptNostrConnect((await uri.textContent())!);
+    await expectSignedIn(page, user.pubkey, "nip46");
+    await expect(page.locator("#nostrconnect")).toBeHidden();
+    expectNote(await post(page, relay.received, "nostrconnect note"), user.pubkey, "nostrconnect note");
+
+    await page.reload();
+    await expect(page.locator("body[data-ready='true']")).toBeAttached({ timeout: 30_000 });
+    await expectSignedIn(page, user.pubkey, "nip46");
+
+    await logout(page);
+    expect(await nip46SessionItem(page, user.pubkey)).toBeNull();
+});
+
+test("Nosskey asks in its iframe, signs there and comes back after a reload without asking", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "Nosskey's default client needs WebAuthn in the page.");
+    test.setTimeout(60_000);
+    const user = createAccount();
+    let frames = 0;
+    await page.exposeFunction("__minimalClientNosskeySign", (template: EventTemplate) => finalizeEvent(template, user.key));
+    await page.exposeFunction("__minimalClientNosskeyPubkey", () => user.pubkey);
+    // nosskey.app is replaced with a page that speaks the same postMessage
+    // protocol (nosskey-iframe); whether the real one serves this origin is
+    // left to a manual check (FINDINGS.md).
+    await page.route("https://nosskey.app/**", (route) => {
+        frames++;
+        return route.fulfill({ contentType: "text/html", body: `
+            <button id="approve">Approve</button>
+            <button id="decline">Decline</button>
+            <script>
+            const origin = ${JSON.stringify(clientOrigin)};
+            let request;
+            const send = (data) => parent.postMessage(data, origin);
+            addEventListener("message", (event) => {
+                if (event.origin !== origin || event.data.type !== "nosskey:request") return;
+                request = event.data;
+                send({ type: "nosskey:visibility", visible: true });
+            });
+            const respond = (payload) => {
+                send({ type: "nosskey:visibility", visible: false });
+                send({ type: "nosskey:response", id: request.id, ...payload });
+            };
+            document.querySelector("#decline").onclick = () => respond({ error: { code: "USER_REJECTED", message: "Declined" } });
+            document.querySelector("#approve").onclick = async () => respond({
+                result: request.method === "signEvent"
+                    ? await window.__minimalClientNosskeySign(request.params.event)
+                    : await window.__minimalClientNosskeyPubkey(),
+            });
+            send({ type: "nosskey:ready" });
+            </script>` });
+    });
+    const received = await routeRelay(page);
+    await open(page);
+    expect(frames).toBe(0);
+
+    const approval = page.frameLocator("#nosskey-frame iframe");
+    await page.locator("#nosskey-login").click();
+    await approval.locator("#decline").click();
+    await expect(page.locator("#message")).toContainText("declined");
+    await expect(page.locator("#nosskey-layer")).toBeHidden();
+
+    await page.locator("#nosskey-login").click();
+    await expect(page.locator("#nosskey-layer")).toBeVisible();
+    await approval.locator("#approve").click();
+    await expectSignedIn(page, user.pubkey, "nosskey");
+    await expect(page.locator("#nosskey-layer")).toBeHidden();
+
+    await page.reload();
+    await expect(page.locator("body[data-ready='true']")).toBeAttached({ timeout: 30_000 });
+    await expectSignedIn(page, user.pubkey, "nosskey");
+    const before = frames;
+    const composer = page.locator("ehagaki-composer");
+    await composer.locator(".tiptap-editor").click();
+    await composer.locator(".tiptap-editor").pressSequentially("nosskey note");
+    await composer.locator("button.post-button").click();
+    await approval.locator("#approve").click();
+    await expect.poll(() => received.find((event) => event.content === "nosskey note"), { timeout: 15_000 }).toBeTruthy();
+    expectNote(received.find((event) => event.content === "nosskey note")!, user.pubkey, "nosskey note");
+    expect(frames).toBe(before + 1);
 
     await logout(page);
 });

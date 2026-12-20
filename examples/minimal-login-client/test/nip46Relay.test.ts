@@ -1,0 +1,186 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+    finalizeEvent, generateSecretKey, getPublicKey, matchFilters, nip44, verifyEvent,
+    type EventTemplate, type Filter, type NostrEvent,
+} from "nostr-tools";
+import { useWebSocketImplementation } from "nostr-tools/pool";
+import { getNip46SessionStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
+import { MemoryStorage, account, createClient, signNote } from "./support";
+
+// The package's real Nip46Service and nostr-tools' BunkerSigner, over an
+// in-memory relay with a remote signer on it: the same signer the E2E test
+// runs (src/test/e2e/minimalLoginClient.spec.ts), without a browser.
+
+const RELAY = "wss://relay.minimal-login-client.test/";
+const user = account();
+const remoteKey = generateSecretKey();
+const remotePubkey = getPublicKey(remoteKey);
+const events: NostrEvent[] = [];
+const methods: string[] = [];
+const sockets = new Set<FakeRelaySocket>();
+
+/** Whether some socket listens for kind 24133 events addressed to the pubkey. */
+function isListeningFor(pubkey: string): boolean {
+    return [...sockets].some((socket) => [...socket.subscriptions.values()].some((filters) => filters.some((filter) =>
+        filter.kinds?.includes(24133) && filter["#p"]?.includes(pubkey))));
+}
+
+function isEphemeral(event: NostrEvent): boolean {
+    return event.kind >= 20000 && event.kind < 30000;
+}
+
+function deliver(event: NostrEvent): void {
+    events.push(event);
+    for (const socket of sockets) {
+        for (const [id, filters] of socket.subscriptions) {
+            if (matchFilters(filters, event)) socket.receive(["EVENT", id, event]);
+        }
+    }
+}
+
+function reply(clientPubkey: string, payload: { id: string; result?: string; error?: string }): void {
+    const conversationKey = nip44.v2.utils.getConversationKey(remoteKey, clientPubkey);
+    deliver(finalizeEvent({
+        kind: 24133,
+        created_at: Math.floor(Date.now() / 1000),
+        tags: [["p", clientPubkey]],
+        content: nip44.v2.encrypt(JSON.stringify(payload), conversationKey),
+    }, remoteKey));
+}
+
+function answer(request: NostrEvent): void {
+    const conversationKey = nip44.v2.utils.getConversationKey(remoteKey, request.pubkey);
+    const { id, method, params } = JSON.parse(nip44.v2.decrypt(request.content, conversationKey)) as {
+        id: string; method: string; params: string[];
+    };
+    methods.push(method);
+    switch (method) {
+        case "connect": return reply(request.pubkey, { id, result: "ack" });
+        case "get_public_key": return reply(request.pubkey, { id, result: user.pubkey });
+        case "ping": return reply(request.pubkey, { id, result: "pong" });
+        case "sign_event":
+            return reply(request.pubkey, { id, result: JSON.stringify(finalizeEvent(JSON.parse(params[0]) as EventTemplate, user.key)) });
+        default: return reply(request.pubkey, { id, error: "unknown method" });
+    }
+}
+
+/** A WebSocket to the in-memory relay. */
+class FakeRelaySocket extends EventTarget {
+    static readonly CONNECTING = 0;
+    static readonly OPEN = 1;
+    static readonly CLOSING = 2;
+    static readonly CLOSED = 3;
+    readyState = 0;
+    binaryType = "blob";
+    readonly url: string;
+    readonly subscriptions = new Map<string, Filter[]>();
+    onopen: ((event: Event) => void) | null = null;
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    onclose: ((event: CloseEvent) => void) | null = null;
+    onerror: ((event: Event) => void) | null = null;
+
+    constructor(url: string | URL) {
+        super();
+        this.url = String(url);
+        sockets.add(this);
+        setTimeout(() => {
+            this.readyState = 1;
+            this.fire(new Event("open"), this.onopen);
+        });
+    }
+
+    private fire<E extends Event>(event: E, handler: ((event: E) => void) | null): void {
+        this.dispatchEvent(event);
+        handler?.(event);
+    }
+
+    receive(message: unknown): void {
+        setTimeout(() => {
+            if (this.readyState === 1) this.fire(new MessageEvent("message", { data: JSON.stringify(message) }), this.onmessage);
+        });
+    }
+
+    send(data: string): void {
+        const [type, ...rest] = JSON.parse(data);
+        if (type === "REQ") {
+            const [id, ...filters] = rest as [string, ...Filter[]];
+            this.subscriptions.set(id, filters);
+            // Like a real relay, it keeps no ephemeral events (NIP-46's kind 24133 among them).
+            for (const event of events) {
+                if (!isEphemeral(event) && matchFilters(filters, event)) this.receive(["EVENT", id, event]);
+            }
+            this.receive(["EOSE", id]);
+        } else if (type === "CLOSE") {
+            this.subscriptions.delete(rest[0]);
+        } else if (type === "EVENT") {
+            const event = rest[0] as NostrEvent;
+            this.receive(["OK", event.id, true, ""]);
+            deliver(event);
+            if (event.kind === 24133 && event.tags.some(([name, value]) => name === "p" && value === remotePubkey)) answer(event);
+        }
+    }
+
+    close(): void {
+        if (this.readyState === 3) return;
+        this.readyState = 3;
+        sockets.delete(this);
+        this.fire(new CloseEvent("close", { code: 1000 }), this.onclose);
+    }
+}
+
+let Nip46Service: typeof import("@ehagaki/nostr-login-core/nip46Service").Nip46Service;
+const originalWebSocket = globalThis.WebSocket;
+
+beforeAll(async () => {
+    // The package's WebSocket wrapper extends the global WebSocket when it loads.
+    vi.stubGlobal("WebSocket", FakeRelaySocket);
+    useWebSocketImplementation(FakeRelaySocket);
+    ({ Nip46Service } = await import("@ehagaki/nostr-login-core/nip46Service"));
+});
+
+afterAll(() => {
+    vi.unstubAllGlobals();
+    useWebSocketImplementation(originalWebSocket);
+});
+
+function newService() {
+    return new Nip46Service({ clientMetadata: { name: "minimal client test" } });
+}
+
+describe("NIP-46 over a relay", () => {
+    it("logs in with a bunker URL, signs remotely, restores after a reload and disconnects", async () => {
+        const storage = new MemoryStorage();
+        const client = createClient(storage, { nip46: newService() });
+
+        await expect(client.loginWithBunker(`bunker://${remotePubkey}?relay=${encodeURIComponent(RELAY)}`))
+            .resolves.toEqual({ ok: true, pubkey: user.pubkey });
+        const note = await signNote(client);
+        expect(verifyEvent(note)).toBe(true);
+        expect(note.pubkey).toBe(user.pubkey);
+        expect(methods).toEqual(expect.arrayContaining(["connect", "get_public_key", "sign_event"]));
+        expect(storage.getItem(getNip46SessionStorageKey(user.pubkey))).toBeTruthy();
+
+        const reloaded = createClient(storage, { nip46: newService() });
+        await expect(reloaded.restore()).resolves.toEqual({ status: "restored", pubkey: user.pubkey });
+        expect(verifyEvent(await signNote(reloaded))).toBe(true);
+
+        reloaded.logout();
+        expect(storage.getItem(getNip46SessionStorageKey(user.pubkey))).toBeNull();
+        client.logout();
+    });
+
+    it("logs in when the signer answers the nostrconnect URI", async () => {
+        const client = createClient(new MemoryStorage(), { nip46: newService() });
+        const started = await client.startNostrConnect([RELAY]);
+        if ("ok" in started) throw new Error(`nostrconnect did not start: ${started.error}`);
+
+        const uri = new URL(started.uri);
+        // A signer app answers once the user scans the URI; by then the client's
+        // subscription (sent a few ticks after `ready`) is on the relay.
+        await vi.waitFor(() => expect(isListeningFor(uri.host)).toBe(true));
+        reply(uri.host, { id: "connect", result: uri.searchParams.get("secret") ?? "" });
+        await expect(started.completion).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+        expect(verifyEvent(await signNote(client))).toBe(true);
+        client.logout();
+    });
+});

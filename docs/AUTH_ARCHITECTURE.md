@@ -164,5 +164,5 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - Nosskey の UI 以外（`nosskey/nosskeyService.ts`、`nosskey/nosskeyErrors.ts`）を移した。インスタンスと画面の状態（`appNosskeyService.svelte.ts`）、使えるかの判定と遅延読み込み（`nosskeyBridge.svelte.ts`）、承認画面とお知らせのコンポーネントは eHagaki に残した。
    - `authService.ts`（ログインの指揮役）を移すかは未決（[未決：`authService.ts` を移すか](#未決authservicets-を移すか)）。
 4. **検証**：eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。
-   - 最小クライアントは [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) にある。nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、Lite での投稿まで通した。NIP-46 と Nosskey はこれから足す。気づいたことは [FINDINGS.md](../examples/minimal-login-client/FINDINGS.md) にまとめ、終わったらこの文書に移す。
+   - 最小クライアントは [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) にある。nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、NIP-46（bunker、nostrconnect）、Nosskey、Lite での投稿まで通した。nosskey.app がほかのオリジンを受け入れるかは、まだ実機で確かめていない。気づいたことは [FINDINGS.md](../examples/minimal-login-client/FINDINGS.md) にまとめ、終わったらこの文書に移す。
 5. **必要になったら**：NIP-55（Amber）などの方式の追加や、ログイン用の Web Component を作る。
