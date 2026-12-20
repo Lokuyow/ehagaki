@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 /** @typedef {{ version: 1, status: 'passed' | 'failed' | 'interrupted', files: string[], fileCounts: Counts, testCounts: Counts, unhandledErrors: number }} Metrics */
 const metricKeys = ['version', 'status', 'files', 'fileCounts', 'testCounts', 'unhandledErrors'];
 const countKeys = ['total', 'passed', 'failed', 'skipped', 'todo'];
-const testPath = /^(?:src|packages\/[A-Za-z0-9_-]+\/test)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.(?:test|spec)\.[jt]s$/;
+const testPath = /^(?:src|(?:packages|examples)\/[A-Za-z0-9_-]+\/test)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.(?:test|spec)\.[jt]s$/;
 
 /** @returns {never} */
 function invalid() { throw new Error('Invalid Vitest shard data'); }

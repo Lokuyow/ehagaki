@@ -60,6 +60,16 @@ describe('Vitest shard metrics', () => {
         expect(() => canonicalTestPath(root, 'packages/nostr-login-core/src/keys.test.ts')).toThrow('Invalid Vitest shard data');
     });
 
+    it('accepts test files of an example client and nothing else outside its test folder', () => {
+        const exampleTest = 'examples/minimal-login-client/test/boundary.test.ts';
+        mkdirSync(join(root, 'examples/minimal-login-client/test'), { recursive: true });
+        mkdirSync(join(root, 'examples/minimal-login-client/src'), { recursive: true });
+        writeFileSync(join(root, exampleTest), '');
+        writeFileSync(join(root, 'examples/minimal-login-client/src/session.test.ts'), '');
+        expect(canonicalTestPath(root, join(root, exampleTest))).toBe(exampleTest);
+        expect(() => canonicalTestPath(root, 'examples/minimal-login-client/src/session.test.ts')).toThrow('Invalid Vitest shard data');
+    });
+
     it('conserves passed, skipped and todo counts while checking the exact file union', () => {
         const values = shards();
         values[0].files.reverse();
