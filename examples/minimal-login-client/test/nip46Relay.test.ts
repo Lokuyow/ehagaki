@@ -19,6 +19,16 @@ const events: NostrEvent[] = [];
 const methods: string[] = [];
 const sockets = new Set<FakeRelaySocket>();
 
+/** Whether some socket listens for kind 24133 events addressed to the pubkey. */
+function isListeningFor(pubkey: string): boolean {
+    return [...sockets].some((socket) => [...socket.subscriptions.values()].some((filters) => filters.some((filter) =>
+        filter.kinds?.includes(24133) && filter["#p"]?.includes(pubkey))));
+}
+
+function isEphemeral(event: NostrEvent): boolean {
+    return event.kind >= 20000 && event.kind < 30000;
+}
+
 function deliver(event: NostrEvent): void {
     events.push(event);
     for (const socket of sockets) {
@@ -95,7 +105,10 @@ class FakeRelaySocket extends EventTarget {
         if (type === "REQ") {
             const [id, ...filters] = rest as [string, ...Filter[]];
             this.subscriptions.set(id, filters);
-            for (const event of events) if (matchFilters(filters, event)) this.receive(["EVENT", id, event]);
+            // Like a real relay, it keeps no ephemeral events (NIP-46's kind 24133 among them).
+            for (const event of events) {
+                if (!isEphemeral(event) && matchFilters(filters, event)) this.receive(["EVENT", id, event]);
+            }
             this.receive(["EOSE", id]);
         } else if (type === "CLOSE") {
             this.subscriptions.delete(rest[0]);
@@ -116,6 +129,7 @@ class FakeRelaySocket extends EventTarget {
 }
 
 let Nip46Service: typeof import("@ehagaki/nostr-login-core/nip46Service").Nip46Service;
+const originalWebSocket = globalThis.WebSocket;
 
 beforeAll(async () => {
     // The package's WebSocket wrapper extends the global WebSocket when it loads.
@@ -126,6 +140,7 @@ beforeAll(async () => {
 
 afterAll(() => {
     vi.unstubAllGlobals();
+    useWebSocketImplementation(originalWebSocket);
 });
 
 function newService() {
@@ -160,6 +175,9 @@ describe("NIP-46 over a relay", () => {
         if ("ok" in started) throw new Error(`nostrconnect did not start: ${started.error}`);
 
         const uri = new URL(started.uri);
+        // A signer app answers once the user scans the URI; by then the client's
+        // subscription (sent a few ticks after `ready`) is on the relay.
+        await vi.waitFor(() => expect(isListeningFor(uri.host)).toBe(true));
         reply(uri.host, { id: "connect", result: uri.searchParams.get("secret") ?? "" });
         await expect(started.completion).resolves.toEqual({ ok: true, pubkey: user.pubkey });
         expect(verifyEvent(await signNote(client))).toBe(true);

@@ -100,6 +100,25 @@ describe("minimal login client", () => {
         expect(storage.getItem(getPasskeyUnlockStorageKey(user.pubkey))).toBeNull();
     });
 
+    it("drops an extension answer that comes after another login", async () => {
+        const user = account();
+        const other = account();
+        let answer!: (pubkey: string) => void;
+        const host = { nostr: {
+            getPublicKey: () => new Promise<string>((resolve) => { answer = resolve; }),
+            signEvent: async () => { throw new Error("not used"); },
+        } };
+        const client = createClient(new MemoryStorage(), { nip07Host: host });
+
+        const late = client.loginWithNip07();
+        await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+        await client.loginWithNsec(other.nsec, "none");
+        answer(user.pubkey);
+
+        await expect(late).resolves.toEqual({ ok: false, error: "cancelled" });
+        expect(client.session.value).toMatchObject({ type: "nsec", pubkey: other.pubkey });
+    });
+
     it("signs with the extension after switching from an nsec to NIP-07", async () => {
         const storage = new MemoryStorage();
         const user = account();

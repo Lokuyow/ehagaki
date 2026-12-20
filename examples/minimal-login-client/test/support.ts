@@ -92,8 +92,11 @@ export async function signNote(client: ReturnType<typeof createClient>) {
 export function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
     let mismatch: ((userPubkey: string) => void | Promise<void>) | null = null;
     let answer: ((pubkey: string) => void) | undefined;
+    let connectBunker: (() => void) | undefined;
     let refuse: ((error: Error) => void) | undefined;
     let live = false;
+    let holdBunker = false;
+    let lastNostrConnect: { cancel: ReturnType<typeof vi.fn> } | undefined;
     const remoteSignerPubkey = getPublicKey(generateSecretKey());
     const signer = {
         getPublicKey: async () => user.pubkey,
@@ -102,19 +105,29 @@ export function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
     const service = {
         connect: vi.fn(async (url: string) => {
             if (!url.startsWith("bunker://")) throw new Error("Invalid bunker URL");
+            if (holdBunker) await new Promise<void>((resolve) => { connectBunker = resolve; });
             live = true;
             return user.pubkey;
         }),
-        startNostrConnect: vi.fn(async () => ({
-            connectionUri: `nostrconnect://${getPublicKey(generateSecretKey())}?relay=wss%3A%2F%2Frelay.example%2F`,
-            ready: Promise.resolve(),
-            handshakeStarted: Promise.resolve(),
-            completion: new Promise<string>((resolve, reject) => {
-                answer = (pubkey) => { live = true; resolve(pubkey); };
-                refuse = reject;
-            }),
-            cancel: vi.fn(async () => { refuse?.(new Error("nostrconnect cancelled")); }),
-        })),
+        startNostrConnect: vi.fn(async () => {
+            const clientPubkey = getPublicKey(generateSecretKey());
+            const pending = {
+                // As the real service: every candidate relay until `ready`, then the ones that answered.
+                connectionUri: `nostrconnect://${clientPubkey}?relay=wss%3A%2F%2Fdown.example%2F&relay=wss%3A%2F%2Frelay.example%2F`,
+                ready: Promise.resolve().then(() => {
+                    pending.connectionUri = `nostrconnect://${clientPubkey}?relay=wss%3A%2F%2Frelay.example%2F`;
+                }),
+                handshakeStarted: Promise.resolve(),
+                completion: new Promise<string>((resolve, reject) => {
+                    answer = (pubkey) => { live = true; resolve(pubkey); };
+                    refuse = reject;
+                }),
+                cancel: vi.fn(async () => { refuse?.(new Error("nostrconnect cancelled")); }),
+            };
+            pending.completion.catch(() => {});
+            lastNostrConnect = pending;
+            return pending;
+        }),
         // The real service writes the session itself; this writes its shape.
         saveSession: vi.fn((storage: Storage, pubkeyHex?: string) => {
             storage.setItem(getNip46SessionStorageKey(pubkeyHex), JSON.stringify({
@@ -140,7 +153,12 @@ export function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
         calls: service,
         signer,
         answerNostrConnect: () => answer?.(user.pubkey),
-        reportIdentityMismatch: () => mismatch?.(getPublicKey(generateSecretKey())),
+        lastNostrConnect: () => lastNostrConnect,
+        /** Holds the next bunker connect until `releaseBunker`. */
+        holdBunker: () => { holdBunker = true; },
+        releaseBunker: () => { holdBunker = false; connectBunker?.(); },
+        /** The service reports the saved session's account, as Nip46Runtime does. */
+        reportIdentityMismatch: (sessionPubkey = user.pubkey) => mismatch?.(sessionPubkey),
     };
 }
 

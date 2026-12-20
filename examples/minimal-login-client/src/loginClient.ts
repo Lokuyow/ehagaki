@@ -112,6 +112,8 @@ export function createLoginClient(options: LoginClientOptions) {
     let pending: PendingUnlock | null = null;
     /** Moves on with each login and logout, so a late answer from an old attempt is dropped. */
     let attempt = 0;
+    /** The nostrconnect:// wait in progress; a new login or a logout cancels it. */
+    let waitingNostrConnect: { cancel: () => Promise<void> } | null = null;
 
     const authContext: NostrAuthContext = {
         authState: session,
@@ -129,8 +131,30 @@ export function createLoginClient(options: LoginClientOptions) {
         },
     };
 
-    // A remote signer that answers for another account ends the session.
-    nip46?.setIdentityMismatchHandler(() => logout());
+    // A remote signer that answers for another account ends that NIP-46 session,
+    // and only while it is still the current one.
+    nip46?.setIdentityMismatchHandler((sessionPubkey) => {
+        const current = session.value;
+        if (current.isAuthenticated && current.type === "nip46" && current.pubkey === sessionPubkey) logout();
+    });
+
+    /** Starts a login or a logout: older attempts stop counting and a nostrconnect wait is cancelled. */
+    function beginAttempt(): number {
+        attempt++;
+        const waiting = waitingNostrConnect;
+        waitingNostrConnect = null;
+        void waiting?.cancel();
+        return attempt;
+    }
+
+    /**
+     * A NIP-46 connection that finished after another login started. The
+     * service keeps it, so it is closed unless the current session uses NIP-46.
+     */
+    function dropLateNip46Connection(): LoginFailure {
+        if (session.value.type !== "nip46") void nip46?.disconnect();
+        return { ok: false, error: "cancelled" };
+    }
 
     /**
      * Ends what the last session left running before another one starts: the
@@ -210,7 +234,7 @@ export function createLoginClient(options: LoginClientOptions) {
     }
 
     async function loginWithNsec(input: string, mode: SecretKeyStorage, password = ""): Promise<LoginResult> {
-        attempt++;
+        const current = beginAttempt();
         const nsec = input.trim();
         const secretKey = decodeNsec(nsec);
         if (!secretKey) return { ok: false, error: "invalid_nsec" };
@@ -230,6 +254,7 @@ export function createLoginClient(options: LoginClientOptions) {
                 } catch (error) {
                     return { ok: false, error: error instanceof Nip49Error ? error.code : "codec-failed" };
                 }
+                if (current !== attempt) return { ok: false, error: "cancelled" };
                 // KeyStorage has no call for an ncryptsec: saveToStorage would
                 // also make it the in-memory key, which must be the nsec. The
                 // write replaces a saved nsec, so a failure keeps the old key.
@@ -244,6 +269,10 @@ export function createLoginClient(options: LoginClientOptions) {
                     secretKey,
                 });
                 if (!registered.ok) return { ok: false, error: registered.error };
+                if (current !== attempt) {
+                    passkeyUnlock!.forget(registered.record);
+                    return { ok: false, error: "cancelled" };
+                }
                 const previous = readPasskeyRecord(pubkey);
                 if (!trySetItem(getPasskeyUnlockStorageKey(pubkey), serializePasskeyUnlockRecord(registered.record))) {
                     // The new passkey protects nothing, so the passkey manager may drop it.
@@ -266,63 +295,109 @@ export function createLoginClient(options: LoginClientOptions) {
     }
 
     async function loginWithNip07(): Promise<LoginResult> {
-        attempt++;
+        const current = beginAttempt();
         if (!nip07.isAvailable() && !(await nip07.waitForExtension(options.nip07WaitMs ?? 3000))) {
-            return { ok: false, error: "nip07_not_available" };
+            return { ok: false, error: current === attempt ? "nip07_not_available" : "cancelled" };
         }
         const result = await nip07.authenticate();
+        if (current !== attempt) return { ok: false, error: "cancelled" };
         if (!result.success || !result.pubkeyHex) return { ok: false, error: result.error ?? "nip07_auth_error" };
         // An nsec from an earlier login must not stay in memory.
         return finishLogin("nip07", result.pubkeyHex);
     }
 
-    /** Saves the NIP-46 session for the next reload and signs in. */
+    /**
+     * Saves the NIP-46 session for the next reload, then signs in, as eHagaki
+     * does: the session is on record before anyone hears of the login.
+     */
     function finishNip46Login(pubkey: string): LoginResult {
-        const result = finishLogin("nip46", pubkey);
-        nip46!.saveSession(storage, pubkey);
-        return result;
+        leavePreviousSession("nip46", pubkey);
+        try {
+            nip46!.saveSession(storage, pubkey);
+        } catch (error) {
+            // A full or blocked storage keeps the session for this page only.
+            options.console.error("nip46 session save failed", error);
+        }
+        session.signIn("nip46", pubkey);
+        return { ok: true, pubkey };
     }
 
     async function loginWithBunker(input: string): Promise<LoginResult> {
         if (!nip46) return { ok: false, error: "nip46_unsupported" };
-        const current = ++attempt;
+        const current = beginAttempt();
         let pubkey: string;
         try {
             pubkey = await nip46.connect(input.trim());
         } catch (error) {
-            return { ok: false, error: errorCode(error, "nip46_connection_failed") };
+            return { ok: false, error: current === attempt ? errorCode(error, "nip46_connection_failed") : "cancelled" };
         }
-        if (current !== attempt) return { ok: false, error: "cancelled" };
+        if (current !== attempt) return dropLateNip46Connection();
         return finishNip46Login(pubkey);
     }
 
-    /** Shows a nostrconnect:// URI for a remote signer to answer. */
+    /**
+     * Prepares a nostrconnect:// URI for a remote signer to answer. It returns
+     * once the service listens on the relays that answered, with the URI
+     * narrowed to them, so a signer cannot answer before anyone listens.
+     */
     async function startNostrConnect(relays: string[]): Promise<PendingNostrConnect | LoginFailure> {
         if (!nip46) return { ok: false, error: "nip46_unsupported" };
-        const current = ++attempt;
+        const current = beginAttempt();
         let started;
         try {
             started = await nip46.startNostrConnect(relays);
         } catch (error) {
-            return { ok: false, error: errorCode(error, "nip46_connection_failed") };
+            return { ok: false, error: current === attempt ? errorCode(error, "nip46_connection_failed") : "cancelled" };
         }
-        const completion = started.completion.then(
-            (pubkey): LoginResult => current === attempt ? finishNip46Login(pubkey) : { ok: false, error: "cancelled" },
-            (error: unknown): LoginResult => ({ ok: false, error: errorCode(error, "nip46_connection_failed") }),
+        if (current !== attempt) {
+            await started.cancel();
+            return { ok: false, error: "cancelled" };
+        }
+        const waiting = started;
+        waitingNostrConnect = waiting;
+        const stopWaiting = () => {
+            if (waitingNostrConnect === waiting) waitingNostrConnect = null;
+        };
+        const completion = waiting.completion.then(
+            (pubkey): LoginResult => {
+                stopWaiting();
+                return current === attempt ? finishNip46Login(pubkey) : dropLateNip46Connection();
+            },
+            (error: unknown): LoginResult => {
+                stopWaiting();
+                return { ok: false, error: current === attempt ? errorCode(error, "nip46_connection_failed") : "cancelled" };
+            },
         );
-        return { uri: started.connectionUri, completion, cancel: started.cancel };
+        try {
+            await waiting.ready;
+        } catch (error) {
+            stopWaiting();
+            if (current === attempt) await waiting.cancel();
+            return { ok: false, error: current === attempt ? errorCode(error, "nip46_connection_failed") : "cancelled" };
+        }
+        if (current !== attempt) return { ok: false, error: "cancelled" };
+        return { uri: waiting.connectionUri, completion, cancel: cancelNostrConnect };
+    }
+
+    /** Stops the nostrconnect:// wait; its completion then reports "cancelled". */
+    async function cancelNostrConnect(): Promise<void> {
+        const waiting = waitingNostrConnect;
+        waitingNostrConnect = null;
+        attempt++;
+        await waiting?.cancel();
     }
 
     async function loginWithNosskey(): Promise<LoginResult> {
         if (!nosskey) return { ok: false, error: "nosskey_unsupported" };
-        const current = ++attempt;
+        const current = beginAttempt();
         let pubkey: string;
         try {
             // Opens the Nosskey approval in the iframe the page attached.
             pubkey = await nosskey.readPublicKey(() => current === attempt);
         } catch (error) {
-            return { ok: false, error: errorCode(error, "nosskey_failed") };
+            return { ok: false, error: current === attempt ? errorCode(error, "nosskey_failed") : "cancelled" };
         }
+        if (current !== attempt) return { ok: false, error: "cancelled" };
         return finishLogin("nosskey", pubkey);
     }
 
@@ -426,7 +501,7 @@ export function createLoginClient(options: LoginClientOptions) {
 
     /** Signs out and removes what this device keeps for the account. */
     function logout(): void {
-        attempt++;
+        beginAttempt();
         const saved = session.readSaved();
         const pubkey = session.value.pubkey || pending?.pubkey || saved?.pubkey;
         const method = session.value.isAuthenticated ? session.value.type : saved?.method;
@@ -454,6 +529,7 @@ export function createLoginClient(options: LoginClientOptions) {
         loginWithNip07,
         loginWithBunker,
         startNostrConnect,
+        cancelNostrConnect,
         loginWithNosskey,
         restore,
         unlockWithPassword,

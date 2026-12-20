@@ -167,8 +167,10 @@ async function routeRelayWithSigner(page: Page, user: { key: Uint8Array; pubkey:
                 if (type === "REQ") {
                     const [id, ...filters] = rest as [string, ...Filter[]];
                     socket.subscriptions.set(id, filters);
+                    // Like a real relay, it keeps no ephemeral events (NIP-46's kind 24133 among them).
                     for (const event of received) {
-                        if (matchFilters(filters, event)) socket.send(JSON.stringify(["EVENT", id, event]));
+                        const ephemeral = event.kind >= 20000 && event.kind < 30000;
+                        if (!ephemeral && matchFilters(filters, event)) socket.send(JSON.stringify(["EVENT", id, event]));
                     }
                     socket.send(JSON.stringify(["EOSE", id]));
                 } else if (type === "CLOSE") {
@@ -189,9 +191,14 @@ async function routeRelayWithSigner(page: Page, user: { key: Uint8Array; pubkey:
         methods,
         bunkerUrl: `bunker://${remotePubkey}?relay=${encodeURIComponent(RELAY)}`,
         /** Answers a nostrconnect:// URI as the signer app would after the user scans it. */
-        acceptNostrConnect(uri: string): void {
+        async acceptNostrConnect(uri: string): Promise<void> {
             const url = new URL(uri);
-            reply(url.host || url.pathname.replace(/^\/\//, ""), { id: "connect", result: url.searchParams.get("secret") ?? "" });
+            const clientPubkey = url.host || url.pathname.replace(/^\/\//, "");
+            // The relay keeps no ephemeral events, so answer once the client listens.
+            await expect.poll(() => [...sockets].some((socket) => [...socket.subscriptions.values()].some((filters) =>
+                filters.some((filter) => filter.kinds?.includes(24133) && filter["#p"]?.includes(clientPubkey)))),
+            ).toBe(true);
+            reply(clientPubkey, { id: "connect", result: url.searchParams.get("secret") ?? "" });
         },
     };
 }
@@ -421,7 +428,7 @@ test("a nostrconnect URI logs in once the signer answers it", async ({ page }) =
     await page.locator("#nostrconnect-start").click();
     const uri = page.locator("#nostrconnect-uri");
     await expect(uri).toHaveText(/^nostrconnect:\/\//, { timeout: 15_000 });
-    relay.acceptNostrConnect((await uri.textContent())!);
+    await relay.acceptNostrConnect((await uri.textContent())!);
     await expectSignedIn(page, user.pubkey, "nip46");
     await expect(page.locator("#nostrconnect")).toBeHidden();
     expectNote(await post(page, relay.received, "nostrconnect note"), user.pubkey, "nostrconnect note");

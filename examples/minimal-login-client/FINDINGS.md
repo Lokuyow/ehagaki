@@ -24,11 +24,12 @@
 
 ## 自前で書いたこと
 
-ログインの流れ（`src/loginClient.ts`）は、パッケージに部品がなく、ほぼ自前で書きました。eHagaki では `authService.ts` が受け持っている部分です。コメントと空行を除いて、PR 3 の時点で約 260 行、NIP-46 と Nosskey を足して約 380 行です。
+ログインの流れ（`src/loginClient.ts`）は、パッケージに部品がなく、ほぼ自前で書きました。eHagaki では `authService.ts` が受け持っている部分です。コメントと空行を除いて、PR 3 の時点で約 260 行、NIP-46 と Nosskey を足して約 440 行です（競合の扱いだけで約 60 行）。
 
 - **方式の切り替え**：どの方式でログインしたかをセッションの記録として保存し、再読み込みのあとにそれを見て復元の手順を選ぶ。
 - **前のセッションの後始末**：別の方式やアカウントでログインするとき、NIP-46 の接続と保存したセッション、Nosskey の承認、メモリ上の nsec を片付ける。片付け忘れると、前のアカウントのリモート署名の接続が残る。
-- **遅れて届いた結果を捨てる**：nostrconnect の応答や Nosskey の承認が、ほかのログインのあとに届いたら使わない。
+- **遅れて届いた結果を捨てる**：拡張機能、bunker、nostrconnect、Nosskey の応答が、ほかのログインやログアウトのあとに届いたら使わない。NIP-46 のサービスは応答を返す前に接続を持ってしまうので、使わない接続は切る。新しいログインを始めたら、待っている nostrconnect は取り消す。
+- **署名役のアカウント違いの扱い**：`setIdentityMismatchHandler` が知らせるのは保存したセッションのアカウントなので、それがまだ今のセッションのときだけログアウトする（eHagaki の `appAccountSessionController.ts` と同じ）。
 - **保存のしかたの判定**：保存した値が nsec か ncryptsec か、何もなくパスキーの記録だけがあるかで、平文・暗号化・パスキー・保存しないのどれかを判断する。eHagaki の `AuthService.getSecretKeyStorageMode` と同じ判断を書き直した。
 - **ロック中の状態**：暗号化した鍵やパスキーで守った鍵は、解除するまで「ロック中」としてどのアカウントの何を待っているかを持つ。
 - **ログアウト**：保存した鍵、パスキーの記録（`forget` も呼ぶ）、メモリ上の鍵、セッションの記録を消す。
@@ -56,6 +57,7 @@ API の変更は別の PR で行います。
 12. **クライアント鍵の封の保存先が eHagaki の名前**：`createBrowserClientKeyProtection` は IndexedDB の `ehagaki-device-keys` を使う。同じオリジンの別のクライアントと鍵を共有してしまう（レビューのメモにあるもの）。
 13. **Nosskey の署名者がセッションを確かめない**：`providers.nosskey(auth, isActive)` で受けた `isActive` だけでは、ログアウトや切り替えのあとの署名を止められない。この例は eHagaki と同じく `isSameAuthSession(session.value, auth)` を足した。パッケージの側で確かめてもよい。
 14. **Nosskey の承認の画面は使う側の仕事**：パッケージは表示するかどうか（`state.visible`）を伝えるだけで、覆い、背景の `inert`、Escape での中止は使う側が書く（この例は約 20 行。eHagaki の `NosskeyApprovalLayer.svelte` はフォーカスの戻し先まで扱う）。テーマは `<html class="dark">` で決まり、ほかのクライアントの書き方に合わない（レビューのメモにあるもの）。
+15. **nostrconnect の URI は `ready` のあとに読む必要がある**：`startNostrConnect` はリレーにつなぐ前に返り、`connectionUri` は答えたリレーだけに絞った URI に `ready` のあとで変わる（getter）。先に読むと、つながらないリレーを含む URI を見せ、購読の前に署名アプリが答えると応答を取りこぼす（NIP-46 の応答は保存されない）。最初の版のこの例はこれを間違え、レビューで直した。`ready` を待ってから URI を返す形のほうが間違えにくい。また `ready` は購読を頼んだ時点で解決し、REQ がリレーに届くのはその少しあと。
 
 ## 依存の重さ
 
@@ -64,7 +66,7 @@ API の変更は別の PR で行います。
 - **peerDependencies**：`nostr-tools`（必須）、`rx-nostr`（optional。NIP-42 の型だけ）、`ipaddr.js`（NIP-46 のリレーの確認だけ）、`nip07-awaiter`（NIP-07 だけ）、`nosskey-iframe`（Nosskey だけ。`0.2.1` に固定）。
 - **インストール**：npm 7 以降は optional でない peer を自動で入れるので、NIP-07 や Nosskey を使わないクライアントにも `ipaddr.js`（84 KB）、`nip07-awaiter`（92 KB）、`nosskey-iframe`（260 KB）が入る。どれも小さいが、機能ごとの peer は `peerDependenciesMeta` で optional にできる。`nosskey-iframe` の版の固定は、ほかのクライアントの版とぶつかりやすい。
 - **バンドル**：サブパスごとの import なので、使わない部品はバンドルに入らない。PR 3 の時点では `ipaddr.js` と `nosskey-iframe` は入らず、NIP-49（scrypt）は最初に使うときに読み込まれ、最初に読む JavaScript は 144 KB（gzip で 50 KB）だった。大半は nostr-tools（署名、`SimplePool`）。
-- **NIP-46 と Nosskey を足したあと**：最初に読む JavaScript は 163 KB（gzip で 56 KB）。NIP-46 の本体（`nip46Runtime`、52 KB）と `nosskey-iframe`（5 KB）は、最初に使うときに読み込まれた。ただし nostrconnect のリレーの確認（`sanitizeNip46NostrConnectRelays`）を使うと、ループバックの判定のために `ipaddr.js`（約 14 KB、gzip で 4 KB）が最初に読むほうに入る。
+- **NIP-46 と Nosskey を足したあと**：最初に読む JavaScript は 163 KB（gzip で 56 KB）。NIP-46 の本体（`nip46Runtime`、52 KB）と `nosskey-iframe`（5 KB）は、最初に使うときに読み込まれた。ただし `ipaddr.js`（約 14 KB、gzip で 4 KB）は最初に読むほうに入る。`nip46Service.ts` が保存したセッションの読み書き（`nip46/sessionStorage.ts`）を静的に import し、それが `nip46/relayUrls.ts`（ループバックの判定）経由で `ipaddr.js` を読むため、`Nip46Service` を使うだけで入る。
 - **型**：パッケージの `.ts` をそのまま読むので、使う側は TypeScript をそのまま変換できるバンドラーが要る（README のとおり）。
 
 ## Lite

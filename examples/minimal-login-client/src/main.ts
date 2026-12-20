@@ -7,7 +7,7 @@ import { createNosskeyService } from "@ehagaki/nostr-login-core/nosskey/nosskeyS
 import { createPasskeyUnlock } from "@ehagaki/nostr-login-core/passkeyUnlock";
 import { CLIENT_NAME, readNostrConnectRelays, readRelays } from "./config";
 import { mountComposer, publishNote } from "./composer";
-import { createLoginClient, type LoginResult, type PendingNostrConnect, type SecretKeyStorage } from "./loginClient";
+import { createLoginClient, type LoginResult, type SecretKeyStorage } from "./loginClient";
 
 function element<T extends HTMLElement>(id: string): T {
     const found = document.getElementById(id);
@@ -75,6 +75,8 @@ function show(section: "login" | "unlock" | "account"): void {
 }
 
 function report(result: LoginResult): void {
+    // A login replaced by a newer one has nothing to tell; the newer one reports.
+    if (!result.ok && result.error === "cancelled") return;
     message.textContent = result.ok ? "" : `失敗しました：${result.error}`;
 }
 
@@ -103,18 +105,17 @@ function onClick(id: string, action: () => Promise<void> | void): void {
     });
 }
 
-let nostrConnect: PendingNostrConnect | null = null;
-
-/** Stops a nostrconnect:// wait, so a later answer cannot replace another login. */
-async function cancelNostrConnect(): Promise<void> {
-    const waiting = nostrConnect;
-    nostrConnect = null;
+/**
+ * Hides a shown nostrconnect:// URI. The login client cancels its wait when
+ * another login starts, so only the display is left to clear here.
+ */
+function hideNostrConnect(): void {
     element("nostrconnect").hidden = true;
-    await waiting?.cancel();
+    element("nostrconnect-uri").textContent = "";
 }
 
 onClick("nsec-login", async () => {
-    await cancelNostrConnect();
+    hideNostrConnect();
     const mode = (document.querySelector<HTMLInputElement>('input[name="storage"]:checked')?.value ?? "plain") as SecretKeyStorage;
     const nsecInput = element<HTMLInputElement>("nsec");
     const passwordInput = element<HTMLInputElement>("password");
@@ -127,12 +128,12 @@ onClick("nsec-login", async () => {
 });
 
 onClick("nip07-login", async () => {
-    await cancelNostrConnect();
+    hideNostrConnect();
     report(await client.loginWithNip07());
 });
 
 onClick("bunker-login", async () => {
-    await cancelNostrConnect();
+    hideNostrConnect();
     const input = element<HTMLInputElement>("bunker-url");
     message.textContent = "署名アプリに接続しています";
     const result = await client.loginWithBunker(input.value);
@@ -141,26 +142,31 @@ onClick("bunker-login", async () => {
 });
 
 onClick("nostrconnect-start", async () => {
-    await cancelNostrConnect();
+    hideNostrConnect();
+    message.textContent = "リレーに接続しています";
+    // Resolves once the client listens on the relays that answered, with the URI narrowed to them.
     const started = await client.startNostrConnect(nostrConnectRelays);
     if ("ok" in started) {
         report(started);
         return;
     }
-    nostrConnect = started;
+    message.textContent = "";
     element("nostrconnect-uri").textContent = started.uri;
     element("nostrconnect").hidden = false;
     const result = await started.completion;
-    if (nostrConnect !== started) return;
-    nostrConnect = null;
-    element("nostrconnect").hidden = true;
+    // A cancelled wait was replaced by another login or the cancel button, which handle the screen.
+    if (!result.ok && result.error === "cancelled") return;
+    hideNostrConnect();
     report(result);
 });
 
-onClick("nostrconnect-cancel", cancelNostrConnect);
+onClick("nostrconnect-cancel", async () => {
+    hideNostrConnect();
+    await client.cancelNostrConnect();
+});
 
 onClick("nosskey-login", async () => {
-    await cancelNostrConnect();
+    hideNostrConnect();
     report(await client.loginWithNosskey());
 });
 
@@ -177,6 +183,7 @@ onClick("unlock-passkey-button", async () => {
 
 for (const id of ["logout", "unlock-cancel"]) {
     onClick(id, () => {
+        hideNostrConnect();
         client.logout();
         message.textContent = "";
         show("login");

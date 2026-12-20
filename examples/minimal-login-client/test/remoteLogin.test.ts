@@ -43,7 +43,9 @@ describe("NIP-46 login", () => {
 
         const started = await client.startNostrConnect(["wss://relay.example/"]);
         if ("ok" in started) throw new Error("nostrconnect did not start");
+        // The URI is read after `ready`, narrowed to the relays that answered.
         expect(started.uri).toMatch(/^nostrconnect:\/\//);
+        expect(started.uri).not.toContain("down.example");
         nip46.answerNostrConnect();
         await expect(started.completion).resolves.toEqual({ ok: true, pubkey: user.pubkey });
         expect(client.session.value).toMatchObject({ type: "nip46", pubkey: user.pubkey });
@@ -52,7 +54,8 @@ describe("NIP-46 login", () => {
         const again = await client.startNostrConnect(["wss://relay.example/"]);
         if ("ok" in again) throw new Error("nostrconnect did not start");
         await again.cancel();
-        await expect(again.completion).resolves.toEqual({ ok: false, error: "nostrconnect cancelled" });
+        await expect(again.completion).resolves.toEqual({ ok: false, error: "cancelled" });
+        expect(nip46.lastNostrConnect()?.cancel).toHaveBeenCalled();
         expect(client.session.value.isAuthenticated).toBe(false);
     });
 
@@ -65,10 +68,42 @@ describe("NIP-46 login", () => {
         const started = await client.startNostrConnect(["wss://relay.example/"]);
         if ("ok" in started) throw new Error("nostrconnect did not start");
         await client.loginWithNsec(other.nsec, "none");
+        // The new login cancelled the wait.
+        expect(nip46.lastNostrConnect()?.cancel).toHaveBeenCalled();
         nip46.answerNostrConnect();
 
         await expect(started.completion).resolves.toEqual({ ok: false, error: "cancelled" });
         expect(client.session.value).toMatchObject({ type: "nsec", pubkey: other.pubkey });
+    });
+
+    it("closes a bunker connection that finishes after another login", async () => {
+        const user = account();
+        const other = account();
+        const nip46 = fakeNip46(user);
+        const client = createClient(new MemoryStorage(), { nip46: nip46.service });
+
+        nip46.holdBunker();
+        const late = client.loginWithBunker(BUNKER);
+        await client.loginWithNsec(other.nsec, "none");
+        nip46.releaseBunker();
+
+        await expect(late).resolves.toEqual({ ok: false, error: "cancelled" });
+        expect(nip46.calls.disconnect).toHaveBeenCalled();
+        expect(client.session.value).toMatchObject({ type: "nsec", pubkey: other.pubkey });
+    });
+
+    it("ignores an identity mismatch for a session that is no longer current", async () => {
+        const storage = new MemoryStorage();
+        const user = account();
+        const other = account();
+        const nip46 = fakeNip46(user);
+        const client = createClient(storage, { nip46: nip46.service });
+        await client.loginWithBunker(BUNKER);
+        await client.loginWithNsec(other.nsec, "plain");
+
+        await nip46.reportIdentityMismatch(user.pubkey);
+        expect(client.session.value).toMatchObject({ type: "nsec", pubkey: other.pubkey });
+        expect(storage.getItem(getNsecStorageKey(other.pubkey))).toBe(other.nsec);
     });
 
     it("signs out when the saved session is gone", async () => {
