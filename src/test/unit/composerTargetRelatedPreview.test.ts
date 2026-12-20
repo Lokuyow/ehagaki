@@ -27,6 +27,13 @@ describe("shared Repost projection", () => {
             .toMatchObject({ status: 'resolved', event: target });
         expect(isPostHistoryAuthoredKind(7)).toBe(false);
     });
+    it('shows a kind 16 Repost of a NIP-88 poll in both previews', () => {
+        const target = sign(1068, 'Which one?', [['option', 'a1', 'A'], ['option', 'b2', 'B']]);
+        const outer = sign(16, '', [['e', target.id], ['p', target.pubkey], ['k', '1068']]);
+        expect(resolveRepostPreview(outer, snapshot(target))).toMatchObject({ status: 'resolved', event: target });
+        expect(resolveRepostPreview(outer, snapshot(target), COMPOSER_RELATED_PREVIEW_KINDS))
+            .toMatchObject({ status: 'resolved', event: target });
+    });
     it.each([[6, 7], [16, 1]])("rejects outer/target kind mismatch %s -> %s", (kind, targetKind) => {
         const target = sign(targetKind);
         const outer = sign(kind, "", [["e", target.id]]);

@@ -73,7 +73,7 @@ describe("kind 6 reference and wire policy", () => {
 });
 
 describe("Generic Repost references and supported target projection", () => {
-    it.each([7, 42, 1111])("builds kind 16 for %s without copying target tags", (kind) => {
+    it.each([7, 42, 1068, 1111])("builds kind 16 for %s without copying target tags", (kind) => {
         const target = sign(kind, "body", [["e", "b".repeat(64), relay, "root"], ["k", "1"], ["-"], ["content-warning", "CW"]]);
         expect(buildRepostEvent(target, "a".repeat(64), relay, 200, ["client", "eHagaki"])).toEqual({
             kind: 16, content: "", pubkey: "a".repeat(64), created_at: 200,
@@ -130,7 +130,7 @@ describe("Generic Repost references and supported target projection", () => {
             expect((await exportPostHistoryRecords(event.pubkey, [ (await repo.getByEventId(event.id))! ], [], { includeJsonl: true })).jsonl?.trim()).toBe(JSON.stringify(event));
         }
     });
-    it.each([7, 42, 1111])("persists %s snapshot across echo, searches target and exports only outer", async (kind) => {
+    it.each([7, 42, 1068, 1111])("persists %s snapshot across echo, searches target and exports only outer", async (kind) => {
         const { db, repo } = repository(); const target = sign(kind);
         const event = sign(16, "opaque-only-token", [["e", target.id, relay], ["p", target.pubkey], ["k", String(kind)]]);
         await repo.putPostedEvent({ event, repostTarget: { event: target, relayHints: [relay] } });

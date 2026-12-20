@@ -116,6 +116,13 @@ describe("PostHistoryPostActions", () => {
             expect(onZapPost).toHaveBeenCalledWith(post);
         });
 
+        it("offers the Zap button on another author's NIP-88 poll", () => {
+            zapMocks.metadataRawByPubkey.clear();
+            const post = { ...createPost("7".repeat(64)), kind: 1068 };
+            render(PostHistoryPostActions, { props: { post, onZapPost: vi.fn() } });
+            expect(screen.getByRole("button", { name: "zap.action" })).toBeTruthy();
+        });
+
         it.each([
             { label: "own posts", patch: { pubkeyHex: "f".repeat(64) } },
             { label: "deleted posts", patch: { deletedAt: 1 } },

@@ -585,6 +585,38 @@ describe("ComposerTargetDialog", () => {
         expect(screen.queryByText("next-level-hidden")).toBeNull();
     });
 
+    it.each([7, 16])("kind %s の宛先がアンケートを指すとき、元のアンケートを表示して操作できる", async kind => {
+        const poll = signInteraction(1068, "好きな色は？", [["option", "red", "赤"], ["option", "blue", "青"],
+            ["polltype", "singlechoice"]]);
+        const outer = signInteraction(kind, kind === 7 ? "+" : "", [["e", poll.id, "wss://related.example/"],
+            ["p", poll.pubkey], ["k", "1068"]]);
+        const { onApply } = renderRelatedTarget(outer, poll);
+        await enterNoteFor(outer.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(screen.queryByText("composerTarget.relatedUnsupported")).toBeNull();
+        const card = document.querySelector(".post-history-related-card") as HTMLElement;
+        expect(card.textContent).toContain("好きな色は？");
+        expect(card.querySelector(".post-preview-poll")).toBeTruthy();
+        for (const [action, label] of [["reply", "リプライ"], ["quote", "引用"], ["reaction", "reaction.action"]] as const) {
+            onApply.mockReturnValueOnce(false);
+            await fireEvent.click(within(card).getByRole("button", { name: label }));
+            expect(onApply).toHaveBeenLastCalledWith(action, expect.objectContaining({ kind: 1068, eventId: poll.id }));
+        }
+    });
+
+    it("アンケート（kind 1068）の宛先からリポストできる", async () => {
+        const poll = signInteraction(1068, "好きな色は？", [["option", "red", "赤"], ["option", "blue", "青"]]);
+        const { rerender } = renderRelatedTarget(poll, null);
+        const onRepostPost = vi.fn(async () => ({ success: true }));
+        await rerender({ onRepostPost });
+        await enterNoteFor(poll.id);
+        await openActionMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: "repost.action" }));
+        expect(onRepostPost).toHaveBeenCalledWith(expect.objectContaining({
+            eventId: poll.id, kind: 1068, rawEvent: poll,
+        }), expect.any(Function));
+    });
+
     it.each(["not-found", "network"])("keeps the main reaction and menu on %s, and retries only the related fetch", async failure => {
         const related = signInteraction(1, "Recovered related body");
         const outer = signInteraction(7, "+", [["e", related.id]]);
