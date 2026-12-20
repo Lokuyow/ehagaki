@@ -94,7 +94,7 @@ NIP-49 の値を次のように使います。
 
 nostr-tools の `nip49.encrypt` / `decrypt` は同期の scrypt を使うので、`LOG_N` 16 では UI が止まります。Worker で nostr-tools の `nip49` を呼ぶ形にします。
 
-- 共通部品は `Nip49Codec` という型だけを持ち、実装は外から受け取る。Worker を作る処理は Vite に依存するので、eHagaki 側のモジュール（`src/lib/appNip49Codec.ts`）に置く。
+- 共通部品（`packages/nostr-login-core/src/nip49.ts`）は `Nip49Codec` の型と、呼び出し元のスレッドで動かす `createInlineNip49Codec` を持つ。`AuthService` は実装を外から受け取る。Worker を作る処理は Vite に依存するので、eHagaki 側のモジュール（`src/lib/appNip49Codec.ts`、`src/lib/nip49Worker.ts`）に置く。
 - Worker が作れない、または読み込めない環境では、同じ nostr-tools の処理を呼び出し元のスレッドで実行する。UI は1秒前後止まるが、`@noble/hashes` は直接の依存ではないので、`scryptAsync` で暗号の処理を書き直すことはしない。
 - 呼び出し元のスレッドに切り替えるのは、Worker が依頼を受け取ったこと（`started`）を返す前に失敗したとき（作れない、読み込めない、10秒以内に応答しない）だけにする。受け取った後の失敗は scrypt 自体の失敗（メモリ不足など）なので、UI のスレッドでやり直してタブを止めないよう `codec-failed` として返す。scrypt のメモリ確保の失敗（`RangeError`）も、パスワードの誤りではなく `codec-failed` にする。
 - Worker のファイルが Service Worker のプリキャッシュに入り、オフラインでもロックを解除できることを確かめる。
@@ -305,7 +305,7 @@ type StoredSecretKeyReadResult =
 type SecretKeyStorageMode = 'encrypted' | 'plain' | 'passkey' | 'none';
 ```
 
-`AuthService` に次を足します。`Nip49Codec` は `AuthServiceDependencies.nip49Codec` で受け取り、ないときは暗号化と ncryptsec を使う操作を `nip49_unavailable` で断ります。`LOG_N` の上限は定数 `NIP49_MAX_LOG_N`（18）です。
+`AuthService`（`src/lib/authService.ts`。eHagaki に残している）に次を足します。`Nip49Codec` は `AuthServiceDependencies.nip49Codec` で受け取り、ないときは暗号化と ncryptsec を使う操作を `nip49_unavailable` で断ります。`LOG_N` の上限は定数 `NIP49_MAX_LOG_N`（18）です。
 
 - `authenticateWithNsec(nsec, { storage: SecretKeyStorageMode; password?: string })`：今の引数1つの呼び出しは `storage: 'plain'` と同じにする。
 - `authenticateWithNcryptsec(ncryptsec, password, { storage: 'encrypted' | 'none' })`

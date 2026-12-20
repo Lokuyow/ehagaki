@@ -4,7 +4,7 @@
  * The login services (`AuthService`, its runtime and `KeyManager`) write the
  * current session only through this interface, so they do not depend on the
  * app's Svelte stores. eHagaki binds it to `authStore` in
- * `src/lib/appAuthService.ts`; another client can bind it to its own state.
+ * `src/lib/appAuthSession.ts`; another client can bind it to its own state.
  */
 
 /** Records an authenticated session of one login method. */
