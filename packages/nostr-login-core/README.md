@@ -15,6 +15,8 @@ import { resolveSessionSigner } from "@ehagaki/nostr-login-core/sessionSigner";
 import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey";
 ```
 
+eHagaki 以外のクライアントとして部品を組み立てた例は [`examples/minimal-login-client/`](../../examples/minimal-login-client/README.md) にあります。
+
 ## モジュール
 
 | サブパス | 内容 |

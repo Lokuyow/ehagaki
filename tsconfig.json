@@ -31,6 +31,9 @@
     "src/**/*.svelte",
     "packages/*/src/**/*.ts",
     "packages/*/test/**/*.ts",
+    "examples/*/src/**/*.ts",
+    "examples/*/test/**/*.ts",
+    "examples/*/vite.config.ts",
     "vite.config.ts"
   ],
   "exclude": [
