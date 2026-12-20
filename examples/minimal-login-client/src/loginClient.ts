@@ -252,6 +252,7 @@ export function createLoginClient(options: LoginClientOptions) {
                         keySecurityByte: NIP49_KEY_SECURITY_BYTE_INSECURE,
                     });
                 } catch (error) {
+                    if (current !== attempt) return { ok: false, error: "cancelled" };
                     return { ok: false, error: error instanceof Nip49Error ? error.code : "codec-failed" };
                 }
                 if (current !== attempt) return { ok: false, error: "cancelled" };
@@ -268,7 +269,7 @@ export function createLoginClient(options: LoginClientOptions) {
                     displayName: npub,
                     secretKey,
                 });
-                if (!registered.ok) return { ok: false, error: registered.error };
+                if (!registered.ok) return { ok: false, error: current === attempt ? registered.error : "cancelled" };
                 if (current !== attempt) {
                     passkeyUnlock!.forget(registered.record);
                     return { ok: false, error: "cancelled" };
@@ -299,6 +300,8 @@ export function createLoginClient(options: LoginClientOptions) {
         if (!nip07.isAvailable() && !(await nip07.waitForExtension(options.nip07WaitMs ?? 3000))) {
             return { ok: false, error: current === attempt ? "nip07_not_available" : "cancelled" };
         }
+        // Another login started while the extension was awaited: do not open its prompt.
+        if (current !== attempt) return { ok: false, error: "cancelled" };
         const result = await nip07.authenticate();
         if (current !== attempt) return { ok: false, error: "cancelled" };
         if (!result.success || !result.pubkeyHex) return { ok: false, error: result.error ?? "nip07_auth_error" };
@@ -376,7 +379,11 @@ export function createLoginClient(options: LoginClientOptions) {
             return { ok: false, error: current === attempt ? errorCode(error, "nip46_connection_failed") : "cancelled" };
         }
         if (current !== attempt) return { ok: false, error: "cancelled" };
-        return { uri: waiting.connectionUri, completion, cancel: cancelNostrConnect };
+        // A handle from a wait that another login already replaced cancels nothing.
+        const cancel = async () => {
+            if (waitingNostrConnect === waiting) await cancelNostrConnect();
+        };
+        return { uri: waiting.connectionUri, completion, cancel };
     }
 
     /** Stops the nostrconnect:// wait; its completion then reports "cancelled". */
