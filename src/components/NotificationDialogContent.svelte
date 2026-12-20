@@ -40,8 +40,8 @@
     import { getPostHistoryAuthoredRelayScopeKey } from '../lib/postHistoryRelayResolver';
     import type { FullscreenMediaItem, NostrEvent, ProfileData } from '../lib/types';
     import type { PostHistoryRecord } from '../lib/storage/ehagakiDb';
-    import ZapReceiptSummary from './ZapReceiptSummary.svelte';
-    import { ZAP_RECEIPT_KIND, msatToSats, parseZapReceipt, resolveEventDisplayAuthorPubkey } from '../lib/zap/zapReceipt';
+    import NotificationZapChips from './NotificationZapChips.svelte';
+    import { ZAP_RECEIPT_KIND, resolveEventDisplayAuthorPubkey } from '../lib/zap/zapReceipt';
     import { isDisplayableZapReceipt, zapSignerDirectory } from '../lib/zap/zapSignerDirectory.svelte';
 
     interface Props extends NotificationDialogProps {
@@ -112,9 +112,6 @@
     let previousGroups: NotificationGroup[] = [];
     const notificationGroups = $derived.by(() => previousGroups = shareNotificationGroups(previousGroups,
         groupNotifications(displayedRecords, id => resolver.getTargetSnapshot(id)?.event ?? null)));
-    function zapTotalSats(group: NotificationGroup): number {
-        return group.zaps.reduce((sum, item) => sum + msatToSats(parseZapReceipt(item.event)?.amountMsat ?? 0), 0);
-    }
     /** Profile zaps name no event, so they have no target post. */
     function hasTarget(record: NotificationRecord): boolean {
         return !!notificationTargetReference(record);
@@ -460,20 +457,7 @@
                     {/if}
                     {#if group.zaps.length}
                         <div class="notification-zaps" data-notification-zap-count={group.zaps.length}>
-                            {#if group.zaps.length > 1}
-                                <p class="notification-zap-total">
-                                    <span class="notification-kind-icon notification-zap-icon svg-icon" aria-hidden="true"></span>
-                                    <span>{$_('zap.receipt.total', { values: { amount: zapTotalSats(group).toLocaleString() } })}</span>
-                                    <span class="notification-zap-count">{$_('zap.receipt.count', { values: { count: group.zaps.length } })}</span>
-                                </p>
-                            {/if}
-                            {#each group.zaps as zap (zap.eventId)}
-                                <!-- Like a reaction chip: pressing puts this receipt into the target dialog. -->
-                                <button type="button" class="notification-zap-chip post-preview-reaction-chip" data-notification-event={zap.eventId}
-                                    onclick={() => openNotificationTarget(zap.eventId)}>
-                                    <ZapReceiptSummary event={zap.event} {rxNostr} relayHints={zap.relayUrls} showRecipient={false} verifySigner={false} />
-                                </button>
-                            {/each}
+                            <NotificationZapChips zaps={group.zaps} {profiles} onSelect={openNotificationTarget} />
                         </div>
                     {/if}
                     {#if group.reactions.length}
@@ -595,13 +579,5 @@
     }
     .notification-kind-icon { --icon-size: 22px; --svg: currentColor; --icon-hover-color: var(--svg); --icon-selected-hover-color: var(--svg); width: 22px; height: 22px; flex: 0 0 22px; }
     .notification-repost-icon { --svg: var(--accent-color); mask-image: url('/icons/repost.svg'); }
-    .notification-zaps { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-    .notification-zap-total { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding-inline-start: 6px; font-weight: 600; }
-    .notification-zap-count { color: var(--text-muted); font-weight: 400; }
-    /* Same background and rounding as the reaction chip; the comment wraps inside it. */
-    .notification-zap-chip { flex-direction: column; align-items: stretch; align-self: flex-start; gap: 0; height: auto; max-width: 100%; min-width: 0;
-        padding: 5px 12px 5px 6px; border: 0; font: inherit; text-align: start; cursor: pointer; }
-    .notification-zap-chip :global(.zap-receipt-summary) { padding-inline-start: 0; }
-    .notification-zap-chip :global(.zap-receipt-icon) { --svg: var(--accent-color); }
-    .notification-zap-icon { --svg: var(--accent-color); mask-image: url('/icons/bolt_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg'); }
+    .notification-zaps { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 </style>
