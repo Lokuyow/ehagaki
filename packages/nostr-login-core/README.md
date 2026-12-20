@@ -8,7 +8,7 @@ eHagaki のログイン処理のうち、ほかの Nostr クライアントで�
 
 まだ npm に公開していません。同じリポジトリの npm workspaces から使います。ビルドはせず、`.ts` のソースをそのまま import します。使う側のバンドラー（Vite など）が TypeScript を変換する前提です。
 
-モジュールごとにサブパスで import します。
+モジュールごとにサブパスで import します。入口を1つにまとめていないので、使わないモジュール（NIP-46 など）は読み込まれません。
 
 ```ts
 import { resolveSessionSigner } from "@ehagaki/nostr-login-core/sessionSigner";
@@ -24,6 +24,7 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 | `sessionLiveness` | 処理の途中でセッションが変わっていないかの確認 |
 | `signedEventResult` | 署名者が返したイベントが、頼んだ内容とセッションの公開鍵に合っているかの検証 |
 | `keys` | nsec の形式の確認と、公開鍵（hex / npub / nprofile）の導出 |
+| `hex` | 64 文字の小文字の 16 進数（NIP-01 の id と公開鍵の形）の判定 `isLowerHex64` |
 | `session` | パッケージが読む認証状態の型 `SessionAuthSnapshot` |
 | `authSessionSink` | ログインで決まったセッションを書き込む先の型 |
 | `storedSecretKey` | 保存した秘密鍵の読み出し結果と保存方式の型 |
@@ -38,6 +39,34 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 | `nip46ErrorMessages` | NIP-46 が投げるエラーの文言。画面側の翻訳と共有する |
 | `nostrAuthService` | セッションでの署名と NIP-98 の認可ヘッダー `NostrAuthService`。今のセッションと方式ごとの署名者の取得処理を `NostrAuthContext` として渡す。`signal` で中断でき、`expectedPubkey` で操作をアカウントに結び付ける |
 | `nip42` | NIP-42 AUTH に答える rx-nostr の `Authenticator` を作る `createNip42Authenticator` と、AUTH イベントが relay・challenge・公開鍵に結び付いているかの確認 `validateAuthEvent`（暗号署名の `id` / `sig` は確かめないので、別に検証する）。`waitForDemand` で、リレーが認証を求めるまで署名を待てる |
+
+`package.json` の `exports` は `./*` を `./src/*.ts` に対応させているので、`src/` のどのファイルも import できます。上の表にないもの（`nip46/` の中など）は、パッケージ内で使うための部品です。
+
+ログインの指揮役（ログイン、ログアウト、アカウントの切り替え、起動時の復元）はまだ eHagaki の `src/lib/authService.ts` にあり、このパッケージには入っていません。移すかは未決です（[未決：`authService.ts` を移すか](../../docs/AUTH_ARCHITECTURE.md#未決authservicets-を移すか)）。
+
+## 使う側が渡すもの
+
+パッケージは使う側の store を読まず、保存先の `Storage` も自分では選びません。必要なものは使う側が渡します。例外は、iframe の中かどうかと、ローカルネットワークへの接続の許可の判定（`nip46/relayUrls`）と、ブラウザの IndexedDB と WebCrypto を使う既定の `createBrowserClientKeyProtection` で、これらは `globalThis` から読みます。
+
+| モジュール | 渡すもの | eHagaki で渡している所 |
+| --- | --- | --- |
+| `sessionSigner` | `resolveSessionSigner` の `providers`（`SessionSignerProviders`）：方式ごとの署名者の取得、nsec の読み出し、nsec から署名者を作る処理。`getCurrentAuth` で今のセッション | `src/lib/appNostrAuth.ts` の `appNostrAuthContext`、`src/lib/postManager.ts` など投稿系のサービス |
+| `nostrAuthService`、`nip42` | `NostrAuthContext`：今のセッション（`authState`）と `signerProviders`。`NostrAuthService` には操作ごとに `signal` と `expectedPubkey`、`createNip42Authenticator` には `waitForDemand` も渡せる | `src/lib/appNostrAuth.ts` |
+| `sessionSecretKey` | `SessionSecretKeySource`：メモリ上の nsec と、保存した nsec の読み出し | `src/lib/appNostrAuth.ts`、投稿系のサービス（`keyManager` を渡す） |
+| `keyStorage` | `new KeyStorage(storage, console, secretKeyStore)`：保存先の `Storage`、ログの出力先、メモリ上の鍵の置き場 | `src/lib/keyManager.svelte.ts` |
+| `passkeyUnlock` | `createPasskeyUnlock(env)` の `PasskeyUnlockEnvironment`：`navigator.credentials`、`crypto`、`PublicKeyCredential`、安全なコンテキストか、`rpId`（ページのホスト名）と `rpName` | `src/lib/appAuthService.ts` |
+| `nip49` | 暗号化と復号の `Nip49Codec`。`createInlineNip49Codec` は呼び出し元のスレッドで scrypt を動かす。Worker で動かす実装は使う側が用意する | `src/lib/appNip49Codec.ts`（Worker は `src/lib/nip49Worker.ts`） |
+| `nip46Service` | `new Nip46Service({ clientMetadata, clientKeyProtection })`：リモートサイナーに名乗るアプリ名、URL、アイコンと、保存するクライアント鍵の守り方。`bindSessionPersistence(storage, pubkey)` でセッションの保存先 | `src/lib/appNip46Service.ts`（`clientKeyProtection` は `nip46/clientKeyProtection` の `createBrowserClientKeyProtection`）。保存先は `src/lib/authRestoreUtils.ts` が渡す |
+
+リレー URL の検証（`relayUrl`）は差し替えられません。差し替えられると、使う側が検証を弱められるためです。
+
+## 保存データの名前
+
+保存データの互換性を保つため、次の名前は eHagaki が使ってきた値のままです。別のクライアントで使うと、同じオリジンの eHagaki と同じ場所を読み書きします。
+
+- `localStorage` のキー（`storageKeys` の `SECRET_KEY_STORAGE_KEYS`、`NIP46_STORAGE_KEYS`）
+- NIP-46 のクライアント鍵を封する鍵の IndexedDB（`ehagaki-device-keys`。`createDeviceBoundClientKeyProtection` の `databaseName` で変えられる）
+- 暗号の用途を区別する固定の文字列（パスキーの HKDF の `info`、クライアント鍵の AES-GCM の追加データ）
 
 ## 依存
 

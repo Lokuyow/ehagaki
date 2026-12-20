@@ -20,7 +20,7 @@ eHagaki のログイン処理を、将来ほかの Nostr クライアントで�
 
 | 方式 | 主なモジュール | 備考 |
 | --- | --- | --- |
-| nsec（秘密鍵） | `src/lib/keyManager.svelte.ts`, `src/lib/legacyNsecMigration.ts` | Web Component では使えない（`localNsecAuthEnabled`） |
+| nsec（秘密鍵） | `src/lib/keyManager.svelte.ts`, `packages/nostr-login-core/src/keyStorage.ts`, `packages/nostr-login-core/src/nip49.ts`, `src/lib/appNip49Codec.ts`, `packages/nostr-login-core/src/passkeyUnlock.ts`, `src/lib/legacyNsecMigration.ts` | Web Component では使えない（`localNsecAuthEnabled`）。保存とロック解除は[秘密鍵の保存方式の設計](SECRET_KEY_STORAGE.md) |
 | NIP-07（拡張機能） | `src/lib/nip07AuthService.ts`, `src/lib/delayedNip07Recovery.ts`, `src/lib/bootstrap/nip07AutoLoginBootstrap.ts` | `nip07-awaiter` で注入を待つ |
 | NIP-46（bunker / nostrconnect） | `packages/nostr-login-core/src/nip46Service.ts`, `packages/nostr-login-core/src/nip46/`, `src/lib/appNip46Service.ts`, `src/lib/nip46AuthFlowCoordinator.ts` | 通信は nostr-tools の `BunkerSigner`。再接続、復元、権限の扱いはパッケージ側の処理。`nip46/` の内訳は[NIP-46 の構成](#nip-46-の構成) |
 | Nosskey（パスキー） | `src/lib/nosskeyBridge.svelte.ts`, `src/lib/nosskeyService.svelte.ts`, `src/lib/nosskeyErrors.ts` | 単体版と PWA のみ。アプリは `nosskeyBridge.svelte.ts` だけを読み込み、サービスと承認画面は最初の要求のときに読み込む |
@@ -53,7 +53,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 - `AuthSessionSink` は、方式ごとのセッションの記録（`setNsecAuth` など）、`clearAuthState`、起動時の復元が終わったことの記録（`markAuthInitialized`）、メモリ上の nsec を持つ `secretKey` からなります。
 - eHagaki では `src/lib/appAuthSession.ts` が `authStore` にこのインターフェースをつなぎ、アプリ全体で使う `keyManager` も作ります。`authService` のインスタンスは `src/lib/appAuthService.ts` で作り、NIP-46 と parentClient のサービスもここで渡します。
-- 別のクライアントでは、自分の状態管理につないだ `AuthSessionSink` と、NIP-46 / parentClient のサービスを `new AuthService({ session, nip46Service, parentClientAuthService, ... })` に渡します。
+- `AuthSessionSink` の型はパッケージにありますが、書き込む側の `AuthService`、その runtime、`KeyManager` は eHagaki に残っています。`AuthService` を移すかは決めていません（[未決：`authService.ts` を移すか](#未決authservicets-を移すか)）。移した場合は、別のクライアントが自分の状態管理につないだ `AuthSessionSink` と、NIP-46 / parentClient のサービスを `new AuthService({ session, nip46Service, parentClientAuthService, ... })` に渡す形になります。
 - 保存先（`localStorage`）と、どの方式を許すかの設定（`serviceWorkerEnabled`、`localNsecAuthEnabled`、`publicKeyAuthEnabled`）も呼び出し側が渡します。eHagaki では `appAuthService.ts` が `getAppStorage()` と `getAppRuntimeEnvironment()` から渡し、`KeyManager` の保存先は `appAuthSession.ts` が渡します。
 
 ## 認証状態を読み出す境界
@@ -105,6 +105,8 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 アプリ固有の処理は、ログイン、ログアウト、復元のときに呼ばれるフックとして共通部品の外に出します。
 
+上の表は目標です。今パッケージ（[共通部品のパッケージ](#共通部品のパッケージ)）にあるのは、署名者の型と選択、セッションの生存確認、署名結果の検証、鍵の導出と nsec の照合、秘密鍵の保存（NIP-49、パスキー）、NIP-46、NIP-42 の署名、NIP-98 の認可ヘッダーです。NIP-07（`nip07AuthService.ts`）、Nosskey、npub の処理、アカウント一覧（`accountManager.ts`）と起動時の復元（`authRestoreUtils.ts` など）、ログインの指揮役（`authService.ts`）は、まだ eHagaki にあります。
+
 ## 参考にする既存ライブラリ
 
 | ライブラリ | 参考にする点 |
@@ -127,6 +129,20 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 - 認証状態の型は、パッケージが読む部分だけを `SessionAuthSnapshot`（`session.ts`）として持ちます。eHagaki の `AuthState` はこれを含むので、そのまま渡せます。
 - 16 進数の判定（`src/lib/utils/nostrHexUtils.ts`）や npub の表示（`toNpub`）のように、アプリ全体で使う小さな関数は eHagaki に残します。投稿や表示のコードがログインのパッケージに依存しないようにするためです。
 
+## 未決：`authService.ts` を移すか
+
+ログインの指揮役（`src/lib/authService.ts` の `AuthService` と `src/lib/authServiceRuntime.ts`）は eHagaki に残しています。パッケージに移すかは決めていません。
+
+- store、アプリのサービスのインスタンス、アプリの設定は import していません（`src/test/unit/authModuleBoundary.test.ts`）。セッションは `AuthSessionSink`、保存先や方式ごとの許可は引数で受け取ります。
+- ただし、eHagaki に残しているモジュールを直接 import しています。
+  - アカウント一覧の保存（`accountManager.ts`。Dexie の profile と relay 設定も扱う）
+  - 起動時の復元（`authRestoreUtils.ts` など）と、旧形式の nsec の移行（`legacyNsecMigration.ts`）
+  - アカウントのデータの削除（`accountDataReset.ts`。Dexie と画像キャッシュを消す）
+  - parentClient のセッションの保存（`parentClientAuthService.ts`）、NIP-07（`nip07AuthService.ts`）、Nosskey が使えるかの判定（`nosskeyBridge.svelte.ts`）、Svelte の状態を持つ `KeyManager`
+  - プロフィールのリレーのヒントの正規化（`relayConfigUtils.ts`）
+- 移すなら、これらをフックや引数で渡す形に変えるか、一緒に移す必要があります。
+- 決める材料は、[この後の手順](#この後の手順)の 4 で作る最小クライアントです。ほかのクライアントにもログインの指揮役が要るとわかれば、上の依存を外から渡す形にしてから移します。要らなければ eHagaki に残し、パッケージは部品の集まりのままにします。
+
 ## この後の手順
 
 1. **eHagaki 内の整理（挙動は変えない）**
@@ -139,11 +155,11 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - 秘密鍵と NIP-46 のクライアント鍵の保存方式を見直す。秘密鍵は、ncryptsec の入力、この端末に保存しない選択、NIP-49 で暗号化した保存を加える設計を [秘密鍵の保存方式の設計](SECRET_KEY_STORAGE.md) にまとめた。NIP-46 のクライアント鍵は、この端末だけにある鍵で暗号化して保存するようにした（[NIP-46 のクライアント鍵](SECRET_KEY_STORAGE.md#nip-46-のクライアント鍵)）。
    - ~~nsec の秘密鍵の照合をそろえる。~~ 投稿、削除要求、リアクション、リポスト、アップロード認証、NIP-42 AUTH のすべてで `readSessionSecretKey` を使うようにした。
    - ~~NIP-46 と Nosskey の処理を、使うときに読み込むようにする。~~ NIP-46 は `Nip46Runtime`（[NIP-46 の構成](#nip-46-の構成)）、Nosskey は `nosskeyService.svelte.ts` と承認画面を、最初に使うときに読み込むようにした。
-3. **パッケージ化**：npm workspaces を導入し、同じリポジトリの `packages/` に共通部品を移す。npm への公開は API が固まってから（[共通部品のパッケージ](#共通部品のパッケージ)）。
+3. **パッケージ化（済み）**：~~npm workspaces を導入し、同じリポジトリの `packages/` に共通部品を移す。~~ `authService.ts` より下の層を `@ehagaki/nostr-login-core` に移した。npm への公開は API が固まってから（[共通部品のパッケージ](#共通部品のパッケージ)）。
    - 署名者の選択、セッションの生存確認、署名結果の検証、nsec の照合、鍵の導出、認証状態を書き込む型を `packages/nostr-login-core/` に移した。
    - NIP-49（`nip49.ts`）、パスキーでの鍵の保護（`passkeyUnlock.ts`）、秘密鍵の保存（`keyStorage.ts` の `KeyStorage`）と保存キー（`storageKeys.ts`）を移した。NIP-49 を Worker で動かす部分（`appNip49Codec.ts`、`nip49Worker.ts`）と、Svelte の状態を持つ `KeyManager` は eHagaki に残した。
    - NIP-46（`nip46Service.ts`、`nip46/`、`nip46ErrorMessages.ts`）と、NIP-46 の保存キー、外部の入力のリレー URL の検証（`relayUrl.ts`）を移した。インスタンスと eHagaki のメタデータ（`appNip46Service.ts`）、接続の画面の流れ（`nip46AuthFlowCoordinator.ts` など）は eHagaki に残した。
    - NIP-42 の署名（`nip42.ts`）と、セッションでの署名と NIP-98 の `NostrAuthService`（`nostrAuthService.ts`）を移した。Blossom の認可ヘッダー（`upload/uploadAuthService.ts`）と、依存をつなぐ所（`appNostrAuth.ts`）は eHagaki に残した。
-   - 残り：`authService.ts`（ログインの指揮役）を移すかは、ほかを移してから決める。
+   - `authService.ts`（ログインの指揮役）を移すかは未決（[未決：`authService.ts` を移すか](#未決authservicets-を移すか)）。
 4. **検証**：eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。
 5. **必要になったら**：NIP-55（Amber）などの方式の追加や、ログイン用の Web Component を作る。
