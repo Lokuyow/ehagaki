@@ -140,6 +140,51 @@ describe('Nip07AuthService', () => {
             expect(result).toBe(true);
             expect(mockWaitNostr).toHaveBeenCalledWith(200);
         });
+
+        it('awaiterが例外を投げた場合はfalseを返し、利用不可のままにする', async () => {
+            const mockWaitNostr = vi.fn().mockRejectedValue(new Error('window is not defined'));
+            const service = new Nip07AuthService(createMockWindow(), mockConsole, mockWaitNostr);
+
+            await expect(service.waitForExtension(50)).resolves.toBe(false);
+            expect(service.isAvailable()).toBe(false);
+        });
+    });
+
+    describe('既定のhost', () => {
+        const globals = globalThis as { nostr?: unknown };
+        let previousNostr: unknown;
+        let hadNostr: boolean;
+
+        beforeEach(() => {
+            hadNostr = 'nostr' in globals;
+            previousNostr = globals.nostr;
+        });
+
+        afterEach(() => {
+            if (hadNostr) {
+                globals.nostr = previousNostr;
+            } else {
+                delete globals.nostr;
+            }
+        });
+
+        it('引数を省略するとglobalThis.nostrを構築時に捕捉する', async () => {
+            const signedEvent = { id: 'id', pubkey: 'ab'.repeat(32), created_at: 0, kind: 1, tags: [], content: '', sig: 'sig' };
+            const signEvent = vi.fn().mockResolvedValue(signedEvent);
+            globals.nostr = { getPublicKey: vi.fn().mockResolvedValue('ab'.repeat(32)), signEvent };
+
+            const service = new Nip07AuthService();
+
+            expect(service.isAvailable()).toBe(true);
+            await expect(service.authenticate()).resolves.toMatchObject({ success: true, pubkeyHex: 'ab'.repeat(32) });
+            await expect(service.signEvent({ kind: 1, content: '', created_at: 0, tags: [] })).resolves.toBe(signedEvent);
+        });
+
+        it('globalThis.nostrがなければ利用不可になる', () => {
+            delete globals.nostr;
+
+            expect(new Nip07AuthService().isAvailable()).toBe(false);
+        });
     });
 
     describe('authenticate', () => {

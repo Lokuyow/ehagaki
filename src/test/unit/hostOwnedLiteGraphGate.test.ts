@@ -91,6 +91,12 @@ describe("Web Component forbidden module patterns", () => {
         }
     });
 
+    it("rejects nip07-awaiter, which only NIP-07 login uses, from the Lite graph", () => {
+        for (const id of idsFor("node_modules/nip07-awaiter/dist/index.mjs")) {
+            expect(isLiteForbiddenModule(id), id).toBe(true);
+        }
+    });
+
     it.each(["src/lib/upload/uploadAuthService.ts", "src/lib/appNostrAuth.ts"])("rejects eHagaki's upload and relay authorization %s from the Lite graph", (path) => {
         for (const id of idsFor(path)) {
             expect(isLiteForbiddenModule(id), id).toBe(true);

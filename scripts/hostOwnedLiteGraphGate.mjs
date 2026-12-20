@@ -8,6 +8,7 @@ const forbiddenPatterns = [
     /[\\/]src[\\/]App\.svelte$/,
     /[\\/]src[\\/]lib[\\/]nosskeyService\.svelte\.ts$/,
     /[\\/]node_modules[\\/]nosskey-iframe[\\/]/,
+    /[\\/]node_modules[\\/]nip07-awaiter[\\/]/,
     /[\\/]src[\\/]lib[\\/](authService|accountManager|nip46Service|appNip46Service|appNip49Codec|appNostrAuth|nip49Worker|parentClientAuthService|postManager|postReactionService|pollPublishService|postHistoryMediaPersistence)[\\/\.]/,
     /[\\/]src[\\/]lib[\\/]storage[\\/](postHistoryRepository|draftsRepository)[\\/\.]/,
     // Login core modules Lite must not reach, by real path or package link.

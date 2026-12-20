@@ -1,42 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createMockConsole } from '../helpers';
+import './authServiceModuleMocks';
+import { AuthService } from '../../lib/authService';
+import { createMockConsole, MockStorage, MockKeyManager } from '../helpers';
+import { createMockAuthSessionSink } from './authServiceTestUtils';
 
-// nip07-awaiterをモック（AuthService経由で使われる場合のデフォルト値）
-vi.mock('nip07-awaiter', () => ({
-    waitNostr: vi.fn().mockResolvedValue(undefined),
-    getNostr: vi.fn().mockReturnValue(undefined),
-    isNostr: vi.fn().mockReturnValue(false),
-}));
+// --- AuthService NIP-07認証テスト ---
 
 function createMockWindow(nostr?: any): Window {
     return { nostr } as any;
 }
-
-// --- AuthService NIP-07認証テスト ---
-
-vi.mock('../../lib/appNip46Service', () => ({
-    nip46Service: {
-        connect: vi.fn(),
-        reconnect: vi.fn(),
-        disconnect: vi.fn().mockResolvedValue(undefined),
-        isConnected: vi.fn().mockReturnValue(false),
-        getSigner: vi.fn().mockReturnValue(null),
-        getUserPubkey: vi.fn().mockReturnValue(null),
-        saveSession: vi.fn(),
-    },
-}));
-
-vi.mock('@ehagaki/nostr-login-core/nip46Service', () => ({
-    Nip46Service: {
-        loadSession: vi.fn().mockResolvedValue(null),
-        clearSession: vi.fn(),
-    },
-    BUNKER_REGEX: /^bunker:\/\/[0-9a-f]{64}\??[?\/\w:.=&%-]*$/,
-}));
-
-import { AuthService } from '../../lib/authService';
-import { MockStorage, MockKeyManager } from '../helpers';
-import { createMockAuthSessionSink } from './authServiceTestUtils';
 
 describe('AuthService NIP-07認証', () => {
     let mockSetNip07Auth: ReturnType<typeof vi.fn<(pubkey: string, npub: string, nprofile: string) => void>>;

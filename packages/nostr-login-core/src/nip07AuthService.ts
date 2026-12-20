@@ -1,15 +1,21 @@
-import { nip19 } from "nostr-tools";
 import type { Event, EventTemplate } from "nostr-tools";
 import { waitNostr } from "nip07-awaiter";
 import { isHex64 } from "./hex";
-import type { PublicKeyData } from "./keys";
+import { createPublicKeyFormats, type PublicKeyData } from "./keys";
 
-type Nip07Extension = {
+/** The part of a NIP-07 extension (`window.nostr`) the service uses. */
+export interface Nip07Extension {
     getPublicKey: () => Promise<string>;
     signEvent: (event: EventTemplate) => Promise<Event>;
-};
+}
 
-/** Where the NIP-07 extension is injected: the browser's `window` in a page. */
+/**
+ * Where the NIP-07 extension is injected: the browser's `window` in a page.
+ *
+ * Only the check when the service is constructed reads it. The default
+ * `waitForExtension` waits through `nip07-awaiter`, which watches the
+ * browser's `window.nostr`; pass `waitNostrFn` to wait somewhere else.
+ */
 export interface Nip07Host {
     nostr?: unknown;
 }
@@ -72,6 +78,8 @@ export class Nip07AuthService {
     /**
      * window.nostrが利用可能になるまでnip07-awaiterで待機し、見つかり次第capturedNostrを更新する。
      * nos2x等のdocument_endで注入される拡張機能にも対応。
+     * 既定ではコンストラクターの host ではなくブラウザの window.nostr を待つ。
+     * 別の場所を待つときは waitNostrFn を渡す。
      */
     async waitForExtension(
         maxWaitMs: number = 3000,
@@ -133,8 +141,7 @@ export class Nip07AuthService {
             }
             const pubkeyHex = rawPubkey.toLowerCase();
 
-            const npub = nip19.npubEncode(pubkeyHex);
-            const nprofile = nip19.nprofileEncode({ pubkey: pubkeyHex, relays: [] });
+            const { npub, nprofile } = createPublicKeyFormats(pubkeyHex);
 
             return {
                 success: true,
