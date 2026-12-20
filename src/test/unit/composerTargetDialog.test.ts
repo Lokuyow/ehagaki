@@ -8,6 +8,7 @@ import {
 import { finalizeEvent, generateSecretKey, nip19 } from "nostr-tools";
 import { createPostHistoryRelatedTargetResolver } from "../../lib/postHistoryRelatedTargetResolver.svelte";
 import type { NostrEvent } from "../../lib/types";
+import { signedZapReceipt } from "./fixtures/zapReceiptFixture";
 import { readable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ComposerTargetDialog from "../../components/ComposerTargetDialog.svelte";
@@ -585,11 +586,13 @@ describe("ComposerTargetDialog", () => {
         expect(screen.queryByText("next-level-hidden")).toBeNull();
     });
 
-    it.each([7, 16])("kind %s の宛先がアンケートを指すとき、元のアンケートを表示して操作できる", async kind => {
+    it.each([7, 16, 9735])("kind %s の宛先がアンケートを指すとき、元のアンケートを表示して操作できる", async kind => {
         const poll = signInteraction(1068, "好きな色は？", [["option", "red", "赤"], ["option", "blue", "青"],
             ["polltype", "singlechoice"]]);
-        const outer = signInteraction(kind, kind === 7 ? "+" : "", [["e", poll.id, "wss://related.example/"],
-            ["p", poll.pubkey], ["k", "1068"]]);
+        const outer = kind === 9735
+            ? signedZapReceipt({ recipient: poll.pubkey, targetEventId: poll.id, targetKind: 1068 })
+            : signInteraction(kind, kind === 7 ? "+" : "", [["e", poll.id, "wss://related.example/"],
+                ["p", poll.pubkey], ["k", "1068"]]);
         const { onApply } = renderRelatedTarget(outer, poll);
         await enterNoteFor(outer.id);
         await vi.advanceTimersByTimeAsync(0);
@@ -602,6 +605,16 @@ describe("ComposerTargetDialog", () => {
             await fireEvent.click(within(card).getByRole("button", { name: label }));
             expect(onApply).toHaveBeenLastCalledWith(action, expect.objectContaining({ kind: 1068, eventId: poll.id }));
         }
+    });
+
+    it("アンケート（kind 1068）の宛先から Zap できる", async () => {
+        const poll = signInteraction(1068, "好きな色は？", [["option", "red", "赤"], ["option", "blue", "青"]]);
+        const { rerender } = renderRelatedTarget(poll, null);
+        const onZapPost = vi.fn();
+        await rerender({ onZapPost });
+        await enterNoteFor(poll.id);
+        await fireEvent.click(screen.getByRole("button", { name: "zap.action" }));
+        expect(onZapPost).toHaveBeenCalledWith(expect.objectContaining({ eventId: poll.id, kind: 1068, rawEvent: poll }));
     });
 
     it("アンケート（kind 1068）の宛先からリポストできる", async () => {

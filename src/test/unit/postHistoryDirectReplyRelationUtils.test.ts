@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
     buildPostHistoryDirectReplyParentContext,
+    buildPostHistoryParentValidationContext,
     validatePostHistoryDirectReplyRelation,
     type PostHistoryDirectReplyParentContext,
 } from "../../lib/postHistoryDirectReplyRelationUtils";
+import { buildNip22ReplyTags } from "../../lib/sensitiveEventUtils";
+import { resolveValidPostHistoryParentNode } from "../../lib/hooks/usePostHistoryThreadGraph.svelte";
+import { buildThreadGraphNode } from "../../lib/postHistoryThreadGraphUtils";
 import type { NostrEvent } from "../../lib/types";
 
 const PARENT_ID = "1".repeat(64);
@@ -147,5 +151,27 @@ describe("validatePostHistoryDirectReplyRelation", () => {
             valid: true,
             parentEventId: PARENT_ID,
         });
+    });
+
+    it.each([1068, 7, 9735])("accepts a displayed kind %s parent of the NIP-22 comment rooted at it, but keeps fetch contexts unchanged", (kind) => {
+        const rootOnlyParent = event(kind, PARENT_ID, PARENT_AUTHOR, kind === 1068
+            ? [["option", "a1", "A"], ["option", "b2", "B"]]
+            : [["e", ROOT_ID], ["p", ROOT_AUTHOR], ["k", "1"]]);
+        expect(buildPostHistoryDirectReplyParentContext({ event: rootOnlyParent })).toBeNull();
+        const context = buildPostHistoryParentValidationContext({ event: rootOnlyParent });
+        expect(context).toMatchObject({ eventId: PARENT_ID, eventKind: kind, rootEventId: PARENT_ID, rootKind: kind });
+
+        const comment = event(1111, CHILD_ID, ROOT_AUTHOR, buildNip22ReplyTags(rootOnlyParent, "wss://relay.example/")!);
+        expect(validatePostHistoryDirectReplyRelation({ child: comment, parent: context! }))
+            .toEqual({ valid: true, parentEventId: PARENT_ID });
+        expect(resolveValidPostHistoryParentNode({
+            childNode: buildThreadGraphNode({ event: comment, sources: ["history-record"] }),
+            parentNode: buildThreadGraphNode({ event: rootOnlyParent, sources: ["fetched-parent"] }),
+        })?.eventId).toBe(PARENT_ID);
+
+        const kind1Reply = event(1, CHILD_ID, ROOT_AUTHOR, [["e", PARENT_ID, "", "reply"], ["p", PARENT_AUTHOR]]);
+        expect(validatePostHistoryDirectReplyRelation({ child: kind1Reply, parent: context! }).valid).toBe(false);
+        const otherAuthorComment = event(1111, CHILD_ID, ROOT_AUTHOR, buildNip22ReplyTags({ ...rootOnlyParent, pubkey: ROOT_AUTHOR })!);
+        expect(validatePostHistoryDirectReplyRelation({ child: otherAuthorComment, parent: context! }).valid).toBe(false);
     });
 });

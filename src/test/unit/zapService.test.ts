@@ -121,6 +121,22 @@ describe("ZapService.createInvoice", () => {
         expect(JSON.parse(callback.searchParams.get("nostr")!)).toEqual(JSON.parse(JSON.stringify(zapRequest)));
     });
 
+    it("zaps a NIP-88 poll with its k tag and no a tag", async () => {
+        const context = setup();
+        const poll = finalizeEvent({ kind: 1068, content: "Which one?", created_at: 1_700_000_000,
+            tags: [["option", "a1", "A"], ["option", "b2", "B"], ["polltype", "singlechoice"]] }, generateSecretKey()) as NostrEvent;
+        const preparation = await context.service.prepare({ target: poll, relayHints: [] });
+        const { zapRequest } = await context.service.createInvoice({
+            preparation, amountSats: 21, comment: "", isCurrent: () => true,
+        });
+
+        expect(verifyEvent(zapRequest)).toBe(true);
+        expect(zapRequest.tags).toContainEqual(["e", poll.id]);
+        expect(zapRequest.tags).toContainEqual(["p", poll.pubkey]);
+        expect(zapRequest.tags).toContainEqual(["k", "1068"]);
+        expect(zapRequest.tags.some((tag) => tag[0] === "a")).toBe(false);
+    });
+
     it("releases the busy lock when the dialog aborts while the signer never answers", async () => {
         const context = setup({ signer: () => new Promise<never>(() => undefined) });
         const preparation = await prepared(context);
