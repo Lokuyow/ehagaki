@@ -4,7 +4,7 @@ const passedWithDuration = /^\s*(\d+) (passed|failed|skipped)(?: \(([\d.]+(?:ms|
 const skippedWithDuration = /^\s*(\d+) skipped(?: \(([\d.]+(?:ms|s|m|h))\))?\s*$/;
 const vitestSummary = /^\s*(Test Files|Tests)\s+\d+\s+(?:passed|failed|skipped|todo)(?:\s+\|\s+\d+\s+(?:passed|failed|skipped|todo)){0,3}\s+\(\d+\)\s*$/;
 const vitestDuration = /^\s*Duration\s+\d+(?:\.\d+)?(?:ms|s)(?: \((?:transform|setup|import|tests|environment|worker|typecheck) \d+%(?:, (?:transform|setup|import|tests|environment|worker|typecheck) \d+%)*\))?\s*$/;
-const vitestFile = /^\s*([✓✔❯↓-]) ((?:src|packages\/[A-Za-z0-9_-]+\/test)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.(?:test|spec)\.[jt]s) (\(\d+ tests?(?: \| \d+ (?:failed|skipped|todo))*\) \d+(?:\.\d+)?ms)\s*$/;
+const vitestFile = /^\s*([✓✔❯↓-]) ((?:src|(?:packages|examples)\/[A-Za-z0-9_-]+\/test)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.(?:test|spec)\.[jt]s) (\(\d+ tests?(?: \| \d+ (?:failed|skipped|todo))*\) \d+(?:\.\d+)?ms)\s*$/;
 const vitestIsolate = /^\s*Isolate\s+\d+ workers spawned · ~\d+(?:\.\d+)?(?:ms|s) startup each \(spawn \+ environment, per file\)\s*$/;
 const vitestEnvironment = /^\s*Environment\s+(?:jsdom|node) was created \d+ times · \d+(?:\.\d+)?(?:ms|s) total, \d+% of tracked time\s*$/;
 const vitestUnhandledErrors = /^\s*Unhandled errors: \d+\s*$/;
@@ -62,7 +62,7 @@ function printSummary(line) {
     if (assertion) process.stdout.write(`Assertion: ${assertion[1]}\n`);
     // Emit only allowlisted numeric metrics, existing repository test paths, and
     // numeric locations, never titles, assertion values, excerpts, or arbitrary text.
-    for (const match of line.replaceAll('\\', '/').matchAll(/(?:(?:src\/test|packages\/[A-Za-z0-9_-]+\/test)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(?:test|spec)\.[jt]s|scripts\/[A-Za-z0-9_-]+\.(?:mjs|js|ts)|node_modules\/(?:[@A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.(?:mjs|cjs|js))(?::\d+(?::\d+)?)?/g)) {
+    for (const match of line.replaceAll('\\', '/').matchAll(/(?:(?:src\/test|(?:packages|examples)\/[A-Za-z0-9_-]+\/test)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(?:test|spec)\.[jt]s|scripts\/[A-Za-z0-9_-]+\.(?:mjs|js|ts)|node_modules\/(?:[@A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.(?:mjs|cjs|js))(?::\d+(?::\d+)?)?/g)) {
         const location = match[0];
         if (existsSync(location.split(':')[0]) && !reported.has(location)) {
             reported.add(location);

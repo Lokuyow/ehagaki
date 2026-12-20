@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>nostr-login-core 最小クライアント</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 16px; line-height: 1.5; }
+    fieldset { margin: 0 0 16px; }
+    label { display: block; margin: 4px 0; }
+    input[type="password"], input[type="text"] { width: 100%; box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    #message:empty { display: none; }
+    #message { padding: 8px; background: #fff3cd; }
+    #published { word-break: break-all; font-family: monospace; font-size: 0.85em; }
+    /* The composer fills a host-applied, definite height (docs/WEB_COMPONENT.md). */
+    #composer-mount { height: 320px; }
+    ehagaki-composer { display: block; height: 100%; }
+  </style>
+</head>
+<body>
+  <h1>nostr-login-core 最小クライアント</h1>
+  <p id="status" aria-live="polite">読み込み中</p>
+  <p id="message" role="alert"></p>
+
+  <section id="login" hidden>
+    <fieldset>
+      <legend>秘密鍵（nsec）でログイン</legend>
+      <label>nsec <input id="nsec" type="password" autocomplete="off"></label>
+      <label><input type="radio" name="storage" value="plain" checked> 暗号化せずに保存</label>
+      <label><input type="radio" name="storage" value="encrypted"> パスワードで暗号化して保存（NIP-49）</label>
+      <label><input type="radio" name="storage" value="passkey"> パスキーで保護して保存</label>
+      <label><input type="radio" name="storage" value="none"> 保存しない</label>
+      <label>パスワード <input id="password" type="password" autocomplete="new-password"></label>
+      <button id="nsec-login" type="button">nsec でログイン</button>
+    </fieldset>
+    <fieldset>
+      <legend>ブラウザ拡張機能（NIP-07）でログイン</legend>
+      <button id="nip07-login" type="button">拡張機能でログイン</button>
+    </fieldset>
+  </section>
+
+  <section id="unlock" hidden>
+    <fieldset>
+      <legend>保存した鍵のロックを解除</legend>
+      <div id="unlock-password-form">
+        <label>パスワード <input id="unlock-password" type="password" autocomplete="current-password"></label>
+        <button id="unlock-password-button" type="button">パスワードで解除</button>
+      </div>
+      <button id="unlock-passkey-button" type="button">パスキーで解除</button>
+      <button id="unlock-cancel" type="button">ログアウト</button>
+    </fieldset>
+  </section>
+
+  <section id="account" hidden>
+    <button id="logout" type="button">ログアウト</button>
+    <div id="composer-mount"></div>
+    <h2>送信した投稿</h2>
+    <ul id="published"></ul>
+  </section>
+
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

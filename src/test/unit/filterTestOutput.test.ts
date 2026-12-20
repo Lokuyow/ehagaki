@@ -47,6 +47,7 @@ describe('CI test output filtering', () => {
                 ' ↓ src/test/unit/filterTestOutput.test.ts (1 test | 1 skipped) 0ms',
                 ' ✓ src/test/integration/editor-url-paste.integration.test.ts (1 test) 3ms',
                 ' ✓ packages/nostr-login-core/test/keys.test.ts (27 tests) 4ms',
+                ' ✓ examples/minimal-login-client/test/boundary.test.ts (13 tests) 5ms',
             ].join('\n'),
         });
         expect(result.status).toBe(0);
@@ -57,6 +58,7 @@ describe('CI test output filtering', () => {
             '↓ src/test/unit/filterTestOutput.test.ts (1 test | 1 skipped) 0ms',
             '✓ src/test/integration/editor-url-paste.integration.test.ts (1 test) 3ms',
             '✓ packages/nostr-login-core/test/keys.test.ts (27 tests) 4ms',
+            '✓ examples/minimal-login-client/test/boundary.test.ts (13 tests) 5ms',
             '',
         ].join('\n'));
     });
