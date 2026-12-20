@@ -61,5 +61,17 @@ describe("NotificationZapChips", () => {
         expect(commentChips[0].textContent).toContain("1,000 sats");
         await fireEvent.click(screen.getByText("Zap comment two"));
         expect(onSelect).toHaveBeenLastCalledWith(commented.eventId);
+        // Without a profile the sender still has an npub name in the comment chip's label.
+        expect(commentChips[0].getAttribute("aria-label")).toMatch(/^npub1\S+ 1,000 sats Zap comment two$/);
+    });
+
+    it("names an unknown or blank-named sender by npub and keeps the avatar decorative", () => {
+        const senderKey = generateSecretKey();
+        const zap = record(signedZapReceipt({ recipient: OWNER, senderKey, amountSats: 5 }));
+        const { container } = render(NotificationZapChips, { zaps: [zap],
+            profiles: new Map([[getPublicKey(senderKey), profile("   ")]]), onSelect: vi.fn() });
+        expect(container.querySelector(".notification-zap-name")!.textContent).toMatch(/^npub1/);
+        expect(container.querySelector(".notification-zap-bolt")!.getAttribute("aria-label")).toBe("Zap");
+        for (const image of container.querySelectorAll("img")) expect(image.getAttribute("alt")).toBe("");
     });
 });

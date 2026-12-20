@@ -919,6 +919,24 @@ for (const kind of [6, 7]) for (const multiple of [false, true]) test(`actor sel
     expect(pointer.data).toMatchObject({ id: source.id, author: source.pubkey, kind });
 });
 
+for (const width of [360, 280]) test(`long zap comments stay inside the notification card at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1');
+    await page.locator('.notification-btn').waitFor({ state: 'attached' });
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addZaps(true));
+    await page.locator('.notification-btn').click();
+    const dialog = page.getByRole('dialog');
+    const entry = dialog.locator('.notification-entry:has(.notification-zaps)');
+    await expect(entry.locator('button.notification-zap-comment-chip')).toHaveCount(2);
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    const overflow = await entry.evaluate(node => {
+        const right = node.getBoundingClientRect().right;
+        return [...node.querySelectorAll('.notification-zap-comment-chip')].some(chip => chip.getBoundingClientRect().right > right + 0.5);
+    });
+    expect(overflow).toBe(false);
+    await page.screenshot({ path: info.outputPath(`zap-long-${width}.png`) });
+});
+
 for (const mode of ['profile', 'avatar', 'comment'] as const) test(`pressing a zap opens target input with the kind 9735 receipt, ${mode}`, async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 844 });
     await page.goto('post-history-dialog-playwright.html?notifications=1');
