@@ -66,5 +66,5 @@ export function isDecommissionedRelayUrl(url: string): boolean {
 /** A usable relay URL from outside input, normalized, or null. */
 export function normalizeExternalRelayUrl(url: string): string | null {
     const normalized = normalizeExternalRelayUrlCandidate(url);
-    return normalized && !isDecommissionedRelayUrl(url) ? normalized : null;
+    return normalized && !DECOMMISSIONED_RELAY_URLS.has(normalized) ? normalized : null;
 }

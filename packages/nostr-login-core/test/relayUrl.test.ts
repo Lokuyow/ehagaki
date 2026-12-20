@@ -30,4 +30,18 @@ describe("external relay URLs", () => {
         expect(normalizeExternalRelayUrl(relay)).toBeNull();
         expect(normalizeExternalRelayUrlCandidate(relay)).toBe(relay);
     });
+
+    it("matches decommissioned relays after normalization", () => {
+        expect(isDecommissionedRelayUrl("wss://RELAY.DAMUS.IO:443")).toBe(true);
+        expect(normalizeExternalRelayUrl("wss://RELAY.DAMUS.IO:443")).toBeNull();
+    });
+
+    it.each([
+        "wss://relay.damus.io.example.com",
+        "wss://relay.damus.io/inbox",
+        "wss://relay.damus.io:8443",
+    ])("does not treat %s as decommissioned", (url) => {
+        expect(isDecommissionedRelayUrl(url)).toBe(false);
+        expect(normalizeExternalRelayUrl(url)).not.toBeNull();
+    });
 });

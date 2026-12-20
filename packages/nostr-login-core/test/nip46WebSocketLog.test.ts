@@ -1,6 +1,6 @@
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 
-import { expectConsoleCallsNotToContain } from '../logAssertions';
+import { expectConsoleCallsNotToContain } from './support';
 
 const mockPool = {
     ensureRelay: vi.fn().mockResolvedValue({}),
@@ -44,7 +44,7 @@ vi.mock('nostr-tools/pool', () => ({
 vi.mock('nostr-tools/utils', () => ({
     bytesToHex: vi.fn(() => 'a'.repeat(64)),
     hexToBytes: vi.fn(() => new Uint8Array(32)),
-    // relayConfigUtils imports normalizeURL from this subpath.
+    // relayUrl imports normalizeURL from this subpath.
     normalizeURL: vi.fn((url: string) => url),
 }));
 
