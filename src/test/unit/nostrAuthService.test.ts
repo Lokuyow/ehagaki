@@ -1,9 +1,13 @@
 /**
  * nostrAuthService.test.ts
  *
- * NostrAuthService の単体テスト。
+ * eHagaki の依存をつないだ状態での、アップロード認証と NIP-42 AUTH のテスト。
+ * createAppNostrAuthService() が返す UploadAuthService（NIP-98 と Blossom）と、
+ * createAppNip42Authenticator を、appNostrAuth.ts の context ごと確かめる。
  * 特に nostr-tools/nip98 の getToken API が期待通りにインポートおよび
  * 呼び出せることを検証する（アップデート時の破壊的変更検出用）。
+ * パッケージ単体の NostrAuthService と nip42 のテストは
+ * packages/nostr-login-core/test/nostrAuthService.test.ts にある。
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -94,9 +98,9 @@ describe('nostr-tools/nip98 インポート整合性', () => {
 });
 
 // =============================================================================
-// NostrAuthService.buildAuthHeader
+// createAppNostrAuthService (UploadAuthService)
 // =============================================================================
-describe('NostrAuthService', () => {
+describe('createAppNostrAuthService', () => {
     let service: UploadAuthService;
 
     beforeEach(() => {

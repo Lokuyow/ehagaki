@@ -91,8 +91,8 @@ describe("Web Component forbidden module patterns", () => {
         }
     });
 
-    it("rejects eHagaki's upload authorization from the Lite graph", () => {
-        for (const id of idsFor("src/lib/upload/uploadAuthService.ts")) {
+    it.each(["src/lib/upload/uploadAuthService.ts", "src/lib/appNostrAuth.ts"])("rejects eHagaki's upload and relay authorization %s from the Lite graph", (path) => {
+        for (const id of idsFor(path)) {
             expect(isLiteForbiddenModule(id), id).toBe(true);
         }
     });

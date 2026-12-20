@@ -1,13 +1,12 @@
 import { createAppNostrAuthService } from "../appNostrAuth";
-import type { UploadAuthService } from "./uploadAuthService";
-import type { UploadConnectionTestResult, UploadDestination } from "../types";
+import type { AuthService, UploadConnectionTestResult, UploadDestination } from "../types";
 import { getUploadAdapter } from "./uploadAdapterRegistry";
 
 export async function testUploadDestinationConnection(
     destination: UploadDestination,
     dependencies: {
         fetch?: typeof fetch;
-        authService?: UploadAuthService;
+        authService?: AuthService;
     } = {},
 ): Promise<UploadConnectionTestResult> {
     try {

@@ -5,6 +5,7 @@ import { createNip42Authenticator, validateAuthEvent } from "@ehagaki/nostr-logi
 import { NostrAuthService, type NostrAuthContext } from "@ehagaki/nostr-login-core/nostrAuthService";
 import type { SessionAuthSnapshot } from "@ehagaki/nostr-login-core/session";
 import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
+import { createDeferred } from "./support";
 
 /** A minimal signer for a hex secret key, as a client would pass it. */
 function secretKeySigner(secretKey: string) {
@@ -78,6 +79,42 @@ describe("NostrAuthService with an injected context", () => {
         await expect(service.getEventSigner()).rejects.toMatchObject({ name: "AbortError" });
         await expect(signer.signEvent({ kind: 1, created_at: 1, tags: [], content: "late" }))
             .rejects.toMatchObject({ name: "AbortError" });
+    });
+
+    it("stops waiting for a pending NIP-46 signer as soon as the operation is aborted", async () => {
+        const { context, state, pubkey } = createContext();
+        state.value = { ...state.value, type: "nip46" };
+        const remote = createDeferred<null>();
+        context.signerProviders.nip46 = vi.fn(() => remote.promise);
+        const controller = new AbortController();
+        const removeListener = vi.spyOn(controller.signal, "removeEventListener");
+        const lookup = new NostrAuthService(context, { signal: controller.signal }).getEventSigner();
+        await Promise.resolve();
+
+        controller.abort();
+
+        // The abort wins over the session failure the empty lookup would give.
+        await expect(lookup).rejects.toMatchObject({ name: "AbortError" });
+        expect(context.signerProviders.nip46).toHaveBeenCalledWith(pubkey);
+        expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function));
+        remote.resolve(null);
+        await remote.promise;
+    });
+
+    it("stops waiting for a pending signature as soon as the operation is aborted", async () => {
+        const { context } = createContext();
+        const signing = createDeferred<never>();
+        context.signerProviders.createSecretKeySigner = () => ({ signEvent: () => signing.promise });
+        const controller = new AbortController();
+        const signer = await new NostrAuthService(context, { signal: controller.signal }).getEventSigner();
+        const removeListener = vi.spyOn(controller.signal, "removeEventListener");
+        const pending = signer.signEvent({ kind: 1, created_at: 1, tags: [], content: "held" });
+        await Promise.resolve();
+
+        controller.abort();
+
+        await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+        expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function));
     });
 
     it("refuses to sign for an operation bound to another account", async () => {
@@ -165,6 +202,18 @@ describe("createNip42Authenticator with waitForDemand", () => {
 
         await expect(signing).rejects.toBeInstanceOf(AuthenticationRequiredError);
         expect(getSecretKey).not.toHaveBeenCalled();
+        vi.restoreAllMocks();
+    });
+
+    it("accepts a relay tag that differs from the bound URL only by its trailing slash", async () => {
+        vi.spyOn(console, "debug").mockImplementation(() => undefined);
+        const created = createContext();
+        const authenticator = createNip42Authenticator(created.context, created.pubkey)("wss://relay.example.com");
+
+        const signed = await authenticator.signer!.signEvent(authTemplate);
+
+        expect(signed).toMatchObject({ kind: 22242, pubkey: created.pubkey, tags: authTemplate.tags });
+        expect(verifyEvent(signed as never)).toBe(true);
         vi.restoreAllMocks();
     });
 

@@ -8,7 +8,7 @@ const forbiddenPatterns = [
     /[\\/]src[\\/]App\.svelte$/,
     /[\\/]src[\\/]lib[\\/]nosskeyService\.svelte\.ts$/,
     /[\\/]node_modules[\\/]nosskey-iframe[\\/]/,
-    /[\\/]src[\\/]lib[\\/](authService|accountManager|nip46Service|appNip46Service|appNip49Codec|nip49Worker|parentClientAuthService|postManager|postReactionService|pollPublishService|postHistoryMediaPersistence)[\\/\.]/,
+    /[\\/]src[\\/]lib[\\/](authService|accountManager|nip46Service|appNip46Service|appNip49Codec|appNostrAuth|nip49Worker|parentClientAuthService|postManager|postReactionService|pollPublishService|postHistoryMediaPersistence)[\\/\.]/,
     /[\\/]src[\\/]lib[\\/]storage[\\/](postHistoryRepository|draftsRepository)[\\/\.]/,
     // Login core modules Lite must not reach, by real path or package link.
     /[\\/](?:packages|node_modules[\\/]@ehagaki)[\\/]nostr-login-core[\\/]src[\\/](?:passkeyUnlock|nip49|keyStorage|nip46Service|nip46ErrorMessages|nip46[\\/].+|nostrAuthService|nip42)\.ts$/,

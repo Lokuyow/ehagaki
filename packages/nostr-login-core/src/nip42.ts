@@ -19,8 +19,14 @@ function getAuthTagValue(tags: unknown, name: string): string {
 }
 
 /**
- * Throws unless the event is a kind 22242 AUTH event with empty content for
- * this relay and challenge, and, when given, signed by the session pubkey.
+ * Checks the fields that bind an AUTH event to a relay, a challenge and an
+ * account: `kind` is 22242, `content` is empty, the first `relay` and
+ * `challenge` tags match, and, when `sessionPubkey` is given, the `pubkey`
+ * field equals it.
+ *
+ * It does not verify the signature (`id` / `sig`), `created_at` or the rest
+ * of the event's structure. Verify those separately; `createNip42Authenticator`
+ * signs through `NostrAuthService`, whose signer already does.
  */
 export function validateAuthEvent(
     event: unknown,
