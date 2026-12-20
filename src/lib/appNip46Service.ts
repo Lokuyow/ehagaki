@@ -1,5 +1,5 @@
-import { Nip46Service, type Nip46ClientMetadata } from './nip46Service';
-import { createBrowserClientKeyProtection } from './nip46/clientKeyProtection';
+import { Nip46Service, type Nip46ClientMetadata } from '@ehagaki/nostr-login-core/nip46Service';
+import { createBrowserClientKeyProtection } from '@ehagaki/nostr-login-core/nip46/clientKeyProtection';
 import { EHAGAKI_APP_NAME } from './tags/clientTag';
 
 /** How eHagaki introduces itself to remote signers. */

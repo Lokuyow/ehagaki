@@ -12,7 +12,8 @@ import type { PublicKeyData } from "@ehagaki/nostr-login-core/keys";
 import type { KeyManagerError } from "@ehagaki/nostr-login-core/keyStorage";
 import type { LoginMethod } from "@ehagaki/nostr-login-core/session";
 import type { Nip49Codec } from "@ehagaki/nostr-login-core/nip49";
-import type { Nip46Service } from "../nip46Service";
+import type { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
+import type { Nip46RelayResolution, Nip46SessionData } from "@ehagaki/nostr-login-core/nip46/types";
 import type { ParentClientAuthService } from "../parentClientAuthService";
 
 // App Store types
@@ -38,19 +39,7 @@ export interface HashtagData {
 }
 
 // NIP-46 session data
-export type Nip46RelayResolution =
-    | 'signer-negotiated'
-    | 'signer-confirmed-unchanged'
-    | 'client-initial-fallback'
-    | 'client-initial-unconfirmed';
-
-export interface Nip46SessionData {
-    clientSecretKeyHex: string;
-    remoteSignerPubkey: string;
-    relays: string[];
-    userPubkey: string;
-    relayResolution?: Nip46RelayResolution;
-}
+export type { Nip46RelayResolution, Nip46SessionData };
 
 export type ParentClientCapability =
     | 'signEvent'

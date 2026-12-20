@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -12,8 +12,6 @@ const LOGIN_CORE_MODULES = [
     "src/lib/authServiceRuntime.ts",
     "src/lib/keyManager.svelte.ts",
     "src/lib/nostrAuthService.ts",
-    "src/lib/nip46Service.ts",
-    ...readdirSync("src/lib/nip46").map((file) => `src/lib/nip46/${file}`),
 ];
 
 const STORE_IMPORT = /from\s+["'][^"']*\/stores\//;

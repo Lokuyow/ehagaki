@@ -31,11 +31,15 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 | `nip49` | NIP-49（ncryptsec）の判定、パラメーターの読み取り、暗号化と復号の `Nip49Codec`。`createInlineNip49Codec` は同じスレッドで scrypt を動かす |
 | `passkeyUnlock` | パスキー（WebAuthn PRF）で秘密鍵を包んで保存する仕組み。WebAuthn と WebCrypto は `PasskeyUnlockEnvironment` として渡す |
 | `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す |
-| `storageKeys` | 秘密鍵とパスキーの記録を保存するキー |
+| `storageKeys` | 秘密鍵、パスキーの記録、NIP-46 のセッションを保存するキー |
+| `relayUrl` | 外部の入力のリレー URL の検証と正規化、サービス終了した relay の一覧 |
+| `nip46Service` | NIP-46（bunker:// と nostrconnect://）の入口 `Nip46Service`。プロトコルの処理（`nip46/nip46Runtime`）は最初の接続のときに読み込む。アプリ名などは `clientMetadata`、保存するクライアント鍵の守り方は `clientKeyProtection` で渡す |
+| `nip46/*` | NIP-46 の部品（権限、リレー、セッションの保存、クライアント鍵の暗号化など）。構成は [NIP-46 の構成](../../docs/AUTH_ARCHITECTURE.md#nip-46-の構成) |
+| `nip46ErrorMessages` | NIP-46 が投げるエラーの文言。画面側の翻訳と共有する |
 
 ## 依存
 
-`nostr-tools` を peerDependency にしています。使う側の1つだけを使います。
+`nostr-tools` と `ipaddr.js` を peerDependencies にしています。使う側の1つだけを使います。
 
 ## テスト
 

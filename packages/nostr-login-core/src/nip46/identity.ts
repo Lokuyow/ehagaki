@@ -2,7 +2,7 @@
  * NIP-46 identity checks: reading the user public key from the remote signer
  * and the `connect` handshake used to re-verify a saved session.
  */
-import { isLowerHex64 } from '../utils/nostrHexUtils';
+import { isLowerHex64 } from '../hex';
 import { BunkerSigner } from 'nostr-tools/nip46';
 import { SimplePool } from 'nostr-tools/pool';
 import { withTimeout, logNip46PhaseDuration } from './logging';

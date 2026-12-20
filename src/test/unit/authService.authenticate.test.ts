@@ -8,8 +8,7 @@ import { AuthService } from '../../lib/authService';
 import { createMockAccountManager, createMockDependencies, createMockNip07Dependencies, createMockParentClientSession } from './authServiceTestUtils';
 import { expectConsoleCallsNotToContain } from '../logAssertions';
 import { AccountManager } from '../../lib/accountManager';
-import { getNip46SessionStorageKey } from '../../lib/authStorageKeys';
-import { getNsecStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
+import { getNip46SessionStorageKey, getNsecStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { STORAGE_KEYS } from '../../lib/constants';
 
 describe('AuthService.authenticateWithPublicKey', () => {
@@ -297,7 +296,7 @@ describe('AuthService.authenticateWithNsec', () => {
         const accountManager = new AccountManager({ localStorage: storage, console: deps.console });
         accountManager.addAccount(pubkeyHex, 'nip46');
         storage.setItem(getNip46SessionStorageKey(pubkeyHex), 'session');
-        const { Nip46Service } = await import('../../lib/nip46Service');
+        const { Nip46Service } = await import('@ehagaki/nostr-login-core/nip46Service');
         vi.mocked(Nip46Service.clearSession).mockImplementation((targetStorage, targetPubkey) => {
             targetStorage.removeItem(getNip46SessionStorageKey(targetPubkey));
         });
@@ -525,7 +524,7 @@ describe('AuthService.authenticateWithNip07', () => {
         storage.setItem(STORAGE_KEYS.NOSTR_PROFILE + pubkeyHex, 'profile');
         storage.setItem(STORAGE_KEYS.NOSTR_RELAYS + pubkeyHex, 'relays');
         const { nip46Service } = await import('../../lib/appNip46Service');
-        const { Nip46Service } = await import('../../lib/nip46Service');
+        const { Nip46Service } = await import('@ehagaki/nostr-login-core/nip46Service');
         vi.mocked(Nip46Service.clearSession).mockImplementation((targetStorage, targetPubkey) => {
             targetStorage.removeItem(getNip46SessionStorageKey(targetPubkey));
         });
@@ -555,7 +554,7 @@ describe('AuthService.authenticateWithNip07', () => {
         const accountManager = new AccountManager({ localStorage: storage, console: deps.console });
         accountManager.addAccount(pubkeyHex, 'nip46');
         const { nip46Service } = await import('../../lib/appNip46Service');
-        const { Nip46Service } = await import('../../lib/nip46Service');
+        const { Nip46Service } = await import('@ehagaki/nostr-login-core/nip46Service');
         vi.mocked(nip46Service.disconnect).mockRejectedValueOnce(new Error('disconnect failed'));
         vi.mocked(Nip46Service.clearSession).mockImplementationOnce(() => {
             throw new Error('storage failed');

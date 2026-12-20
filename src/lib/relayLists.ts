@@ -12,10 +12,5 @@ export const FALLBACK_RELAYS = [
     "wss://x.kojira.io/",
 ];
 
-// サービス終了を確認した relay。追加時は正規化済みのルート URL をここで管理する。
-export const DECOMMISSIONED_RELAYS = [
-    "wss://relay.damus.io/",
-    "wss://relay.nostr.band/",
-    "wss://nrelay.c-stellar.net/",
-    "wss://nrelay-jp.c-stellar.net/",
-] as const;
+// サービス終了を確認した relay の一覧（DECOMMISSIONED_RELAYS）は、外部の入力の検証と一緒に
+// @ehagaki/nostr-login-core/relayUrl にある。

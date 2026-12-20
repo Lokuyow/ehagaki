@@ -1,6 +1,6 @@
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 
-import { expectConsoleCallsNotToContain } from '../logAssertions';
+import { expectConsoleCallsNotToContain } from './support';
 
 const mockPool = {
     ensureRelay: vi.fn().mockResolvedValue({}),
@@ -44,7 +44,7 @@ vi.mock('nostr-tools/pool', () => ({
 vi.mock('nostr-tools/utils', () => ({
     bytesToHex: vi.fn(() => 'a'.repeat(64)),
     hexToBytes: vi.fn(() => new Uint8Array(32)),
-    // relayConfigUtils imports normalizeURL from this subpath.
+    // relayUrl imports normalizeURL from this subpath.
     normalizeURL: vi.fn((url: string) => url),
 }));
 
@@ -69,7 +69,7 @@ class FakeWebSocket extends EventTarget {
 }
 
 describe('NIP-46 WebSocket logging', () => {
-    let Nip46Service: typeof import('../../lib/nip46Service').Nip46Service;
+    let Nip46Service: typeof import('@ehagaki/nostr-login-core/nip46Service').Nip46Service;
     let webSocketImplementation: new (
         url: string | URL,
         protocols?: string | string[],
@@ -77,7 +77,7 @@ describe('NIP-46 WebSocket logging', () => {
 
     beforeAll(async () => {
         vi.stubGlobal('WebSocket', FakeWebSocket);
-        ({ Nip46Service } = await import('../../lib/nip46Service'));
+        ({ Nip46Service } = await import('@ehagaki/nostr-login-core/nip46Service'));
     });
 
     afterAll(() => {

@@ -1,11 +1,10 @@
 import { NIP46_ERROR_MESSAGES } from './nip46ErrorMessages';
-import type { Nip46SessionData } from './types';
 import { NIP46_NOSTRCONNECT_TIMEOUT_MS } from './nip46/constants';
 import type { Nip46ClientMetadata } from './nip46/identity';
 import type { Nip46Runtime } from './nip46/nip46Runtime';
 import type { Nip46SignerAdapter } from './nip46/signerAdapter';
 import { clearNip46Session, loadNip46Session } from './nip46/sessionStorage';
-import type { Nip46PendingNostrConnectSession, Nip46ServiceOptions } from './nip46/types';
+import type { Nip46PendingNostrConnectSession, Nip46ServiceOptions, Nip46SessionData } from './nip46/types';
 import type { Nip46ClientKeyProtection } from './nip46/clientKeyProtection';
 
 export const BUNKER_REGEX = /^bunker:\/\/([0-9a-f]{64})\??([?\/\w:.=&%-]*)$/;

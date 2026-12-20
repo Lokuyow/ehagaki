@@ -18,3 +18,19 @@ export interface Nip46ServiceOptions {
      */
     clientKeyProtection?: Nip46ClientKeyProtection;
 }
+
+/** How the relays of a session were decided. */
+export type Nip46RelayResolution =
+    | 'signer-negotiated'
+    | 'signer-confirmed-unchanged'
+    | 'client-initial-fallback'
+    | 'client-initial-unconfirmed';
+
+/** What a saved NIP-46 session needs to reconnect. */
+export interface Nip46SessionData {
+    clientSecretKeyHex: string;
+    remoteSignerPubkey: string;
+    relays: string[];
+    userPubkey: string;
+    relayResolution?: Nip46RelayResolution;
+}

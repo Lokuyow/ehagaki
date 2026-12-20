@@ -1,17 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getNip46SessionStorageKey } from "../../lib/authStorageKeys";
+import { getNip46SessionStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
 import {
     createDeviceBoundClientKeyProtection,
     type Nip46ClientKeyProtection,
-} from "../../lib/nip46/clientKeyProtection";
+} from "@ehagaki/nostr-login-core/nip46/clientKeyProtection";
 import {
     cancelPendingNip46SessionWrites,
     clearNip46Session,
     loadNip46Session,
     writeNip46Session,
-} from "../../lib/nip46/sessionStorage";
-import type { Nip46SessionData } from "../../lib/types";
-import { MockStorage } from "../helpers";
+} from "@ehagaki/nostr-login-core/nip46/sessionStorage";
+import type { Nip46SessionData } from "@ehagaki/nostr-login-core/nip46/types";
+import { MockStorage } from "./support";
 
 const PUBKEY = "ab".repeat(32);
 const OTHER = "ef".repeat(32);

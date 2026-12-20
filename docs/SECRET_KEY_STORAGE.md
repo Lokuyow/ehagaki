@@ -102,7 +102,7 @@ nostr-tools の `nip49.encrypt` / `decrypt` は同期の scrypt を使うので�
 
 ### NIP-46 のクライアント鍵
 
-NIP-46 のクライアント鍵は、リモート署名者が許可した範囲でしか使えず、署名者の側で取り消せます。パスワードやパスキーで守ると再読み込みのたびに入力が要り、NIP-46 を使う利点が薄れます。そこで、利用者の操作は変えずに、この端末から持ち出せない鍵で暗号化して保存します（`src/lib/nip46/clientKeyProtection.ts`）。
+NIP-46 のクライアント鍵は、リモート署名者が許可した範囲でしか使えず、署名者の側で取り消せます。パスワードやパスキーで守ると再読み込みのたびに入力が要り、NIP-46 を使う利点が薄れます。そこで、利用者の操作は変えずに、この端末から持ち出せない鍵で暗号化して保存します（`packages/nostr-login-core/src/nip46/clientKeyProtection.ts`）。
 
 - **鍵**：WebCrypto で、取り出せない（`extractable: false`）AES-GCM 256 ビットの鍵を作り、専用の IndexedDB データベース `ehagaki-device-keys` に置く。eHagakiDB とは別にしたので、アプリのスキーマのバージョンとは関係しない。鍵は端末で1つで、アカウントごとには作らない。複数のタブが同時に作ったときは、先に保存されたものを使う。
 - **保存形式**：セッションの JSON の `clientSecretKeyHex` の代わりに `sealedClientSecretKey`（`version`、`iv`、`ciphertext`）を入れる。AES-GCM の追加データに用途を表す固定の文字列を入れ、ほかの値として使い回せないようにする。

@@ -13,7 +13,7 @@ import { runAppInitializationBootstrap } from '../../lib/bootstrap/appInitializa
 import { syncAccountStores } from '../../lib/bootstrap/authBootstrap';
 import { STORAGE_KEYS } from '../../lib/constants';
 import { KeyManager, PublicKeyState } from '../../lib/keyManager.svelte';
-import { BUNKER_REGEX, Nip46Service } from '../../lib/nip46Service';
+import { BUNKER_REGEX, Nip46Service } from '@ehagaki/nostr-login-core/nip46Service';
 import {
     canUseNosskey,
     nosskeySignerForSession,
@@ -87,13 +87,13 @@ describe('auth performance optimizations (Step 2)', () => {
 
         vi.resetModules();
         const runtimeLoader = vi.fn();
-        vi.doMock('../../lib/nip46/nip46Runtime', () => {
+        vi.doMock('@ehagaki/nostr-login-core/nip46/nip46Runtime', () => {
             runtimeLoader();
             return { Nip46Runtime: class {} };
         });
 
         try {
-            const { Nip46Service: IsolatedNip46Service } = await import('../../lib/nip46Service');
+            const { Nip46Service: IsolatedNip46Service } = await import('@ehagaki/nostr-login-core/nip46Service');
             const service = new IsolatedNip46Service({ clientMetadata: { name: 'test' } });
             service.setIdentityMismatchHandler(vi.fn());
             service.bindSessionPersistence(new MockStorage(), 'a'.repeat(64));
@@ -109,7 +109,7 @@ describe('auth performance optimizations (Step 2)', () => {
 
             expect(runtimeLoader).not.toHaveBeenCalled();
         } finally {
-            vi.doUnmock('../../lib/nip46/nip46Runtime');
+            vi.doUnmock('@ehagaki/nostr-login-core/nip46/nip46Runtime');
             vi.resetModules();
         }
     });
@@ -121,7 +121,7 @@ describe('auth performance optimizations (Step 2)', () => {
             releaseImport = resolve;
         });
         const mockConnect = vi.fn();
-        vi.doMock('../../lib/nip46/nip46Runtime', async () => {
+        vi.doMock('@ehagaki/nostr-login-core/nip46/nip46Runtime', async () => {
             await gate;
             return {
                 Nip46Runtime: class {
@@ -134,7 +134,7 @@ describe('auth performance optimizations (Step 2)', () => {
         });
 
         try {
-            const { Nip46Service: IsolatedNip46Service } = await import('../../lib/nip46Service');
+            const { Nip46Service: IsolatedNip46Service } = await import('@ehagaki/nostr-login-core/nip46Service');
             const service = new IsolatedNip46Service({ clientMetadata: { name: 'test' } });
             const connecting = service.connect(`bunker://${'a'.repeat(64)}?relay=wss://relay.example.com`);
             await service.disconnect();
@@ -143,7 +143,7 @@ describe('auth performance optimizations (Step 2)', () => {
             await expect(connecting).rejects.toThrow();
             expect(mockConnect).not.toHaveBeenCalled();
         } finally {
-            vi.doUnmock('../../lib/nip46/nip46Runtime');
+            vi.doUnmock('@ehagaki/nostr-login-core/nip46/nip46Runtime');
             vi.resetModules();
         }
     });
