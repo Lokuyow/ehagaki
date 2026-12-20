@@ -233,7 +233,7 @@
                 { event: finalizeEvent({ kind: 7, content: '+', tags: [['p', owner], ['e', original.id]], created_at: now + 20 + index }, generateSecretKey()) },
                 { event: finalizeEvent({ kind: 6, content: '', tags: [['p', owner], ['e', original.id, relay]], created_at: now + 20 + index }, generateSecretKey()) },
             ]).flat()),
-            addZaps: async () => {
+            addZaps: async (longComments = false) => {
                 const zapService = generateSecretKey();
                 const receipt = (amountSats: number, comment: string, createdAt: number) => {
                     const request = finalizeEvent({ kind: 9734, content: comment, created_at: createdAt - 1, tags: [
@@ -244,8 +244,18 @@
                         ['description', JSON.stringify(request)],
                     ] }, zapService);
                 };
-                await notificationRepository.upsert(owner, [receipt(21, 'Zap comment one', now + 30), receipt(1000, 'Zap comment two', now + 31)]
+                await notificationRepository.upsert(owner, [receipt(21, longComments ? `Zap comment one ${'とても長いコメント'.repeat(12)}` : 'Zap comment one', now + 30),
+                    receipt(1000, longComments ? `Zap comment two ${'longcommentwithoutspaces'.repeat(6)}` : 'Zap comment two', now + 31)]
                     .map(event => ({ event, relayUrls: [relay] })));
+            },
+            addProfileZap: async () => {
+                const request = finalizeEvent({ kind: 9734, content: 'Profile zap comment', created_at: now + 34, tags: [
+                    ['relays', relay], ['p', owner], ['amount', '5000'],
+                ] }, generateSecretKey());
+                const receipt = finalizeEvent({ kind: 9735, content: '', created_at: now + 35, tags: [
+                    ['p', owner], ['P', request.pubkey], ['bolt11', `lnbc50n1${'p'.repeat(60)}`], ['description', JSON.stringify(request)],
+                ] }, generateSecretKey());
+                await notificationRepository.upsert(owner, [{ event: receipt, relayUrls: [relay] }]);
             },
             addQuotedZap: async () => {
                 const zapServiceKey = generateSecretKey(), zapServicePubkey = getPublicKey(zapServiceKey);

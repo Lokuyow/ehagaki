@@ -734,10 +734,14 @@ test('groups received zaps on one target with the total, senders and comments at
     const dialog = page.getByRole('dialog');
     const zaps = dialog.locator('.notification-entry:has(.notification-zaps)');
     await expect(zaps).toHaveCount(1);
-    await expect(zaps.locator('.zap-receipt-summary')).toHaveCount(2);
+    // One chip: bolt, total and one avatar per zap, like a reaction chip; comments follow as small chips.
+    const chip = zaps.locator('.notification-zap-chip');
+    await expect(chip).toHaveCount(1);
+    await expect(chip).toContainText('1,021 sats');
+    await expect(chip.locator('button.notification-zap-actor')).toHaveCount(2);
+    await expect(zaps.locator('.notification-zap-comment-chip')).toHaveCount(2);
     await expect(zaps.getByText('Zap comment one', { exact: true })).toBeVisible();
     await expect(zaps.getByText('Zap comment two', { exact: true })).toBeVisible();
-    await expect(zaps.locator('.notification-zaps')).toContainText('1,021 sats');
     await expect(zaps.getByText('Original notification target', { exact: true })).toHaveCount(1);
     expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('zaps-360.png') });
@@ -913,6 +917,67 @@ for (const kind of [6, 7]) for (const multiple of [false, true]) test(`actor sel
     const pointer = nip19.decode((await input.inputValue()).replace(/^nostr:/, ''));
     expect(pointer.type).toBe('nevent');
     expect(pointer.data).toMatchObject({ id: source.id, author: source.pubkey, kind });
+});
+
+for (const width of [360, 280]) test(`long zap comments stay inside the notification card at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1');
+    await page.locator('.notification-btn').waitFor({ state: 'attached' });
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addZaps(true));
+    await page.locator('.notification-btn').click();
+    const dialog = page.getByRole('dialog');
+    const entry = dialog.locator('.notification-entry:has(.notification-zaps)');
+    await expect(entry.locator('button.notification-zap-comment-chip')).toHaveCount(2);
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    const overflow = await entry.evaluate(node => {
+        const right = node.getBoundingClientRect().right;
+        return [...node.querySelectorAll('.notification-zap-comment-chip')].some(chip => chip.getBoundingClientRect().right > right + 0.5);
+    });
+    expect(overflow).toBe(false);
+    await page.screenshot({ path: info.outputPath(`zap-long-${width}.png`) });
+});
+
+for (const mode of ['profile', 'avatar', 'comment'] as const) test(`pressing a zap opens target input with the kind 9735 receipt, ${mode}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 360, height: 844 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1');
+    await page.locator('.notification-btn').waitFor({ state: 'attached' });
+    await page.evaluate(value => {
+        const api = Reflect.get(window, '__NOTIFICATIONS__');
+        return value === 'profile' ? api.addProfileZap() : api.addZaps();
+    }, mode);
+    const sources = await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').sourceEvents()) as Array<{ id: string; pubkey: string; kind: number }>;
+    await page.locator('.notification-btn').click();
+    const dialog = page.getByRole('dialog');
+    let button;
+    if (mode === 'profile') {
+        // One zap: bolt, amount, avatar and name in one pressable chip, with the comment below.
+        button = dialog.locator('button.notification-zap-chip');
+        await expect(button).toHaveCount(1);
+        await expect(button).toContainText('5 sats');
+        await expect(button).toContainText('Profile zap comment');
+        await expect(button).toContainText('プロフィールへの Zap');
+        await expect(button.locator('.notification-zap-name')).not.toBeEmpty();
+    } else if (mode === 'avatar') {
+        button = dialog.locator('.notification-zap-chip button.notification-zap-actor').first();
+    } else {
+        button = dialog.locator('button.notification-zap-comment-chip').filter({ hasText: 'Zap comment two' });
+        await expect(button).toContainText('1,000 sats');
+    }
+    await expect(button).toBeVisible();
+    // Chips keep the reaction chip's own background, not a transparent button.
+    if (mode !== 'avatar') expect(await button.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`zap-chip-${mode}.png`) });
+    const id = await button.getAttribute('data-notification-event');
+    const source = sources.find(event => event.id === id)!;
+    expect(source.kind).toBe(9735);
+    await button.focus(); await page.keyboard.press('Enter');
+    await expect(page.locator('.notification-list')).toHaveCount(0);
+    const input = page.getByLabel('イベントID・公開鍵', { exact: true });
+    await expect(input).toBeVisible();
+    const pointer = nip19.decode((await input.inputValue()).replace(/^nostr:/, ''));
+    expect(pointer.type).toBe('nevent');
+    expect(pointer.data).toMatchObject({ id: source.id, author: source.pubkey, kind: 9735 });
 });
 
 test('wraps many reaction and repost actors inside the chip at 360px', async ({ page }, info) => {
