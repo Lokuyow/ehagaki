@@ -20,7 +20,7 @@ const counters = vi.hoisted(() => ({ posts: 0, media: 0, live: 0, auth: 0,
     destinations: [] as unknown[], hold: null as Promise<void> | null }));
 vi.mock("../../stores/uploadDestinationStore.svelte", () => ({ uploadDestinationStore: { get value() { return { destinations: counters.destinations }; } } }));
 vi.mock("../../lib/upload/uploadAdapterRegistry", () => ({ getUploadAdapter: () => ({ listMediaPage: counters.list, deleteMedia: counters.remove }) }));
-vi.mock("../../lib/nostrAuthService", () => ({ NostrAuthService: class { constructor() { counters.auth++; } } }));
+vi.mock("../../lib/upload/uploadAuthService", () => ({ UploadAuthService: class { constructor() { counters.auth++; } } }));
 vi.mock("../../lib/uploadMediaImageCacheClient", () => ({ supportsUploadMediaImageCache: counters.support, evictUploadMediaImages: vi.fn(async () => true) }));
 vi.mock("dexie", async (importOriginal) => {
     const actual = await importOriginal<typeof import("dexie")>();

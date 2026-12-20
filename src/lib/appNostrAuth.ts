@@ -4,13 +4,9 @@ import { keyManager } from "./appAuthSession";
 import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey";
 import { nip46Service } from "./appNip46Service";
 import { nosskeySignerForSession } from "./nosskeyBridge.svelte";
-import {
-    createNip42Authenticator,
-    NostrAuthService,
-    type Nip42AuthenticatorOptions,
-    type NostrAuthContext,
-    type NostrAuthOperation,
-} from "./nostrAuthService";
+import { createNip42Authenticator, type Nip42AuthenticatorOptions } from "@ehagaki/nostr-login-core/nip42";
+import type { NostrAuthContext, NostrAuthOperation } from "@ehagaki/nostr-login-core/nostrAuthService";
+import { UploadAuthService } from "./upload/uploadAuthService";
 import { parentClientAuthService } from "./parentClientAuthService";
 import { authState } from "../stores/authStore.svelte";
 
@@ -27,8 +23,8 @@ export const appNostrAuthContext: NostrAuthContext = {
     },
 };
 
-export function createAppNostrAuthService(operation?: NostrAuthOperation): NostrAuthService {
-    return new NostrAuthService(appNostrAuthContext, operation);
+export function createAppNostrAuthService(operation?: NostrAuthOperation): UploadAuthService {
+    return new UploadAuthService(appNostrAuthContext, operation);
 }
 
 export function createAppNip42Authenticator(

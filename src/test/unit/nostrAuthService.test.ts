@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { NostrAuthService } from '../../lib/nostrAuthService';
+import type { UploadAuthService } from '../../lib/upload/uploadAuthService';
 import { createAppNostrAuthService, createAppNip42Authenticator } from '../../lib/appNostrAuth';
 import { createDeferred } from '../deferredTestUtils';
 import { mockAuthStoreModule } from '../mocks/storeModules';
@@ -97,7 +97,7 @@ describe('nostr-tools/nip98 インポート整合性', () => {
 // NostrAuthService.buildAuthHeader
 // =============================================================================
 describe('NostrAuthService', () => {
-    let service: NostrAuthService;
+    let service: UploadAuthService;
 
     beforeEach(() => {
         // The shared store mock starts with a placeholder pubkey; nsec cases

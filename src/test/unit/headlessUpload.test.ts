@@ -26,7 +26,7 @@ vi.mock("../../lib/fileUploadManager", () => ({
 }));
 vi.mock("../../lib/imageCompressionService", () => ({ ImageCompressionService: class {} }));
 vi.mock("../../lib/mimeTypeSupport", () => ({ MimeTypeSupport: class {} }));
-vi.mock("../../lib/nostrAuthService", () => ({ NostrAuthService: class {} }));
+vi.mock("../../lib/upload/uploadAuthService", () => ({ UploadAuthService: class {} }));
 vi.mock("../../lib/videoCompression/videoCompressionService", () => ({ VideoCompressionService: class {} }));
 vi.mock("../../lib/appStorage", () => ({ getAppStorage: () => window.localStorage }));
 vi.mock("../../lib/upload/resolveCurrentUploadDestination", () => ({

@@ -30,7 +30,7 @@ vi.mock("../../lib/fileUploadManager", () => ({ FileUploadManager: fileUploadMan
 vi.mock("../../lib/imageCompressionService", () => ({ ImageCompressionService: imageCompressionServiceMock }));
 vi.mock("../../lib/videoCompression/videoCompressionService", () => ({ VideoCompressionService: videoCompressionServiceMock }));
 vi.mock("../../lib/mimeTypeSupport", () => ({ MimeTypeSupport: vi.fn() }));
-vi.mock("../../lib/nostrAuthService", () => ({ NostrAuthService: vi.fn() }));
+vi.mock("../../lib/upload/uploadAuthService", () => ({ UploadAuthService: vi.fn() }));
 vi.mock("../../stores/uploadStore.svelte", () => ({
     setImageCompressionService: vi.fn(),
     setVideoCompressionService: vi.fn(),

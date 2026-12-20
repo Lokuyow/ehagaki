@@ -1,9 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
-import { seckeySigner } from "@rx-nostr/crypto";
-import { generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools/pure";
-import { createNip42Authenticator, NostrAuthService, type NostrAuthContext } from "../../lib/nostrAuthService";
+import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools/pure";
+import { hexToBytes } from "nostr-tools/utils";
+import { createNip42Authenticator, validateAuthEvent } from "@ehagaki/nostr-login-core/nip42";
+import { NostrAuthService, type NostrAuthContext } from "@ehagaki/nostr-login-core/nostrAuthService";
+import type { SessionAuthSnapshot } from "@ehagaki/nostr-login-core/session";
 import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
-import type { AuthState } from "../../lib/types";
+
+/** A minimal signer for a hex secret key, as a client would pass it. */
+function secretKeySigner(secretKey: string) {
+    const bytes = hexToBytes(secretKey);
+    return {
+        getPublicKey: async () => getPublicKey(bytes),
+        signEvent: async (template: Parameters<typeof finalizeEvent>[0]) => finalizeEvent(template, bytes),
+    };
+}
 
 /**
  * NostrAuthService built from its own context only, the way another client
@@ -13,16 +23,11 @@ function createContext() {
     const secretKeyBytes = generateSecretKey();
     const secretKey = Buffer.from(secretKeyBytes).toString("hex");
     const pubkey = getPublicKey(secretKeyBytes);
-    const state: { value: AuthState } = {
+    const state: { value: SessionAuthSnapshot } = {
         value: {
             type: "nsec",
             isAuthenticated: true,
             pubkey,
-            npub: "",
-            nprofile: "",
-            isValid: true,
-            isInitialized: true,
-            isExtensionLogin: false,
         },
     };
     const getSecretKey = vi.fn((requested: string) => (requested === pubkey ? secretKey : null));
@@ -34,7 +39,7 @@ function createContext() {
             parentClient: () => null,
             nosskey: () => null,
             getSecretKey,
-            createSecretKeySigner: seckeySigner,
+            createSecretKeySigner: secretKeySigner,
         },
     };
     return { context, state, pubkey, getSecretKey };
@@ -60,6 +65,62 @@ describe("NostrAuthService with an injected context", () => {
 
         await expect(signer.signEvent({ kind: 1, created_at: 1, tags: [], content: "late" }))
             .rejects.toBeInstanceOf(AuthenticationRequiredError);
+    });
+
+    it("rejects with an AbortError once the operation is aborted", async () => {
+        const { context } = createContext();
+        const controller = new AbortController();
+        const service = new NostrAuthService(context, { signal: controller.signal });
+        const signer = await service.getEventSigner();
+
+        controller.abort();
+
+        await expect(service.getEventSigner()).rejects.toMatchObject({ name: "AbortError" });
+        await expect(signer.signEvent({ kind: 1, created_at: 1, tags: [], content: "late" }))
+            .rejects.toMatchObject({ name: "AbortError" });
+    });
+
+    it("refuses to sign for an operation bound to another account", async () => {
+        const { context, getSecretKey } = createContext();
+        const service = new NostrAuthService(context, { expectedPubkey: "f".repeat(64) });
+
+        await expect(service.getEventSigner()).rejects.toBeInstanceOf(AuthenticationRequiredError);
+        expect(getSecretKey).not.toHaveBeenCalled();
+    });
+
+    it("builds a NIP-98 header signed by the session for the URL and method", async () => {
+        const { context, pubkey } = createContext();
+        const header = await new NostrAuthService(context).buildAuthHeader("https://media.example/upload", "PUT");
+
+        expect(header.startsWith("Nostr ")).toBe(true);
+        const event = JSON.parse(atob(header.slice("Nostr ".length)));
+        expect(event).toMatchObject({ kind: 27235, pubkey });
+        expect(event.tags).toEqual(expect.arrayContaining([["u", "https://media.example/upload"], ["method", "PUT"]]));
+        expect(verifyEvent(event)).toBe(true);
+    });
+});
+
+describe("validateAuthEvent", () => {
+    const relay = "wss://relay.example.com/";
+    const event = { kind: 22242, content: "", pubkey: "a".repeat(64), tags: [["relay", relay], ["challenge", "c"]] };
+
+    it("accepts an AUTH event for the relay, the challenge and the session", () => {
+        expect(() => validateAuthEvent(event, relay, "c", "a".repeat(64))).not.toThrow();
+    });
+
+    it.each([
+        ["another kind", { ...event, kind: 1 }],
+        ["content", { ...event, content: "x" }],
+        ["another relay", { ...event, tags: [["relay", "wss://other.example/"], ["challenge", "c"]] }],
+        ["another challenge", { ...event, tags: [["relay", relay], ["challenge", "d"]] }],
+        ["no tags", { ...event, tags: undefined }],
+        ["an array", [event]],
+    ])("rejects an event with %s", (_label, candidate) => {
+        expect(() => validateAuthEvent(candidate, relay, "c")).toThrow("Invalid NIP-42 authentication event");
+    });
+
+    it("rejects an AUTH event signed by another account", () => {
+        expect(() => validateAuthEvent(event, relay, "c", "b".repeat(64))).toThrow("Authentication required");
     });
 });
 

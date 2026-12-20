@@ -83,7 +83,7 @@ export function createHostOwnedUploadDependencies(
 /**
  * Placeholder validation and blurhash generation do not need a transport or
  * Nostr authentication. Keeping this small class local prevents the generic
- * FileUploadManager from constructing a NostrAuthService in Host-owned mode.
+ * FileUploadManager from constructing an UploadAuthService in Host-owned mode.
  */
 class HostOwnedMediaFileUploadManager implements FileUploadManagerInterface {
     validateImageFile(file: File): FileValidationResult {
