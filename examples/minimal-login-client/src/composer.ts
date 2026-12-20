@@ -18,7 +18,14 @@ interface HostOwnedComposerElement extends HTMLElement {
     whenReady(): Promise<void>;
 }
 
-/** Signs a kind 1 note for the session's account and sends it to the relays. */
+function throwIfAborted(signal?: AbortSignal): void {
+    if (signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
+}
+
+/**
+ * Signs a kind 1 note for the session's account and sends it to the relays.
+ * It succeeds as soon as one relay accepts the note, and fails when none does.
+ */
 export async function publishNote(
     client: LoginClient,
     pool: Pick<SimplePool, "publish">,
@@ -35,8 +42,13 @@ export async function publishNote(
         tags: output.tags,
         created_at: Math.floor(Date.now() / 1000),
     });
-    const results = await Promise.allSettled(pool.publish(relays, event));
-    if (!results.some((result) => result.status === "fulfilled")) throw new Error("publish_failed");
+    throwIfAborted(signal);
+    try {
+        await Promise.any(pool.publish(relays, event, { abort: signal }));
+    } catch {
+        throwIfAborted(signal);
+        throw new Error("publish_failed");
+    }
     return event;
 }
 

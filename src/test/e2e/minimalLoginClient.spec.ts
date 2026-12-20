@@ -58,7 +58,13 @@ test.beforeAll(async () => {
         build: { outDir: outputDirectory, emptyOutDir: true },
     });
     server = createServer(async (request, response) => {
-        const pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
+        let pathname: string;
+        try {
+            pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
+        } catch {
+            response.writeHead(400).end();
+            return;
+        }
         const file = pathname.startsWith("/lite/")
             ? await serveFile(LITE_DIRECTORY, pathname.slice("/lite/".length))
             : await serveFile(outputDirectory, pathname === "/" ? "index.html" : pathname.slice(1));

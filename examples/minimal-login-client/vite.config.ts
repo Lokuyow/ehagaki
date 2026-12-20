@@ -23,7 +23,15 @@ function serveLite(): Plugin {
         name: "minimal-login-client-lite",
         configureServer(server) {
             server.middlewares.use("/lite", async (request, response, next) => {
-                const pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
+                let pathname: string;
+                try {
+                    pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
+                } catch {
+                    // A malformed percent-encoding.
+                    response.statusCode = 400;
+                    response.end();
+                    return;
+                }
                 const filePath = normalize(join(liteDirectory, pathname));
                 if (!filePath.startsWith(liteDirectory + sep)) {
                     response.statusCode = 400;

@@ -1,7 +1,11 @@
 import { normalizeExternalRelayUrl } from "@ehagaki/nostr-login-core/relayUrl";
 
-/** Relays the example publishes to when the page URL names none. */
-export const DEFAULT_RELAYS = ["wss://relay.damus.io/", "wss://nos.lol/"];
+/**
+ * Relays the example publishes to when the page URL names none. They must
+ * pass the package's relay check (`normalizeExternalRelayUrl`), which refuses
+ * decommissioned relays.
+ */
+export const DEFAULT_RELAYS = ["wss://nos.lol/", "wss://yabu.me/"];
 
 /** What the example calls itself to the passkey manager. */
 export const CLIENT_NAME = "nostr-login-core minimal client";

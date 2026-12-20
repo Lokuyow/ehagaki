@@ -1,6 +1,7 @@
 import { nip19 } from "nostr-tools";
 import {
     derivePublicKeyFromNsec,
+    derivePublicKeyHex,
     isValidNsec,
 } from "@ehagaki/nostr-login-core/keys";
 import { KeyStorage } from "@ehagaki/nostr-login-core/keyStorage";
@@ -87,13 +88,44 @@ export function createLoginClient(options: LoginClientOptions) {
         return parsePasskeyUnlockRecord(storage.getItem(getPasskeyUnlockStorageKey(pubkey)));
     }
 
+    /** Removes the account's passkey record and lets the passkey manager know. */
+    function forgetPasskeyRecord(pubkey: string): void {
+        const record = readPasskeyRecord(pubkey);
+        if (!record) return;
+        passkeyUnlock?.forget(record);
+        try {
+            storage.removeItem(getPasskeyUnlockStorageKey(pubkey));
+        } catch (error) {
+            options.console.error("passkey record removal failed", error);
+        }
+    }
+
     /** Removes what this device keeps for the account's key. */
     function forgetSavedKey(pubkey: string): void {
         keyStorage.removeFromStorage(pubkey);
-        const record = readPasskeyRecord(pubkey);
-        if (record) {
-            passkeyUnlock?.forget(record);
-            storage.removeItem(getPasskeyUnlockStorageKey(pubkey));
+        forgetPasskeyRecord(pubkey);
+    }
+
+    /** Writes a value, so a full or blocked storage becomes an error result. */
+    function trySetItem(key: string, value: string): boolean {
+        try {
+            storage.setItem(key, value);
+            return true;
+        } catch (error) {
+            options.console.error("storage write failed", error);
+            return false;
+        }
+    }
+
+    /** The nsec's key bytes, or null for a malformed nsec or a bad checksum. */
+    function decodeNsec(nsec: string): Uint8Array | null {
+        if (!isValidNsec(nsec)) return null;
+        try {
+            const decoded = nip19.decode(nsec);
+            return decoded.type === "nsec" ? decoded.data : null;
+        } catch {
+            // isValidNsec checks the form only; nip19 also checks the bech32 checksum.
+            return null;
         }
     }
 
@@ -106,17 +138,14 @@ export function createLoginClient(options: LoginClientOptions) {
 
     async function loginWithNsec(input: string, mode: SecretKeyStorage, password = ""): Promise<LoginResult> {
         const nsec = input.trim();
-        if (!isValidNsec(nsec)) return { ok: false, error: "invalid_nsec" };
-        const pubkey = derivePublicKeyFromNsec(nsec).hex;
-        if (mode === "encrypted" && !isNip49PasswordLongEnough(password)) {
-            return { ok: false, error: "password_too_short" };
-        }
-        if (mode === "passkey" && !passkeyUnlock) return { ok: false, error: "passkey_unsupported" };
-
-        const decoded = nip19.decode(nsec);
-        if (decoded.type !== "nsec") return { ok: false, error: "invalid_nsec" };
-        const secretKey = decoded.data;
+        const secretKey = decodeNsec(nsec);
+        if (!secretKey) return { ok: false, error: "invalid_nsec" };
+        const pubkey = derivePublicKeyHex(secretKey);
         try {
+            if (mode === "encrypted" && !isNip49PasswordLongEnough(password)) {
+                return { ok: false, error: "password_too_short" };
+            }
+            if (mode === "passkey" && !passkeyUnlock) return { ok: false, error: "passkey_unsupported" };
             if (mode === "encrypted") {
                 let ncryptsec: string;
                 try {
@@ -127,10 +156,11 @@ export function createLoginClient(options: LoginClientOptions) {
                 } catch (error) {
                     return { ok: false, error: error instanceof Nip49Error ? error.code : "codec-failed" };
                 }
-                forgetSavedKey(pubkey);
                 // KeyStorage has no call for an ncryptsec: saveToStorage would
-                // also make it the in-memory key, which must be the nsec.
-                storage.setItem(getNsecStorageKey(pubkey), ncryptsec);
+                // also make it the in-memory key, which must be the nsec. The
+                // write replaces a saved nsec, so a failure keeps the old key.
+                if (!trySetItem(getNsecStorageKey(pubkey), ncryptsec)) return { ok: false, error: "storage" };
+                forgetPasskeyRecord(pubkey);
             } else if (mode === "passkey") {
                 const npub = nip19.npubEncode(pubkey);
                 const registered = await passkeyUnlock!.register({
@@ -140,12 +170,18 @@ export function createLoginClient(options: LoginClientOptions) {
                     secretKey,
                 });
                 if (!registered.ok) return { ok: false, error: registered.error };
-                forgetSavedKey(pubkey);
-                storage.setItem(getPasskeyUnlockStorageKey(pubkey), serializePasskeyUnlockRecord(registered.record));
+                const previous = readPasskeyRecord(pubkey);
+                if (!trySetItem(getPasskeyUnlockStorageKey(pubkey), serializePasskeyUnlockRecord(registered.record))) {
+                    // The new passkey protects nothing, so the passkey manager may drop it.
+                    passkeyUnlock!.forget(registered.record);
+                    return { ok: false, error: "storage" };
+                }
+                if (previous) passkeyUnlock!.forget(previous);
+                keyStorage.removeFromStorage(pubkey);
             } else if (mode === "plain") {
-                forgetSavedKey(pubkey);
                 const saved = keyStorage.saveToStorage(nsec, pubkey);
                 if (!saved.success) return { ok: false, error: "storage" };
+                forgetPasskeyRecord(pubkey);
             } else {
                 forgetSavedKey(pubkey);
             }
@@ -161,6 +197,8 @@ export function createLoginClient(options: LoginClientOptions) {
         }
         const result = await nip07.authenticate();
         if (!result.success || !result.pubkeyHex) return { ok: false, error: result.error ?? "nip07_auth_error" };
+        // An nsec from an earlier login must not stay in memory.
+        keyStorage.setCurrentSecretKey(null);
         pending = null;
         session.signIn("nip07", result.pubkeyHex);
         return { ok: true, pubkey: result.pubkeyHex };
@@ -182,6 +220,7 @@ export function createLoginClient(options: LoginClientOptions) {
                 session.signOut();
                 return { status: "failed", error: "identity_mismatch" };
             }
+            keyStorage.setCurrentSecretKey(null);
             session.signIn("nip07", pubkey);
             return { status: "restored", pubkey };
         }

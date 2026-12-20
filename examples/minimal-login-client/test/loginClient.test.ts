@@ -18,6 +18,15 @@ class MemoryStorage implements Storage {
     setItem(key: string, value: string) { this.items.set(key, value); }
 }
 
+/** A storage whose writes fail once `blocked` is set, as a full quota would. */
+class BlockedStorage extends MemoryStorage {
+    blocked = false;
+    override setItem(key: string, value: string) {
+        if (this.blocked) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+        super.setItem(key, value);
+    }
+}
+
 const PASSWORD = "correct horse battery";
 
 function account() {
@@ -138,6 +147,55 @@ describe("minimal login client", () => {
         expect(storage.getItem(SESSION_STORAGE_KEY)).toBeNull();
     });
 
+    it("refuses an nsec whose checksum is wrong instead of throwing", async () => {
+        const { nsec } = account();
+        const broken = nsec.slice(0, -1) + (nsec.endsWith("q") ? "p" : "q");
+        const client = createClient(new MemoryStorage());
+
+        await expect(client.loginWithNsec(broken, "plain")).resolves.toEqual({ ok: false, error: "invalid_nsec" });
+        expect(client.session.value.isAuthenticated).toBe(false);
+    });
+
+    it("keeps the saved nsec when the NIP-49 write fails", async () => {
+        const storage = new BlockedStorage();
+        const user = account();
+        await createClient(storage).loginWithNsec(user.nsec, "plain");
+        storage.blocked = true;
+
+        const client = createClient(storage);
+        await expect(client.loginWithNsec(user.nsec, "encrypted", PASSWORD)).resolves.toEqual({ ok: false, error: "storage" });
+        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBe(user.nsec);
+        expect(client.session.value.isAuthenticated).toBe(false);
+    });
+
+    it("lets go of a new passkey whose record could not be saved", async () => {
+        const storage = new BlockedStorage();
+        const user = account();
+        const passkeyUnlock = fakePasskey();
+        await createClient(storage).loginWithNsec(user.nsec, "plain");
+        storage.blocked = true;
+
+        const client = createClient(storage, { passkeyUnlock });
+        await expect(client.loginWithNsec(user.nsec, "passkey")).resolves.toEqual({ ok: false, error: "storage" });
+        const registered = await passkeyUnlock.register.mock.results[0]!.value;
+        expect(passkeyUnlock.forget).toHaveBeenCalledWith(registered.record);
+        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBe(user.nsec);
+        expect(storage.getItem(getPasskeyUnlockStorageKey(user.pubkey))).toBeNull();
+    });
+
+    it("signs with the extension after switching from an nsec to NIP-07", async () => {
+        const storage = new MemoryStorage();
+        const user = account();
+        const host = fakeNip07(user.key);
+        const client = createClient(storage, { nip07Host: host });
+        await client.loginWithNsec(user.nsec, "none");
+
+        await client.loginWithNip07();
+        expect(client.session.value).toMatchObject({ type: "nip07", pubkey: user.pubkey });
+        await signNote(client);
+        expect(host.nostr.signEvent).toHaveBeenCalledOnce();
+    });
+
     it("refuses passkey storage without passkey support", async () => {
         const client = createClient(new MemoryStorage());
         await expect(client.loginWithNsec(account().nsec, "passkey")).resolves.toEqual({ ok: false, error: "passkey_unsupported" });
@@ -209,7 +267,36 @@ describe("minimal login client", () => {
 
         expect(verifyEvent(event)).toBe(true);
         expect(event).toMatchObject({ kind: 1, content: "hello #nostr", tags: [["t", "nostr"]], pubkey: user.pubkey });
-        expect(publish).toHaveBeenCalledWith(["wss://relay.example/"], event);
+        expect(publish).toHaveBeenCalledWith(["wss://relay.example/"], event, { abort: undefined });
+    });
+
+    it("returns once one relay accepts, without waiting for the slow ones", async () => {
+        const user = account();
+        const client = createClient(new MemoryStorage());
+        await client.loginWithNsec(user.nsec, "none");
+        const pool = { publish: vi.fn(() => [new Promise(() => {}), Promise.resolve("ok")]) } as never;
+
+        await expect(publishNote(client, pool, ["wss://a.example/", "wss://b.example/"], {
+            content: "hello", tags: [], context: {},
+        })).resolves.toMatchObject({ kind: 1 });
+    });
+
+    it("passes the composer's abort signal on, and sends nothing once it has fired", async () => {
+        const user = account();
+        const client = createClient(new MemoryStorage());
+        await client.loginWithNsec(user.nsec, "none");
+        const publish = vi.fn(() => [Promise.resolve("ok")]);
+        const output = { content: "hello", tags: [], context: {} };
+        const controller = new AbortController();
+
+        await publishNote(client, { publish } as never, ["wss://relay.example/"], output, controller.signal);
+        expect(publish).toHaveBeenLastCalledWith(["wss://relay.example/"], expect.anything(), { abort: controller.signal });
+
+        controller.abort();
+        publish.mockClear();
+        await expect(publishNote(client, { publish } as never, ["wss://relay.example/"], output, controller.signal))
+            .rejects.toMatchObject({ name: "AbortError" });
+        expect(publish).not.toHaveBeenCalled();
     });
 
     it("fails a note no relay accepted, and one without a session", async () => {
@@ -225,6 +312,6 @@ describe("minimal login client", () => {
 
     it("reads relays from the page URL through the package's relay check", () => {
         expect(readRelays("?relay=wss://a.example&relay=https://b.example&relay=wss://a.example/")).toEqual(["wss://a.example/"]);
-        expect(readRelays("")).toEqual(["wss://relay.damus.io/", "wss://nos.lol/"]);
+        expect(readRelays("")).toEqual(["wss://nos.lol/", "wss://yabu.me/"]);
     });
 });

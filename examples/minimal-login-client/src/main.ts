@@ -46,7 +46,7 @@ function report(result: LoginResult): void {
     message.textContent = result.ok ? "" : `失敗しました：${result.error}`;
 }
 
-client.session.subscribe((session) => {
+function render(session: typeof client.session.value): void {
     if (session.isAuthenticated) {
         status.textContent = `ログイン中：${nip19.npubEncode(session.pubkey)}（${session.type}）`;
         status.dataset.pubkey = session.pubkey;
@@ -58,9 +58,20 @@ client.session.subscribe((session) => {
         delete status.dataset.method;
         if (unlockSection.hidden) show("login");
     }
-});
+}
 
-element("nsec-login").addEventListener("click", async () => {
+/** Runs a button's action and shows an unexpected failure instead of losing it. */
+function onClick(id: string, action: () => Promise<void> | void): void {
+    element(id).addEventListener("click", async () => {
+        try {
+            await action();
+        } catch (error) {
+            message.textContent = `失敗しました：${error instanceof Error ? error.message : String(error)}`;
+        }
+    });
+}
+
+onClick("nsec-login", async () => {
     const mode = (document.querySelector<HTMLInputElement>('input[name="storage"]:checked')?.value ?? "plain") as SecretKeyStorage;
     const nsecInput = element<HTMLInputElement>("nsec");
     const passwordInput = element<HTMLInputElement>("password");
@@ -72,23 +83,23 @@ element("nsec-login").addEventListener("click", async () => {
     report(result);
 });
 
-element("nip07-login").addEventListener("click", async () => {
+onClick("nip07-login", async () => {
     report(await client.loginWithNip07());
 });
 
-element("unlock-password-button").addEventListener("click", async () => {
+onClick("unlock-password-button", async () => {
     const input = element<HTMLInputElement>("unlock-password");
     const result = await client.unlockWithPassword(input.value);
     if (result.ok) input.value = "";
     report(result);
 });
 
-element("unlock-passkey-button").addEventListener("click", async () => {
+onClick("unlock-passkey-button", async () => {
     report(await client.unlockWithPasskey());
 });
 
 for (const id of ["logout", "unlock-cancel"]) {
-    element(id).addEventListener("click", () => {
+    onClick(id, () => {
         client.logout();
         message.textContent = "";
         show("login");
@@ -96,7 +107,10 @@ for (const id of ["logout", "unlock-cancel"]) {
 }
 
 async function start(): Promise<void> {
+    // Every section stays hidden until the last session is restored, so a
+    // login cannot race the restore (which may wait for a NIP-07 extension).
     const restored = await client.restore();
+    client.session.subscribe(render);
     if (restored.status === "locked") {
         element("unlock-password-form").hidden = restored.unlock !== "password";
         element("unlock-passkey-button").hidden = restored.unlock !== "passkey";

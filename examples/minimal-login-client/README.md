@@ -27,7 +27,7 @@ npm run build:web-component
 npm run dev:minimal-login-client
 ```
 
-投稿先のリレーは、ページの URL の `?relay=` で指定します（複数可）。指定がなければ `wss://relay.damus.io/` と `wss://nos.lol/` に送ります。パスキーは `localhost` か https のページでしか使えません。
+投稿先のリレーは、ページの URL の `?relay=` で指定します（複数可）。指定がなければ `wss://nos.lol/` と `wss://yabu.me/` に送ります。パスキーは `localhost` か https のページでしか使えません。
 
 ## ファイル
 

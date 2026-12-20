@@ -43,13 +43,21 @@ export class SessionStore {
     signIn(method: ClientLoginMethod, pubkey: string): void {
         this.value = { type: method, isAuthenticated: true, pubkey };
         const saved: SavedSession = { version: 1, method, pubkey };
-        this.storage.setItem(SESSION_STORAGE_KEY, JSON.stringify(saved));
+        try {
+            this.storage.setItem(SESSION_STORAGE_KEY, JSON.stringify(saved));
+        } catch {
+            // A full or blocked storage keeps the session for this page only.
+        }
         this.notify();
     }
 
     signOut(): void {
         this.value = SIGNED_OUT;
-        this.storage.removeItem(SESSION_STORAGE_KEY);
+        try {
+            this.storage.removeItem(SESSION_STORAGE_KEY);
+        } catch {
+            // Nothing was saved, or the storage is blocked.
+        }
         this.notify();
     }
 
