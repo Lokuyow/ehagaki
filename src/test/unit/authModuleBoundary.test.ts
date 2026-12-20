@@ -11,7 +11,6 @@ const LOGIN_CORE_MODULES = [
     "src/lib/authService.ts",
     "src/lib/authServiceRuntime.ts",
     "src/lib/keyManager.svelte.ts",
-    "src/lib/nostrAuthService.ts",
 ];
 
 const STORE_IMPORT = /from\s+["'][^"']*\/stores\//;

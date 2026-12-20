@@ -36,10 +36,12 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 | `nip46Service` | NIP-46（bunker:// と nostrconnect://）の入口 `Nip46Service`。プロトコルの処理（`nip46/nip46Runtime`）は最初の接続のときに読み込む。アプリ名などは `clientMetadata`、保存するクライアント鍵の守り方は `clientKeyProtection` で渡す |
 | `nip46/*` | NIP-46 の部品（権限、リレー、セッションの保存、クライアント鍵の暗号化など）。構成は [NIP-46 の構成](../../docs/AUTH_ARCHITECTURE.md#nip-46-の構成) |
 | `nip46ErrorMessages` | NIP-46 が投げるエラーの文言。画面側の翻訳と共有する |
+| `nostrAuthService` | セッションでの署名と NIP-98 の認可ヘッダー `NostrAuthService`。今のセッションと方式ごとの署名者の取得処理を `NostrAuthContext` として渡す。`signal` で中断でき、`expectedPubkey` で操作をアカウントに結び付ける |
+| `nip42` | NIP-42 AUTH に答える rx-nostr の `Authenticator` を作る `createNip42Authenticator` と、AUTH イベントが relay・challenge・公開鍵に結び付いているかの確認 `validateAuthEvent`（暗号署名の `id` / `sig` は確かめないので、別に検証する）。`waitForDemand` で、リレーが認証を求めるまで署名を待てる |
 
 ## 依存
 
-`nostr-tools` と `ipaddr.js` を peerDependencies にしています。使う側の1つだけを使います。
+`nostr-tools`、`ipaddr.js`、`rx-nostr` を peerDependencies にしています。使う側の1つだけを使います。`rx-nostr` は `nip42` の `Authenticator` の型だけに使うので optional です。`nip42` を使わないなら入れなくてかまいません。
 
 ## テスト
 

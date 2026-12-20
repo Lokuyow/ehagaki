@@ -1,13 +1,17 @@
 /**
  * nostrAuthService.test.ts
  *
- * NostrAuthService の単体テスト。
+ * eHagaki の依存をつないだ状態での、アップロード認証と NIP-42 AUTH のテスト。
+ * createAppNostrAuthService() が返す UploadAuthService（NIP-98 と Blossom）と、
+ * createAppNip42Authenticator を、appNostrAuth.ts の context ごと確かめる。
  * 特に nostr-tools/nip98 の getToken API が期待通りにインポートおよび
  * 呼び出せることを検証する（アップデート時の破壊的変更検出用）。
+ * パッケージ単体の NostrAuthService と nip42 のテストは
+ * packages/nostr-login-core/test/nostrAuthService.test.ts にある。
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { NostrAuthService } from '../../lib/nostrAuthService';
+import type { UploadAuthService } from '../../lib/upload/uploadAuthService';
 import { createAppNostrAuthService, createAppNip42Authenticator } from '../../lib/appNostrAuth';
 import { createDeferred } from '../deferredTestUtils';
 import { mockAuthStoreModule } from '../mocks/storeModules';
@@ -94,10 +98,10 @@ describe('nostr-tools/nip98 インポート整合性', () => {
 });
 
 // =============================================================================
-// NostrAuthService.buildAuthHeader
+// createAppNostrAuthService (UploadAuthService)
 // =============================================================================
-describe('NostrAuthService', () => {
-    let service: NostrAuthService;
+describe('createAppNostrAuthService', () => {
+    let service: UploadAuthService;
 
     beforeEach(() => {
         // The shared store mock starts with a placeholder pubkey; nsec cases

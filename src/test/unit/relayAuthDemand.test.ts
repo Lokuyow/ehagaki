@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Subject } from "rxjs";
 import { createRxBackwardReq, createRxNostr, noopSigner, type ConnectionStatePacket, type MessagePacket, type RxNostr } from "rx-nostr";
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type EventTemplate } from "nostr-tools";
-import { createNip42Authenticator, type NostrAuthContext } from "../../lib/nostrAuthService";
+import { createNip42Authenticator } from "@ehagaki/nostr-login-core/nip42";
+import type { NostrAuthContext } from "@ehagaki/nostr-login-core/nostrAuthService";
 import {
     createRelayAuthDemandGate,
     relayAuthModeForLogin,

@@ -82,10 +82,16 @@ describe("Web Component forbidden module patterns", () => {
         }
     });
 
-    it.each(["passkeyUnlock", "nip49", "keyStorage", "nip46Service", "nip46ErrorMessages", "nip46/nip46Runtime", "nip46/relayUrls", "nip46/sessionStorage", "nip46/clientKeyProtection"].flatMap((name) => [
+    it.each(["passkeyUnlock", "nip49", "keyStorage", "nip46Service", "nip46ErrorMessages", "nip46/nip46Runtime", "nip46/relayUrls", "nip46/sessionStorage", "nip46/clientKeyProtection", "nostrAuthService", "nip42"].flatMap((name) => [
         `packages/nostr-login-core/src/${name}.ts`,
         `node_modules/@ehagaki/nostr-login-core/src/${name}.ts`,
     ]))("rejects the login core module %s from the Lite graph", (path) => {
+        for (const id of idsFor(path)) {
+            expect(isLiteForbiddenModule(id), id).toBe(true);
+        }
+    });
+
+    it.each(["src/lib/upload/uploadAuthService.ts", "src/lib/appNostrAuth.ts"])("rejects eHagaki's upload and relay authorization %s from the Lite graph", (path) => {
         for (const id of idsFor(path)) {
             expect(isLiteForbiddenModule(id), id).toBe(true);
         }
