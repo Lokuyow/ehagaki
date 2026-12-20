@@ -2,7 +2,9 @@ import type { SessionAuthSnapshot } from "@ehagaki/nostr-login-core/session";
 import { isLowerHex64 } from "@ehagaki/nostr-login-core/hex";
 
 /** The login methods this example offers. */
-export type ClientLoginMethod = "nsec" | "nip07";
+export type ClientLoginMethod = "nsec" | "nip07" | "nip46" | "nosskey";
+
+const METHODS: readonly string[] = ["nsec", "nip07", "nip46", "nosskey"] satisfies ClientLoginMethod[];
 
 /** The session saved across reloads. It holds no key. */
 export interface SavedSession {
@@ -33,8 +35,8 @@ export class SessionStore {
             const parsed: unknown = JSON.parse(this.storage.getItem(SESSION_STORAGE_KEY) ?? "null");
             if (typeof parsed !== "object" || parsed === null) return null;
             const { version, method, pubkey } = parsed as Partial<SavedSession>;
-            if (version !== 1 || (method !== "nsec" && method !== "nip07") || !isLowerHex64(pubkey)) return null;
-            return { version, method, pubkey };
+            if (version !== 1 || typeof method !== "string" || !METHODS.includes(method) || !isLowerHex64(pubkey)) return null;
+            return { version, method: method as ClientLoginMethod, pubkey };
         } catch {
             return null;
         }

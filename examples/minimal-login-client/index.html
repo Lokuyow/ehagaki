@@ -16,6 +16,12 @@
     /* The composer fills a host-applied, definite height (docs/WEB_COMPONENT.md). */
     #composer-mount { height: 320px; }
     ehagaki-composer { display: block; height: 100%; }
+    #nostrconnect-uri { word-break: break-all; font-family: monospace; font-size: 0.85em; }
+    /* The Nosskey approval covers the page while the iframe asks. */
+    #nosskey-layer { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 8px; background: rgb(0 0 0 / 0.5); }
+    #nosskey-frame { width: min(420px, 100%); height: min(560px, 80vh); }
+    #nosskey-frame iframe { width: 100%; height: 100%; border: 0; background: #fff; }
   </style>
 </head>
 <body>
@@ -38,6 +44,21 @@
       <legend>ブラウザ拡張機能（NIP-07）でログイン</legend>
       <button id="nip07-login" type="button">拡張機能でログイン</button>
     </fieldset>
+    <fieldset>
+      <legend>リモート署名（NIP-46）でログイン</legend>
+      <label>bunker:// の URL <input id="bunker-url" type="text" autocomplete="off" spellcheck="false"></label>
+      <button id="bunker-login" type="button">bunker でログイン</button>
+      <button id="nostrconnect-start" type="button">nostrconnect の URI を出す</button>
+      <div id="nostrconnect" hidden>
+        <p>署名アプリでこの URI を開いてください。</p>
+        <p id="nostrconnect-uri"></p>
+        <button id="nostrconnect-cancel" type="button">やめる</button>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Nosskey（パスキーから作る鍵）でログイン</legend>
+      <button id="nosskey-login" type="button">Nosskey でログイン</button>
+    </fieldset>
   </section>
 
   <section id="unlock" hidden>
@@ -58,6 +79,11 @@
     <h2>送信した投稿</h2>
     <ul id="published"></ul>
   </section>
+
+  <div id="nosskey-layer" role="dialog" aria-modal="true" aria-label="Nosskey の承認" hidden>
+    <div id="nosskey-frame"></div>
+    <button id="nosskey-cancel" type="button">承認をやめる</button>
+  </div>
 
   <script type="module" src="./src/main.ts"></script>
 </body>

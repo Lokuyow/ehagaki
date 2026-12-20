@@ -1,10 +1,13 @@
 import { nip19 } from "nostr-tools";
 import { SimplePool } from "nostr-tools/pool";
+import { createBrowserClientKeyProtection } from "@ehagaki/nostr-login-core/nip46/clientKeyProtection";
+import { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
 import { createInlineNip49Codec } from "@ehagaki/nostr-login-core/nip49";
+import { createNosskeyService } from "@ehagaki/nostr-login-core/nosskey/nosskeyService";
 import { createPasskeyUnlock } from "@ehagaki/nostr-login-core/passkeyUnlock";
-import { CLIENT_NAME, readRelays } from "./config";
+import { CLIENT_NAME, readNostrConnectRelays, readRelays } from "./config";
 import { mountComposer, publishNote } from "./composer";
-import { createLoginClient, type LoginResult, type SecretKeyStorage } from "./loginClient";
+import { createLoginClient, type LoginResult, type PendingNostrConnect, type SecretKeyStorage } from "./loginClient";
 
 function element<T extends HTMLElement>(id: string): T {
     const found = document.getElementById(id);
@@ -20,7 +23,30 @@ const accountSection = element("account");
 const published = element<HTMLUListElement>("published");
 
 const relays = readRelays(location.search);
+const nostrConnectRelays = readNostrConnectRelays(location.search);
 const pool = new SimplePool();
+
+const nosskeyLayer = element("nosskey-layer");
+const nosskey = createNosskeyService({
+    environment: {
+        isSecureContext,
+        publicKeyCredential: typeof PublicKeyCredential === "undefined" ? undefined : PublicKeyCredential,
+        credentials: navigator.credentials,
+    },
+    onStateChange: (state) => {
+        // The package reports what to show; the layer itself is the page's.
+        nosskeyLayer.hidden = !state.visible;
+        for (const section of document.querySelectorAll<HTMLElement>("body > :not(#nosskey-layer)")) {
+            section.inert = state.visible;
+        }
+    },
+});
+nosskey.attach(element("nosskey-frame"));
+element("nosskey-cancel").addEventListener("click", () => nosskey.dismissApproval());
+document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !nosskeyLayer.hidden) nosskey.dismissApproval();
+});
+
 const client = createLoginClient({
     storage: localStorage,
     console,
@@ -34,6 +60,12 @@ const client = createLoginClient({
         rpName: CLIENT_NAME,
     }),
     nip07Host: window,
+    nip46: new Nip46Service({
+        clientMetadata: { name: CLIENT_NAME, url: location.origin },
+        // Saved sessions keep the client key sealed with a key that stays in this browser.
+        clientKeyProtection: createBrowserClientKeyProtection(),
+    }),
+    nosskey,
 });
 
 function show(section: "login" | "unlock" | "account"): void {
@@ -71,7 +103,18 @@ function onClick(id: string, action: () => Promise<void> | void): void {
     });
 }
 
+let nostrConnect: PendingNostrConnect | null = null;
+
+/** Stops a nostrconnect:// wait, so a later answer cannot replace another login. */
+async function cancelNostrConnect(): Promise<void> {
+    const waiting = nostrConnect;
+    nostrConnect = null;
+    element("nostrconnect").hidden = true;
+    await waiting?.cancel();
+}
+
 onClick("nsec-login", async () => {
+    await cancelNostrConnect();
     const mode = (document.querySelector<HTMLInputElement>('input[name="storage"]:checked')?.value ?? "plain") as SecretKeyStorage;
     const nsecInput = element<HTMLInputElement>("nsec");
     const passwordInput = element<HTMLInputElement>("password");
@@ -84,7 +127,41 @@ onClick("nsec-login", async () => {
 });
 
 onClick("nip07-login", async () => {
+    await cancelNostrConnect();
     report(await client.loginWithNip07());
+});
+
+onClick("bunker-login", async () => {
+    await cancelNostrConnect();
+    const input = element<HTMLInputElement>("bunker-url");
+    message.textContent = "署名アプリに接続しています";
+    const result = await client.loginWithBunker(input.value);
+    if (result.ok) input.value = "";
+    report(result);
+});
+
+onClick("nostrconnect-start", async () => {
+    await cancelNostrConnect();
+    const started = await client.startNostrConnect(nostrConnectRelays);
+    if ("ok" in started) {
+        report(started);
+        return;
+    }
+    nostrConnect = started;
+    element("nostrconnect-uri").textContent = started.uri;
+    element("nostrconnect").hidden = false;
+    const result = await started.completion;
+    if (nostrConnect !== started) return;
+    nostrConnect = null;
+    element("nostrconnect").hidden = true;
+    report(result);
+});
+
+onClick("nostrconnect-cancel", cancelNostrConnect);
+
+onClick("nosskey-login", async () => {
+    await cancelNostrConnect();
+    report(await client.loginWithNosskey());
 });
 
 onClick("unlock-password-button", async () => {
