@@ -247,6 +247,15 @@
                 await notificationRepository.upsert(owner, [receipt(21, 'Zap comment one', now + 30), receipt(1000, 'Zap comment two', now + 31)]
                     .map(event => ({ event, relayUrls: [relay] })));
             },
+            addProfileZap: async () => {
+                const request = finalizeEvent({ kind: 9734, content: 'Profile zap comment', created_at: now + 34, tags: [
+                    ['relays', relay], ['p', owner], ['amount', '5000'],
+                ] }, generateSecretKey());
+                const receipt = finalizeEvent({ kind: 9735, content: '', created_at: now + 35, tags: [
+                    ['p', owner], ['P', request.pubkey], ['bolt11', `lnbc50n1${'p'.repeat(60)}`], ['description', JSON.stringify(request)],
+                ] }, generateSecretKey());
+                await notificationRepository.upsert(owner, [{ event: receipt, relayUrls: [relay] }]);
+            },
             addQuotedZap: async () => {
                 const zapServiceKey = generateSecretKey(), zapServicePubkey = getPublicKey(zapServiceKey);
                 const zapSenderKey = generateSecretKey(), zapSenderPubkey = getPublicKey(zapSenderKey);

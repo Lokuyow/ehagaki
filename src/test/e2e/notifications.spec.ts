@@ -915,6 +915,37 @@ for (const kind of [6, 7]) for (const multiple of [false, true]) test(`actor sel
     expect(pointer.data).toMatchObject({ id: source.id, author: source.pubkey, kind });
 });
 
+for (const profileZap of [false, true]) test(`pressing a zap chip opens target input with the kind 9735 receipt, profileZap=${profileZap}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 360, height: 844 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1');
+    await page.locator('.notification-btn').waitFor({ state: 'attached' });
+    await page.evaluate(value => {
+        const api = Reflect.get(window, '__NOTIFICATIONS__');
+        return value ? api.addProfileZap() : api.addZaps();
+    }, profileZap);
+    const sources = await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').sourceEvents()) as Array<{ id: string; pubkey: string; kind: number }>;
+    await page.locator('.notification-btn').click();
+    const dialog = page.getByRole('dialog');
+    const chips = dialog.locator('button.notification-zap-chip');
+    await expect(chips).toHaveCount(profileZap ? 1 : 2);
+    const chip = profileZap ? chips.first() : chips.filter({ hasText: 'Zap comment two' });
+    await expect(chip).toContainText(profileZap ? 'Profile zap comment' : '1,000 sats');
+    // The chip has the reaction chip's own background, not a transparent button.
+    expect(await chip.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`zap-chip-${profileZap}.png`) });
+    const id = await chip.getAttribute('data-notification-event');
+    const source = sources.find(event => event.id === id)!;
+    expect(source.kind).toBe(9735);
+    await chip.focus(); await page.keyboard.press('Enter');
+    await expect(page.locator('.notification-list')).toHaveCount(0);
+    const input = page.getByLabel('イベントID・公開鍵', { exact: true });
+    await expect(input).toBeVisible();
+    const pointer = nip19.decode((await input.inputValue()).replace(/^nostr:/, ''));
+    expect(pointer.type).toBe('nevent');
+    expect(pointer.data).toMatchObject({ id: source.id, author: source.pubkey, kind: 9735 });
+});
+
 test('wraps many reaction and repost actors inside the chip at 360px', async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 844 });
     await page.goto('post-history-dialog-playwright.html?notifications=1');

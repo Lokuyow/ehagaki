@@ -468,7 +468,11 @@
                                 </p>
                             {/if}
                             {#each group.zaps as zap (zap.eventId)}
-                                <ZapReceiptSummary event={zap.event} {rxNostr} relayHints={zap.relayUrls} showRecipient={false} verifySigner={false} />
+                                <!-- Like a reaction chip: pressing puts this receipt into the target dialog. -->
+                                <button type="button" class="notification-zap-chip post-preview-reaction-chip" data-notification-event={zap.eventId}
+                                    onclick={() => openNotificationTarget(zap.eventId)}>
+                                    <ZapReceiptSummary event={zap.event} {rxNostr} relayHints={zap.relayUrls} showRecipient={false} verifySigner={false} />
+                                </button>
                             {/each}
                         </div>
                     {/if}
@@ -594,5 +598,10 @@
     .notification-zaps { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
     .notification-zap-total { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; padding-inline-start: 6px; font-weight: 600; }
     .notification-zap-count { color: var(--text-muted); font-weight: 400; }
+    /* Same background and rounding as the reaction chip; the comment wraps inside it. */
+    .notification-zap-chip { flex-direction: column; align-items: stretch; align-self: flex-start; gap: 0; height: auto; max-width: 100%; min-width: 0;
+        padding: 5px 12px 5px 6px; border: 0; font: inherit; text-align: start; cursor: pointer; }
+    .notification-zap-chip :global(.zap-receipt-summary) { padding-inline-start: 0; }
+    .notification-zap-chip :global(.zap-receipt-icon) { --svg: var(--accent-color); }
     .notification-zap-icon { --svg: var(--accent-color); mask-image: url('/icons/bolt_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg'); }
 </style>
