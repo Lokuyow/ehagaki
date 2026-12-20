@@ -1,7 +1,7 @@
 import { KeyManager, PublicKeyState } from './keyManager.svelte';
 import type { AuthSessionSetter } from '@ehagaki/nostr-login-core/authSessionSink';
 import type { AuthServiceDependencies, PublicKeyData } from './types';
-import { Nip07AuthService } from './nip07AuthService';
+import { Nip07AuthService } from '@ehagaki/nostr-login-core/nip07AuthService';
 import type { Nip46Service } from '@ehagaki/nostr-login-core/nip46Service';
 import type { ParentClientAuthService } from './parentClientAuthService';
 import type { Nip49Codec } from '@ehagaki/nostr-login-core/nip49';

@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { Nip07AuthService } from '../../lib/nip07AuthService';
-import { createMockConsole, type MockConsole } from '../helpers';
+import { Nip07AuthService, type Nip07Host } from '../src/nip07AuthService';
+import { createMockConsole, type MockConsole } from './support';
 
-// nip07-awaiterをモック（AuthService経由で使われる場合のデフォルト値）
+// nip07-awaiterをモック（waitNostrFn を渡さないテストで注入を待たない）
 vi.mock('nip07-awaiter', () => ({
     waitNostr: vi.fn().mockResolvedValue(undefined),
     getNostr: vi.fn().mockReturnValue(undefined),
@@ -11,8 +11,8 @@ vi.mock('nip07-awaiter', () => ({
 
 // --- Nip07AuthService テスト ---
 
-function createMockWindow(nostr?: any): Window {
-    return { nostr } as any;
+function createMockWindow(nostr?: any): Nip07Host {
+    return { nostr };
 }
 
 describe('Nip07AuthService', () => {
@@ -139,6 +139,51 @@ describe('Nip07AuthService', () => {
             const result = await service.waitForExtension(200);
             expect(result).toBe(true);
             expect(mockWaitNostr).toHaveBeenCalledWith(200);
+        });
+
+        it('awaiterが例外を投げた場合はfalseを返し、利用不可のままにする', async () => {
+            const mockWaitNostr = vi.fn().mockRejectedValue(new Error('window is not defined'));
+            const service = new Nip07AuthService(createMockWindow(), mockConsole, mockWaitNostr);
+
+            await expect(service.waitForExtension(50)).resolves.toBe(false);
+            expect(service.isAvailable()).toBe(false);
+        });
+    });
+
+    describe('既定のhost', () => {
+        const globals = globalThis as { nostr?: unknown };
+        let previousNostr: unknown;
+        let hadNostr: boolean;
+
+        beforeEach(() => {
+            hadNostr = 'nostr' in globals;
+            previousNostr = globals.nostr;
+        });
+
+        afterEach(() => {
+            if (hadNostr) {
+                globals.nostr = previousNostr;
+            } else {
+                delete globals.nostr;
+            }
+        });
+
+        it('引数を省略するとglobalThis.nostrを構築時に捕捉する', async () => {
+            const signedEvent = { id: 'id', pubkey: 'ab'.repeat(32), created_at: 0, kind: 1, tags: [], content: '', sig: 'sig' };
+            const signEvent = vi.fn().mockResolvedValue(signedEvent);
+            globals.nostr = { getPublicKey: vi.fn().mockResolvedValue('ab'.repeat(32)), signEvent };
+
+            const service = new Nip07AuthService();
+
+            expect(service.isAvailable()).toBe(true);
+            await expect(service.authenticate()).resolves.toMatchObject({ success: true, pubkeyHex: 'ab'.repeat(32) });
+            await expect(service.signEvent({ kind: 1, content: '', created_at: 0, tags: [] })).resolves.toBe(signedEvent);
+        });
+
+        it('globalThis.nostrがなければ利用不可になる', () => {
+            delete globals.nostr;
+
+            expect(new Nip07AuthService().isAvailable()).toBe(false);
         });
     });
 
@@ -305,98 +350,5 @@ describe('Nip07AuthService', () => {
 
             expect(result).toBe(signedEvent);
         });
-    });
-});
-
-// --- AuthService NIP-07認証テスト ---
-
-vi.mock('../../lib/appNip46Service', () => ({
-    nip46Service: {
-        connect: vi.fn(),
-        reconnect: vi.fn(),
-        disconnect: vi.fn().mockResolvedValue(undefined),
-        isConnected: vi.fn().mockReturnValue(false),
-        getSigner: vi.fn().mockReturnValue(null),
-        getUserPubkey: vi.fn().mockReturnValue(null),
-        saveSession: vi.fn(),
-    },
-}));
-
-vi.mock('@ehagaki/nostr-login-core/nip46Service', () => ({
-    Nip46Service: {
-        loadSession: vi.fn().mockResolvedValue(null),
-        clearSession: vi.fn(),
-    },
-    BUNKER_REGEX: /^bunker:\/\/[0-9a-f]{64}\??[?\/\w:.=&%-]*$/,
-}));
-
-import { AuthService } from '../../lib/authService';
-import { MockStorage, MockKeyManager } from '../helpers';
-import { createMockAuthSessionSink } from './authServiceTestUtils';
-
-describe('AuthService NIP-07認証', () => {
-    let mockSetNip07Auth: ReturnType<typeof vi.fn<(pubkey: string, npub: string, nprofile: string) => void>>;
-    let mockConsole: Console;
-
-    beforeEach(() => {
-        mockSetNip07Auth = vi.fn<(pubkey: string, npub: string, nprofile: string) => void>();
-        mockConsole = createMockConsole();
-    });
-
-    function createAuthServiceWithWindow(windowObj: any): AuthService {
-        return new AuthService({
-            session: createMockAuthSessionSink(),
-            nip46Service: {} as never,
-            parentClientAuthService: {} as never,
-            keyManager: new MockKeyManager() as any,
-            localStorage: new MockStorage(),
-            serviceWorkerEnabled: true,
-            localNsecAuthEnabled: true,
-            publicKeyAuthEnabled: true,
-            window: windowObj,
-            navigator: {} as Navigator,
-            console: mockConsole,
-            setNsecAuth: vi.fn(),
-            setNip07Auth: mockSetNip07Auth,
-            setNip46Auth: vi.fn(),
-        });
-    }
-
-    it('NIP-07が利用不可の場合にエラーを返す', async () => {
-        const authService = createAuthServiceWithWindow(createMockWindow() as any);
-        const result = await authService.authenticateWithNip07();
-
-        expect(result.success).toBe(false);
-        expect(result.error).toBe('nip07_not_available');
-        expect(mockSetNip07Auth).not.toHaveBeenCalled();
-    });
-
-    it('NIP-07が利用可能な場合に認証に成功する', async () => {
-        const testPubkeyHex = 'b'.repeat(64);
-        const authService = createAuthServiceWithWindow(createMockWindow({
-            getPublicKey: vi.fn().mockResolvedValue(testPubkeyHex),
-            signEvent: vi.fn(),
-        }) as any);
-
-        const result = await authService.authenticateWithNip07();
-
-        expect(result.success).toBe(true);
-        expect(result.pubkeyHex).toBe(testPubkeyHex);
-        expect(mockSetNip07Auth).toHaveBeenCalledWith(
-            testPubkeyHex,
-            expect.stringMatching(/^npub1/),
-            expect.stringMatching(/^nprofile1/)
-        );
-    });
-
-    it('isNip07Availableが正しくチェックする', () => {
-        const noAuth = createAuthServiceWithWindow(createMockWindow() as any);
-        expect(noAuth.isNip07Available()).toBe(false);
-
-        const withAuth = createAuthServiceWithWindow(createMockWindow({
-            getPublicKey: vi.fn(),
-            signEvent: vi.fn(),
-        }) as any);
-        expect(withAuth.isNip07Available()).toBe(true);
     });
 });

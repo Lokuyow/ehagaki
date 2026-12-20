@@ -1,13 +1,33 @@
-import { nip19 } from "nostr-tools";
-import type { EventTemplate } from "nostr-tools";
+import type { Event, EventTemplate } from "nostr-tools";
 import { waitNostr } from "nip07-awaiter";
-import type { AuthResult, NostrEvent, PublicKeyData } from "./types";
-import { isHex64 } from "./utils/nostrHexUtils";
+import { isHex64 } from "./hex";
+import { createPublicKeyFormats, type PublicKeyData } from "./keys";
 
-type Nip07Extension = {
+/** The part of a NIP-07 extension (`window.nostr`) the service uses. */
+export interface Nip07Extension {
     getPublicKey: () => Promise<string>;
-    signEvent: (event: EventTemplate) => Promise<NostrEvent>;
-};
+    signEvent: (event: EventTemplate) => Promise<Event>;
+}
+
+/**
+ * Where the NIP-07 extension is injected: the browser's `window` in a page.
+ *
+ * Only the check when the service is constructed reads it. The default
+ * `waitForExtension` waits through `nip07-awaiter`, which watches the
+ * browser's `window.nostr`; pass `waitNostrFn` to wait somewhere else.
+ */
+export interface Nip07Host {
+    nostr?: unknown;
+}
+
+/** The result of reading the account from the extension. */
+export interface Nip07AuthResult {
+    success: boolean;
+    /** `nip07_not_available`, `nip07_no_pubkey`, `nip07_invalid_pubkey` or `nip07_auth_error`. */
+    error?: string;
+    pubkeyHex?: string;
+    pubkeyData?: PublicKeyData;
+}
 
 // --- NIP-07（ブラウザ拡張機能）認証サービス ---
 
@@ -28,8 +48,8 @@ export class Nip07AuthService {
     ) => Promise<Nip07Extension | undefined>;
 
     constructor(
-        private windowObj: Window = typeof window !== 'undefined' ? window : {} as Window,
-        private console: Console = typeof window !== 'undefined' ? window.console : {} as Console,
+        private windowObj: Nip07Host = globalThis as Nip07Host,
+        private console: Pick<Console, "error"> = globalThis.console,
         waitNostrFn?: (
             timeout: number,
             options?: { signal?: AbortSignal },
@@ -58,6 +78,8 @@ export class Nip07AuthService {
     /**
      * window.nostrが利用可能になるまでnip07-awaiterで待機し、見つかり次第capturedNostrを更新する。
      * nos2x等のdocument_endで注入される拡張機能にも対応。
+     * 既定ではコンストラクターの host ではなくブラウザの window.nostr を待つ。
+     * 別の場所を待つときは waitNostrFn を渡す。
      */
     async waitForExtension(
         maxWaitMs: number = 3000,
@@ -85,7 +107,7 @@ export class Nip07AuthService {
      */
     async authenticate(
         options: { timeoutMs?: number } = {},
-    ): Promise<AuthResult & { pubkeyData?: PublicKeyData }> {
+    ): Promise<Nip07AuthResult> {
         const nostr = this.capturedNostr;
         if (!nostr) {
             return { success: false, error: 'nip07_not_available' };
@@ -119,8 +141,7 @@ export class Nip07AuthService {
             }
             const pubkeyHex = rawPubkey.toLowerCase();
 
-            const npub = nip19.npubEncode(pubkeyHex);
-            const nprofile = nip19.nprofileEncode({ pubkey: pubkeyHex, relays: [] });
+            const { npub, nprofile } = createPublicKeyFormats(pubkeyHex);
 
             return {
                 success: true,
@@ -142,7 +163,7 @@ export class Nip07AuthService {
     /**
      * NIP-07経由でイベントに署名
      */
-    async signEvent(event: EventTemplate): Promise<NostrEvent> {
+    async signEvent(event: EventTemplate): Promise<Event> {
         const nostr = this.capturedNostr;
         if (!nostr) {
             throw new Error('NIP-07 extension is not available');

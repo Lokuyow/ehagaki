@@ -5,7 +5,7 @@ import { restoreManagedSessionAccount } from './authManagedSessionRestoreUtils';
 import { Nip46Service as Nip46Storage } from '@ehagaki/nostr-login-core/nip46Service';
 import { ParentClientAuthService as ParentClientStorage } from './parentClientAuthService';
 import type { PublicKeyState } from './keyManager.svelte';
-import type { Nip07AuthService } from './nip07AuthService';
+import type { Nip07AuthService } from '@ehagaki/nostr-login-core/nip07AuthService';
 import type { Nip46Service } from '@ehagaki/nostr-login-core/nip46Service';
 import type { PublicKeyData, StoredAccount } from './types';
 import type { ParentClientAuthService } from './parentClientAuthService';

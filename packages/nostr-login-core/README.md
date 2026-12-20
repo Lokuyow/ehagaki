@@ -24,7 +24,7 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 | `sessionLiveness` | 処理の途中でセッションが変わっていないかの確認 |
 | `signedEventResult` | 署名者が返したイベントが、頼んだ内容とセッションの公開鍵に合っているかの検証 |
 | `keys` | nsec の形式の確認と、公開鍵（hex / npub / nprofile）の導出 |
-| `hex` | 64 文字の小文字の 16 進数（NIP-01 の id と公開鍵の形）の判定 `isLowerHex64` |
+| `hex` | 64 文字の 16 進数の判定。小文字だけ（NIP-01 の id と公開鍵の形）の `isLowerHex64` と、大文字も許す `isHex64` |
 | `session` | パッケージが読む認証状態の型 `SessionAuthSnapshot` |
 | `authSessionSink` | ログインで決まったセッションを書き込む先の型 |
 | `storedSecretKey` | 保存した秘密鍵の読み出し結果と保存方式の型 |
@@ -33,6 +33,7 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 | `passkeyUnlock` | パスキー（WebAuthn PRF）で秘密鍵を包んで保存する仕組み。WebAuthn と WebCrypto は `PasskeyUnlockEnvironment` として渡す |
 | `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す |
 | `storageKeys` | 秘密鍵、パスキーの記録、NIP-46 のセッションを保存するキー |
+| `nip07AuthService` | NIP-07（ブラウザ拡張機能）の `Nip07AuthService`。拡張機能の注入を `nip07-awaiter` で待ち、公開鍵（64 文字の 16 進数だけ）の読み取りと署名をする。拡張機能を探す場所（ページでは `window`）を `Nip07Host` として渡す |
 | `relayUrl` | 外部の入力のリレー URL の検証と正規化、サービス終了した relay の一覧 |
 | `nip46Service` | NIP-46（bunker:// と nostrconnect://）の入口 `Nip46Service`。プロトコルの処理（`nip46/nip46Runtime`）は最初の接続のときに読み込む。アプリ名などは `clientMetadata`、保存するクライアント鍵の守り方は `clientKeyProtection` で渡す |
 | `nip46/*` | NIP-46 の部品（権限、リレー、セッションの保存、クライアント鍵の暗号化など）。構成は [NIP-46 の構成](../../docs/AUTH_ARCHITECTURE.md#nip-46-の構成) |
@@ -46,7 +47,7 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 
 ## 使う側が渡すもの
 
-パッケージは使う側の store を読まず、保存先の `Storage` も自分では選びません。必要なものは使う側が渡します。例外は、iframe の中かどうかと、ローカルネットワークへの接続の許可の判定（`nip46/relayUrls`）と、ブラウザの IndexedDB と WebCrypto を使う既定の `createBrowserClientKeyProtection` で、これらは `globalThis` から読みます。
+パッケージは使う側の store を読まず、保存先の `Storage` も自分では選びません。必要なものは使う側が渡します。例外は、iframe の中かどうかと、ローカルネットワークへの接続の許可の判定（`nip46/relayUrls`）と、ブラウザの IndexedDB と WebCrypto を使う既定の `createBrowserClientKeyProtection` と、`Nip07AuthService` の既定の `Nip07Host` で、これらは `globalThis` から読みます。
 
 | モジュール | 渡すもの | eHagaki で渡している所 |
 | --- | --- | --- |
@@ -54,6 +55,7 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 | `nostrAuthService`、`nip42` | `NostrAuthContext`：今のセッション（`authState`）と `signerProviders`。`NostrAuthService` には操作ごとに `signal` と `expectedPubkey`、`createNip42Authenticator` には `waitForDemand` も渡せる | `src/lib/appNostrAuth.ts` |
 | `sessionSecretKey` | `SessionSecretKeySource`：メモリ上の nsec と、保存した nsec の読み出し | `src/lib/appNostrAuth.ts`、投稿系のサービス（`keyManager` を渡す） |
 | `keyStorage` | `new KeyStorage(storage, console, secretKeyStore)`：保存先の `Storage`、ログの出力先、メモリ上の鍵の置き場 | `src/lib/keyManager.svelte.ts` |
+| `nip07AuthService` | `new Nip07AuthService(host, console, waitNostrFn)`：拡張機能を探す場所（`Nip07Host`。省略すると `globalThis`）、ログの出力先、注入を待つ処理。`host` を見るのは構築したときの確認だけで、`waitForExtension` は既定では `nip07-awaiter` でブラウザの `window.nostr` を待つ。別の場所を待つときは `waitNostrFn` を渡す | `src/lib/authServiceRuntime.ts`（`window` を渡す） |
 | `passkeyUnlock` | `createPasskeyUnlock(env)` の `PasskeyUnlockEnvironment`：`navigator.credentials`、`crypto`、`PublicKeyCredential`、安全なコンテキストか、`rpId`（ページのホスト名）と `rpName` | `src/lib/appAuthService.ts` |
 | `nip49` | 暗号化と復号の `Nip49Codec`。`createInlineNip49Codec` は呼び出し元のスレッドで scrypt を動かす。Worker で動かす実装は使う側が用意する | `src/lib/appNip49Codec.ts`（Worker は `src/lib/nip49Worker.ts`） |
 | `nip46Service` | `new Nip46Service({ clientMetadata, clientKeyProtection })`：リモートサイナーに名乗るアプリ名、URL、アイコンと、保存するクライアント鍵の守り方。`bindSessionPersistence(storage, pubkey)` でセッションの保存先 | `src/lib/appNip46Service.ts`（`clientKeyProtection` は `nip46/clientKeyProtection` の `createBrowserClientKeyProtection`）。保存先は `src/lib/authRestoreUtils.ts` が渡す |
@@ -70,7 +72,7 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 
 ## 依存
 
-`nostr-tools`、`ipaddr.js`、`rx-nostr` を peerDependencies にしています。使う側の1つだけを使います。`rx-nostr` は `nip42` の `Authenticator` の型だけに使うので optional です。`nip42` を使わないなら入れなくてかまいません。
+`nostr-tools`、`ipaddr.js`、`rx-nostr`、`nip07-awaiter` を peerDependencies にしています。使う側の1つだけを使います。`nip07-awaiter` は `nip07AuthService` が拡張機能の注入を待つのに使います。`rx-nostr` は `nip42` の `Authenticator` の型だけに使うので optional です。`nip42` を使わないなら入れなくてかまいません。
 
 ## テスト
 
