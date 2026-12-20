@@ -1,13 +1,27 @@
 import { nip19 } from "nostr-tools";
-import type { EventTemplate } from "nostr-tools";
+import type { Event, EventTemplate } from "nostr-tools";
 import { waitNostr } from "nip07-awaiter";
-import type { AuthResult, NostrEvent, PublicKeyData } from "./types";
-import { isHex64 } from "./utils/nostrHexUtils";
+import { isHex64 } from "./hex";
+import type { PublicKeyData } from "./keys";
 
 type Nip07Extension = {
     getPublicKey: () => Promise<string>;
-    signEvent: (event: EventTemplate) => Promise<NostrEvent>;
+    signEvent: (event: EventTemplate) => Promise<Event>;
 };
+
+/** Where the NIP-07 extension is injected: the browser's `window` in a page. */
+export interface Nip07Host {
+    nostr?: unknown;
+}
+
+/** The result of reading the account from the extension. */
+export interface Nip07AuthResult {
+    success: boolean;
+    /** `nip07_not_available`, `nip07_no_pubkey`, `nip07_invalid_pubkey` or `nip07_auth_error`. */
+    error?: string;
+    pubkeyHex?: string;
+    pubkeyData?: PublicKeyData;
+}
 
 // --- NIP-07（ブラウザ拡張機能）認証サービス ---
 
@@ -28,8 +42,8 @@ export class Nip07AuthService {
     ) => Promise<Nip07Extension | undefined>;
 
     constructor(
-        private windowObj: Window = typeof window !== 'undefined' ? window : {} as Window,
-        private console: Console = typeof window !== 'undefined' ? window.console : {} as Console,
+        private windowObj: Nip07Host = globalThis as Nip07Host,
+        private console: Pick<Console, "error"> = globalThis.console,
         waitNostrFn?: (
             timeout: number,
             options?: { signal?: AbortSignal },
@@ -85,7 +99,7 @@ export class Nip07AuthService {
      */
     async authenticate(
         options: { timeoutMs?: number } = {},
-    ): Promise<AuthResult & { pubkeyData?: PublicKeyData }> {
+    ): Promise<Nip07AuthResult> {
         const nostr = this.capturedNostr;
         if (!nostr) {
             return { success: false, error: 'nip07_not_available' };
@@ -142,7 +156,7 @@ export class Nip07AuthService {
     /**
      * NIP-07経由でイベントに署名
      */
-    async signEvent(event: EventTemplate): Promise<NostrEvent> {
+    async signEvent(event: EventTemplate): Promise<Event> {
         const nostr = this.capturedNostr;
         if (!nostr) {
             throw new Error('NIP-07 extension is not available');

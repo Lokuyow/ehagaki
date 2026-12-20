@@ -15,7 +15,7 @@ import { resolveNip07AutoLoginSession } from '../../lib/bootstrap/nip07AutoLogin
 import { getNsecStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { STORAGE_KEYS } from '../../lib/constants';
 import { runAppInitializationBootstrap } from '../../lib/bootstrap/appInitializationBootstrap';
-import { Nip07AuthService } from '../../lib/nip07AuthService';
+import { Nip07AuthService } from '@ehagaki/nostr-login-core/nip07AuthService';
 import {
     createWebComponentStorage,
     EHAGAKI_WEB_COMPONENT_STORAGE_PREFIX,
