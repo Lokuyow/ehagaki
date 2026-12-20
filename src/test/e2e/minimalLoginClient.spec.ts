@@ -450,7 +450,7 @@ test("Nosskey asks in its iframe, signs there and comes back after a reload with
     await page.exposeFunction("__minimalClientNosskeyPubkey", () => user.pubkey);
     // nosskey.app is replaced with a page that speaks the same postMessage
     // protocol (nosskey-iframe); whether the real one serves this origin is
-    // left to a manual check (FINDINGS.md).
+    // left to a manual check (docs/AUTH_ARCHITECTURE.md).
     await page.route("https://nosskey.app/**", (route) => {
         frames++;
         return route.fulfill({ contentType: "text/html", body: `
