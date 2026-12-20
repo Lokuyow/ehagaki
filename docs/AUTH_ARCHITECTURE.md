@@ -23,7 +23,7 @@ eHagaki のログイン処理を、将来ほかの Nostr クライアントで�
 | nsec（秘密鍵） | `src/lib/keyManager.svelte.ts`, `packages/nostr-login-core/src/keyStorage.ts`, `packages/nostr-login-core/src/nip49.ts`, `src/lib/appNip49Codec.ts`, `packages/nostr-login-core/src/passkeyUnlock.ts`, `src/lib/legacyNsecMigration.ts` | Web Component では使えない（`localNsecAuthEnabled`）。保存とロック解除は[秘密鍵の保存方式の設計](SECRET_KEY_STORAGE.md) |
 | NIP-07（拡張機能） | `packages/nostr-login-core/src/nip07AuthService.ts`, `src/lib/delayedNip07Recovery.ts`, `src/lib/bootstrap/nip07AutoLoginBootstrap.ts` | `nip07-awaiter` で注入を待つ。拡張機能の検出、公開鍵の読み取り、署名はパッケージ、起動時の自動ログインと遅れて注入されたときの復元は eHagaki |
 | NIP-46（bunker / nostrconnect） | `packages/nostr-login-core/src/nip46Service.ts`, `packages/nostr-login-core/src/nip46/`, `src/lib/appNip46Service.ts`, `src/lib/nip46AuthFlowCoordinator.ts` | 通信は nostr-tools の `BunkerSigner`。再接続、復元、権限の扱いはパッケージ側の処理。`nip46/` の内訳は[NIP-46 の構成](#nip-46-の構成) |
-| Nosskey（パスキー） | `src/lib/nosskeyBridge.svelte.ts`, `src/lib/nosskeyService.svelte.ts`, `src/lib/nosskeyErrors.ts` | 単体版と PWA のみ。アプリは `nosskeyBridge.svelte.ts` だけを読み込み、サービスと承認画面は最初の要求のときに読み込む |
+| Nosskey（パスキー） | `packages/nostr-login-core/src/nosskey/nosskeyService.ts`, `packages/nostr-login-core/src/nosskey/nosskeyErrors.ts`, `src/lib/nosskeyBridge.svelte.ts`, `src/lib/appNosskeyService.svelte.ts` | 単体版と PWA のみ。アプリは `nosskeyBridge.svelte.ts` だけを読み込み、サービス（`appNosskeyService.svelte.ts` とパッケージの `nosskeyService.ts`、`nosskey-iframe`）と承認画面は最初の要求のときに読み込む。iframe とのやり取り、承認の待ち行列、取り消しはパッケージ、画面の状態、モーダルの扱い、使えるかの判定は eHagaki |
 | npub（読み取り専用） | `src/lib/authService.ts`, `src/lib/utils/nostrUtils.ts` の `parsePublicKeyLogin` | 署名者を持たない |
 | parentClient | `src/lib/parentClientAuthService.ts`, `src/lib/parentClientAuthCoordinator.ts` | iframe 埋め込み専用。[親クライアント連携ログイン](IFRAME_EMBEDDING.md#3-親クライアント連携ログイン) |
 
@@ -105,7 +105,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 アプリ固有の処理は、ログイン、ログアウト、復元のときに呼ばれるフックとして共通部品の外に出します。
 
-上の表は目標です。今パッケージ（[共通部品のパッケージ](#共通部品のパッケージ)）にあるのは、署名者の型と選択、セッションの生存確認、署名結果の検証、鍵の導出と nsec の照合、秘密鍵の保存（NIP-49、パスキー）、NIP-07、NIP-46、NIP-42 の署名、NIP-98 の認可ヘッダーです。Nosskey、npub の処理、アカウント一覧（`accountManager.ts`）と起動時の復元（`authRestoreUtils.ts` など）、ログインの指揮役（`authService.ts`）は、まだ eHagaki にあります。
+上の表は目標です。今パッケージ（[共通部品のパッケージ](#共通部品のパッケージ)）にあるのは、署名者の型と選択、セッションの生存確認、署名結果の検証、鍵の導出と nsec の照合、秘密鍵の保存（NIP-49、パスキー）、NIP-07、NIP-46、Nosskey（UI を除く）、NIP-42 の署名、NIP-98 の認可ヘッダーです。npub の処理、アカウント一覧（`accountManager.ts`）と起動時の復元（`authRestoreUtils.ts` など）、ログインの指揮役（`authService.ts`）は、まだ eHagaki にあります。
 
 ## 参考にする既存ライブラリ
 
@@ -124,7 +124,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 - ビルドはしません。`exports` は `src/*.ts` を直接指し、eHagaki の Vite、Vitest、svelte-check がソースのまま読みます。npm に公開するときにビルドを足します。
 - import はモジュールごとのサブパスです（例：`@ehagaki/nostr-login-core/sessionSigner`）。入口を1つにまとめないので、遅延読み込みと Lite の依存の検査がモジュール単位で効きます。
-- パッケージのソースが import してよいのは、パッケージ内のファイルと `peerDependencies`（今は `nostr-tools`、`ipaddr.js`、`rx-nostr`、`nip07-awaiter`）だけです。`rx-nostr` は NIP-42 の `Authenticator` の型だけを使うので、`peerDependenciesMeta` で optional にしています。eHagaki の `src/`、Svelte のルーン、`window` を使わないことは `packages/nostr-login-core/test/packageBoundary.test.ts` で確かめています。
+- パッケージのソースが import してよいのは、パッケージ内のファイルと `peerDependencies`（今は `nostr-tools`、`ipaddr.js`、`rx-nostr`、`nip07-awaiter`、`nosskey-iframe`）だけです。`rx-nostr` は NIP-42 の `Authenticator` の型だけを使うので、`peerDependenciesMeta` で optional にしています。eHagaki の `src/`、Svelte のルーン、`window` を使わないことは `packages/nostr-login-core/test/packageBoundary.test.ts` で確かめています。
 - テストは `packages/nostr-login-core/test/` に置き、ルートの `npm test` で一緒に走ります。
 - 認証状態の型は、パッケージが読む部分だけを `SessionAuthSnapshot`（`session.ts`）として持ちます。eHagaki の `AuthState` はこれを含むので、そのまま渡せます。
 - 16 進数の判定（`src/lib/utils/nostrHexUtils.ts`）や npub の表示（`toNpub`）のように、アプリ全体で使う小さな関数は eHagaki に残します。投稿や表示のコードがログインのパッケージに依存しないようにするためです。パッケージが使う判定（`isLowerHex64`、`isHex64`）は、同じものをパッケージの `hex.ts` に置いています。
@@ -154,13 +154,14 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 2. **監査と改善**
    - 秘密鍵と NIP-46 のクライアント鍵の保存方式を見直す。秘密鍵は、ncryptsec の入力、この端末に保存しない選択、NIP-49 で暗号化した保存を加える設計を [秘密鍵の保存方式の設計](SECRET_KEY_STORAGE.md) にまとめた。NIP-46 のクライアント鍵は、この端末だけにある鍵で暗号化して保存するようにした（[NIP-46 のクライアント鍵](SECRET_KEY_STORAGE.md#nip-46-のクライアント鍵)）。
    - ~~nsec の秘密鍵の照合をそろえる。~~ 投稿、削除要求、リアクション、リポスト、アップロード認証、NIP-42 AUTH のすべてで `readSessionSecretKey` を使うようにした。
-   - ~~NIP-46 と Nosskey の処理を、使うときに読み込むようにする。~~ NIP-46 は `Nip46Runtime`（[NIP-46 の構成](#nip-46-の構成)）、Nosskey は `nosskeyService.svelte.ts` と承認画面を、最初に使うときに読み込むようにした。
+   - ~~NIP-46 と Nosskey の処理を、使うときに読み込むようにする。~~ NIP-46 は `Nip46Runtime`（[NIP-46 の構成](#nip-46-の構成)）、Nosskey はサービス（今は `appNosskeyService.svelte.ts` とパッケージの `nosskey/nosskeyService.ts`）と承認画面を、最初に使うときに読み込むようにした。
 3. **パッケージ化（済み）**：~~npm workspaces を導入し、同じリポジトリの `packages/` に共通部品を移す。~~ `authService.ts` より下の層を `@ehagaki/nostr-login-core` に移した。npm への公開は API が固まってから（[共通部品のパッケージ](#共通部品のパッケージ)）。
    - 署名者の選択、セッションの生存確認、署名結果の検証、nsec の照合、鍵の導出、認証状態を書き込む型を `packages/nostr-login-core/` に移した。
    - NIP-49（`nip49.ts`）、パスキーでの鍵の保護（`passkeyUnlock.ts`）、秘密鍵の保存（`keyStorage.ts` の `KeyStorage`）と保存キー（`storageKeys.ts`）を移した。NIP-49 を Worker で動かす部分（`appNip49Codec.ts`、`nip49Worker.ts`）と、Svelte の状態を持つ `KeyManager` は eHagaki に残した。
    - NIP-46（`nip46Service.ts`、`nip46/`、`nip46ErrorMessages.ts`）と、NIP-46 の保存キー、外部の入力のリレー URL の検証（`relayUrl.ts`）を移した。インスタンスと eHagaki のメタデータ（`appNip46Service.ts`）、接続の画面の流れ（`nip46AuthFlowCoordinator.ts` など）は eHagaki に残した。
    - NIP-42 の署名（`nip42.ts`）と、セッションでの署名と NIP-98 の `NostrAuthService`（`nostrAuthService.ts`）を移した。Blossom の認可ヘッダー（`upload/uploadAuthService.ts`）と、依存をつなぐ所（`appNostrAuth.ts`）は eHagaki に残した。
    - 手順 4 の準備として、NIP-07（`nip07AuthService.ts`）を移した。起動時の自動ログイン（`bootstrap/nip07AutoLoginBootstrap.ts`）と、遅れて注入されたときの復元（`delayedNip07Recovery.ts`）は eHagaki に残した。
+   - Nosskey の UI 以外（`nosskey/nosskeyService.ts`、`nosskey/nosskeyErrors.ts`）を移した。インスタンスと画面の状態（`appNosskeyService.svelte.ts`）、使えるかの判定と遅延読み込み（`nosskeyBridge.svelte.ts`）、承認画面とお知らせのコンポーネントは eHagaki に残した。
    - `authService.ts`（ログインの指揮役）を移すかは未決（[未決：`authService.ts` を移すか](#未決authservicets-を移すか)）。
 4. **検証**：eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。
 5. **必要になったら**：NIP-55（Amber）などの方式の追加や、ログイン用の Web Component を作る。

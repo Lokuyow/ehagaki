@@ -34,6 +34,8 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 | `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す |
 | `storageKeys` | 秘密鍵、パスキーの記録、NIP-46 のセッションを保存するキー |
 | `nip07AuthService` | NIP-07（ブラウザ拡張機能）の `Nip07AuthService`。拡張機能の注入を `nip07-awaiter` で待ち、公開鍵（64 文字の 16 進数だけ）の読み取りと署名をする。拡張機能を探す場所（ページでは `window`）を `Nip07Host` として渡す |
+| `nosskey/nosskeyService` | Nosskey（nosskey.app のパスキー署名）の `createNosskeyService`。承認の iframe（`nosskey-iframe`。最初の要求のときに読み込む）を開き、公開鍵の読み取りと署名を1件ずつ順に頼む。承認の取り消し（`dismissApproval`）、署名結果の検証、エラーの分類をする。画面はもたず、表示の状態は `onStateChange` などのコールバックで知らせる |
+| `nosskey/nosskeyErrors` | Nosskey のエラー `NosskeyError` とエラーコード。`message` は `nosskey.<コード>` で、画面側の翻訳のキーに使える |
 | `relayUrl` | 外部の入力のリレー URL の検証と正規化、サービス終了した relay の一覧 |
 | `nip46Service` | NIP-46（bunker:// と nostrconnect://）の入口 `Nip46Service`。プロトコルの処理（`nip46/nip46Runtime`）は最初の接続のときに読み込む。アプリ名などは `clientMetadata`、保存するクライアント鍵の守り方は `clientKeyProtection` で渡す |
 | `nip46/*` | NIP-46 の部品（権限、リレー、セッションの保存、クライアント鍵の暗号化など）。構成は [NIP-46 の構成](../../docs/AUTH_ARCHITECTURE.md#nip-46-の構成) |
@@ -47,7 +49,7 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 
 ## 使う側が渡すもの
 
-パッケージは使う側の store を読まず、保存先の `Storage` も自分では選びません。必要なものは使う側が渡します。例外は、iframe の中かどうかと、ローカルネットワークへの接続の許可の判定（`nip46/relayUrls`）と、ブラウザの IndexedDB と WebCrypto を使う既定の `createBrowserClientKeyProtection` と、`Nip07AuthService` の既定の `Nip07Host` で、これらは `globalThis` から読みます。
+パッケージは使う側の store を読まず、保存先の `Storage` も自分では選びません。必要なものは使う側が渡します。例外は、iframe の中かどうかと、ローカルネットワークへの接続の許可の判定（`nip46/relayUrls`）と、ブラウザの IndexedDB と WebCrypto を使う既定の `createBrowserClientKeyProtection` と、`Nip07AuthService` の既定の `Nip07Host` と、`createNosskeyService` の既定の `environment` で、これらは `globalThis` から読みます。
 
 | モジュール | 渡すもの | eHagaki で渡している所 |
 | --- | --- | --- |
@@ -56,6 +58,7 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 | `sessionSecretKey` | `SessionSecretKeySource`：メモリ上の nsec と、保存した nsec の読み出し | `src/lib/appNostrAuth.ts`、投稿系のサービス（`keyManager` を渡す） |
 | `keyStorage` | `new KeyStorage(storage, console, secretKeyStore)`：保存先の `Storage`、ログの出力先、メモリ上の鍵の置き場 | `src/lib/keyManager.svelte.ts` |
 | `nip07AuthService` | `new Nip07AuthService(host, console, waitNostrFn)`：拡張機能を探す場所（`Nip07Host`。省略すると `globalThis`）、ログの出力先、注入を待つ処理。`host` を見るのは構築したときの確認だけで、`waitForExtension` は既定では `nip07-awaiter` でブラウザの `window.nostr` を待つ。別の場所を待つときは `waitNostrFn` を渡す | `src/lib/authServiceRuntime.ts`（`window` を渡す） |
+| `nosskey/nosskeyService` | `createNosskeyService(options)`：使えるかの判定（`isAvailable`。省略すると常に使える）、WebAuthn の環境（`environment`：安全なコンテキストか、`PublicKeyCredential`、`navigator.credentials`）、承認ページの URL（`iframeUrl`。省略すると `NOSSKEY_IFRAME_URL`）、表示とお知らせと状態の変化を受け取るコールバック（`onVisibilityChange`、`onNoticeChange`、`onStateChange`）。iframe を置く要素は `attach(element)` で渡す。テーマは要素の文書の `<html>` に `dark` クラスがあるかで決める | `src/lib/appNosskeyService.svelte.ts`（承認画面は `src/components/NosskeyApprovalLayer.svelte`） |
 | `passkeyUnlock` | `createPasskeyUnlock(env)` の `PasskeyUnlockEnvironment`：`navigator.credentials`、`crypto`、`PublicKeyCredential`、安全なコンテキストか、`rpId`（ページのホスト名）と `rpName` | `src/lib/appAuthService.ts` |
 | `nip49` | 暗号化と復号の `Nip49Codec`。`createInlineNip49Codec` は呼び出し元のスレッドで scrypt を動かす。Worker で動かす実装は使う側が用意する | `src/lib/appNip49Codec.ts`（Worker は `src/lib/nip49Worker.ts`） |
 | `nip46Service` | `new Nip46Service({ clientMetadata, clientKeyProtection })`：リモートサイナーに名乗るアプリ名、URL、アイコンと、保存するクライアント鍵の守り方。`bindSessionPersistence(storage, pubkey)` でセッションの保存先 | `src/lib/appNip46Service.ts`（`clientKeyProtection` は `nip46/clientKeyProtection` の `createBrowserClientKeyProtection`）。保存先は `src/lib/authRestoreUtils.ts` が渡す |
@@ -72,7 +75,7 @@ import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey
 
 ## 依存
 
-`nostr-tools`、`ipaddr.js`、`rx-nostr`、`nip07-awaiter` を peerDependencies にしています。使う側の1つだけを使います。`nip07-awaiter` は `nip07AuthService` が拡張機能の注入を待つのに使います。`rx-nostr` は `nip42` の `Authenticator` の型だけに使うので optional です。`nip42` を使わないなら入れなくてかまいません。
+`nostr-tools`、`ipaddr.js`、`rx-nostr`、`nip07-awaiter`、`nosskey-iframe` を peerDependencies にしています。使う側の1つだけを使います。`nip07-awaiter` は `nip07AuthService` が拡張機能の注入を待つのに、`nosskey-iframe` は `nosskey/nosskeyService` が承認の iframe を開くのに使います。`nosskey-iframe` は eHagaki と同じく版を固定しています（`0.2.1`）。`rx-nostr` は `nip42` の `Authenticator` の型だけに使うので optional です。`nip42` を使わないなら入れなくてかまいません。
 
 ## テスト
 

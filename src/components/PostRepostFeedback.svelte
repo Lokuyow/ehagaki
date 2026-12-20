@@ -1,6 +1,6 @@
 <script lang="ts">
     import { _ } from "svelte-i18n";
-    import { isNosskeyErrorMessage } from "../lib/nosskeyErrors";
+    import { isNosskeyErrorMessage } from "@ehagaki/nostr-login-core/nosskey/nosskeyErrors";
     import type { PostRepostResult } from "../lib/postRepostService";
     import FloatingMessage from "./FloatingMessage.svelte";
     import Button from "./Button.svelte";

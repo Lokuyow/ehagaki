@@ -1,4 +1,4 @@
-import { isNosskeyErrorMessage } from "../nosskeyErrors";
+import { isNosskeyErrorMessage } from "@ehagaki/nostr-login-core/nosskey/nosskeyErrors";
 /**
  * useBalloonMessage - バルーンメッセージ一元管理フック
  *

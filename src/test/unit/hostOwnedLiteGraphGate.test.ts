@@ -91,6 +91,24 @@ describe("Web Component forbidden module patterns", () => {
         }
     });
 
+    it.each(["nosskey/nosskeyService"].flatMap((name) => [
+        `packages/nostr-login-core/src/${name}.ts`,
+        `node_modules/@ehagaki/nostr-login-core/src/${name}.ts`,
+    ]).concat(["src/lib/appNosskeyService.svelte.ts", "node_modules/nosskey-iframe/dist/index.js"]))("rejects the Nosskey service %s from the Lite graph", (path) => {
+        for (const id of idsFor(path)) {
+            expect(isLiteForbiddenModule(id), id).toBe(true);
+        }
+    });
+
+    it("allows the Nosskey error codes, which the composer's messages use, in the Lite graph", () => {
+        for (const id of [
+            ...idsFor("packages/nostr-login-core/src/nosskey/nosskeyErrors.ts"),
+            ...idsFor("node_modules/@ehagaki/nostr-login-core/src/nosskey/nosskeyErrors.ts"),
+        ]) {
+            expect(isLiteForbiddenModule(id), id).toBe(false);
+        }
+    });
+
     it("rejects nip07-awaiter, which only NIP-07 login uses, from the Lite graph", () => {
         for (const id of idsFor("node_modules/nip07-awaiter/dist/index.mjs")) {
             expect(isLiteForbiddenModule(id), id).toBe(true);

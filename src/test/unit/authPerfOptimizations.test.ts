@@ -23,7 +23,7 @@ import {
     clearNosskeyNotice,
     registerNosskeyApprovalHost,
 } from '../../lib/nosskeyBridge.svelte';
-import { NosskeyError } from '../../lib/nosskeyErrors';
+import { NosskeyError } from '@ehagaki/nostr-login-core/nosskey/nosskeyErrors';
 import { profilesRepository } from '../../lib/storage/profilesRepository';
 import {
     accountListStore,
@@ -148,10 +148,10 @@ describe('auth performance optimizations (Step 2)', () => {
         }
     });
 
-    it('nosskeyBridge short-circuits stale calls before dynamically importing nosskeyService', async () => {
+    it('nosskeyBridge short-circuits stale calls before dynamically importing the Nosskey service', async () => {
         vi.resetModules();
         const serviceLoader = vi.fn();
-        vi.doMock('../../lib/nosskeyService.svelte', () => {
+        vi.doMock('../../lib/appNosskeyService.svelte', () => {
             serviceLoader();
             return { nosskey: {} };
         });
@@ -178,7 +178,7 @@ describe('auth performance optimizations (Step 2)', () => {
             expect(serviceLoader).not.toHaveBeenCalled();
             expect(canUseNosskey()).toBe(true);
         } finally {
-            vi.doUnmock('../../lib/nosskeyService.svelte');
+            vi.doUnmock('../../lib/appNosskeyService.svelte');
             vi.resetModules();
         }
     });

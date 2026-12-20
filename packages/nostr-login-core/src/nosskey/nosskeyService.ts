@@ -1,23 +1,57 @@
-import { appModalBarrier } from "../stores/appModalBarrier.svelte";
 import type { EventTemplate } from "nostr-tools";
 import type { NosskeyIframeClient } from "nosskey-iframe";
+import { isLowerHex64 } from "../hex";
+import { validateSignedEventResult } from "../signedEventResult";
 import { NosskeyError, type NosskeyErrorCode } from "./nosskeyErrors";
-import {
-    canUseNosskey,
-    nosskeyErrorMessage,
-    nosskeySignerForSession,
-    syncNosskeyUiState,
-} from "./nosskeyBridge.svelte";
-import { validateSignedEventResult } from "@ehagaki/nostr-login-core/signedEventResult";
-import { isLowerHex64 } from "./utils/nostrHexUtils";
 
-type Client = Pick<NosskeyIframeClient, "iframe" | "ready" | "getPublicKey" | "signEvent" | "destroy">;
-type Theme = "neutral-dark" | "neutral-light";
-type ClientFactory = (container: HTMLElement, theme: Theme) => Promise<Client>;
+/** The part of the nosskey-iframe client the service uses. */
+export type NosskeyClient = Pick<NosskeyIframeClient, "iframe" | "ready" | "getPublicKey" | "signEvent" | "destroy">;
+export type NosskeyTheme = "neutral-dark" | "neutral-light";
+export type NosskeyClientFactory = (container: HTMLElement, theme: NosskeyTheme) => Promise<NosskeyClient>;
 type IsCurrent = () => boolean;
-type NosskeyMethod = "getPublicKey" | "signEvent";
+export type NosskeyMethod = "getPublicKey" | "signEvent";
 
-const FRAME_URL = "https://nosskey.app/#/iframe";
+/** The Nosskey approval page the default client embeds. */
+export const NOSSKEY_IFRAME_URL = "https://nosskey.app/#/iframe";
+
+/** What the default client checks before it loads nosskey-iframe. */
+export interface NosskeyEnvironment {
+    isSecureContext: boolean;
+    /** The page's `PublicKeyCredential`, or `undefined` without WebAuthn. */
+    publicKeyCredential: unknown;
+    /** The page's `navigator.credentials`, or `undefined` without WebAuthn. */
+    credentials: unknown;
+}
+
+/** What the approval layer shows. */
+export interface NosskeyServiceState {
+    /** Whether the Nosskey iframe asks for an approval. */
+    visible: boolean;
+    /** Requests waiting for or in an approval. */
+    pending: number;
+    notice: NosskeyErrorCode | null;
+    theme: NosskeyTheme;
+}
+
+export interface NosskeyServiceOptions {
+    /**
+     * Makes the iframe client. The default loads nosskey-iframe on the first
+     * request and embeds `iframeUrl`.
+     */
+    createClient?: NosskeyClientFactory;
+    /** Whether Nosskey may be used here (eHagaki: the standalone app only). Default: always. */
+    isAvailable?: () => boolean;
+    /** WebAuthn support the default client requires. Default: read from `globalThis` when a request starts. */
+    environment?: NosskeyEnvironment;
+    /** The approval page for the default client. Default: `NOSSKEY_IFRAME_URL`. */
+    iframeUrl?: string;
+    /** The approval appeared or went away; a host can block its own dialogs meanwhile. */
+    onVisibilityChange?: (visible: boolean) => void;
+    /** The notice to show the user changed. */
+    onNoticeChange?: (notice: NosskeyErrorCode | null) => void;
+    /** Any field of `state` changed. Receives a copy. */
+    onStateChange?: (state: NosskeyServiceState) => void;
+}
 const READY_TIMEOUT = 15_000;
 const REQUEST_TIMEOUT = "Nosskey iframe request timed out";
 
@@ -62,25 +96,50 @@ function normalizeError(error: unknown, method?: NosskeyMethod): NosskeyError {
     return new NosskeyError("connection");
 }
 
-export { canUseNosskey, nosskeyErrorMessage, nosskeySignerForSession };
-
-async function createHostedClient(container: HTMLElement, theme: Theme): Promise<Client> {
-    if (!canUseNosskey() || !window.isSecureContext || typeof PublicKeyCredential === "undefined" || !navigator.credentials) {
-        throw new NosskeyError("unavailable");
-    }
-    const { NosskeyIframeClient } = await import("nosskey-iframe");
-    return new NosskeyIframeClient({ container, theme, iframeUrl: FRAME_URL });
+function readGlobalEnvironment(): NosskeyEnvironment {
+    const scope = globalThis as typeof globalThis & { PublicKeyCredential?: unknown };
+    return {
+        isSecureContext: scope.isSecureContext === true,
+        publicKeyCredential: scope.PublicKeyCredential,
+        credentials: scope.navigator?.credentials,
+    };
 }
 
-export function createNosskeyService(
-    createClient: ClientFactory = createHostedClient,
-    onVisibilityChange?: (visible: boolean) => void,
-    onNoticeChange?: (notice: NosskeyErrorCode | null) => void,
-) {
-    const state = $state({ visible: false, pending: 0, notice: null as NosskeyError["code"] | null, theme: "neutral-light" as Theme });
+function createHostedClientFactory(
+    isAvailable: () => boolean,
+    environment: NosskeyEnvironment | undefined,
+    iframeUrl: string,
+): NosskeyClientFactory {
+    return async (container, theme) => {
+        const env = environment ?? readGlobalEnvironment();
+        if (!isAvailable() || !env.isSecureContext || env.publicKeyCredential === undefined || !env.credentials) {
+            throw new NosskeyError("unavailable");
+        }
+        const { NosskeyIframeClient } = await import("nosskey-iframe");
+        return new NosskeyIframeClient({ container, theme, iframeUrl });
+    };
+}
+
+export type NosskeyService = ReturnType<typeof createNosskeyService>;
+
+export function createNosskeyService(options: NosskeyServiceOptions = {}) {
+    const {
+        isAvailable = () => true,
+        onVisibilityChange,
+        onNoticeChange,
+        onStateChange,
+    } = options;
+    const createClient = options.createClient
+        ?? createHostedClientFactory(isAvailable, options.environment, options.iframeUrl ?? NOSSKEY_IFRAME_URL);
+    const state: NosskeyServiceState = { visible: false, pending: 0, notice: null, theme: "neutral-light" };
+
+    function update(next: Partial<NosskeyServiceState>): void {
+        Object.assign(state, next);
+        onStateChange?.({ ...state });
+    }
     let container: HTMLElement | undefined;
-    let loading: Promise<Client> | undefined;
-    let client: Client | undefined;
+    let loading: Promise<NosskeyClient> | undefined;
+    let client: NosskeyClient | undefined;
     let observer: MutationObserver | undefined;
     let queue = Promise.resolve();
     let notifyHidden: (() => void) | undefined;
@@ -88,12 +147,12 @@ export function createNosskeyService(
     const attachWaiters = new Set<() => void>();
 
     function setVisible(visible: boolean): void {
-        state.visible = visible;
+        update({ visible });
         onVisibilityChange?.(visible);
     }
 
     function setNotice(notice: NosskeyErrorCode | null): void {
-        state.notice = notice;
+        update({ notice });
         onNoticeChange?.(notice);
     }
 
@@ -142,11 +201,11 @@ export function createNosskeyService(
         });
     }
 
-    async function initialize(generation: number): Promise<Client> {
+    async function initialize(generation: number): Promise<NosskeyClient> {
         const target = container;
         if (!target) throw new NosskeyError("unavailable");
         const theme = target.ownerDocument.documentElement.classList.contains("dark") ? "neutral-dark" : "neutral-light";
-        state.theme = theme;
+        update({ theme });
         const instance = await createClient(target, theme);
         if (container !== target || generation !== frameGeneration) {
             instance.destroy();
@@ -185,7 +244,7 @@ export function createNosskeyService(
         }
     }
 
-    function getClient(): Promise<Client> {
+    function getClient(): Promise<NosskeyClient> {
         if (!loading) {
             const attempt = initialize(frameGeneration).catch((error: unknown) => {
                 if (loading === attempt) loading = undefined;
@@ -202,8 +261,8 @@ export function createNosskeyService(
         return normalized;
     }
 
-    function request<T>(method: NosskeyMethod, isCurrent: IsCurrent, run: (instance: Client) => Promise<T>): Promise<T> {
-        state.pending++;
+    function request<T>(method: NosskeyMethod, isCurrent: IsCurrent, run: (instance: NosskeyClient) => Promise<T>): Promise<T> {
+        update({ pending: state.pending + 1 });
         const generation = frameGeneration;
         const current = () => generation === frameGeneration && isCurrent();
         const assertCurrent = () => {
@@ -220,7 +279,7 @@ export function createNosskeyService(
         }).catch((error: unknown) => {
             if (!current()) throw new NosskeyError("cancelled");
             throw report(error, method);
-        }).finally(() => { state.pending--; });
+        }).finally(() => { update({ pending: state.pending - 1 }); });
         const waitForHidden = () => {
             if (client?.iframe.style.display === "none" || !client) return;
             return new Promise<void>((resolve) => {
@@ -266,7 +325,10 @@ export function createNosskeyService(
     }
 
     return {
-        state,
+        /** The current state; not reactive. Use `onStateChange` to follow it. */
+        get state(): Readonly<NosskeyServiceState> {
+            return state;
+        },
         attach,
         waitForAttach,
         dismissApproval,
@@ -276,14 +338,3 @@ export function createNosskeyService(
         clearNotice: () => { setNotice(null); },
     };
 }
-
-export const nosskey = createNosskeyService(
-    undefined,
-    (visible) => {
-        appModalBarrier.active = visible;
-        syncNosskeyUiState({ visible });
-    },
-    (notice) => {
-        syncNosskeyUiState({ notice });
-    },
-);
