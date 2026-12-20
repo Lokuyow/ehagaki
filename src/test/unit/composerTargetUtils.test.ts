@@ -111,6 +111,8 @@ describe("composerTargetUtils", () => {
         expect(getComposerTargetActions(7, false)).toEqual(["reply", "quote", "reaction"]);
         expect(getComposerTargetActions(6, false)).toEqual(["reply", "quote", "reaction"]);
         expect(getComposerTargetActions(16, false)).toEqual(["reply", "quote", "reaction"]);
+        expect(getComposerTargetActions(1068, false)).toEqual(["reply", "quote", "reaction"]);
+        expect(getComposerTargetActions(1018, false)).toEqual([]);
     });
 
     it("Unicode文字単位でプレビューを省略する", () => {

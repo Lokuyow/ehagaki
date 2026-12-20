@@ -1365,6 +1365,33 @@ describe("ComposerTargetDialog", () => {
         expect(screen.getByRole("dialog", { name: "宛先を指定" })).toBeTruthy();
     });
 
+    it("NIP-88 アンケート（kind 1068）を表示し、返信・引用・リアクションを適用できる", async () => {
+        const onApply = vi.fn(() => false);
+        const target = resolvedTarget(1068, null, "好きな色は？", [
+            ["option", "red", "赤"], ["option", "blue", "青"], ["polltype", "singlechoice"],
+        ]);
+        render(ComposerTargetDialog, {
+            show: true,
+            onClose: vi.fn(),
+            onApply,
+            rxNostr: {} as never,
+            resolver: createResolver({ status: "resolved", target }),
+        });
+
+        await enterNote();
+
+        expect(screen.queryByText("このkindには対応していません。")).toBeNull();
+        expect(document.querySelector(".target-preview-body")?.textContent).toContain("好きな色は？");
+        expect(document.querySelector(".post-preview-poll")).toBeTruthy();
+        for (const [action, label] of [["reply", "リプライ"], ["quote", "引用"], ["reaction", "reaction.action"]] as const) {
+            await fireEvent.click(screen.getByRole("button", { name: label }));
+            expect(onApply).toHaveBeenLastCalledWith(action, expect.objectContaining({
+                kind: 1068, eventId: target.event.id, authorPubkey: target.event.pubkey,
+                event: target.event, channelQuery: null,
+            }));
+        }
+    });
+
     it("kind 42も投稿履歴と同じ返信・引用・空スロット構造を使用する", async () => {
         render(ComposerTargetDialog, {
             show: true,

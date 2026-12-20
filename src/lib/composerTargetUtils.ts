@@ -1,6 +1,7 @@
 import { nip19 } from "nostr-tools";
 import { RelayConfigUtils } from "./relayConfigUtils";
 import { parseProfilePointer, type ProfileMention } from "./profileMention";
+import { POLL_KIND } from "./tags/pollTags";
 
 export const COMPOSER_TARGET_INPUT_MAX_LENGTH = 5_000;
 export const COMPOSER_TARGET_CHANNEL_ABOUT_PREVIEW_LENGTH = 200;
@@ -102,8 +103,8 @@ export function getComposerTargetActions(
     kind: number,
     hasResolvedChannel: boolean,
 ): ComposerTargetAction[] {
-    // 9735: NIP-57 zap receipt; replies are NIP-22 comments.
-    if ([1, 6, 7, 16, 1111, 9735].includes(kind)) return ["reply", "quote", "reaction"];
+    // 9735: NIP-57 zap receipt; 1068: NIP-88 poll. Replies to both are NIP-22 comments.
+    if ([1, 6, 7, 16, 1111, 9735, POLL_KIND].includes(kind)) return ["reply", "quote", "reaction"];
     if (kind === 40) return hasResolvedChannel ? ["channel"] : [];
     if (kind === 42) {
         return hasResolvedChannel ? ["reply", "quote", "reaction"] : ["reaction"];
