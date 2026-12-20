@@ -33,6 +33,39 @@ function attachTo(service: ReturnType<typeof createNosskeyService>) {
 describe("default Nosskey client", () => {
     afterEach(() => {
         NosskeyIframeClient.mockClear();
+        vi.unstubAllGlobals();
+    });
+
+    it("reads WebAuthn support from globalThis without an environment", async () => {
+        vi.stubGlobal("isSecureContext", true);
+        vi.stubGlobal("PublicKeyCredential", function PublicKeyCredential() {});
+        vi.stubGlobal("navigator", { credentials: {} });
+        const service = createNosskeyService();
+        const dispose = attachTo(service);
+
+        await expect(service.readPublicKey(() => true)).resolves.toBe(owner);
+        expect(NosskeyIframeClient).toHaveBeenCalledOnce();
+        dispose();
+    });
+
+    it.each([
+        ["not a secure context", { isSecureContext: false }],
+        ["no PublicKeyCredential", { PublicKeyCredential: undefined }],
+        ["no credentials container", { navigator: {} }],
+    ])("refuses without an environment when globalThis has %s", async (_label, overrides) => {
+        const globals: Record<string, unknown> = {
+            isSecureContext: true,
+            PublicKeyCredential: function PublicKeyCredential() {},
+            navigator: { credentials: {} },
+            ...overrides,
+        };
+        for (const [name, value] of Object.entries(globals)) vi.stubGlobal(name, value);
+        const service = createNosskeyService();
+        const dispose = attachTo(service);
+
+        await expect(service.readPublicKey(() => true)).rejects.toMatchObject({ code: "unavailable" });
+        expect(NosskeyIframeClient).not.toHaveBeenCalled();
+        dispose();
     });
 
     it("embeds the Nosskey approval page by default", async () => {

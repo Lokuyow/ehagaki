@@ -1,14 +1,14 @@
 import type { NostrEvent } from "nosskey-iframe";
 import { describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
-import { createNosskeyService } from "../src/nosskey/nosskeyService";
+import { createNosskeyService, type NosskeyServiceState } from "../src/nosskey/nosskeyService";
 
 const ownerKey = generateSecretKey();
 const otherKey = generateSecretKey();
 const owner = getPublicKey(ownerKey);
 const template = { kind: 1, content: "test", tags: [], created_at: 1 };
 
-function setup() {
+function createFixture() {
     const container = document.createElement("div");
     const iframe = document.createElement("iframe");
     iframe.style.display = "none";
@@ -21,6 +21,11 @@ function setup() {
         destroy: vi.fn(),
     };
     const createClient = vi.fn(async () => client);
+    return { client, container, createClient };
+}
+
+function setup() {
+    const { client, container, createClient } = createFixture();
     const service = createNosskeyService({ createClient });
     const dispose = service.attach(container);
     return { client, createClient, service, dispose };
@@ -142,9 +147,9 @@ describe("Nosskey requests", () => {
 });
 
 describe("Nosskey state", () => {
-    it("reports every change of the approval state as a copy", async () => {
-        const { client, createClient } = setup();
-        const states: unknown[] = [];
+    it("reports each change of the approval state once, as a copy", async () => {
+        const { client, container, createClient } = createFixture();
+        const states: NosskeyServiceState[] = [];
         const visibility: boolean[] = [];
         const notices: unknown[] = [];
         const service = createNosskeyService({
@@ -153,30 +158,47 @@ describe("Nosskey state", () => {
             onVisibilityChange: (visible) => { visibility.push(visible); },
             onNoticeChange: (notice) => { notices.push(notice); },
         });
-        const container = client.iframe.parentElement!;
         const dispose = service.attach(container);
         container.ownerDocument.documentElement.classList.add("dark");
-        client.getPublicKey.mockImplementationOnce(async () => {
+        let answer!: (pubkey: string) => void;
+        client.getPublicKey.mockImplementationOnce(() => {
             client.iframe.style.display = "block";
-            await Promise.resolve();
-            client.iframe.style.display = "none";
-            return owner;
+            return new Promise<string>((resolve) => { answer = resolve; });
         });
 
         try {
-            await expect(service.readPublicKey(() => true)).resolves.toBe(owner);
-            await vi.waitFor(() => expect(visibility).toContain(false));
-            expect(states).toContainEqual(expect.objectContaining({ pending: 1 }));
-            expect(states).toContainEqual(expect.objectContaining({ theme: "neutral-dark" }));
-            expect(states).toContainEqual(expect.objectContaining({ visible: true }));
-            expect(states.at(-1)).toMatchObject({ pending: 0, visible: false, notice: null, theme: "neutral-dark" });
+            const initial = service.state;
+            const read = service.readPublicKey(() => true);
+            await vi.waitFor(() => expect(service.state.visible).toBe(true));
+            expect(service.state).not.toBe(initial);
+            client.iframe.style.display = "none";
+            await vi.waitFor(() => expect(service.state.visible).toBe(false));
+            answer(owner);
+            await expect(read).resolves.toBe(owner);
+
+            expect(visibility).toEqual([false, true, false]);
+            expect(states.map(({ visible, pending, theme }) => ({ visible, pending, theme }))).toEqual([
+                { visible: false, pending: 1, theme: "neutral-light" },
+                { visible: false, pending: 1, theme: "neutral-dark" },
+                { visible: true, pending: 1, theme: "neutral-dark" },
+                { visible: false, pending: 1, theme: "neutral-dark" },
+                { visible: false, pending: 0, theme: "neutral-dark" },
+            ]);
+            expect(states.every((state) => state.notice === null)).toBe(true);
             expect(states.at(-1)).not.toBe(service.state);
-            expect(visibility).toContain(true);
-            expect(notices).toContain(null);
-            expect(service.state).toMatchObject({ pending: 0, visible: false, theme: "neutral-dark" });
+            expect(states.at(-1)).toEqual(service.state);
+            expect(notices).toEqual([null]);
         } finally {
             container.ownerDocument.documentElement.classList.remove("dark");
             dispose();
         }
+    });
+
+    it("keeps the same state object while nothing changes", () => {
+        const { service, dispose } = setup();
+        const before = service.state;
+        service.clearNotice();
+        expect(service.state).toBe(before);
+        dispose();
     });
 });

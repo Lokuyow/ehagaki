@@ -39,17 +39,29 @@ export interface NosskeyServiceOptions {
      * request and embeds `iframeUrl`.
      */
     createClient?: NosskeyClientFactory;
-    /** Whether Nosskey may be used here (eHagaki: the standalone app only). Default: always. */
+    /**
+     * Whether Nosskey may be used here (eHagaki: the standalone app only).
+     * Default: always. Only the default client asks it, when it starts the
+     * iframe client; with your own `createClient`, check it there.
+     */
     isAvailable?: () => boolean;
     /** WebAuthn support the default client requires. Default: read from `globalThis` when a request starts. */
     environment?: NosskeyEnvironment;
-    /** The approval page for the default client. Default: `NOSSKEY_IFRAME_URL`. */
+    /**
+     * The approval page for the default client. Default: `NOSSKEY_IFRAME_URL`.
+     * The iframe may use the page's passkeys (WebAuthn), so pass only a
+     * Nosskey origin you trust (`https:`, or localhost while developing),
+     * never a URL a user typed.
+     */
     iframeUrl?: string;
     /** The approval appeared or went away; a host can block its own dialogs meanwhile. */
     onVisibilityChange?: (visible: boolean) => void;
     /** The notice to show the user changed. */
     onNoticeChange?: (notice: NosskeyErrorCode | null) => void;
-    /** Any field of `state` changed. Receives a copy. */
+    /**
+     * A field of `state` changed to a different value. Receives a copy. Not
+     * called when a value is set to what it already was.
+     */
     onStateChange?: (state: NosskeyServiceState) => void;
 }
 const READY_TIMEOUT = 15_000;
@@ -131,10 +143,14 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
     } = options;
     const createClient = options.createClient
         ?? createHostedClientFactory(isAvailable, options.environment, options.iframeUrl ?? NOSSKEY_IFRAME_URL);
-    const state: NosskeyServiceState = { visible: false, pending: 0, notice: null, theme: "neutral-light" };
+    let state: Readonly<NosskeyServiceState> = { visible: false, pending: 0, notice: null, theme: "neutral-light" };
 
+    /** Replaces `state` with a new object, so a snapshot can be compared by reference. */
     function update(next: Partial<NosskeyServiceState>): void {
-        Object.assign(state, next);
+        const changed = (Object.keys(next) as (keyof NosskeyServiceState)[])
+            .some((key) => next[key] !== state[key]);
+        if (!changed) return;
+        state = { ...state, ...next };
         onStateChange?.({ ...state });
     }
     let container: HTMLElement | undefined;
@@ -325,7 +341,11 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
     }
 
     return {
-        /** The current state; not reactive. Use `onStateChange` to follow it. */
+        /**
+         * The current state; not reactive. It is a new object after every
+         * change, so it can be compared by reference. Use `onStateChange` to
+         * follow it.
+         */
         get state(): Readonly<NosskeyServiceState> {
             return state;
         },
