@@ -1,20 +1,14 @@
 import type { NostrEvent } from "nosskey-iframe";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
-import { authState, clearAuthState, setAuthInitialized, setNosskeyAuth, setNsecAuth } from "../../stores/authStore.svelte";
-import { isSameAuthSession } from "@ehagaki/nostr-login-core/sessionLiveness";
-import { canUseNosskey, createNosskeyService, nosskeySignerForSession } from "../../lib/nosskeyService.svelte";
-import { configureAppRuntimeEnvironment, getAppRuntimeEnvironment } from "../../lib/appRuntimeEnvironment";
-import { NosskeyError } from "../../lib/nosskeyErrors";
-
-vi.unmock("../../stores/authStore.svelte");
+import { createNosskeyService, type NosskeyServiceState } from "../src/nosskey/nosskeyService";
 
 const ownerKey = generateSecretKey();
 const otherKey = generateSecretKey();
 const owner = getPublicKey(ownerKey);
 const template = { kind: 1, content: "test", tags: [], created_at: 1 };
 
-function setup() {
+function createFixture() {
     const container = document.createElement("div");
     const iframe = document.createElement("iframe");
     iframe.style.display = "none";
@@ -27,7 +21,12 @@ function setup() {
         destroy: vi.fn(),
     };
     const createClient = vi.fn(async () => client);
-    const service = createNosskeyService(createClient);
+    return { client, container, createClient };
+}
+
+function setup() {
+    const { client, container, createClient } = createFixture();
+    const service = createNosskeyService({ createClient });
     const dispose = service.attach(container);
     return { client, createClient, service, dispose };
 }
@@ -98,20 +97,6 @@ describe("Nosskey requests", () => {
         }
     });
 
-    it("keeps an approval valid across metadata updates and invalidates same-account re-login", () => {
-        try {
-            setNosskeyAuth(owner, "npub", "nprofile");
-            const session = authState.value;
-            setAuthInitialized();
-            expect(isSameAuthSession(authState.value, session)).toBe(true);
-            clearAuthState();
-            setNosskeyAuth(owner, "npub", "nprofile");
-            expect(isSameAuthSession(authState.value, session)).toBe(false);
-        } finally {
-            clearAuthState(false);
-        }
-    });
-
     it("releases a stuck approval and cancels requests queued on that iframe", async () => {
         const { service, client, createClient, dispose } = setup();
         client.getPublicKey.mockImplementationOnce(() => {
@@ -161,45 +146,59 @@ describe("Nosskey requests", () => {
     });
 });
 
-describe("nosskeySignerForSession", () => {
-    const initialRuntimeKind = getAppRuntimeEnvironment().runtimeKind;
+describe("Nosskey state", () => {
+    it("reports each change of the approval state once, as a copy", async () => {
+        const { client, container, createClient } = createFixture();
+        const states: NosskeyServiceState[] = [];
+        const visibility: boolean[] = [];
+        const notices: unknown[] = [];
+        const service = createNosskeyService({
+            createClient,
+            onStateChange: (state) => { states.push(state); },
+            onVisibilityChange: (visible) => { visibility.push(visible); },
+            onNoticeChange: (notice) => { notices.push(notice); },
+        });
+        const dispose = service.attach(container);
+        container.ownerDocument.documentElement.classList.add("dark");
+        let answer!: (pubkey: string) => void;
+        client.getPublicKey.mockImplementationOnce(() => {
+            client.iframe.style.display = "block";
+            return new Promise<string>((resolve) => { answer = resolve; });
+        });
 
-    afterEach(() => {
-        configureAppRuntimeEnvironment({ runtimeKind: initialRuntimeKind });
-        clearAuthState(false);
+        try {
+            const initial = service.state;
+            const read = service.readPublicKey(() => true);
+            await vi.waitFor(() => expect(service.state.visible).toBe(true));
+            expect(service.state).not.toBe(initial);
+            client.iframe.style.display = "none";
+            await vi.waitFor(() => expect(service.state.visible).toBe(false));
+            answer(owner);
+            await expect(read).resolves.toBe(owner);
+
+            expect(visibility).toEqual([false, true, false]);
+            expect(states.map(({ visible, pending, theme }) => ({ visible, pending, theme }))).toEqual([
+                { visible: false, pending: 1, theme: "neutral-light" },
+                { visible: false, pending: 1, theme: "neutral-dark" },
+                { visible: true, pending: 1, theme: "neutral-dark" },
+                { visible: false, pending: 1, theme: "neutral-dark" },
+                { visible: false, pending: 0, theme: "neutral-dark" },
+            ]);
+            expect(states.every((state) => state.notice === null)).toBe(true);
+            expect(states.at(-1)).not.toBe(service.state);
+            expect(states.at(-1)).toEqual(service.state);
+            expect(notices).toEqual([null]);
+        } finally {
+            container.ownerDocument.documentElement.classList.remove("dark");
+            dispose();
+        }
     });
 
-    it("offers a signer only for a signed-in Nosskey session", async () => {
-        configureAppRuntimeEnvironment({ runtimeKind: "standalone" });
-        expect(nosskeySignerForSession(authState)).toBeNull();
-
-        setNsecAuth(owner, "npub", "nprofile");
-        expect(nosskeySignerForSession(authState)).toBeNull();
-
-        setNosskeyAuth(owner, "npub", "nprofile");
-        const signer = nosskeySignerForSession(authState);
-        expect(signer).not.toBeNull();
-        await expect(signer!.getPublicKey()).resolves.toBe(owner);
-    });
-
-    it.each(["iframe", "web-component"] as const)("offers nothing in the %s runtime", (runtimeKind) => {
-        configureAppRuntimeEnvironment({ runtimeKind });
-        setNosskeyAuth(owner, "npub", "nprofile");
-
-        expect(canUseNosskey()).toBe(false);
-        expect(nosskeySignerForSession(authState)).toBeNull();
-    });
-
-    it("refuses to sign once the session it was made for has ended", async () => {
-        configureAppRuntimeEnvironment({ runtimeKind: "standalone" });
-        setNosskeyAuth(owner, "npub", "nprofile");
-        const signer = nosskeySignerForSession(authState)!;
-
-        clearAuthState();
-        setNosskeyAuth(owner, "npub", "nprofile");
-
-        const error = await signer.signEvent(template).catch((reason: unknown) => reason);
-        expect(error).toBeInstanceOf(NosskeyError);
-        expect((error as NosskeyError).code).toBe("cancelled");
+    it("keeps the same state object while nothing changes", () => {
+        const { service, dispose } = setup();
+        const before = service.state;
+        service.clearNotice();
+        expect(service.state).toBe(before);
+        dispose();
     });
 });

@@ -2,7 +2,7 @@
     import { Dialog } from "bits-ui";
     import { _ } from "svelte-i18n";
     import { readDialogOpener } from "../lib/dialogCloseFocus";
-    import { nosskey } from "../lib/nosskeyService.svelte";
+    import { nosskey, nosskeyApprovalState } from "../lib/appNosskeyService.svelte";
 
     let container: HTMLDivElement | undefined = $state();
     let layer: HTMLElement | null = $state(null);
@@ -14,7 +14,7 @@
 
     $effect(() => {
         const root = layer;
-        if (!nosskey.state.visible || !root) return;
+        if (!nosskeyApprovalState.visible || !root) return;
         const doc = root.ownerDocument;
         const blocked = new Set<HTMLElement>();
 
@@ -45,7 +45,7 @@
         // Bits UI calls this before unregistering the scope. Wait until it
         // releases focus and the background is interactive again.
         requestAnimationFrame(() => {
-            if (nosskey.state.visible || !root.isConnected) return;
+            if (nosskeyApprovalState.visible || !root.isConnected) return;
             const doc = root.ownerDocument;
             const dialog = doc.querySelector<HTMLElement>(
                 '[data-state="open"]:is([role="dialog"], [role="alertdialog"]):not([hidden])',
@@ -67,13 +67,13 @@
     }
 </script>
 
-<Dialog.Root open={nosskey.state.visible}>
+<Dialog.Root open={nosskeyApprovalState.visible}>
     <Dialog.Portal to={document.body}>
         <Dialog.Content
             forceMount
             bind:ref={layer}
             class="nosskey-approval-layer"
-            hidden={!nosskey.state.visible}
+            hidden={!nosskeyApprovalState.visible}
             onEscapeKeydown={(event) => {
                 event.preventDefault();
                 nosskey.dismissApproval();
@@ -88,10 +88,10 @@
                 <span class="nosskey-close-icon" aria-hidden="true"></span>
                 <span>{$_("nosskey.close_approval")}</span>
             </button>
-            <div bind:this={container} class="nosskey-approval-frame" class:dark={nosskey.state.theme === "neutral-dark"}></div>
-            {#if nosskey.state.notice === "timeout"}
+            <div bind:this={container} class="nosskey-approval-frame" class:dark={nosskeyApprovalState.theme === "neutral-dark"}></div>
+            {#if nosskeyApprovalState.notice === "timeout"}
                 <p class="nosskey-approval-status" role="status">{$_("nosskey.close_previous")}</p>
-            {:else if nosskey.state.pending > 1}
+            {:else if nosskeyApprovalState.pending > 1}
                 <p class="nosskey-approval-status" role="status">{$_("nosskey.waiting")}</p>
             {/if}
         </Dialog.Content>

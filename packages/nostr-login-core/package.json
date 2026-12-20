@@ -12,6 +12,7 @@
   "peerDependencies": {
     "ipaddr.js": "^2.5.0",
     "nip07-awaiter": "^1.1.0",
+    "nosskey-iframe": "0.2.1",
     "nostr-tools": "^2.25.2",
     "rx-nostr": "^3.7.8"
   },

@@ -4,12 +4,12 @@ import {
     NosskeyError,
     type NosskeyErrorCode,
     nosskeyErrorMessage,
-} from "./nosskeyErrors";
+} from "@ehagaki/nostr-login-core/nosskey/nosskeyErrors";
+import type { NosskeyMethod } from "@ehagaki/nostr-login-core/nosskey/nosskeyService";
 import { getAppRuntimeEnvironment } from "./appRuntimeEnvironment";
 
-type NosskeyServiceModule = typeof import("./nosskeyService.svelte");
+type NosskeyServiceModule = typeof import("./appNosskeyService.svelte");
 type NosskeyServiceInstance = NosskeyServiceModule["nosskey"];
-type NosskeyMethod = "getPublicKey" | "signEvent";
 type IsCurrent = () => boolean;
 
 export { nosskeyErrorMessage };
@@ -61,7 +61,7 @@ async function loadNosskeyService(): Promise<NosskeyServiceInstance> {
         return loadedService;
     }
     if (!servicePromise) {
-        servicePromise = import("./nosskeyService.svelte")
+        servicePromise = import("./appNosskeyService.svelte")
             .then((mod) => {
                 loadedService = mod.nosskey;
                 return mod.nosskey;
