@@ -62,6 +62,8 @@ export default defineConfig({
         // other's saved passkey records and NIP-46 sessions, which they seal
         // under different names and cannot open (README, 保存するもの).
         port: 5180,
+        // Another port would be another origin, without the saved data.
+        strictPort: true,
         fs: { allow: [repositoryRoot] },
     },
     build: { outDir: join(exampleRoot, "dist"), emptyOutDir: true },

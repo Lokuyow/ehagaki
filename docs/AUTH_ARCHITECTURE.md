@@ -209,7 +209,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ### NIP-46
 
-11. ~~**クライアント鍵の封の名前が eHagaki のもの**~~：直した。`createBrowserClientKeyProtection(names)` と `createDeviceBoundClientKeyProtection` は、IndexedDB の名前（`databaseName`）と AES-GCM の追加データ（`additionalData`）を必ず受け取る。既定の値はなく、どちらかが空なら `TypeError` で止まるので、渡し忘れたクライアントが eHagaki の名前を使ってしまうことはない。eHagaki は今までと同じ `ehagaki-device-keys` と `ehagaki:nip46-client-key:v1` を渡す（`src/lib/appKeyProtectionNames.ts`）。最小クライアントは自分の名前を渡す。
+11. ~~**クライアント鍵の封の名前が eHagaki のもの**~~：直した。`createBrowserClientKeyProtection(names)` と `createDeviceBoundClientKeyProtection` は、IndexedDB の名前（`databaseName`）と AES-GCM の追加データ（`additionalData`）を必ず受け取る。既定の値はなく、どちらかが空なら `TypeError` で止まるので、渡し忘れたクライアントが eHagaki の名前を使ってしまうことはない。eHagaki は今までと同じ `ehagaki-device-keys` と `ehagaki:nip46-client-key:v1` を渡す（`src/lib/appKeyProtectionNames.ts`）。最小クライアントは自分の名前を渡す。eHagaki の名前だった `NIP46_DEVICE_KEY_DATABASE_NAME` はパッケージから外した。
 12. **`NIP46_REQUESTED_PERMISSIONS` が eHagaki の要求**：リモート署名役に求める権限（eHagaki が署名する kind の一覧）が固定で、`Nip46Service` のオプションで変えられない。最小クライアントも nostrconnect の URI で eHagaki と同じ権限を求めている。
 13. **NIP-46 の失敗がコードでなくメッセージ**：`connect` や nostrconnect は `Error` のメッセージ（"Invalid bunker URL" など）で失敗を伝える。Nosskey は `NosskeyError` のコードを返すので、そろっていない。eHagaki は `nip46ErrorMessages` でメッセージを見分けている。
 14. **nostrconnect の既定のリレーがない**：URI に載せるリレーの候補は eHagaki のアプリ（`src/lib/nip46ConnectUiUtils.ts`）にある。最小クライアントはその 4 つを写した。
@@ -228,6 +228,10 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 21. **`nosskey-iframe` の版の固定**：`0.2.1` に固定しているので、ほかのクライアントの版とぶつかりやすい。
 22. **最初に読むバンドルの大きさ**：最小クライアントの最初の JavaScript は、nsec と NIP-07 だけで 144 KB（gzip で 50 KB）、NIP-46 と Nosskey を足して 163 KB（gzip で 56 KB）。ログインの流れをセッション管理の層に移したあとは 169 KB（gzip で 57 KB）。大半は nostr-tools。NIP-46 の本体（`nip46Runtime`、52 KB）と `nosskey-iframe` は最初に使うときに読み込まれるが、`ipaddr.js`（約 14 KB）は `Nip46Service` を使うだけで最初に読むほうに入る（`nip46Service.ts` → `nip46/sessionStorage.ts` → `nip46/relayUrls.ts`）。
 23. **ソースのまま配っている**：パッケージは `.ts` をそのまま読ませるので、使う側は TypeScript を変換できるバンドラーが要る。npm に公開するときにビルドを足す（[共通部品のパッケージ](#共通部品のパッケージ)）。
+
+### 保存のキー
+
+24. **`localStorage` のキーがクライアントで分かれない**：11 と 16 で封と鍵の導出の名前はクライアントごとになったが、保存のキー（`nostr-secret-key-<pubkey>`、`nostr-secret-key-passkey-<pubkey>`、`nostr-nip46-session-<pubkey>` など）は eHagaki のものを全員が使う。同じオリジンの 2 つのクライアントは互いの封をしたセッションとパスキーの記録を開けず、どちらかが保存し直すと上書きする。パスキーを設定し直すときは前の記録の資格情報を `forget` で知らせるので、もう一方のパスキーがパスキーの管理側で消えることもある。保存のキーの接頭辞も引数で受け取れるとよい。eHagaki は今のキーを渡す。
 
 ## この後の手順
 

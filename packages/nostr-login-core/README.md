@@ -80,7 +80,7 @@ eHagaki のログインの指揮役（複数のアカウント、アカウント
 - NIP-46 のクライアント鍵を封する鍵の IndexedDB の名前と、封をした鍵に結びつける AES-GCM の追加データ（`createBrowserClientKeyProtection` / `createDeviceBoundClientKeyProtection` の `databaseName` と `additionalData`）
 - パスキーで包む鍵を導く HKDF の `info`（`createPasskeyUnlock` の `hkdfInfo`）
 
-eHagaki は `src/lib/appKeyProtectionNames.ts` で、今までと同じ値（`ehagaki-device-keys`、`ehagaki:nip46-client-key:v1`、`ehagaki passkey unlock v1`）を渡しています。同じオリジンで別の名前を渡すクライアントは、`localStorage` のキーは eHagaki と同じでも、eHagaki が封をした NIP-46 のセッションを開けず（ないものとして扱い、消しません）、eHagaki が保存したパスキーの記録でもロックを解除できません。
+eHagaki は `src/lib/appKeyProtectionNames.ts` で、今までと同じ値（`ehagaki-device-keys`、`ehagaki:nip46-client-key:v1`、`ehagaki passkey unlock v1`）を渡しています。同じオリジンで別の名前を渡すクライアントは、`localStorage` のキーは eHagaki と同じでも、eHagaki が封をした NIP-46 のセッションを開けず（ないものとして扱い、消しません）、eHagaki が保存したパスキーの記録でもロックを解除できません。そのクライアントでログインし直したりパスキーを設定し直したりすると、同じキーにある eHagaki の記録を上書きし、eHagaki では開けなくなります。パスキーを設定し直すときは前の記録の資格情報をパスキーの管理側に `forget` で知らせるので、eHagaki のパスキーが消えることもあります。eHagaki と同じオリジンでは使わないでください（[API の問題](../../docs/AUTH_ARCHITECTURE.md#api-の問題)の 24）。
 
 ## 依存
 

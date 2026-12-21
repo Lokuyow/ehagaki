@@ -29,7 +29,7 @@ npm run build:web-component
 npm run dev:minimal-login-client
 ```
 
-開発サーバーは `http://localhost:5180/` で開きます（ポートが使われていれば次の番号）。eHagaki の開発サーバー（5173）と別のオリジンにして、保存したものが混ざらないようにしています（[保存するもの](#保存するもの)）。
+開発サーバーは `http://localhost:5180/` で開きます（ポートが使われていれば起動しません。別のポートでは別のオリジンになり、保存したものが見えないためです）。eHagaki の開発サーバー（5173）と別のオリジンにして、保存したものが混ざらないようにしています（[保存するもの](#保存するもの)）。
 
 投稿先のリレーは、ページの URL の `?relay=` で指定します（複数可）。指定がなければ `wss://nos.lol/` と `wss://yabu.me/` に送ります。nostrconnect の URI に載せるリレーは `?nip46-relay=` で指定します（指定がなければ eHagaki と同じ 4 つ）。パスキーと Nosskey は `localhost` か https のページでしか使えません。nosskey.app がこの例のオリジンを受け入れるかは確かめていません（[最小クライアントでの検証](../../docs/AUTH_ARCHITECTURE.md#最小クライアントでの検証)）。
 
