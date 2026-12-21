@@ -18,7 +18,7 @@ import { NostrAuthService, type NostrAuthContext } from "./nostrAuthService";
 import type { PasskeyUnlock, PasskeyUnlockRecord } from "./passkeyUnlock";
 import {
     readPasskeyUnlockRecord,
-    readSecretKeyStorageMode,
+    readSavedSecretKey,
     removePasskeyUnlockRecord,
     writePasskeyUnlockRecord,
 } from "./passkeyUnlockStorage";
@@ -662,35 +662,28 @@ export function createLoginSession(options: LoginSessionOptions) {
 
     function restoreNsec(pubkey: string): RestoreResult {
         if (!keyStorage) return { status: "failed", error: "nsec_unsupported" };
-        const stored = keyStorage.readStoredKey(pubkey);
-        switch (readSecretKeyStorageMode(storage, pubkey, stored)) {
+        const saved = readSavedSecretKey(storage, pubkey, keyStorage.readStoredKey(pubkey));
+        switch (saved.mode) {
             case "unavailable":
                 return { status: "failed", error: "storage" };
-            case "plain": {
-                const secretKey = stored.status === "found" ? stored.secretKey : "";
-                if (!isValidNsec(secretKey) || derivePublicKeyFromNsec(secretKey).hex !== pubkey) {
+            case "plain":
+                if (!isValidNsec(saved.secretKey) || derivePublicKeyFromNsec(saved.secretKey).hex !== pubkey) {
                     signOut();
                     return { status: "failed", error: "identity_mismatch" };
                 }
-                finishNsecLogin(secretKey, pubkey);
+                finishNsecLogin(saved.secretKey, pubkey);
                 return { status: "restored", pubkey };
-            }
             case "encrypted":
-                if (stored.status !== "encrypted") break;
-                pending = { pubkey, unlock: "password", ncryptsec: stored.ncryptsec };
+                pending = { pubkey, unlock: "password", ncryptsec: saved.ncryptsec };
                 return { status: "locked", pubkey, unlock: "password" };
-            case "passkey": {
-                const passkeyRecord = readPasskeyUnlockRecord(storage, pubkey);
-                if (!passkeyRecord) break;
-                pending = { pubkey, unlock: "passkey", record: passkeyRecord };
+            case "passkey":
+                pending = { pubkey, unlock: "passkey", record: saved.record };
                 return { status: "locked", pubkey, unlock: "passkey" };
-            }
             case "none":
-                break;
+                // The key was kept in memory only, so the session ended with the page.
+                signOut();
+                return { status: "signed-out" };
         }
-        // The key was kept in memory only, so the session ended with the page.
-        signOut();
-        return { status: "signed-out" };
     }
 
     /** Brings back the session saved before the last reload. A locked key waits for an unlock. */

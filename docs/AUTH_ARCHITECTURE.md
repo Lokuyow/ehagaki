@@ -104,7 +104,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 | 保存先の差し替え口（`appStorage.ts` を一般化したもの） | Dexie の投稿履歴やキャッシュの掃除、ログイン後の relay と profile の取得 |
 | | i18n の文言、ログイン画面の見た目、アプリ固有の設定 |
 
-アプリ固有の処理は共通部品に入れず、eHagaki の `AuthService` が共通部品のセッション管理を使い、その前後で受け持ちます（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
+アプリ固有の処理は共通部品に入れず、eHagaki の `AuthService` に残します。`AuthService` はセッション管理の層（`createLoginSession`）そのものは使わず、層と同じ判断をする部品をパッケージから使います（[eHagaki の `AuthService` との関係](#ehagaki-の-authservice-との関係)）。
 
 上の表は目標です。今パッケージ（[共通部品のパッケージ](#共通部品のパッケージ)）にあるのは、署名者の型と選択、セッションの生存確認、署名結果の検証、鍵の導出と nsec の照合、秘密鍵の保存（NIP-49、パスキー）、NIP-07、NIP-46、Nosskey（UI を除く）、NIP-42 の署名、NIP-98 の認可ヘッダー、セッション管理（`loginSession.ts`）です。npub の処理、アカウント一覧（`accountManager.ts`）と起動時の復元（`authRestoreUtils.ts` など）、ログインの指揮役（`authService.ts`）は eHagaki にあります。アカウント一覧と指揮役は eHagaki に残し、指揮役は層と同じ判断をする部品（パスキーの記録、NIP-46 の保存したセッション、鍵の保存のしかたの判定）をパッケージから使います（[eHagaki の `AuthService` との関係](#ehagaki-の-authservice-との関係)）。
 
@@ -167,7 +167,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 `AuthService` は `createLoginSession` を使わず、層と同じ判断をする部品をパッケージから使います（2026-12-21 に決めた）。
 
-- **使う部品**：パスキーの記録の読み出し、書き込み、削除（`passkeyUnlockStorage.ts`）、鍵の保存のしかたの判定（同じファイルの `readSecretKeyStorageMode`。層の `restore` も使う）、NIP-46 の保存したセッションの読み出しと削除（`Nip46Service` の `loadSavedSession` / `clearSavedSession`）。どれも置き換える前と同じ動きをする。
+- **使う部品**：パスキーの記録の読み出し、書き込み、削除（`passkeyUnlockStorage.ts`）、鍵の保存のしかたの判定（同じファイルの `readSecretKeyStorageMode`。層の `restore` は、解除に使う値も返す `readSavedSecretKey` を使う）、NIP-46 の保存したセッションの読み出しと削除（`Nip46Service` の `loadSavedSession` / `clearSavedSession`）。どれも置き換える前と同じ動きをする。
 - **層そのものを使わない理由**：`AuthService` は、複数のアカウント（`accountManager.ts` の一覧が記録になる）、アカウントごとの解除済みの鍵（`KeyManager.rememberUnlockedKey`）、アカウントの記録に失敗したときの巻き戻し、画面の側からの取り消し（`AUTH_SUPERSEDED_ERROR`）、parentClient、npub を扱う。層は記録を 1 つだけ持ち、これらを持たないので、層に乗せるには層を大きく広げる必要があり、挙動が変わるおそれも大きい。
 - **層を広げるのは**：ほかのクライアントで複数アカウントなどが要るとわかったとき。
 

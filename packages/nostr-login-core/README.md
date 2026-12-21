@@ -35,7 +35,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `passkeyErrorDetail` | パスキーのエラーコードに、失敗した段階を添える書式 |
 | `nip49` | NIP-49（ncryptsec）の判定、パラメーターの読み取り、暗号化と復号の `Nip49Codec`。`createInlineNip49Codec` は同じスレッドで scrypt を動かす |
 | `passkeyUnlock` | パスキー（WebAuthn PRF）で秘密鍵を包んで保存する仕組み。WebAuthn と WebCrypto は `PasskeyUnlockEnvironment` として渡す |
-| `passkeyUnlockStorage` | アカウントのパスキーの記録の読み書きと削除。書いたあと、消したあとに読み直して確かめ、消したときはパスキーの管理側に `forget` で知らせる。保存した鍵とパスキーの記録から、鍵の保存のしかた（平文、暗号化、パスキーだけ、保存しない）を決める `readSecretKeyStorageMode` |
+| `passkeyUnlockStorage` | アカウントのパスキーの記録の読み書きと削除。書いたあと、消したあとに読み直して確かめ、消したときはパスキーの管理側に `forget` で知らせる。保存した鍵とパスキーの記録から、鍵の保存のしかた（平文、暗号化、パスキーだけ、保存しない）を決める `readSecretKeyStorageMode` と、解除に使う値も返す `readSavedSecretKey` |
 | `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す。ncryptsec は `saveEncryptedToStorage` で保存する（メモリ上の鍵は変えない） |
 | `storageKeys` | 秘密鍵、パスキーの記録、NIP-46 のセッションを保存するキー |
 | `nip07AuthService` | NIP-07（ブラウザ拡張機能）の `Nip07AuthService`。拡張機能の注入を `nip07-awaiter` で待ち、公開鍵（64 文字の 16 進数だけ）の読み取りと署名をする。拡張機能を探す場所（ページでは `window`）を `Nip07Host` として渡す |

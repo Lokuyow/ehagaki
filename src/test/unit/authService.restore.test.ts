@@ -395,6 +395,8 @@ describe('AuthService.restoreAccount', () => {
             storage: mockDependencies.localStorage,
             pubkeyHex: NIP46_PUBKEY,
         });
+        // The service's own method, so its client key protection opens a sealed session.
+        expect(nip46Service.loadSavedSession).toHaveBeenCalledWith(mockDependencies.localStorage, NIP46_PUBKEY);
         expect(nip46Service.reconnect).not.toHaveBeenCalled();
     });
 

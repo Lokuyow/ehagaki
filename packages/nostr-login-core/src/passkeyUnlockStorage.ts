@@ -56,20 +56,46 @@ export function removePasskeyUnlockRecord(
     }
 }
 
+/** What this device keeps for an nsec account's key, with the value that unlocks it. */
+export type SavedSecretKey =
+    | { mode: "plain"; secretKey: string }
+    | { mode: "encrypted"; ncryptsec: string }
+    | { mode: "passkey"; record: PasskeyUnlockRecord }
+    | { mode: "none" }
+    | { mode: "unavailable" };
+
 /**
- * How an nsec account keeps its key on this device, from what `KeyStorage`
+ * What this device keeps for an nsec account's key, from what `KeyStorage`
  * read for it (`readStoredKey`): a plain or encrypted saved key, a passkey
  * record with no saved key (protected by the passkey alone), or neither (the
  * key lives in memory only). `unavailable` when the saved key could not be
- * read.
+ * read. A saved key decides first; a passkey record beside it is a second
+ * way to unlock it.
  */
+export function readSavedSecretKey(
+    storage: Storage,
+    pubkeyHex: string,
+    stored: StoredSecretKeyReadResult,
+): SavedSecretKey {
+    switch (stored.status) {
+        case "found":
+            return { mode: "plain", secretKey: stored.secretKey };
+        case "encrypted":
+            return { mode: "encrypted", ncryptsec: stored.ncryptsec };
+        case "error":
+            return { mode: "unavailable" };
+        case "missing": {
+            const record = readPasskeyUnlockRecord(storage, pubkeyHex);
+            return record ? { mode: "passkey", record } : { mode: "none" };
+        }
+    }
+}
+
+/** How an nsec account keeps its key on this device; see {@link readSavedSecretKey}. */
 export function readSecretKeyStorageMode(
     storage: Storage,
     pubkeyHex: string,
     stored: StoredSecretKeyReadResult,
 ): SecretKeyStorageMode | "unavailable" {
-    if (stored.status === "missing") {
-        return readPasskeyUnlockRecord(storage, pubkeyHex) ? "passkey" : "none";
-    }
-    return stored.status === "found" ? "plain" : stored.status === "encrypted" ? "encrypted" : "unavailable";
+    return readSavedSecretKey(storage, pubkeyHex, stored).mode;
 }
