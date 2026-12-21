@@ -48,7 +48,7 @@ npm run dev:minimal-login-client
 
 鍵の保存はパッケージの保存キー（`nostr-secret-key-<pubkey>`、`nostr-secret-key-passkey-<pubkey>`）をそのまま使います。同じオリジンで eHagaki を開くと、同じ場所を読み書きします。NIP-46 のセッションも同じく `nostr-nip46-session-<pubkey>` に置きます。セッションの記録は、この例だけのキー `minimal-login-client:session` に置きます。
 
-封と鍵の導出の名前は、eHagaki と別のこの例だけのものを渡します（`src/session.ts`）。NIP-46 のクライアント鍵を封する鍵は IndexedDB の `minimal-login-client-device-keys` に置き、追加データは `minimal-login-client:nip46-client-key:v1`、パスキーの HKDF の `info` は `minimal-login-client passkey unlock v1` です。そのため同じオリジンでも、eHagaki が封をした NIP-46 のセッションは開けずにないものとして扱い、eHagaki が保存したパスキーの記録ではロックを解除できません（逆も同じ）。どちらかで保存し直すと、同じキーの記録を上書きして、もう一方では開けなくなります。そのため開発サーバーは eHagaki と別のポートにしています。
+封と鍵の導出の名前は、eHagaki と別のこの例だけのものを渡します（`src/session.ts`）。NIP-46 のクライアント鍵を封する鍵は IndexedDB の `minimal-login-client-device-keys` に置き、追加データは `minimal-login-client:nip46-client-key:v1`、パスキーの HKDF の `info` は `minimal-login-client passkey unlock v1` です。そのため同じオリジンでも、eHagaki が封をした NIP-46 のセッションは開けずにないものとして扱い、eHagaki が保存したパスキーの記録ではロックを解除できません（逆も同じ）。どちらかで保存し直すと、同じキーの記録を上書きして、もう一方では開けなくなります（平文のまま残っている古い NIP-46 のセッションは、復元しただけで封をし直します）。そのため開発サーバーは eHagaki と別のポートにしています。
 
 ## テスト
 
