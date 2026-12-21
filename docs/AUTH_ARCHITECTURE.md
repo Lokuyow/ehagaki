@@ -99,11 +99,12 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 | 共通部品にするもの | eHagaki に残すもの |
 | --- | --- |
 | 署名者の型と、方式ごとの署名者の選択 | parentClient の署名者アダプタと postMessage プロトコル |
-| nsec / NIP-07 / NIP-46 / Nosskey / npub の各方式の処理 | Dexie の投稿履歴やキャッシュの掃除 |
-| アカウント一覧の保存と、起動時のセッション復元 | ログイン後の relay と profile の取得 |
-| 保存先の差し替え口（`appStorage.ts` を一般化したもの） | i18n の文言、ログイン画面の見た目、アプリ固有の設定 |
+| nsec / NIP-07 / NIP-46 / Nosskey の各方式の処理 | npub（読み取り専用）のログイン |
+| セッション管理（方式の記録、起動時の復元、切り替えの後始末、ログアウト） | アカウント一覧の保存と切り替え、ログインの指揮役（`authService.ts`） |
+| 保存先の差し替え口（`appStorage.ts` を一般化したもの） | Dexie の投稿履歴やキャッシュの掃除、ログイン後の relay と profile の取得 |
+| | i18n の文言、ログイン画面の見た目、アプリ固有の設定 |
 
-アプリ固有の処理は、ログイン、ログアウト、復元のときに呼ばれるフックとして共通部品の外に出します。
+アプリ固有の処理は共通部品に入れず、eHagaki の `AuthService` が共通部品のセッション管理を使い、その前後で受け持ちます（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
 
 上の表は目標です。今パッケージ（[共通部品のパッケージ](#共通部品のパッケージ)）にあるのは、署名者の型と選択、セッションの生存確認、署名結果の検証、鍵の導出と nsec の照合、秘密鍵の保存（NIP-49、パスキー）、NIP-07、NIP-46、Nosskey（UI を除く）、NIP-42 の署名、NIP-98 の認可ヘッダーです。npub の処理、アカウント一覧（`accountManager.ts`）と起動時の復元（`authRestoreUtils.ts` など）、ログインの指揮役（`authService.ts`）は、まだ eHagaki にあります。このうち、どのクライアントでも要るセッション管理（方式の記録、復元、後始末、ログアウト）はパッケージに足し、アカウント一覧と指揮役は eHagaki に残します（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
 
@@ -151,6 +152,9 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
   - 遅れて届いた結果を捨てること（世代の管理）と、使わない NIP-46 の接続を切ること。
   - `resolveSessionSigner` に渡す `providers`（`NostrAuthContext`）。使わない方式には自分で `null` を返す。
 - **受け持たないこと**：複数アカウントの一覧、アカウントのデータの削除、旧形式からの移行、parentClient、npub、画面。eHagaki ではこれらを `AuthService` に残し、`AuthService` がこの層を使う形に変える。
+- **設計で気をつけること**
+  - 切り替えのときの「動いているものの後始末」と「保存した資格情報の消去」を分ける。最小クライアント（アカウントは 1 つ）は切り替えで NIP-46 の保存したセッションまで消すが、eHagaki は別のアカウントへの切り替えでは接続を切るだけで、切り替え元の保存したセッションは戻るときのために残す（`appAccountSessionController.ts`）。保存したものを消すのは、同じアカウントの方式の差し替え（`cleanupReplacedAuthData`）とログアウトのときだけ。
+  - 復元とロックの解除（`restore`、`unlockWithPassword`、`unlockWithPasskey`）も、ログインと同じ世代の管理に入れる。最小クライアントは、復元が終わるまで画面を出さないことで競合を避けているだけで、解除を待つ間のログアウトなどは画面の作りに頼っている。
 
 進め方：
 
@@ -171,7 +175,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ## API の問題
 
-最小クライアントで見つかったものと、#738〜#741 のレビューのメモを合わせた一覧です。API そのものの変更は、ここでは行わず、別の PR にします。保存のキーや鍵の導出に関わるもの（9、10）は、すでに保存されたデータを読めるようにしたまま変える必要があります。
+最小クライアントで見つかったものと、#738〜#741 のレビューのメモを合わせた一覧です。API そのものの変更は、ここでは行わず、別の PR にします。保存のキーや鍵の導出に関わるもの（11、16）は、すでに保存されたデータを読めるようにしたまま変える必要があります。
 
 ### セッション管理に関わるもの
 
@@ -191,29 +195,30 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - `providers.nip07` との関係：eHagaki は `appNostrAuth.ts` で `() => window.nostr` を渡し、最小クライアントは `Nip07AuthService` を渡した。どちらを渡すべきかが決まっていない。
    - `Nip07AuthResult` を、成功と失敗で形の違う型（判別可能な共用体）にする。
    - `waitForExtension` が見つけた拡張機能も `isNip07Extension` で確かめる。
+9. **NIP-49 の解除の入口が 2 つある**：`Nip49Codec.decrypt` と `decryptNcryptsec`（形式の確認と scrypt のコストの上限つき）。保存した値を解くなら後者を使うべきだが、名前からはわかりにくい。`keySecurityByte` もどれを選ぶべきか使う側にはわからない。
+10. **Nosskey の `iframeUrl` を確かめない**：`createNosskeyService` の `iframeUrl` は、信頼できる Nosskey のオリジン（https）だけを渡すよう JSDoc と README に書いているだけで、URL を検証していない。iframe はページのパスキーを使えるので、https でないものなどを拒んでもよい（#739 のレビューのメモ）。
 
 ### NIP-46
 
-9. **クライアント鍵の封の名前が eHagaki のもの**：`createBrowserClientKeyProtection` は IndexedDB の `ehagaki-device-keys` と、追加データ `ehagaki:nip46-client-key:v1` を使う。同じオリジンの別のクライアントと鍵を共有してしまう。名前を引数で受け取る形にし、eHagaki は今の名前を渡す。
-10. **`NIP46_REQUESTED_PERMISSIONS` が eHagaki の要求**：リモート署名役に求める権限（eHagaki が署名する kind の一覧）が固定で、`Nip46Service` のオプションで変えられない。最小クライアントも nostrconnect の URI で eHagaki と同じ権限を求めている。
-11. **NIP-46 の失敗がコードでなくメッセージ**：`connect` や nostrconnect は `Error` のメッセージ（"Invalid bunker URL" など）で失敗を伝える。Nosskey は `NosskeyError` のコードを返すので、そろっていない。eHagaki は `nip46ErrorMessages` でメッセージを見分けている。
-12. **nostrconnect の既定のリレーがない**：URI に載せるリレーの候補は eHagaki のアプリ（`src/lib/nip46ConnectUiUtils.ts`）にある。最小クライアントはその 4 つを写した。
-13. **型と値の再エクスポート**：`nip46Service.ts` は、以前の公開 API（`NIP46_REQUESTED_PERMISSIONS`、`Nip46SignerAdapter`、`sanitizeNip46NostrConnectRelays`、タイムアウトの値と型）を再エクスポートしている。npm に公開する前に、どのサブパスから何を公開するかを決める。
+11. **クライアント鍵の封の名前が eHagaki のもの**：`createBrowserClientKeyProtection` は IndexedDB の `ehagaki-device-keys` と、追加データ `ehagaki:nip46-client-key:v1` を使う。同じオリジンの別のクライアントと鍵を共有してしまう。名前を引数で受け取る形にし、eHagaki は今の名前を渡す。
+12. **`NIP46_REQUESTED_PERMISSIONS` が eHagaki の要求**：リモート署名役に求める権限（eHagaki が署名する kind の一覧）が固定で、`Nip46Service` のオプションで変えられない。最小クライアントも nostrconnect の URI で eHagaki と同じ権限を求めている。
+13. **NIP-46 の失敗がコードでなくメッセージ**：`connect` や nostrconnect は `Error` のメッセージ（"Invalid bunker URL" など）で失敗を伝える。Nosskey は `NosskeyError` のコードを返すので、そろっていない。eHagaki は `nip46ErrorMessages` でメッセージを見分けている。
+14. **nostrconnect の既定のリレーがない**：URI に載せるリレーの候補は eHagaki のアプリ（`src/lib/nip46ConnectUiUtils.ts`）にある。最小クライアントはその 4 つを写した。
+15. **型と値の再エクスポート**：`nip46Service.ts` は、以前の公開 API（`NIP46_REQUESTED_PERMISSIONS`、`Nip46SignerAdapter`、`sanitizeNip46NostrConnectRelays`、タイムアウトの値と型）を再エクスポートしている。npm に公開する前に、どのサブパスから何を公開するかを決める。
 
 ### eHagaki の名前と文言が残っているもの
 
-14. **パスキーの鍵の導出の `HKDF_INFO`**：`passkeyUnlock.ts` は `ehagaki passkey unlock v1` を使う。変えると保存済みの記録を解けなくなるので、引数で受け取る形にし、eHagaki は今の値を渡す。
-15. **日本語のログと警告**：`keys.ts`（「無効なnsec形式です」など）と `KeyStorage`（「鍵の保存に失敗」など）。ほかのクライアントには英語かコードがよい。`KeyStorage` のコンストラクターは `Console` 全体を求めるが、使うのは `error` だけ。
-16. **ログの出し先を渡せない**：Nosskey、NIP-42、NIP-46 の部品は `console.warn` / `console.debug` をそのまま呼ぶ。ログを出す関数を引数で受け取れるとよい。
-17. **Nosskey のテーマ**：`<html class="dark">` で決まる（eHagaki の書き方）。ほかのクライアントはテーマを引数で渡したい。承認の覆い自体は使う側の仕事のままでよい。
-18. **NIP-49 の解除の入口が 2 つある**：`Nip49Codec.decrypt` と `decryptNcryptsec`（形式の確認と scrypt のコストの上限つき）。保存した値を解くなら後者を使うべきだが、名前からはわかりにくい。`keySecurityByte` もどれを選ぶべきか使う側にはわからない。
+16. **パスキーの鍵の導出の `HKDF_INFO`**：`passkeyUnlock.ts` は `ehagaki passkey unlock v1` を使う。変えると保存済みの記録を解けなくなるので、引数で受け取る形にし、eHagaki は今の値を渡す。
+17. **日本語のログと警告**：`keys.ts`（「無効なnsec形式です」など）、`KeyStorage`（「鍵の保存に失敗」など）、`Nip07AuthService`（「NIP-07認証エラー:」）。ほかのクライアントには英語かコードがよい。`KeyStorage` のコンストラクターは `Console` 全体を求めるが、使うのは `error` だけ。
+18. **ログの出し先を渡せない**：Nosskey、NIP-42、NIP-46 の部品は `console.warn` / `console.debug` をそのまま呼ぶ。ログを出す関数を引数で受け取れるとよい。
+19. **Nosskey のテーマ**：`<html class="dark">` で決まる（eHagaki の書き方）。ほかのクライアントはテーマを引数で渡したい。承認の覆い自体は使う側の仕事のままでよい。
 
 ### 依存を減らす
 
-19. **機能ごとの peer を optional にする**：`ipaddr.js`（NIP-46 のリレーの確認だけ）、`nip07-awaiter`（NIP-07 だけ）、`nosskey-iframe`（Nosskey だけ）は、npm 7 以降では使わないクライアントにも自動で入る（それぞれ 84 KB、92 KB、260 KB）。`peerDependenciesMeta` で optional にできる。
-20. **`nosskey-iframe` の版の固定**：`0.2.1` に固定しているので、ほかのクライアントの版とぶつかりやすい。
-21. **最初に読むバンドルの大きさ**：最小クライアントの最初の JavaScript は、nsec と NIP-07 だけで 144 KB（gzip で 50 KB）、NIP-46 と Nosskey を足して 163 KB（gzip で 56 KB）。大半は nostr-tools。NIP-46 の本体（`nip46Runtime`、52 KB）と `nosskey-iframe` は最初に使うときに読み込まれるが、`ipaddr.js`（約 14 KB）は `Nip46Service` を使うだけで最初に読むほうに入る（`nip46Service.ts` → `nip46/sessionStorage.ts` → `nip46/relayUrls.ts`）。
-22. **ソースのまま配っている**：パッケージは `.ts` をそのまま読ませるので、使う側は TypeScript を変換できるバンドラーが要る。npm に公開するときにビルドを足す（[共通部品のパッケージ](#共通部品のパッケージ)）。
+20. **機能ごとの peer を optional にする**：`ipaddr.js`（NIP-46 のリレーの確認だけ）、`nip07-awaiter`（NIP-07 だけ）、`nosskey-iframe`（Nosskey だけ）は、npm 7 以降では使わないクライアントにも自動で入る（それぞれ 84 KB、92 KB、260 KB）。`peerDependenciesMeta` で optional にできる。
+21. **`nosskey-iframe` の版の固定**：`0.2.1` に固定しているので、ほかのクライアントの版とぶつかりやすい。
+22. **最初に読むバンドルの大きさ**：最小クライアントの最初の JavaScript は、nsec と NIP-07 だけで 144 KB（gzip で 50 KB）、NIP-46 と Nosskey を足して 163 KB（gzip で 56 KB）。大半は nostr-tools。NIP-46 の本体（`nip46Runtime`、52 KB）と `nosskey-iframe` は最初に使うときに読み込まれるが、`ipaddr.js`（約 14 KB）は `Nip46Service` を使うだけで最初に読むほうに入る（`nip46Service.ts` → `nip46/sessionStorage.ts` → `nip46/relayUrls.ts`）。
+23. **ソースのまま配っている**：パッケージは `.ts` をそのまま読ませるので、使う側は TypeScript を変換できるバンドラーが要る。npm に公開するときにビルドを足す（[共通部品のパッケージ](#共通部品のパッケージ)）。
 
 ## この後の手順
 
