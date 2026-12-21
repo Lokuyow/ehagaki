@@ -82,7 +82,7 @@ describe("Web Component forbidden module patterns", () => {
         }
     });
 
-    it.each(["passkeyUnlock", "nip49", "keyStorage", "nip46Service", "nip46ErrorMessages", "nip46/nip46Runtime", "nip46/relayUrls", "nip46/sessionStorage", "nip46/clientKeyProtection", "nostrAuthService", "nip42", "nip07AuthService"].flatMap((name) => [
+    it.each(["passkeyUnlock", "passkeyUnlockStorage", "loginSession", "nip49", "keyStorage", "nip46Service", "nip46ErrorMessages", "nip46/nip46Runtime", "nip46/relayUrls", "nip46/sessionStorage", "nip46/clientKeyProtection", "nostrAuthService", "nip42", "nip07AuthService"].flatMap((name) => [
         `packages/nostr-login-core/src/${name}.ts`,
         `node_modules/@ehagaki/nostr-login-core/src/${name}.ts`,
     ]))("rejects the login core module %s from the Lite graph", (path) => {

@@ -20,18 +20,19 @@ import { createPublicKeyFormats } from '@ehagaki/nostr-login-core/keys';
 import { RelayConfigUtils } from './relayConfigUtils';
 import { ParentClientAuthService, type ParentClientConnectOptions } from './parentClientAuthService';
 import { resetManagedAccountData } from './accountDataReset';
-import { Nip46Service, type Nip46PendingNostrConnectSession } from '@ehagaki/nostr-login-core/nip46Service';
+import type { Nip46PendingNostrConnectSession } from '@ehagaki/nostr-login-core/nip46Service';
 import {
     captureLegacyNsecMigrationSnapshot,
     migrateLegacyNsec,
 } from './legacyNsecMigration';
-import { getNsecStorageKey, getPasskeyUnlockStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
+import { getNsecStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
+import type { PasskeyUnlockErrorCode, PasskeyUnlockRecord } from '@ehagaki/nostr-login-core/passkeyUnlock';
 import {
-    parsePasskeyUnlockRecord,
-    serializePasskeyUnlockRecord,
-    type PasskeyUnlockErrorCode,
-    type PasskeyUnlockRecord,
-} from '@ehagaki/nostr-login-core/passkeyUnlock';
+    readPasskeyUnlockRecord,
+    readSecretKeyStorageMode,
+    removePasskeyUnlockRecord,
+    writePasskeyUnlockRecord,
+} from '@ehagaki/nostr-login-core/passkeyUnlockStorage';
 import { withPasskeyErrorDetail } from '@ehagaki/nostr-login-core/passkeyErrorDetail';
 import { AUTH_SUPERSEDED_ERROR } from './constants';
 import type { PublicKeyData, StoredAccount } from './types';
@@ -735,51 +736,23 @@ export class AuthService {
     }
 
     private readPasskeyUnlockRecord(pubkeyHex: string): PasskeyUnlockRecord | null {
-        try {
-            return parsePasskeyUnlockRecord(
-                this.runtime.localStorage.getItem(getPasskeyUnlockStorageKey(pubkeyHex)),
-            );
-        } catch {
-            return null;
-        }
+        return readPasskeyUnlockRecord(this.runtime.localStorage, pubkeyHex);
     }
 
     private writePasskeyUnlockRecord(pubkeyHex: string, record: PasskeyUnlockRecord): boolean {
-        const key = getPasskeyUnlockStorageKey(pubkeyHex);
-        const value = serializePasskeyUnlockRecord(record);
-        try {
-            this.runtime.localStorage.setItem(key, value);
-            return this.runtime.localStorage.getItem(key) === value;
-        } catch {
-            return false;
-        }
+        return writePasskeyUnlockRecord(this.runtime.localStorage, pubkeyHex, record);
     }
 
     /** Puts back the record that was there before a failed change, without telling the passkey manager. */
     private restorePasskeyUnlockRecord(pubkeyHex: string, previous: PasskeyUnlockRecord | null): void {
-        try {
-            if (previous) {
-                this.writePasskeyUnlockRecord(pubkeyHex, previous);
-            } else {
-                this.runtime.localStorage.removeItem(getPasskeyUnlockStorageKey(pubkeyHex));
-            }
-        } catch {
-            // Best effort: a stale record cannot unwrap anything without its passkey.
-        }
+        // Best effort: a stale record cannot unwrap anything without its passkey.
+        if (previous) this.writePasskeyUnlockRecord(pubkeyHex, previous);
+        else removePasskeyUnlockRecord(this.runtime.localStorage, pubkeyHex);
     }
 
     /** Removes the account's passkey record, if any; false when it could not be removed. */
     private removePasskeyUnlockRecord(pubkeyHex: string): boolean {
-        const key = getPasskeyUnlockStorageKey(pubkeyHex);
-        try {
-            const record = this.readPasskeyUnlockRecord(pubkeyHex);
-            this.runtime.localStorage.removeItem(key);
-            if (this.runtime.localStorage.getItem(key) !== null) return false;
-            if (record) this.runtime.passkeyUnlock?.forget(record);
-            return true;
-        } catch {
-            return false;
-        }
+        return removePasskeyUnlockRecord(this.runtime.localStorage, pubkeyHex, this.runtime.passkeyUnlock);
     }
 
     /**
@@ -878,12 +851,7 @@ export class AuthService {
         pubkeyHex: string,
         stored: ReturnType<AuthServiceRuntime['keyManager']['readStoredKey']>,
     ): SecretKeyStorageMode | 'unavailable' {
-        if (stored.status === 'missing') {
-            return this.readPasskeyUnlockRecord(pubkeyHex) ? 'passkey' : 'none';
-        }
-        return stored.status === 'found' ? 'plain'
-            : stored.status === 'encrypted' ? 'encrypted'
-            : 'unavailable';
+        return readSecretKeyStorageMode(this.runtime.localStorage, pubkeyHex, stored);
     }
 
     /**
@@ -1427,7 +1395,7 @@ export class AuthService {
                 { target: 'nip46-runtime', run: () => this.runtime.nip46Svc.disconnect() },
                 {
                     target: 'nip46-session',
-                    run: () => Nip46Service.clearSession(this.runtime.localStorage, pubkeyHex),
+                    run: () => this.runtime.nip46Svc.clearSavedSession(this.runtime.localStorage, pubkeyHex),
                 },
             );
         } else if (previousType === 'parentClient') {

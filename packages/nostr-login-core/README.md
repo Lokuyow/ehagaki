@@ -35,7 +35,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `passkeyErrorDetail` | パスキーのエラーコードに、失敗した段階を添える書式 |
 | `nip49` | NIP-49（ncryptsec）の判定、パラメーターの読み取り、暗号化と復号の `Nip49Codec`。`createInlineNip49Codec` は同じスレッドで scrypt を動かす |
 | `passkeyUnlock` | パスキー（WebAuthn PRF）で秘密鍵を包んで保存する仕組み。WebAuthn と WebCrypto は `PasskeyUnlockEnvironment` として渡す |
-| `passkeyUnlockStorage` | アカウントのパスキーの記録の読み書きと削除。書いたあと、消したあとに読み直して確かめ、消したときはパスキーの管理側に `forget` で知らせる |
+| `passkeyUnlockStorage` | アカウントのパスキーの記録の読み書きと削除。書いたあと、消したあとに読み直して確かめ、消したときはパスキーの管理側に `forget` で知らせる。保存した鍵とパスキーの記録から、鍵の保存のしかた（平文、暗号化、パスキーだけ、保存しない）を決める `readSecretKeyStorageMode` |
 | `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す。ncryptsec は `saveEncryptedToStorage` で保存する（メモリ上の鍵は変えない） |
 | `storageKeys` | 秘密鍵、パスキーの記録、NIP-46 のセッションを保存するキー |
 | `nip07AuthService` | NIP-07（ブラウザ拡張機能）の `Nip07AuthService`。拡張機能の注入を `nip07-awaiter` で待ち、公開鍵（64 文字の 16 進数だけ）の読み取りと署名をする。拡張機能を探す場所（ページでは `window`）を `Nip07Host` として渡す |
@@ -58,7 +58,7 @@ eHagaki のログインの指揮役（複数のアカウント、アカウント
 
 | モジュール | 渡すもの | eHagaki で渡している所 |
 | --- | --- | --- |
-| `loginSession` | `createLoginSession(options)`：保存先の `Storage`、セッションの記録（`LoginSessionRecord`）、ログの出力先、方式ごとの部品（`nsec`：`KeyStorage`、NIP-49 の codec、`PasskeyUnlock`、nsec の署名者。`nip07`：`Nip07AuthService`。`nip46`：`Nip46Service`。`nosskey`：Nosskey のサービス）。どれも省略でき、渡した方式だけを使える。別のアカウントへの切り替えで前のアカウントの保存したものも消すかは `forgetPreviousAccount` で決める。状態の変化は `session.subscribe` で受け取る | まだ使っていない（[足す層：セッション管理](../../docs/AUTH_ARCHITECTURE.md#足す層セッション管理)）。使う例は `examples/minimal-login-client/src/loginClient.ts` |
+| `loginSession` | `createLoginSession(options)`：保存先の `Storage`、セッションの記録（`LoginSessionRecord`）、ログの出力先、方式ごとの部品（`nsec`：`KeyStorage`、NIP-49 の codec、`PasskeyUnlock`、nsec の署名者。`nip07`：`Nip07AuthService`。`nip46`：`Nip46Service`。`nosskey`：Nosskey のサービス）。どれも省略でき、渡した方式だけを使える。別のアカウントへの切り替えで前のアカウントの保存したものも消すかは `forgetPreviousAccount` で決める。状態の変化は `session.subscribe` で受け取る | 使っていない。`AuthService` は同じ判断をする部品（`passkeyUnlockStorage`、`Nip46Service` の `loadSavedSession` / `clearSavedSession`）を使う（[eHagaki の `AuthService` との関係](../../docs/AUTH_ARCHITECTURE.md#ehagaki-の-authservice-との関係)）。使う例は `examples/minimal-login-client/src/loginClient.ts` |
 | `sessionSigner` | `resolveSessionSigner` の `providers`（`SessionSignerProviders`）：方式ごとの署名者の取得、nsec の読み出し、nsec から署名者を作る処理。`getCurrentAuth` で今のセッション | `src/lib/appNostrAuth.ts` の `appNostrAuthContext`、`src/lib/postManager.ts` など投稿系のサービス |
 | `nostrAuthService`、`nip42` | `NostrAuthContext`：今のセッション（`authState`）と `signerProviders`。`NostrAuthService` には操作ごとに `signal` と `expectedPubkey`、`createNip42Authenticator` には `waitForDemand` も渡せる | `src/lib/appNostrAuth.ts` |
 | `sessionSecretKey` | `SessionSecretKeySource`：メモリ上の nsec と、保存した nsec の読み出し | `src/lib/appNostrAuth.ts`、投稿系のサービス（`keyManager` を渡す） |

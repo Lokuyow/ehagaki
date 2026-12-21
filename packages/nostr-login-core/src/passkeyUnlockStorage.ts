@@ -5,6 +5,7 @@ import {
     type PasskeyUnlockRecord,
 } from "./passkeyUnlock";
 import { getPasskeyUnlockStorageKey } from "./storageKeys";
+import type { SecretKeyStorageMode, StoredSecretKeyReadResult } from "./storedSecretKey";
 
 /**
  * Reads, writes and removes an account's passkey unlock record under its
@@ -53,4 +54,22 @@ export function removePasskeyUnlockRecord(
     } catch {
         return false;
     }
+}
+
+/**
+ * How an nsec account keeps its key on this device, from what `KeyStorage`
+ * read for it (`readStoredKey`): a plain or encrypted saved key, a passkey
+ * record with no saved key (protected by the passkey alone), or neither (the
+ * key lives in memory only). `unavailable` when the saved key could not be
+ * read.
+ */
+export function readSecretKeyStorageMode(
+    storage: Storage,
+    pubkeyHex: string,
+    stored: StoredSecretKeyReadResult,
+): SecretKeyStorageMode | "unavailable" {
+    if (stored.status === "missing") {
+        return readPasskeyUnlockRecord(storage, pubkeyHex) ? "passkey" : "none";
+    }
+    return stored.status === "found" ? "plain" : stored.status === "encrypted" ? "encrypted" : "unavailable";
 }

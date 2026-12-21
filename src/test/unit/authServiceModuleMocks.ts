@@ -1,5 +1,11 @@
 import { vi } from 'vitest';
 
+/** The mocked statics, shared with the instance mock so a test that sets one drives both. */
+const nip46Statics = vi.hoisted(() => ({
+    loadSession: vi.fn().mockResolvedValue(null),
+    clearSession: vi.fn(),
+}));
+
 vi.mock('nip07-awaiter', () => ({
     waitNostr: vi.fn().mockResolvedValue(undefined),
     getNostr: vi.fn().mockReturnValue(undefined),
@@ -23,14 +29,16 @@ vi.mock('../../lib/appNip46Service', () => ({
         getSigner: vi.fn().mockReturnValue(null),
         getUserPubkey: vi.fn().mockReturnValue(null),
         saveSession: vi.fn(),
+        // As the real service: the statics with the service's own client key protection (none here).
+        loadSavedSession: vi.fn((storage: Storage, pubkeyHex: string) =>
+            nip46Statics.loadSession(storage, pubkeyHex, undefined)),
+        clearSavedSession: vi.fn((storage: Storage, pubkeyHex: string) =>
+            nip46Statics.clearSession(storage, pubkeyHex)),
     },
 }));
 
 vi.mock('@ehagaki/nostr-login-core/nip46Service', () => ({
-    Nip46Service: {
-        loadSession: vi.fn().mockResolvedValue(null),
-        clearSession: vi.fn(),
-    },
+    Nip46Service: nip46Statics,
     BUNKER_REGEX: /^bunker:\/\/[0-9a-f]{64}\??[?\/\w:.=&%-]*$/,
 }));
 
