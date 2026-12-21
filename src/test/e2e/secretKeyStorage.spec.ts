@@ -140,10 +140,34 @@ test('the login button reopens the unlock dialog, which offers another method', 
     await page.reload();
     await expect(unlockDialog(page)).toBeVisible({ timeout: 15000 });
     // ロック解除はフッターの上のページで、フッターのログインボタンで閉じる
-    await expect(page.locator('.login-btn')).toHaveAttribute('aria-pressed', 'true');
-    await page.locator('.login-btn').click();
+    const loginButton = page.locator('.login-btn');
+    await expect(loginButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(loginButton).toHaveAccessibleName('ログイン');
+    await expect(loginButton.locator('.footer-panel-close-icon')).toBeVisible();
+    const openMetrics = await loginButton.evaluate((button) => {
+        const icon = button.querySelector<HTMLElement>('.footer-panel-close-icon')!;
+        const b = button.getBoundingClientRect();
+        const i = icon.getBoundingClientRect();
+        return {
+            width: b.width,
+            height: b.height,
+            iconWidth: i.width,
+            iconHeight: i.height,
+            dx: Math.abs((i.left + i.width / 2) - (b.left + b.width / 2)),
+            dy: Math.abs((i.top + i.height / 2) - (b.top + b.height / 2)),
+        };
+    });
+    expect(openMetrics.iconWidth).toBeGreaterThanOrEqual(24);
+    expect(openMetrics.iconHeight).toBeGreaterThanOrEqual(24);
+    expect(openMetrics.dx).toBeLessThanOrEqual(2);
+    expect(openMetrics.dy).toBeLessThanOrEqual(2);
+    await loginButton.click();
     await expect(unlockDialog(page)).toBeHidden();
-    await expect(page.locator('.login-btn')).toHaveAttribute('aria-pressed', 'false');
+    await expect(loginButton).toHaveAttribute('aria-pressed', 'false');
+    await expect(loginButton.locator('.footer-panel-close-icon')).toHaveCount(0);
+    const closedBox = (await loginButton.boundingBox())!;
+    expect(openMetrics.width).toBeCloseTo(closedBox.width, 0);
+    expect(openMetrics.height).toBeCloseTo(closedBox.height, 0);
 
     await page.locator('.login-btn').click();
     await expect(unlockDialog(page)).toBeVisible();
@@ -223,17 +247,25 @@ test('while signed in, the profile button closes the unlock page and the login o
 
     await switchToLocked();
     await expect(profileButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(profileButton.locator('.footer-panel-close-icon')).toBeVisible();
+    await expect(profileButton.locator('.profile-picture')).toBeHidden();
     await profileButton.click();
     await expect(unlockDialog(page)).toBeHidden();
     await expect(profileButton).toHaveAttribute('aria-pressed', 'false');
+    await expect(profileButton.locator('.footer-panel-close-icon')).toHaveCount(0);
+    await expect(profileButton.locator('.profile-picture')).toBeVisible();
 
     await switchToLocked();
     await unlockDialog(page).getByRole('button', { name: '別の方法でログイン' }).click();
     await expect(page.locator('.login-dialog')).toBeVisible();
     await expect(profileButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(profileButton.locator('.footer-panel-close-icon')).toBeVisible();
+    await expect(profileButton.locator('.profile-picture')).toBeHidden();
     await profileButton.click();
     await expect(page.locator('.login-dialog')).toBeHidden();
     await expect(profileButton).toHaveAttribute('aria-pressed', 'false');
+    await expect(profileButton.locator('.footer-panel-close-icon')).toHaveCount(0);
+    await expect(profileButton.locator('.profile-picture')).toBeVisible();
 });
 
 async function openSecretKeySettings(page: Page) {

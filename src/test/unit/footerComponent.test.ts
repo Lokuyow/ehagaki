@@ -4,6 +4,7 @@ import { tick } from 'svelte';
 import '../../i18n';
 import { locale, waitLocale } from 'svelte-i18n';
 import { footerSettingShortcutsStore } from '../../stores/footerSettingShortcutsStore.svelte';
+import { notificationStore } from '../../stores/notificationStore.svelte';
 import { settingsStore } from '../../stores/settingsStore.svelte';
 
 const footerDisplayState = vi.hoisted(() => ({
@@ -79,6 +80,7 @@ describe('FooterComponent', () => {
             nprofile: '',
         };
         footerSettingShortcutsStore.set({ left: null, right: null });
+        notificationStore.selectAccount(null);
         settingsStore.locale = 'ja';
         settingsStore.failClosedContentWarning = false;
         isLoadingProfileStore.set(false);
@@ -152,6 +154,7 @@ describe('FooterComponent', () => {
         const button = screen.getByRole('button', { name: '履歴' });
         expect(button.className).toContain('post-history-btn');
         expect(button.querySelector('.post-history-icon')).toBeTruthy();
+        expect(button.querySelector('.footer-panel-close-icon')).toBeNull();
         expect(button.getAttribute('aria-pressed')).toBe('false');
 
         await fireEvent.click(button);
@@ -159,7 +162,7 @@ describe('FooterComponent', () => {
         expect(onTogglePostHistory).toHaveBeenCalledExactlyOnceWith(true, button);
     });
 
-    it('履歴が開いている間は押下状態で表示し、押すと閉じる要求を出す', async () => {
+    it('履歴が開いている間は押下状態と閉じるアイコンで表示し、押すと閉じる要求を出す', async () => {
         const onTogglePostHistory = vi.fn();
 
         renderFooter({ onTogglePostHistory, postHistoryOpen: true });
@@ -167,59 +170,129 @@ describe('FooterComponent', () => {
         const button = screen.getByRole('button', { name: '履歴' });
         expect(button.getAttribute('aria-pressed')).toBe('true');
         expect(button.dataset.state).toBe('on');
+        expect(button.querySelector('.footer-panel-close-icon.svg-icon')).toBeTruthy();
+        expect(button.querySelector('.post-history-icon')).toBeNull();
 
         await fireEvent.click(button);
 
         expect(onTogglePostHistory).toHaveBeenCalledExactlyOnceWith(false, button);
         // 表示は親の状態に従う（親が閉じるまで押下状態のまま）
         expect(button.getAttribute('aria-pressed')).toBe('true');
+        expect(button.querySelector('.footer-panel-close-icon.svg-icon')).toBeTruthy();
     });
 
-    it('通知ボタンも開閉状態をトグルとして伝える', async () => {
+    it('通知ボタンも開閉状態をトグルとして伝え、開いている間は閉じるアイコンに差し替える', async () => {
         footerSettingShortcutsStore.set({ left: 'notifications', right: null });
+        notificationStore.selectAccount('account-1');
+        notificationStore.update('account-1', true);
         const onToggleNotification = vi.fn();
 
-        renderFooter({ onToggleNotification, notificationOpen: false });
+        const view = renderFooter({ onToggleNotification, notificationOpen: false });
 
         const button = document.querySelector('button.notification-btn') as HTMLButtonElement;
         expect(button.getAttribute('aria-pressed')).toBe('false');
+        expect(button.querySelector('.notification-icon')).toBeTruthy();
+        expect(button.querySelector('.notification-badge')).toBeTruthy();
+        expect(button.querySelector('.footer-panel-close-icon')).toBeNull();
 
         await fireEvent.click(button);
 
         expect(onToggleNotification).toHaveBeenCalledExactlyOnceWith(true, button);
+
+        await view.rerender({ notificationOpen: true });
+        expect(button.getAttribute('aria-pressed')).toBe('true');
+        expect(button.querySelector('.footer-panel-close-icon.svg-icon')).toBeTruthy();
+        expect(button.querySelector('.notification-icon')).toBeNull();
+        expect(button.querySelector('.notification-badge')).toBeNull();
     });
 
-    it('プロフィールと設定も開いている間は押下状態で、押すと閉じる要求を出す', async () => {
+    it('プロフィールと設定も開いている間は押下状態と閉じるアイコンを表示し、押すと閉じる要求を出す', async () => {
         const onToggleProfile = vi.fn();
         const onToggleSettings = vi.fn();
         isLoadingProfileStore.set(false);
         profileLoadedStore.set(true);
-        const { container } = renderFooter({ onToggleProfile, onToggleSettings, profileOpen: true, settingsOpen: true });
+        const view = renderFooter({
+            onToggleProfile,
+            onToggleSettings,
+            profileOpen: false,
+            settingsOpen: true,
+            swNeedRefresh: true,
+        });
 
-        const profile = container.querySelector('button.profile-display') as HTMLButtonElement;
-        const settings = screen.getByRole('button', { name: '設定' });
+        const profile = view.container.querySelector('button.profile-display') as HTMLButtonElement;
+        const avatarBefore = profile.querySelector('.profile-picture');
+        expect(avatarBefore).toBeTruthy();
+        expect(profile.querySelector('.footer-panel-close-icon')).toBeNull();
+
+        await view.rerender({ profileOpen: true });
+
+        const settings = screen.getByRole('button', { name: '設定, アプリの更新があります' });
         expect(profile.getAttribute('aria-pressed')).toBe('true');
         expect(settings.getAttribute('aria-pressed')).toBe('true');
+        expect(profile.querySelector('.footer-panel-close-icon.svg-icon')).toBeTruthy();
+        expect(profile.querySelector('.footer-panel-toggle-content')?.hasAttribute('hidden')).toBe(true);
+        expect(profile.querySelector('.profile-picture')).toBe(avatarBefore);
+        expect(settings.querySelector('.footer-panel-close-icon.svg-icon')).toBeTruthy();
+        expect(settings.querySelector('.settings-icon')).toBeNull();
+        expect(settings.querySelector('.update-indicator')).toBeNull();
 
         await fireEvent.click(profile);
         await fireEvent.click(settings);
 
         expect(onToggleProfile).toHaveBeenCalledExactlyOnceWith(false, profile);
         expect(onToggleSettings).toHaveBeenCalledExactlyOnceWith(false, settings);
+
+        await view.rerender({ profileOpen: false });
+        expect(profile.querySelector('.footer-panel-close-icon')).toBeNull();
+        expect(profile.querySelector('.footer-panel-toggle-content')?.hasAttribute('hidden')).toBe(false);
+        expect(profile.querySelector('.profile-picture')).toBe(avatarBefore);
     });
 
-    it('未ログインのログインボタンはログインページの開閉トグルになる', async () => {
+    it('プロフィール初期化中・読込中でもパネルが開いている間は閉じるアイコンを表示する', () => {
+        const initView = renderFooter({
+            isAuthInitialized: false,
+            isAuthenticated: true,
+            profileOpen: true,
+        });
+        const initButton = initView.container.querySelector('button.profile-display') as HTMLButtonElement;
+        expect(initButton.querySelector('.footer-panel-close-icon.svg-icon')).toBeTruthy();
+        expect(initButton.querySelector('.inline-spinner')).toBeNull();
+        cleanup();
+
+        isLoadingProfileStore.set(true);
+        profileLoadedStore.set(true);
+        const loadingView = renderFooter({
+            isAuthInitialized: true,
+            isAuthenticated: true,
+            profileOpen: true,
+        });
+        const loadingButton = loadingView.container.querySelector('button.profile-display') as HTMLButtonElement;
+        expect(loadingButton.querySelector('.footer-panel-close-icon.svg-icon')).toBeTruthy();
+        expect(loadingButton.querySelector('.inline-spinner')).toBeNull();
+    });
+
+    it('未ログインのログインボタンはログインページの開閉トグルになり、開いている間はラベルを保って閉じるアイコンを表示する', async () => {
         const onToggleLogin = vi.fn();
         isLoadingProfileStore.set(false);
         const view = renderFooter({ isAuthenticated: false, onToggleLogin });
 
         const login = view.container.querySelector('button.login-btn') as HTMLButtonElement;
         expect(login.getAttribute('aria-pressed')).toBe('false');
+        expect(login.classList.contains('content-iconText')).toBe(true);
+        expect(login.querySelector('.login-icon')).toBeTruthy();
+        expect(login.querySelector('.btn-text')?.textContent).toBe('ログイン');
+        expect(login.querySelector('.footer-panel-close-icon')).toBeNull();
         await fireEvent.click(login);
         expect(onToggleLogin).toHaveBeenCalledExactlyOnceWith(true, login);
 
         await view.rerender({ loginOpen: true });
+        expect(screen.getByRole('button', { name: 'ログイン' })).toBe(login);
         expect(login.getAttribute('aria-pressed')).toBe('true');
+        expect(login.classList.contains('content-icon')).toBe(true);
+        expect(login.classList.contains('content-iconText')).toBe(false);
+        expect(login.querySelector('.footer-panel-close-icon.svg-icon')).toBeTruthy();
+        expect(login.querySelector('.login-icon')).toBeNull();
+        expect(login.querySelector('.btn-text')).toBeNull();
         await fireEvent.click(login);
         expect(onToggleLogin).toHaveBeenLastCalledWith(false, login);
     });
