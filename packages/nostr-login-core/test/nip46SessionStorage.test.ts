@@ -278,10 +278,14 @@ describe("device-bound client key protection", () => {
         await expect(createProtection(databaseName, "one:nip46-client-key:v1").unseal(sealed)).resolves.toBe(CLIENT_KEY);
     });
 
-    it("does not open a key sealed under another database name", async () => {
+    it("does not open a key sealed under another database name, which has its own sealing key", async () => {
         const sealed = await createProtection().seal(CLIENT_KEY);
+        const other = createProtection();
+        // Give the other database a sealing key, so the failure is the wrong key, not a missing one.
+        await expect(other.unseal(await other.seal(CLIENT_KEY))).resolves.toBe(CLIENT_KEY);
 
-        await expect(createProtection().unseal(sealed)).rejects.toThrow();
+        await expect(other.unseal(sealed)).rejects.toThrow();
+        await expect(other.unseal(sealed)).rejects.not.toThrow("not set up in this browser");
     });
 
     it.each([
@@ -289,6 +293,8 @@ describe("device-bound client key protection", () => {
         ["an empty database name", { databaseName: "", additionalData: ADDITIONAL_DATA }],
         ["no additional data", { databaseName: "nip46-device-keys-missing" }],
         ["empty additional data", { databaseName: "nip46-device-keys-missing", additionalData: "" }],
+        ["a blank database name", { databaseName: "  ", additionalData: ADDITIONAL_DATA }],
+        ["blank additional data", { databaseName: "nip46-device-keys-missing", additionalData: " " }],
     ])("refuses %s, so no client falls back to another client's names", (_label, names) => {
         const env = { indexedDB, crypto: globalThis.crypto, ...names } as Parameters<typeof createDeviceBoundClientKeyProtection>[0];
         expect(() => createDeviceBoundClientKeyProtection(env)).toThrow(TypeError);

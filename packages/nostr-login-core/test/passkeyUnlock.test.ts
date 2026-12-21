@@ -199,7 +199,7 @@ describe('createPasskeyUnlock', () => {
         expect(unlocked.ok && Array.from(unlocked.secretKey)).toEqual(Array.from(account.secretKey));
     });
 
-    it.each([undefined, ''])('refuses an HKDF info of %j, so no client falls back to another client\'s', (hkdfInfo) => {
+    it.each([undefined, '', '  '])('refuses an HKDF info of %j, so no client falls back to another client\'s', (hkdfInfo) => {
         const { credentials } = createAuthenticator();
         const { env } = createEnv(credentials);
         expect(() => createPasskeyUnlock({ ...env, hkdfInfo } as PasskeyUnlockEnvironment)).toThrow(TypeError);

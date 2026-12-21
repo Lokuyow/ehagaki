@@ -57,7 +57,13 @@ export default defineConfig({
     base: "./",
     // The example lives outside the npm workspaces and resolves the package
     // through the repository root's node_modules link.
-    server: { fs: { allow: [repositoryRoot] } },
+    server: {
+        // Not eHagaki's 5173: on one origin the two would write over each
+        // other's saved passkey records and NIP-46 sessions, which they seal
+        // under different names and cannot open (README, 保存するもの).
+        port: 5180,
+        fs: { allow: [repositoryRoot] },
+    },
     build: { outDir: join(exampleRoot, "dist"), emptyOutDir: true },
     plugins: [serveLite()],
 });

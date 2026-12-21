@@ -98,7 +98,7 @@ export interface DeviceBoundClientKeyProtectionEnv extends ClientKeyProtectionNa
 }
 
 function requireName(value: unknown, name: keyof ClientKeyProtectionNames): string {
-    if (typeof value !== 'string' || value.length === 0) {
+    if (typeof value !== 'string' || value.trim().length === 0) {
         throw new TypeError(`NIP-46 client key protection needs a ${name}`);
     }
     return value;

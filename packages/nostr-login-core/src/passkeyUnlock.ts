@@ -167,7 +167,7 @@ function toErrorCode(error: unknown): PasskeyUnlockErrorCode {
 }
 
 export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnlock {
-    if (typeof env.hkdfInfo !== 'string' || env.hkdfInfo.length === 0) {
+    if (typeof env.hkdfInfo !== 'string' || env.hkdfInfo.trim().length === 0) {
         throw new TypeError('Passkey unlock needs an hkdfInfo');
     }
     const hkdfInfo = new TextEncoder().encode(env.hkdfInfo);
@@ -336,7 +336,8 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
                     ? { ok: true, secretKey }
                     : { ok: false, error: 'passkey_failed' };
             } catch {
-                // The tag did not match: another passkey, or its PRF output changed.
+                // The tag did not match: another passkey, its PRF output changed,
+                // or the record was wrapped by a client with another hkdfInfo.
                 return { ok: false, error: 'passkey_failed', detail: 'unwrap:prf-changed' };
             }
         },
