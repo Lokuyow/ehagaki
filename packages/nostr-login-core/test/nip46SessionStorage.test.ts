@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getNip46SessionStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
 import {
+    createBrowserClientKeyProtection,
     createDeviceBoundClientKeyProtection,
+    type ClientKeyProtectionNames,
     type Nip46ClientKeyProtection,
 } from "@ehagaki/nostr-login-core/nip46/clientKeyProtection";
 import {
@@ -27,9 +29,14 @@ const session: Nip46SessionData = {
     relayResolution: "signer-negotiated",
 };
 
+const ADDITIONAL_DATA = "test:nip46-client-key:v1";
+
 let databaseCount = 0;
-function createProtection(databaseName = `nip46-device-keys-test-${++databaseCount}`): Nip46ClientKeyProtection {
-    return createDeviceBoundClientKeyProtection({ indexedDB, crypto: globalThis.crypto, databaseName });
+function createProtection(
+    databaseName = `nip46-device-keys-test-${++databaseCount}`,
+    additionalData = ADDITIONAL_DATA,
+): Nip46ClientKeyProtection {
+    return createDeviceBoundClientKeyProtection({ indexedDB, crypto: globalThis.crypto, databaseName, additionalData });
 }
 
 function stored(storage: Storage, pubkey = PUBKEY): Record<string, unknown> {
@@ -255,6 +262,52 @@ describe("nip46 session storage with protection", () => {
 });
 
 describe("device-bound client key protection", () => {
+    it("keeps the sealing key in the database it is given", async () => {
+        const databaseName = `nip46-device-keys-named-${++databaseCount}`;
+        await createProtection(databaseName).seal(CLIENT_KEY);
+
+        const names = (await indexedDB.databases()).map((database) => database.name);
+        expect(names).toContain(databaseName);
+    });
+
+    it("does not open a key sealed with other additional data, even with the same sealing key", async () => {
+        const databaseName = `nip46-device-keys-aad-${++databaseCount}`;
+        const sealed = await createProtection(databaseName, "one:nip46-client-key:v1").seal(CLIENT_KEY);
+
+        await expect(createProtection(databaseName, "other:nip46-client-key:v1").unseal(sealed)).rejects.toThrow();
+        await expect(createProtection(databaseName, "one:nip46-client-key:v1").unseal(sealed)).resolves.toBe(CLIENT_KEY);
+    });
+
+    it("does not open a key sealed under another database name, which has its own sealing key", async () => {
+        const sealed = await createProtection().seal(CLIENT_KEY);
+        const other = createProtection();
+        // Give the other database a sealing key, so the failure is the wrong key, not a missing one.
+        await expect(other.unseal(await other.seal(CLIENT_KEY))).resolves.toBe(CLIENT_KEY);
+
+        await expect(other.unseal(sealed)).rejects.toThrow();
+        await expect(other.unseal(sealed)).rejects.not.toThrow("not set up in this browser");
+    });
+
+    it.each([
+        ["no database name", { additionalData: ADDITIONAL_DATA }],
+        ["an empty database name", { databaseName: "", additionalData: ADDITIONAL_DATA }],
+        ["no additional data", { databaseName: "nip46-device-keys-missing" }],
+        ["empty additional data", { databaseName: "nip46-device-keys-missing", additionalData: "" }],
+        ["a blank database name", { databaseName: "  ", additionalData: ADDITIONAL_DATA }],
+        ["blank additional data", { databaseName: "nip46-device-keys-missing", additionalData: " " }],
+    ])("refuses %s, so no client falls back to another client's names", (_label, names) => {
+        const env = { indexedDB, crypto: globalThis.crypto, ...names } as Parameters<typeof createDeviceBoundClientKeyProtection>[0];
+        expect(() => createDeviceBoundClientKeyProtection(env)).toThrow(TypeError);
+        expect(() => createBrowserClientKeyProtection(names as ClientKeyProtectionNames)).toThrow(TypeError);
+    });
+
+    it("the browser's protection uses the names it is given", async () => {
+        const names = { databaseName: `nip46-device-keys-browser-${++databaseCount}`, additionalData: ADDITIONAL_DATA };
+        const sealed = await createBrowserClientKeyProtection(names)!.seal(CLIENT_KEY);
+
+        await expect(createProtection(names.databaseName).unseal(sealed)).resolves.toBe(CLIENT_KEY);
+    });
+
     it("finds a key that another tab created after it first looked", async () => {
         const databaseName = `nip46-device-keys-late-${++databaseCount}`;
         const reader = createProtection(databaseName);

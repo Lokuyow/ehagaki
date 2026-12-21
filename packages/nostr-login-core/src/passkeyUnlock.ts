@@ -57,7 +57,7 @@ export interface PasskeyUnlock {
     register(input: PasskeyUnlockRegistration): Promise<PasskeyUnlockOutcome<{ record: PasskeyUnlockRecord }>>;
     /** Asks for the passkey and unwraps the key. */
     unlock(record: PasskeyUnlockRecord, pubkeyHex: string): Promise<PasskeyUnlockOutcome<{ secretKey: Uint8Array }>>;
-    /** Tells the passkey manager that eHagaki no longer uses the credential, where supported. */
+    /** Tells the passkey manager that this client no longer uses the credential, where supported. */
     forget(record: PasskeyUnlockRecord): void;
 }
 
@@ -74,9 +74,15 @@ export interface PasskeyUnlockEnvironment {
     /** The relying party id: this page's host name. */
     rpId: string;
     rpName: string;
+    /**
+     * The HKDF info the wrapping key is derived with: the client's own, so
+     * a record saved by another client on the same origin does not unlock
+     * here. Changing it later leaves every saved record unreadable, so keep
+     * it fixed once records are saved.
+     */
+    hkdfInfo: string;
 }
 
-const HKDF_INFO = new TextEncoder().encode('ehagaki passkey unlock v1');
 const PRF_SALT_LENGTH = 32;
 const IV_LENGTH = 12;
 const SECRET_KEY_LENGTH = 32;
@@ -161,12 +167,16 @@ function toErrorCode(error: unknown): PasskeyUnlockErrorCode {
 }
 
 export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnlock {
+    if (typeof env.hkdfInfo !== 'string' || env.hkdfInfo.trim().length === 0) {
+        throw new TypeError('Passkey unlock needs an hkdfInfo');
+    }
+    const hkdfInfo = new TextEncoder().encode(env.hkdfInfo);
     const available = () => env.isSecureContext && !!env.credentials && !!env.publicKeyCredential;
 
     async function deriveWrappingKey(prfOutput: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
         const material = await env.crypto.subtle.importKey('raw', prfOutput, 'HKDF', false, ['deriveKey']);
         return env.crypto.subtle.deriveKey(
-            { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: HKDF_INFO },
+            { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: hkdfInfo },
             material,
             { name: 'AES-GCM', length: 256 },
             false,
@@ -326,7 +336,8 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
                     ? { ok: true, secretKey }
                     : { ok: false, error: 'passkey_failed' };
             } catch {
-                // The tag did not match: another passkey, or its PRF output changed.
+                // The tag did not match: another passkey, its PRF output changed,
+                // or the record was wrapped by a client with another hkdfInfo.
                 return { ok: false, error: 'passkey_failed', detail: 'unwrap:prf-changed' };
             }
         },

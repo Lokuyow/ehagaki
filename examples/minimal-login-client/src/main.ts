@@ -8,6 +8,7 @@ import { createPasskeyUnlock } from "@ehagaki/nostr-login-core/passkeyUnlock";
 import { CLIENT_NAME, readNostrConnectRelays, readRelays } from "./config";
 import { mountComposer, publishNote } from "./composer";
 import { createLoginClient, type LoginResult, type SecretKeyStorage } from "./loginClient";
+import { NIP46_CLIENT_KEY_PROTECTION_NAMES, PASSKEY_UNLOCK_HKDF_INFO } from "./session";
 
 function element<T extends HTMLElement>(id: string): T {
     const found = document.getElementById(id);
@@ -58,12 +59,13 @@ const client = createLoginClient({
         isSecureContext,
         rpId: location.hostname,
         rpName: CLIENT_NAME,
+        hkdfInfo: PASSKEY_UNLOCK_HKDF_INFO,
     }),
     nip07Host: window,
     nip46: new Nip46Service({
         clientMetadata: { name: CLIENT_NAME, url: location.origin },
         // Saved sessions keep the client key sealed with a key that stays in this browser.
-        clientKeyProtection: createBrowserClientKeyProtection(),
+        clientKeyProtection: createBrowserClientKeyProtection(NIP46_CLIENT_KEY_PROTECTION_NAMES),
     }),
     nosskey,
 });

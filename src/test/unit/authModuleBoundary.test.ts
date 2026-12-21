@@ -16,8 +16,8 @@ const LOGIN_CORE_MODULES = [
 
 const STORE_IMPORT = /from\s+["'][^"']*\/stores\//;
 const APP_BINDING_IMPORT = /from\s+["']\.{1,2}\/(?:[^"']*\/)?app(?:AuthSession|AuthService|NostrAuth|Nip46Service|NosskeyService\.svelte)["']/;
-/** The app's runtime settings, storage and name, which callers pass in instead. */
-const APP_CONFIG_IMPORT = /from\s+["'][^"']*\/(?:appRuntimeEnvironment|appStorage|tags\/clientTag)["']/;
+/** The app's runtime settings, storage, name and key protection names, which callers pass in instead. */
+const APP_CONFIG_IMPORT = /from\s+["'][^"']*\/(?:appRuntimeEnvironment|appStorage|appKeyProtectionNames|tags\/clientTag)["']/;
 /** Value imports of the app's service instances (type-only imports are fine). */
 const SINGLETON_IMPORT = /import\s+\{[^}]*(?<!type\s)\b(?:nip46Service|parentClientAuthService|keyManager|authService|nosskey)\b[^}]*\}\s+from/;
 
@@ -42,5 +42,9 @@ describe("login module boundary", () => {
         expect(binding).toMatch(SINGLETON_IMPORT);
         expect('import { canUseNosskey } from "./nosskeyBridge.svelte";').not.toMatch(SINGLETON_IMPORT);
         expect('import type { nosskey } from "./appNosskeyService.svelte";').not.toMatch(SINGLETON_IMPORT);
+    });
+
+    it("recognizes eHagaki's key protection names as app settings", () => {
+        expect('import { EHAGAKI_PASSKEY_UNLOCK_HKDF_INFO } from "./appKeyProtectionNames";').toMatch(APP_CONFIG_IMPORT);
     });
 });

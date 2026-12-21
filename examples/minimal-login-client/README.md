@@ -29,6 +29,8 @@ npm run build:web-component
 npm run dev:minimal-login-client
 ```
 
+開発サーバーは `http://localhost:5180/` で開きます（ポートが使われていれば起動しません。別のポートでは別のオリジンになり、保存したものが見えないためです）。eHagaki の開発サーバー（5173）と別のオリジンにして、保存したものが混ざらないようにしています（[保存するもの](#保存するもの)）。
+
 投稿先のリレーは、ページの URL の `?relay=` で指定します（複数可）。指定がなければ `wss://nos.lol/` と `wss://yabu.me/` に送ります。nostrconnect の URI に載せるリレーは `?nip46-relay=` で指定します（指定がなければ eHagaki と同じ 4 つ）。パスキーと Nosskey は `localhost` か https のページでしか使えません。nosskey.app がこの例のオリジンを受け入れるかは確かめていません（[最小クライアントでの検証](../../docs/AUTH_ARCHITECTURE.md#最小クライアントでの検証)）。
 
 ## ファイル
@@ -36,7 +38,7 @@ npm run dev:minimal-login-client
 | ファイル | 内容 |
 | --- | --- |
 | `src/loginClient.ts` | パッケージの `createLoginSession` に、この例が使う部品（nsec、NIP-07、NIP-46、Nosskey）を渡す。アカウントは 1 つだけなので、別のアカウントに切り替えると前のアカウントの保存したものも消す（`forgetPreviousAccount`） |
-| `src/session.ts` | 再読み込みをまたいで残すセッションの記録のキー（`createStorageLoginSessionRecord` に渡す。鍵は含まない） |
+| `src/session.ts` | 再読み込みをまたいで残すセッションの記録のキー（`createStorageLoginSessionRecord` に渡す。鍵は含まない）と、NIP-46 のクライアント鍵の封とパスキーの鍵の導出に使う、この例だけの名前 |
 | `src/composer.ts` | Lite の読み込みと、kind 1 の署名と送信 |
 | `src/config.ts` | 投稿先と nostrconnect のリレー（パッケージの `relayUrl` と `sanitizeNip46NostrConnectRelays` で確かめる） |
 | `src/main.ts` | 画面のつなぎ込み。NIP-46 と Nosskey のサービスの作成、Nosskey の承認の覆い |
@@ -44,7 +46,9 @@ npm run dev:minimal-login-client
 
 ## 保存するもの
 
-鍵の保存はパッケージの保存キー（`nostr-secret-key-<pubkey>`、`nostr-secret-key-passkey-<pubkey>`）をそのまま使います。同じオリジンで eHagaki を開くと、同じ場所を読み書きします。NIP-46 のセッションも同じく `nostr-nip46-session-<pubkey>` に、封をしたクライアント鍵の鍵は IndexedDB の `ehagaki-device-keys` に置きます。セッションの記録は、この例だけのキー `minimal-login-client:session` に置きます。
+鍵の保存はパッケージの保存キー（`nostr-secret-key-<pubkey>`、`nostr-secret-key-passkey-<pubkey>`）をそのまま使います。同じオリジンで eHagaki を開くと、同じ場所を読み書きします。NIP-46 のセッションも同じく `nostr-nip46-session-<pubkey>` に置きます。セッションの記録は、この例だけのキー `minimal-login-client:session` に置きます。
+
+封と鍵の導出の名前は、eHagaki と別のこの例だけのものを渡します（`src/session.ts`）。NIP-46 のクライアント鍵を封する鍵は IndexedDB の `minimal-login-client-device-keys` に置き、追加データは `minimal-login-client:nip46-client-key:v1`、パスキーの HKDF の `info` は `minimal-login-client passkey unlock v1` です。そのため同じオリジンでも、eHagaki が封をした NIP-46 のセッションは開けずにないものとして扱い、eHagaki が保存したパスキーの記録ではロックを解除できません（逆も同じ）。どちらかで保存し直すと、同じキーの記録を上書きして、もう一方では開けなくなります（平文のまま残っている古い NIP-46 のセッションは、復元しただけで封をし直します）。そのため開発サーバーは eHagaki と別のポートにしています。
 
 ## テスト
 

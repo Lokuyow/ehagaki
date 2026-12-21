@@ -24,12 +24,25 @@ export interface Nip46ClientKeyProtection {
     unseal(sealed: SealedNip46ClientKey): Promise<string>;
 }
 
-export const NIP46_DEVICE_KEY_DATABASE_NAME = 'ehagaki-device-keys';
+/**
+ * The names a client keeps its sealing key and sealed values under. Each
+ * client passes its own, so two clients on the same origin do not share a
+ * sealing key. Changing either one later leaves every saved session sealed
+ * with the old one unreadable, so keep them fixed once data is saved.
+ */
+export interface ClientKeyProtectionNames {
+    /** The IndexedDB database the sealing key is kept in. */
+    databaseName: string;
+    /**
+     * Bound to every sealed value as AES-GCM additional data, so a value
+     * sealed for this use cannot be opened as anything else.
+     */
+    additionalData: string;
+}
+
 const DEVICE_KEY_DATABASE_VERSION = 1;
 const DEVICE_KEY_STORE = 'keys';
 const NIP46_CLIENT_KEY_WRAP_ID = 'nip46-client-key-wrap';
-// Binds the ciphertext to this use, so it cannot be passed off as anything else.
-const ADDITIONAL_DATA = new TextEncoder().encode('ehagaki:nip46-client-key:v1');
 const CLIENT_SECRET_KEY_HEX = /^[0-9a-f]{64}$/;
 
 export function isSealedNip46ClientKey(value: unknown): value is SealedNip46ClientKey {
@@ -79,22 +92,28 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
     });
 }
 
-export interface DeviceBoundClientKeyProtectionEnv {
+export interface DeviceBoundClientKeyProtectionEnv extends ClientKeyProtectionNames {
     indexedDB: IDBFactory;
     crypto: Crypto;
-    /** Defaults to {@link NIP46_DEVICE_KEY_DATABASE_NAME}. */
-    databaseName?: string;
+}
+
+function requireName(value: unknown, name: keyof ClientKeyProtectionNames): string {
+    if (typeof value !== 'string' || value.trim().length === 0) {
+        throw new TypeError(`NIP-46 client key protection needs a ${name}`);
+    }
+    return value;
 }
 
 /**
  * Seals with an AES-GCM key created in this browser and kept, non-extractable,
- * in its own small IndexedDB database. The database is separate from eHagakiDB
- * so its version never has to move with the app schema.
+ * in its own small IndexedDB database. Keep the database apart from the
+ * client's own, so its version never has to move with the app schema.
  */
 export function createDeviceBoundClientKeyProtection(
     env: DeviceBoundClientKeyProtectionEnv,
 ): Nip46ClientKeyProtection {
-    const databaseName = env.databaseName ?? NIP46_DEVICE_KEY_DATABASE_NAME;
+    const databaseName = requireName(env.databaseName, 'databaseName');
+    const additionalData = new TextEncoder().encode(requireName(env.additionalData, 'additionalData'));
     let existingKey: Promise<CryptoKey | null> | null = null;
     let sealingKey: Promise<CryptoKey> | null = null;
 
@@ -188,7 +207,7 @@ export function createDeviceBoundClientKeyProtection(
             const plain = hexToBytes(clientSecretKeyHex);
             try {
                 const ciphertext = await env.crypto.subtle.encrypt(
-                    { name: 'AES-GCM', iv, additionalData: ADDITIONAL_DATA },
+                    { name: 'AES-GCM', iv, additionalData },
                     key,
                     plain,
                 );
@@ -205,7 +224,7 @@ export function createDeviceBoundClientKeyProtection(
             const key = await getExistingKey();
             if (!key) throw new Error('NIP-46 client key protection is not set up in this browser');
             const plain = new Uint8Array(await env.crypto.subtle.decrypt(
-                { name: 'AES-GCM', iv: fromBase64Url(sealed.iv), additionalData: ADDITIONAL_DATA },
+                { name: 'AES-GCM', iv: fromBase64Url(sealed.iv), additionalData },
                 key,
                 fromBase64Url(sealed.ciphertext),
             ));
@@ -219,10 +238,17 @@ export function createDeviceBoundClientKeyProtection(
     };
 }
 
-/** The browser's protection, or none where IndexedDB or WebCrypto is missing. */
-export function createBrowserClientKeyProtection(): Nip46ClientKeyProtection | undefined {
+/**
+ * The browser's protection under the client's own names, or none where
+ * IndexedDB or WebCrypto is missing.
+ */
+export function createBrowserClientKeyProtection(
+    names: ClientKeyProtectionNames,
+): Nip46ClientKeyProtection | undefined {
+    const databaseName = requireName(names?.databaseName, 'databaseName');
+    const additionalData = requireName(names?.additionalData, 'additionalData');
     const indexedDB = globalThis.indexedDB;
     const crypto = globalThis.crypto;
     if (!indexedDB || !crypto?.subtle) return undefined;
-    return createDeviceBoundClientKeyProtection({ indexedDB, crypto });
+    return createDeviceBoundClientKeyProtection({ indexedDB, crypto, databaseName, additionalData });
 }

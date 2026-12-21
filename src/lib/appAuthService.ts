@@ -2,6 +2,7 @@ import { AuthService } from './authService';
 import { authStoreSessionSink, keyManager } from './appAuthSession';
 import { createAppNip49Codec } from './appNip49Codec';
 import { createPasskeyUnlock, type PasskeyUnlock } from '@ehagaki/nostr-login-core/passkeyUnlock';
+import { EHAGAKI_PASSKEY_UNLOCK_HKDF_INFO } from './appKeyProtectionNames';
 import { getAppRuntimeEnvironment } from './appRuntimeEnvironment';
 import { getAppStorage } from './appStorage';
 import { nip46Service } from './appNip46Service';
@@ -21,6 +22,7 @@ function createAppPasskeyUnlock(): PasskeyUnlock | undefined {
         isSecureContext: window.isSecureContext,
         rpId: window.location.hostname,
         rpName: 'eHagaki',
+        hkdfInfo: EHAGAKI_PASSKEY_UNLOCK_HKDF_INFO,
     });
 }
 
