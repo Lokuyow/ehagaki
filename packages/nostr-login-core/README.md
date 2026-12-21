@@ -21,7 +21,9 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 
 | サブパス | 内容 |
 | --- | --- |
-| `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す |
+| `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、NIP-07、bunker、nostrconnect、Nosskey）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
+| `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す。使わない方式は省略できる |
+| `secretKeySigner` | nsec で署名する既定の署名者 `createSecretKeySigner`（nostr-tools の `finalizeEvent`） |
 | `sessionSecretKey` | セッションのアカウントのものだけを返す nsec の読み出し `readSessionSecretKey` |
 | `sessionLiveness` | 処理の途中でセッションが変わっていないかの確認 |
 | `signedEventResult` | 署名者が返したイベントが、頼んだ内容とセッションの公開鍵に合っているかの検証 |
@@ -33,7 +35,8 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `passkeyErrorDetail` | パスキーのエラーコードに、失敗した段階を添える書式 |
 | `nip49` | NIP-49（ncryptsec）の判定、パラメーターの読み取り、暗号化と復号の `Nip49Codec`。`createInlineNip49Codec` は同じスレッドで scrypt を動かす |
 | `passkeyUnlock` | パスキー（WebAuthn PRF）で秘密鍵を包んで保存する仕組み。WebAuthn と WebCrypto は `PasskeyUnlockEnvironment` として渡す |
-| `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す |
+| `passkeyUnlockStorage` | アカウントのパスキーの記録の読み書きと削除。書いたあと、消したあとに読み直して確かめ、消したときはパスキーの管理側に `forget` で知らせる |
+| `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す。ncryptsec は `saveEncryptedToStorage` で保存する（メモリ上の鍵は変えない） |
 | `storageKeys` | 秘密鍵、パスキーの記録、NIP-46 のセッションを保存するキー |
 | `nip07AuthService` | NIP-07（ブラウザ拡張機能）の `Nip07AuthService`。拡張機能の注入を `nip07-awaiter` で待ち、公開鍵（64 文字の 16 進数だけ）の読み取りと署名をする。拡張機能を探す場所（ページでは `window`）を `Nip07Host` として渡す |
 | `nosskey/nosskeyService` | Nosskey（nosskey.app のパスキー署名）の `createNosskeyService`。承認の iframe（`nosskey-iframe`。最初の要求のときに読み込む）を開き、公開鍵の読み取りと署名を1件ずつ順に頼む。承認の取り消し（`dismissApproval`）、署名結果の検証、エラーの分類をする。画面はもたず、表示の状態は `onStateChange` などのコールバックで知らせる |
@@ -47,14 +50,15 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 
 `package.json` の `exports` は `./*` を `./src/*.ts` に対応させているので、`src/` のどのファイルも import できます。上の表にないもの（`nip46/` の中など）は、パッケージ内で使うための部品です。
 
-ログインの指揮役（ログイン、ログアウト、アカウントの切り替え、起動時の復元）は eHagaki の `src/lib/authService.ts` にあり、このパッケージには入っていません。`authService.ts` は eHagaki に残し、どのクライアントでも要るセッション管理（方式の記録、復元、切り替えの後始末、ログアウト）を、このパッケージに足す計画です（[結論：`authService.ts` を移すか](../../docs/AUTH_ARCHITECTURE.md#結論authservicets-を移すか)）。
+eHagaki のログインの指揮役（複数のアカウント、アカウントのデータの削除、旧形式の移行、parentClient、npub を含む）は `src/lib/authService.ts` にあり、このパッケージには入っていません。どのクライアントでも要るセッション管理（方式の記録、復元、切り替えの後始末、ログアウト）は `loginSession` にあります（[足す層：セッション管理](../../docs/AUTH_ARCHITECTURE.md#足す層セッション管理)）。
 
 ## 使う側が渡すもの
 
-パッケージは使う側の store を読まず、保存先の `Storage` も自分では選びません。必要なものは使う側が渡します。例外は、iframe の中かどうかと、ローカルネットワークへの接続の許可の判定（`nip46/relayUrls`）と、ブラウザの IndexedDB と WebCrypto を使う既定の `createBrowserClientKeyProtection` と、`Nip07AuthService` の既定の `Nip07Host` と、`createNosskeyService` の既定の `environment` で、これらは `globalThis` から読みます。
+パッケージは使う側の store を読まず、保存先の `Storage` も自分では選びません。必要なものは使う側が渡します。例外は、iframe の中かどうかと、ローカルネットワークへの接続の許可の判定（`nip46/relayUrls`）と、ブラウザの IndexedDB と WebCrypto を使う既定の `createBrowserClientKeyProtection` と、`Nip07AuthService` の既定の `Nip07Host` と、`createNosskeyService` の既定の `environment` と、`createLoginSession` の既定のログの出力先（`console`）で、これらは `globalThis` から読みます。
 
 | モジュール | 渡すもの | eHagaki で渡している所 |
 | --- | --- | --- |
+| `loginSession` | `createLoginSession(options)`：保存先の `Storage`、セッションの記録（`LoginSessionRecord`）、ログの出力先、方式ごとの部品（`nsec`：`KeyStorage`、NIP-49 の codec、`PasskeyUnlock`、nsec の署名者。`nip07`：`Nip07AuthService`。`nip46`：`Nip46Service`。`nosskey`：Nosskey のサービス）。どれも省略でき、渡した方式だけを使える。別のアカウントへの切り替えで前のアカウントの保存したものも消すかは `forgetPreviousAccount` で決める。状態の変化は `session.subscribe` で受け取る | まだ使っていない（[足す層：セッション管理](../../docs/AUTH_ARCHITECTURE.md#足す層セッション管理)）。使う例は `examples/minimal-login-client/src/loginClient.ts` |
 | `sessionSigner` | `resolveSessionSigner` の `providers`（`SessionSignerProviders`）：方式ごとの署名者の取得、nsec の読み出し、nsec から署名者を作る処理。`getCurrentAuth` で今のセッション | `src/lib/appNostrAuth.ts` の `appNostrAuthContext`、`src/lib/postManager.ts` など投稿系のサービス |
 | `nostrAuthService`、`nip42` | `NostrAuthContext`：今のセッション（`authState`）と `signerProviders`。`NostrAuthService` には操作ごとに `signal` と `expectedPubkey`、`createNip42Authenticator` には `waitForDemand` も渡せる | `src/lib/appNostrAuth.ts` |
 | `sessionSecretKey` | `SessionSecretKeySource`：メモリ上の nsec と、保存した nsec の読み出し | `src/lib/appNostrAuth.ts`、投稿系のサービス（`keyManager` を渡す） |
@@ -63,7 +67,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `nosskey/nosskeyService` | `createNosskeyService(options)`：使えるかの判定（`isAvailable`。省略すると常に使える。既定のクライアントが iframe を作るときにだけ確かめるので、`createClient` を渡すならそちらで確かめる）、WebAuthn の環境（`environment`：安全なコンテキストか、`PublicKeyCredential`、`navigator.credentials`）、承認ページの URL（`iframeUrl`。省略すると `NOSSKEY_IFRAME_URL`。iframe はページのパスキーを使えるので、信頼できる Nosskey のオリジン（`https:`、開発中は localhost）だけを渡し、ユーザーが入力した URL は渡さない）、表示とお知らせと状態の変化を受け取るコールバック（`onVisibilityChange`、`onNoticeChange`、`onStateChange`）。iframe を置く要素は `attach(element)` で渡す。テーマは要素の文書の `<html>` に `dark` クラスがあるかで決める | `src/lib/appNosskeyService.svelte.ts`（承認画面は `src/components/NosskeyApprovalLayer.svelte`） |
 | `passkeyUnlock` | `createPasskeyUnlock(env)` の `PasskeyUnlockEnvironment`：`navigator.credentials`、`crypto`、`PublicKeyCredential`、安全なコンテキストか、`rpId`（ページのホスト名）と `rpName` | `src/lib/appAuthService.ts` |
 | `nip49` | 暗号化と復号の `Nip49Codec`。`createInlineNip49Codec` は呼び出し元のスレッドで scrypt を動かす。Worker で動かす実装は使う側が用意する | `src/lib/appNip49Codec.ts`（Worker は `src/lib/nip49Worker.ts`） |
-| `nip46Service` | `new Nip46Service({ clientMetadata, clientKeyProtection })`：リモートサイナーに名乗るアプリ名、URL、アイコンと、保存するクライアント鍵の守り方。`bindSessionPersistence(storage, pubkey)` でセッションの保存先 | `src/lib/appNip46Service.ts`（`clientKeyProtection` は `nip46/clientKeyProtection` の `createBrowserClientKeyProtection`）。保存先は `src/lib/authRestoreUtils.ts` が渡す |
+| `nip46Service` | `new Nip46Service({ clientMetadata, clientKeyProtection })`：リモートサイナーに名乗るアプリ名、URL、アイコンと、保存するクライアント鍵の守り方。`bindSessionPersistence(storage, pubkey)` でセッションの保存先。保存したセッションの読み出しと削除は `loadSavedSession` / `clearSavedSession` でする（封をしたクライアント鍵は、このサービスの `clientKeyProtection` で開く） | `src/lib/appNip46Service.ts`（`clientKeyProtection` は `nip46/clientKeyProtection` の `createBrowserClientKeyProtection`）。保存先は `src/lib/authRestoreUtils.ts` が渡す |
 
 リレー URL の検証（`relayUrl`）は差し替えられません。差し替えられると、使う側が検証を弱められるためです。
 

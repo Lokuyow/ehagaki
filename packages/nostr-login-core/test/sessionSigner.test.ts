@@ -183,4 +183,18 @@ describe("resolveSessionSigner", () => {
         await expect(resolveSessionSigner(params("nsec", { getSecretKey: () => "secret" })))
             .resolves.toEqual({ ok: false, error: "nostr_sign_event_not_supported" });
     });
+
+    it("treats a method without its lookup as having no signer", async () => {
+        const bare = (type: SessionAuthSnapshot["type"]): ResolveSessionSignerParams => ({
+            ...params(type),
+            providers: {},
+        });
+        await expect(resolveSessionSigner(bare("nip07"))).resolves.toEqual({ ok: false, error: "nostr_sign_event_not_supported" });
+        await expect(resolveSessionSigner(bare("nip46"))).resolves.toEqual({ ok: false, error: "nip46_signer_not_available" });
+        await expect(resolveSessionSigner(bare("parentClient"))).resolves.toEqual({ ok: false, error: "parent_client_signer_not_available" });
+        await expect(resolveSessionSigner(bare("nosskey"))).resolves.toEqual({ ok: false, error: "nosskey_signer_not_available" });
+        await expect(resolveSessionSigner(bare("nsec"))).resolves.toEqual({ ok: false, error: "key_not_found" });
+        await expect(resolveSessionSigner({ ...bare("nsec"), providers: { getSecretKey: () => "secret" } }))
+            .resolves.toEqual({ ok: false, error: "nostr_sign_event_not_supported" });
+    });
 });

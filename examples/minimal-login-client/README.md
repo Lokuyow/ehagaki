@@ -1,6 +1,6 @@
 # nostr-login-core 最小クライアント
 
-`@ehagaki/nostr-login-core` を「eHagaki 以外の Nostr クライアント」の立場で使ってみるための例です。eHagaki のアプリコード（`src/`）は import せず、パッケージとその peerDependencies だけで、ログイン、署名、投稿を組み立てます。投稿の入力欄には Host-owned Composer Lite を使います。
+`@ehagaki/nostr-login-core` を「eHagaki 以外の Nostr クライアント」の立場で使ってみるための例です。eHagaki のアプリコード（`src/`）は import せず、パッケージとその peerDependencies だけで、ログイン、署名、投稿を組み立てます。ログインの流れはパッケージのセッション管理の層（`loginSession` の `createLoginSession`）に任せ、例は方式ごとの部品を渡すだけです。投稿の入力欄には Host-owned Composer Lite を使います。
 
 検証の結果は [ログイン処理の構成と切り出し方針](../../docs/AUTH_ARCHITECTURE.md#最小クライアントでの検証) にまとめています。GitHub Pages には載せていません。
 
@@ -35,9 +35,8 @@ npm run dev:minimal-login-client
 
 | ファイル | 内容 |
 | --- | --- |
-| `src/loginClient.ts` | ログインの流れ。方式ごとのログイン、保存、再読み込みのあとの復元、ログアウト、署名者の作成 |
-| `src/session.ts` | クライアントの認証状態（パッケージの `SessionAuthSnapshot`）と、再読み込みをまたいで残すセッションの記録（鍵は含まない） |
-| `src/secretKeySigner.ts` | nsec で署名する署名者（パッケージが使う側に求める `createSecretKeySigner`） |
+| `src/loginClient.ts` | パッケージの `createLoginSession` に、この例が使う部品（nsec、NIP-07、NIP-46、Nosskey）を渡す。アカウントは 1 つだけなので、別のアカウントに切り替えると前のアカウントの保存したものも消す（`forgetPreviousAccount`） |
+| `src/session.ts` | 再読み込みをまたいで残すセッションの記録のキー（`createStorageLoginSessionRecord` に渡す。鍵は含まない） |
 | `src/composer.ts` | Lite の読み込みと、kind 1 の署名と送信 |
 | `src/config.ts` | 投稿先と nostrconnect のリレー（パッケージの `relayUrl` と `sanitizeNip46NostrConnectRelays` で確かめる） |
 | `src/main.ts` | 画面のつなぎ込み。NIP-46 と Nosskey のサービスの作成、Nosskey の承認の覆い |

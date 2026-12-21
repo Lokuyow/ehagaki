@@ -2,6 +2,7 @@ import { vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19, type EventTemplate } from "nostr-tools";
 import { createInlineNip49Codec } from "@ehagaki/nostr-login-core/nip49";
 import type { PasskeyUnlock, PasskeyUnlockRecord } from "@ehagaki/nostr-login-core/passkeyUnlock";
+import { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
 import { getNip46SessionStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
 import { createLoginClient, type LoginClientOptions } from "../src/loginClient";
 
@@ -137,6 +138,9 @@ export function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
                 userPubkey: user.pubkey,
             }));
         }),
+        // Reads and removes what saveSession wrote, as the real service does.
+        loadSavedSession: vi.fn((storage: Storage, pubkeyHex: string) => Nip46Service.loadSession(storage, pubkeyHex)),
+        clearSavedSession: vi.fn((storage: Storage, pubkeyHex: string) => Nip46Service.clearSession(storage, pubkeyHex)),
         restoreSessionInBackground: vi.fn(async (session: { userPubkey: string }) => {
             live = true;
             return session.userPubkey;
@@ -145,7 +149,6 @@ export function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
         disconnect: vi.fn(async () => { live = false; }),
         getSignerForSession: vi.fn(async (pubkey: string) => (live && pubkey === user.pubkey ? signer : null)),
         setIdentityMismatchHandler: vi.fn((handler: typeof mismatch) => { mismatch = handler; }),
-        clientKeyProtection: undefined,
     };
     return {
         // The fake signer is not a Nip46SignerAdapter; the client only signs with it.

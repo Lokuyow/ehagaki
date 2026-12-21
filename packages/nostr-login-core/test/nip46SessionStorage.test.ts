@@ -11,6 +11,7 @@ import {
     writeNip46Session,
 } from "@ehagaki/nostr-login-core/nip46/sessionStorage";
 import type { Nip46SessionData } from "@ehagaki/nostr-login-core/nip46/types";
+import { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
 import { MockStorage } from "./support";
 
 const PUBKEY = "ab".repeat(32);
@@ -270,5 +271,21 @@ describe("device-bound client key protection", () => {
         await writeNip46Session(storage, PUBKEY, session, writer);
 
         expect(await loadNip46Session(storage, PUBKEY, reader)).toEqual(session);
+    });
+});
+
+describe("Nip46Service saved sessions", () => {
+    it("opens a sealed session with the service's own protection, and clears it", async () => {
+        const storage = new MockStorage();
+        const protection = createProtection();
+        const service = new Nip46Service({ clientMetadata: { name: "test" }, clientKeyProtection: protection });
+        await writeNip46Session(storage, PUBKEY, session, protection);
+
+        expect(await Nip46Service.loadSession(storage, PUBKEY)).toBeNull();
+        expect(await service.loadSavedSession(storage, PUBKEY)).toEqual(session);
+
+        service.clearSavedSession(storage, PUBKEY);
+        expect(storage.getItem(getNip46SessionStorageKey(PUBKEY))).toBeNull();
+        expect(await service.loadSavedSession(storage, PUBKEY)).toBeNull();
     });
 });
