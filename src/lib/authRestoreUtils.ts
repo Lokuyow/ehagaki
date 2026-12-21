@@ -89,8 +89,8 @@ export interface ManagedAuthRestoreDependencies extends NsecRestoreDependencies,
     nip07IdentityReadTimeoutMs?: number;
     nip46Svc: Pick<
         Nip46Service,
-        'restoreSessionInBackground' | 'bindSessionPersistence' | 'disconnect'
-    > & Partial<Pick<Nip46Service, 'clientKeyProtection'>>;
+        'loadSavedSession' | 'restoreSessionInBackground' | 'bindSessionPersistence' | 'disconnect'
+    >;
     parentClientSvc: Pick<ParentClientAuthService, 'reconnect' | 'getSessionData' | 'disconnect'>;
     setPublicKeyAuthFn: SetAuthFn;
     setNosskeyAuthFn?: SetAuthFn;
@@ -293,12 +293,9 @@ export async function restoreManagedNip46Account(
 ): Promise<ManagedRestoreResult> {
     return restoreManagedSessionAccount({
         pubkeyHex,
+        // Opens a sealed client key with the service's own protection.
         loadSession: (targetPubkeyHex) =>
-            Nip46Storage.loadSession(
-                dependencies.localStorage,
-                targetPubkeyHex,
-                dependencies.nip46Svc.clientKeyProtection,
-            ),
+            dependencies.nip46Svc.loadSavedSession(dependencies.localStorage, targetPubkeyHex),
         validateStoredIdentity: (session, targetPubkeyHex) =>
             session.userPubkey === targetPubkeyHex,
         // The saved session is adopted without waiting for the remote signer.

@@ -53,7 +53,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 - `AuthSessionSink` は、方式ごとのセッションの記録（`setNsecAuth` など）、`clearAuthState`、起動時の復元が終わったことの記録（`markAuthInitialized`）、メモリ上の nsec を持つ `secretKey` からなります。
 - eHagaki では `src/lib/appAuthSession.ts` が `authStore` にこのインターフェースをつなぎ、アプリ全体で使う `keyManager` も作ります。`authService` のインスタンスは `src/lib/appAuthService.ts` で作り、NIP-46 と parentClient のサービスもここで渡します。
-- `AuthSessionSink` の型はパッケージにありますが、書き込む側の `AuthService`、その runtime、`KeyManager` は eHagaki に残っています。`AuthService` は eHagaki に残し、どのクライアントでも要るセッション管理だけをパッケージに足しました（[足す層：セッション管理](#足す層セッション管理)）。`AuthService` をこの層を使う形に変えるのはこの後です。
+- `AuthSessionSink` の型はパッケージにありますが、書き込む側の `AuthService`、その runtime、`KeyManager` は eHagaki に残っています。`AuthService` は eHagaki に残し、どのクライアントでも要るセッション管理だけをパッケージに足しました（[足す層：セッション管理](#足す層セッション管理)）。`AuthService` は層そのものではなく、層と同じ判断をする部品を使います（[eHagaki の `AuthService` との関係](#ehagaki-の-authservice-との関係)）。
 - 保存先（`localStorage`）と、どの方式を許すかの設定（`serviceWorkerEnabled`、`localNsecAuthEnabled`、`publicKeyAuthEnabled`）も呼び出し側が渡します。eHagaki では `appAuthService.ts` が `getAppStorage()` と `getAppRuntimeEnvironment()` から渡し、`KeyManager` の保存先は `appAuthSession.ts` が渡します。
 
 ## 認証状態を読み出す境界
@@ -104,9 +104,9 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 | 保存先の差し替え口（`appStorage.ts` を一般化したもの） | Dexie の投稿履歴やキャッシュの掃除、ログイン後の relay と profile の取得 |
 | | i18n の文言、ログイン画面の見た目、アプリ固有の設定 |
 
-アプリ固有の処理は共通部品に入れず、eHagaki の `AuthService` が共通部品のセッション管理を使い、その前後で受け持ちます（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
+アプリ固有の処理は共通部品に入れず、eHagaki の `AuthService` に残します。`AuthService` はセッション管理の層（`createLoginSession`）そのものは使わず、層と同じ判断をする部品をパッケージから使います（[eHagaki の `AuthService` との関係](#ehagaki-の-authservice-との関係)）。
 
-上の表は目標です。今パッケージ（[共通部品のパッケージ](#共通部品のパッケージ)）にあるのは、署名者の型と選択、セッションの生存確認、署名結果の検証、鍵の導出と nsec の照合、秘密鍵の保存（NIP-49、パスキー）、NIP-07、NIP-46、Nosskey（UI を除く）、NIP-42 の署名、NIP-98 の認可ヘッダー、セッション管理（`loginSession.ts`）です。npub の処理、アカウント一覧（`accountManager.ts`）と起動時の復元（`authRestoreUtils.ts` など）、ログインの指揮役（`authService.ts`）は eHagaki にあります。eHagaki はまだセッション管理の層を使っていません。アカウント一覧と指揮役は eHagaki に残し、指揮役が層を使う形に変えます（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
+上の表は目標です。今パッケージ（[共通部品のパッケージ](#共通部品のパッケージ)）にあるのは、署名者の型と選択、セッションの生存確認、署名結果の検証、鍵の導出と nsec の照合、秘密鍵の保存（NIP-49、パスキー）、NIP-07、NIP-46、Nosskey（UI を除く）、NIP-42 の署名、NIP-98 の認可ヘッダー、セッション管理（`loginSession.ts`）です。npub の処理、アカウント一覧（`accountManager.ts`）と起動時の復元（`authRestoreUtils.ts` など）、ログインの指揮役（`authService.ts`）は eHagaki にあります。アカウント一覧と指揮役は eHagaki に残し、指揮役は層と同じ判断をする部品（パスキーの記録、NIP-46 の保存したセッション、鍵の保存のしかたの判定）をパッケージから使います（[eHagaki の `AuthService` との関係](#ehagaki-の-authservice-との関係)）。
 
 ## 参考にする既存ライブラリ
 
@@ -151,7 +151,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
   - 方式やアカウントを切り替えるときの後始末と、ログアウト。
   - 遅れて届いた結果を捨てること（世代の管理）と、使わない NIP-46 の接続を切ること。
   - `resolveSessionSigner` に渡す `providers`（`authContext`）。渡していない方式の取得処理は入れない。
-- **受け持たないこと**：複数アカウントの一覧、アカウントのデータの削除、旧形式からの移行、parentClient、npub、画面。eHagaki ではこれらを `AuthService` に残し、`AuthService` がこの層を使う形に変える。
+- **受け持たないこと**：複数アカウントの一覧、アカウントのデータの削除、旧形式からの移行、parentClient、npub、画面。eHagaki ではこれらを `AuthService` に残している。
 - **切り替えのとき**：「動いているものの後始末」と「保存した資格情報の消去」を分けている。
   - 後始末はいつも行う：NIP-46 の接続（次も NIP-46 なら、新しい接続がすでに入れ替わっているので切らない）、Nosskey の承認、メモリ上の nsec、解除を待っている鍵。
   - 保存したもの（保存した鍵とパスキーの記録、NIP-46 の保存したセッション）は、同じアカウントで方式を差し替えたときと、ログアウトのときに消す。別のアカウントへの切り替えでは、`forgetPreviousAccount` を渡したときだけ消す。アカウントが 1 つの最小クライアントは渡し、eHagaki のように戻れるクライアントは渡さない（`appAccountSessionController.ts` と `cleanupReplacedAuthData` の分け方と同じ）。
@@ -160,8 +160,16 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 進め方：
 
 1. ~~パッケージにセッション管理の層を足し、最小クライアントをそれに置き換える（最小クライアントが最初の利用者になる）。~~ 済み。
-2. eHagaki の `AuthService` の中で、同じ判断をしている部分をこの層に置き換える。挙動は変えない。
+2. ~~eHagaki の `AuthService` の中で、同じ判断をしている部分をこの層に置き換える。挙動は変えない。~~ 済み。層そのものではなく、同じ判断をする部品を共有する形にした（下の [eHagaki の `AuthService` との関係](#ehagaki-の-authservice-との関係)）。
 3. ~~[API の問題](#api-の問題)のうち、この層の形に関わるもの（1〜6）は 1 と一緒に直す。~~ 済み（[セッション管理に関わるもの](#セッション管理に関わるもの)）。
+
+### eHagaki の `AuthService` との関係
+
+`AuthService` は `createLoginSession` を使わず、層と同じ判断をする部品をパッケージから使います（2026-12-21 に決めた）。
+
+- **使う部品**：パスキーの記録の読み出し、書き込み、削除（`passkeyUnlockStorage.ts`）、鍵の保存のしかたの判定（同じファイルの `readSecretKeyStorageMode`。層の `restore` は、解除に使う値も返す `readSavedSecretKey` を使う）、NIP-46 の保存したセッションの読み出しと削除（`Nip46Service` の `loadSavedSession` / `clearSavedSession`）。どれも置き換える前と同じ動きをする。
+- **層そのものを使わない理由**：`AuthService` は、複数のアカウント（`accountManager.ts` の一覧が記録になる）、アカウントごとの解除済みの鍵（`KeyManager.rememberUnlockedKey`）、アカウントの記録に失敗したときの巻き戻し、画面の側からの取り消し（`AUTH_SUPERSEDED_ERROR`）、parentClient、npub を扱う。層は記録を 1 つだけ持ち、これらを持たないので、層に乗せるには層を大きく広げる必要があり、挙動が変わるおそれも大きい。
+- **層を広げるのは**：ほかのクライアントで複数アカウントなどが要るとわかったとき。
 
 ## 最小クライアントでの検証
 
@@ -183,8 +191,8 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 1. ~~**`resolveSessionSigner` の `providers` がすべて必須**~~：直した。`SessionSignerProviders` のどの取得処理も省略でき、省略した方式は署名者がないものとして扱う。nsec には `getSecretKey` と `createSecretKeySigner` の両方が要る。
 2. ~~**nsec の署名者がない**~~：直した。`secretKeySigner.ts` の `createSecretKeySigner`（nostr-tools の `finalizeEvent`）を既定にした。セッション管理の層はこれを使い、`nsec.createSigner` で差し替えられる。eHagaki は今も `@rx-nostr/crypto` の `seckeySigner` を渡している。
 3. ~~**`KeyStorage` に ncryptsec を保存する呼び出しがない**~~：直した。`saveEncryptedToStorage(ncryptsec, pubkey)` は ncryptsec だけを受け付け、メモリ上の鍵を変えない。eHagaki は今も `writeStoredKeyForMigration` で書いている。
-4. ~~**パスキーの記録の保存が使う側の仕事**~~：直した。`passkeyUnlockStorage.ts` に、記録の読み出し、書き込み（読み直して確かめる）、削除（消えたときだけ `forget` を呼ぶ）を置いた。eHagaki の `AuthService` の同じ処理は、手順 2 で置き換える。
-5. ~~**NIP-46 の保存の呼び出しが分かれている**~~：直した。セッション管理の層が、接続のあとの保存、復元（読み出し、`restoreSessionInBackground`、`bindSessionPersistence`）、ログアウトと差し替えのときの切断と削除をまとめて呼ぶ。保存したセッションの読み出しと削除は `Nip46Service` のインスタンスの `loadSavedSession` / `clearSavedSession` にもした。サービスの `clientKeyProtection` を渡し忘れることがない。静的な `loadSession` / `clearSession` は eHagaki のために残している。
+4. ~~**パスキーの記録の保存が使う側の仕事**~~：直した。`passkeyUnlockStorage.ts` に、記録の読み出し、書き込み（読み直して確かめる）、削除（消えたときだけ `forget` を呼ぶ）を置いた。eHagaki の `AuthService` もこれを使う。
+5. ~~**NIP-46 の保存の呼び出しが分かれている**~~：直した。セッション管理の層が、接続のあとの保存、復元（読み出し、`restoreSessionInBackground`、`bindSessionPersistence`）、ログアウトと差し替えのときの切断と削除をまとめて呼ぶ。保存したセッションの読み出しと削除は `Nip46Service` のインスタンスの `loadSavedSession` / `clearSavedSession` にもした。サービスの `clientKeyProtection` を渡し忘れることがない。eHagaki の `AuthService` もアカウントの復元と方式の差し替えでこれを使う。静的な `loadSession` / `clearSession` は、アカウントごとに保存する前の旧形式のセッション（`authRestoreUtils.ts` の `checkLegacyNip46Auth`）のために残している。
 6. ~~**nostrconnect の URI は `ready` のあとに読む必要がある**~~：層の `startNostrConnect` は `ready` を待ってから、答えたリレーに絞った URI を返すので、使う側が読む順を間違えない。`ready` が購読を頼んだ時点で解決し、REQ がリレーに届くのはその少しあと、という点は `Nip46Service` のまま変えていない。
 
 ### 署名者と方式ごとの部品
@@ -242,5 +250,5 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - Nosskey の UI 以外（`nosskey/nosskeyService.ts`、`nosskey/nosskeyErrors.ts`）を移した。インスタンスと画面の状態（`appNosskeyService.svelte.ts`）、使えるかの判定と遅延読み込み（`nosskeyBridge.svelte.ts`）、承認画面とお知らせのコンポーネントは eHagaki に残した。
    - `authService.ts`（ログインの指揮役）は移さず、セッション管理だけを足すと決めた（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
 4. **検証（済み）**：~~eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。~~ [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) で、nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、NIP-46（bunker、nostrconnect）、Nosskey、Lite での投稿まで通した（[最小クライアントでの検証](#最小クライアントでの検証)）。nosskey.app がほかのオリジンを受け入れるかは、まだ実機で確かめていない。
-5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` の置き換えはこの後。[API の問題](#api-の問題)の 7 以降はそれぞれ別の PR で直す。
+5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。[API の問題](#api-の問題)の 7 以降はそれぞれ別の PR で直す。
 6. **必要になったら**：NIP-55（Amber）などの方式の追加や、ログイン用の Web Component を作る。

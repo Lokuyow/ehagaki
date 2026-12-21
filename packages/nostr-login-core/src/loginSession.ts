@@ -18,6 +18,7 @@ import { NostrAuthService, type NostrAuthContext } from "./nostrAuthService";
 import type { PasskeyUnlock, PasskeyUnlockRecord } from "./passkeyUnlock";
 import {
     readPasskeyUnlockRecord,
+    readSavedSecretKey,
     removePasskeyUnlockRecord,
     writePasskeyUnlockRecord,
 } from "./passkeyUnlockStorage";
@@ -661,28 +662,28 @@ export function createLoginSession(options: LoginSessionOptions) {
 
     function restoreNsec(pubkey: string): RestoreResult {
         if (!keyStorage) return { status: "failed", error: "nsec_unsupported" };
-        const stored = keyStorage.readStoredKey(pubkey);
-        if (stored.status === "error") return { status: "failed", error: "storage" };
-        if (stored.status === "found") {
-            if (!isValidNsec(stored.secretKey) || derivePublicKeyFromNsec(stored.secretKey).hex !== pubkey) {
+        const saved = readSavedSecretKey(storage, pubkey, keyStorage.readStoredKey(pubkey));
+        switch (saved.mode) {
+            case "unavailable":
+                return { status: "failed", error: "storage" };
+            case "plain":
+                if (!isValidNsec(saved.secretKey) || derivePublicKeyFromNsec(saved.secretKey).hex !== pubkey) {
+                    signOut();
+                    return { status: "failed", error: "identity_mismatch" };
+                }
+                finishNsecLogin(saved.secretKey, pubkey);
+                return { status: "restored", pubkey };
+            case "encrypted":
+                pending = { pubkey, unlock: "password", ncryptsec: saved.ncryptsec };
+                return { status: "locked", pubkey, unlock: "password" };
+            case "passkey":
+                pending = { pubkey, unlock: "passkey", record: saved.record };
+                return { status: "locked", pubkey, unlock: "passkey" };
+            case "none":
+                // The key was kept in memory only, so the session ended with the page.
                 signOut();
-                return { status: "failed", error: "identity_mismatch" };
-            }
-            finishNsecLogin(stored.secretKey, pubkey);
-            return { status: "restored", pubkey };
+                return { status: "signed-out" };
         }
-        if (stored.status === "encrypted") {
-            pending = { pubkey, unlock: "password", ncryptsec: stored.ncryptsec };
-            return { status: "locked", pubkey, unlock: "password" };
-        }
-        const passkeyRecord = readPasskeyUnlockRecord(storage, pubkey);
-        if (passkeyRecord) {
-            pending = { pubkey, unlock: "passkey", record: passkeyRecord };
-            return { status: "locked", pubkey, unlock: "passkey" };
-        }
-        // The key was kept in memory only, so the session ended with the page.
-        signOut();
-        return { status: "signed-out" };
     }
 
     /** Brings back the session saved before the last reload. A locked key waits for an unlock. */

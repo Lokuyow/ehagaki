@@ -307,6 +307,8 @@ describe('AuthService.authenticateWithNsec', () => {
 
         expect(accountManager.getAccountType(pubkeyHex)).toBe('nsec');
         expect(storage.getItem(getNip46SessionStorageKey(pubkeyHex))).toBeNull();
+        const { nip46Service } = await import('../../lib/appNip46Service');
+        expect(nip46Service.clearSavedSession).toHaveBeenCalledWith(storage, pubkeyHex);
     });
 
     it('公開鍵の導出に失敗した場合にエラーを返す', async () => {

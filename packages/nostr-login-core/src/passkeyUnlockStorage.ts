@@ -5,6 +5,7 @@ import {
     type PasskeyUnlockRecord,
 } from "./passkeyUnlock";
 import { getPasskeyUnlockStorageKey } from "./storageKeys";
+import type { SecretKeyStorageMode, StoredSecretKeyReadResult } from "./storedSecretKey";
 
 /**
  * Reads, writes and removes an account's passkey unlock record under its
@@ -53,4 +54,48 @@ export function removePasskeyUnlockRecord(
     } catch {
         return false;
     }
+}
+
+/** What this device keeps for an nsec account's key, with the value that unlocks it. */
+export type SavedSecretKey =
+    | { mode: "plain"; secretKey: string }
+    | { mode: "encrypted"; ncryptsec: string }
+    | { mode: "passkey"; record: PasskeyUnlockRecord }
+    | { mode: "none" }
+    | { mode: "unavailable" };
+
+/**
+ * What this device keeps for an nsec account's key, from what `KeyStorage`
+ * read for it (`readStoredKey`): a plain or encrypted saved key, a passkey
+ * record with no saved key (protected by the passkey alone), or neither (the
+ * key lives in memory only). `unavailable` when the saved key could not be
+ * read. A saved key decides first; a passkey record beside it is a second
+ * way to unlock it.
+ */
+export function readSavedSecretKey(
+    storage: Storage,
+    pubkeyHex: string,
+    stored: StoredSecretKeyReadResult,
+): SavedSecretKey {
+    switch (stored.status) {
+        case "found":
+            return { mode: "plain", secretKey: stored.secretKey };
+        case "encrypted":
+            return { mode: "encrypted", ncryptsec: stored.ncryptsec };
+        case "error":
+            return { mode: "unavailable" };
+        case "missing": {
+            const record = readPasskeyUnlockRecord(storage, pubkeyHex);
+            return record ? { mode: "passkey", record } : { mode: "none" };
+        }
+    }
+}
+
+/** How an nsec account keeps its key on this device; see {@link readSavedSecretKey}. */
+export function readSecretKeyStorageMode(
+    storage: Storage,
+    pubkeyHex: string,
+    stored: StoredSecretKeyReadResult,
+): SecretKeyStorageMode | "unavailable" {
+    return readSavedSecretKey(storage, pubkeyHex, stored).mode;
 }
