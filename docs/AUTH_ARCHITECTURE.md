@@ -231,7 +231,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ### 保存のキー
 
-24. ~~**`localStorage` のキーがクライアントで分かれない**~~：直した。保存のキーは `createLoginStorageKeys(prefix)` で、使う側が決めた接頭辞から作る（`<prefix>secret-key-<pubkey>`、`<prefix>secret-key-passkey-<pubkey>`、`<prefix>nip46-session-<pubkey>` など）。11 と 16 と同じく既定の値はなく、接頭辞が空なら `TypeError` で止まる。`KeyStorage`、`passkeyUnlockStorage` の関数、`Nip46Service`、`createLoginSession` はこのキーを必ず受け取り、キーなしで作ると最初の保存を待たずに `TypeError` で止まる。`createLoginSession` は `Nip46Service` のキーの接頭辞が違うときも、eHagaki の `AuthService` は `KeyManager` や `Nip46Service` のキーの接頭辞が違うときも、作った時点で止まる。eHagaki は今までと同じキーになる `nostr-` を渡す（`src/lib/appLoginStorageKeys.ts`）。最小クライアントは `minimal-login-client:` を渡すので、同じオリジンでも eHagaki の保存したものを上書きしない。eHagaki の名前だった `SECRET_KEY_STORAGE_KEYS`、`NIP46_STORAGE_KEYS` と、キーを作る関数（`getNsecStorageKey` など）はパッケージから外した。
+24. ~~**`localStorage` のキーがクライアントで分かれない**~~：直した。保存のキーは `createLoginStorageKeys(prefix)` で、使う側が決めた接頭辞から作る（`<prefix>secret-key-<pubkey>`、`<prefix>secret-key-passkey-<pubkey>`、`<prefix>nip46-session-<pubkey>` など）。11 と 16 と同じく既定の値はなく、接頭辞が空なら `TypeError` で止まる。`secret-key` か `nip46-` を含む接頭辞も止める。含むと、あるクライアントのキーが別のクライアントのキーの種類の始まり（`nostr-secret-key-`）で始まることがあり、その始まりで探して消す eHagaki のアカウントの削除とリセットに巻き込まれるため。`KeyStorage`、`passkeyUnlockStorage` の関数、`Nip46Service`、`createLoginSession` はこのキーを必ず受け取り、キーなしで作ると最初の保存を待たずに `TypeError` で止まる。`createLoginSession` は `Nip46Service` や `nsec.keyStorage` のキーの接頭辞が違うときも、eHagaki の `AuthService` は `KeyManager`、`Nip46Service`、`AccountManager` のキーの接頭辞が違うときも、作った時点で止まる。eHagaki は今までと同じキーになる `nostr-` を渡す（`src/lib/appLoginStorageKeys.ts`）。最小クライアントは `minimal-login-client:` を渡すので、同じオリジンでも、パッケージが作るキーは eHagaki のものと重ならない。eHagaki の名前だった `SECRET_KEY_STORAGE_KEYS`、`NIP46_STORAGE_KEYS` と、キーを作る関数（`getNsecStorageKey` など）はパッケージから外した。
 
 ## この後の手順
 

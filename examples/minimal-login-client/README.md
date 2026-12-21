@@ -29,7 +29,7 @@ npm run build:web-component
 npm run dev:minimal-login-client
 ```
 
-開発サーバーは `http://localhost:5180/` で開きます（ポートが使われていれば起動しません。別のポートでは別のオリジンになり、保存したものが見えないためです）。eHagaki の開発サーバー（5173）とは別のオリジンです。同じオリジンで開いても、保存のキーと封の名前が eHagaki と別なので、保存したものは混ざりません（[保存するもの](#保存するもの)）。
+開発サーバーは `http://localhost:5180/` で開きます（ポートが使われていれば起動しません。別のポートでは別のオリジンになり、保存したものが見えないためです）。eHagaki の開発サーバー（5173）とは別のオリジンです。同じオリジンで開いても、保存のキーと封の名前が eHagaki と別なので、パッケージが保存するものは重なりません（[保存するもの](#保存するもの)）。
 
 投稿先のリレーは、ページの URL の `?relay=` で指定します（複数可）。指定がなければ `wss://nos.lol/` と `wss://yabu.me/` に送ります。nostrconnect の URI に載せるリレーは `?nip46-relay=` で指定します（指定がなければ eHagaki と同じ 4 つ）。パスキーと Nosskey は `localhost` か https のページでしか使えません。nosskey.app がこの例のオリジンを受け入れるかは確かめていません（[最小クライアントでの検証](../../docs/AUTH_ARCHITECTURE.md#最小クライアントでの検証)）。
 
@@ -46,7 +46,9 @@ npm run dev:minimal-login-client
 
 ## 保存するもの
 
-鍵の保存は、パッケージの保存のキーに、この例だけの接頭辞 `minimal-login-client:` を付けて使います（`src/session.ts` の `createLoginStorageKeys`）。鍵は `minimal-login-client:secret-key-<pubkey>`、パスキーの記録は `minimal-login-client:secret-key-passkey-<pubkey>`、NIP-46 のセッションは `minimal-login-client:nip46-session-<pubkey>` に置きます。eHagaki は接頭辞 `nostr-` を使うので（`nostr-secret-key-<pubkey>` など）、同じオリジンで開いても互いの保存したものを読み書きしません。セッションの記録は、この例だけのキー `minimal-login-client:session` に置きます。
+鍵の保存は、パッケージの保存のキーに、この例だけの接頭辞 `minimal-login-client:` を付けて使います（`src/session.ts` の `createLoginStorageKeys`）。鍵は `minimal-login-client:secret-key-<pubkey>`、パスキーの記録は `minimal-login-client:secret-key-passkey-<pubkey>`、NIP-46 のセッションは `minimal-login-client:nip46-session-<pubkey>` に置きます。eHagaki は接頭辞 `nostr-` を使うので（`nostr-secret-key-<pubkey>` など）、同じオリジンで開いても、パッケージが保存するキーは重なりません。セッションの記録は、この例だけのキー `minimal-login-client:session` に置きます。
+
+この接頭辞は、パッケージが保存のキーを引数で受け取るようになったとき（#746）から使っています。それより前の版のこの例は、eHagaki と同じ `nostr-secret-key-<pubkey>`、`nostr-secret-key-passkey-<pubkey>`、`nostr-nip46-session-<pubkey>` に保存していて、今の版はそれを読まず、消しもしません。前の版で試したことがあるなら、`http://localhost:5180/` の `localStorage` からこれらのキーを消してください（ブラウザの開発者ツールのストレージの画面で消せます）。平文の nsec が残っていることがあります。
 
 封と鍵の導出の名前も、eHagaki と別のこの例だけのものを渡します（`src/session.ts`）。NIP-46 のクライアント鍵を封する鍵は IndexedDB の `minimal-login-client-device-keys` に置き、追加データは `minimal-login-client:nip46-client-key:v1`、パスキーの HKDF の `info` は `minimal-login-client passkey unlock v1` です。
 

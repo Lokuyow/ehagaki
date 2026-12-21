@@ -4,7 +4,7 @@ import {
     type PasskeyUnlock,
     type PasskeyUnlockRecord,
 } from "./passkeyUnlock";
-import type { LoginStorageKeys } from "./storageKeys";
+import { assertLoginStorageKeys, type LoginStorageKeys } from "./storageKeys";
 import type { SecretKeyStorageMode, StoredSecretKeyReadResult } from "./storedSecretKey";
 
 /**
@@ -19,6 +19,7 @@ export function readPasskeyUnlockRecord(
     storageKeys: LoginStorageKeys,
     pubkeyHex: string,
 ): PasskeyUnlockRecord | null {
+    assertLoginStorageKeys(storageKeys, "readPasskeyUnlockRecord");
     try {
         return parsePasskeyUnlockRecord(storage.getItem(storageKeys.passkeyUnlock(pubkeyHex)));
     } catch {
@@ -33,6 +34,7 @@ export function writePasskeyUnlockRecord(
     pubkeyHex: string,
     record: PasskeyUnlockRecord,
 ): boolean {
+    assertLoginStorageKeys(storageKeys, "writePasskeyUnlockRecord");
     const key = storageKeys.passkeyUnlock(pubkeyHex);
     const value = serializePasskeyUnlockRecord(record);
     try {
@@ -54,6 +56,7 @@ export function removePasskeyUnlockRecord(
     pubkeyHex: string,
     passkeyUnlock?: Pick<PasskeyUnlock, "forget">,
 ): boolean {
+    assertLoginStorageKeys(storageKeys, "removePasskeyUnlockRecord");
     const key = storageKeys.passkeyUnlock(pubkeyHex);
     try {
         const record = readPasskeyUnlockRecord(storage, storageKeys, pubkeyHex);
@@ -88,6 +91,7 @@ export function readSavedSecretKey(
     pubkeyHex: string,
     stored: StoredSecretKeyReadResult,
 ): SavedSecretKey {
+    assertLoginStorageKeys(storageKeys, "readSavedSecretKey");
     switch (stored.status) {
         case "found":
             return { mode: "plain", secretKey: stored.secretKey };

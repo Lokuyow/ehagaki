@@ -32,6 +32,22 @@ export interface LoginStorageKeys {
 }
 
 /**
+ * The words every key family starts with after the prefix. A prefix holding
+ * one of them could make one client's keys start with another client's family
+ * prefix (`nostr-secret-key-mine:` under `nostr-secret-key-`), so a cleanup
+ * that removes one client's keys by their family prefix would remove the
+ * other's too. Prefixes holding them are refused.
+ */
+const RESERVED_PREFIX_WORDS = ["secret-key", "nip46-"] as const;
+
+/** Why `prefix` cannot be used, or null when it can. */
+function prefixProblem(prefix: unknown): string | null {
+    if (typeof prefix !== "string" || prefix.trim() === "") return "needs a non-empty prefix";
+    const word = RESERVED_PREFIX_WORDS.find((reserved) => prefix.includes(reserved));
+    return word ? `cannot take a prefix that holds "${word}"` : null;
+}
+
+/**
  * Throws a `TypeError` unless `keys` came from {@link createLoginStorageKeys}
  * (an object with a non-empty `prefix` and the key functions). Parts that
  * take keys call it when they are created, so a client that forgets them
@@ -41,8 +57,7 @@ export function assertLoginStorageKeys(keys: unknown, where: string): asserts ke
     const candidate = keys as Partial<LoginStorageKeys> | null | undefined;
     if (
         !candidate
-        || typeof candidate.prefix !== "string"
-        || candidate.prefix.trim() === ""
+        || prefixProblem(candidate.prefix) !== null
         || typeof candidate.secretKey !== "function"
         || typeof candidate.passkeyUnlock !== "function"
         || typeof candidate.nip46Session !== "function"
@@ -59,12 +74,12 @@ export function isSameLoginStorageKeys(first: LoginStorageKeys, second: LoginSto
 /**
  * The keys under `prefix`. eHagaki passes `"nostr-"`, which gives the keys it
  * has always used (`nostr-secret-key-<pubkey>` and so on). Throws a
- * `TypeError` when the prefix is missing, empty or only spaces.
+ * `TypeError` when the prefix is missing, empty or only spaces, or holds
+ * `secret-key` or `nip46-` (see {@link RESERVED_PREFIX_WORDS}).
  */
 export function createLoginStorageKeys(prefix: string): LoginStorageKeys {
-    if (typeof prefix !== "string" || prefix.trim() === "") {
-        throw new TypeError("createLoginStorageKeys needs a non-empty prefix");
-    }
+    const problem = prefixProblem(prefix);
+    if (problem) throw new TypeError(`createLoginStorageKeys ${problem}`);
     const secretKeyPrefix = `${prefix}secret-key-`;
     const secretKeyLegacy = `${prefix}secret-key`;
     const passkeyUnlockPrefix = `${prefix}secret-key-passkey-`;

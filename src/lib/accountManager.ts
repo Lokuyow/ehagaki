@@ -38,6 +38,11 @@ function parseAccountList(raw: string | null | undefined): StoredAccount[] {
 }
 
 export class AccountManager {
+    /**
+     * The keys it removes and migrates saved keys, passkey records and NIP-46
+     * sessions under. `AuthService` checks that they are its own.
+     */
+    readonly storageKeys = EHAGAKI_LOGIN_STORAGE_KEYS;
     private localStorage: Storage;
     private tabStorage: Storage | null;
     private console: Console;

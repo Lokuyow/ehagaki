@@ -17,7 +17,8 @@ export interface KeyManagerError {
 export class KeyStorage {
     constructor(
         private localStorage: Storage,
-        private storageKeys: LoginStorageKeys,
+        /** The keys secret keys are saved under. */
+        readonly storageKeys: LoginStorageKeys,
         private console: Pick<Console, 'error'>,
         private secretKeyStore: { value: string | null; set: (value: string | null) => void }
     ) {

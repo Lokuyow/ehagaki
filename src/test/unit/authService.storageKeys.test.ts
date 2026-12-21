@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import './authServiceModuleMocks';
 import { createLoginStorageKeys } from '@ehagaki/nostr-login-core/storageKeys';
 import { AuthService } from '../../lib/authService';
+import { AccountManager } from '../../lib/accountManager';
 import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 import { createMockDependencies } from './authServiceTestUtils';
 
@@ -42,6 +43,16 @@ describe('AuthService storage keys', () => {
     it('stops when its KeyManager saves under another prefix', () => {
         const deps = createMockDependencies();
         expect(() => new AuthService({ ...deps, keyManager: keyManagerWith(OTHER_KEYS) as never })).toThrow(TypeError);
+    });
+
+    it('takes the app\'s AccountManager, and refuses one with other keys', () => {
+        const deps = createMockDependencies();
+        const service = new AuthService(deps);
+        const manager = new AccountManager({ localStorage: deps.localStorage });
+        expect(() => service.setAccountManager(manager)).not.toThrow();
+
+        const other = Object.assign(new AccountManager({ localStorage: deps.localStorage }), { storageKeys: OTHER_KEYS });
+        expect(() => service.setAccountManager(other as never)).toThrow(TypeError);
     });
 
     it('stops when its NIP-46 service saves under another prefix', () => {

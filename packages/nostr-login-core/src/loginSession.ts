@@ -120,6 +120,7 @@ export type SecretKeyStoragePort = Pick<
     | "setCurrentSecretKey"
     | "getFromStore"
     | "loadFromStorage"
+    | "storageKeys"
 >;
 
 /** The parts of `Nip07AuthService` the layer uses. */
@@ -159,7 +160,7 @@ export interface LoginSessionOptions {
     console?: Pick<Console, "error">;
     /** Enables nsec logins. */
     nsec?: {
-        /** Defaults to a `KeyStorage` over `storage` and `storageKeys` with the in-memory key kept here. */
+        /** Defaults to a `KeyStorage` over `storage` and `storageKeys` with the in-memory key kept here. One passed in must save under the same prefix. */
         keyStorage?: SecretKeyStoragePort;
         /** Encrypts and decrypts ncryptsec keys; without it, password storage is refused. */
         nip49Codec?: Nip49Codec;
@@ -230,6 +231,14 @@ export function createLoginSession(options: LoginSessionOptions) {
         // One client's data would be split over two prefixes, and a cleanup
         // of one prefix would leave the NIP-46 session behind.
         throw new TypeError("createLoginSession and its Nip46Service need storageKeys with the same prefix");
+    }
+    const customKeyStorage = options.nsec?.keyStorage;
+    if (customKeyStorage) {
+        assertLoginStorageKeys(customKeyStorage.storageKeys, "createLoginSession's keyStorage");
+        if (!isSameLoginStorageKeys(customKeyStorage.storageKeys, storageKeys)) {
+            // Keys would go under one prefix and passkey records under another.
+            throw new TypeError("createLoginSession and its keyStorage need storageKeys with the same prefix");
+        }
     }
     const logger = options.console ?? globalThis.console;
     const nsecOptions = options.nsec;

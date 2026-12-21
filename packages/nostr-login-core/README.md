@@ -73,9 +73,9 @@ eHagaki のログインの指揮役（複数のアカウント、アカウント
 
 ## 保存データの名前
 
-次の名前はパッケージに既定の値がなく、使う側が必ず渡します。どれも、変えるとそれまでに保存したデータを開けなくなるので、一度決めたら変えないでください。同じオリジンの 2 つのクライアントは、別の名前を渡せば互いの保存したものを読み書きしません。
+次の名前はパッケージに既定の値がなく、使う側が必ず渡します。どれも、変えるとそれまでに保存したデータを開けなくなるので、一度決めたら変えないでください。同じオリジンの 2 つのクライアントが別の名前を渡せば、パッケージが作るキーと封の名前は重なりません。
 
-- `localStorage` の保存のキーの接頭辞（`storageKeys` の `createLoginStorageKeys(prefix)`）。秘密鍵は `<prefix>secret-key-<pubkey>`、パスキーの記録は `<prefix>secret-key-passkey-<pubkey>`、NIP-46 のセッションは `<prefix>nip46-session-<pubkey>` に置く。`KeyStorage`、`passkeyUnlockStorage` の関数、`Nip46Service`（`storageKeys`）、`createLoginSession`（`storageKeys`）に渡す。`KeyStorage`、`Nip46Service`、`createLoginSession` は、キーがないと作った時点で `TypeError` で止まる（`assertLoginStorageKeys`）。`createLoginSession` は、渡した `Nip46Service` のキーの接頭辞が違うときも止まる
+- `localStorage` の保存のキーの接頭辞（`storageKeys` の `createLoginStorageKeys(prefix)`）。秘密鍵は `<prefix>secret-key-<pubkey>`、パスキーの記録は `<prefix>secret-key-passkey-<pubkey>`、NIP-46 のセッションは `<prefix>nip46-session-<pubkey>` に置く。`KeyStorage`、`passkeyUnlockStorage` の関数、`Nip46Service`（`storageKeys`）、`createLoginSession`（`storageKeys`）に渡す。接頭辞に `secret-key` か `nip46-` を含めることはできない（`TypeError`）。これを含む接頭辞だと、あるクライアントのキーが別のクライアントのキーの種類の始まり（`nostr-secret-key-` など）で始まることがあり、その始まりで探して消す処理（eHagaki のアカウントの削除とリセット）に巻き込まれるためです。含まなければ、接頭辞が違うクライアントどうしで、キーも、キーの種類の始まりも重なりません。`KeyStorage`、`Nip46Service`、`createLoginSession` は、キーがないと作った時点で `TypeError` で止まる（`assertLoginStorageKeys`）。パスキーの記録を読み書きする関数も、キーがなければ「記録なし」と答えずに止まる。`createLoginSession` は、渡した `Nip46Service` や `nsec.keyStorage` のキーの接頭辞が違うときも止まる
 - NIP-46 のクライアント鍵を封する鍵の IndexedDB の名前と、封をした鍵に結びつける AES-GCM の追加データ（`createBrowserClientKeyProtection` / `createDeviceBoundClientKeyProtection` の `databaseName` と `additionalData`）
 - パスキーで包む鍵を導く HKDF の `info`（`createPasskeyUnlock` の `hkdfInfo`）
 

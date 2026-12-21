@@ -46,6 +46,7 @@ import {
     type Nip49KeySecurityByte,
 } from '@ehagaki/nostr-login-core/nip49';
 import type { SecretKeyStorageMode } from '@ehagaki/nostr-login-core/storedSecretKey';
+import { isSameLoginStorageKeys, type LoginStorageKeys } from '@ehagaki/nostr-login-core/storageKeys';
 
 import { canUseNosskey } from './nosskeyBridge.svelte';
 
@@ -104,6 +105,12 @@ export class AuthService {
     // --- AccountManager設定 ---
 
     setAccountManager(accountManager: AccountManager): void {
+        const accountKeys = (accountManager as { storageKeys?: LoginStorageKeys }).storageKeys;
+        // The account manager removes and migrates saved data itself, so it
+        // must name the same keys or a removed account's key would stay.
+        if (accountKeys && !isSameLoginStorageKeys(accountKeys, this.runtime.storageKeys)) {
+            throw new TypeError('AuthService and its AccountManager need storageKeys with the same prefix');
+        }
         this.accountManager = accountManager;
     }
 
