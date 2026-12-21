@@ -2,9 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { verifyEvent } from "nostr-tools";
 import { publishNote } from "../src/composer";
 import { readNostrConnectRelays, readRelays } from "../src/config";
-import { SESSION_STORAGE_KEY } from "../src/session";
+import { LOGIN_STORAGE_KEYS, SESSION_STORAGE_KEY } from "../src/session";
 import { BlockedStorage, MemoryStorage, PASSWORD, account, createClient, fakeNip07, fakePasskey, signNote } from "./support";
-import { LOGIN_STORAGE_KEYS } from "../src/session";
 
 describe("minimal login client", () => {
     it("signs with a plain nsec and restores it after a reload", async () => {
