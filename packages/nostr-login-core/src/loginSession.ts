@@ -28,7 +28,7 @@ import { isSameAuthSession } from "./sessionLiveness";
 import { readSessionSecretKey } from "./sessionSecretKey";
 import type { SessionSignerCandidate, SessionSignerProviders } from "./sessionSigner";
 import type { SecretKeyStorageMode } from "./storedSecretKey";
-import type { LoginStorageKeys } from "./storageKeys";
+import { assertLoginStorageKeys, isSameLoginStorageKeys, type LoginStorageKeys } from "./storageKeys";
 
 /**
  * The session layer every client ends up writing: login per method, the
@@ -138,6 +138,7 @@ export type Nip46Port = Pick<
     | "disconnect"
     | "getSignerForSession"
     | "setIdentityMismatchHandler"
+    | "storageKeys"
 >;
 
 /** The parts of the Nosskey service the layer uses. */
@@ -149,7 +150,7 @@ export interface LoginSessionOptions {
     /**
      * The keys secret keys and passkey records are saved under
      * (`createLoginStorageKeys`). NIP-46 sessions use the `Nip46Service`'s own
-     * `storageKeys`; pass it the same keys.
+     * `storageKeys`, which must have the same prefix.
      */
     storageKeys: LoginStorageKeys;
     /** Where the session is kept across reloads (`createStorageLoginSessionRecord`). */
@@ -223,6 +224,13 @@ const CANCELLED: LoginFailure = { ok: false, error: "cancelled" };
 
 export function createLoginSession(options: LoginSessionOptions) {
     const { storage, storageKeys, record, nip46, nosskey } = options;
+    assertLoginStorageKeys(storageKeys, "createLoginSession");
+    if (nip46) assertLoginStorageKeys(nip46.storageKeys, "createLoginSession's Nip46Service");
+    if (nip46 && !isSameLoginStorageKeys(nip46.storageKeys, storageKeys)) {
+        // One client's data would be split over two prefixes, and a cleanup
+        // of one prefix would leave the NIP-46 session behind.
+        throw new TypeError("createLoginSession and its Nip46Service need storageKeys with the same prefix");
+    }
     const logger = options.console ?? globalThis.console;
     const nsecOptions = options.nsec;
     const nip07 = options.nip07?.service;

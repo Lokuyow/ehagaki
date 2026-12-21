@@ -104,6 +104,7 @@ export function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
         signEvent: vi.fn(async (template: EventTemplate) => finalizeEvent(template, user.key)),
     };
     const service = {
+        storageKeys: LOGIN_STORAGE_KEYS,
         connect: vi.fn(async (url: string) => {
             if (!url.startsWith("bunker://")) throw new Error("Invalid bunker URL");
             if (holdBunker) await new Promise<void>((resolve) => { connectBunker = resolve; });

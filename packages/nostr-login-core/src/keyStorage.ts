@@ -1,5 +1,5 @@
 import { isNcryptsec } from "./nip49";
-import type { LoginStorageKeys } from "./storageKeys";
+import { assertLoginStorageKeys, type LoginStorageKeys } from "./storageKeys";
 import type { StoredSecretKeyReadResult } from "./storedSecretKey";
 
 /** Why a key storage or lookup step failed. */
@@ -20,7 +20,9 @@ export class KeyStorage {
         private storageKeys: LoginStorageKeys,
         private console: Pick<Console, 'error'>,
         private secretKeyStore: { value: string | null; set: (value: string | null) => void }
-    ) { }
+    ) {
+        assertLoginStorageKeys(storageKeys, "KeyStorage");
+    }
 
     saveToStorage(key: string, pubkeyHex?: string): { success: boolean; error?: KeyManagerError } {
         if (!key?.trim()) {

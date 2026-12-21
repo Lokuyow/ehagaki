@@ -6,7 +6,7 @@ import type { Nip46SignerAdapter } from './nip46/signerAdapter';
 import { clearNip46Session, loadNip46Session } from './nip46/sessionStorage';
 import type { Nip46PendingNostrConnectSession, Nip46ServiceOptions, Nip46SessionData } from './nip46/types';
 import type { Nip46ClientKeyProtection } from './nip46/clientKeyProtection';
-import type { LoginStorageKeys } from './storageKeys';
+import { assertLoginStorageKeys, type LoginStorageKeys } from './storageKeys';
 
 export const BUNKER_REGEX = /^bunker:\/\/([0-9a-f]{64})\??([?\/\w:.=&%-]*)$/;
 export { NIP46_REQUESTED_PERMISSIONS, NIP46_REQUESTED_PERMS } from './nip46/permissions';
@@ -49,6 +49,7 @@ export class Nip46Service {
         | undefined = undefined;
 
     constructor(options: Nip46ServiceOptions) {
+        assertLoginStorageKeys(options?.storageKeys, 'Nip46Service');
         this.options = options;
     }
 
@@ -214,10 +215,12 @@ export class Nip46Service {
         pubkeyHex?: string,
         protection?: Nip46ClientKeyProtection,
     ): Promise<Nip46SessionData | null> {
+        assertLoginStorageKeys(storageKeys, 'Nip46Service.loadSession');
         return loadNip46Session(storage, storageKeys, pubkeyHex, protection);
     }
 
     static clearSession(storage: Storage, storageKeys: LoginStorageKeys, pubkeyHex?: string): void {
+        assertLoginStorageKeys(storageKeys, 'Nip46Service.clearSession');
         clearNip46Session(storage, storageKeys, pubkeyHex);
     }
 }

@@ -32,6 +32,31 @@ export interface LoginStorageKeys {
 }
 
 /**
+ * Throws a `TypeError` unless `keys` came from {@link createLoginStorageKeys}
+ * (an object with a non-empty `prefix` and the key functions). Parts that
+ * take keys call it when they are created, so a client that forgets them
+ * fails at once instead of at the first save.
+ */
+export function assertLoginStorageKeys(keys: unknown, where: string): asserts keys is LoginStorageKeys {
+    const candidate = keys as Partial<LoginStorageKeys> | null | undefined;
+    if (
+        !candidate
+        || typeof candidate.prefix !== "string"
+        || candidate.prefix.trim() === ""
+        || typeof candidate.secretKey !== "function"
+        || typeof candidate.passkeyUnlock !== "function"
+        || typeof candidate.nip46Session !== "function"
+    ) {
+        throw new TypeError(`${where} needs storageKeys from createLoginStorageKeys`);
+    }
+}
+
+/** Whether two sets of keys name the same storage keys (the same prefix). */
+export function isSameLoginStorageKeys(first: LoginStorageKeys, second: LoginStorageKeys): boolean {
+    return first.prefix === second.prefix;
+}
+
+/**
  * The keys under `prefix`. eHagaki passes `"nostr-"`, which gives the keys it
  * has always used (`nostr-secret-key-<pubkey>` and so on). Throws a
  * `TypeError` when the prefix is missing, empty or only spaces.

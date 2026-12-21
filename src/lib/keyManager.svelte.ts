@@ -2,6 +2,7 @@ import type { PublicKeyData, KeyManagerDeps, KeyManagerError } from "./types";
 import { toNpub } from './utils/nostrUtils';
 import { isValidNsec, derivePublicKeyFromNsec } from '@ehagaki/nostr-login-core/keys';
 import { KeyStorage } from '@ehagaki/nostr-login-core/keyStorage';
+import type { LoginStorageKeys } from '@ehagaki/nostr-login-core/storageKeys';
 import type { StoredSecretKeyReadResult } from '@ehagaki/nostr-login-core/storedSecretKey';
 
 // --- 純粋関数（テストしやすい） ---
@@ -144,6 +145,8 @@ export class PublicKeyState {
 // --- メインのKeyManagerクラス ---
 export class KeyManager {
     private storage: KeyStorage;
+    /** The keys saved secret keys are kept under. */
+    readonly storageKeys: LoginStorageKeys;
     private externalAuth: ExternalAuthChecker;
     /**
      * Keys this tab unlocked from an ncryptsec, or that were never saved, by
@@ -159,6 +162,7 @@ export class KeyManager {
         const windowObj = deps.window || (typeof window !== 'undefined' ? window : undefined);
 
         this.storage = new KeyStorage(localStorage, storageKeys, console, secretKeyStoreObj);
+        this.storageKeys = storageKeys;
         this.externalAuth = new ExternalAuthChecker(windowObj);
     }
 

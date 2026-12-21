@@ -62,6 +62,7 @@ function fakeNip07(key: Uint8Array) {
 function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
     let live = false;
     const service = {
+        storageKeys: TEST_STORAGE_KEYS,
         connect: vi.fn(async () => { live = true; return user.pubkey; }),
         startNostrConnect: vi.fn(),
         saveSession: vi.fn((storage: Storage, pubkeyHex?: string) => {

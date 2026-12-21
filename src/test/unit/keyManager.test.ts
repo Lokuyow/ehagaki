@@ -252,6 +252,13 @@ describe('KeyManager統合テスト', () => {
         keyManager = new KeyManager(mockDeps);
     });
 
+    it('保存のキーを AuthService の確認のために公開し、そのキーで鍵を保存する', () => {
+        expect(keyManager.storageKeys).toBe(EHAGAKI_LOGIN_STORAGE_KEYS);
+        const pubkey = 'a'.repeat(64);
+        keyManager.saveToStorage('nsec1saved', pubkey);
+        expect(mockStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(pubkey))).toBe('nsec1saved');
+    });
+
     describe('統合的な操作', () => {
         it('キーの保存と読み込みが正常に動作する', () => {
             const testKey = 'test-secret-key';

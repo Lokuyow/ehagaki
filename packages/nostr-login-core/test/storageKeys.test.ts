@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { createLoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
+import { KeyStorage } from "@ehagaki/nostr-login-core/keyStorage";
+import { createLoginSession, createStorageLoginSessionRecord } from "@ehagaki/nostr-login-core/loginSession";
+import { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
+import {
+    assertLoginStorageKeys,
+    createLoginStorageKeys,
+    isSameLoginStorageKeys,
+} from "@ehagaki/nostr-login-core/storageKeys";
+import { MockStorage, TEST_STORAGE_KEYS } from "./support";
 
 const PUBKEY = "a".repeat(64);
 
@@ -43,5 +51,57 @@ describe("createLoginStorageKeys", () => {
 
     it.each([undefined, null, "", "   ", 1])("refuses %p as a prefix", (prefix) => {
         expect(() => createLoginStorageKeys(prefix as unknown as string)).toThrow(TypeError);
+    });
+});
+
+describe("parts that take storage keys", () => {
+    const missing = [undefined, null, {}, { prefix: "x:" }, { ...createLoginStorageKeys("x:"), prefix: " " }];
+
+    it.each(missing)("assertLoginStorageKeys refuses %p", (keys) => {
+        expect(() => assertLoginStorageKeys(keys, "test")).toThrow(TypeError);
+    });
+
+    it("assertLoginStorageKeys takes keys from createLoginStorageKeys", () => {
+        expect(() => assertLoginStorageKeys(createLoginStorageKeys("x:"), "test")).not.toThrow();
+    });
+
+    it("compares keys by their prefix", () => {
+        expect(isSameLoginStorageKeys(createLoginStorageKeys("x:"), createLoginStorageKeys("x:"))).toBe(true);
+        expect(isSameLoginStorageKeys(createLoginStorageKeys("x:"), createLoginStorageKeys("y:"))).toBe(false);
+    });
+
+    // A client that leaves the keys out (plain JavaScript, or a cast) stops
+    // when the part is made, not at its first save.
+    it("KeyStorage stops without keys", () => {
+        const store = { value: null, set: () => {} };
+        expect(() => new KeyStorage(new MockStorage(), undefined as never, console, store)).toThrow(TypeError);
+    });
+
+    it("Nip46Service stops without keys", () => {
+        expect(() => new Nip46Service({ clientMetadata: { name: "test" } } as never)).toThrow(TypeError);
+        expect(() => Nip46Service.loadSession(new MockStorage(), undefined as never)).toThrow(TypeError);
+        expect(() => Nip46Service.clearSession(new MockStorage(), undefined as never)).toThrow(TypeError);
+    });
+
+    it("createLoginSession stops without keys", () => {
+        const storage = new MockStorage();
+        expect(() => createLoginSession({
+            storage,
+            record: createStorageLoginSessionRecord(storage, "test:session"),
+        } as never)).toThrow(TypeError);
+    });
+
+    it("createLoginSession stops when its Nip46Service saves under another prefix", () => {
+        const storage = new MockStorage();
+        const options = {
+            storage,
+            storageKeys: TEST_STORAGE_KEYS,
+            record: createStorageLoginSessionRecord(storage, "test:session"),
+        };
+        const other = new Nip46Service({ clientMetadata: { name: "test" }, storageKeys: createLoginStorageKeys("other:") });
+        expect(() => createLoginSession({ ...options, nip46: other })).toThrow(TypeError);
+
+        const same = new Nip46Service({ clientMetadata: { name: "test" }, storageKeys: createLoginStorageKeys("test:") });
+        expect(() => createLoginSession({ ...options, nip46: same })).not.toThrow();
     });
 });
