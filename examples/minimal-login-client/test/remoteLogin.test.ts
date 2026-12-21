@@ -76,6 +76,20 @@ describe("NIP-46 login", () => {
         expect(client.session.value).toMatchObject({ type: "nsec", pubkey: other.pubkey });
     });
 
+    it("cancels nothing through the handle of a wait another one replaced", async () => {
+        const user = account();
+        const nip46 = fakeNip46(user);
+        const client = createClient(new MemoryStorage(), { nip46: nip46.service });
+
+        const first = await client.startNostrConnect(["wss://relay.example/"]);
+        const second = await client.startNostrConnect(["wss://relay.example/"]);
+        if ("ok" in first || "ok" in second) throw new Error("nostrconnect did not start");
+        await first.cancel();
+        nip46.answerNostrConnect();
+
+        await expect(second.completion).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+    });
+
     it("closes a bunker connection that finishes after another login", async () => {
         const user = account();
         const other = account();

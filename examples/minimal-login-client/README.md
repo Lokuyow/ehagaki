@@ -2,7 +2,7 @@
 
 `@ehagaki/nostr-login-core` を「eHagaki 以外の Nostr クライアント」の立場で使ってみるための例です。eHagaki のアプリコード（`src/`）は import せず、パッケージとその peerDependencies だけで、ログイン、署名、投稿を組み立てます。投稿の入力欄には Host-owned Composer Lite を使います。
 
-検証の結果は [FINDINGS.md](FINDINGS.md) にまとめています。GitHub Pages には載せていません。
+検証の結果は [ログイン処理の構成と切り出し方針](../../docs/AUTH_ARCHITECTURE.md#最小クライアントでの検証) にまとめています。GitHub Pages には載せていません。
 
 ## できること
 
@@ -29,7 +29,7 @@ npm run build:web-component
 npm run dev:minimal-login-client
 ```
 
-投稿先のリレーは、ページの URL の `?relay=` で指定します（複数可）。指定がなければ `wss://nos.lol/` と `wss://yabu.me/` に送ります。nostrconnect の URI に載せるリレーは `?nip46-relay=` で指定します（指定がなければ eHagaki と同じ 4 つ）。パスキーと Nosskey は `localhost` か https のページでしか使えません。nosskey.app がこの例のオリジンを受け入れるかは確かめていません（[FINDINGS.md](FINDINGS.md)）。
+投稿先のリレーは、ページの URL の `?relay=` で指定します（複数可）。指定がなければ `wss://nos.lol/` と `wss://yabu.me/` に送ります。nostrconnect の URI に載せるリレーは `?nip46-relay=` で指定します（指定がなければ eHagaki と同じ 4 つ）。パスキーと Nosskey は `localhost` か https のページでしか使えません。nosskey.app がこの例のオリジンを受け入れるかは確かめていません（[最小クライアントでの検証](../../docs/AUTH_ARCHITECTURE.md#最小クライアントでの検証)）。
 
 ## ファイル
 

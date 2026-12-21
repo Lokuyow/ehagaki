@@ -47,7 +47,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 
 `package.json` の `exports` は `./*` を `./src/*.ts` に対応させているので、`src/` のどのファイルも import できます。上の表にないもの（`nip46/` の中など）は、パッケージ内で使うための部品です。
 
-ログインの指揮役（ログイン、ログアウト、アカウントの切り替え、起動時の復元）はまだ eHagaki の `src/lib/authService.ts` にあり、このパッケージには入っていません。移すかは未決です（[未決：`authService.ts` を移すか](../../docs/AUTH_ARCHITECTURE.md#未決authservicets-を移すか)）。
+ログインの指揮役（ログイン、ログアウト、アカウントの切り替え、起動時の復元）は eHagaki の `src/lib/authService.ts` にあり、このパッケージには入っていません。`authService.ts` は eHagaki に残し、どのクライアントでも要るセッション管理（方式の記録、復元、切り替えの後始末、ログアウト）を、このパッケージに足す計画です（[結論：`authService.ts` を移すか](../../docs/AUTH_ARCHITECTURE.md#結論authservicets-を移すか)）。
 
 ## 使う側が渡すもの
 
