@@ -1,4 +1,4 @@
-import { getNip46ConnectRelaysStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from './appLoginStorageKeys';
 import { sanitizeNip46NostrConnectRelays } from '@ehagaki/nostr-login-core/nip46/relayUrls';
 import {
     NIP46_ERROR_MESSAGES,
@@ -91,7 +91,7 @@ export function loadLastUsedNip46ConnectionRelayCandidates(
     }
 
     try {
-        const rawValue = storage.getItem(getNip46ConnectRelaysStorageKey());
+        const rawValue = storage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.nip46ConnectRelays);
         if (!rawValue) {
             return [];
         }
@@ -137,7 +137,7 @@ export function saveLastUsedNip46ConnectionRelayCandidates(
 
     try {
         storage.setItem(
-            getNip46ConnectRelaysStorageKey(),
+            EHAGAKI_LOGIN_STORAGE_KEYS.nip46ConnectRelays,
             JSON.stringify(validationResult.relays),
         );
     } catch {

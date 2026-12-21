@@ -1,5 +1,6 @@
 import type { Nip46ClientKeyProtection } from './clientKeyProtection';
 import type { Nip46ClientMetadata } from './identity';
+import type { LoginStorageKeys } from '../storageKeys';
 
 export interface Nip46PendingNostrConnectSession {
     connectionUri: string;
@@ -17,6 +18,11 @@ export interface Nip46ServiceOptions {
      * the clear, and sealed sessions read as none.
      */
     clientKeyProtection?: Nip46ClientKeyProtection;
+    /**
+     * Where sessions are saved (`createLoginStorageKeys`). Required, so a
+     * client never saves under another client's keys.
+     */
+    storageKeys: LoginStorageKeys;
 }
 
 /** How the relays of a session were decided. */

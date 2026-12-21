@@ -7,6 +7,7 @@ import type { ParentClientAuthService } from './parentClientAuthService';
 import type { Nip49Codec } from '@ehagaki/nostr-login-core/nip49';
 import type { PasskeyUnlock } from '@ehagaki/nostr-login-core/passkeyUnlock';
 import type { StoredSecretKeyReadResult } from '@ehagaki/nostr-login-core/storedSecretKey';
+import type { LoginStorageKeys } from '@ehagaki/nostr-login-core/storageKeys';
 
 interface AuthServiceKeyManager {
     isValidNsec(secretKey: string): boolean;
@@ -48,6 +49,7 @@ export interface AuthServiceRuntime {
     nip07Service: Nip07AuthService;
     keyManager: AuthServiceKeyManager;
     localStorage: Storage;
+    storageKeys: LoginStorageKeys;
     indexedDB: IDBFactory;
     caches: CacheStorage;
     navigator: Navigator;
@@ -74,6 +76,7 @@ export function createAuthServiceRuntime(dependencies: AuthServiceDependencies):
     const {
         session,
         localStorage,
+        storageKeys,
         serviceWorkerEnabled,
         localNsecAuthEnabled,
         publicKeyAuthEnabled,
@@ -85,6 +88,7 @@ export function createAuthServiceRuntime(dependencies: AuthServiceDependencies):
             secretKeyStore: dependencies.secretKeyStore ?? session.secretKey,
             clearAuthStateFn,
             localStorage,
+            storageKeys,
         });
     const windowObj = dependencies.window ?? (typeof window !== 'undefined' ? window : {} as Window);
     const navigator = dependencies.navigator ?? (typeof window !== 'undefined' ? window.navigator : {} as Navigator);
@@ -102,6 +106,7 @@ export function createAuthServiceRuntime(dependencies: AuthServiceDependencies):
 
     return {
         localStorage,
+        storageKeys,
         indexedDB,
         caches,
         navigator,

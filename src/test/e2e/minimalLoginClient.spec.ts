@@ -277,7 +277,7 @@ test("a plain nsec logs in, posts, comes back after a reload and logs out", asyn
     expectNote(await post(page, received, "after reload"), user.pubkey, "after reload");
 
     await logout(page);
-    expect(await storedItem(page, `nostr-secret-key-${user.pubkey}`)).toBeNull();
+    expect(await storedItem(page, `minimal-login-client:secret-key-${user.pubkey}`)).toBeNull();
 });
 
 test("an NIP-49 key asks for its password after a reload", async ({ page }) => {
@@ -287,7 +287,7 @@ test("an NIP-49 key asks for its password after a reload", async ({ page }) => {
 
     await loginWithNsec(page, user.nsec, "encrypted");
     await expectSignedIn(page, user.pubkey, "nsec");
-    expect(await storedItem(page, `nostr-secret-key-${user.pubkey}`)).toMatch(/^ncryptsec1/);
+    expect(await storedItem(page, `minimal-login-client:secret-key-${user.pubkey}`)).toMatch(/^ncryptsec1/);
     expectNote(await post(page, received, "encrypted note"), user.pubkey, "encrypted note");
 
     await page.reload();
@@ -302,7 +302,7 @@ test("an NIP-49 key asks for its password after a reload", async ({ page }) => {
     expectNote(await post(page, received, "unlocked note"), user.pubkey, "unlocked note");
 
     await logout(page);
-    expect(await storedItem(page, `nostr-secret-key-${user.pubkey}`)).toBeNull();
+    expect(await storedItem(page, `minimal-login-client:secret-key-${user.pubkey}`)).toBeNull();
 });
 
 test("a key kept only in memory ends with the page", async ({ page }) => {
@@ -313,7 +313,7 @@ test("a key kept only in memory ends with the page", async ({ page }) => {
     await loginWithNsec(page, user.nsec, "none");
     await expectSignedIn(page, user.pubkey, "nsec");
     expectNote(await post(page, received, "memory note"), user.pubkey, "memory note");
-    expect(await storedItem(page, `nostr-secret-key-${user.pubkey}`)).toBeNull();
+    expect(await storedItem(page, `minimal-login-client:secret-key-${user.pubkey}`)).toBeNull();
 
     await page.reload();
     await expect(page.locator("body[data-ready='true']")).toBeAttached({ timeout: 30_000 });
@@ -342,8 +342,8 @@ test("a passkey-protected key unlocks with the passkey after a reload", async ({
 
     await loginWithNsec(page, user.nsec, "passkey");
     await expectSignedIn(page, user.pubkey, "nsec");
-    expect(await storedItem(page, `nostr-secret-key-${user.pubkey}`)).toBeNull();
-    const record = await storedItem(page, `nostr-secret-key-passkey-${user.pubkey}`);
+    expect(await storedItem(page, `minimal-login-client:secret-key-${user.pubkey}`)).toBeNull();
+    const record = await storedItem(page, `minimal-login-client:secret-key-passkey-${user.pubkey}`);
     expect(record).toBeTruthy();
     expect(record).not.toContain(user.nsec);
     expectNote(await post(page, received, "passkey note"), user.pubkey, "passkey note");
@@ -356,7 +356,7 @@ test("a passkey-protected key unlocks with the passkey after a reload", async ({
     expectNote(await post(page, received, "passkey unlocked note"), user.pubkey, "passkey unlocked note");
 
     await logout(page);
-    expect(await storedItem(page, `nostr-secret-key-passkey-${user.pubkey}`)).toBeNull();
+    expect(await storedItem(page, `minimal-login-client:secret-key-passkey-${user.pubkey}`)).toBeNull();
 });
 
 test("a NIP-07 extension logs in, signs, comes back after a reload and logs out", async ({ page }) => {
@@ -391,7 +391,7 @@ test("a NIP-07 extension logs in, signs, comes back after a reload and logs out"
 });
 
 function nip46SessionItem(page: Page, pubkey: string) {
-    return storedItem(page, `nostr-nip46-session-${pubkey}`);
+    return storedItem(page, `minimal-login-client:nip46-session-${pubkey}`);
 }
 
 test("a bunker logs in, signs remotely, comes back after a reload and disconnects", async ({ page }) => {

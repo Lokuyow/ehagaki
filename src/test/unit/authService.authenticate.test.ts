@@ -8,8 +8,8 @@ import { AuthService } from '../../lib/authService';
 import { createMockAccountManager, createMockDependencies, createMockNip07Dependencies, createMockParentClientSession } from './authServiceTestUtils';
 import { expectConsoleCallsNotToContain } from '../logAssertions';
 import { AccountManager } from '../../lib/accountManager';
-import { getNip46SessionStorageKey, getNsecStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { STORAGE_KEYS } from '../../lib/constants';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 
 describe('AuthService.authenticateWithPublicKey', () => {
     const pubkeyHex = '3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d';
@@ -37,7 +37,7 @@ describe('AuthService.authenticateWithPublicKey', () => {
         });
         expect(accounts.getAccounts()).toEqual([{ pubkeyHex, type: 'npub', addedAt: expect.any(Number) }]);
         expect(accounts.getActiveAccountPubkey()).toBe(pubkeyHex);
-        expect(deps.localStorage!.getItem(getNsecStorageKey(pubkeyHex))).toBeNull();
+        expect(deps.localStorage!.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(pubkeyHex))).toBeNull();
 
         await expect(service.initializeAuth()).resolves.toMatchObject({ hasAuth: true, pubkeyHex });
         expect(deps.setPublicKeyAuth).toHaveBeenLastCalledWith(pubkeyHex, npub,
@@ -265,7 +265,7 @@ describe('AuthService.authenticateWithNsec', () => {
         keyManager.derivePublicKey.mockReturnValue({ hex: pubkeyHex, npub: 'npub1', nprofile: 'nprofile1' });
         const accountManager = new AccountManager({ localStorage: storage, console: deps.console });
         accountManager.addAccount(pubkeyHex, 'nip46');
-        storage.setItem(getNip46SessionStorageKey(pubkeyHex), 'session');
+        storage.setItem(EHAGAKI_LOGIN_STORAGE_KEYS.nip46Session(pubkeyHex), 'session');
         const setItem = storage.setItem.bind(storage);
         vi.spyOn(storage, 'setItem').mockImplementation((key, value) => {
             if (key === STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT) throw new Error('quota exceeded');
@@ -280,7 +280,7 @@ describe('AuthService.authenticateWithNsec', () => {
         });
 
         expect(accountManager.getAccountType(pubkeyHex)).toBe('nip46');
-        expect(storage.getItem(getNip46SessionStorageKey(pubkeyHex))).toBe('session');
+        expect(storage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.nip46Session(pubkeyHex))).toBe('session');
         expect(keyManager.removeStoredKeyForMigration).toHaveBeenCalledWith(pubkeyHex);
         expect(deps.setNsecAuth).not.toHaveBeenCalled();
     });
@@ -295,10 +295,10 @@ describe('AuthService.authenticateWithNsec', () => {
         keyManager.derivePublicKey.mockReturnValue({ hex: pubkeyHex, npub: 'npub1', nprofile: 'nprofile1' });
         const accountManager = new AccountManager({ localStorage: storage, console: deps.console });
         accountManager.addAccount(pubkeyHex, 'nip46');
-        storage.setItem(getNip46SessionStorageKey(pubkeyHex), 'session');
+        storage.setItem(EHAGAKI_LOGIN_STORAGE_KEYS.nip46Session(pubkeyHex), 'session');
         const { Nip46Service } = await import('@ehagaki/nostr-login-core/nip46Service');
-        vi.mocked(Nip46Service.clearSession).mockImplementation((targetStorage, targetPubkey) => {
-            targetStorage.removeItem(getNip46SessionStorageKey(targetPubkey));
+        vi.mocked(Nip46Service.clearSession).mockImplementation((targetStorage, _storageKeys, targetPubkey) => {
+            targetStorage.removeItem(EHAGAKI_LOGIN_STORAGE_KEYS.nip46Session(targetPubkey));
         });
         const service = new AuthService(deps);
         service.setAccountManager(accountManager);
@@ -306,7 +306,7 @@ describe('AuthService.authenticateWithNsec', () => {
         await expect(service.authenticateWithNsec('valid-nsec')).resolves.toEqual({ success: true, pubkeyHex });
 
         expect(accountManager.getAccountType(pubkeyHex)).toBe('nsec');
-        expect(storage.getItem(getNip46SessionStorageKey(pubkeyHex))).toBeNull();
+        expect(storage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.nip46Session(pubkeyHex))).toBeNull();
         const { nip46Service } = await import('../../lib/appNip46Service');
         expect(nip46Service.clearSavedSession).toHaveBeenCalledWith(storage, pubkeyHex);
     });
@@ -494,7 +494,7 @@ describe('AuthService.authenticateWithNip07', () => {
         deps.localStorage = storage;
         const accountManager = new AccountManager({ localStorage: storage, console: deps.console });
         accountManager.addAccount(NIP07_PUBKEY, 'nsec');
-        storage.setItem(getNsecStorageKey(NIP07_PUBKEY), 'nsec1stored');
+        storage.setItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(NIP07_PUBKEY), 'nsec1stored');
         storage.setItem(STORAGE_KEYS.NOSTR_PROFILE + NIP07_PUBKEY, 'profile');
         const service = new AuthService(deps);
         service.setAccountManager(accountManager);
@@ -502,7 +502,7 @@ describe('AuthService.authenticateWithNip07', () => {
         await expect(service.authenticateWithNip07()).resolves.toEqual({ success: true, pubkeyHex: NIP07_PUBKEY });
 
         expect(accountManager.getAccountType(NIP07_PUBKEY)).toBe('nip07');
-        expect(storage.getItem(getNsecStorageKey(NIP07_PUBKEY))).toBeNull();
+        expect(storage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(NIP07_PUBKEY))).toBeNull();
         expect(storage.getItem(STORAGE_KEYS.NOSTR_PROFILE + NIP07_PUBKEY)).toBe('profile');
     });
 
@@ -522,13 +522,13 @@ describe('AuthService.authenticateWithNip07', () => {
         deps.localStorage = storage;
         const accountManager = new AccountManager({ localStorage: storage, console: deps.console });
         accountManager.addAccount(pubkeyHex, 'nip46');
-        storage.setItem(getNip46SessionStorageKey(pubkeyHex), 'session');
+        storage.setItem(EHAGAKI_LOGIN_STORAGE_KEYS.nip46Session(pubkeyHex), 'session');
         storage.setItem(STORAGE_KEYS.NOSTR_PROFILE + pubkeyHex, 'profile');
         storage.setItem(STORAGE_KEYS.NOSTR_RELAYS + pubkeyHex, 'relays');
         const { nip46Service } = await import('../../lib/appNip46Service');
         const { Nip46Service } = await import('@ehagaki/nostr-login-core/nip46Service');
-        vi.mocked(Nip46Service.clearSession).mockImplementation((targetStorage, targetPubkey) => {
-            targetStorage.removeItem(getNip46SessionStorageKey(targetPubkey));
+        vi.mocked(Nip46Service.clearSession).mockImplementation((targetStorage, _storageKeys, targetPubkey) => {
+            targetStorage.removeItem(EHAGAKI_LOGIN_STORAGE_KEYS.nip46Session(targetPubkey));
         });
 
         const service = new AuthService(deps);
@@ -543,7 +543,7 @@ describe('AuthService.authenticateWithNip07', () => {
         expect(accountManager.getAccountType(pubkeyHex)).toBe('nip07');
         expect(accountManager.getActiveAccountPubkey()).toBe(pubkeyHex);
         expect(nip46Service.disconnect).toHaveBeenCalledOnce();
-        expect(storage.getItem(getNip46SessionStorageKey(pubkeyHex))).toBeNull();
+        expect(storage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.nip46Session(pubkeyHex))).toBeNull();
         expect(storage.getItem(STORAGE_KEYS.NOSTR_PROFILE + pubkeyHex)).toBe('profile');
         expect(storage.getItem(STORAGE_KEYS.NOSTR_RELAYS + pubkeyHex)).toBe('relays');
     });

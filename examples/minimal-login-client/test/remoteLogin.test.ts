@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { verifyEvent } from "nostr-tools";
 import { NosskeyError } from "@ehagaki/nostr-login-core/nosskey/nosskeyErrors";
-import { getNip46SessionStorageKey, getNsecStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
 import { SESSION_STORAGE_KEY } from "../src/session";
 import { MemoryStorage, account, createClient, fakeNip46, fakeNosskey, signNote } from "./support";
+import { LOGIN_STORAGE_KEYS } from "../src/session";
 
 const BUNKER = `bunker://${"ab".repeat(32)}?relay=wss://relay.example`;
 
@@ -117,7 +117,7 @@ describe("NIP-46 login", () => {
 
         await nip46.reportIdentityMismatch(user.pubkey);
         expect(client.session.value).toMatchObject({ type: "nsec", pubkey: other.pubkey });
-        expect(storage.getItem(getNsecStorageKey(other.pubkey))).toBe(other.nsec);
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.secretKey(other.pubkey))).toBe(other.nsec);
     });
 
     it("signs out when the saved session is gone", async () => {
@@ -125,7 +125,7 @@ describe("NIP-46 login", () => {
         const user = account();
         const nip46 = fakeNip46(user);
         await createClient(storage, { nip46: nip46.service }).loginWithBunker(BUNKER);
-        storage.removeItem(getNip46SessionStorageKey(user.pubkey));
+        storage.removeItem(LOGIN_STORAGE_KEYS.nip46Session(user.pubkey));
 
         const reloaded = createClient(storage, { nip46: nip46.service });
         await expect(reloaded.restore()).resolves.toEqual({ status: "failed", error: "nip46_session_missing" });
@@ -141,17 +141,17 @@ describe("NIP-46 login", () => {
         await client.loginWithBunker(BUNKER);
         client.logout();
         expect(nip46.calls.disconnect).toHaveBeenCalledTimes(1);
-        expect(storage.getItem(getNip46SessionStorageKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.nip46Session(user.pubkey))).toBeNull();
 
         await client.loginWithBunker(BUNKER);
         await client.loginWithNsec(account().nsec, "none");
         expect(nip46.calls.disconnect).toHaveBeenCalledTimes(2);
-        expect(storage.getItem(getNip46SessionStorageKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.nip46Session(user.pubkey))).toBeNull();
 
         await client.loginWithBunker(BUNKER);
         await nip46.reportIdentityMismatch();
         expect(client.session.value.isAuthenticated).toBe(false);
-        expect(storage.getItem(getNip46SessionStorageKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.nip46Session(user.pubkey))).toBeNull();
     });
 
     it("refuses NIP-46 without a service", async () => {
@@ -189,7 +189,7 @@ describe("Nosskey login", () => {
         expect(nosskey.dismissApproval).toHaveBeenCalled();
         await expect(signer.signEvent({ kind: 1, content: "late", tags: [], created_at: 1 })).rejects.toThrow();
         expect(storage.getItem(SESSION_STORAGE_KEY)).toBeNull();
-        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.secretKey(user.pubkey))).toBeNull();
     });
 
     it("reports what Nosskey refused", async () => {

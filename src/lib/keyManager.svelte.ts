@@ -153,12 +153,12 @@ export class KeyManager {
 
     constructor(deps: KeyManagerDeps) {
         // デフォルト依存性の設定
-        const { localStorage } = deps;
+        const { localStorage, storageKeys } = deps;
         const console = deps.console || (typeof window !== 'undefined' ? window.console : {} as Console);
         const secretKeyStoreObj = deps.secretKeyStore || { value: null, set: () => { } };
         const windowObj = deps.window || (typeof window !== 'undefined' ? window : undefined);
 
-        this.storage = new KeyStorage(localStorage, console, secretKeyStoreObj);
+        this.storage = new KeyStorage(localStorage, storageKeys, console, secretKeyStoreObj);
         this.externalAuth = new ExternalAuthChecker(windowObj);
     }
 

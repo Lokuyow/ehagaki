@@ -1,7 +1,7 @@
 import type { StoredAccount } from './types';
 import { STORAGE_KEYS } from './constants';
 import { getParentClientSessionStorageKey } from './authStorageKeys';
-import { getNip46SessionStorageKey, getNsecStorageKey, getPasskeyUnlockStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from './appLoginStorageKeys';
 import { clearNip46Session } from '@ehagaki/nostr-login-core/nip46/sessionStorage';
 import { profilesRepository } from './storage/profilesRepository';
 import { relayConfigsRepository } from './storage/relayConfigsRepository';
@@ -252,7 +252,7 @@ export class AccountManager {
 
         const credentialKeys = new Set<string>([
             STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY,
-            ...[...removedPubkeys].map((pubkeyHex) => getNsecStorageKey(pubkeyHex)),
+            ...[...removedPubkeys].map((pubkeyHex) => EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(pubkeyHex)),
         ]);
         try {
             for (let index = 0; index < this.localStorage.length; index += 1) {
@@ -399,7 +399,7 @@ export class AccountManager {
             try {
                 const session = JSON.parse(legacyNip46);
                 if (session?.userPubkey) {
-                    this.localStorage.setItem(getNip46SessionStorageKey(session.userPubkey), legacyNip46);
+                    this.localStorage.setItem(EHAGAKI_LOGIN_STORAGE_KEYS.nip46Session(session.userPubkey), legacyNip46);
                     if (!accounts.some(a => a.pubkeyHex === session.userPubkey)) {
                         accounts.push({ pubkeyHex: session.userPubkey, type: 'nip46', addedAt: Date.now() });
                         if (!activePubkey) activePubkey = session.userPubkey;
@@ -444,9 +444,9 @@ export class AccountManager {
      */
     async cleanupAccountData(pubkeyHex: string): Promise<void> {
         const localStorageKeys = [
-            { key: getNsecStorageKey(pubkeyHex), target: 'nsec' },
-            { key: getPasskeyUnlockStorageKey(pubkeyHex), target: 'nsec-passkey' },
-            { key: getNip46SessionStorageKey(pubkeyHex), target: 'nip46-session' },
+            { key: EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(pubkeyHex), target: 'nsec' },
+            { key: EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(pubkeyHex), target: 'nsec-passkey' },
+            { key: EHAGAKI_LOGIN_STORAGE_KEYS.nip46Session(pubkeyHex), target: 'nip46-session' },
             { key: getParentClientSessionStorageKey(pubkeyHex), target: 'parent-client-session' },
             { key: STORAGE_KEYS.NOSTR_RELAYS + pubkeyHex, target: 'relay-config' },
             { key: STORAGE_KEYS.NOSTR_PROFILE + pubkeyHex, target: 'profile' },
@@ -457,7 +457,7 @@ export class AccountManager {
             try {
                 if (target === 'nip46-session') {
                     // Also drops a write still waiting to seal the client key.
-                    clearNip46Session(this.localStorage, pubkeyHex);
+                    clearNip46Session(this.localStorage, EHAGAKI_LOGIN_STORAGE_KEYS, pubkeyHex);
                 } else {
                     this.localStorage.removeItem(key);
                 }

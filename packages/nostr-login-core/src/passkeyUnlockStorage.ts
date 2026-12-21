@@ -4,27 +4,36 @@ import {
     type PasskeyUnlock,
     type PasskeyUnlockRecord,
 } from "./passkeyUnlock";
-import { getPasskeyUnlockStorageKey } from "./storageKeys";
+import type { LoginStorageKeys } from "./storageKeys";
 import type { SecretKeyStorageMode, StoredSecretKeyReadResult } from "./storedSecretKey";
 
 /**
  * Reads, writes and removes an account's passkey unlock record under its
- * storage key (`getPasskeyUnlockStorageKey`). Each call checks the storage
+ * storage key (`storageKeys.passkeyUnlock`). Each call checks the storage
  * afterwards, so a write or removal that did not stick reports a failure.
  */
 
 /** The account's saved record, or null when there is none or it cannot be read. */
-export function readPasskeyUnlockRecord(storage: Storage, pubkeyHex: string): PasskeyUnlockRecord | null {
+export function readPasskeyUnlockRecord(
+    storage: Storage,
+    storageKeys: LoginStorageKeys,
+    pubkeyHex: string,
+): PasskeyUnlockRecord | null {
     try {
-        return parsePasskeyUnlockRecord(storage.getItem(getPasskeyUnlockStorageKey(pubkeyHex)));
+        return parsePasskeyUnlockRecord(storage.getItem(storageKeys.passkeyUnlock(pubkeyHex)));
     } catch {
         return null;
     }
 }
 
 /** Saves the record; false when the storage refused it or kept another value. */
-export function writePasskeyUnlockRecord(storage: Storage, pubkeyHex: string, record: PasskeyUnlockRecord): boolean {
-    const key = getPasskeyUnlockStorageKey(pubkeyHex);
+export function writePasskeyUnlockRecord(
+    storage: Storage,
+    storageKeys: LoginStorageKeys,
+    pubkeyHex: string,
+    record: PasskeyUnlockRecord,
+): boolean {
+    const key = storageKeys.passkeyUnlock(pubkeyHex);
     const value = serializePasskeyUnlockRecord(record);
     try {
         storage.setItem(key, value);
@@ -41,12 +50,13 @@ export function writePasskeyUnlockRecord(storage: Storage, pubkeyHex: string, re
  */
 export function removePasskeyUnlockRecord(
     storage: Storage,
+    storageKeys: LoginStorageKeys,
     pubkeyHex: string,
     passkeyUnlock?: Pick<PasskeyUnlock, "forget">,
 ): boolean {
-    const key = getPasskeyUnlockStorageKey(pubkeyHex);
+    const key = storageKeys.passkeyUnlock(pubkeyHex);
     try {
-        const record = readPasskeyUnlockRecord(storage, pubkeyHex);
+        const record = readPasskeyUnlockRecord(storage, storageKeys, pubkeyHex);
         storage.removeItem(key);
         if (storage.getItem(key) !== null) return false;
         if (record) passkeyUnlock?.forget(record);
@@ -74,6 +84,7 @@ export type SavedSecretKey =
  */
 export function readSavedSecretKey(
     storage: Storage,
+    storageKeys: LoginStorageKeys,
     pubkeyHex: string,
     stored: StoredSecretKeyReadResult,
 ): SavedSecretKey {
@@ -85,7 +96,7 @@ export function readSavedSecretKey(
         case "error":
             return { mode: "unavailable" };
         case "missing": {
-            const record = readPasskeyUnlockRecord(storage, pubkeyHex);
+            const record = readPasskeyUnlockRecord(storage, storageKeys, pubkeyHex);
             return record ? { mode: "passkey", record } : { mode: "none" };
         }
     }
@@ -94,8 +105,9 @@ export function readSavedSecretKey(
 /** How an nsec account keeps its key on this device; see {@link readSavedSecretKey}. */
 export function readSecretKeyStorageMode(
     storage: Storage,
+    storageKeys: LoginStorageKeys,
     pubkeyHex: string,
     stored: StoredSecretKeyReadResult,
 ): SecretKeyStorageMode | "unavailable" {
-    return readSavedSecretKey(storage, pubkeyHex, stored).mode;
+    return readSavedSecretKey(storage, storageKeys, pubkeyHex, stored).mode;
 }

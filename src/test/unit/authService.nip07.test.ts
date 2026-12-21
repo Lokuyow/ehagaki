@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 import './authServiceModuleMocks';
 import { AuthService } from '../../lib/authService';
 import { createMockConsole, MockStorage, MockKeyManager } from '../helpers';
@@ -26,6 +27,7 @@ describe('AuthService NIP-07認証', () => {
             parentClientAuthService: {} as never,
             keyManager: new MockKeyManager() as any,
             localStorage: new MockStorage(),
+            storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS,
             serviceWorkerEnabled: true,
             localNsecAuthEnabled: true,
             publicKeyAuthEnabled: true,

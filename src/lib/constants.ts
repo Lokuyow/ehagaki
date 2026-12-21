@@ -1,4 +1,4 @@
-import { NIP46_STORAGE_KEYS, SECRET_KEY_STORAGE_KEYS } from "@ehagaki/nostr-login-core/storageKeys";
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from "./appLoginStorageKeys";
 
 // --- fileUploadManager用定数 ---
 export const DEFAULT_API_URL = "https://nostr.build/api/v2/upload/files";
@@ -88,15 +88,15 @@ export const STORAGE_KEYS = {
     NOSTR_ACTIVE_ACCOUNT: "nostr-active-account",
     /** Per-tab active account, kept in sessionStorage (standalone only). */
     NOSTR_TAB_ACTIVE_ACCOUNT: "nostr-tab-active-account",
-    NOSTR_SECRET_KEY_PREFIX: SECRET_KEY_STORAGE_KEYS.prefix,
+    NOSTR_SECRET_KEY_PREFIX: EHAGAKI_LOGIN_STORAGE_KEYS.secretKeyPrefix,
     /** The passkey-wrapped key of an nsec account (shares the secret-key prefix). */
-    NOSTR_SECRET_KEY_PASSKEY_PREFIX: SECRET_KEY_STORAGE_KEYS.passkeyPrefix,
-    NOSTR_NIP46_SESSION_PREFIX: NIP46_STORAGE_KEYS.sessionPrefix,
+    NOSTR_SECRET_KEY_PASSKEY_PREFIX: EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlockPrefix,
+    NOSTR_NIP46_SESSION_PREFIX: EHAGAKI_LOGIN_STORAGE_KEYS.nip46SessionPrefix,
     NOSTR_PARENT_CLIENT_SESSION_PREFIX: "nostr-parent-client-session-",
-    NOSTR_NIP46_CONNECT_RELAYS: NIP46_STORAGE_KEYS.connectRelays,
+    NOSTR_NIP46_CONNECT_RELAYS: EHAGAKI_LOGIN_STORAGE_KEYS.nip46ConnectRelays,
     NOSTR_NIP07_PUBKEY: "nostr-nip07-pubkey",
-    NOSTR_SECRET_KEY_LEGACY: SECRET_KEY_STORAGE_KEYS.legacy,
-    NOSTR_NIP46_SESSION_LEGACY: NIP46_STORAGE_KEYS.sessionLegacy,
+    NOSTR_SECRET_KEY_LEGACY: EHAGAKI_LOGIN_STORAGE_KEYS.secretKeyLegacy,
+    NOSTR_NIP46_SESSION_LEGACY: EHAGAKI_LOGIN_STORAGE_KEYS.nip46SessionLegacy,
     NOSTR_PROFILE: "nostr-profile-",
     /** Per-account state of the automatic own replaceable event check. */
     OWN_REPLACEABLE_CHECK_PREFIX: "own-replaceable-check-",

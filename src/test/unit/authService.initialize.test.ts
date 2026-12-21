@@ -12,7 +12,6 @@ import {
 import { AccountManager } from '../../lib/accountManager';
 import { configureAppRuntimeEnvironment, getAppRuntimeEnvironment } from '../../lib/appRuntimeEnvironment';
 import { resolveNip07AutoLoginSession } from '../../lib/bootstrap/nip07AutoLoginBootstrap';
-import { getNsecStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { STORAGE_KEYS } from '../../lib/constants';
 import { runAppInitializationBootstrap } from '../../lib/bootstrap/appInitializationBootstrap';
 import { Nip07AuthService } from '@ehagaki/nostr-login-core/nip07AuthService';
@@ -26,6 +25,7 @@ import {
     createMockNip07Dependencies,
     createMockNip46Session,
 } from './authServiceTestUtils';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 
 const ACTIVE_PUBKEY = 'aa'.repeat(32);
 const FALLBACK_PUBKEY = 'bb'.repeat(32);
@@ -687,18 +687,18 @@ describe('AuthService.initializeAuth', () => {
             saveToStorage: vi.fn(),
             loadFromStorage: vi.fn(() => storage.getItem(STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY)),
             readStoredKey: vi.fn((pubkeyHex?: string) => {
-                const secretKey = storage.getItem(getNsecStorageKey(pubkeyHex));
+                const secretKey = storage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(pubkeyHex));
                 return secretKey ? { status: 'found' as const, secretKey } : { status: 'missing' as const };
             }),
             writeStoredKeyForMigration: vi.fn((pubkeyHex: string, secretKey: string) => {
-                storage.setItem(getNsecStorageKey(pubkeyHex), secretKey);
-                return storage.getItem(getNsecStorageKey(pubkeyHex)) === secretKey
+                storage.setItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(pubkeyHex), secretKey);
+                return storage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(pubkeyHex)) === secretKey
                     ? { status: 'saved' as const }
                     : { status: 'error' as const };
             }),
             removeStoredKeyForMigration: vi.fn((pubkeyHex?: string) => {
-                storage.removeItem(getNsecStorageKey(pubkeyHex));
-                return storage.getItem(getNsecStorageKey(pubkeyHex)) === null
+                storage.removeItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(pubkeyHex));
+                return storage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(pubkeyHex)) === null
                     ? { status: 'removed' as const }
                     : { status: 'error' as const };
             }),
@@ -813,7 +813,7 @@ describe('AuthService.initializeAuth', () => {
         ]));
         componentStorage.setItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT, nsecPubkey);
         componentStorage.setItem(STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY, 'legacy-component-credential');
-        componentStorage.setItem(getNsecStorageKey(nsecPubkey), 'managed-component-credential');
+        componentStorage.setItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(nsecPubkey), 'managed-component-credential');
         componentStorage.setItem(
             `${STORAGE_KEYS.NOSTR_NIP46_SESSION_PREFIX}${nip46Pubkey}`,
             'nip46-session-sentinel',
@@ -838,7 +838,7 @@ describe('AuthService.initializeAuth', () => {
         ]);
         expect(accountManager.getActiveAccountPubkey()).toBe(nip07Pubkey);
         expect(componentStorage.getItem(STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY)).toBeNull();
-        expect(componentStorage.getItem(getNsecStorageKey(nsecPubkey))).toBeNull();
+        expect(componentStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(nsecPubkey))).toBeNull();
         expect(componentStorage.getItem(
             `${STORAGE_KEYS.NOSTR_NIP46_SESSION_PREFIX}${nip46Pubkey}`,
         )).toBe('nip46-session-sentinel');

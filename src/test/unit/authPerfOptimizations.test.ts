@@ -33,6 +33,7 @@ import {
 } from '../../stores/authStore.svelte';
 import { createMockDependencies } from './authServiceTestUtils';
 import { MockStorage } from '../helpers';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 
 function createCountingStorage(): {
     storage: MockStorage;
@@ -94,7 +95,7 @@ describe('auth performance optimizations (Step 2)', () => {
 
         try {
             const { Nip46Service: IsolatedNip46Service } = await import('@ehagaki/nostr-login-core/nip46Service');
-            const service = new IsolatedNip46Service({ clientMetadata: { name: 'test' } });
+            const service = new IsolatedNip46Service({ storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS, clientMetadata: { name: 'test' } });
             service.setIdentityMismatchHandler(vi.fn());
             service.bindSessionPersistence(new MockStorage(), 'a'.repeat(64));
 
@@ -135,7 +136,7 @@ describe('auth performance optimizations (Step 2)', () => {
 
         try {
             const { Nip46Service: IsolatedNip46Service } = await import('@ehagaki/nostr-login-core/nip46Service');
-            const service = new IsolatedNip46Service({ clientMetadata: { name: 'test' } });
+            const service = new IsolatedNip46Service({ storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS, clientMetadata: { name: 'test' } });
             const connecting = service.connect(`bunker://${'a'.repeat(64)}?relay=wss://relay.example.com`);
             await service.disconnect();
             releaseImport();
@@ -255,7 +256,7 @@ describe('auth performance optimizations (Step 2)', () => {
         const pubkeyHex = getPublicKey(skBytes);
         const nsec = nip19.nsecEncode(skBytes);
 
-        const keyManager = new KeyManager({ localStorage: storage });
+        const keyManager = new KeyManager({ storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS, localStorage: storage });
         const deriveSpy = vi.spyOn(keyManager, 'derivePublicKey');
         const accountManager = new AccountManager({ localStorage: storage });
         const setDerivedSpy = vi.spyOn(PublicKeyState.prototype, 'setDerivedNsec');
@@ -274,7 +275,7 @@ describe('auth performance optimizations (Step 2)', () => {
             ...createMockDependencies(),
             localStorage: storage,
             keyManager,
-            nip46Service: new Nip46Service({ clientMetadata: { name: 'test' } }),
+            nip46Service: new Nip46Service({ storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS, clientMetadata: { name: 'test' } }),
             setNsecAuth,
         });
         authService.setAccountManager(accountManager);
@@ -357,7 +358,7 @@ describe('auth performance optimizations (Step 2)', () => {
         const legacyKey = generateSecretKey();
         const existingPubkey = getPublicKey(existingKey);
         const legacyPubkey = getPublicKey(legacyKey);
-        const keyManager = new KeyManager({ localStorage: storage });
+        const keyManager = new KeyManager({ storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS, localStorage: storage });
         const accountManager = new AccountManager({ localStorage: storage });
         accountManager.addAccount(existingPubkey, 'nsec');
         keyManager.writeStoredKeyForMigration(existingPubkey, nip19.nsecEncode(existingKey));
@@ -369,7 +370,7 @@ describe('auth performance optimizations (Step 2)', () => {
             ...createMockDependencies(),
             localStorage: storage,
             keyManager,
-            nip46Service: new Nip46Service({ clientMetadata: { name: 'test' } }),
+            nip46Service: new Nip46Service({ storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS, clientMetadata: { name: 'test' } }),
             setNsecAuth,
         });
         authService.setAccountManager(accountManager);

@@ -25,7 +25,6 @@ import {
     captureLegacyNsecMigrationSnapshot,
     migrateLegacyNsec,
 } from './legacyNsecMigration';
-import { getNsecStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import type { PasskeyUnlockErrorCode, PasskeyUnlockRecord } from '@ehagaki/nostr-login-core/passkeyUnlock';
 import {
     readPasskeyUnlockRecord,
@@ -736,23 +735,23 @@ export class AuthService {
     }
 
     private readPasskeyUnlockRecord(pubkeyHex: string): PasskeyUnlockRecord | null {
-        return readPasskeyUnlockRecord(this.runtime.localStorage, pubkeyHex);
+        return readPasskeyUnlockRecord(this.runtime.localStorage, this.runtime.storageKeys, pubkeyHex);
     }
 
     private writePasskeyUnlockRecord(pubkeyHex: string, record: PasskeyUnlockRecord): boolean {
-        return writePasskeyUnlockRecord(this.runtime.localStorage, pubkeyHex, record);
+        return writePasskeyUnlockRecord(this.runtime.localStorage, this.runtime.storageKeys, pubkeyHex, record);
     }
 
     /** Puts back the record that was there before a failed change, without telling the passkey manager. */
     private restorePasskeyUnlockRecord(pubkeyHex: string, previous: PasskeyUnlockRecord | null): void {
         // Best effort: a stale record cannot unwrap anything without its passkey.
         if (previous) this.writePasskeyUnlockRecord(pubkeyHex, previous);
-        else removePasskeyUnlockRecord(this.runtime.localStorage, pubkeyHex);
+        else removePasskeyUnlockRecord(this.runtime.localStorage, this.runtime.storageKeys, pubkeyHex);
     }
 
     /** Removes the account's passkey record, if any; false when it could not be removed. */
     private removePasskeyUnlockRecord(pubkeyHex: string): boolean {
-        return removePasskeyUnlockRecord(this.runtime.localStorage, pubkeyHex, this.runtime.passkeyUnlock);
+        return removePasskeyUnlockRecord(this.runtime.localStorage, this.runtime.storageKeys, pubkeyHex, this.runtime.passkeyUnlock);
     }
 
     /**
@@ -851,7 +850,7 @@ export class AuthService {
         pubkeyHex: string,
         stored: ReturnType<AuthServiceRuntime['keyManager']['readStoredKey']>,
     ): SecretKeyStorageMode | 'unavailable' {
-        return readSecretKeyStorageMode(this.runtime.localStorage, pubkeyHex, stored);
+        return readSecretKeyStorageMode(this.runtime.localStorage, this.runtime.storageKeys, pubkeyHex, stored);
     }
 
     /**
@@ -1386,7 +1385,7 @@ export class AuthService {
                 target: 'nsec-credential',
                 run: () => {
                     this.runtime.keyManager.forgetUnlockedKey(pubkeyHex);
-                    this.runtime.localStorage.removeItem(getNsecStorageKey(pubkeyHex));
+                    this.runtime.localStorage.removeItem(this.runtime.storageKeys.secretKey(pubkeyHex));
                     this.removePasskeyUnlockRecord(pubkeyHex);
                 },
             });

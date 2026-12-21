@@ -1,9 +1,17 @@
+import { createLoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
+
 /**
- * The example's own key for the session record (`createStorageLoginSessionRecord`),
- * next to the package's `nostr-secret-key-*` keys. It holds the method and
- * the public key, never a key.
+ * The example's own key for the session record (`createStorageLoginSessionRecord`).
+ * It holds the method and the public key, never a key.
  */
 export const SESSION_STORAGE_KEY = "minimal-login-client:session";
+
+/**
+ * The example's own prefix for the package's storage keys (saved keys,
+ * passkey records and NIP-46 sessions), apart from eHagaki's `nostr-`, so the
+ * two do not overwrite each other's data on the same origin.
+ */
+export const LOGIN_STORAGE_KEYS = createLoginStorageKeys("minimal-login-client:");
 
 /**
  * The example's own names for the NIP-46 client key's sealing key, apart from

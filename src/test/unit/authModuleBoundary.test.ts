@@ -16,8 +16,8 @@ const LOGIN_CORE_MODULES = [
 
 const STORE_IMPORT = /from\s+["'][^"']*\/stores\//;
 const APP_BINDING_IMPORT = /from\s+["']\.{1,2}\/(?:[^"']*\/)?app(?:AuthSession|AuthService|NostrAuth|Nip46Service|NosskeyService\.svelte)["']/;
-/** The app's runtime settings, storage, name and key protection names, which callers pass in instead. */
-const APP_CONFIG_IMPORT = /from\s+["'][^"']*\/(?:appRuntimeEnvironment|appStorage|appKeyProtectionNames|tags\/clientTag)["']/;
+/** The app's runtime settings, storage, name, key protection names and storage keys, which callers pass in instead. */
+const APP_CONFIG_IMPORT = /from\s+["'][^"']*\/(?:appRuntimeEnvironment|appStorage|appKeyProtectionNames|appLoginStorageKeys|tags\/clientTag)["']/;
 /** Value imports of the app's service instances (type-only imports are fine). */
 const SINGLETON_IMPORT = /import\s+\{[^}]*(?<!type\s)\b(?:nip46Service|parentClientAuthService|keyManager|authService|nosskey)\b[^}]*\}\s+from/;
 
@@ -46,5 +46,9 @@ describe("login module boundary", () => {
 
     it("recognizes eHagaki's key protection names as app settings", () => {
         expect('import { EHAGAKI_PASSKEY_UNLOCK_HKDF_INFO } from "./appKeyProtectionNames";').toMatch(APP_CONFIG_IMPORT);
+    });
+
+    it("recognizes eHagaki's login storage keys as app settings", () => {
+        expect('import { EHAGAKI_LOGIN_STORAGE_KEYS } from "./appLoginStorageKeys";').toMatch(APP_CONFIG_IMPORT);
     });
 });

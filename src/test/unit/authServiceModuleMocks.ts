@@ -12,8 +12,11 @@ vi.mock('nip07-awaiter', () => ({
     isNostr: vi.fn().mockReturnValue(false),
 }));
 
-vi.mock('../../lib/appNip46Service', () => ({
+vi.mock('../../lib/appNip46Service', async () => {
+    const { EHAGAKI_LOGIN_STORAGE_KEYS } = await import('../../lib/appLoginStorageKeys');
+    return {
     nip46Service: {
+        storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS,
         connect: vi.fn(),
         startNostrConnect: vi.fn(),
         reconnect: vi.fn(),
@@ -29,13 +32,14 @@ vi.mock('../../lib/appNip46Service', () => ({
         getSigner: vi.fn().mockReturnValue(null),
         getUserPubkey: vi.fn().mockReturnValue(null),
         saveSession: vi.fn(),
-        // As the real service: the statics with the service's own client key protection (none here).
+        // As the real service: the statics with the service's own storage keys and client key protection (none here).
         loadSavedSession: vi.fn((storage: Storage, pubkeyHex: string) =>
-            nip46Statics.loadSession(storage, pubkeyHex, undefined)),
+            nip46Statics.loadSession(storage, EHAGAKI_LOGIN_STORAGE_KEYS, pubkeyHex, undefined)),
         clearSavedSession: vi.fn((storage: Storage, pubkeyHex: string) =>
-            nip46Statics.clearSession(storage, pubkeyHex)),
+            nip46Statics.clearSession(storage, EHAGAKI_LOGIN_STORAGE_KEYS, pubkeyHex)),
     },
-}));
+    };
+});
 
 vi.mock('@ehagaki/nostr-login-core/nip46Service', () => ({
     Nip46Service: nip46Statics,

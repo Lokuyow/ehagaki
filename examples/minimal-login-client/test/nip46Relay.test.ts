@@ -4,8 +4,8 @@ import {
     type EventTemplate, type Filter, type NostrEvent,
 } from "nostr-tools";
 import { useWebSocketImplementation } from "nostr-tools/pool";
-import { getNip46SessionStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
 import { MemoryStorage, account, createClient, signNote } from "./support";
+import { LOGIN_STORAGE_KEYS } from "../src/session";
 
 // The package's real Nip46Service and nostr-tools' BunkerSigner, over an
 // in-memory relay with a remote signer on it: the same signer the E2E test
@@ -144,7 +144,7 @@ afterAll(() => {
 });
 
 function newService() {
-    return new Nip46Service({ clientMetadata: { name: "minimal client test" } });
+    return new Nip46Service({ storageKeys: LOGIN_STORAGE_KEYS, clientMetadata: { name: "minimal client test" } });
 }
 
 describe("NIP-46 over a relay", () => {
@@ -158,14 +158,14 @@ describe("NIP-46 over a relay", () => {
         expect(verifyEvent(note)).toBe(true);
         expect(note.pubkey).toBe(user.pubkey);
         expect(methods).toEqual(expect.arrayContaining(["connect", "get_public_key", "sign_event"]));
-        expect(storage.getItem(getNip46SessionStorageKey(user.pubkey))).toBeTruthy();
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.nip46Session(user.pubkey))).toBeTruthy();
 
         const reloaded = createClient(storage, { nip46: newService() });
         await expect(reloaded.restore()).resolves.toEqual({ status: "restored", pubkey: user.pubkey });
         expect(verifyEvent(await signNote(reloaded))).toBe(true);
 
         reloaded.logout();
-        expect(storage.getItem(getNip46SessionStorageKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.nip46Session(user.pubkey))).toBeNull();
         client.logout();
     });
 

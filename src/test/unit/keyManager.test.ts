@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 
 // keyManagerモジュールを部分的にモックして本物の実装を使う
 vi.mock('../../lib/keyManager.svelte', async () => {
@@ -234,6 +235,7 @@ describe('KeyManager統合テスト', () => {
 
         mockDeps = {
             localStorage: mockStorage,
+            storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS,
             console: {
                 log: vi.fn(),
                 error: vi.fn(),

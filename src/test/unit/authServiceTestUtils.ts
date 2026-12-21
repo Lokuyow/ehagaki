@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 import type { AuthServiceDependencies, Nip46SessionData, ParentClientSessionData } from '../../lib/types';
 import type { AuthSessionSink } from '@ehagaki/nostr-login-core/authSessionSink';
 import { MockStorage, MockKeyManager } from '../helpers';
@@ -31,6 +32,7 @@ export function createMockDependencies(): AuthServiceDependencies {
         parentClientAuthService,
         keyManager: new MockKeyManager() as any,
         localStorage: new MockStorage(),
+        storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS,
         serviceWorkerEnabled: true,
         localNsecAuthEnabled: true,
         publicKeyAuthEnabled: true,
