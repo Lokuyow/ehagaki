@@ -36,7 +36,7 @@ npm run dev:minimal-login-client
 | ファイル | 内容 |
 | --- | --- |
 | `src/loginClient.ts` | パッケージの `createLoginSession` に、この例が使う部品（nsec、NIP-07、NIP-46、Nosskey）を渡す。アカウントは 1 つだけなので、別のアカウントに切り替えると前のアカウントの保存したものも消す（`forgetPreviousAccount`） |
-| `src/session.ts` | 再読み込みをまたいで残すセッションの記録のキー（`createStorageLoginSessionRecord` に渡す。鍵は含まない） |
+| `src/session.ts` | 再読み込みをまたいで残すセッションの記録のキー（`createStorageLoginSessionRecord` に渡す。鍵は含まない）と、NIP-46 のクライアント鍵の封とパスキーの鍵の導出に使う、この例だけの名前 |
 | `src/composer.ts` | Lite の読み込みと、kind 1 の署名と送信 |
 | `src/config.ts` | 投稿先と nostrconnect のリレー（パッケージの `relayUrl` と `sanitizeNip46NostrConnectRelays` で確かめる） |
 | `src/main.ts` | 画面のつなぎ込み。NIP-46 と Nosskey のサービスの作成、Nosskey の承認の覆い |
@@ -44,7 +44,9 @@ npm run dev:minimal-login-client
 
 ## 保存するもの
 
-鍵の保存はパッケージの保存キー（`nostr-secret-key-<pubkey>`、`nostr-secret-key-passkey-<pubkey>`）をそのまま使います。同じオリジンで eHagaki を開くと、同じ場所を読み書きします。NIP-46 のセッションも同じく `nostr-nip46-session-<pubkey>` に、封をしたクライアント鍵の鍵は IndexedDB の `ehagaki-device-keys` に置きます。セッションの記録は、この例だけのキー `minimal-login-client:session` に置きます。
+鍵の保存はパッケージの保存キー（`nostr-secret-key-<pubkey>`、`nostr-secret-key-passkey-<pubkey>`）をそのまま使います。同じオリジンで eHagaki を開くと、同じ場所を読み書きします。NIP-46 のセッションも同じく `nostr-nip46-session-<pubkey>` に置きます。セッションの記録は、この例だけのキー `minimal-login-client:session` に置きます。
+
+封と鍵の導出の名前は、eHagaki と別のこの例だけのものを渡します（`src/session.ts`）。NIP-46 のクライアント鍵を封する鍵は IndexedDB の `minimal-login-client-device-keys` に置き、追加データは `minimal-login-client:nip46-client-key:v1`、パスキーの HKDF の `info` は `minimal-login-client passkey unlock v1` です。そのため同じオリジンでも、eHagaki が封をした NIP-46 のセッションは開けずにないものとして扱い、eHagaki が保存したパスキーの記録ではロックを解除できません（逆も同じ）。
 
 ## テスト
 

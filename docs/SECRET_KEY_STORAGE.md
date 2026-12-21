@@ -104,8 +104,8 @@ nostr-tools の `nip49.encrypt` / `decrypt` は同期の scrypt を使うので�
 
 NIP-46 のクライアント鍵は、リモート署名者が許可した範囲でしか使えず、署名者の側で取り消せます。パスワードやパスキーで守ると再読み込みのたびに入力が要り、NIP-46 を使う利点が薄れます。そこで、利用者の操作は変えずに、この端末から持ち出せない鍵で暗号化して保存します（`packages/nostr-login-core/src/nip46/clientKeyProtection.ts`）。
 
-- **鍵**：WebCrypto で、取り出せない（`extractable: false`）AES-GCM 256 ビットの鍵を作り、専用の IndexedDB データベース `ehagaki-device-keys` に置く。eHagakiDB とは別にしたので、アプリのスキーマのバージョンとは関係しない。鍵は端末で1つで、アカウントごとには作らない。複数のタブが同時に作ったときは、先に保存されたものを使う。
-- **保存形式**：セッションの JSON の `clientSecretKeyHex` の代わりに `sealedClientSecretKey`（`version`、`iv`、`ciphertext`）を入れる。AES-GCM の追加データに用途を表す固定の文字列を入れ、ほかの値として使い回せないようにする。
+- **鍵**：WebCrypto で、取り出せない（`extractable: false`）AES-GCM 256 ビットの鍵を作り、専用の IndexedDB データベース `ehagaki-device-keys` に置く（データベースの名前はパッケージに既定がなく、eHagaki が `src/lib/appKeyProtectionNames.ts` で渡す）。eHagakiDB とは別にしたので、アプリのスキーマのバージョンとは関係しない。鍵は端末で1つで、アカウントごとには作らない。複数のタブが同時に作ったときは、先に保存されたものを使う。
+- **保存形式**：セッションの JSON の `clientSecretKeyHex` の代わりに `sealedClientSecretKey`（`version`、`iv`、`ciphertext`）を入れる。AES-GCM の追加データに用途を表す固定の文字列（eHagaki は `ehagaki:nip46-client-key:v1`）を入れ、ほかの値として使い回せないようにする。
 - **読み込み**：`sealedClientSecretKey` は鍵で開く。開けない（鍵がない、壊れている）ときはセッションなしとして扱い、保存した値は消さない。古い版が保存した平文の `clientSecretKeyHex` はそのまま読み、その場で暗号化して置き換える。
 - **書き込み**：最初の書き込みは暗号化を待ってから保存する。待っている間に新しい書き込みや削除があれば、古い書き込みは捨てる。一度暗号化した鍵は、メモリにある暗号文を使ってすぐ保存する。
 - **使えない環境**：IndexedDB か WebCrypto がない、または暗号化に失敗したときは、これまでどおり平文で保存する。ログインが再読み込みで消えないことを優先する。
@@ -128,7 +128,7 @@ NIP-46 のクライアント鍵は、リモート署名者が許可した範囲�
 
 1. この端末でパスキーを作る。RP ID はページのホスト名、ユーザー名は npub、`userVerification` は `required` にする。ユーザー ID は乱数で、pubkey は入れない。
 2. 乱数の32バイトを PRF の入力にして、パスキーから PRF の出力を得る。作成のときに返さない環境が多いので、そのときは続けて `get` で求める。作成のときに返したら `get` は求めない（Android の Google パスワードマネージャーでは、作った直後のパスキーが `get` で見つからず「利用可能なサインインなし」になることがある）。
-3. PRF の出力から HKDF-SHA-256 で AES-GCM の鍵を作り、秘密鍵の32バイトを包む。追加データには pubkey を入れ、ほかのアカウントの記録を使い回せないようにする。
+3. PRF の出力から HKDF-SHA-256（`info` は eHagaki では `ehagaki passkey unlock v1`。パッケージに既定はなく、`src/lib/appKeyProtectionNames.ts` で渡す）で AES-GCM の鍵を作り、秘密鍵の32バイトを包む。追加データには pubkey を入れ、ほかのアカウントの記録を使い回せないようにする。
 4. 包んだ鍵、資格情報の ID、PRF の入力、nonce を `nostr-secret-key-passkey-<pubkey>` に保存する。どれも、それだけでは鍵を取り出せない。
 
 解除するときは、保存した資格情報を指定してパスキーを求め、同じ手順で鍵を取り出します。取り出した鍵から導いた pubkey がアカウントと一致するか確かめてから、パスワードで解除したときと同じくタブに覚えます。

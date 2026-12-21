@@ -52,6 +52,7 @@ function createEnv(credentials: PasskeyUnlockEnvironment['credentials'], overrid
         isSecureContext: true,
         rpId: 'example.test',
         rpName: 'eHagaki',
+        hkdfInfo: 'test passkey unlock v1',
         ...overrides,
     };
     return { env, signalUnknownCredential };
@@ -181,6 +182,27 @@ describe('createPasskeyUnlock', () => {
             .resolves.toEqual({ ok: false, error: 'passkey_failed', detail: 'unwrap:prf-changed' });
         await expect(createPasskeyUnlock(createEnv(credentials).env).unlock(registered.record, createAccount().pubkeyHex))
             .resolves.toEqual({ ok: false, error: 'passkey_failed', detail: 'unwrap:prf-changed' });
+    });
+
+    it('fails to unwrap a record wrapped under another HKDF info', async () => {
+        const account = createAccount();
+        const { credentials } = createAuthenticator('on-create');
+        const registered = await createPasskeyUnlock(createEnv(credentials, { hkdfInfo: 'one passkey unlock v1' }).env)
+            .register({ ...account, userName: 'npub1', displayName: 'npub1' });
+        if (!registered.ok) throw new Error('registration failed');
+
+        await expect(createPasskeyUnlock(createEnv(credentials, { hkdfInfo: 'other passkey unlock v1' }).env)
+            .unlock(registered.record, account.pubkeyHex))
+            .resolves.toEqual({ ok: false, error: 'passkey_failed', detail: 'unwrap:prf-changed' });
+        const unlocked = await createPasskeyUnlock(createEnv(credentials, { hkdfInfo: 'one passkey unlock v1' }).env)
+            .unlock(registered.record, account.pubkeyHex);
+        expect(unlocked.ok && Array.from(unlocked.secretKey)).toEqual(Array.from(account.secretKey));
+    });
+
+    it.each([undefined, ''])('refuses an HKDF info of %j, so no client falls back to another client\'s', (hkdfInfo) => {
+        const { credentials } = createAuthenticator();
+        const { env } = createEnv(credentials);
+        expect(() => createPasskeyUnlock({ ...env, hkdfInfo } as PasskeyUnlockEnvironment)).toThrow(TypeError);
     });
 
     it('is unsupported outside a secure context or when the browser says PRF is unavailable', async () => {

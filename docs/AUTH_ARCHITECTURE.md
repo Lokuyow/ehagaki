@@ -184,7 +184,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ## API の問題
 
-最小クライアントで見つかったものと、#738〜#741 のレビューのメモを合わせた一覧です。API そのものの変更は別の PR にします。1〜6 はセッション管理の層と一緒に直しました。保存のキーや鍵の導出に関わるもの（11、16）は、すでに保存されたデータを読めるようにしたまま変える必要があります。
+最小クライアントで見つかったものと、#738〜#741 のレビューのメモを合わせた一覧です。API そのものの変更は別の PR にします。1〜6 はセッション管理の層と一緒に直しました。保存のキーや鍵の導出に関わるもの（11、16）は、すでに保存されたデータを読めるようにしたまま、名前を引数で受け取る形にしました。
 
 ### セッション管理に関わるもの
 
@@ -209,7 +209,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ### NIP-46
 
-11. **クライアント鍵の封の名前が eHagaki のもの**：`createBrowserClientKeyProtection` は IndexedDB の `ehagaki-device-keys` と、追加データ `ehagaki:nip46-client-key:v1` を使う。同じオリジンの別のクライアントと鍵を共有してしまう。名前を引数で受け取る形にし、eHagaki は今の名前を渡す。
+11. ~~**クライアント鍵の封の名前が eHagaki のもの**~~：直した。`createBrowserClientKeyProtection(names)` と `createDeviceBoundClientKeyProtection` は、IndexedDB の名前（`databaseName`）と AES-GCM の追加データ（`additionalData`）を必ず受け取る。既定の値はなく、どちらかが空なら `TypeError` で止まるので、渡し忘れたクライアントが eHagaki の名前を使ってしまうことはない。eHagaki は今までと同じ `ehagaki-device-keys` と `ehagaki:nip46-client-key:v1` を渡す（`src/lib/appKeyProtectionNames.ts`）。最小クライアントは自分の名前を渡す。
 12. **`NIP46_REQUESTED_PERMISSIONS` が eHagaki の要求**：リモート署名役に求める権限（eHagaki が署名する kind の一覧）が固定で、`Nip46Service` のオプションで変えられない。最小クライアントも nostrconnect の URI で eHagaki と同じ権限を求めている。
 13. **NIP-46 の失敗がコードでなくメッセージ**：`connect` や nostrconnect は `Error` のメッセージ（"Invalid bunker URL" など）で失敗を伝える。Nosskey は `NosskeyError` のコードを返すので、そろっていない。eHagaki は `nip46ErrorMessages` でメッセージを見分けている。
 14. **nostrconnect の既定のリレーがない**：URI に載せるリレーの候補は eHagaki のアプリ（`src/lib/nip46ConnectUiUtils.ts`）にある。最小クライアントはその 4 つを写した。
@@ -217,7 +217,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ### eHagaki の名前と文言が残っているもの
 
-16. **パスキーの鍵の導出の `HKDF_INFO`**：`passkeyUnlock.ts` は `ehagaki passkey unlock v1` を使う。変えると保存済みの記録を解けなくなるので、引数で受け取る形にし、eHagaki は今の値を渡す。
+16. ~~**パスキーの鍵の導出の `HKDF_INFO`**~~：直した。`createPasskeyUnlock` の `PasskeyUnlockEnvironment` は `hkdfInfo` を必ず受け取る。11 と同じく既定の値はなく、空なら `TypeError` で止まる。eHagaki は今までと同じ `ehagaki passkey unlock v1` を渡す（`src/lib/appKeyProtectionNames.ts`）。最小クライアントは自分の値を渡す。
 17. **日本語のログと警告**：`keys.ts`（「無効なnsec形式です」など）、`KeyStorage`（「鍵の保存に失敗」など）、`Nip07AuthService`（「NIP-07認証エラー:」）。ほかのクライアントには英語かコードがよい。`KeyStorage` のコンストラクターは `Console` 全体を求めるが、使うのは `error` だけ。
 18. **ログの出し先を渡せない**：Nosskey、NIP-42、NIP-46 の部品は `console.warn` / `console.debug` をそのまま呼ぶ。ログを出す関数を引数で受け取れるとよい。
 19. **Nosskey のテーマ**：`<html class="dark">` で決まる（eHagaki の書き方）。ほかのクライアントはテーマを引数で渡したい。承認の覆い自体は使う側の仕事のままでよい。

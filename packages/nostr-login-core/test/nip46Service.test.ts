@@ -2577,6 +2577,7 @@ describe('Nip46Service', () => {
                 indexedDB,
                 crypto: globalThis.crypto,
                 databaseName: 'nip46-service-test-device-keys',
+                additionalData: 'nip46-service-test:nip46-client-key:v1',
             });
             service = new Nip46Service({
                 clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
