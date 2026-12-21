@@ -254,5 +254,5 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - Nosskey の UI 以外（`nosskey/nosskeyService.ts`、`nosskey/nosskeyErrors.ts`）を移した。インスタンスと画面の状態（`appNosskeyService.svelte.ts`）、使えるかの判定と遅延読み込み（`nosskeyBridge.svelte.ts`）、承認画面とお知らせのコンポーネントは eHagaki に残した。
    - `authService.ts`（ログインの指揮役）は移さず、セッション管理だけを足すと決めた（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
 4. **検証（済み）**：~~eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。~~ [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) で、nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、NIP-46（bunker、nostrconnect）、Nosskey、Lite での投稿まで通した（[最小クライアントでの検証](#最小クライアントでの検証)）。nosskey.app がほかのオリジンを受け入れるかは、まだ実機で確かめていない。
-5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。[API の問題](#api-の問題)の 7 以降はそれぞれ別の PR で直す。
+5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。保存データに関わる 11 と 16 も、名前を引数で受け取る形にして済んだ。[API の問題](#api-の問題)の残り（7〜10、12〜15、17〜24）はそれぞれ別の PR で直す。
 6. **必要になったら**：NIP-55（Amber）などの方式の追加や、ログイン用の Web Component を作る。

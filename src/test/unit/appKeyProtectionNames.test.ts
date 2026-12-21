@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateSecretKey, getPublicKey } from "nostr-tools";
 import { createDeviceBoundClientKeyProtection } from "@ehagaki/nostr-login-core/nip46/clientKeyProtection";
 import { createPasskeyUnlock, type PasskeyUnlockRecord } from "@ehagaki/nostr-login-core/passkeyUnlock";
@@ -27,7 +27,19 @@ function requestResult<T>(request: IDBRequest<T>): Promise<T> {
     });
 }
 
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+    return new Promise((resolve, reject) => {
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+        transaction.onabort = () => reject(transaction.error);
+    });
+}
+
 describe("eHagaki's key protection names", () => {
+    afterEach(async () => {
+        await requestResult(indexedDB.deleteDatabase(SAVED_DATABASE_NAME));
+    });
+
     it("stay the values eHagaki's saved data uses", () => {
         expect(EHAGAKI_NIP46_CLIENT_KEY_PROTECTION_NAMES).toEqual({
             databaseName: SAVED_DATABASE_NAME,
@@ -43,9 +55,14 @@ describe("eHagaki's key protection names", () => {
         open.onupgradeneeded = () => open.result.createObjectStore("keys");
         const database = await requestResult(open);
         const sealingKey = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-        const transaction = database.transaction("keys", "readwrite");
-        await requestResult(transaction.objectStore("keys").put(sealingKey, "nip46-client-key-wrap"));
-        database.close();
+        try {
+            const transaction = database.transaction("keys", "readwrite");
+            const done = transactionDone(transaction);
+            transaction.objectStore("keys").put(sealingKey, "nip46-client-key-wrap");
+            await done;
+        } finally {
+            database.close();
+        }
 
         // Test-only value; no real key.
         const clientKey = "02".repeat(32);
