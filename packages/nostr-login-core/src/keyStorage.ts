@@ -16,7 +16,7 @@ export interface KeyManagerError {
 export class KeyStorage {
     constructor(
         private localStorage: Storage,
-        private console: Console,
+        private console: Pick<Console, 'error'>,
         private secretKeyStore: { value: string | null; set: (value: string | null) => void }
     ) { }
 
@@ -40,6 +40,31 @@ export class KeyStorage {
             };
             this.console.error("鍵の保存に失敗:", error);
             return { success: false, error: keyError };
+        }
+    }
+
+    /**
+     * Saves an account's NIP-49 ncryptsec. Unlike {@link saveToStorage}, the
+     * in-memory key is left alone: an ncryptsec is locked and never signs.
+     * The write replaces a saved nsec, so a failure keeps the old value.
+     */
+    saveEncryptedToStorage(ncryptsec: string, pubkeyHex: string): { success: boolean; error?: KeyManagerError } {
+        const trimmed = ncryptsec?.trim() ?? '';
+        if (!pubkeyHex || !isNcryptsec(trimmed)) {
+            return {
+                success: false,
+                error: { type: 'validation', message: 'Not an ncryptsec for an account' }
+            };
+        }
+        try {
+            this.localStorage.setItem(getNsecStorageKey(pubkeyHex), trimmed);
+            return { success: true };
+        } catch (error) {
+            this.console.error("ncryptsec save failed", error);
+            return {
+                success: false,
+                error: { type: 'storage', message: 'ncryptsec save failed', originalError: error }
+            };
         }
     }
 

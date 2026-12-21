@@ -51,13 +51,20 @@ export type SessionSignerResolution =
 
 type MaybeSigner = SessionSignerCandidate | null | undefined;
 
+/**
+ * The signer lookups of each login method. Every one may be left out: a
+ * method without its lookup resolves as having no signer, so a client passes
+ * only the methods it offers. An nsec login needs both `getSecretKey` and
+ * `createSecretKeySigner` (`createSecretKeySigner` in `./secretKeySigner` is
+ * one).
+ */
 export interface SessionSignerProviders {
-    nip07: () => MaybeSigner;
-    nip46: (pubkey: string) => MaybeSigner | Promise<MaybeSigner>;
-    parentClient: () => MaybeSigner;
-    nosskey: (auth: SessionAuthSnapshot, isActive: () => boolean) => MaybeSigner;
-    getSecretKey: (pubkey: string) => string | null | undefined;
-    createSecretKeySigner: (secretKey: string) => SessionSignerCandidate;
+    nip07?: () => MaybeSigner;
+    nip46?: (pubkey: string) => MaybeSigner | Promise<MaybeSigner>;
+    parentClient?: () => MaybeSigner;
+    nosskey?: (auth: SessionAuthSnapshot, isActive: () => boolean) => MaybeSigner;
+    getSecretKey?: (pubkey: string) => string | null | undefined;
+    createSecretKeySigner?: (secretKey: string) => SessionSignerCandidate;
 }
 
 export interface ResolveSessionSignerParams {
@@ -105,7 +112,7 @@ export function resolveSessionSigner(
 
     switch (auth.type) {
         case "nip07":
-            return bindSigner(providers.nip07(), "nip07", pubkey, "nostr_sign_event_not_supported");
+            return bindSigner(providers.nip07?.(), "nip07", pubkey, "nostr_sign_event_not_supported");
 
         case "nip46": {
             const recheck = (signer: MaybeSigner): SessionSignerResolution => {
@@ -115,13 +122,13 @@ export function resolveSessionSigner(
                 }
                 return bindSigner(signer, "nip46", pubkey, "nip46_signer_not_available");
             };
-            const signer = providers.nip46(pubkey);
+            const signer = providers.nip46?.(pubkey);
             return isPromiseLike(signer) ? Promise.resolve(signer).then(recheck) : recheck(signer);
         }
 
         case "parentClient":
             return bindSigner(
-                providers.parentClient(),
+                providers.parentClient?.(),
                 "parentClient",
                 pubkey,
                 "parent_client_signer_not_available",
@@ -129,15 +136,16 @@ export function resolveSessionSigner(
 
         case "nosskey":
             return bindSigner(
-                providers.nosskey(auth, isActive),
+                providers.nosskey?.(auth, isActive),
                 "nosskey",
                 pubkey,
                 "nosskey_signer_not_available",
             );
 
         case "nsec": {
-            const secretKey = providers.getSecretKey(pubkey);
+            const secretKey = providers.getSecretKey?.(pubkey);
             if (!secretKey) return { ok: false, error: "key_not_found" };
+            if (!providers.createSecretKeySigner) return { ok: false, error: "nostr_sign_event_not_supported" };
             const signer = providers.createSecretKeySigner(secretKey);
             // A stored key signs for the session pubkey it was looked up by.
             return bindSigner(

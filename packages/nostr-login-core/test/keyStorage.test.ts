@@ -225,4 +225,34 @@ describe('KeyStorage', () => {
             expect(mockConsole.error).toHaveBeenCalled();
         });
     });
+
+    describe('saveEncryptedToStorage', () => {
+        const PUBKEY = 'b'.repeat(64);
+        const NCRYPTSEC = 'ncryptsec1qgg9947rlpvqu76pj5ecreduf9jxhselq2nae2kghhvd5g7dgjtcxfqtd67p9m0w57lspw8gsq6yphnm8623nsl8xn9j4jdzz84zm3frztj3z7s35vpzmqf6ksu8r89qk5z2zxfmu5gv8th8wclt0h4p';
+
+        it('saves an ncryptsec without changing the in-memory key', () => {
+            const result = storage.saveEncryptedToStorage(NCRYPTSEC, PUBKEY);
+
+            expect(result).toEqual({ success: true });
+            expect(mockLocalStorage.getItem(`nostr-secret-key-${PUBKEY}`)).toBe(NCRYPTSEC);
+            expect(mockSecretKeyStore.set).not.toHaveBeenCalled();
+        });
+
+        it('refuses a value that is not an ncryptsec, or no account', () => {
+            expect(storage.saveEncryptedToStorage('nsec1abc', PUBKEY).success).toBe(false);
+            expect(storage.saveEncryptedToStorage(NCRYPTSEC, '').success).toBe(false);
+            expect(mockLocalStorage.length).toBe(0);
+        });
+
+        it('keeps the saved key when the write fails', () => {
+            mockLocalStorage.setItem(`nostr-secret-key-${PUBKEY}`, 'old-key');
+            mockLocalStorage.setItem = vi.fn(() => {
+                throw new Error('QuotaExceededError');
+            });
+
+            expect(storage.saveEncryptedToStorage(NCRYPTSEC, PUBKEY)).toMatchObject({ success: false, error: { type: 'storage' } });
+            expect(mockLocalStorage.getItem(`nostr-secret-key-${PUBKEY}`)).toBe('old-key');
+            expect(mockConsole.error).toHaveBeenCalled();
+        });
+    });
 });
