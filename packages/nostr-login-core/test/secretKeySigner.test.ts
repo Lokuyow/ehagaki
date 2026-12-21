@@ -7,8 +7,8 @@ describe("createSecretKeySigner", () => {
         const key = generateSecretKey();
         const signer = createSecretKeySigner(nip19.nsecEncode(key));
 
-        await expect(signer.getPublicKey!()).resolves.toBe(getPublicKey(key));
-        const event = await signer.signEvent!({ kind: 1, content: "hello", tags: [], created_at: 1 });
+        await expect(signer.getPublicKey()).resolves.toBe(getPublicKey(key));
+        const event = await signer.signEvent({ kind: 1, content: "hello", tags: [], created_at: 1 });
         expect(verifyEvent(event as never)).toBe(true);
         expect((event as { pubkey: string }).pubkey).toBe(getPublicKey(key));
     });

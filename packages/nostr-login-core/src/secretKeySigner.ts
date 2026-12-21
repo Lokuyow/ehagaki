@@ -1,7 +1,7 @@
 import type { EventTemplate } from "nostr-tools";
 import { decode } from "nostr-tools/nip19";
 import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
-import type { SessionSignerCandidate } from "./sessionSigner";
+import type { SessionSigner } from "./sessionSigner";
 
 /**
  * Signs with an nsec, using nostr-tools. It is the package's default for
@@ -10,7 +10,7 @@ import type { SessionSignerCandidate } from "./sessionSigner";
  *
  * Throws for anything that is not a valid nsec.
  */
-export function createSecretKeySigner(nsec: string): SessionSignerCandidate {
+export function createSecretKeySigner(nsec: string): SessionSigner {
     const decoded = decode(nsec);
     if (decoded.type !== "nsec") throw new Error("not an nsec");
     const secretKey = decoded.data;

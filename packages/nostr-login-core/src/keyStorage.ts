@@ -46,7 +46,8 @@ export class KeyStorage {
     /**
      * Saves an account's NIP-49 ncryptsec. Unlike {@link saveToStorage}, the
      * in-memory key is left alone: an ncryptsec is locked and never signs.
-     * The write replaces a saved nsec, so a failure keeps the old value.
+     * The write replaces a saved nsec, so a failure keeps the old value. The
+     * value is read back, so a storage that drops the write reports a failure.
      */
     saveEncryptedToStorage(ncryptsec: string, pubkeyHex: string): { success: boolean; error?: KeyManagerError } {
         const trimmed = ncryptsec?.trim() ?? '';
@@ -57,7 +58,14 @@ export class KeyStorage {
             };
         }
         try {
-            this.localStorage.setItem(getNsecStorageKey(pubkeyHex), trimmed);
+            const storageKey = getNsecStorageKey(pubkeyHex);
+            this.localStorage.setItem(storageKey, trimmed);
+            if (this.localStorage.getItem(storageKey) !== trimmed) {
+                return {
+                    success: false,
+                    error: { type: 'storage', message: 'ncryptsec was not kept' }
+                };
+            }
             return { success: true };
         } catch (error) {
             this.console.error("ncryptsec save failed", error);

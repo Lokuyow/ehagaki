@@ -244,6 +244,12 @@ describe('KeyStorage', () => {
             expect(mockLocalStorage.length).toBe(0);
         });
 
+        it('reports a write the storage did not keep', () => {
+            mockLocalStorage.setItem = vi.fn();
+
+            expect(storage.saveEncryptedToStorage(NCRYPTSEC, PUBKEY)).toMatchObject({ success: false, error: { type: 'storage' } });
+        });
+
         it('keeps the saved key when the write fails', () => {
             mockLocalStorage.setItem(`nostr-secret-key-${PUBKEY}`, 'old-key');
             mockLocalStorage.setItem = vi.fn(() => {

@@ -245,6 +245,10 @@ export function createLoginSession(options: LoginSessionOptions) {
     let attempt = 0;
     /** The nostrconnect:// wait in progress; a newer attempt cancels it. */
     let waitingNostrConnect: { cancel: () => Promise<void> } | null = null;
+    /** The attempt of the last `startNostrConnect`, so a cancel while it starts still counts. */
+    let nostrConnectAttempt: number | null = null;
+    /** The attempt whose Nosskey approval is open; a newer attempt closes it. */
+    let nosskeyAttempt: number | null = null;
 
     function setState(next: SessionAuthSnapshot): void {
         current = next;
@@ -304,29 +308,42 @@ export function createLoginSession(options: LoginSessionOptions) {
         if (current.isAuthenticated && current.type === "nip46" && current.pubkey === sessionPubkey) logout();
     });
 
-    /** Starts an attempt: older ones stop counting and a nostrconnect wait is cancelled. */
+    /**
+     * Starts an attempt: older ones stop counting, a nostrconnect wait is
+     * cancelled and an open Nosskey approval is closed.
+     */
     function beginAttempt(): number {
         attempt++;
         const waiting = waitingNostrConnect;
         waitingNostrConnect = null;
         void waiting?.cancel();
+        if (nosskeyAttempt !== null) {
+            nosskeyAttempt = null;
+            nosskey?.dismissApproval();
+        }
         return attempt;
     }
 
     /**
-     * A NIP-46 connection that finished after another attempt started. The
-     * service keeps it, so it is closed unless the current session uses NIP-46.
+     * A NIP-46 connection for `pubkey` that finished after another attempt
+     * started. The service keeps it, so it is closed unless it is the current
+     * session's own.
      */
-    function dropLateNip46Connection(): LoginFailure {
-        if (current.type !== "nip46") void nip46?.disconnect();
+    function dropLateNip46Connection(pubkey: string): LoginFailure {
+        if (current.type !== "nip46" || current.pubkey !== pubkey) void nip46?.disconnect();
         return CANCELLED;
+    }
+
+    /** Removes the account's passkey record, and logs when it stays. */
+    function forgetPasskeyRecord(pubkey: string): void {
+        if (!removePasskeyUnlockRecord(storage, pubkey, passkeyUnlock)) {
+            logger.error("passkey record removal failed");
+        }
     }
 
     function forgetSavedKey(pubkey: string): void {
         keyStorage?.removeFromStorage(pubkey);
-        if (!removePasskeyUnlockRecord(storage, pubkey, passkeyUnlock)) {
-            logger.error("passkey record removal failed");
-        }
+        forgetPasskeyRecord(pubkey);
     }
 
     /** Removes what this device keeps for the account's login by `method`. */
@@ -404,7 +421,7 @@ export function createLoginSession(options: LoginSessionOptions) {
             if (!isCurrent()) return "cancelled";
             // Replaces a saved nsec, so a failure keeps the old key.
             if (!store.saveEncryptedToStorage(ncryptsec, pubkey).success) return "storage";
-            removePasskeyUnlockRecord(storage, pubkey, passkeyUnlock);
+            forgetPasskeyRecord(pubkey);
             return null;
         }
         if (mode === "passkey") {
@@ -427,13 +444,21 @@ export function createLoginSession(options: LoginSessionOptions) {
                 passkeyUnlock.forget(registered.record);
                 return "storage";
             }
-            if (previous) passkeyUnlock.forget(previous);
             store.removeFromStorage(pubkey);
+            if (store.readStoredKey(pubkey).status !== "missing") {
+                // A saved key read first on reload would bypass the passkey,
+                // so the old state is put back and the new passkey let go.
+                if (previous) writePasskeyUnlockRecord(storage, pubkey, previous);
+                else removePasskeyUnlockRecord(storage, pubkey);
+                passkeyUnlock.forget(registered.record);
+                return "storage";
+            }
+            if (previous && previous.credentialId !== registered.record.credentialId) passkeyUnlock.forget(previous);
             return null;
         }
         if (mode === "plain") {
             if (!store.saveToStorage(nsec, pubkey).success) return "storage";
-            removePasskeyUnlockRecord(storage, pubkey, passkeyUnlock);
+            forgetPasskeyRecord(pubkey);
             return null;
         }
         forgetSavedKey(pubkey);
@@ -499,7 +524,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         } catch (error) {
             return attemptId === attempt ? { ok: false, error: errorCode(error, "nip46_connection_failed") } : CANCELLED;
         }
-        if (attemptId !== attempt) return dropLateNip46Connection();
+        if (attemptId !== attempt) return dropLateNip46Connection(pubkey);
         return finishNip46Login(pubkey);
     }
 
@@ -511,6 +536,7 @@ export function createLoginSession(options: LoginSessionOptions) {
     async function startNostrConnect(relays: string[]): Promise<PendingNostrConnect | LoginFailure> {
         if (!nip46) return { ok: false, error: "nip46_unsupported" };
         const attemptId = beginAttempt();
+        nostrConnectAttempt = attemptId;
         let started;
         try {
             started = await nip46.startNostrConnect(relays);
@@ -529,7 +555,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         const completion = waiting.completion.then(
             (pubkey): LoginResult => {
                 stopWaiting();
-                return attemptId === attempt ? finishNip46Login(pubkey) : dropLateNip46Connection();
+                return attemptId === attempt ? finishNip46Login(pubkey) : dropLateNip46Connection(pubkey);
             },
             (error: unknown): LoginResult => {
                 stopWaiting();
@@ -552,10 +578,15 @@ export function createLoginSession(options: LoginSessionOptions) {
         return { uri: waiting.connectionUri, completion, cancel };
     }
 
-    /** Stops the nostrconnect:// wait; its completion then reports "cancelled". */
+    /**
+     * Stops the nostrconnect:// wait, or its start; its completion then
+     * reports "cancelled". Any other attempt is left alone.
+     */
     async function cancelNostrConnect(): Promise<void> {
         const waiting = waitingNostrConnect;
+        if (!waiting && nostrConnectAttempt !== attempt) return;
         waitingNostrConnect = null;
+        nostrConnectAttempt = null;
         attempt++;
         await waiting?.cancel();
     }
@@ -563,12 +594,15 @@ export function createLoginSession(options: LoginSessionOptions) {
     async function loginWithNosskey(): Promise<LoginResult> {
         if (!nosskey) return { ok: false, error: "nosskey_unsupported" };
         const attemptId = beginAttempt();
+        nosskeyAttempt = attemptId;
         let pubkey: string;
         try {
             // Opens the Nosskey approval in the iframe the page attached.
             pubkey = await nosskey.readPublicKey(() => attemptId === attempt);
         } catch (error) {
             return attemptId === attempt ? { ok: false, error: errorCode(error, "nosskey_failed") } : CANCELLED;
+        } finally {
+            if (nosskeyAttempt === attemptId) nosskeyAttempt = null;
         }
         if (attemptId !== attempt) return CANCELLED;
         return finishLogin("nosskey", pubkey);
@@ -594,8 +628,14 @@ export function createLoginSession(options: LoginSessionOptions) {
 
     async function restoreNip46(pubkey: string, isCurrent: () => boolean): Promise<RestoreResult> {
         if (!nip46) return { status: "failed", error: "nip46_unsupported" };
-        // A sealed client key opens only with the browser key it was sealed with.
-        const saved = await nip46.loadSavedSession(storage, pubkey);
+        let saved;
+        try {
+            // A sealed client key opens only with the browser key it was sealed with.
+            saved = await nip46.loadSavedSession(storage, pubkey);
+        } catch (error) {
+            // A blocked storage keeps the record, so a later reload can try again.
+            return isCurrent() ? { status: "failed", error: errorCode(error, "storage") } : { status: "cancelled" };
+        }
         if (!isCurrent()) return { status: "cancelled" };
         if (!saved || saved.userPubkey !== pubkey) {
             signOut();
@@ -609,9 +649,11 @@ export function createLoginSession(options: LoginSessionOptions) {
             return isCurrent() ? { status: "failed", error: errorCode(error, "nip46_restore_failed") } : { status: "cancelled" };
         }
         if (!isCurrent()) {
-            dropLateNip46Connection();
+            dropLateNip46Connection(pubkey);
             return { status: "cancelled" };
         }
+        // The restored connection is kept: the next method is NIP-46 too.
+        leavePreviousSession("nip46", pubkey);
         nip46.bindSessionPersistence(storage, pubkey);
         signIn("nip46", pubkey);
         return { status: "restored", pubkey };
@@ -647,6 +689,8 @@ export function createLoginSession(options: LoginSessionOptions) {
     async function restore(): Promise<RestoreResult> {
         const attemptId = beginAttempt();
         const isCurrent = () => attemptId === attempt;
+        // A lock from an earlier restore does not carry over.
+        pending = null;
         const saved = readRecord();
         if (!saved) return { status: "signed-out" };
         const { pubkey } = saved;
@@ -677,13 +721,17 @@ export function createLoginSession(options: LoginSessionOptions) {
         return finishNsecLogin(nsec, pubkey);
     }
 
-    /** Unlocks the restored ncryptsec. A wrong password keeps it locked for another try. */
+    /**
+     * Unlocks the restored ncryptsec. It starts an attempt, so a login still
+     * running cannot replace the unlocked session. A wrong password keeps the
+     * key locked for another try.
+     */
     async function unlockWithPassword(password: string): Promise<LoginResult> {
         const locked = pending;
         if (locked?.unlock !== "password") return { ok: false, error: "nothing_to_unlock" };
         const codec = nsecOptions?.nip49Codec;
         if (!codec) return { ok: false, error: "nip49_unsupported" };
-        const attemptId = attempt;
+        const attemptId = beginAttempt();
         const isCurrent = () => attemptId === attempt && pending === locked;
         let secretKey: Uint8Array;
         try {
@@ -701,7 +749,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         const locked = pending;
         if (locked?.unlock !== "passkey") return { ok: false, error: "nothing_to_unlock" };
         if (!passkeyUnlock) return { ok: false, error: "passkey_unsupported" };
-        const attemptId = attempt;
+        const attemptId = beginAttempt();
         const isCurrent = () => attemptId === attempt && pending === locked;
         const unlocked = await passkeyUnlock.unlock(locked.record, locked.pubkey);
         if (!unlocked.ok) return isCurrent() ? { ok: false, error: unlocked.error } : CANCELLED;

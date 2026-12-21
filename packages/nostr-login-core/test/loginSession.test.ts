@@ -8,7 +8,7 @@ import {
     type Nip46Port,
 } from "@ehagaki/nostr-login-core/loginSession";
 import { createInlineNip49Codec, type Nip49Codec } from "@ehagaki/nostr-login-core/nip49";
-import { getNip46SessionStorageKey, getNsecStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
+import { getNip46SessionStorageKey, getNsecStorageKey, getPasskeyUnlockStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
 import { createDeferred, MockStorage } from "./support";
 
 const RECORD_KEY = "test:session";
@@ -263,5 +263,126 @@ describe("createLoginSession", () => {
         await expect(create(storage).restore()).resolves.toEqual({ status: "signed-out" });
         storage.setItem(RECORD_KEY, "{");
         await expect(create(storage).restore()).resolves.toEqual({ status: "signed-out" });
+    });
+
+    it("lets an unlock overtake a login that is still running", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const nip07 = fakeNip07(account().key);
+        await create(storage).loginWithNsec(user.nsec, "encrypted", PASSWORD);
+        const reloaded = create(storage, { nip07: { service: nip07.port } });
+        await reloaded.restore();
+
+        const release = nip07.holdNext();
+        const late = reloaded.loginWithNip07();
+        await vi.waitFor(() => expect(nip07.calls.authenticate).toHaveBeenCalled());
+        await expect(reloaded.unlockWithPassword(PASSWORD)).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+        release();
+
+        await expect(late).resolves.toEqual({ ok: false, error: "cancelled" });
+        expect(reloaded.session.value).toMatchObject({ type: "nsec", pubkey: user.pubkey });
+        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toMatch(/^ncryptsec1/);
+    }, 30_000);
+
+    it("fails a NIP-46 restore whose storage cannot be read, and keeps the record", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const nip46 = fakeNip46(user);
+        await create(storage, { nip46: nip46.port }).loginWithBunker("bunker://user");
+        nip46.calls.loadSavedSession.mockRejectedValueOnce(new Error("blocked"));
+
+        const reloaded = create(storage, { nip46: nip46.port });
+        await expect(reloaded.restore()).resolves.toEqual({ status: "failed", error: "blocked" });
+        expect(reloaded.readSaved()).toEqual({ method: "nip46", pubkey: user.pubkey });
+    });
+
+    it("closes an open Nosskey approval when a logout comes first", async () => {
+        const nosskey = {
+            readPublicKey: vi.fn(() => new Promise<string>(() => {})),
+            signer: vi.fn(),
+            dismissApproval: vi.fn(),
+        };
+        const session = create(new MockStorage(), { nosskey });
+
+        void session.loginWithNosskey();
+        await vi.waitFor(() => expect(nosskey.readPublicKey).toHaveBeenCalled());
+        session.logout();
+        expect(nosskey.dismissApproval).toHaveBeenCalled();
+    });
+
+    it("closes a late NIP-46 connection for another account while a NIP-46 session is current", async () => {
+        const storage = new MockStorage();
+        const first = account();
+        const second = account();
+        const nip46 = fakeNip46(first);
+        const nip07 = fakeNip07(account().key);
+        const session = create(storage, { nip46: nip46.port, nip07: { service: nip07.port } });
+        await session.loginWithBunker("bunker://first");
+
+        const connected = createDeferred<string>();
+        nip46.calls.connect.mockImplementationOnce(() => connected.promise);
+        const late = session.loginWithBunker("bunker://second");
+        const release = nip07.holdNext();
+        void session.loginWithNip07();
+        await vi.waitFor(() => expect(nip07.calls.authenticate).toHaveBeenCalled());
+        nip46.calls.disconnect.mockClear();
+        connected.resolve(second.pubkey);
+
+        await expect(late).resolves.toEqual({ ok: false, error: "cancelled" });
+        expect(nip46.calls.disconnect).toHaveBeenCalledOnce();
+        release();
+    });
+
+    it("does not carry a lock over to a later restore", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        await create(storage).loginWithNsec(user.nsec, "encrypted", PASSWORD);
+        const reloaded = create(storage);
+        await expect(reloaded.restore()).resolves.toMatchObject({ status: "locked" });
+
+        storage.removeItem(RECORD_KEY);
+        await expect(reloaded.restore()).resolves.toEqual({ status: "signed-out" });
+        await expect(reloaded.unlockWithPassword(PASSWORD)).resolves.toEqual({ ok: false, error: "nothing_to_unlock" });
+        reloaded.logout();
+        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toMatch(/^ncryptsec1/);
+    });
+
+    it("leaves other logins alone when no nostrconnect wait is running", async () => {
+        const user = account();
+        const nip07 = fakeNip07(user.key);
+        const session = create(new MockStorage(), { nip07: { service: nip07.port } });
+
+        const release = nip07.holdNext();
+        const login = session.loginWithNip07();
+        await vi.waitFor(() => expect(nip07.calls.authenticate).toHaveBeenCalled());
+        await session.cancelNostrConnect();
+        release();
+
+        await expect(login).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+    });
+
+    it("refuses passkey storage when the old saved key cannot be removed", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const passkeyUnlock = {
+            isSupported: async () => true,
+            register: vi.fn(async () => ({
+                ok: true as const,
+                record: { version: 1 as const, credentialId: "AQ", prfSalt: "A".repeat(43), iv: "A".repeat(16), ciphertext: "A".repeat(64) },
+            })),
+            unlock: vi.fn(),
+            forget: vi.fn(),
+        };
+        const session = create(storage, { nsec: { passkeyUnlock } });
+        await session.loginWithNsec(user.nsec, "plain");
+        const removeItem = storage.removeItem.bind(storage);
+        storage.removeItem = (key: string) => {
+            if (key !== getNsecStorageKey(user.pubkey)) removeItem(key);
+        };
+
+        await expect(session.loginWithNsec(user.nsec, "passkey")).resolves.toEqual({ ok: false, error: "storage" });
+        expect(passkeyUnlock.forget).toHaveBeenCalledOnce();
+        expect(storage.getItem(getPasskeyUnlockStorageKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBe(user.nsec);
     });
 });
