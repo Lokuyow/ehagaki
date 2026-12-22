@@ -11,7 +11,7 @@
         resolveNip46BunkerErrorDisplay,
         resolveNip46NostrConnectErrorDisplay,
         validateNip46ConnectionRelayDrafts,
-        type Nip46NostrConnectErrorDisplay,
+        type Nip46ErrorDisplay,
     } from "../../lib/nip46ConnectUiUtils";
     import { tryCopyToClipboard } from "../../lib/utils/clipboardUtils";
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
@@ -224,7 +224,7 @@
         bunkerInputEl?.focus({ preventScroll: true });
     }
 
-    function showNip46ErrorDisplay(display: Nip46NostrConnectErrorDisplay): string {
+    function showNip46ErrorDisplay(display: Nip46ErrorDisplay): string {
         return display.kind === "key"
             ? $_(display.key, display.values ? { values: display.values } : undefined)
             : display.kind === "hidden"

@@ -375,11 +375,11 @@ describe('LoginDialog', () => {
 
     it.each([
         ['bunkerUrlNoRelays', 'ja', 'bunker URLにリレーが含まれていません'],
-        ['userPubkeyUnresolved', 'ja', '接続しましたが、公開鍵を受け取れませんでした'],
+        ['userPubkeyUnresolved', 'ja', '接続しましたが、公開鍵を受け取れませんでした。リモートサイナーで新しいbunker URLを作って、接続し直してください'],
         ['bunkerUrlNoRelays', 'en', 'No relays specified in bunker URL'],
         ['userPubkeyUnresolved', 'en', 'Failed to resolve user public key after connect'],
-        ['bunkerNoResponse', 'ja', '署名アプリから応答がありません。署名アプリを開いて接続を承認するか、新しいbunker URLで接続し直してください'],
-        ['authChallenge', 'ja', '署名アプリが承認を求めています。署名アプリを開いて承認してから、もう一度接続してください'],
+        ['bunkerNoResponse', 'ja', 'リモートサイナーから応答がありません。リモートサイナーを開いて接続を承認するか、新しいbunker URLで接続し直してください'],
+        ['authChallenge', 'ja', 'リモートサイナーがWebページでの承認を求めていますが、この画面からは開けません。リモートサイナーで先に承認してから接続し直すか、別のリモートサイナーを使ってください'],
         ['bunkerNoResponse', 'en', 'Bunker did not respond. The relay is connected but the remote signer may be offline or the secret may have expired.'],
     ] as const)('bunker の %s のエラーを %s の画面の文で表示する（英語の行は、英語の文が前と同じことだけを確かめる）', async (name, language, expected) => {
         locale.set(language);
@@ -401,7 +401,7 @@ describe('LoginDialog', () => {
     });
 
     it.each([
-        ['ja', 'リレーに接続できませんでした。bunker URLのリレーを見直してください（wss://a.example/: refused）'],
+        ['ja', 'リレーに接続できませんでした。bunker URLのリレーと、そのリレーが動いているかを確かめてください（詳細：wss://a.example/: refused）'],
         ['en', 'Relay connection failed: wss://a.example/: refused'],
     ] as const)('bunker のリレーの接続の失敗を、詳しい内容を残して %s の画面の文で表示する', async (language, expected) => {
         locale.set(language);

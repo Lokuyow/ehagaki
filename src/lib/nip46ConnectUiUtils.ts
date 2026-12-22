@@ -190,7 +190,8 @@ export function openNip46ConnectionUri(
     }
 }
 
-export type Nip46NostrConnectErrorDisplay =
+/** How the login dialog shows a NIP-46 error (bunker:// or Nostr Connect). */
+export type Nip46ErrorDisplay =
     | { kind: 'key'; key: string; values?: Record<string, string> }
     | { kind: 'hidden' }
     | { kind: 'raw'; message: string };
@@ -233,7 +234,7 @@ const NIP46_NOSTR_CONNECT_ERROR_KEYS = new Map<string, string>([
 /** Maps a Nostr Connect error message to the login dialog's display. */
 export function resolveNip46NostrConnectErrorDisplay(
     errorMessage: string,
-): Nip46NostrConnectErrorDisplay {
+): Nip46ErrorDisplay {
     if (errorMessage === NIP46_ERROR_MESSAGES.nostrConnectCancelled) {
         return { kind: 'hidden' };
     }
@@ -260,7 +261,7 @@ const NIP46_BUNKER_ERROR_KEYS = new Map<string, string>([
  */
 export function resolveNip46BunkerErrorDisplay(
     errorMessage: string,
-): Nip46NostrConnectErrorDisplay {
+): Nip46ErrorDisplay {
     const key = NIP46_BUNKER_ERROR_KEYS.get(errorMessage);
     if (key) {
         return { kind: 'key', key };
