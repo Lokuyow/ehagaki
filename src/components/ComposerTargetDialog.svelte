@@ -12,6 +12,7 @@
     import ImageFullscreen from "./ImageFullscreen.svelte";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
     import PostContentPreview from "./PostContentPreview.svelte";
+    import PostHistoryRecordActionItems from "./PostHistoryRecordActionItems.svelte";
     import PostHistoryRelatedEventCard from "./PostHistoryRelatedEventCard.svelte";
     import PostHistoryRepostPreview from "./PostHistoryRepostPreview.svelte";
     import QuotePreviewList from "./QuotePreviewList.svelte";
@@ -24,7 +25,6 @@
     import { useComposerTargetRelatedPreview } from "../lib/hooks/useComposerTargetRelatedPreview.svelte";
     import { buildComposerInteractionRenderModel, isComposerInteractionKind } from "../lib/composerTargetRelatedPreview";
     import type { PostHistoryRelatedTargetResolver } from "../lib/postHistoryRelatedTargetResolver.svelte";
-    import PostRepostMenuItem from "./PostRepostMenuItem.svelte";
     import PostRepostFeedback from "./PostRepostFeedback.svelte";
     import type { RepostPostHandler } from "../lib/hooks/usePostRepostOperation.svelte";
     import type { PostRepostResult } from "../lib/postRepostService";
@@ -92,6 +92,13 @@
         formatPostedAtCompact,
         formatPostedAtExact,
     } from "../lib/postHistoryDialogUtils";
+    import { usePostHistoryCopyNevent } from "../lib/hooks/usePostHistoryCopyNevent.svelte";
+    import {
+        buildPostHistoryExternalClientUrl,
+        getExternalNostrClientDisplayName,
+    } from "../lib/postHistoryExternalClient";
+    import { settingsStore } from "../stores/settingsStore.svelte";
+    import { writeRelaysStore } from "../stores/relayStore.svelte";
     import { calculateContextMenuPosition } from "../lib/utils/appUtils";
     import { sanitizePlainText } from "../lib/utils/domSanitizer";
     import { shortenMiddle } from "../lib/utils/textDisplayUtils";
@@ -227,6 +234,12 @@
     let fullscreenFocusOrigin = $state<HTMLElement | null>(null);
     const postActionUi =
         usePostHistoryPostActionUiController<PostHistoryRecord>();
+    const copyNevent = usePostHistoryCopyNevent();
+    const externalClientPreference = $derived({
+        client: settingsStore.externalNostrClient,
+        customUrlTemplate: settingsStore.externalNostrClientCustomUrl,
+    });
+    const externalClientName = $derived(getExternalNostrClientDisplayName(externalClientPreference));
     let rawJsonDialogOpen = $state(false);
     let selectedRawEvent = $state<unknown>(null);
     let broadcastRequestState = $state<"sending" | undefined>(undefined);
@@ -315,12 +328,6 @@
     );
     let targetPost = $derived.by(() =>
         target ? buildTargetPostHistoryRecord(target) : null,
-    );
-    let canBroadcastTargetPost = $derived(
-        !readOnly && targetPost !== null && resolveBroadcastEvent(targetPost) !== null,
-    );
-    let canDeleteTargetPost = $derived(
-        !readOnly && targetPost !== null && canRequestPostDeletion(targetPost, pubkeyHex),
     );
     let authorProfile = $derived(target?.authorProfile ?? partialAuthorProfile);
     let authorDisplay = $derived.by(() => {
@@ -573,6 +580,7 @@
         repostGeneration++;
         repostResult = null;
         postActionUi.reset();
+        copyNevent.resetState();
         rawJsonDialogOpen = false;
         selectedRawEvent = null;
         broadcastRequestState = undefined;
@@ -778,6 +786,16 @@
         postActionUi.setPostMenuOpen(eventId, open);
     }
 
+    function openInExternalClient(post: PostHistoryRecord): void {
+        const url = buildPostHistoryExternalClientUrl(post, externalClientPreference, writeRelaysStore.value);
+        if (url) window.open(url, "_blank", "noopener,noreferrer");
+    }
+
+    /** The target or the event it points at; both have a menu. */
+    function isShownEvent(eventId: string): boolean {
+        return target?.event.id === eventId || relatedPreview?.event?.id === eventId;
+    }
+
     function openRawJson(rawEvent: unknown): void {
         postActionUi.closeAllPostItemMenus();
         selectedRawEvent = rawEvent;
@@ -846,7 +864,7 @@
         const result = await postBroadcastService.broadcast({ post, rxNostr });
         if (
             generation !== startedGeneration ||
-            target?.event.id !== startedEventId
+            !isShownEvent(startedEventId)
         ) {
             return;
         }
@@ -879,7 +897,7 @@
             .catch(() => ({ success: false, error: "deletion_failed" }));
         if (
             generation !== startedGeneration ||
-            target?.event.id !== startedEventId
+            !isShownEvent(startedEventId)
         ) {
             return;
         }
@@ -887,7 +905,9 @@
         postActionUi.setDeleteConfirmOpen(false);
         if (result.success) {
             deleteRequestState = undefined;
-            handleClose();
+            // Deleting the event a target points at leaves the target usable.
+            if (target?.event.id === startedEventId) handleClose();
+            else relatedPreviewController.retry();
             return;
         }
 
@@ -1029,6 +1049,7 @@
         generation += 1;
         clearAsyncWork();
         hideBroadcastFloatingMessage();
+        copyNevent.resetState();
         reactionProfileSyncCoordinator.dispose();
     });
 </script>
@@ -1052,65 +1073,29 @@
             )}
         >
             {#snippet items()}
-                {#if !readOnly && onRepostPost && isRepostTargetKind(post.kind)}
-                    <PostRepostMenuItem pending={repostPending} onSelect={() => void handleRepost(post)} />
-                {/if}
-                <DropdownMenu.Item
-                    class="menu-action-button"
-                    onSelect={() =>
-                        openRawJson(post.rawEvent)}
-                >
-                    <div
-                        class="raw-json-icon svg-icon"
-                        aria-hidden="true"
-                    ></div>
-                    <span>{$_("postHistory.rawJson")}</span>
-                </DropdownMenu.Item>
-                {#if isMainTarget && canBroadcastTargetPost}
-                    <DropdownMenu.Item
-                        class="menu-action-button"
-                        disabled={broadcastRequestState ===
-                            "sending"}
-                        onpointerdown={(event) =>
-                            captureBroadcastPointerPosition(
-                                post,
-                                event,
-                            )}
-                        onSelect={(event) =>
-                            void handleBroadcastPost(
-                                post,
-                                event,
-                            )}
-                    >
-                        <div
-                            class="broadcast-icon svg-icon"
-                            aria-hidden="true"
-                        ></div>
-                        <span>{$_("postHistory.broadcast")}</span>
-                    </DropdownMenu.Item>
-                {/if}
-                {#if isMainTarget && canDeleteTargetPost}
-                    <DropdownMenu.Separator
-                        class="post-history-menu-separator"
-                    />
-                    <DropdownMenu.Item
-                        class="menu-action-button menu-action-button-danger"
-                        disabled={deleteRequestState ===
-                            "sending"}
-                        onSelect={() =>
-                            openDeleteConfirm(post)}
-                    >
-                        <div
-                            class="trash-icon svg-icon"
-                            aria-hidden="true"
-                        ></div>
-                        <span>
-                            {deleteRequestState === "sending"
-                                ? $_("postHistory.deleteSending")
-                                : $_("postHistory.delete")}
-                        </span>
-                    </DropdownMenu.Item>
-                {/if}
+                <PostHistoryRecordActionItems
+                    order="standard"
+                    copyFailed={copyNevent.copyState[post.eventId] === "failed"}
+                    showBroadcast={!readOnly && resolveBroadcastEvent(post) !== null}
+                    broadcastSending={broadcastRequestState === "sending"}
+                    showDelete={!readOnly && canRequestPostDeletion(post, pubkeyHex)}
+                    showDeleteSeparator={true}
+                    deletionSending={deleteRequestState === "sending"}
+                    onCopyPointerDown={(event) => copyNevent.captureCopyPointerPosition(post, event)}
+                    onCopyNevent={(event) => void copyNevent.handleCopyNevent(post, event)}
+                    externalClientLabel={externalClientName
+                        ? $_("postHistory.openInExternalClient", { values: { client: externalClientName } })
+                        : $_("postHistory.openInExternalClientFallback")}
+                    onOpenExternalClient={() => openInExternalClient(post)}
+                    onShowRawJson={() => openRawJson(post.rawEvent)}
+                    onRepost={!readOnly && onRepostPost && isRepostTargetKind(post.kind)
+                        ? () => void handleRepost(post)
+                        : undefined}
+                    {repostPending}
+                    onBroadcastPointerDown={(event) => captureBroadcastPointerPosition(post, event)}
+                    onBroadcastPost={(event) => void handleBroadcastPost(post, event)}
+                    onOpenDeleteConfirm={() => openDeleteConfirm(post)}
+                />
             {/snippet}
         </PostHistoryActionMenu>
     {/if}
@@ -1657,6 +1642,14 @@
     <div>{$_(broadcastFloatingMessageKey)}</div>
 </FloatingMessage>
 
+<FloatingMessage
+    show={copyNevent.showCopyFloatingMessage}
+    x={copyNevent.copyFloatingMessageX}
+    y={copyNevent.copyFloatingMessageY}
+>
+    <div>{$_("postHistory.copied")}</div>
+</FloatingMessage>
+
 <style>
     .composer-target-profile {
         display: flex;
@@ -2027,18 +2020,4 @@
         mask-image: url("/icons/forum_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
     }
 
-    :global(.post-history-menu-content .menu-action-button .raw-json-icon) {
-        mask-image: url("/icons/data_object_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-        background-color: currentColor;
-    }
-
-    :global(.post-history-menu-content .menu-action-button .broadcast-icon) {
-        mask-image: url("/icons/cell_tower_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-        background-color: currentColor;
-    }
-
-    :global(.post-history-menu-content .menu-action-button .trash-icon) {
-        mask-image: url("/icons/delete_forever_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-        background-color: currentColor;
-    }
 </style>

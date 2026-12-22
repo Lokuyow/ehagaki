@@ -21,8 +21,8 @@ export function isRepostOuterKind(kind: number): kind is 6 | 16 {
     return kind === 6 || kind === 16;
 }
 
-/** Kinds that can be reposted; anything but kind 1, including a repost or a NIP-88 poll (1068), is a generic kind 16 (NIP-18). */
-export const REPOST_TARGET_KINDS = [1, 6, 7, 16, 42, 1068, 1111] as const;
+/** Kinds that can be reposted; anything but kind 1, including a repost, a NIP-88 poll (1068) or a zap receipt (9735), is a generic kind 16 (NIP-18). */
+export const REPOST_TARGET_KINDS = [1, 6, 7, 16, 42, 1068, 1111, 9735] as const;
 export type RepostTargetKind = typeof REPOST_TARGET_KINDS[number];
 
 export function isRepostTargetKind(kind: number): kind is RepostTargetKind {

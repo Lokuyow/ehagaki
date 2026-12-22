@@ -497,7 +497,7 @@ test.describe("composer target dialog fixture", () => {
         await page.getByRole("button", { name: "アクションを表示" }).click();
         await expect(page.getByRole("menuitem", { name: "イベントJSONを表示" }))
             .toBeVisible();
-        await expect(page.getByRole("menuitem", { name: /コピー/ })).toHaveCount(0);
+        await expect(page.getByRole("menuitem", { name: /コピー/ })).toBeVisible();
         await page.getByRole("menuitem", { name: "イベントJSONを表示" }).click();
 
         const rawJsonDialog = page.getByRole("dialog", { name: "イベントJSON" });

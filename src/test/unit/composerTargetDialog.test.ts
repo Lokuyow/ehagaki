@@ -356,7 +356,7 @@ describe("ComposerTargetDialog", () => {
             expect(onApply).toHaveBeenLastCalledWith(action, expect.objectContaining({ kind: 1, eventId: related.id }));
         }
         await fireEvent.click(within(card).getByRole('button', { name: 'アクションを表示' }));
-        expect(screen.queryByRole('menuitem', { name: 'ブロードキャスト' })).toBeNull();
+        expect(screen.getByRole('menuitem', { name: 'ブロードキャスト' })).toBeTruthy();
         await fireEvent.click(screen.getByRole('menuitem', { name: 'repost.action' }));
         expect(onRepostPost).toHaveBeenLastCalledWith(expect.objectContaining({ eventId: related.id, kind: 1 }), expect.any(Function));
         await vi.advanceTimersByTimeAsync(500);
@@ -639,6 +639,78 @@ describe("ComposerTargetDialog", () => {
         expect(onRepostPost).toHaveBeenCalledWith(expect.objectContaining({
             eventId: poll.id, kind: 1068, rawEvent: poll,
         }), expect.any(Function));
+    });
+
+    it("Zap レシート（kind 9735）の宛先からリポストできる", async () => {
+        const receipt = signedZapReceipt({ recipient: "a".repeat(64) });
+        const { rerender } = renderRelatedTarget(receipt, null);
+        const onRepostPost = vi.fn(async () => ({ success: true }));
+        await rerender({ onRepostPost });
+        await enterNoteFor(receipt.id);
+        await openActionMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: "repost.action" }));
+        expect(onRepostPost).toHaveBeenCalledWith(expect.objectContaining({
+            eventId: receipt.id, kind: 9735, rawEvent: receipt,
+        }), expect.any(Function));
+    });
+
+    it("Zap レシートのリポストを宛先にすると、元の Zap レシートを表示する", async () => {
+        const receipt = signedZapReceipt({ recipient: "a".repeat(64) });
+        const outer = signInteraction(16, "", [["e", receipt.id, "wss://related.example/"], ["p", receipt.pubkey], ["k", "9735"]]);
+        renderRelatedTarget(outer, receipt);
+        await enterNoteFor(outer.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(screen.queryByText("repost.targetUnsupported")).toBeNull();
+        expect(document.querySelector(".post-history-repost .post-history-related-card")).toBeTruthy();
+    });
+
+    it("メニューから nevent のコピーと外部クライアントでの表示ができる", async () => {
+        const writeText = vi.fn(async () => undefined);
+        vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+        const open = vi.spyOn(window, "open").mockReturnValue(null);
+        const post = signInteraction(1, "Menu target");
+        renderRelatedTarget(post, null);
+        await enterNoteFor(post.id);
+        await openActionMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: "postHistory.copyNevent" }));
+        await vi.advanceTimersByTimeAsync(0);
+        const copied = (writeText.mock.calls as unknown as string[][])[0]![0]!.replace(/^nostr:/, "");
+        expect(nip19.decode(copied)).toMatchObject({ type: "nevent", data: { id: post.id } });
+        expect(screen.getByText("postHistory.copied")).toBeTruthy();
+        await vi.advanceTimersByTimeAsync(500);
+        await openActionMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: /postHistory\.openInExternalClient/ }));
+        expect(open).toHaveBeenCalledWith(expect.stringContaining("nevent1"), "_blank", "noopener,noreferrer");
+        open.mockRestore();
+    });
+
+    it("リポスト元のメニューからブロードキャストと削除ができ、削除してもダイアログは閉じない", async () => {
+        const related = signInteraction(1, "Own reposted note");
+        const outer = signInteraction(6, "", [["e", related.id, "wss://related.example/"], ["p", related.pubkey]]);
+        const { rerender, onClose, relatedResolver } = renderRelatedTarget(outer, related);
+        const retryTarget = vi.spyOn(relatedResolver, "retryTarget");
+        await rerender({ pubkeyHex: related.pubkey });
+        await enterNoteFor(outer.id);
+        await vi.advanceTimersByTimeAsync(0);
+        const openRelatedMenu = async () => {
+            const card = document.querySelector(".post-history-related-card") as HTMLElement;
+            await fireEvent.click(within(card).getByRole("button", { name: "アクションを表示" }));
+        };
+        postActionMocks.broadcast.mockResolvedValueOnce({ success: true });
+        await openRelatedMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: "ブロードキャスト" }));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(postActionMocks.broadcast).toHaveBeenLastCalledWith(expect.objectContaining({ post: expect.objectContaining({ eventId: related.id }) }));
+        expect(screen.getByText("ブロードキャストしました")).toBeTruthy();
+
+        await openRelatedMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: "削除" }));
+        postActionMocks.requestDeletion.mockResolvedValueOnce({ success: true });
+        await fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "送信" }));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(postActionMocks.requestDeletion).toHaveBeenLastCalledWith(expect.objectContaining({ post: expect.objectContaining({ eventId: related.id }) }));
+        expect(onClose).not.toHaveBeenCalled();
+        expect(retryTarget).toHaveBeenCalledWith(expect.objectContaining({ targetEventId: related.id }));
     });
 
     it.each(["not-found", "network"])("keeps the main reaction and menu on %s, and retries only the related fetch", async failure => {
