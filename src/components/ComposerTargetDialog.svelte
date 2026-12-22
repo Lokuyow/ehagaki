@@ -881,8 +881,8 @@
         );
     }
 
-    function handleDialogInteractOutside(event: PointerEvent): void {
-        if (isFullscreenViewerTarget(event.target)) {
+    function handleDialogInteractOutside(event: PointerEvent, target: EventTarget | null): void {
+        if (isFullscreenViewerTarget(target)) {
             event.preventDefault();
         }
     }

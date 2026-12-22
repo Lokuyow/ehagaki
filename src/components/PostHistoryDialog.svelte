@@ -147,8 +147,8 @@
     function escape(event: KeyboardEvent) {
         if (busy() || postsRef?.isFullscreen() || mediaRef?.isFullscreen()) event.preventDefault();
     }
-    function outside(event: PointerEvent) {
-        if (busy() || (event.target instanceof Element && event.target.closest(".ehagaki-pswp"))) event.preventDefault();
+    function outside(event: PointerEvent, target: EventTarget | null) {
+        if (busy() || (target instanceof Element && target.closest(".ehagaki-pswp"))) event.preventDefault();
     }
 </script>
 

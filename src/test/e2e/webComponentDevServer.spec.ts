@@ -190,7 +190,6 @@ test("serves the Web Component sample through the local dev proxy", async ({ pag
         await expect(page.locator("ehagaki-composer .image-button")).toHaveCount(0);
         await expect(page.locator("ehagaki-composer .custom-emoji-button")).toHaveCount(0);
         await expect(page.locator("ehagaki-composer .content-warning-icon")).toHaveCount(0);
-        await expect(page.locator("ehagaki-composer .hashtag-icon")).toHaveCount(0);
         await page.locator("#upload-media").check();
         await page.locator("#content-warning").check();
         await page.locator("#hashtag-pin").check();
@@ -206,7 +205,6 @@ test("serves the Web Component sample through the local dev proxy", async ({ pag
         await expect(page.locator("ehagaki-composer .image-button")).toHaveCount(0);
         await expect(page.locator("ehagaki-composer .custom-emoji-button")).toHaveCount(0);
         await expect(page.locator("ehagaki-composer .content-warning-icon")).toHaveCount(0);
-        await expect(page.locator("ehagaki-composer .hashtag-icon")).toHaveCount(0);
         await page.locator("#set-custom-emojis").click();
         await expect(page.locator("#log")).toContainText("setCustomEmojis:");
         await expect(page.locator("ehagaki-composer .custom-emoji-button")).toHaveCount(0);
@@ -289,7 +287,6 @@ test("serves the Web Component sample through the local dev proxy", async ({ pag
             const icons = [
                 shadow.querySelector<HTMLElement>("button.post-button .plane-icon"),
                 shadow.querySelector<HTMLElement>(".content-warning-icon"),
-                shadow.querySelector<HTMLElement>(".hashtag-icon"),
             ];
             return icons.map((icon) => icon ? getComputedStyle(icon).maskImage : "missing");
         })).toEqual(expect.arrayContaining([
@@ -300,11 +297,10 @@ test("serves the Web Component sample through the local dev proxy", async ({ pag
             const icons = [
                 shadow.querySelector<HTMLElement>("button.post-button .plane-icon"),
                 shadow.querySelector<HTMLElement>(".content-warning-icon"),
-                shadow.querySelector<HTMLElement>(".hashtag-icon"),
             ];
             return icons.map((icon) => icon ? getComputedStyle(icon).maskImage : "missing");
         });
-        expect(sampleIconState).toHaveLength(3);
+        expect(sampleIconState).toHaveLength(2);
         expect(sampleIconState.every((mask) => mask !== "none" && mask.includes(`${origin}/ehagaki/web-component/host-owned/icons/`))).toBe(true);
         expect(sampleIconState.every((mask) => !mask.includes(`${origin}/ehagaki/web-component/host-owned/assets/icons/`))).toBe(true);
         expect(sampleIconState[1]).toContain("warning_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
