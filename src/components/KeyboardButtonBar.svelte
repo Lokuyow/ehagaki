@@ -650,7 +650,9 @@
         }
 
         .more-menu-icon {
-            mask-image: url("/icons/more_horiz_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
+            mask-image: url("/icons/pending_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+            width: 32px;
+            height: 32px;
         }
     }
 
