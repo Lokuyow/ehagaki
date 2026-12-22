@@ -16,8 +16,9 @@ export function isSameAuthSession(current: AuthStateSource["value"], initial: Au
 
 /** Internal typed marker for upload callers that expose a stable auth error. */
 export class AuthenticationRequiredError extends Error {
-    constructor() {
-        super("Authentication required");
+    /** `options.cause` keeps what failed underneath, for logs. */
+    constructor(options?: ErrorOptions) {
+        super("Authentication required", options);
         this.name = "Error";
     }
 }

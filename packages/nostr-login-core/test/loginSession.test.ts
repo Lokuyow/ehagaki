@@ -13,6 +13,7 @@ import type { NosskeyService } from "@ehagaki/nostr-login-core/nosskey/nosskeySe
 import { createInlineNip49Codec, type Nip49Codec } from "@ehagaki/nostr-login-core/nip49";
 import { createLoginStorageKeys, type LoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
 import { createDeferred, MockStorage, TEST_STORAGE_KEYS } from "./support";
+import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
 
 const RECORD_KEY = "test:session";
 const PASSWORD = "correct horse battery";
@@ -236,6 +237,32 @@ describe("createLoginSession", () => {
         await expect(session.loginWithNip07()).resolves.toMatchObject({ ok: true });
         const signer = await session.createAuthService().getEventSigner(user.pubkey);
         await expect(signer.getPublicKey()).resolves.toBe(user.pubkey);
+    });
+
+    it("refuses a NIP-07 port that reports success without a valid key", async () => {
+        for (const pubkeyHex of [undefined, "", "AB".repeat(32), "npub1abc"]) {
+            const port = {
+                ...fakeNip07(account().key).port,
+                authenticate: async () => ({ success: true, pubkeyHex }) as never,
+            } satisfies Nip07Port;
+            const session = create(new MockStorage(), { nip07: { service: port } });
+            await expect(session.loginWithNip07(), String(pubkeyHex)).resolves.toEqual({ ok: false, error: "nip07_invalid_pubkey" });
+            expect(session.session.value.isAuthenticated).toBe(false);
+        }
+    });
+
+    it("reports a failed NIP-07 key read as Authentication required, keeping the cause", async () => {
+        const user = account();
+        const nip07 = fakeNip07(user.key);
+        const session = create(new MockStorage(), { nip07: { service: nip07.port } });
+        await expect(session.loginWithNip07()).resolves.toMatchObject({ ok: true });
+        const signer = await session.createAuthService().getEventSigner(user.pubkey);
+        const cause = new Error("nip07_identity_read_timeout");
+        nip07.calls.getPublicKey.mockRejectedValueOnce(cause);
+
+        const failure = await signer.getPublicKey().catch((error: unknown) => error);
+        expect(failure).toBeInstanceOf(AuthenticationRequiredError);
+        expect((failure as Error).cause).toBe(cause);
     });
 
     it("drops a restore that a login overtook while it waited for the extension", async () => {

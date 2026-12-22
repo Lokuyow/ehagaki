@@ -25,7 +25,7 @@ import {
 } from "./passkeyUnlockStorage";
 import { createSecretKeySigner } from "./secretKeySigner";
 import type { SessionAuthSnapshot } from "./session";
-import { isSameAuthSession } from "./sessionLiveness";
+import { AuthenticationRequiredError, isSameAuthSession } from "./sessionLiveness";
 import { readSessionSecretKey } from "./sessionSecretKey";
 import type { SessionSignerCandidate, SessionSignerProviders } from "./sessionSigner";
 import type { SecretKeyStorageMode } from "./storedSecretKey";
@@ -143,6 +143,29 @@ export interface Nip07Port {
      */
     getPublicKey?(): Promise<string>;
     signEvent(event: EventTemplate): Promise<Event>;
+}
+
+/**
+ * The NIP-07 port as a session signer. A failed key read (no answer, no key,
+ * a malformed key, a refusal) becomes `AuthenticationRequiredError` with the
+ * failure as its `cause`, as when the key belongs to another account.
+ */
+function nip07Signer(port: Nip07Port): { getPublicKey?: () => Promise<string>; signEvent: Nip07Port["signEvent"] } {
+    const readKey = port.getPublicKey?.bind(port);
+    return {
+        ...(readKey
+            ? {
+                getPublicKey: async () => {
+                    try {
+                        return await readKey();
+                    } catch (error) {
+                        throw new AuthenticationRequiredError({ cause: error });
+                    }
+                },
+            }
+            : {}),
+        signEvent: (event) => port.signEvent(event),
+    };
 }
 
 /** The parts of `Nip46Service` the layer uses. */
@@ -340,7 +363,7 @@ export function createLoginSession(options: LoginSessionOptions) {
     }
 
     const signerProviders: SessionSignerProviders = {
-        ...(nip07 ? { nip07: () => (nip07.isAvailable() ? nip07 : null) } : {}),
+        ...(nip07 ? { nip07: () => (nip07.isAvailable() ? nip07Signer(nip07) : null) } : {}),
         ...(nip46 ? { nip46: (pubkey: string) => nip46.getSignerForSession(pubkey) } : {}),
         ...(nosskey
             ? {
@@ -556,6 +579,8 @@ export function createLoginSession(options: LoginSessionOptions) {
         const result = await nip07.authenticate();
         if (attemptId !== attempt) return CANCELLED;
         if (!result.success) return { ok: false, error: result.error ?? "nip07_auth_error" };
+        // The port may be the client's own: check the key it calls a success.
+        if (!isLowerHex64(result.pubkeyHex)) return { ok: false, error: "nip07_invalid_pubkey" };
         return finishLogin("nip07", result.pubkeyHex);
     }
 
