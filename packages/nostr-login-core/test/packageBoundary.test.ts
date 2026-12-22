@@ -32,6 +32,33 @@ function code(source: string): string {
     return printer.printFile(ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest));
 }
 
+/** Kana, kanji, CJK punctuation and full- and half-width forms. */
+const JAPANESE_TEXT = /[\u3000-\u30ff\u3400-\u9fff\uff01-\uff9f]/u;
+
+/**
+ * The source text of every token, without comments. Unlike `code`, string
+ * literals keep the characters as written (the printer escapes non-ASCII).
+ */
+function tokenTexts(source: string): string[] {
+    const file = ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest, true);
+    const texts: string[] = [];
+    const visit = (node: ts.Node): void => {
+        // JSDoc comments are nodes too; they are prose, like other comments.
+        if (ts.isJSDoc(node) || node.kind === ts.SyntaxKind.JSDocComment) return;
+        if (node.getChildCount(file) === 0) {
+            texts.push(node.getText(file));
+            return;
+        }
+        for (const child of node.getChildren(file)) visit(child);
+    };
+    visit(file);
+    return texts;
+}
+
+function hasJapaneseText(source: string): boolean {
+    return tokenTexts(source).some((text) => JAPANESE_TEXT.test(text));
+}
+
 const ALL_FILES = listFiles(SOURCE_ROOT);
 const FILES = ALL_FILES.filter((path) => path.endsWith(".ts"));
 
@@ -137,7 +164,7 @@ describe("nostr-login-core package boundary", () => {
     // Logs, warnings and error messages are English or codes; the app
     // translates what it shows.
     it.each(FILES)("%s has no Japanese text outside comments", (path) => {
-        expect(code(readFileSync(path, "utf8"))).not.toMatch(/[\u3040-\u30ff\u3400-\u9fff\uff01-\uff60]/u);
+        expect(hasJapaneseText(readFileSync(path, "utf8"))).toBe(false);
     });
 });
 
@@ -179,6 +206,15 @@ describe("package boundary checks", () => {
         expect(code("console.warn('x');")).toMatch(call);
         expect(code("globalThis.console.warn('x');")).toMatch(/\bglobalThis\.console\s*(?:\?\.|\.|\[)/);
         expect(code("// console.warn('x')\nexport const a = 1;")).not.toMatch(call);
+    });
+
+    it("see Japanese punctuation, full-width and half-width forms as Japanese text", () => {
+        for (const text of ["、", "。", "「", "\u3000", "（", "ｶ", "鍵", "かな"]) {
+            expect(hasJapaneseText(`const a = "${text}";`), text).toBe(true);
+            expect(hasJapaneseText(`const a = \`x${text}\`;`), text).toBe(true);
+        }
+        expect(hasJapaneseText("const a = f(\"鍵の保存に失敗:\", error);")).toBe(true);
+        expect(hasJapaneseText("// 鍵の保存\n/** 鍵 */\nconst a = \"key — saved\"; /* 鍵 */")).toBe(false);
     });
 
     it("ignore window and runes in comments only", () => {

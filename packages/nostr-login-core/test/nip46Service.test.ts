@@ -652,6 +652,49 @@ describe('Nip46Service', () => {
             }
         });
 
+        it('sends the session read and write warnings of an instance to its logger', async () => {
+            const logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
+            const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => { });
+            const protection = {
+                seal: vi.fn().mockRejectedValue(new Error('no browser key')),
+                unseal: vi.fn().mockRejectedValue(new Error('gone')),
+            };
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                clientKeyProtection: protection as never,
+                logger,
+            });
+            const sealedKey = TEST_STORAGE_KEYS.nip46Session(TEST_RECONNECT_PUBKEY);
+
+            try {
+                mockStorage.setItem(sealedKey, JSON.stringify({
+                    sealedClientSecretKey: { version: 1, iv: 'aa', ciphertext: 'bb' },
+                    remoteSignerPubkey: 'd'.repeat(64),
+                    relays: ['wss://relay.test.com'],
+                    userPubkey: TEST_RECONNECT_PUBKEY,
+                }));
+                await expect(service.loadSavedSession(mockStorage, TEST_RECONNECT_PUBKEY)).resolves.toBeNull();
+                expect(logger.warn).toHaveBeenCalledWith('nip46_session_client_key_unavailable', expect.any(Object));
+
+                await connectService();
+                service.saveSession(mockStorage, TEST_USER_PUBKEY);
+                await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledWith(
+                    'nip46_session_client_key_unprotected', expect.any(Object),
+                ));
+
+                const failingStorage = new MockStorage();
+                failingStorage.setItem = vi.fn(() => { throw new Error('quota'); });
+                service.saveSession(failingStorage, TEST_USER_PUBKEY);
+                await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledWith(
+                    'nip46_session_write_failed', expect.any(Object),
+                ));
+                expect(consoleWarn).not.toHaveBeenCalled();
+            } finally {
+                consoleWarn.mockRestore();
+            }
+        });
+
         it('reports a saved session that cannot be unsealed to the logger it is given', async () => {
             const logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
             const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => { });

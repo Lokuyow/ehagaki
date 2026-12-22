@@ -222,10 +222,18 @@ describe("Nosskey options", () => {
 
     it("passes a fixed theme, and reads a theme function again when the iframe restarts", async () => {
         const fixed = createFixture();
-        const fixedService = createNosskeyService({ createClient: fixed.createClient, theme: "neutral-dark" });
+        const fixedThemes: string[] = [];
+        const fixedService = createNosskeyService({
+            createClient: fixed.createClient,
+            theme: "neutral-dark",
+            onStateChange: (state) => { fixedThemes.push(state.theme); },
+        });
+        expect(fixedService.state.theme).toBe("neutral-dark");
         const disposeFixed = fixedService.attach(fixed.container);
         await expect(fixedService.readPublicKey(() => true)).resolves.toBe(owner);
         expect(fixed.createClient).toHaveBeenCalledWith(fixed.container, "neutral-dark");
+        expect(fixedThemes.length).toBeGreaterThan(0);
+        expect(fixedThemes.every((theme) => theme === "neutral-dark")).toBe(true);
         disposeFixed();
 
         const { container, createClient } = createFixture();

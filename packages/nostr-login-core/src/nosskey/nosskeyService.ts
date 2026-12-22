@@ -158,7 +158,13 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
     } = options;
     const createClient = options.createClient
         ?? createHostedClientFactory(isAvailable, options.environment, options.iframeUrl ?? NOSSKEY_IFRAME_URL);
-    let state: Readonly<NosskeyServiceState> = { visible: false, pending: 0, notice: null, theme: "neutral-light" };
+    // A fixed theme is known from the start; a function is read when the iframe starts.
+    let state: Readonly<NosskeyServiceState> = {
+        visible: false,
+        pending: 0,
+        notice: null,
+        theme: typeof themeOption === "function" ? "neutral-light" : themeOption,
+    };
 
     /** Replaces `state` with a new object, so a snapshot can be compared by reference. */
     function update(next: Partial<NosskeyServiceState>): void {
