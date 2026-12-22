@@ -63,7 +63,7 @@ export type Nip46ErrorCode =
     | 'client_key_protection_unavailable'
     /** The signer this adapter used was closed or replaced. */
     | 'signer_closed'
-    /** The signer did not answer a request in time. */
+    /** The signer did not answer a request in time (any request: the message says which). */
     | 'timeout';
 
 /** A NIP-46 failure of the package's own, with a code to tell it by. */
