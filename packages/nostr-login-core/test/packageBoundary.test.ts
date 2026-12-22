@@ -26,6 +26,22 @@ function importSpecifiers(source: string): string[] {
     return importedFiles.map((file) => file.fileName);
 }
 
+/** Static imports and re-exports, type-only ones included; `import()` is left out. */
+function staticImportSpecifiers(source: string): string[] {
+    const file = ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest);
+    const specifiers: string[] = [];
+    for (const statement of file.statements) {
+        if (
+            (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement))
+            && statement.moduleSpecifier
+            && ts.isStringLiteral(statement.moduleSpecifier)
+        ) {
+            specifiers.push(statement.moduleSpecifier.text);
+        }
+    }
+    return specifiers;
+}
+
 /** The source without comments, so prose in JSDoc does not count as code. */
 function code(source: string): string {
     const printer = ts.createPrinter({ removeComments: true });
@@ -71,6 +87,40 @@ describe("nostr-login-core package boundary", () => {
             for (const specifier of importSpecifiers(readFileSync(path, "utf8"))) {
                 const peer = optional.find((name) => specifier === name || specifier.startsWith(`${name}/`));
                 if (peer) expect(allowed[peer], `${file} -> ${specifier}`).toContain(file);
+            }
+        }
+    });
+
+    // Type-checking follows type imports too, and the package ships its
+    // source, so a module that reaches an optional peer even by a type would
+    // need the peer installed to build. Only dynamic imports are left out.
+    it("reaches no optional peer from modules outside its method", () => {
+        const methodModules = new Set(["nip07AuthService.ts", "nosskey/nosskeyService.ts", "nip42.ts"]);
+        const optional = ["nip07-awaiter", "nosskey-iframe", "rx-nostr"];
+        const byFile = new Map(FILES.map((path) => [relative(SOURCE_ROOT, path).replaceAll("\\", "/"), path]));
+        const resolveLocal = (from: string, specifier: string): string => {
+            const target = relative(SOURCE_ROOT, join(byFile.get(from)!, "..", specifier)).replaceAll("\\", "/");
+            return target.endsWith(".ts") ? target : `${target}.ts`;
+        };
+        for (const start of byFile.keys()) {
+            if (methodModules.has(start)) continue;
+            const seen = new Set<string>([start]);
+            const queue = [start];
+            while (queue.length > 0) {
+                const file = queue.shift()!;
+                for (const specifier of staticImportSpecifiers(readFileSync(byFile.get(file)!, "utf8"))) {
+                    if (!specifier.startsWith(".")) {
+                        const peer = optional.find((name) => specifier === name || specifier.startsWith(`${name}/`));
+                        expect(peer, `${start} reaches ${specifier} through ${file}`).toBeUndefined();
+                        continue;
+                    }
+                    const target = resolveLocal(file, specifier);
+                    expect(methodModules.has(target), `${start} reaches ${target} through ${file}`).toBe(false);
+                    if (!seen.has(target) && byFile.has(target)) {
+                        seen.add(target);
+                        queue.push(target);
+                    }
+                }
             }
         }
     });

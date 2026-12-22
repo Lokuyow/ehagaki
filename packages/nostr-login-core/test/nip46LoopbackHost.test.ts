@@ -36,8 +36,14 @@ const IPV6_HOSTS = [
     "fe80::1", "2001:db8::1", "::FFFF:7F00:1", "1::1", "::1::", "::g", "00001::", ":::",
     "::ffff:0x7f.0.0.1", "64:ff9b::7f00:1",
 ];
+// Strings that only a direct call can pass: they try to close the brackets
+// the check puts around an IPv6 address, or carry a host of their own.
+const HOSTILE = [
+    "evil.example:1@[::1", "::1]/", "::1]@evil.example", "evil.example]:[::1", "::1]:80/",
+    "a:b@[::1]", "::1/", "::1?", "::1#", "[::1]]", "::1]@[::2",
+];
 const NAMES = ["localhost", "LOCALHOST", "a.localhost", "localhost.", "notlocalhost", "example.com", "", "   ", "127.0.0.1.nip.io"];
-const ALL = [...IPV4_HOSTS, ...IPV6_HOSTS, ...NAMES];
+const ALL = [...IPV4_HOSTS, ...IPV6_HOSTS, ...NAMES, ...HOSTILE];
 
 describe("isLoopbackRelayHostname without ipaddr.js", () => {
     it("answers as before for every host a URL gives", () => {
@@ -60,6 +66,12 @@ describe("isLoopbackRelayHostname without ipaddr.js", () => {
             if (isLoopbackRelayHostname(host)) {
                 expect(previousIsLoopbackRelayHostname(host), host).toBe(true);
             }
+        }
+    });
+
+    it("takes no string that carries another host as loopback", () => {
+        for (const host of HOSTILE) {
+            expect(isLoopbackRelayHostname(host), host).toBe(false);
         }
     });
 

@@ -38,6 +38,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `passkeyUnlockStorage` | アカウントのパスキーの記録の読み書きと削除。書いたあと、消したあとに読み直して確かめ、消したときはパスキーの管理側に `forget` で知らせる。保存した鍵とパスキーの記録から、鍵の保存のしかた（平文、暗号化、パスキーだけ、保存しない）を決める `readSecretKeyStorageMode` と、解除に使う値も返す `readSavedSecretKey` |
 | `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す。ncryptsec は `saveEncryptedToStorage` で保存する（メモリ上の鍵は変えない） |
 | `storageKeys` | 秘密鍵、パスキーの記録、NIP-46 のセッションを保存する `localStorage` のキーを、使う側が決めた接頭辞から作る `createLoginStorageKeys` |
+| `nip07Types` | NIP-07 の型（`Nip07Extension`、`Nip07Host`、`Nip07AuthResult`）。`nip07-awaiter` を読まないので、型だけが要るモジュールはこちらを使う |
 | `nip07AuthService` | NIP-07（ブラウザ拡張機能）の `Nip07AuthService`。拡張機能の注入を `nip07-awaiter` で待ち、公開鍵（64 文字の 16 進数だけ）の読み取りと署名をする。拡張機能を探す場所（ページでは `window`）を `Nip07Host` として渡す |
 | `nosskey/nosskeyService` | Nosskey（nosskey.app のパスキー署名）の `createNosskeyService`。承認の iframe（`nosskey-iframe`。最初の要求のときに読み込む）を開き、公開鍵の読み取りと署名を1件ずつ順に頼む。承認の取り消し（`dismissApproval`）、署名結果の検証、エラーの分類をする。画面はもたず、表示の状態は `onStateChange` などのコールバックで知らせる |
 | `nosskey/nosskeyErrors` | Nosskey のエラー `NosskeyError` とエラーコード。`message` は `nosskey.<コード>` で、画面側の翻訳のキーに使える |
@@ -89,7 +90,7 @@ eHagaki は今までと同じ値を渡しています。保存のキーの接頭
 - `nosskey-iframe`：`nosskey/nosskeyService` が承認の iframe を開くのに使う（最初の要求のときに読み込む）。Nosskey を使うときだけ要る。版は `^0.2.1`（0.2 系）で、eHagaki 自身は `0.2.1` に固定している
 - `rx-nostr`：`nip42` の `Authenticator` の型だけに使う。`nip42` を使うときだけ要る
 
-どの peer をどのモジュールだけが読むかは、`packageBoundary.test.ts` で確かめています。NIP-46 のリレーが自分の端末（loopback）かの判定は、以前は `ipaddr.js` を使っていましたが、今はパッケージの中で書いています（`nip46/relayUrls.ts`。URL が返すホスト名については、`ipaddr.js` と同じ答えになることを `nip46LoopbackHost.test.ts` で比べています）。
+どの peer をどのモジュールだけが読むかは、`packageBoundary.test.ts` で確かめています。型だけの import もたどるので、`loginSession` などほかのモジュールは、使わない方式の依存がなくても型チェックまで通ります（NIP-07 の型は `nip07Types` に、`createLoginSession` が受け取る `Nip07Port` と `NosskeyPort` は形だけで書いています）。NIP-46 のリレーが自分の端末（loopback）かの判定は、以前は `ipaddr.js` を使っていましたが、今はパッケージの中で書いています（`nip46/relayUrls.ts`。URL が返すホスト名については、`ipaddr.js` と同じ答えになることを `nip46LoopbackHost.test.ts` で比べています）。
 
 ## テスト
 

@@ -111,6 +111,9 @@ function ipv4FirstOctet(text: string): number | null {
 
 /** The IPv6 address as the URL parser writes it (lowercase, shortest form), or null when it is not one. */
 function canonicalIpv6(text: string): string | null {
+    // Only address characters, so the text cannot close the brackets and
+    // hand the parser a host of its own (`evil.example:1@[::1`).
+    if (!/^[0-9a-f:.]+$/.test(text)) return null;
     try {
         return new URL(`ws://[${text}]/`).hostname.slice(1, -1);
     } catch {
