@@ -210,9 +210,6 @@ export default defineConfig({
     })
   ],
   server: {
-    allowedHosts: [
-      '.ngrok-free.app'
-    ],
     proxy: webComponentDevProxy,
     watch: {
       // Agent worktrees live under .claude/ in the main checkout. Watching their
