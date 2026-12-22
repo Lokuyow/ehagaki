@@ -1,6 +1,6 @@
 import type { Event, EventTemplate } from "nostr-tools";
 import { decode, npubEncode, nsecEncode } from "nostr-tools/nip19";
-import { isLowerHex64 } from "./hex";
+import { isHex64, isLowerHex64 } from "./hex";
 import { derivePublicKeyFromNsec, derivePublicKeyHex, isValidNsec } from "./keys";
 import { KeyStorage } from "./keyStorage";
 import type { LoginLogger } from "./logger";
@@ -146,30 +146,39 @@ export interface Nip07Port {
 }
 
 /**
- * The NIP-07 port as a session signer. A failed key read (no answer, no key,
- * a malformed key, a refusal) becomes `AuthenticationRequiredError` with the
- * failure as its `cause`, as when the key belongs to another account.
+ * A NIP-07 key as the session uses it: 64 hex characters, in lowercase (as
+ * `Nip07AuthService` returns it), or null for anything else.
  */
-function nip07Signer(port: Nip07Port): { getPublicKey?: () => Promise<string>; signEvent: Nip07Port["signEvent"] } {
-    const readKey = port.getPublicKey?.bind(port);
+function nip07Key(value: unknown): string | null {
+    return isHex64(value) ? value.toLowerCase() : null;
+}
+
+/**
+ * The NIP-07 port as a session signer. A failed key read (no answer, a
+ * refusal, no key or a malformed one) becomes `AuthenticationRequiredError`
+ * with the failure as its `cause`, as when the key belongs to another
+ * account. A method the port lacks is left out, so the resolver refuses a
+ * port without `signEvent` before anything is signed.
+ */
+function nip07Signer(port: Nip07Port): { getPublicKey?: () => Promise<string>; signEvent?: Nip07Port["signEvent"] } {
+    const { getPublicKey, signEvent } = port as Partial<Nip07Port>;
     return {
-        ...(readKey
+        ...(typeof getPublicKey === "function"
             ? {
                 getPublicKey: async () => {
-                    let key: unknown;
+                    let read: unknown;
                     try {
-                        key = await readKey();
+                        read = await getPublicKey.call(port);
                     } catch (error) {
                         throw new AuthenticationRequiredError({ cause: error });
                     }
-                    if (!isLowerHex64(key)) {
-                        throw new AuthenticationRequiredError({ cause: new Error("nip07_invalid_pubkey") });
-                    }
+                    const key = nip07Key(read);
+                    if (!key) throw new AuthenticationRequiredError({ cause: new Error("nip07_invalid_pubkey") });
                     return key;
                 },
             }
             : {}),
-        signEvent: (event) => port.signEvent(event),
+        ...(typeof signEvent === "function" ? { signEvent: signEvent.bind(port) } : {}),
     };
 }
 
@@ -585,8 +594,9 @@ export function createLoginSession(options: LoginSessionOptions) {
         if (attemptId !== attempt) return CANCELLED;
         if (!result.success) return { ok: false, error: result.error ?? "nip07_auth_error" };
         // The port may be the client's own: check the key it calls a success.
-        if (!isLowerHex64(result.pubkeyHex)) return { ok: false, error: "nip07_invalid_pubkey" };
-        return finishLogin("nip07", result.pubkeyHex);
+        const key = nip07Key(result.pubkeyHex);
+        if (!key) return { ok: false, error: "nip07_invalid_pubkey" };
+        return finishLogin("nip07", key);
     }
 
     /** Saves the NIP-46 session for the next reload, then signs in, so the session is on record first. */
@@ -706,8 +716,9 @@ export function createLoginSession(options: LoginSessionOptions) {
         if (!isCurrent()) return { status: "cancelled" };
         if (!result.success) return { status: "failed", error: result.error ?? "nip07_auth_error" };
         // A malformed key is a broken answer, not another account: keep the record.
-        if (!isLowerHex64(result.pubkeyHex)) return { status: "failed", error: "nip07_invalid_pubkey" };
-        if (result.pubkeyHex !== pubkey) {
+        const key = nip07Key(result.pubkeyHex);
+        if (!key) return { status: "failed", error: "nip07_invalid_pubkey" };
+        if (key !== pubkey) {
             signOut();
             return { status: "failed", error: "identity_mismatch" };
         }

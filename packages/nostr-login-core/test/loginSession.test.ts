@@ -240,7 +240,7 @@ describe("createLoginSession", () => {
     });
 
     it("refuses a NIP-07 port that reports success without a valid key", async () => {
-        for (const pubkeyHex of [undefined, "", "AB".repeat(32), "npub1abc"]) {
+        for (const pubkeyHex of [undefined, "", "ab".repeat(31), "npub1abc"]) {
             const port = {
                 ...fakeNip07(account().key).port,
                 authenticate: async () => ({ success: true, pubkeyHex }) as never,
@@ -248,14 +248,33 @@ describe("createLoginSession", () => {
             const session = create(new MockStorage(), { nip07: { service: port } });
             await expect(session.loginWithNip07(), String(pubkeyHex)).resolves.toEqual({ ok: false, error: "nip07_invalid_pubkey" });
             expect(session.session.value.isAuthenticated).toBe(false);
+            expect(session.readSaved()).toBeNull();
         }
+    });
+
+    it("takes an upper-case NIP-07 key from a port in lowercase, as Nip07AuthService does", async () => {
+        const user = account();
+        const port = {
+            ...fakeNip07(user.key).port,
+            authenticate: async () => ({ success: true, pubkeyHex: user.pubkey.toUpperCase() }) as never,
+        } satisfies Nip07Port;
+        const session = create(new MockStorage(), { nip07: { service: port } });
+        await expect(session.loginWithNip07()).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+    });
+
+    it("refuses a NIP-07 port without signEvent before anything is signed", async () => {
+        const user = account();
+        const { signEvent: _left, ...rest } = fakeNip07(user.key).port;
+        const session = create(new MockStorage(), { nip07: { service: rest as unknown as Nip07Port } });
+        await expect(session.loginWithNip07()).resolves.toMatchObject({ ok: true });
+        await expect(session.createAuthService().getEventSigner(user.pubkey)).rejects.toThrow("Authentication required");
     });
 
     it("keeps the saved NIP-07 session when the port answers a restore with a malformed key", async () => {
         const storage = new MockStorage();
         const user = account();
         await create(storage, { nip07: { service: fakeNip07(user.key).port } }).loginWithNip07();
-        for (const pubkeyHex of [undefined, user.pubkey.toUpperCase()]) {
+        for (const pubkeyHex of [undefined, "npub1abc"]) {
             const port = {
                 ...fakeNip07(user.key).port,
                 authenticate: async () => ({ success: true, pubkeyHex }) as never,
@@ -279,7 +298,7 @@ describe("createLoginSession", () => {
         expect(failure).toBeInstanceOf(AuthenticationRequiredError);
         expect((failure as Error).cause).toBe(cause);
 
-        nip07.calls.getPublicKey.mockResolvedValueOnce(user.pubkey.toUpperCase());
+        nip07.calls.getPublicKey.mockResolvedValueOnce("npub1abc");
         const malformed = await signer.getPublicKey().catch((error: unknown) => error);
         expect(malformed).toBeInstanceOf(AuthenticationRequiredError);
         expect(((malformed as Error).cause as Error).message).toBe("nip07_invalid_pubkey");
