@@ -713,6 +713,43 @@ describe("ComposerTargetDialog", () => {
         expect(retryTarget).toHaveBeenCalledWith(expect.objectContaining({ targetEventId: related.id }));
     });
 
+    it("送信中にリポスト元が削除済みになっても、リポスト自身のブロードキャストと削除を続けられる", async () => {
+        const secretKey = generateSecretKey();
+        const related = finalizeEvent({ kind: 1, content: "Own note", tags: [], created_at: 100 }, secretKey);
+        const outer = finalizeEvent({ kind: 6, content: "", tags: [["e", related.id], ["p", related.pubkey]], created_at: 101 }, secretKey);
+        const { rerender, relatedResolver } = renderRelatedTarget(outer, related);
+        const ensureTarget = vi.spyOn(relatedResolver, "ensureTarget");
+        await rerender({ pubkeyHex: related.pubkey });
+        await enterNoteFor(outer.id);
+        await vi.advanceTimersByTimeAsync(0);
+        const relatedMenuButton = () => within(document.querySelector(".post-history-related-card") as HTMLElement)
+            .getByRole("button", { name: "アクションを表示" });
+        let finishBroadcast!: (result: { success: boolean }) => void;
+        let finishDeletion!: (result: { success: boolean }) => void;
+        postActionMocks.broadcast.mockReturnValueOnce(new Promise(resolve => { finishBroadcast = resolve; }));
+        postActionMocks.requestDeletion.mockReturnValueOnce(new Promise(resolve => { finishDeletion = resolve; }));
+        await fireEvent.click(relatedMenuButton());
+        await fireEvent.click(screen.getByRole("menuitem", { name: "ブロードキャスト" }));
+        await vi.advanceTimersByTimeAsync(500);
+        await fireEvent.click(relatedMenuButton());
+        await fireEvent.click(screen.getByRole("menuitem", { name: "削除" }));
+        await fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "送信" }));
+
+        // The related event's own deletion check finishes first and takes its card away.
+        vi.spyOn(relatedResolver, "getTargetSnapshot").mockReturnValue({ status: "deleted", event: null, profile: null, relayHints: [] } as never);
+        await relatedResolver.retryTarget(ensureTarget.mock.calls[0]![0]);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(document.querySelector(".post-history-related-card")).toBeNull();
+        finishBroadcast({ success: true });
+        finishDeletion({ success: true });
+        await vi.advanceTimersByTimeAsync(500);
+
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+        await openActionMenu();
+        expect(screen.getByRole("menuitem", { name: "ブロードキャスト" }).hasAttribute("data-disabled")).toBe(false);
+        expect(screen.getByRole("menuitem", { name: "削除" }).hasAttribute("data-disabled")).toBe(false);
+    });
+
     it.each(["not-found", "network"])("keeps the main reaction and menu on %s, and retries only the related fetch", async failure => {
         const related = signInteraction(1, "Recovered related body");
         const outer = signInteraction(7, "+", [["e", related.id]]);

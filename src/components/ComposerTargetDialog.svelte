@@ -874,14 +874,12 @@
         const messagePosition = getBroadcastFloatingMessagePosition(post, event);
         broadcastRequestState = "sending";
         const result = await postBroadcastService.broadcast({ post, rxNostr });
-        if (
-            generation !== startedGeneration ||
-            !isShownEvent(startedEventId)
-        ) {
-            return;
-        }
+        if (generation !== startedGeneration) return;
 
+        // The target and the event it points at share this state, so it ends even
+        // when the related event was found deleted while sending.
         broadcastRequestState = undefined;
+        if (!isShownEvent(startedEventId)) return;
         showBroadcastResultMessage(messagePosition, result);
     }
 
@@ -907,14 +905,13 @@
                 rxNostr,
             })
             .catch(() => ({ success: false, error: "deletion_failed" }));
-        if (
-            generation !== startedGeneration ||
-            !isShownEvent(startedEventId)
-        ) {
-            return;
-        }
+        if (generation !== startedGeneration) return;
 
         postActionUi.setDeleteConfirmOpen(false);
+        if (!isShownEvent(startedEventId)) {
+            deleteRequestState = undefined;
+            return;
+        }
         if (result.success) {
             deleteRequestState = undefined;
             // Deleting the event a target points at leaves the target usable.
