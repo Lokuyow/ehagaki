@@ -201,7 +201,7 @@ describe("DexiePostHistoryChildInteractionsRepository", () => {
         db.close();
     });
 
-    it("複数 parent の child interaction を parentEventId index の一回の read で取得する", async () => {
+    it("複数 parent の child interaction を 一つの transaction で cursor を使わず取得する", async () => {
         const db = createTestDb();
         const repository = new DexiePostHistoryChildInteractionsRepository(db, () => 1000);
         const firstParentEventId = "1".repeat(64);
@@ -237,15 +237,23 @@ describe("DexiePostHistoryChildInteractionsRepository", () => {
             }],
         });
 
-        const whereSpy = vi.spyOn(db.postHistoryChildInteractions, "where");
+        const transactionSpy = vi.spyOn(db, "transaction");
+        // A cursor holds the store for one main-thread round trip per row.
+        const cursorSpies = [IDBIndex.prototype, IDBObjectStore.prototype].flatMap((target) => [
+            vi.spyOn(target, "openCursor"),
+            vi.spyOn(target, "openKeyCursor"),
+        ]);
         const records = await repository.getChildInteractionsForParents([
             firstParentEventId,
             secondParentEventId,
             firstParentEventId,
         ]);
 
-        expect(whereSpy).toHaveBeenCalledTimes(1);
-        expect(whereSpy).toHaveBeenCalledWith("parentEventId");
+        expect(transactionSpy).toHaveBeenCalledTimes(1);
+        for (const spy of cursorSpies) {
+            expect(spy).not.toHaveBeenCalled();
+            spy.mockRestore();
+        }
         expect(records).toHaveLength(3);
         const recordsByParent = new Map<string, typeof records>();
         for (const record of records) {

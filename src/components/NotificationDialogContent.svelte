@@ -222,32 +222,42 @@
         if (!show || !owner || invalidated) return;
         let active = true, readVersion = 0;
         const ownsPage = () => active && show && !invalidated && pubkeyHex === owner && limit === pageSize;
-        const subscription = liveQuery(() => notificationRepository.list(owner, pageSize + 1)).subscribe({
-            next: value => {
-                if (!ownsPage()) return;
-                const version = ++readVersion;
-                const owned = () => ownsPage() && version === readVersion;
-                const page = value.slice(0, pageSize);
-                // Unchanged records keep their objects, so a read-state write re-renders nothing.
-                const apply = () => {
+        const receive = (value: NotificationRecord[]) => {
+            if (!ownsPage()) return;
+            const version = ++readVersion;
+            const owned = () => ownsPage() && version === readVersion;
+            const page = value.slice(0, pageSize);
+            // Unchanged records keep their objects, so a read-state write re-renders nothing.
+            const apply = () => {
+                if (!owned()) return;
+                localReadFailed = false;
+                records = reuseNotificationRecords(records, page);
+                localMore = value.length > pageSize;
+                appliedLimit = pageSize;
+                loaded = true;
+            };
+            const anchors = value.length > pageSize ? viewport.visibleSourceIds() : [];
+            const pageIds = anchors.length ? new Set(page.map(item => item.eventId)) : null;
+            if (pageIds && !anchors.every(id => pageIds.has(id))) {
+                const oldestAnchor = records.filter(item => anchors.includes(item.eventId)).at(-1)?.eventId ?? anchors.at(-1)!;
+                void notificationRepository.requiredLimitForEvent(owner, oldestAnchor).then(required => {
                     if (!owned()) return;
-                    localReadFailed = false;
-                    records = reuseNotificationRecords(records, page);
-                    localMore = value.length > pageSize;
-                    appliedLimit = pageSize;
-                    loaded = true;
-                };
-                const anchors = value.length > pageSize ? viewport.visibleSourceIds() : [];
-                const pageIds = anchors.length ? new Set(page.map(item => item.eventId)) : null;
-                if (pageIds && !anchors.every(id => pageIds.has(id))) {
-                    const oldestAnchor = records.filter(item => anchors.includes(item.eventId)).at(-1)?.eventId ?? anchors.at(-1)!;
-                    void notificationRepository.requiredLimitForEvent(owner, oldestAnchor).then(required => {
-                        if (!owned()) return;
-                        if (required && required > pageSize) limit = Math.max(limit, required);
-                        else apply();
-                    }).catch(() => { if (owned()) { failed = true; apply(); } });
-                } else apply();
-            },
+                    if (required && required > pageSize) limit = Math.max(limit, required);
+                    else apply();
+                }).catch(() => { if (owned()) { failed = true; apply(); } });
+            } else apply();
+        };
+        const subscription = liveQuery(async () => {
+            const value = await notificationRepository.list(owner, pageSize + 1);
+            // liveQuery drops a result when a write lands during the read, so steady background
+            // writes would keep a page from ever showing. Show it now; the requery updates it.
+            // The timer leaves Dexie's observation zone before touching component state.
+            if (untrack(() => appliedLimit) !== pageSize) setTimeout(() => {
+                if (ownsPage() && appliedLimit !== pageSize) receive(value);
+            });
+            return value;
+        }).subscribe({
+            next: receive,
             error: () => {
                 if (ownsPage()) {
                     localReadFailed = true; failed = true; loaded = true;
@@ -388,9 +398,10 @@
         finally { if (task === current) { task = null; busy = false; } }
     }
     $effect(() => {
-        const open = show, owner = pubkeyHex, runtime = rxNostr, foreground = visible;
+        // Saving fetched notifications locks the stores of the first local page, so read that first.
+        const open = show, owner = pubkeyHex, runtime = rxNostr, foreground = visible, localReady = loaded;
         getPostHistoryAuthoredRelayScopeKey(relayConfig);
-        if (!open || !owner || !foreground || invalidated) return;
+        if (!open || !owner || !foreground || !localReady || invalidated) return;
         untrack(() => { generation++; task?.cancel(); task = null; busy = false; void refresh(); });
         return () => { generation++; task?.cancel(); task = null; busy = false; expandedReplyTargets = {}; resolver.reset(); profileSync.reset(); };
     });
@@ -414,8 +425,8 @@
         onRetry={(eventId) => quotes.retryQuotePreview(eventId)} onImageOpen={openImage} />
 {/snippet}
     <PostRepostFeedback result={null} saveFailure={repostSaveFailure} pending={repostPending} onRetrySave={onRetryRepostSave} />
-    <div class="notification-list" bind:this={listElement} aria-busy={busy}>
-        {#if loaded && !busy && !failed && !localReadFailed && !records.length}<p>{$_('notifications.empty')}</p>{/if}
+    <div class="notification-list" bind:this={listElement} aria-busy={busy || !loaded}>
+        {#if loaded && !busy && !readingLocalPage && !failed && !localReadFailed && !records.length}<p>{$_('notifications.empty')}</p>{/if}
         {#each rendering.cards as card (card.key)}
             {@const group = card.group}
             {@const record = group.record}
@@ -529,7 +540,7 @@
                 {/key}
             {/if}
             {#if failed || localReadFailed || localMore || !exhausted}
-                <Button className="notification-load-more" variant="default" shape="pill" disabled={busy || readingLocalPage} onClick={loadMore}>{$_('notifications.more')}</Button>
+                <Button className="notification-load-more" variant="default" shape="pill" disabled={busy || !loaded || readingLocalPage} onClick={loadMore}>{$_('notifications.more')}</Button>
             {/if}
         {/if}
     </div>
