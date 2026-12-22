@@ -122,14 +122,24 @@ describe('createInlineNip49Codec cost limit', () => {
             .rejects.toMatchObject({ code: 'cost-too-high' });
     });
 
-    it('takes its own limit', async () => {
+    it('uses the limit it is given, as decryptNcryptsec passes it', async () => {
         const secretKey = generateSecretKey();
         const ncryptsec = encrypt(secretKey, 'password', TEST_LOG_N, 0x00);
+        const codec = createInlineNip49Codec();
 
-        await expect(createInlineNip49Codec({ maxLogN: TEST_LOG_N - 1 }).decrypt(ncryptsec, 'password'))
+        await expect(codec.decrypt(ncryptsec, 'password', { maxLogN: TEST_LOG_N - 1 }))
             .rejects.toMatchObject({ code: 'cost-too-high' });
-        await expect(createInlineNip49Codec({ maxLogN: TEST_LOG_N }).decrypt(ncryptsec, 'password'))
-            .resolves.toEqual(secretKey);
+        await expect(codec.decrypt(ncryptsec, 'password', { maxLogN: TEST_LOG_N })).resolves.toEqual(secretKey);
+        await expect(decryptNcryptsec(codec, ncryptsec, 'password', TEST_LOG_N - 1))
+            .rejects.toMatchObject({ code: 'cost-too-high' });
+    });
+
+    it.each([Number.NaN, -1, 1.5, 256, Number.POSITIVE_INFINITY])('refuses a limit of %s instead of turning the check off', async (maxLogN) => {
+        const ncryptsec = encrypt(generateSecretKey(), 'password', TEST_LOG_N, 0x00);
+        await expect(createInlineNip49Codec().decrypt(ncryptsec, 'password', { maxLogN })).rejects.toThrow(TypeError);
+        const codec: Nip49Codec = { encrypt: vi.fn(), decrypt: vi.fn() };
+        await expect(decryptNcryptsec(codec, ncryptsec, 'password', maxLogN)).rejects.toThrow(TypeError);
+        expect(codec.decrypt).not.toHaveBeenCalled();
     });
 });
 
@@ -150,6 +160,16 @@ describe('decryptNcryptsec', () => {
         await expect(decryptNcryptsec(codec, 'ncryptsec1broken', 'password'))
             .rejects.toMatchObject({ code: 'invalid-ncryptsec' });
         expect(codec.decrypt).not.toHaveBeenCalled();
+    });
+
+    it('passes its limit on to the codec, so a higher limit reaches a codec that checks too', async () => {
+        const ncryptsec = encrypt(generateSecretKey(), 'password', TEST_LOG_N, 0x00);
+        const codec: Nip49Codec = { encrypt: vi.fn(), decrypt: vi.fn().mockResolvedValue(new Uint8Array(32)) };
+
+        await decryptNcryptsec(codec, ncryptsec, 'password', 20);
+        await decryptNcryptsec(codec, ncryptsec, 'password');
+        expect(codec.decrypt).toHaveBeenNthCalledWith(1, ncryptsec, 'password', { maxLogN: 20 });
+        expect(codec.decrypt).toHaveBeenNthCalledWith(2, ncryptsec, 'password', { maxLogN: NIP49_MAX_LOG_N });
     });
 
     it('passes codec errors through and wraps unknown failures', async () => {

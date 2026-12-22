@@ -118,10 +118,10 @@ export function createAppNip49Codec(
             (response) => response?.type === 'encrypted' ? response.ncryptsec : undefined,
             () => inline.encrypt(secretKey, password, options),
         ),
-        decrypt: (ncryptsec, password) => run(
-            { type: 'decrypt', ncryptsec, password },
+        decrypt: (ncryptsec, password, options) => run(
+            { type: 'decrypt', ncryptsec, password, ...(options ? { options } : {}) },
             (response) => response?.type === 'decrypted' ? response.secretKey : undefined,
-            () => inline.decrypt(ncryptsec, password),
+            () => inline.decrypt(ncryptsec, password, options),
         ),
     };
 }

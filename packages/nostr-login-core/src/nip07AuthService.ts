@@ -7,6 +7,13 @@ import type { Nip07AuthError, Nip07AuthResult, Nip07Extension, Nip07Host } from 
 
 export type { Nip07AuthError, Nip07AuthResult, Nip07Extension, Nip07Host } from "./nip07Types";
 
+/**
+ * How long {@link Nip07AuthService.getPublicKey} waits for the extension by
+ * default. A signer asks for the key while signing, after the login already
+ * read it, so a long wait means the extension is locked or stuck.
+ */
+export const NIP07_GET_PUBLIC_KEY_TIMEOUT_MS = 10_000;
+
 // --- NIP-07（ブラウザ拡張機能）認証サービス ---
 
 /**
@@ -42,7 +49,7 @@ export class Nip07AuthService {
      * windowObj.nostrが有効なNIP-07インターフェースを持つか確認し、持つなら返す
      */
     private getValidNostr(): Nip07Extension | null {
-        const nostr: unknown = (this.windowObj as { nostr?: unknown }).nostr;
+        const nostr: unknown = this.windowObj.nostr;
         return isNip07Extension(nostr) ? nostr : null;
     }
 
@@ -114,13 +121,14 @@ export class Nip07AuthService {
      * The extension's public key, checked as {@link authenticate} checks it
      * (64 hex characters, returned in lowercase). As a session signer, this
      * lets the caller compare the extension's account with the session's.
-     * Throws when there is no extension, it gives no key or the key is not
-     * 64 hex characters.
+     * Throws when there is no extension, it gives no key, the key is not 64
+     * hex characters, or it does not answer within `timeoutMs` (default
+     * {@link NIP07_GET_PUBLIC_KEY_TIMEOUT_MS}; 0 waits as long as it takes).
      */
-    async getPublicKey(): Promise<string> {
+    async getPublicKey(options: { timeoutMs?: number } = {}): Promise<string> {
         const nostr = this.capturedNostr;
         if (!nostr) throw new Error('nip07_not_available');
-        const read = await readPubkey(nostr);
+        const read = await readPubkey(nostr, options.timeoutMs ?? NIP07_GET_PUBLIC_KEY_TIMEOUT_MS);
         if (!read.ok) throw new Error(read.error);
         return read.pubkeyHex;
     }

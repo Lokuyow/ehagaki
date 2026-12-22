@@ -22,7 +22,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | サブパス | 内容 |
 | --- | --- |
 | `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、NIP-07、bunker、nostrconnect、Nosskey）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
-| `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す。使わない方式は省略できる。Nosskey の署名者には、今のセッションが始めたときと違うものになると false になる `isActive` を渡す |
+| `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す。使わない方式は省略できる。Nosskey の署名者には、今のセッションが始めたときと違うもの（`isSameAuthSession`）になると false になる `isActive` を渡す |
 | `secretKeySigner` | nsec で署名する既定の署名者 `createSecretKeySigner`（nostr-tools の `finalizeEvent`） |
 | `sessionSecretKey` | セッションのアカウントのものだけを返す nsec の読み出し `readSessionSecretKey` |
 | `sessionLiveness` | 処理の途中でセッションが変わっていないかの確認 |
@@ -34,13 +34,13 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `storedSecretKey` | 保存した秘密鍵の読み出し結果と保存方式の型 |
 | `passkeyErrorDetail` | パスキーのエラーコードに、失敗した段階を添える書式と、コードと段階への分け方。画面にどう並べるかは使う側が決める（eHagaki は `src/lib/passkeyErrorMessage.ts`） |
 | `logger` | ログの出し先の型 `LoginLogger`（`debug`、`warn`、`error`）。`console` がそのまま当てはまる |
-| `nip49` | NIP-49（ncryptsec）の判定、パラメーターの読み取り、暗号化と復号の `Nip49Codec`。保存した値や貼り付けた値を解くときは `decryptNcryptsec(codec, …)` を使う（形式とコストの上限を scrypt の前に確かめる）。`Nip49Codec.decrypt` は codec を作る側が実装するもの。`createInlineNip49Codec` は同じスレッドで scrypt を動かし、その `decrypt` もコストが上限（`NIP49_MAX_LOG_N`）を超える値を拒む。鍵の扱いを表す byte は `NIP49_KEY_SECURITY_BYTE_INSECURE`（平文で表示、貼り付け、保存したことがある鍵）、`_SECURE`（このクライアントのメモリの外で平文になったことがない鍵）、`_UNKNOWN`（わからない）から選ぶ |
+| `nip49` | NIP-49（ncryptsec）の判定、パラメーターの読み取り、暗号化と復号の `Nip49Codec`。保存した値や貼り付けた値を解くときは `decryptNcryptsec(codec, …)` を使う（形式とコストの上限を scrypt の前に確かめる）。`Nip49Codec.decrypt` は codec を作る側が実装するもの。`createInlineNip49Codec` は同じスレッドで scrypt を動かし、その `decrypt` もコストが上限（`options.maxLogN`。既定は `NIP49_MAX_LOG_N`。`decryptNcryptsec` は自分の上限を渡す）を超える値を拒む。鍵の扱いを表す byte は `NIP49_KEY_SECURITY_BYTE_INSECURE`（平文で表示、貼り付け、保存したことがある鍵）、`_SECURE`（このクライアントのメモリの外で平文になったことがない鍵）、`_UNKNOWN`（わからない）から選ぶ |
 | `passkeyUnlock` | パスキー（WebAuthn PRF）で秘密鍵を包んで保存する仕組み。WebAuthn と WebCrypto は `PasskeyUnlockEnvironment` として渡す |
 | `passkeyUnlockStorage` | アカウントのパスキーの記録の読み書きと削除。書いたあと、消したあとに読み直して確かめ、消したときはパスキーの管理側に `forget` で知らせる。保存した鍵とパスキーの記録から、鍵の保存のしかた（平文、暗号化、パスキーだけ、保存しない）を決める `readSecretKeyStorageMode` と、解除に使う値も返す `readSavedSecretKey` |
 | `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す。ncryptsec は `saveEncryptedToStorage` で保存する（メモリ上の鍵は変えない） |
 | `storageKeys` | 秘密鍵、パスキーの記録、NIP-46 のセッションを保存する `localStorage` のキーを、使う側が決めた接頭辞から作る `createLoginStorageKeys` |
 | `nip07Types` | NIP-07 の型（`Nip07Extension`、`Nip07Host`、`Nip07AuthResult`）。`nip07-awaiter` を読まないので、型だけが要るモジュールはこちらを使う |
-| `nip07AuthService` | NIP-07（ブラウザ拡張機能）の `Nip07AuthService`。拡張機能の注入を `nip07-awaiter` で待ち、公開鍵（64 文字の 16 進数だけ）の読み取りと署名をする。`authenticate` の結果は成功（`pubkeyHex`、`pubkeyData`）と失敗（`error`）で形が違う。`getPublicKey` も同じ確認をした公開鍵を返すので、`providers.nip07` に渡すと署名者の公開鍵をセッションの公開鍵と比べられる（拡張機能そのもの、`window.nostr` を渡してもよい）。拡張機能を探す場所（ページでは `window`）を `Nip07Host` として渡す。どのオブジェクトでもよい |
+| `nip07AuthService` | NIP-07（ブラウザ拡張機能）の `Nip07AuthService`。拡張機能の注入を `nip07-awaiter` で待ち、公開鍵（64 文字の 16 進数だけ）の読み取りと署名をする。`authenticate` の結果は成功（`pubkeyHex`、`pubkeyData`）と失敗（`error`）で形が違う。`getPublicKey` も同じ確認をした公開鍵を返す（拡張機能が答えなければ既定で 10 秒で投げる）ので、`providers.nip07` に渡すと署名者の公開鍵をセッションの公開鍵と比べられる（拡張機能そのもの、`window.nostr` を渡してもよい）。拡張機能を探す場所（ページでは `window`）を `Nip07Host` として渡す。`nostr` を宣言していない `window` も渡せ、拡張機能そのものを渡すと型の誤りになる |
 | `nosskey/nosskeyService` | Nosskey（nosskey.app のパスキー署名）の `createNosskeyService`。承認の iframe（`nosskey-iframe`。最初の要求のときに読み込む）を開き、公開鍵の読み取りと署名を1件ずつ順に頼む。承認の取り消し（`dismissApproval`）、署名結果の検証、エラーの分類をする。画面はもたず、表示の状態は `onStateChange` などのコールバックで知らせる |
 | `nosskey/nosskeyErrors` | Nosskey のエラー `NosskeyError` とエラーコード。`message` は `nosskey.<コード>` で、画面側の翻訳のキーに使える |
 | `relayUrl` | 外部の入力のリレー URL の検証と正規化、サービス終了した relay の一覧 |

@@ -38,20 +38,24 @@ async function signNote(session: ReturnType<typeof create>) {
     return signer.signEvent({ kind: 1, content: "hello", tags: [], created_at: 1 });
 }
 
-/** A NIP-07 extension whose key reads can be held back. */
-function fakeNip07(key: Uint8Array) {
+/** A NIP-07 extension whose key reads can be held back, and whose key can be switched. */
+function fakeNip07(initialKey: Uint8Array) {
+    let key = initialKey;
     let hold: Promise<void> | null = null;
     const port = {
         isAvailable: vi.fn(() => true),
         waitForExtension: vi.fn(async () => true),
         authenticate: vi.fn(async () => {
             await hold;
-            return { success: true, pubkeyHex: getPublicKey(key) };
+            return { success: true as const, pubkeyHex: getPublicKey(key), pubkeyData: { hex: getPublicKey(key), npub: "", nprofile: "" } };
         }),
+        getPublicKey: vi.fn(async () => getPublicKey(key)),
         signEvent: vi.fn(async (template: EventTemplate) => finalizeEvent(template, key)),
     };
     return {
-        port: port as unknown as Nip07Port,
+        port: port satisfies Nip07Port,
+        /** The extension now holds another account, as after switching accounts in it. */
+        switchTo(next: Uint8Array) { key = next; },
         calls: port,
         holdNext() {
             const deferred = createDeferred<void>();
@@ -208,6 +212,20 @@ describe("createLoginSession", () => {
     it("refuses password storage without a NIP-49 codec", async () => {
         const session = create(new MockStorage(), { nsec: {} });
         await expect(session.loginWithNsec(account().nsec, "encrypted", PASSWORD)).resolves.toEqual({ ok: false, error: "nip49_unsupported" });
+    });
+
+    it("refuses to sign when the extension now holds another account", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const nip07 = fakeNip07(user.key);
+        const session = create(storage, { nip07: { service: nip07.port } });
+        await expect(session.loginWithNip07()).resolves.toMatchObject({ ok: true });
+        const signer = await session.createAuthService().getEventSigner(user.pubkey);
+        await expect(signer.getPublicKey()).resolves.toBe(user.pubkey);
+
+        nip07.switchTo(account().key);
+        await expect(signer.getPublicKey()).rejects.toThrow("Authentication required");
+        await expect(signNote(session)).rejects.toThrow();
     });
 
     it("drops a restore that a login overtook while it waited for the extension", async () => {

@@ -197,14 +197,14 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ### 署名者と方式ごとの部品
 
-7. ~~**Nosskey の署名者がセッションを確かめない**~~：直した。`resolveSessionSigner` は、Nosskey の署名者に渡す `isActive` で、`getCurrentAuth` の今のセッションが始めたときと同じか（ログイン中か、方式、公開鍵、Nosskey の世代）も確かめる。ログアウトや切り替えのあとに待っていた署名は、パッケージの側で止まる。eHagaki（`nosskeySignerForSession`）とセッション管理の層が自分でしている `isSameAuthSession` の確認は、そのまま残している。
+7. ~~**Nosskey の署名者がセッションを確かめない**~~：直した。`resolveSessionSigner` は、Nosskey の署名者に渡す `isActive` で、`getCurrentAuth` の今のセッションが始めたときと同じかも確かめる（`isSameAuthSession`。Nosskey の世代があれば、ログイン中か、方式、公開鍵、世代で比べ、なければ同じスナップショットかで比べるので、ログアウトして同じアカウントで入り直したときも止まる）。ログアウトや切り替えのあとに待っていた署名は、パッケージの側で止まる。eHagaki（`nosskeySignerForSession`）とセッション管理の層が自分でしている `isSameAuthSession` の確認は、そのまま残している。
 8. ~~**NIP-07 の部品の形**~~：直した。
-   - `Nip07Host` は `object` にした。`nostr` を宣言していない `window` もそのまま渡せる。
-   - `Nip07AuthService` に `getPublicKey` を足した。`authenticate` と同じく 64 文字の 16 進数かを確かめて小文字で返し、そうでなければ投げる。署名者として渡すと、`NostrAuthService` が署名者の公開鍵をセッションの公開鍵と比べられる。
+   - `Nip07Host` は `object & { nostr?: unknown; getPublicKey?: never; signEvent?: never }` にした。`nostr` を宣言していない `window` もそのまま渡せ、`window` の代わりに拡張機能そのもの（`window.nostr`）を渡すと型の誤りになる。
+   - `Nip07AuthService` に `getPublicKey` を足した。`authenticate` と同じく 64 文字の 16 進数かを確かめて小文字で返し、そうでなければ投げる。署名のときに呼ばれるので、拡張機能が答えなければ `NIP07_GET_PUBLIC_KEY_TIMEOUT_MS`（10 秒。`timeoutMs` で変えられる）で投げる。署名者として渡すと、`NostrAuthService` が署名者の公開鍵をセッションの公開鍵と比べられる。
    - `providers.nip07` には、拡張機能そのもの（`window.nostr`）でも `Nip07AuthService` でもよい。公開鍵を確かめる後者を勧める（README）。セッション管理の層は `Nip07AuthService` を渡し、`Nip07Port` に `getPublicKey` を足した。eHagaki は今までどおり `window.nostr` を渡す。
    - `Nip07AuthResult` は、成功（`pubkeyHex`、`pubkeyData`）と失敗（`error`。`Nip07AuthError`）で形の違う型にした。
    - `waitForExtension` が見つけたものも `isNip07Extension` で確かめ、形が違えば見つからなかったとする。
-9. ~~**NIP-49 の解除の入口が 2 つある**~~：直した。`Nip49Codec.decrypt` は codec を作る側が実装するもので、保存した値を解くときは `decryptNcryptsec` を使う、と JSDoc と README に書いた。同梱の `createInlineNip49Codec` の `decrypt` も、コストが上限（`NIP49_MAX_LOG_N`。`maxLogN` で変えられる）を超える値を scrypt の前に拒む。どちらから解いても、重すぎる値は scrypt に届かない。eHagaki は前から `decryptNcryptsec` を同じ上限で使っているので、変わらない。`keySecurityByte` は、`NIP49_KEY_SECURITY_BYTE_SECURE`（0x01）と `_UNKNOWN`（0x02）の定数と、どれを選ぶかの説明を足した。引数は今までどおり必須。
+9. ~~**NIP-49 の解除の入口が 2 つある**~~：直した。`Nip49Codec.decrypt` は codec を作る側が実装するもので、保存した値を解くときは `decryptNcryptsec` を使う、と JSDoc と README に書いた。同梱の `createInlineNip49Codec` の `decrypt` も、コストが上限を超える値を scrypt の前に拒む。上限は `decrypt` の `options.maxLogN`（既定は `NIP49_MAX_LOG_N`）で、`decryptNcryptsec` は自分の上限をそこへ渡すので、上限を上げればそれが codec まで届く（eHagaki の Worker の codec も渡す）。どちらから解いても、重すぎる値は scrypt に届かない。0〜255 の整数でない上限は、確認が効かなくなるので `TypeError` で拒む。eHagaki は前から `decryptNcryptsec` を同じ上限で使っているので、変わらない。`keySecurityByte` は、`NIP49_KEY_SECURITY_BYTE_SECURE`（0x01）と `_UNKNOWN`（0x02）の定数と、どれを選ぶかの説明を足した。引数は今までどおり必須。
 10. ~~**Nosskey の `iframeUrl` を確かめない**~~：直した。既定のクライアントを使うとき、`createNosskeyService` は `iframeUrl` が `https:` でなければ `TypeError` で止まる。開発用に、この端末（`localhost` とそのサブドメイン、127.0.0.0/8、`::1`）の `http:` は許す。ユーザー名やパスワードを含む URL も拒む。自分の `createClient` を渡すときは、`iframeUrl` は使わないので確かめない。eHagaki は既定の `https://nosskey.app/#/iframe` を使う。
 
 ### NIP-46

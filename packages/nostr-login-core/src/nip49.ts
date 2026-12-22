@@ -37,6 +37,28 @@ export function isNip49PasswordLongEnough(password: string): boolean {
 
 export type Nip49KeySecurityByte = 0x00 | 0x01 | 0x02;
 
+/** Options for {@link Nip49Codec.decrypt}. */
+export interface Nip49DecryptOptions {
+    /**
+     * Highest cost to accept, as `decryptNcryptsec` checked it. A codec that
+     * checks the cost itself uses this limit. Default: `NIP49_MAX_LOG_N`.
+     */
+    maxLogN?: number;
+}
+
+/**
+ * The cost limit to use: `NIP49_MAX_LOG_N` when none is given. A limit that is
+ * not a whole number from 0 to 255 (the range of the cost byte) is a mistake
+ * that would turn the check off, so it throws.
+ */
+function readMaxLogN(maxLogN: number | undefined): number {
+    if (maxLogN === undefined) return NIP49_MAX_LOG_N;
+    if (!Number.isInteger(maxLogN) || maxLogN < 0 || maxLogN > 255) {
+        throw new TypeError("maxLogN must be a whole number from 0 to 255");
+    }
+    return maxLogN;
+}
+
 export interface Nip49EncryptOptions {
     logN: number;
     keySecurityByte: Nip49KeySecurityByte;
@@ -54,8 +76,11 @@ export interface Nip49EncryptOptions {
  */
 export interface Nip49Codec {
     encrypt(secretKey: Uint8Array, password: string, options: Nip49EncryptOptions): Promise<string>;
-    /** For implementations and {@link decryptNcryptsec}; callers use {@link decryptNcryptsec}. */
-    decrypt(ncryptsec: string, password: string): Promise<Uint8Array>;
+    /**
+     * For implementations and {@link decryptNcryptsec}; callers use
+     * {@link decryptNcryptsec}, which passes its cost limit in `options`.
+     */
+    decrypt(ncryptsec: string, password: string, options?: Nip49DecryptOptions): Promise<Uint8Array>;
 }
 
 export type Nip49ErrorCode =
@@ -155,21 +180,24 @@ export function readNcryptsecParams(
 
 /**
  * Decrypts an ncryptsec after checking its format and refusing a cost above
- * `maxLogN`, so a hostile or oversized value never reaches scrypt. This is
- * the way to unlock an ncryptsec; the codec may apply its own limit too
- * (`createInlineNip49Codec` refuses above `NIP49_MAX_LOG_N` by default).
+ * `maxLogN` (default `NIP49_MAX_LOG_N`), so a hostile or oversized value
+ * never reaches scrypt. This is the way to unlock an ncryptsec. The limit is
+ * passed on to the codec, so a codec that checks the cost too uses the same
+ * one. A `maxLogN` that is not a whole number from 0 to 255 throws a
+ * `TypeError`.
  */
 export async function decryptNcryptsec(
     codec: Nip49Codec,
     ncryptsec: string,
     password: string,
-    maxLogN = NIP49_MAX_LOG_N,
+    maxLogN?: number,
 ): Promise<Uint8Array> {
+    const limit = readMaxLogN(maxLogN);
     const params = readNcryptsecParams(ncryptsec);
     if (!params) throw new Nip49Error('invalid-ncryptsec');
-    if (params.logN > maxLogN) throw new Nip49Error('cost-too-high');
+    if (params.logN > limit) throw new Nip49Error('cost-too-high');
     try {
-        return await codec.decrypt(ncryptsec.trim(), password);
+        return await codec.decrypt(ncryptsec.trim(), password, { maxLogN: limit });
     } catch (error) {
         throw error instanceof Nip49Error ? error : new Nip49Error('codec-failed');
     }
@@ -180,12 +208,12 @@ export async function decryptNcryptsec(
  * that thread for about a second at the default cost, so the app runs this
  * inside a worker and uses it directly only where workers are unavailable.
  *
- * Its `decrypt` refuses a malformed value and a cost above `maxLogN` (default
- * `NIP49_MAX_LOG_N`) itself, so a direct call is as safe as
- * {@link decryptNcryptsec}.
+ * Its `decrypt` refuses a malformed value and a cost above the limit itself
+ * (`options.maxLogN`, default `NIP49_MAX_LOG_N`), so a direct call is as
+ * safe as {@link decryptNcryptsec}, and a higher limit given to
+ * {@link decryptNcryptsec} reaches it.
  */
-export function createInlineNip49Codec(options: { maxLogN?: number } = {}): Nip49Codec {
-    const maxLogN = options.maxLogN ?? NIP49_MAX_LOG_N;
+export function createInlineNip49Codec(): Nip49Codec {
     // scrypt is large, so it loads only when a key is encrypted or decrypted.
     const loadNip49 = () => import('nostr-tools/nip49').catch(() => {
         throw new Nip49Error('codec-failed');
@@ -199,7 +227,8 @@ export function createInlineNip49Codec(options: { maxLogN?: number } = {}): Nip4
                 throw new Nip49Error('codec-failed');
             }
         },
-        async decrypt(ncryptsec, password) {
+        async decrypt(ncryptsec, password, options = {}) {
+            const maxLogN = readMaxLogN(options.maxLogN);
             const params = readNcryptsecParams(ncryptsec);
             if (!params) throw new Nip49Error('invalid-ncryptsec');
             if (params.logN > maxLogN) throw new Nip49Error('cost-too-high');

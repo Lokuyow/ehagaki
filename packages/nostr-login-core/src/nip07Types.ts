@@ -15,15 +15,16 @@ export interface Nip07Extension {
 
 /**
  * Where the NIP-07 extension is injected: the browser's `window` in a page.
- * Any object fits; its `nostr` property is read as the extension. (A type with
- * only an optional `nostr` would make TypeScript refuse a `window` whose type
- * does not declare `nostr`.)
+ * Its `nostr` property is read as the extension. A `window` whose type does
+ * not declare `nostr` fits (the `object &` keeps TypeScript from refusing it
+ * as a "weak type"), while the extension itself does not: passing
+ * `window.nostr` in place of `window` is a type error.
  *
  * Only the check when the service is constructed reads it. The default
  * `waitForExtension` waits through `nip07-awaiter`, which watches the
  * browser's `window.nostr`; pass `waitNostrFn` to wait somewhere else.
  */
-export type Nip07Host = object;
+export type Nip07Host = object & { nostr?: unknown; getPublicKey?: never; signEvent?: never };
 
 /** Why reading the account from the extension failed. */
 export type Nip07AuthError =

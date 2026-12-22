@@ -1,5 +1,6 @@
 import type { EventTemplate } from "nostr-tools";
 import type { SessionAuthSnapshot } from "./session";
+import { isSameAuthSession } from "./sessionLiveness";
 
 /**
  * Picks the signer for the current login, the one rule shared by posting,
@@ -15,7 +16,9 @@ import type { SessionAuthSnapshot } from "./session";
  *   is still current.
  * - Parent-client, Nosskey and stored-key logins use their provider's signer.
  *   The Nosskey provider gets an `isActive` that is also false once the live
- *   session is no longer the one the operation started with.
+ *   session is no longer the one the operation started with
+ *   (`isSameAuthSession`: by its Nosskey generation, or else the same
+ *   snapshot).
  *
  * Only a provider that returns a promise (the NIP-46 remote signer lookup)
  * makes the result a promise. Every other login resolves synchronously, so a
@@ -142,16 +145,12 @@ export function resolveSessionSigner(
         case "nosskey": {
             // The Nosskey signer asks `isActive` before each request, so a
             // logout or an account switch stops a signature still waiting.
-            const isSameNosskeySession = () => {
-                const current = params.getCurrentAuth();
-                return current.isAuthenticated
-                    && current.type === "nosskey"
-                    && current.pubkey === pubkey
-                    && (auth.nosskeySessionGeneration === undefined
-                        || current.nosskeySessionGeneration === auth.nosskeySessionGeneration);
-            };
+            // With a Nosskey generation, the same account in the same session
+            // (a metadata update gives a new object); without one, the same
+            // snapshot, so logging out and back in to the account stops it too.
+            const isSameSession = () => isSameAuthSession(params.getCurrentAuth(), auth);
             return bindSigner(
-                providers.nosskey?.(auth, () => isSameNosskeySession() && isActive()),
+                providers.nosskey?.(auth, () => isSameSession() && isActive()),
                 "nosskey",
                 pubkey,
                 "nosskey_signer_not_available",

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { Nip07AuthService, type Nip07Host } from '../src/nip07AuthService';
+import { NIP07_GET_PUBLIC_KEY_TIMEOUT_MS, Nip07AuthService, type Nip07Host } from '../src/nip07AuthService';
 import { createMockConsole, type MockConsole } from './support';
 
 // nip07-awaiterをモック（waitNostrFn を渡さないテストで注入を待たない）
@@ -183,6 +183,22 @@ describe('Nip07AuthService', () => {
             await expect(createService(pubkey).getPublicKey()).rejects.toThrow(error);
         });
 
+        it('拡張機能が答えなければ既定の時間で投げ、時間は変えられる', async () => {
+            vi.useFakeTimers();
+            const service = new Nip07AuthService(
+                createMockWindow({ getPublicKey: vi.fn(() => new Promise(() => { })), signEvent: vi.fn() }),
+                mockConsole,
+            );
+
+            const waiting = expect(service.getPublicKey()).rejects.toThrow('nip07_identity_read_timeout');
+            await vi.advanceTimersByTimeAsync(NIP07_GET_PUBLIC_KEY_TIMEOUT_MS);
+            await waiting;
+
+            const short = expect(service.getPublicKey({ timeoutMs: 50 })).rejects.toThrow('nip07_identity_read_timeout');
+            await vi.advanceTimersByTimeAsync(50);
+            await short;
+        });
+
         it('拡張機能がなければ投げる', async () => {
             await expect(new Nip07AuthService(createMockWindow(), mockConsole).getPublicKey())
                 .rejects.toThrow('nip07_not_available');
@@ -196,6 +212,14 @@ describe('Nip07AuthService', () => {
             interface WindowWithoutNostr { document: object; location: object }
             const host: WindowWithoutNostr = { document: {}, location: {} };
             expect(new Nip07AuthService(host, mockConsole).isAvailable()).toBe(false);
+        });
+
+        it('window の代わりに拡張機能そのものを渡すと型の誤りになる', () => {
+            const extension = { getPublicKey: vi.fn(), signEvent: vi.fn() };
+            // @ts-expect-error The extension is `window.nostr`, not the host it is injected into.
+            const host: Nip07Host = extension;
+            expect(new Nip07AuthService(host, mockConsole).isAvailable()).toBe(false);
+            expect(new Nip07AuthService({ nostr: extension }, mockConsole).isAvailable()).toBe(true);
         });
     });
 
