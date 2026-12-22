@@ -9,6 +9,13 @@ export const NIP46_ERROR_MESSAGES = {
     bunkerUrlNoRelays: 'No relays specified in bunker URL',
     userPubkeyUnresolved: 'Failed to resolve user public key after connect',
     signerClosed: 'NIP-46 signer connection was closed',
+    bunkerNoResponse:
+        'Bunker did not respond. The relay is connected but the remote signer may be offline or the secret may have expired.',
+    publicKeyTimeout: 'Timed out waiting for get_public_key response',
+    signEventFallbackTimeout: 'Timed out waiting for sign_event pubkey fallback response',
+    userPubkeyInvalid: 'Remote signer returned an invalid user public key',
+    userPubkeyMismatch: 'Remote signer returned an unexpected user public key',
+    authChallenge: 'Remote signer requested authentication during automatic identity verification',
     clientKeyInvalid: 'Invalid NIP-46 client key',
     clientKeyProtectionUnavailable: 'NIP-46 client key protection is not set up in this browser',
     nostrConnectRelayRequired: 'At least one public wss relay is required for nostrconnect',

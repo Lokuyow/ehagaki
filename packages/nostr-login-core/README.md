@@ -53,7 +53,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `nip46/relayUrls` | nostrconnect のリレーの絞り込み `sanitizeNip46NostrConnectRelays` と、リモートサイナーが選んだリレーの確認 `normalizeSupportedNip46FinalRelay` |
 | `nip46/signerAdapter` | rx-nostr の署名者として使う `Nip46SignerAdapter`（`Nip46Service.getSigner()` が返す） |
 | `nip46/clientKeyProtection` | 保存するクライアント鍵の守り方 `createBrowserClientKeyProtection`（ブラウザの IndexedDB と WebCrypto）と `createDeviceBoundClientKeyProtection` |
-| `nip46ErrorMessages` | NIP-46 の失敗 `Nip46Error`。`code`（`Nip46ErrorCode`。`invalid_bunker_url`、`nostrconnect_timeout`、`cancelled`、`relay_connection_failed` など）で見分ける。`message` は前と同じ英語の文で、多くは `NIP46_ERROR_MESSAGES` の定数（`timeout` は待っていた要求ごとの文）。翻訳は `code` で見分ける。リモートサイナー自身が返したエラーは、そのまま渡す |
+| `nip46ErrorMessages` | NIP-46 の失敗 `Nip46Error`。`code`（`Nip46ErrorCode`。`invalid_bunker_url`、`nostrconnect_timeout`、`cancelled`、`relay_connection_failed` など）で見分ける。`message` は前と同じ英語の文で、多くは `NIP46_ERROR_MESSAGES` の定数（`timeout` は待っていた要求ごとの文）。翻訳するときは `code` で見分けられる（エラーを文字列でしか渡せない画面は、`NIP46_ERROR_MESSAGES` の文で見分けてもよい。eHagaki のログイン画面はそうしている）。リモートサイナー自身が返したエラーは、そのまま渡す |
 | `nostrAuthService` | セッションでの署名と NIP-98 の認可ヘッダー `NostrAuthService`。今のセッションと方式ごとの署名者の取得処理を `NostrAuthContext` として渡す。`signal` で中断でき、`expectedPubkey` で操作をアカウントに結び付ける |
 | `nip42` | NIP-42 AUTH に答える rx-nostr の `Authenticator` を作る `createNip42Authenticator` と、AUTH イベントが relay・challenge・公開鍵に結び付いているかの確認 `validateAuthEvent`（暗号署名の `id` / `sig` は確かめないので、別に検証する）。`waitForDemand` で、リレーが認証を求めるまで署名を待てる |
 

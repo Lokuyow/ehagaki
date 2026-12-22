@@ -589,7 +589,7 @@ export class Nip46Runtime {
                             authChallenge.promise,
                         ]),
                         timeoutMs,
-                        'Bunker did not respond. The relay is connected but the remote signer may be offline or the secret may have expired.',
+                        NIP46_ERROR_MESSAGES.bunkerNoResponse,
                     );
                     connectSucceeded = true;
 
@@ -618,7 +618,7 @@ export class Nip46Runtime {
                                     authChallenge.promise,
                                 ]),
                                 timeoutMs,
-                                'Timed out waiting for sign_event pubkey fallback response',
+                                NIP46_ERROR_MESSAGES.signEventFallbackTimeout,
                             ) as { pubkey?: unknown };
 
                             if (!isValidNip46UserPubkey(signedProbe.pubkey)) {

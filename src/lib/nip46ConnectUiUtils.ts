@@ -190,10 +190,18 @@ export function openNip46ConnectionUri(
     }
 }
 
-export type Nip46NostrConnectErrorDisplay =
-    | { kind: 'key'; key: string }
+/** How the login dialog shows a NIP-46 error (bunker:// or Nostr Connect). */
+export type Nip46ErrorDisplay =
+    | { kind: 'key'; key: string; values?: Record<string, string> }
     | { kind: 'hidden' }
     | { kind: 'raw'; message: string };
+
+/** What both login sections show for these; the English text is the package's message. */
+const NIP46_SHARED_ERROR_KEYS: ReadonlyArray<readonly [string, string]> = [
+    [NIP46_ERROR_MESSAGES.publicKeyTimeout, 'loginDialog.nip46_public_key_timeout'],
+    [NIP46_ERROR_MESSAGES.userPubkeyInvalid, 'loginDialog.nip46_user_pubkey_invalid'],
+    [NIP46_ERROR_MESSAGES.authChallenge, 'loginDialog.nip46_auth_challenge'],
+];
 
 // No longer thrown by nip46Service; kept so stale messages still read well.
 const LEGACY_CONNECTION_FAILED_MESSAGES = [
@@ -220,12 +228,13 @@ const NIP46_NOSTR_CONNECT_ERROR_KEYS = new Map<string, string>([
     [NIP46_ERROR_MESSAGES.finalRelayNoUsable, 'loginDialog.nostrconnect_no_usable_final_relay'],
     [NIP46_ERROR_MESSAGES.finalLocalRelayUnreachable, 'loginDialog.nostrconnect_local_final_relay_unreachable'],
     [NIP46_ERROR_MESSAGES.finalRelayVerificationFailed, 'loginDialog.nostrconnect_final_relay_verification_failed'],
+    ...NIP46_SHARED_ERROR_KEYS,
 ]);
 
 /** Maps a Nostr Connect error message to the login dialog's display. */
 export function resolveNip46NostrConnectErrorDisplay(
     errorMessage: string,
-): Nip46NostrConnectErrorDisplay {
+): Nip46ErrorDisplay {
     if (errorMessage === NIP46_ERROR_MESSAGES.nostrConnectCancelled) {
         return { kind: 'hidden' };
     }
@@ -234,4 +243,39 @@ export function resolveNip46NostrConnectErrorDisplay(
             ? 'loginDialog.nostrconnect_connection_failed'
             : undefined);
     return key ? { kind: 'key', key } : { kind: 'raw', message: errorMessage };
+}
+
+const NIP46_BUNKER_ERROR_KEYS = new Map<string, string>([
+    [NIP46_ERROR_MESSAGES.invalidBunkerUrl, 'loginDialog.bunker_invalid'],
+    [NIP46_ERROR_MESSAGES.bunkerUrlNoRelays, 'loginDialog.bunker_no_relays'],
+    [NIP46_ERROR_MESSAGES.userPubkeyUnresolved, 'loginDialog.bunker_user_pubkey_unresolved'],
+    [NIP46_ERROR_MESSAGES.bunkerNoResponse, 'loginDialog.nip46_signer_no_response'],
+    [NIP46_ERROR_MESSAGES.signEventFallbackTimeout, 'loginDialog.nip46_sign_event_fallback_timeout'],
+    ...NIP46_SHARED_ERROR_KEYS.filter(([message]) => message !== NIP46_ERROR_MESSAGES.publicKeyTimeout),
+    // After `connect` succeeded, which may have used up a one-time secret: the same URL may not work again.
+    [NIP46_ERROR_MESSAGES.publicKeyTimeout, 'loginDialog.bunker_public_key_timeout'],
+    ['nip46_connection_failed', 'loginDialog.bunker_connection_failed'],
+]);
+
+/**
+ * Maps a bunker:// login error message to the login dialog's display. Errors
+ * the remote signer returns itself pass through as they are.
+ */
+export function resolveNip46BunkerErrorDisplay(
+    errorMessage: string,
+): Nip46ErrorDisplay {
+    const key = NIP46_BUNKER_ERROR_KEYS.get(errorMessage);
+    if (key) {
+        return { kind: 'key', key };
+    }
+    const relayFailurePrefix = `${NIP46_RELAY_CONNECTION_FAILED_PREFIX}: `;
+    if (errorMessage.startsWith(relayFailurePrefix) && errorMessage.length > relayFailurePrefix.length) {
+        // The details name the relays and what went wrong, so they are kept as they are.
+        return {
+            kind: 'key',
+            key: 'loginDialog.bunker_relay_connection_failed',
+            values: { details: errorMessage.slice(relayFailurePrefix.length) },
+        };
+    }
+    return { kind: 'raw', message: errorMessage };
 }
