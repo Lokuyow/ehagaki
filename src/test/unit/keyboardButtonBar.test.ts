@@ -298,9 +298,28 @@ describe('KeyboardButtonBar', () => {
         expect(moreButton.getAttribute('aria-expanded')).toBe('true');
         screen.getByRole('menuitem', { name: 'アンケート' }).click();
         await tick();
-        expect(onOpenPollDialog).toHaveBeenCalledTimes(1);
+        expect(onOpenPollDialog).toHaveBeenCalledExactlyOnceWith(moreButton);
         expect(moreButton.getAttribute('aria-expanded')).toBe('false');
         expect(screen.queryByRole('menu')?.getAttribute('data-state') ?? 'closed').toBe('closed');
+    });
+
+    it('ファイル添付を選ぶと、メニューを閉じてその他ボタンへフォーカスを戻す', async () => {
+        const onUploadFile = vi.fn();
+        render(KeyboardButtonBarWithProvider, {
+            props: { hasPostingCapability: true, fileAttachmentAvailable: true, onUploadFile },
+        });
+        const moreButton = screen.getByRole('button', { name: 'その他' });
+        moreButton.focus();
+        moreButton.click();
+        await tick();
+        const item = screen.getByRole('menuitem', { name: 'ファイル添付' });
+        item.focus();
+        expect(document.activeElement).toBe(item);
+
+        item.click();
+
+        expect(onUploadFile).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => expect(document.activeElement).toBe(moreButton));
     });
 
     it('一部のメニュー項目だけが無効な場合はメニューを開けて該当項目だけを無効化する', async () => {

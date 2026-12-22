@@ -122,8 +122,12 @@ test("splits visual media picker and rightmost more menu with attach file and po
     expect(await attachmentChooser.element().getAttribute("data-file-picker")).toBe("attachment");
     expect(await attachmentChooser.element().getAttribute("accept")).toBe("image/*,video/*,audio/*,.avif");
     await expect(menu).toBeHidden();
+    // Focus returns to the trigger without popping up its tooltip.
+    const moreTooltip = page.locator(".tooltip-content", { hasText: "その他の操作" });
+    await expect(moreButton).toBeFocused();
+    await expect(moreTooltip).toHaveCount(0);
 
-    // "アンケート" opens the poll dialog and closes the menu.
+    // "アンケート" opens the poll dialog and closes the menu; closing the dialog returns focus.
     await moreButton.click();
     await expect(menu).toBeVisible();
     await menu.getByRole("menuitem", { name: "アンケート" }).click();
@@ -132,9 +136,19 @@ test("splits visual media picker and rightmost more menu with attach file and po
     await expect(pollDialog).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(pollDialog).toBeHidden();
+    await expect(moreButton).toBeFocused();
+    await expect(moreTooltip).toHaveCount(0);
+
+    // The same path from the keyboard returns focus as well.
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeVisible();
+    await pollItem.press("Enter");
+    await expect(pollDialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(pollDialog).toBeHidden();
+    await expect(moreButton).toBeFocused();
 
     // Keyboard open with Enter and close with Escape restores focus to trigger.
-    await moreButton.focus();
     await page.keyboard.press("Enter");
     await expect(menu).toBeVisible();
     await page.keyboard.press("Escape");

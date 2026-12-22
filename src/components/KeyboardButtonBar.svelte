@@ -33,7 +33,8 @@
         pollAvailable?: boolean;
         /** 投稿できない状態などでアンケートを作成できない場合 */
         pollDisabled?: boolean;
-        onOpenPollDialog?: () => void;
+        /** trigger はダイアログを閉じたあとにフォーカスを戻すボタン */
+        onOpenPollDialog?: (trigger: HTMLElement | null) => void;
     }
 
     interface TooltipButtonConfig {
@@ -91,7 +92,10 @@
     );
     let moreMenuOpen = $state(false);
     let moreMenuTooltipOpen = $state(false);
+    let moreMenuButton = $state<HTMLElement | null>(null);
     let suppressMenuCloseAutoFocus = false;
+    // 項目を選んだあとフォーカスだけがボタンへ戻るときは、操作していないツールチップを出さない
+    let skipTooltipOnFocusReturn = false;
 
     $effect(() => {
         if (moreMenuDisabled && moreMenuOpen) {
@@ -396,6 +400,7 @@
                             if (v) {
                                 moreMenuTooltipOpen = false;
                                 suppressMenuCloseAutoFocus = false;
+                                skipTooltipOnFocusReturn = false;
                             }
                         }
                     }
@@ -406,6 +411,10 @@
                         bind:open={
                             () => moreMenuTooltipOpen && !moreMenuOpen,
                             (v) => {
+                                if (v && skipTooltipOnFocusReturn) {
+                                    skipTooltipOnFocusReturn = false;
+                                    return;
+                                }
                                 moreMenuTooltipOpen = v && !moreMenuOpen;
                             }
                         }
@@ -419,6 +428,7 @@
                                     ...restTooltipProps
                                 } = tooltipProps}
                                 <DropdownMenu.Trigger
+                                    bind:ref={moreMenuButton}
                                     {...restTooltipProps}
                                     disabled={moreMenuDisabled}
                                 >
@@ -518,7 +528,7 @@
                                         class="keyboard-more-menu-item"
                                         disabled={effectiveFileAttachmentDisabled}
                                         onSelect={() => {
-                                            suppressMenuCloseAutoFocus = true;
+                                            skipTooltipOnFocusReturn = true;
                                             onUploadFile?.();
                                         }}
                                     >
@@ -534,8 +544,10 @@
                                         class="keyboard-more-menu-item"
                                         disabled={pollDisabled}
                                         onSelect={() => {
+                                            // 開くダイアログとフォーカスを取り合わないよう、戻すのはダイアログに任せる
                                             suppressMenuCloseAutoFocus = true;
-                                            onOpenPollDialog?.();
+                                            skipTooltipOnFocusReturn = true;
+                                            onOpenPollDialog?.(moreMenuButton);
                                         }}
                                     >
                                         <span

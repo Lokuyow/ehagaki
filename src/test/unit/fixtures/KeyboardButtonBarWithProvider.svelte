@@ -13,7 +13,7 @@
         pollDisabled?: boolean;
         onUploadImage?: () => void;
         onUploadFile?: () => void;
-        onOpenPollDialog?: () => void;
+        onOpenPollDialog?: (trigger: HTMLElement | null) => void;
     }
 
     let {

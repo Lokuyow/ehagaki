@@ -31,7 +31,7 @@ for (const reaction of [false, true]) for (const input of ['picker', 'paste', 'd
             await expect(page.locator('input[type=file]')).not.toHaveAttribute('multiple');
         }
         if (input === 'picker') {
-            await page.locator('input[type=file]').setInputFiles({ name: 'animation.webp', mimeType: 'image/webp', buffer: webp });
+            await page.locator('input[type=file][data-file-picker="media"]').setInputFiles({ name: 'animation.webp', mimeType: 'image/webp', buffer: webp });
         } else {
             await editor.evaluate((element, { bytes, input }) => {
                 const transfer = new DataTransfer();
