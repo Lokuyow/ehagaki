@@ -14,13 +14,13 @@ export const NIP46_DEFAULT_PERMISSIONS = Object.freeze(['get_public_key'] as con
  * Checks a client's NIP-46 permission list (`get_public_key`,
  * `sign_event:<kind>`, ...) and returns a copy without repeats. Each entry
  * goes into the comma-separated `connect` parameter and the nostrconnect://
- * URI, so a blank entry or one with a comma or whitespace throws a
- * `TypeError`.
+ * URI, so an empty list, a blank entry or one with a comma or whitespace
+ * throws a `TypeError` (leave `permissions` out for the default).
  */
 export function readNip46Permissions(permissions: readonly string[] | undefined): readonly string[] {
     if (permissions === undefined) return NIP46_DEFAULT_PERMISSIONS;
-    if (!Array.isArray(permissions)) {
-        throw new TypeError('Nip46Service: permissions must be an array of strings');
+    if (!Array.isArray(permissions) || permissions.length === 0) {
+        throw new TypeError('Nip46Service: permissions must be a non-empty array of strings');
     }
     for (const permission of permissions) {
         if (typeof permission !== 'string' || !/^[^\s,]+$/.test(permission)) {

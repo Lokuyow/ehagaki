@@ -277,6 +277,19 @@ describe("device-bound client key protection", () => {
         await expect(createProtection(databaseName, "one:nip46-client-key:v1").unseal(sealed)).resolves.toBe(CLIENT_KEY);
     });
 
+    it("fails with client_key_protection_unavailable when this browser has no sealing key yet", async () => {
+        const sealed = await createProtection().seal(CLIENT_KEY);
+
+        await expect(createProtection().unseal(sealed)).rejects.toMatchObject({
+            code: "client_key_protection_unavailable",
+            message: "NIP-46 client key protection is not set up in this browser",
+        });
+    });
+
+    it("refuses to seal a client key that is not 32 bytes, with client_key_invalid", async () => {
+        await expect(createProtection().seal("ab".repeat(31))).rejects.toMatchObject({ code: "client_key_invalid" });
+    });
+
     it("does not open a key sealed under another database name, which has its own sealing key", async () => {
         const sealed = await createProtection().seal(CLIENT_KEY);
         const other = createProtection();

@@ -138,7 +138,14 @@ describe('resolveNip46NostrConnectErrorDisplay', () => {
             }
             // Not Nostr Connect failures: the bunker section maps the URL error itself, and the
             // others were shown as they are before they had constants, so they stay that way.
-            if (['invalidBunkerUrl', 'bunkerUrlNoRelays', 'userPubkeyUnresolved', 'signerClosed'].includes(name)) {
+            if ([
+                'invalidBunkerUrl',
+                'bunkerUrlNoRelays',
+                'userPubkeyUnresolved',
+                'signerClosed',
+                'clientKeyInvalid',
+                'clientKeyProtectionUnavailable',
+            ].includes(name)) {
                 expect(display).toEqual({ kind: 'raw', message });
                 continue;
             }

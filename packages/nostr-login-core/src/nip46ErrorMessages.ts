@@ -9,6 +9,8 @@ export const NIP46_ERROR_MESSAGES = {
     bunkerUrlNoRelays: 'No relays specified in bunker URL',
     userPubkeyUnresolved: 'Failed to resolve user public key after connect',
     signerClosed: 'NIP-46 signer connection was closed',
+    clientKeyInvalid: 'Invalid NIP-46 client key',
+    clientKeyProtectionUnavailable: 'NIP-46 client key protection is not set up in this browser',
     nostrConnectRelayRequired: 'At least one public wss relay is required for nostrconnect',
     nostrConnectTimeout: 'Nostr Connect timed out before the remote signer connected',
     nostrConnectCancelled: 'Nostr Connect connection was cancelled',
@@ -55,6 +57,10 @@ export type Nip46ErrorCode =
     | 'identity_mismatch'
     /** The signer asked for authentication while a saved session was being checked without the user. */
     | 'identity_auth_challenge'
+    /** A NIP-46 client key to seal or one just unsealed is not 32 bytes. */
+    | 'client_key_invalid'
+    /** This browser has no key to unseal a saved client key with. */
+    | 'client_key_protection_unavailable'
     /** The signer this adapter used was closed or replaced. */
     | 'signer_closed'
     /** The signer did not answer a request in time. */
@@ -68,6 +74,7 @@ export class Nip46Error extends Error {
         options?: ErrorOptions,
     ) {
         super(message, options);
+        this.name = 'Nip46Error';
     }
 }
 

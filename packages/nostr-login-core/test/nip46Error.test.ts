@@ -12,6 +12,7 @@ describe('Nip46Error', () => {
         const error = new Nip46Error('timeout', 'Timed out', { cause });
 
         expect(error).toBeInstanceOf(Error);
+        expect(error.name).toBe('Nip46Error');
         expect(error.code).toBe('timeout');
         expect(error.message).toBe('Timed out');
         expect(error.cause).toBe(cause);

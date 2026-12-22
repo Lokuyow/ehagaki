@@ -878,6 +878,11 @@ describe('Nip46Service', () => {
         });
 
         it('対話的な初回接続ではget_public_key permission拒否時だけ検証済みsign_eventをfallbackに使う', async () => {
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                permissions: ['get_public_key', 'sign_event:1'],
+            });
             const { parseBunkerInput, BunkerSigner } = await import('nostr-tools/nip46');
             const mockBp = {
                 pubkey: 'a'.repeat(64),
@@ -907,6 +912,11 @@ describe('Nip46Service', () => {
         });
 
         it('get_public_keyとsign_eventが拒否された初回接続はremote signer pubkeyへfallbackしない', async () => {
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                permissions: ['get_public_key', 'sign_event:1'],
+            });
             const { parseBunkerInput, BunkerSigner } = await import('nostr-tools/nip46');
             const mockBp = {
                 pubkey: 'a'.repeat(64),
@@ -933,6 +943,28 @@ describe('Nip46Service', () => {
             expect(candidate.close).toHaveBeenCalledOnce();
             expect(service.getUserPubkey()).toBeNull();
             expect(service.getSigner()).toBeNull();
+        });
+
+        it('sign_event:1 を求めていなければ、get_public_key を断られても kind 1 の署名で確かめない', async () => {
+            const { parseBunkerInput, BunkerSigner } = await import('nostr-tools/nip46');
+            const mockBp = { pubkey: 'a'.repeat(64), relays: ['wss://relay.example.com'], secret: null };
+            (parseBunkerInput as any).mockResolvedValue(mockBp);
+            const candidate = {
+                sendRequest: vi.fn().mockImplementation((method: string) =>
+                    method === 'connect'
+                        ? Promise.resolve('ack')
+                        : Promise.reject(new Error('permission denied')),
+                ),
+                signEvent: vi.fn().mockResolvedValue({ pubkey: TEST_USER_PUBKEY }),
+                getPublicKey: vi.fn(),
+                bp: mockBp,
+                close: vi.fn().mockResolvedValue(undefined),
+            };
+            (BunkerSigner.fromBunker as any).mockReturnValue(candidate);
+
+            await expect(service.connect(`bunker://${mockBp.pubkey}`)).rejects.toThrow('permission denied');
+            expect(candidate.signEvent).not.toHaveBeenCalled();
+            expect(service.getUserPubkey()).toBeNull();
         });
 
         it('relaysが空の場合エラー', async () => {
@@ -2600,6 +2632,7 @@ describe('Nip46Service', () => {
 
         it.each([
             ['an array', 'get_public_key' as unknown as string[]],
+            ['a non-empty array', []],
             ['strings', [1] as unknown as string[]],
             ['non-empty strings', ['']],
             ['strings without commas', ['get_public_key,sign_event:1']],
