@@ -252,6 +252,8 @@ const NIP46_BUNKER_ERROR_KEYS = new Map<string, string>([
     [NIP46_ERROR_MESSAGES.bunkerNoResponse, 'loginDialog.nip46_signer_no_response'],
     [NIP46_ERROR_MESSAGES.signEventFallbackTimeout, 'loginDialog.nip46_sign_event_fallback_timeout'],
     ...NIP46_SHARED_ERROR_KEYS,
+    // After `connect` succeeded, which may have used up a one-time secret: the same URL may not work again.
+    [NIP46_ERROR_MESSAGES.publicKeyTimeout, 'loginDialog.bunker_public_key_timeout'],
     ['nip46_connection_failed', 'loginDialog.bunker_connection_failed'],
 ]);
 

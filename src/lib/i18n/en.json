@@ -326,6 +326,7 @@
     "bunker_relay_connection_failed": "Relay connection failed: {details}",
     "nip46_signer_no_response": "Bunker did not respond. The relay is connected but the remote signer may be offline or the secret may have expired.",
     "nip46_public_key_timeout": "Timed out waiting for get_public_key response",
+    "bunker_public_key_timeout": "Timed out waiting for get_public_key response",
     "nip46_sign_event_fallback_timeout": "Timed out waiting for sign_event pubkey fallback response",
     "nip46_user_pubkey_invalid": "Remote signer returned an invalid user public key",
     "nip46_auth_challenge": "Remote signer requested authentication during automatic identity verification",

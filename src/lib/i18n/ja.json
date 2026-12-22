@@ -326,6 +326,7 @@
     "bunker_relay_connection_failed": "リレーに接続できませんでした。bunker URLのリレーと、そのリレーが動いているかを確かめてください（詳細：{details}）",
     "nip46_signer_no_response": "リモートサイナーから応答がありません。リモートサイナーを開いて接続を承認するか、新しいbunker URLで接続し直してください",
     "nip46_public_key_timeout": "リモートサイナーから公開鍵が届きませんでした。リモートサイナーを開いて確かめてから、接続し直してください",
+    "bunker_public_key_timeout": "リモートサイナーから公開鍵が届きませんでした。新しいbunker URLで接続し直してください",
     "nip46_sign_event_fallback_timeout": "公開鍵を確かめるための署名が、リモートサイナーから届きませんでした。新しいbunker URLで接続し直してください",
     "nip46_user_pubkey_invalid": "リモートサイナーから受け取った公開鍵の形が正しくありません",
     "nip46_auth_challenge": "リモートサイナーがWebページでの承認を求めていますが、この画面からは開けません。リモートサイナーで先に承認してから接続し直すか、別のリモートサイナーを使ってください",

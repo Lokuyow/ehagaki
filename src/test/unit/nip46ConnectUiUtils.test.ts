@@ -223,6 +223,14 @@ describe('resolveNip46BunkerErrorDisplay', () => {
             .toEqual({ kind: 'key', key: 'loginDialog.bunker_invalid' });
     });
 
+    it('asks for a new bunker URL after a public key timeout, since connect may have used up the secret', async () => {
+        const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
+        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+
+        expect(resolveNip46BunkerErrorDisplay(NIP46_ERROR_MESSAGES.publicKeyTimeout))
+            .toEqual({ kind: 'key', key: 'loginDialog.bunker_public_key_timeout' });
+    });
+
     it('keeps the details of a relay connection failure', async () => {
         const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
         const { formatNip46RelayConnectionFailure } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
