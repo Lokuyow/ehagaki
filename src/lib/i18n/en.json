@@ -321,6 +321,8 @@
     "bunker_url_required": "Please enter a bunker URL",
     "bunker_invalid": "Invalid bunker URL",
     "bunker_connection_failed": "Connection failed",
+    "bunker_no_relays": "No relays specified in bunker URL",
+    "bunker_user_pubkey_unresolved": "Failed to resolve user public key after connect",
     "remote_signer_description": "Approve in a signer app such as Amber",
     "remote_signer_title": "Remote Signer",
     "nostrconnect_input_title": "Connect with QR Code or bunker://",

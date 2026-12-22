@@ -373,6 +373,30 @@ describe('LoginDialog', () => {
         expect(screen.queryByText(NIP46_ERROR_MESSAGES.invalidBunkerUrl)).toBeNull();
     });
 
+    it.each([
+        ['bunkerUrlNoRelays', 'ja', 'bunker URLにリレーが含まれていません'],
+        ['userPubkeyUnresolved', 'ja', '接続しましたが、公開鍵を受け取れませんでした'],
+        ['bunkerUrlNoRelays', 'en', 'No relays specified in bunker URL'],
+        ['userPubkeyUnresolved', 'en', 'Failed to resolve user public key after connect'],
+    ] as const)('bunker の %s のエラーを %s の画面の文で表示する', async (name, language, expected) => {
+        locale.set(language);
+        await waitLocale();
+        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const onNip46Login = vi.fn<() => Promise<string | undefined>>()
+            .mockResolvedValue(NIP46_ERROR_MESSAGES[name]);
+
+        render(LoginDialog, { props: { ...defaultProps, onNip46Login } });
+
+        await fireEvent.click(screen.getByText(language === 'ja' ? 'bunker:// を入力' : 'Enter bunker://'));
+        await waitFor(() => expect(screen.getByPlaceholderText('bunker://...')).toBeTruthy());
+        await fireEvent.input(screen.getByPlaceholderText('bunker://...'), {
+            target: { value: 'bunker://example?relay=wss://relay.example.com' },
+        });
+        await fireEvent.click(screen.getByText(language === 'ja' ? '接続' : 'Connect'));
+
+        expect(await screen.findByText(expected)).toBeTruthy();
+    });
+
     it('bunker URLクリア後に入力欄へフォーカスが戻る', async () => {
         render(LoginDialog, {
             props: defaultProps,

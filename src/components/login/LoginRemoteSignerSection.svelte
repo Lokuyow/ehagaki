@@ -227,6 +227,10 @@
         switch (errorMessage) {
             case NIP46_ERROR_MESSAGES.invalidBunkerUrl:
                 return $_("loginDialog.bunker_invalid");
+            case NIP46_ERROR_MESSAGES.bunkerUrlNoRelays:
+                return $_("loginDialog.bunker_no_relays");
+            case NIP46_ERROR_MESSAGES.userPubkeyUnresolved:
+                return $_("loginDialog.bunker_user_pubkey_unresolved");
             case "nip46_connection_failed":
                 return $_("loginDialog.bunker_connection_failed");
             default:

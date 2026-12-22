@@ -321,6 +321,8 @@
     "bunker_url_required": "バンカーURLを入力してください",
     "bunker_invalid": "無効なbunker URLです",
     "bunker_connection_failed": "接続に失敗しました",
+    "bunker_no_relays": "bunker URLにリレーが含まれていません",
+    "bunker_user_pubkey_unresolved": "接続しましたが、公開鍵を受け取れませんでした",
     "remote_signer_description": "Amber などの署名アプリで承認します",
     "remote_signer_title": "リモートサイナー",
     "nostrconnect_input_title": "QRコードまたは bunker:// で接続",
