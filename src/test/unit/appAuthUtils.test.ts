@@ -269,6 +269,15 @@ describe('runNip07Login superseded', () => {
 });
 
 describe('runNip46Login', () => {
+    it('例外が届いたら、例外の英語の文ではなく翻訳できる値を返す', async () => {
+        await expect(runNip46Login({
+            authenticateWithNip46: vi.fn().mockRejectedValue(new Error('internal detail')),
+            handlePostAuth: vi.fn(),
+            setLoading: vi.fn(),
+            console: { error: vi.fn() },
+        }, 'bunker://example')).resolves.toBe('nip46_connection_failed');
+    });
+
     it('成功時は後続処理を呼ぶ', async () => {
         const authenticateWithNip46 = vi.fn().mockResolvedValue({
             success: true,

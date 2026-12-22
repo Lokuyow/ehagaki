@@ -635,7 +635,9 @@ export class Nip46Runtime {
                     break;
                 } catch (error) {
                     connectError = error;
-                    if (connectSucceeded) {
+                    // A signer that does not answer will not answer another
+                    // parameter form either; each would cost a full timeout.
+                    if (connectSucceeded || (error instanceof Nip46Error && error.code === 'timeout')) {
                         break;
                     }
                 }

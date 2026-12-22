@@ -609,6 +609,46 @@ describe('AuthService.authenticateWithNip46', () => {
         expect(mockAccountManager.addAccount).toHaveBeenCalledWith(validPubkey, 'nip46');
     });
 
+    it.each([
+        ['bunker', (service: AuthService, pubkey: string) => service.authenticateWithNip46('bunker://' + pubkey)],
+        ['nostrconnect', (service: AuthService, pubkey: string) => service.finalizeNip46Authentication(pubkey)],
+    ])('%s の確定でアカウントを記録できないときは、接続と保存したセッションを捨てて失敗を返す', async (_name, login) => {
+        const pubkey = 'ab'.repeat(32);
+        const { nip46Service } = await import('../../lib/appNip46Service');
+        vi.mocked(nip46Service.connect).mockResolvedValue(pubkey);
+        vi.mocked(nip46Service.saveSession).mockImplementation(() => { });
+
+        const service = new AuthService(mockDependencies);
+        const mockAccountManager = createMockAccountManager();
+        mockAccountManager.addAccount.mockImplementation(() => {
+            throw new Error('The quota has been exceeded.');
+        });
+        service.setAccountManager(mockAccountManager as any);
+
+        await expect(login(service, pubkey)).resolves.toEqual({ success: false, error: 'nip46_connection_failed' });
+        expect(mockDependencies.setNip46Auth).not.toHaveBeenCalled();
+        expect(nip46Service.disconnect).toHaveBeenCalledOnce();
+        expect(nip46Service.clearSavedSession).toHaveBeenCalledWith(mockDependencies.localStorage, pubkey);
+    });
+
+    it('すでに NIP-46 のアカウントの確定に失敗したときは、保存したセッションを残す', async () => {
+        const pubkey = 'ab'.repeat(32);
+        const { nip46Service } = await import('../../lib/appNip46Service');
+        vi.mocked(nip46Service.saveSession).mockImplementation(() => { });
+
+        const service = new AuthService(mockDependencies);
+        const mockAccountManager = createMockAccountManager();
+        mockAccountManager.getAccountType.mockReturnValue('nip46');
+        mockAccountManager.addAccount.mockImplementation(() => {
+            throw new Error('The quota has been exceeded.');
+        });
+        service.setAccountManager(mockAccountManager as any);
+
+        await expect(service.finalizeNip46Authentication(pubkey))
+            .resolves.toEqual({ success: false, error: 'nip46_connection_failed' });
+        expect(nip46Service.clearSavedSession).not.toHaveBeenCalled();
+    });
+
     it('接続失敗でエラーを返す', async () => {
         const { nip46Service } = await import('../../lib/appNip46Service');
         const sentinel = 'Connection timeout with bunker secret';

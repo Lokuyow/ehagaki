@@ -421,6 +421,27 @@ describe('LoginDialog', () => {
         expect(await screen.findByText(expected)).toBeTruthy();
     });
 
+    it('bunker のエラーは、言語を切り替えると入力欄の検証メッセージと一緒に切り替わる', async () => {
+        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const onNip46Login = vi.fn<() => Promise<string | undefined>>()
+            .mockResolvedValue(NIP46_ERROR_MESSAGES.bunkerUrlNoRelays);
+
+        render(LoginDialog, { props: { ...defaultProps, onNip46Login } });
+
+        await fireEvent.click(screen.getByText('bunker:// を入力'));
+        await waitFor(() => expect(screen.getByPlaceholderText('bunker://...')).toBeTruthy());
+        const input = screen.getByPlaceholderText('bunker://...') as HTMLInputElement;
+        await fireEvent.input(input, { target: { value: 'bunker://example?relay=wss://relay.example.com' } });
+        await fireEvent.click(screen.getByText('接続'));
+        expect(await screen.findByText('bunker URLにリレーが含まれていません')).toBeTruthy();
+
+        locale.set('en');
+        await waitLocale();
+
+        expect(await screen.findByText('No relays specified in bunker URL')).toBeTruthy();
+        await waitFor(() => expect(input.validationMessage).toBe('No relays specified in bunker URL'));
+    });
+
     it('bunker URLクリア後に入力欄へフォーカスが戻る', async () => {
         render(LoginDialog, {
             props: defaultProps,

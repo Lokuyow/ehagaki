@@ -15,7 +15,7 @@ export const NIP46_ERROR_MESSAGES = {
     signEventFallbackTimeout: 'Timed out waiting for sign_event pubkey fallback response',
     userPubkeyInvalid: 'Remote signer returned an invalid user public key',
     userPubkeyMismatch: 'Remote signer returned an unexpected user public key',
-    authChallenge: 'Remote signer requested authentication during automatic identity verification',
+    authChallenge: 'Remote signer requested authentication, which is not supported here',
     clientKeyInvalid: 'Invalid NIP-46 client key',
     clientKeyProtectionUnavailable: 'NIP-46 client key protection is not set up in this browser',
     nostrConnectRelayRequired: 'At least one public wss relay is required for nostrconnect',
@@ -91,6 +91,18 @@ export const NIP46_RELAY_CONNECTION_FAILED_PREFIX = 'Relay connection failed';
 export function formatNip46RelayConnectionFailure(details: string): string {
     return `${NIP46_RELAY_CONNECTION_FAILED_PREFIX}: ${details}`;
 }
+
+/** The details when no relay is left to try. */
+export const NIP46_NO_REACHABLE_RELAYS_DETAILS = 'no reachable relays';
+
+/**
+ * How the advice about a local relay starts. It ends the details, after the
+ * per-relay failures, so clients with their own wording can cut it off.
+ */
+export const NIP46_LOCAL_RELAY_HINT_OPENINGS = {
+    standalone: 'The browser is attempting the local ws:// relay',
+    iframe: 'This page is running inside an iframe',
+} as const;
 
 /** A `relay_connection_failed` error with the given details. */
 export function createNip46RelayConnectionFailure(details: string): Nip46Error {

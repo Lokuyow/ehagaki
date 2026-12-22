@@ -2,7 +2,7 @@
  * NIP-46 relay transport: connecting the relay pool and negotiating the
  * final relays with the remote signer (`switch_relays`).
  */
-import { createNip46RelayConnectionFailure, Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
+import { createNip46RelayConnectionFailure, Nip46Error, NIP46_ERROR_MESSAGES, NIP46_NO_REACHABLE_RELAYS_DETAILS } from '../nip46ErrorMessages';
 import { BunkerSigner } from 'nostr-tools/nip46';
 import { SimplePool, useWebSocketImplementation } from 'nostr-tools/pool';
 import type { LoginLogger } from '../logger';
@@ -101,7 +101,7 @@ export async function createConnectedPoolReadyOnFirstReachable(
 ): Promise<{ pool: SimplePool; connectedRelays: string[] }> {
     const uniqueRelays = [...new Set(sanitizeNip46NostrConnectRelays(relays))];
     if (uniqueRelays.length === 0) {
-        throw createNip46RelayConnectionFailure('no reachable relays');
+        throw createNip46RelayConnectionFailure(NIP46_NO_REACHABLE_RELAYS_DETAILS);
     }
 
     const startedAt = Date.now();
@@ -144,7 +144,7 @@ export async function createConnectedPoolReadyOnFirstReachable(
         const hint = getRelayConnectionFailureHint(relays);
         const message = connectionErrors.length > 0
             ? connectionErrors.join('; ')
-            : 'no reachable relays';
+            : NIP46_NO_REACHABLE_RELAYS_DETAILS;
         rejectAllFailed?.(
             createNip46RelayConnectionFailure(hint ? `${message}. ${hint}` : message),
         );

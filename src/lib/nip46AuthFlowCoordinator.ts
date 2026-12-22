@@ -137,7 +137,11 @@ export function createNip46AuthFlowController(
     }
 
     resetPendingState();
-    if (authResult.success && authResult.pubkeyHex) {
+    if (!authResult.success) {
+      deps.state.setErrorMessage(authResult.error ?? "nip46_connection_failed");
+      return;
+    }
+    if (authResult.pubkeyHex) {
       await deps.onAuthenticated(authResult.pubkeyHex);
     }
   }
@@ -182,7 +186,7 @@ export function createNip46AuthFlowController(
         reason: 'unexpected',
       });
       resetPendingState({ preserveError: true });
-      const message = error instanceof Error ? error.message : "NIP-46 login failed";
+      const message = error instanceof Error ? error.message : "nip46_connection_failed";
       deps.state.setErrorMessage(message);
       return message;
     } finally {
