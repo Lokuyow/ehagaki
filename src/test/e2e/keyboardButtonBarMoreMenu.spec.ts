@@ -42,7 +42,7 @@ test("keeps the visible gaps around the toolbar icons balanced at narrow and max
     ]) {
         await page.setViewportSize({ width, height: 740 });
         const { left, right, overflow } = await page.evaluate(() => {
-            // Drawn width of the Material Symbols used here (about 27px), not the 32-36px icon box.
+            // Nominal drawn width the spacing is designed for; the menu icon itself is narrower (about 23px).
             const drawn = 27;
             const bar = document.querySelector(".footer-button-bar")!;
             const barRect = bar.getBoundingClientRect();
