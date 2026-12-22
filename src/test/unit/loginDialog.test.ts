@@ -378,7 +378,7 @@ describe('LoginDialog', () => {
         ['userPubkeyUnresolved', 'ja', '接続しましたが、公開鍵を受け取れませんでした'],
         ['bunkerUrlNoRelays', 'en', 'No relays specified in bunker URL'],
         ['userPubkeyUnresolved', 'en', 'Failed to resolve user public key after connect'],
-    ] as const)('bunker の %s のエラーを %s の画面の文で表示する', async (name, language, expected) => {
+    ] as const)('bunker の %s のエラーを %s の画面の文で表示する（英語の行は、英語の文が前と同じことだけを確かめる）', async (name, language, expected) => {
         locale.set(language);
         await waitLocale();
         const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
