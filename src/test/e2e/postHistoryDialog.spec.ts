@@ -2683,6 +2683,10 @@ test.describe('PostHistoryDialog Playwright', () => {
             )).toBe(true),
         ]);
         await scrollHistoryAwayFromTop(page);
+        // This scroll enters the older-page prefetch region. Let that page (the last
+        // 20 of 70 posts) land before measuring; otherwise a slow IndexedDB read can
+        // append it between the two measurements.
+        await expect(page.locator('.post-history-item')).toHaveCount(70);
         await waitForHistoryContainerHeightToSettle(page);
         await waitForIntersectionObserverSettle(page);
 

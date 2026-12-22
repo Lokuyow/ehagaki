@@ -55,7 +55,9 @@ test.describe("related history layout", () => {
         return page.locator(list).evaluate(async (root, row) => {
             const watched = root.querySelectorAll<HTMLElement>(row)[5];
             const offset = () => watched.getBoundingClientRect().top - root.getBoundingClientRect().top;
-            root.scrollTop += offset() - 12;
+            // WebKit truncates an assigned scrollTop to whole CSS pixels while Chromium
+            // rounds it. Round here so both engines park the row within half a pixel of 12.
+            root.scrollTop = Math.round(root.scrollTop + offset() - 12);
             await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
             const state = { start: offset(), offsets: [] as number[], active: true };
             Reflect.set(window, "relatedLayoutSamples", state);

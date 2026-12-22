@@ -42,6 +42,10 @@ async function setup(page: Page, options: {
     let includeFollowedProfile = true;
     const firstFollowListTime = Math.floor(Date.now() / 1_000) - 10;
     const recipientRelay = 'wss://mention-read.example/';
+    // One stored post, as a relay would hold it. A post signed per request would keep
+    // prepending rows and move the history list under the pointer.
+    const historyEvent = finalizeEvent({ kind: 1, created_at: Math.floor(Date.now() / 1000), tags: [],
+        content: 'Public history fixture' }, key);
     const pendingRelays: Array<() => void> = [];
     const pendingProfiles: Array<() => void> = [];
     const posts: Array<{ relay: string; event: NostrEvent }> = [];
@@ -136,7 +140,9 @@ async function setup(page: Page, options: {
                 else if (holdProfiles) pendingProfiles.push(send);
                 else send();
             } else if (options.publicKeyLogin && message[2]?.authors?.includes(owner) && message[2]?.kinds?.includes(1)) {
-                respond(subscription, finalizeEvent({ kind: 1, created_at: createdAt, tags: [], content: 'Public history fixture' }, key));
+                const { since = 0, until = Infinity } = message[2];
+                respond(subscription, historyEvent.created_at >= since && historyEvent.created_at <= until
+                    ? historyEvent : undefined);
             } else if (options.publicKeyLogin && message[2]?.['#p']?.includes(owner) && message[2]?.kinds?.includes(1)) {
                 respond(subscription, finalizeEvent({
                     kind: 1, created_at: createdAt, tags: [['p', owner]], content: 'Public notification fixture',

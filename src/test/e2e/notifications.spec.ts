@@ -18,13 +18,15 @@ async function renderThrough(dialog: Locator, expectedCount: number) {
     while (await dialog.locator('.notification-entry').count() < expectedCount) {
         const before = await dialog.locator('.notification-entry').count();
         if (before >= expectedCount) break;
+        // Crossing the 100-record local page reads 101 saved events one by one, which alone
+        // takes seconds in Playwright's WebKit on Windows (about 15ms per IndexedDB get).
         // Targets and images may still change the sentinel's position. Scroll
         // the actual root rather than waiting for that moving element to settle.
         await expect.poll(async () => {
             await dialog.locator('.dialog-content').evaluate(node => { node.scrollTop = node.scrollHeight; });
             const count = await dialog.locator('.notification-entry').count();
             return count > before || count >= expectedCount;
-        }).toBe(true);
+        }, { timeout: 20_000 }).toBe(true);
     }
 }
 /** Layout may still settle after scrolling (e.g. a clamped bottom offset), so measure only once it stops moving. */
@@ -1409,6 +1411,7 @@ for (const width of [360, 280]) test(`stages cached notification cards and retai
 });
 
 for (const width of [360, 280]) test(`scrolling loads only saved notification pages at ${width}px`, async ({ page }) => {
+    test.setTimeout(60_000);
     await page.setViewportSize({ width: 360, height: 844 });
     const embedded = width === 280;
     await page.goto(`post-history-dialog-playwright.html?${embedded ? 'notifications-host' : 'notifications'}=1`);

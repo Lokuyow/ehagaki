@@ -2685,7 +2685,7 @@ test("restores Web Component image focus without using browser history", async (
 
 test("keeps a large Web Component post history list scrolling above its footer", async ({ page }) => {
     await page.goto(hostOrigin);
-    const result = await page.evaluate(async ({ componentStoragePrefix, testPubkeyHex }) => {
+    const setup = await page.evaluateHandle(async ({ componentStoragePrefix, testPubkeyHex }) => {
         window.nostr = {
             getPublicKey: async () => testPubkeyHex,
             signEvent: async (event: any) => ({ ...event, id: "44".repeat(32), sig: "55".repeat(64) }),
@@ -2766,11 +2766,18 @@ test("keeps a large Web Component post history list scrolling above its footer",
         });
 
         shadow.querySelector<HTMLButtonElement>(".post-history-btn")?.click();
-        for (let frame = 0; frame < 120; frame += 1) {
-            await nextFrame();
-            const list = shadow.querySelector<HTMLElement>(".post-history-container");
-            if ((list?.scrollHeight ?? 0) > (list?.clientHeight ?? 0)) break;
-        }
+        return { composer, shadow, buttonColors };
+    }, { componentStoragePrefix, testPubkeyHex });
+    // The dialog chunk and the stored posts load asynchronously, so wait for the
+    // list to overflow rather than for a number of frames. Migrating and reading the
+    // 70 seeded posts takes hundreds of IndexedDB requests, about 4s in Playwright's
+    // WebKit on Windows, so this wait needs more than the default 5s.
+    await expect.poll(() => setup.evaluate(({ shadow }) => {
+        const list = shadow.querySelector<HTMLElement>(".post-history-container");
+        return !!list && list.scrollHeight > list.clientHeight;
+    }), { timeout: 20_000 }).toBe(true);
+    const result = await setup.evaluate(async ({ composer, shadow, buttonColors }) => {
+        const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         const overlayRoot = shadow.querySelector<HTMLElement>('.ehagaki-web-component-overlays')!;
         const list = overlayRoot.querySelector<HTMLElement>(".post-history-container")!;
         // The panel stops above the app footer, which stays visible below it.
@@ -2806,7 +2813,7 @@ test("keeps a large Web Component post history list scrolling above its footer",
             componentRect,
             buttonColors,
         };
-    }, { componentStoragePrefix, testPubkeyHex });
+    });
 
     const component = result.beforeScroll.component;
     expect(result.beforeScroll.scrollHeight).toBeGreaterThan(result.beforeScroll.clientHeight);
