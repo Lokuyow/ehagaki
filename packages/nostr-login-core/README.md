@@ -90,7 +90,7 @@ eHagaki は今までと同じ値を渡しています。保存のキーの接頭
 - `nosskey-iframe`：`nosskey/nosskeyService` が承認の iframe を開くのに使う（最初の要求のときに読み込む）。Nosskey を使うときだけ要る。版は `^0.2.1`（0.2 系）で、eHagaki 自身は `0.2.1` に固定している
 - `rx-nostr`：`nip42` の `Authenticator` の型だけに使う。`nip42` を使うときだけ要る
 
-どの peer をどのモジュールだけが読むかは、`packageBoundary.test.ts` で確かめています。型だけの import もたどるので、`loginSession` などほかのモジュールは、使わない方式の依存がなくても型チェックまで通ります（NIP-07 の型は `nip07Types` に、`createLoginSession` が受け取る `Nip07Port` と `NosskeyPort` は形だけで書いています）。NIP-46 のリレーが自分の端末（loopback）かの判定は、以前は `ipaddr.js` を使っていましたが、今はパッケージの中で書いています（`nip46/relayUrls.ts`。URL が返すホスト名については、`ipaddr.js` と同じ答えになることを `nip46LoopbackHost.test.ts` で比べています）。
+どの peer をどのモジュールだけが読むかは、`packageBoundary.test.ts` で確かめています。型だけの import と `import()` もたどり、方式のモジュールどうしも、自分の方式のほかの optional の peer に届かないことを確かめます。そのため、`loginSession` などほかのモジュールは、使わない方式の依存がなくても型チェックまで通ります（NIP-07 の型は `nip07Types` に、`createLoginSession` が受け取る `Nip07Port` と `NosskeyPort` は形だけで書いています）。NIP-46 のリレーが自分の端末（loopback）かの判定は、以前は `ipaddr.js` を使っていましたが、今はパッケージの中で書いています（`nip46/relayUrls.ts`。URL が返すホスト名については、`ipaddr.js` と同じ答えになることを `nip46LoopbackHost.test.ts` で比べています。そのため `ipaddr.js` は、このテストのためだけの devDependencies に残しています）。
 
 ## テスト
 

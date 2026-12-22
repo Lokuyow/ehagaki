@@ -26,22 +26,6 @@ function importSpecifiers(source: string): string[] {
     return importedFiles.map((file) => file.fileName);
 }
 
-/** Static imports and re-exports, type-only ones included; `import()` is left out. */
-function staticImportSpecifiers(source: string): string[] {
-    const file = ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest);
-    const specifiers: string[] = [];
-    for (const statement of file.statements) {
-        if (
-            (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement))
-            && statement.moduleSpecifier
-            && ts.isStringLiteral(statement.moduleSpecifier)
-        ) {
-            specifiers.push(statement.moduleSpecifier.text);
-        }
-    }
-    return specifiers;
-}
-
 /** The source without comments, so prose in JSDoc does not count as code. */
 function code(source: string): string {
     const printer = ts.createPrinter({ removeComments: true });
@@ -91,32 +75,39 @@ describe("nostr-login-core package boundary", () => {
         }
     });
 
-    // Type-checking follows type imports too, and the package ships its
-    // source, so a module that reaches an optional peer even by a type would
-    // need the peer installed to build. Only dynamic imports are left out.
-    it("reaches no optional peer from modules outside its method", () => {
-        const methodModules = new Set(["nip07AuthService.ts", "nosskey/nosskeyService.ts", "nip42.ts"]);
-        const optional = ["nip07-awaiter", "nosskey-iframe", "rx-nostr"];
+    // Type-checking follows type imports and `import()` too, and the package
+    // ships its source, so a module that reaches an optional peer in any way
+    // needs the peer installed to build. From every module, everything it
+    // reaches may load only the optional peer of its own method.
+    it("reaches from each module no optional peer but that of its own method", () => {
+        const ownPeer: Record<string, string> = {
+            "nip07AuthService.ts": "nip07-awaiter",
+            "nosskey/nosskeyService.ts": "nosskey-iframe",
+            "nip42.ts": "rx-nostr",
+        };
+        const optional = Object.values(ownPeer);
         const byFile = new Map(FILES.map((path) => [relative(SOURCE_ROOT, path).replaceAll("\\", "/"), path]));
-        const resolveLocal = (from: string, specifier: string): string => {
-            const target = relative(SOURCE_ROOT, join(byFile.get(from)!, "..", specifier)).replaceAll("\\", "/");
-            return target.endsWith(".ts") ? target : `${target}.ts`;
+        /** The package file a local specifier names (`./x`, `./x.ts`, `./x.js` or `./x/index`), or null. */
+        const resolveLocal = (from: string, specifier: string): string | null => {
+            const base = relative(SOURCE_ROOT, join(byFile.get(from)!, "..", specifier)).replaceAll("\\", "/");
+            const stem = base.replace(/\.(?:ts|js)$/, "");
+            return [`${stem}.ts`, `${stem}/index.ts`].find((candidate) => byFile.has(candidate)) ?? null;
         };
         for (const start of byFile.keys()) {
-            if (methodModules.has(start)) continue;
+            const allowed = ownPeer[start];
             const seen = new Set<string>([start]);
             const queue = [start];
             while (queue.length > 0) {
                 const file = queue.shift()!;
-                for (const specifier of staticImportSpecifiers(readFileSync(byFile.get(file)!, "utf8"))) {
+                for (const specifier of importSpecifiers(readFileSync(byFile.get(file)!, "utf8"))) {
                     if (!specifier.startsWith(".")) {
                         const peer = optional.find((name) => specifier === name || specifier.startsWith(`${name}/`));
-                        expect(peer, `${start} reaches ${specifier} through ${file}`).toBeUndefined();
+                        if (peer) expect(peer, `${start} reaches ${specifier} through ${file}`).toBe(allowed);
                         continue;
                     }
                     const target = resolveLocal(file, specifier);
-                    expect(methodModules.has(target), `${start} reaches ${target} through ${file}`).toBe(false);
-                    if (!seen.has(target) && byFile.has(target)) {
+                    expect(target, `${file} imports ${specifier}, which is no package file`).not.toBeNull();
+                    if (target && !seen.has(target)) {
                         seen.add(target);
                         queue.push(target);
                     }

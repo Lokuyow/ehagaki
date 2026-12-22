@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-// The package no longer uses ipaddr.js; the tests compare against it, as
-// eHagaki still depends on it.
+// The package no longer uses ipaddr.js; only this test compares against it,
+// so it is a devDependency of the package.
 import * as ipaddr from "ipaddr.js";
 import { isLoopbackRelayHostname, isLoopbackRelayUrl } from "@ehagaki/nostr-login-core/nip46/relayUrls";
 
