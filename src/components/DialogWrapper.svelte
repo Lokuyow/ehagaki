@@ -16,8 +16,8 @@
         open?: boolean;
         /** open状態変更時のコールバック */
         onOpenChange?: (open: boolean) => void;
-        /** 外側インタラクション発生時のコールバック */
-        onInteractOutside?: (event: PointerEvent) => void;
+        /** 外側インタラクション発生時のコールバック。target は押された要素（Shadow DOM の内側まで） */
+        onInteractOutside?: (event: PointerEvent, target: EventTarget | null) => void;
         /** Escapeキー押下時のコールバック */
         onEscapeKeydown?: (event: KeyboardEvent) => void;
         /** フォーカストラップを有効にするか */
@@ -135,6 +135,17 @@
 
     function isAppFooterTarget(target: EventTarget | null): boolean {
         return target instanceof Element && target.closest("[data-app-footer]") !== null;
+    }
+
+    /*
+     * bits-ui は外側の操作を document で受けるので、Web Component では event.target が
+     * ホスト要素に置き換わる。通知は配信の後に来ることがあり composedPath() も空になるため、
+     * 押された時点で控える。
+     */
+    let pressedTarget: EventTarget | null = null;
+
+    function rememberPressedTarget(event: PointerEvent) {
+        pressedTarget = event.composedPath()[0] ?? null;
     }
 
     function handleOpenChange(newOpen: boolean) {
@@ -289,6 +300,8 @@
     </div>
 {/snippet}
 
+<svelte:document onpointerdowncapture={rememberPressedTarget} />
+
 <Dialog.Root bind:open onOpenChange={handleOpenChange}>
     <Dialog.Portal to={overlayTarget}>
         <Dialog.Overlay
@@ -304,8 +317,8 @@
             onInteractOutside={(event) => {
                 if (appModalBarrier.active) event.preventDefault();
                 // フッターの操作（履歴・通知の切り替えなど）ではパネルを閉じない
-                else if (aboveFooter && isAppFooterTarget(event.target)) event.preventDefault();
-                else onInteractOutside?.(event);
+                else if (aboveFooter && isAppFooterTarget(pressedTarget)) event.preventDefault();
+                else onInteractOutside?.(event, pressedTarget);
             }}
             onEscapeKeydown={(event) => {
                 if (appModalBarrier.active) event.preventDefault();

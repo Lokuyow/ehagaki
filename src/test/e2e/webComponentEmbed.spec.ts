@@ -2560,8 +2560,9 @@ test("keeps authenticated profile and post history dialogs inside the component"
         };
         return history;
     });
+    // A real press lasts longer than the outside-interaction debounce (10 ms), so hold the button.
     // The footer history toggle closes the panel.
-    await historyButton.click();
+    await historyButton.click({ delay: 50 });
     await expect(historyDialog).toBeHidden();
     await expect(historyButton).toHaveAttribute("aria-pressed", "false");
 
@@ -2606,7 +2607,7 @@ test("keeps authenticated profile and post history dialogs inside the component"
     expect(await historyDialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await expect(historyDialog.locator(".media-management .loading-placeholder")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("history-media-full-320.png") });
-    await historyButton.click();
+    await historyButton.click({ delay: 50 });
     await expect(historyDialog).toBeHidden();
     await composer.locator(".post-history-btn").click();
     await expect(composer.locator(".post-history-dialog").getByRole("tab", { name: /^(メディア|Media)$/ })).toHaveAttribute("aria-selected", "true");
