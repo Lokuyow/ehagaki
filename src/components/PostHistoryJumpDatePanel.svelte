@@ -3,6 +3,7 @@
     import { DatePicker } from "bits-ui";
     import { _, locale } from "svelte-i18n";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
+    import { usePopoverTriggerPress } from "../lib/hooks/usePopoverTriggerPress";
     import Button from "./Button.svelte";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
 
@@ -25,6 +26,8 @@
     }: Props = $props();
 
     const overlayTarget = getAppRuntimeEnvironment().overlayTarget;
+    let triggerElement = $state<HTMLElement | null>(null);
+    const triggerPress = usePopoverTriggerPress(() => triggerElement);
 
     function shiftYear(offsetYears: number): void {
         const source = placeholder ?? value;
@@ -35,6 +38,8 @@
         placeholder = source.add({ years: offsetYears });
     }
 </script>
+
+<svelte:document onpointerdowncapture={triggerPress.rememberPressedTarget} />
 
 <div class="post-history-utility-panel">
     <div
@@ -67,6 +72,7 @@
                 {/snippet}
             </DatePicker.Input>
             <DatePicker.Trigger
+                bind:ref={triggerElement}
                 class="post-history-date-picker-trigger"
                 aria-label={$_("postHistory.jumpToDate")}
             >
@@ -79,6 +85,7 @@
                 <DatePicker.Content
                     sideOffset={8}
                     class="post-history-date-picker-content"
+                    onInteractOutside={triggerPress.ignoreTriggerPress}
                 >
                     <DatePicker.Calendar
                         class="post-history-date-picker-calendar"
