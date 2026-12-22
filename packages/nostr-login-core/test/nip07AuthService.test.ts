@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { Nip07AuthService, type Nip07Host } from '../src/nip07AuthService';
+import { NIP07_GET_PUBLIC_KEY_TIMEOUT_MS, Nip07AuthService, type Nip07Host } from '../src/nip07AuthService';
 import { createMockConsole, type MockConsole } from './support';
 
 // nip07-awaiterをモック（waitNostrFn を渡さないテストで注入を待たない）
@@ -50,9 +50,11 @@ describe('Nip07AuthService', () => {
         it('大文字hexは小文字へ正規化して受け付ける', async () => {
             const result = await createService('AB'.repeat(32)).authenticate();
 
-            expect(result.success).toBe(true);
-            expect(result.pubkeyHex).toBe('ab'.repeat(32));
-            expect(result.pubkeyData?.hex).toBe('ab'.repeat(32));
+            expect(result).toMatchObject({
+                success: true,
+                pubkeyHex: 'ab'.repeat(32),
+                pubkeyData: { hex: 'ab'.repeat(32) },
+            });
         });
     });
 
@@ -141,12 +143,103 @@ describe('Nip07AuthService', () => {
             expect(mockWaitNostr).toHaveBeenCalledWith(200);
         });
 
+        it.each([
+            ['signEventがない', { getPublicKey: vi.fn() }],
+            ['getPublicKeyが関数でない', { getPublicKey: 'a'.repeat(64), signEvent: vi.fn() }],
+            ['オブジェクトでない', 'nostr'],
+        ])('awaiterが返したものが拡張機能の形でない（%s）ならfalseを返し、利用不可のままにする', async (_label, found) => {
+            const mockWaitNostr = vi.fn().mockResolvedValue(found);
+            const service = new Nip07AuthService(createMockWindow(), mockConsole, mockWaitNostr);
+
+            await expect(service.waitForExtension(50)).resolves.toBe(false);
+            expect(service.isAvailable()).toBe(false);
+            await expect(service.authenticate()).resolves.toEqual({ success: false, error: 'nip07_not_available' });
+        });
+
         it('awaiterが例外を投げた場合はfalseを返し、利用不可のままにする', async () => {
             const mockWaitNostr = vi.fn().mockRejectedValue(new Error('window is not defined'));
             const service = new Nip07AuthService(createMockWindow(), mockConsole, mockWaitNostr);
 
             await expect(service.waitForExtension(50)).resolves.toBe(false);
             expect(service.isAvailable()).toBe(false);
+        });
+    });
+
+    describe('getPublicKey', () => {
+        const createService = (pubkey: unknown) => new Nip07AuthService(
+            createMockWindow({ getPublicKey: vi.fn().mockResolvedValue(pubkey), signEvent: vi.fn() }),
+            mockConsole,
+        );
+
+        it('拡張機能の公開鍵を確かめて小文字で返す', async () => {
+            await expect(createService('AB'.repeat(32)).getPublicKey()).resolves.toBe('ab'.repeat(32));
+        });
+
+        it.each([
+            ['空', '', 'nip07_no_pubkey'],
+            ['短いhex', 'abcdef', 'nip07_invalid_pubkey'],
+            ['npub形式', 'npub1' + 'q'.repeat(58), 'nip07_invalid_pubkey'],
+        ])('%s の公開鍵は投げる', async (_label, pubkey, error) => {
+            await expect(createService(pubkey).getPublicKey()).rejects.toThrow(error);
+        });
+
+        it('拡張機能が答えなければ既定の時間で投げ、時間は変えられる', async () => {
+            vi.useFakeTimers();
+            const service = new Nip07AuthService(
+                createMockWindow({ getPublicKey: vi.fn(() => new Promise(() => { })), signEvent: vi.fn() }),
+                mockConsole,
+            );
+
+            const waiting = expect(service.getPublicKey()).rejects.toThrow('nip07_identity_read_timeout');
+            await vi.advanceTimersByTimeAsync(NIP07_GET_PUBLIC_KEY_TIMEOUT_MS);
+            await waiting;
+
+            const short = expect(service.getPublicKey({ timeoutMs: 50 })).rejects.toThrow('nip07_identity_read_timeout');
+            await vi.advanceTimersByTimeAsync(50);
+            await short;
+        });
+
+        it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])('待ち時間 %s は上限を黙って外さず、TypeError で拒む', async (timeoutMs) => {
+            const getPublicKey = vi.fn();
+            const service = new Nip07AuthService(createMockWindow({ getPublicKey, signEvent: vi.fn() }), mockConsole);
+            await expect(service.getPublicKey({ timeoutMs })).rejects.toThrow(TypeError);
+            expect(getPublicKey).not.toHaveBeenCalled();
+        });
+
+        it('待ち時間 0 は答えを待ち続ける', async () => {
+            vi.useFakeTimers();
+            let answer!: (pubkey: string) => void;
+            const service = new Nip07AuthService(
+                createMockWindow({ getPublicKey: vi.fn(() => new Promise((resolve) => { answer = resolve; })), signEvent: vi.fn() }),
+                mockConsole,
+            );
+            const reading = service.getPublicKey({ timeoutMs: 0 });
+            await vi.advanceTimersByTimeAsync(NIP07_GET_PUBLIC_KEY_TIMEOUT_MS * 2);
+            answer('cd'.repeat(32));
+            await expect(reading).resolves.toBe('cd'.repeat(32));
+        });
+
+        it('拡張機能がなければ投げる', async () => {
+            await expect(new Nip07AuthService(createMockWindow(), mockConsole).getPublicKey())
+                .rejects.toThrow('nip07_not_available');
+        });
+    });
+
+    describe('host の型', () => {
+        it('nostr を宣言していない window の型のまま渡せる', () => {
+            // A client's Window type without `nostr`. A host type with only an
+            // optional `nostr` made TypeScript refuse it (TS2559).
+            interface WindowWithoutNostr { document: object; location: object }
+            const host: WindowWithoutNostr = { document: {}, location: {} };
+            expect(new Nip07AuthService(host, mockConsole).isAvailable()).toBe(false);
+        });
+
+        it('window の代わりに拡張機能そのものを渡すと型の誤りになる', () => {
+            const extension = { getPublicKey: vi.fn(), signEvent: vi.fn() };
+            // @ts-expect-error The extension is `window.nostr`, not the host it is injected into.
+            const host: Nip07Host = extension;
+            expect(new Nip07AuthService(host, mockConsole).isAvailable()).toBe(false);
+            expect(new Nip07AuthService({ nostr: extension }, mockConsole).isAvailable()).toBe(true);
         });
     });
 
@@ -194,7 +287,7 @@ describe('Nip07AuthService', () => {
             const result = await service.authenticate();
 
             expect(result.success).toBe(false);
-            expect(result.error).toBe('nip07_not_available');
+            expect(result).toMatchObject({ error: 'nip07_not_available' });
         });
 
         it('getPublicKeyが空文字を返す場合にエラーを返す', async () => {
@@ -209,7 +302,7 @@ describe('Nip07AuthService', () => {
             const result = await service.authenticate();
 
             expect(result.success).toBe(false);
-            expect(result.error).toBe('nip07_no_pubkey');
+            expect(result).toMatchObject({ error: 'nip07_no_pubkey' });
         });
 
         it('正常に公開鍵を取得し認証に成功する', async () => {
@@ -224,12 +317,15 @@ describe('Nip07AuthService', () => {
 
             const result = await service.authenticate();
 
-            expect(result.success).toBe(true);
-            expect(result.pubkeyHex).toBe(testPubkeyHex);
-            expect(result.pubkeyData).toBeDefined();
-            expect(result.pubkeyData?.hex).toBe(testPubkeyHex);
-            expect(result.pubkeyData?.npub).toMatch(/^npub1/);
-            expect(result.pubkeyData?.nprofile).toMatch(/^nprofile1/);
+            expect(result).toMatchObject({
+                success: true,
+                pubkeyHex: testPubkeyHex,
+                pubkeyData: {
+                    hex: testPubkeyHex,
+                    npub: expect.stringMatching(/^npub1/),
+                    nprofile: expect.stringMatching(/^nprofile1/),
+                },
+            });
         });
 
         it('getPublicKeyが例外を投げた場合にエラーを返す', async () => {
@@ -244,7 +340,7 @@ describe('Nip07AuthService', () => {
             const result = await service.authenticate();
 
             expect(result.success).toBe(false);
-            expect(result.error).toBe('nip07_auth_error');
+            expect(result).toMatchObject({ error: 'nip07_auth_error' });
             expect(mockConsole.error).toHaveBeenCalled();
         });
 
@@ -260,7 +356,7 @@ describe('Nip07AuthService', () => {
             const result = await service.authenticate();
 
             expect(result.success).toBe(false);
-            expect(result.error).toBe('nip07_no_pubkey');
+            expect(result).toMatchObject({ error: 'nip07_no_pubkey' });
         });
 
         it('timeout指定時はidentity readを有限時間で失敗させ、詳細をログ出力しない', async () => {

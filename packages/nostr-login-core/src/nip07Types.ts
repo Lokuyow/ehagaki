@@ -15,20 +15,25 @@ export interface Nip07Extension {
 
 /**
  * Where the NIP-07 extension is injected: the browser's `window` in a page.
+ * Its `nostr` property is read as the extension. A `window` whose type does
+ * not declare `nostr` fits (the `object &` keeps TypeScript from refusing it
+ * as a "weak type"), while the extension itself does not: passing
+ * `window.nostr` in place of `window` is a type error.
  *
  * Only the check when the service is constructed reads it. The default
  * `waitForExtension` waits through `nip07-awaiter`, which watches the
  * browser's `window.nostr`; pass `waitNostrFn` to wait somewhere else.
  */
-export interface Nip07Host {
-    nostr?: unknown;
-}
+export type Nip07Host = object & { nostr?: unknown; getPublicKey?: never; signEvent?: never };
+
+/** Why reading the account from the extension failed. */
+export type Nip07AuthError =
+    | "nip07_not_available"
+    | "nip07_no_pubkey"
+    | "nip07_invalid_pubkey"
+    | "nip07_auth_error";
 
 /** The result of reading the account from the extension. */
-export interface Nip07AuthResult {
-    success: boolean;
-    /** `nip07_not_available`, `nip07_no_pubkey`, `nip07_invalid_pubkey` or `nip07_auth_error`. */
-    error?: string;
-    pubkeyHex?: string;
-    pubkeyData?: PublicKeyData;
-}
+export type Nip07AuthResult =
+    | { success: true; pubkeyHex: string; pubkeyData: PublicKeyData }
+    | { success: false; error: Nip07AuthError };

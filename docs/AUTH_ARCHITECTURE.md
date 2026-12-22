@@ -197,15 +197,15 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ### 署名者と方式ごとの部品
 
-7. **Nosskey の署名者がセッションを確かめない**：`providers.nosskey(auth, isActive)` の `isActive` だけでは、ログアウトや切り替えのあとの署名を止められない。eHagaki と最小クライアントは `isSameAuthSession(session.value, auth)` を足している。パッケージの側で確かめてもよい。
-8. **NIP-07 の部品の形**
-   - `Nip07Host` が「弱い型」：プロパティがすべて省略可能なので、`Window` に `nostr` を宣言していないクライアントが `window` を渡すと TypeScript が TS2559 で拒む。
-   - `Nip07AuthService` に `getPublicKey` がない：署名者として渡すと `bindSigner` がセッションの公開鍵で補う。動くが、拡張機能の公開鍵を確かめる機会がない。
-   - `providers.nip07` との関係：eHagaki は `appNostrAuth.ts` で `() => window.nostr` を渡し、最小クライアントは `Nip07AuthService` を渡した。どちらを渡すべきかが決まっていない。
-   - `Nip07AuthResult` を、成功と失敗で形の違う型（判別可能な共用体）にする。
-   - `waitForExtension` が見つけた拡張機能も `isNip07Extension` で確かめる。
-9. **NIP-49 の解除の入口が 2 つある**：`Nip49Codec.decrypt` と `decryptNcryptsec`（形式の確認と scrypt のコストの上限つき）。保存した値を解くなら後者を使うべきだが、名前からはわかりにくい。`keySecurityByte` もどれを選ぶべきか使う側にはわからない。
-10. **Nosskey の `iframeUrl` を確かめない**：`createNosskeyService` の `iframeUrl` は、信頼できる Nosskey のオリジン（https）だけを渡すよう JSDoc と README に書いているだけで、URL を検証していない。iframe はページのパスキーを使えるので、https でないものなどを拒んでもよい（#739 のレビューのメモ）。
+7. ~~**Nosskey の署名者がセッションを確かめない**~~：直した。`resolveSessionSigner` は、Nosskey の署名者に渡す `isActive` で、`getCurrentAuth` の今のセッションが始めたときと同じか（ログイン中か、方式、公開鍵と、始めたときに世代があれば Nosskey の世代。`isSameAuthSession` と同じ決まり）も確かめる。読むたびに新しいオブジェクトを返すストアでも動くよう、オブジェクトの同一性ではなく値で比べる。ログアウトして同じアカウントで入り直したときも止めるには、Nosskey のセッションごとに `nosskeySessionGeneration` を変える。eHagaki とパッケージのセッション管理の層はそうしている（セッション管理の層は、この PR から世代を付ける）。ログアウトや切り替えのあとに待っていた署名は、パッケージの側で止まる。eHagaki（`nosskeySignerForSession`）とセッション管理の層が自分でしている `isSameAuthSession` の確認は、そのまま残している。
+8. ~~**NIP-07 の部品の形**~~：直した。
+   - `Nip07Host` は `object & { nostr?: unknown; getPublicKey?: never; signEvent?: never }` にした。`nostr` を宣言していない `window` もそのまま渡せ、`window` の代わりに拡張機能そのもの（`window.nostr`）を渡すと型の誤りになる。
+   - `Nip07AuthService` に `getPublicKey` を足した。`authenticate` と同じく 64 文字の 16 進数かを確かめて小文字で返し、そうでなければ投げる。呼ぶたびに拡張機能に聞くので、拡張機能が確認の画面を出すことがある。答えがなければ `NIP07_GET_PUBLIC_KEY_TIMEOUT_MS`（60 秒。人が確認の画面に答えられる長さ。`timeoutMs` で変えられ、0 なら待ち続ける。負の数や数でない値は上限が黙って外れないよう `TypeError`）で投げる。署名者として渡すと、署名者の `getPublicKey` を聞かれたときに、`NostrAuthService` が拡張機能の公開鍵をセッションの公開鍵と比べる（署名そのものの前には聞かない。署名したイベントの公開鍵は前から確かめている）。
+   - `providers.nip07` には、拡張機能そのもの（`window.nostr`）でも `Nip07AuthService` でもよい。公開鍵を確かめる後者を勧める（README）。セッション管理の層は `Nip07AuthService` を渡し、`Nip07Port` に `getPublicKey` を省略できる形で足した（ないときは、署名者はセッションの公開鍵を返す）。port は使う側が書くこともあるので、層は成功と言われた公開鍵も、`Nip07AuthService` と同じく 64 文字の 16 進数かを確かめて小文字にし（違えば、ログインでも復元でも `nip07_invalid_pubkey`。復元では保存した記録を消さない）、port にない `getPublicKey` や `signEvent` は署名者に渡さない（`signEvent` がなければ、署名の前に断る）、公開鍵が読めなかったときは、別のアカウントのときと同じく `AuthenticationRequiredError`（元の失敗は `cause`）にする。eHagaki は今までどおり `window.nostr` を渡す。
+   - `Nip07AuthResult` は、成功（`pubkeyHex`、`pubkeyData`）と失敗（`error`。`Nip07AuthError`）で形の違う型にした。
+   - `waitForExtension` が見つけたものも `isNip07Extension` で確かめ、形が違えば見つからなかったとする。
+9. ~~**NIP-49 の解除の入口が 2 つある**~~：直した。`Nip49Codec.decrypt` は codec を作る側が実装するもので、保存した値を解くときは `decryptNcryptsec` を使う、と JSDoc と README に書いた。同梱の `createInlineNip49Codec` の `decrypt` も、コストが上限を超える値を scrypt の前に拒む。上限は `decrypt` の `options.maxLogN`（既定は `NIP49_MAX_LOG_N`）で、`decryptNcryptsec` は自分の上限をそこへ渡すので、上限を上げればそれが codec まで届く（eHagaki の Worker の codec も渡す）。どちらから解いても、重すぎる値は scrypt に届かない。0〜255 の整数でない上限は、確認が効かなくなるので `TypeError` で拒む。eHagaki は前から `decryptNcryptsec` を同じ上限で使っているので、変わらない。`keySecurityByte` は、`NIP49_KEY_SECURITY_BYTE_SECURE`（0x01）と `_UNKNOWN`（0x02）の定数と、どれを選ぶかの説明を足した。引数は今までどおり必須。
+10. ~~**Nosskey の `iframeUrl` を確かめない**~~：直した。既定のクライアントを使うとき、`createNosskeyService` は `iframeUrl` が `https:` でなければ `TypeError` で止まる。開発用に、この端末（`localhost` とそのサブドメイン、127.0.0.0/8、`::1`）の `http:` は許す。ユーザー名やパスワードを含む URL も拒む。空の文字列は、設定がないものとして既定のページを使う。この端末かの判定は、NIP-46 と共通の `loopbackHost.ts`（`isLoopbackHostname`）にある。自分の `createClient` を渡すときは、`iframeUrl` は使わないので確かめない。eHagaki は既定の `https://nosskey.app/#/iframe` を使う。
 
 ### NIP-46
 
@@ -233,6 +233,10 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 24. ~~**`localStorage` のキーがクライアントで分かれない**~~：直した。保存のキーは `createLoginStorageKeys(prefix)` で、使う側が決めた接頭辞から作る（`<prefix>secret-key-<pubkey>`、`<prefix>secret-key-passkey-<pubkey>`、`<prefix>nip46-session-<pubkey>` など）。11 と 16 と同じく既定の値はなく、接頭辞が空なら `TypeError` で止まる。`secret-key` か `nip46-` を含む接頭辞も止める。含むと、あるクライアントのキーが別のクライアントのキーの種類の始まり（`nostr-secret-key-`）で始まることがあり、その始まりで探して消す eHagaki のアカウントの削除とリセットに巻き込まれるため。`KeyStorage`、`passkeyUnlockStorage` の関数、`Nip46Service`、`createLoginSession` はこのキーを必ず受け取り、キーなしで作ると最初の保存を待たずに `TypeError` で止まる。`createLoginSession` は `Nip46Service` や `nsec.keyStorage` のキーの接頭辞が違うときも、eHagaki の `AuthService` は `KeyManager`、`Nip46Service`、`AccountManager` のキーの接頭辞が違うときも、作った時点で止まる。eHagaki は今までと同じキーになる `nostr-` を渡す（`src/lib/appLoginStorageKeys.ts`）。最小クライアントは `minimal-login-client:` を渡すので、同じオリジンでも、パッケージが作るキーは eHagaki のものと重ならない。eHagaki の名前だった `SECRET_KEY_STORAGE_KEYS`、`NIP46_STORAGE_KEYS` と、キーを作る関数（`getNsecStorageKey` など）はパッケージから外した。
 
+### 署名の前の確認
+
+25. **NIP-07 の署名の前にアカウントを確かめない**：拡張機能の中でアカウントを切り替えたあとに投稿すると、`NostrAuthService` は拡張機能に署名を頼み、使う人は別のアカウントでの署名の確認画面に答えることになる。署名したイベントは公開鍵が違うので捨てられ、送られはしないが、確認は無駄になる。署名の前に署名者の `getPublicKey` を聞いて比べれば防げるが、拡張機能によっては確認の画面が 1 回増える（#754 のレビューのメモ。前からある問題）。
+
 ## この後の手順
 
 1. **eHagaki 内の整理（挙動は変えない）**
@@ -254,5 +258,5 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - Nosskey の UI 以外（`nosskey/nosskeyService.ts`、`nosskey/nosskeyErrors.ts`）を移した。インスタンスと画面の状態（`appNosskeyService.svelte.ts`）、使えるかの判定と遅延読み込み（`nosskeyBridge.svelte.ts`）、承認画面とお知らせのコンポーネントは eHagaki に残した。
    - `authService.ts`（ログインの指揮役）は移さず、セッション管理だけを足すと決めた（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
 4. **検証（済み）**：~~eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。~~ [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) で、nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、NIP-46（bunker、nostrconnect）、Nosskey、Lite での投稿まで通した（[最小クライアントでの検証](#最小クライアントでの検証)）。nosskey.app がほかのオリジンを受け入れるかは、まだ実機で確かめていない。
-5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。保存データに関わる 11、16、24 も、名前を引数で受け取る形にして済んだ。依存を減らす 20〜22 も済んだ。[API の問題](#api-の問題)の残り（7〜10、12〜15、17〜19、23）はそれぞれ別の PR で直す。
+5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。保存データに関わる 11、16、24 も、名前を引数で受け取る形にして済んだ。依存を減らす 20〜22、ログとテーマの 17〜19（#753）、署名者と方式ごとの部品の 7〜10（#754）も済んだ。[API の問題](#api-の問題)の残り（12〜15、23、25）はそれぞれ別の PR で直す。
 6. **必要になったら**：NIP-55（Amber）などの方式の追加や、ログイン用の Web Component を作る。

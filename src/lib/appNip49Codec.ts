@@ -1,4 +1,4 @@
-import { createInlineNip49Codec, isNip49ErrorCode, Nip49Error, type Nip49Codec } from '@ehagaki/nostr-login-core/nip49';
+import { createInlineNip49Codec, isNip49ErrorCode, Nip49Error, resolveNip49MaxLogN, type Nip49Codec } from '@ehagaki/nostr-login-core/nip49';
 import type { Nip49WorkerRequest, Nip49WorkerResponse } from './nip49WorkerProtocol';
 
 /** The subset of Worker this module drives; kept structural so tests can supply a fake. */
@@ -118,10 +118,14 @@ export function createAppNip49Codec(
             (response) => response?.type === 'encrypted' ? response.ncryptsec : undefined,
             () => inline.encrypt(secretKey, password, options),
         ),
-        decrypt: (ncryptsec, password) => run(
-            { type: 'decrypt', ncryptsec, password },
-            (response) => response?.type === 'decrypted' ? response.secretKey : undefined,
-            () => inline.decrypt(ncryptsec, password),
-        ),
+        decrypt: async (ncryptsec, password, options) => {
+            // A bad limit fails here as on the calling thread, not as codec-failed from the worker.
+            resolveNip49MaxLogN(options?.maxLogN);
+            return await run(
+                { type: 'decrypt', ncryptsec, password, ...(options ? { options } : {}) },
+                (response) => response?.type === 'decrypted' ? response.secretKey : undefined,
+                () => inline.decrypt(ncryptsec, password, options),
+            );
+        },
     };
 }

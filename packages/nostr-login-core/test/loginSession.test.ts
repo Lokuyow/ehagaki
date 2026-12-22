@@ -13,6 +13,7 @@ import type { NosskeyService } from "@ehagaki/nostr-login-core/nosskey/nosskeySe
 import { createInlineNip49Codec, type Nip49Codec } from "@ehagaki/nostr-login-core/nip49";
 import { createLoginStorageKeys, type LoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
 import { createDeferred, MockStorage, TEST_STORAGE_KEYS } from "./support";
+import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
 
 const RECORD_KEY = "test:session";
 const PASSWORD = "correct horse battery";
@@ -38,20 +39,24 @@ async function signNote(session: ReturnType<typeof create>) {
     return signer.signEvent({ kind: 1, content: "hello", tags: [], created_at: 1 });
 }
 
-/** A NIP-07 extension whose key reads can be held back. */
-function fakeNip07(key: Uint8Array) {
+/** A NIP-07 extension whose key reads can be held back, and whose key can be switched. */
+function fakeNip07(initialKey: Uint8Array) {
+    let key = initialKey;
     let hold: Promise<void> | null = null;
     const port = {
         isAvailable: vi.fn(() => true),
         waitForExtension: vi.fn(async () => true),
         authenticate: vi.fn(async () => {
             await hold;
-            return { success: true, pubkeyHex: getPublicKey(key) };
+            return { success: true as const, pubkeyHex: getPublicKey(key), pubkeyData: { hex: getPublicKey(key), npub: "", nprofile: "" } };
         }),
+        getPublicKey: vi.fn(async () => getPublicKey(key)),
         signEvent: vi.fn(async (template: EventTemplate) => finalizeEvent(template, key)),
     };
     return {
-        port: port as unknown as Nip07Port,
+        port: port satisfies Nip07Port,
+        /** The extension now holds another account, as after switching accounts in it. */
+        switchTo(next: Uint8Array) { key = next; },
         calls: port,
         holdNext() {
             const deferred = createDeferred<void>();
@@ -208,6 +213,95 @@ describe("createLoginSession", () => {
     it("refuses password storage without a NIP-49 codec", async () => {
         const session = create(new MockStorage(), { nsec: {} });
         await expect(session.loginWithNsec(account().nsec, "encrypted", PASSWORD)).resolves.toEqual({ ok: false, error: "nip49_unsupported" });
+    });
+
+    it("refuses to sign when the extension now holds another account", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const nip07 = fakeNip07(user.key);
+        const session = create(storage, { nip07: { service: nip07.port } });
+        await expect(session.loginWithNip07()).resolves.toMatchObject({ ok: true });
+        const signer = await session.createAuthService().getEventSigner(user.pubkey);
+        await expect(signer.getPublicKey()).resolves.toBe(user.pubkey);
+
+        nip07.switchTo(account().key);
+        await expect(signer.getPublicKey()).rejects.toThrow("Authentication required");
+        await expect(signNote(session)).rejects.toThrow();
+    });
+
+    it("accepts a NIP-07 port without getPublicKey, whose signer answers with the session's key", async () => {
+        const user = account();
+        const { getPublicKey: _left, ...rest } = fakeNip07(user.key).port;
+        const port: Nip07Port = rest;
+        const session = create(new MockStorage(), { nip07: { service: port } });
+        await expect(session.loginWithNip07()).resolves.toMatchObject({ ok: true });
+        const signer = await session.createAuthService().getEventSigner(user.pubkey);
+        await expect(signer.getPublicKey()).resolves.toBe(user.pubkey);
+    });
+
+    it("refuses a NIP-07 port that reports success without a valid key", async () => {
+        for (const pubkeyHex of [undefined, "", "ab".repeat(31), "npub1abc"]) {
+            const port = {
+                ...fakeNip07(account().key).port,
+                authenticate: async () => ({ success: true, pubkeyHex }) as never,
+            } satisfies Nip07Port;
+            const session = create(new MockStorage(), { nip07: { service: port } });
+            await expect(session.loginWithNip07(), String(pubkeyHex)).resolves.toEqual({ ok: false, error: "nip07_invalid_pubkey" });
+            expect(session.session.value.isAuthenticated).toBe(false);
+            expect(session.readSaved()).toBeNull();
+        }
+    });
+
+    it("takes an upper-case NIP-07 key from a port in lowercase, as Nip07AuthService does", async () => {
+        const user = account();
+        const port = {
+            ...fakeNip07(user.key).port,
+            authenticate: async () => ({ success: true, pubkeyHex: user.pubkey.toUpperCase() }) as never,
+        } satisfies Nip07Port;
+        const session = create(new MockStorage(), { nip07: { service: port } });
+        await expect(session.loginWithNip07()).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+    });
+
+    it("refuses a NIP-07 port without signEvent before anything is signed", async () => {
+        const user = account();
+        const { signEvent: _left, ...rest } = fakeNip07(user.key).port;
+        const session = create(new MockStorage(), { nip07: { service: rest as unknown as Nip07Port } });
+        await expect(session.loginWithNip07()).resolves.toMatchObject({ ok: true });
+        await expect(session.createAuthService().getEventSigner(user.pubkey)).rejects.toThrow("Authentication required");
+    });
+
+    it("keeps the saved NIP-07 session when the port answers a restore with a malformed key", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        await create(storage, { nip07: { service: fakeNip07(user.key).port } }).loginWithNip07();
+        for (const pubkeyHex of [undefined, "npub1abc"]) {
+            const port = {
+                ...fakeNip07(user.key).port,
+                authenticate: async () => ({ success: true, pubkeyHex }) as never,
+            } satisfies Nip07Port;
+            const reloaded = create(storage, { nip07: { service: port } });
+            await expect(reloaded.restore()).resolves.toEqual({ status: "failed", error: "nip07_invalid_pubkey" });
+            expect(reloaded.readSaved()).toEqual({ method: "nip07", pubkey: user.pubkey });
+        }
+    });
+
+    it("reports a failed NIP-07 key read as Authentication required, keeping the cause", async () => {
+        const user = account();
+        const nip07 = fakeNip07(user.key);
+        const session = create(new MockStorage(), { nip07: { service: nip07.port } });
+        await expect(session.loginWithNip07()).resolves.toMatchObject({ ok: true });
+        const signer = await session.createAuthService().getEventSigner(user.pubkey);
+        const cause = new Error("nip07_identity_read_timeout");
+        nip07.calls.getPublicKey.mockRejectedValueOnce(cause);
+
+        const failure = await signer.getPublicKey().catch((error: unknown) => error);
+        expect(failure).toBeInstanceOf(AuthenticationRequiredError);
+        expect((failure as Error).cause).toBe(cause);
+
+        nip07.calls.getPublicKey.mockResolvedValueOnce("npub1abc");
+        const malformed = await signer.getPublicKey().catch((error: unknown) => error);
+        expect(malformed).toBeInstanceOf(AuthenticationRequiredError);
+        expect(((malformed as Error).cause as Error).message).toBe("nip07_invalid_pubkey");
     });
 
     it("drops a restore that a login overtook while it waited for the extension", async () => {
@@ -392,6 +486,34 @@ describe("createLoginSession", () => {
         const reloaded = create(storage, { nip46: nip46.port });
         await expect(reloaded.restore()).resolves.toEqual({ status: "failed", error: "blocked" });
         expect(reloaded.readSaved()).toEqual({ method: "nip46", pubkey: user.pubkey });
+    });
+
+    it("gives each Nosskey session its own generation, so a signer of an earlier session stays stopped", async () => {
+        const user = account();
+        const isCurrentChecks: Array<() => boolean> = [];
+        const nosskey = {
+            readPublicKey: vi.fn(async () => user.pubkey),
+            signer: vi.fn((_pubkey: string, isCurrent: () => boolean) => {
+                isCurrentChecks.push(isCurrent);
+                return { getPublicKey: async () => user.pubkey, signEvent: vi.fn() };
+            }),
+            dismissApproval: vi.fn(),
+        };
+        const session = create(new MockStorage(), { nosskey });
+
+        await expect(session.loginWithNosskey()).resolves.toMatchObject({ ok: true });
+        const first = session.session.value.nosskeySessionGeneration;
+        await session.createAuthService().getEventSigner(user.pubkey);
+        session.logout();
+        await expect(session.loginWithNosskey()).resolves.toMatchObject({ ok: true });
+        const second = session.session.value.nosskeySessionGeneration;
+
+        expect(first).toEqual(expect.any(Number));
+        expect(second).not.toBe(first);
+        expect(isCurrentChecks).toHaveLength(1);
+        expect(isCurrentChecks[0]!()).toBe(false);
+        await session.createAuthService().getEventSigner(user.pubkey);
+        expect(isCurrentChecks[1]!()).toBe(true);
     });
 
     it("closes an open Nosskey approval when a logout comes first", async () => {

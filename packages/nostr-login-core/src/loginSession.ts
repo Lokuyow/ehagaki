@@ -1,6 +1,6 @@
 import type { Event, EventTemplate } from "nostr-tools";
 import { decode, npubEncode, nsecEncode } from "nostr-tools/nip19";
-import { isLowerHex64 } from "./hex";
+import { isHex64, isLowerHex64 } from "./hex";
 import { derivePublicKeyFromNsec, derivePublicKeyHex, isValidNsec } from "./keys";
 import { KeyStorage } from "./keyStorage";
 import type { LoginLogger } from "./logger";
@@ -25,7 +25,7 @@ import {
 } from "./passkeyUnlockStorage";
 import { createSecretKeySigner } from "./secretKeySigner";
 import type { SessionAuthSnapshot } from "./session";
-import { isSameAuthSession } from "./sessionLiveness";
+import { AuthenticationRequiredError, isSameAuthSession } from "./sessionLiveness";
 import { readSessionSecretKey } from "./sessionSecretKey";
 import type { SessionSignerCandidate, SessionSignerProviders } from "./sessionSigner";
 import type { SecretKeyStorageMode } from "./storedSecretKey";
@@ -137,7 +137,49 @@ export interface Nip07Port {
     isAvailable(): boolean;
     waitForExtension(maxWaitMs?: number, options?: { signal?: AbortSignal }): Promise<boolean>;
     authenticate(options?: { timeoutMs?: number }): Promise<Nip07AuthResult>;
+    /**
+     * The extension's checked key; the session's signer compares it with the
+     * session's. Without it, the signer answers with the session's key.
+     */
+    getPublicKey?(): Promise<string>;
     signEvent(event: EventTemplate): Promise<Event>;
+}
+
+/**
+ * A NIP-07 key as the session uses it: 64 hex characters, in lowercase (as
+ * `Nip07AuthService` returns it), or null for anything else.
+ */
+function nip07Key(value: unknown): string | null {
+    return isHex64(value) ? value.toLowerCase() : null;
+}
+
+/**
+ * The NIP-07 port as a session signer. A failed key read (no answer, a
+ * refusal, no key or a malformed one) becomes `AuthenticationRequiredError`
+ * with the failure as its `cause`, as when the key belongs to another
+ * account. A method the port lacks is left out, so the resolver refuses a
+ * port without `signEvent` before anything is signed.
+ */
+function nip07Signer(port: Nip07Port): { getPublicKey?: () => Promise<string>; signEvent?: Nip07Port["signEvent"] } {
+    const { getPublicKey, signEvent } = port as Partial<Nip07Port>;
+    return {
+        ...(typeof getPublicKey === "function"
+            ? {
+                getPublicKey: async () => {
+                    let read: unknown;
+                    try {
+                        read = await getPublicKey.call(port);
+                    } catch (error) {
+                        throw new AuthenticationRequiredError({ cause: error });
+                    }
+                    const key = nip07Key(read);
+                    if (!key) throw new AuthenticationRequiredError({ cause: new Error("nip07_invalid_pubkey") });
+                    return key;
+                },
+            }
+            : {}),
+        ...(typeof signEvent === "function" ? { signEvent: signEvent.bind(port) } : {}),
+    };
 }
 
 /** The parts of `Nip46Service` the layer uses. */
@@ -295,6 +337,8 @@ export function createLoginSession(options: LoginSessionOptions) {
     let nostrConnectAttempt: number | null = null;
     /** The attempt whose Nosskey approval is open; a newer attempt closes it. */
     let nosskeyAttempt: number | null = null;
+    /** Counts Nosskey sessions; see `SessionAuthSnapshot.nosskeySessionGeneration`. */
+    let nosskeySessionGeneration = 0;
 
     function setState(next: SessionAuthSnapshot): void {
         current = next;
@@ -308,7 +352,11 @@ export function createLoginSession(options: LoginSessionOptions) {
             // A full or blocked storage keeps the session for this page only.
             logger.error("session record write failed", error);
         }
-        setState({ type: method, isAuthenticated: true, pubkey });
+        // A new Nosskey session gets its own generation, so a signature
+        // waiting from an earlier session of the same account stops.
+        setState(method === "nosskey"
+            ? { type: method, isAuthenticated: true, pubkey, nosskeySessionGeneration: ++nosskeySessionGeneration }
+            : { type: method, isAuthenticated: true, pubkey });
     }
 
     function signOut(): void {
@@ -329,7 +377,7 @@ export function createLoginSession(options: LoginSessionOptions) {
     }
 
     const signerProviders: SessionSignerProviders = {
-        ...(nip07 ? { nip07: () => (nip07.isAvailable() ? nip07 : null) } : {}),
+        ...(nip07 ? { nip07: () => (nip07.isAvailable() ? nip07Signer(nip07) : null) } : {}),
         ...(nip46 ? { nip46: (pubkey: string) => nip46.getSignerForSession(pubkey) } : {}),
         ...(nosskey
             ? {
@@ -544,8 +592,11 @@ export function createLoginSession(options: LoginSessionOptions) {
         if (attemptId !== attempt) return CANCELLED;
         const result = await nip07.authenticate();
         if (attemptId !== attempt) return CANCELLED;
-        if (!result.success || !result.pubkeyHex) return { ok: false, error: result.error ?? "nip07_auth_error" };
-        return finishLogin("nip07", result.pubkeyHex);
+        if (!result.success) return { ok: false, error: result.error ?? "nip07_auth_error" };
+        // The port may be the client's own: check the key it calls a success.
+        const key = nip07Key(result.pubkeyHex);
+        if (!key) return { ok: false, error: "nip07_invalid_pubkey" };
+        return finishLogin("nip07", key);
     }
 
     /** Saves the NIP-46 session for the next reload, then signs in, so the session is on record first. */
@@ -664,7 +715,10 @@ export function createLoginSession(options: LoginSessionOptions) {
         const result = await nip07.authenticate({ timeoutMs: options.nip07?.restoreTimeoutMs ?? 3000 });
         if (!isCurrent()) return { status: "cancelled" };
         if (!result.success) return { status: "failed", error: result.error ?? "nip07_auth_error" };
-        if (result.pubkeyHex !== pubkey) {
+        // A malformed key is a broken answer, not another account: keep the record.
+        const key = nip07Key(result.pubkeyHex);
+        if (!key) return { status: "failed", error: "nip07_invalid_pubkey" };
+        if (key !== pubkey) {
             signOut();
             return { status: "failed", error: "identity_mismatch" };
         }

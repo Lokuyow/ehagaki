@@ -128,15 +128,62 @@ describe("resolveSessionSigner", () => {
             .resolves.toEqual({ ok: false, error: "parent_client_signer_not_available" });
     });
 
-    it("passes the auth snapshot and liveness check to the Nosskey provider", async () => {
-        const isActive = () => false;
-        const nosskey = vi.fn(() => ({ signEvent: vi.fn() }));
-        const input = params("nosskey", { nosskey }, { isActive });
+    it("passes the auth snapshot and a liveness check to the Nosskey provider", async () => {
+        let active = true;
+        const nosskey = vi.fn((_auth: SessionAuthSnapshot, _isActive: () => boolean) => ({ signEvent: vi.fn() }));
+        const input = params("nosskey", { nosskey }, { isActive: () => active });
 
         await expect(resolveSessionSigner(input)).resolves.toMatchObject({ ok: true, source: "nosskey" });
-        expect(nosskey).toHaveBeenCalledWith(input.auth, isActive);
+        expect(nosskey).toHaveBeenCalledWith(input.auth, expect.any(Function));
+        const isActive = nosskey.mock.calls[0]![1];
+        expect(isActive()).toBe(true);
+        active = false;
+        expect(isActive()).toBe(false);
         await expect(resolveSessionSigner(params("nosskey")))
             .resolves.toEqual({ ok: false, error: "nosskey_signer_not_available" });
+    });
+
+    it("stops the Nosskey signer once the live session is another one", async () => {
+        const auth: SessionAuthSnapshot = { ...authOf("nosskey"), nosskeySessionGeneration: 1 };
+        let current: SessionAuthSnapshot = { ...auth };
+        const nosskey = vi.fn((_auth: SessionAuthSnapshot, _isActive: () => boolean) => ({ signEvent: vi.fn() }));
+        await resolveSessionSigner({
+            auth, pubkey: PUBKEY, getCurrentAuth: () => current, providers: providers({ nosskey }),
+        });
+        const isActive = nosskey.mock.calls[0]![1];
+
+        // A copy of the same session (metadata updates make new objects) is still it.
+        expect(isActive()).toBe(true);
+        for (const next of [
+            { ...auth, isAuthenticated: false },
+            { ...auth, type: "nsec" as const },
+            { ...auth, pubkey: "b".repeat(64) },
+            { ...auth, nosskeySessionGeneration: 2 },
+        ]) {
+            current = next;
+            expect(isActive(), JSON.stringify(next)).toBe(false);
+        }
+
+        // A generation where the session started without one is another session.
+        current = { ...auth, nosskeySessionGeneration: undefined };
+        expect(isActive()).toBe(false);
+
+        // Without a generation, the fields are compared, so a store that hands
+        // out a copy on each read still signs.
+        const plain = authOf("nosskey");
+        current = { ...plain };
+        nosskey.mockClear();
+        await resolveSessionSigner({ auth: plain, pubkey: PUBKEY, getCurrentAuth: () => ({ ...current }), providers: providers({ nosskey }) });
+        const plainIsActive = nosskey.mock.calls[0]![1];
+        expect(plainIsActive()).toBe(true);
+        current = { ...plain, type: "none", isAuthenticated: false, pubkey: "" };
+        expect(plainIsActive()).toBe(false);
+        current = { ...plain, pubkey: "b".repeat(64) };
+        expect(plainIsActive()).toBe(false);
+        // As isSameAuthSession: a session that started without a generation
+        // is not stopped by one appearing later.
+        current = { ...plain, nosskeySessionGeneration: 5 };
+        expect(plainIsActive()).toBe(true);
     });
 
     it("signs stored-key logins with the key for the session pubkey", async () => {

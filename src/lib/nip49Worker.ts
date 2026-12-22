@@ -23,7 +23,7 @@ self.addEventListener('message', (message: MessageEvent<Nip49WorkerRequest>) => 
             .then((ncryptsec) => send({ type: 'encrypted', ncryptsec }))
             .catch(sendError);
     } else if (request?.type === 'decrypt') {
-        void codec.decrypt(request.ncryptsec, request.password)
+        void codec.decrypt(request.ncryptsec, request.password, request.options)
             .then((secretKey) => send({ type: 'decrypted', secretKey }, [secretKey.buffer]))
             .catch(sendError);
     }
