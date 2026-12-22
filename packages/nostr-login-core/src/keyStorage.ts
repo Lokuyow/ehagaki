@@ -1,5 +1,5 @@
 import { isNcryptsec } from "./nip49";
-import { getNsecStorageKey } from "./storageKeys";
+import { assertLoginStorageKeys, type LoginStorageKeys } from "./storageKeys";
 import type { StoredSecretKeyReadResult } from "./storedSecretKey";
 
 /** Why a key storage or lookup step failed. */
@@ -11,14 +11,19 @@ export interface KeyManagerError {
 
 /**
  * Saves and reads an account's secret key in a Storage (localStorage in
- * eHagaki), and keeps the in-memory key in `secretKeyStore`.
+ * eHagaki) under `storageKeys.secretKey`, and keeps the in-memory key in
+ * `secretKeyStore`.
  */
 export class KeyStorage {
     constructor(
         private localStorage: Storage,
+        /** The keys secret keys are saved under. */
+        readonly storageKeys: LoginStorageKeys,
         private console: Pick<Console, 'error'>,
         private secretKeyStore: { value: string | null; set: (value: string | null) => void }
-    ) { }
+    ) {
+        assertLoginStorageKeys(storageKeys, "KeyStorage");
+    }
 
     saveToStorage(key: string, pubkeyHex?: string): { success: boolean; error?: KeyManagerError } {
         if (!key?.trim()) {
@@ -29,7 +34,7 @@ export class KeyStorage {
         }
         try {
             const trimmedKey = key.trim();
-            this.localStorage.setItem(getNsecStorageKey(pubkeyHex), trimmedKey);
+            this.localStorage.setItem(this.storageKeys.secretKey(pubkeyHex), trimmedKey);
             this.secretKeyStore.set(trimmedKey);
             return { success: true };
         } catch (error) {
@@ -58,7 +63,7 @@ export class KeyStorage {
             };
         }
         try {
-            const storageKey = getNsecStorageKey(pubkeyHex);
+            const storageKey = this.storageKeys.secretKey(pubkeyHex);
             this.localStorage.setItem(storageKey, trimmed);
             if (this.localStorage.getItem(storageKey) !== trimmed) {
                 return {
@@ -84,7 +89,7 @@ export class KeyStorage {
         }
 
         try {
-            const key = this.localStorage.getItem(getNsecStorageKey(pubkeyHex));
+            const key = this.localStorage.getItem(this.storageKeys.secretKey(pubkeyHex));
             // An ncryptsec is locked: it is never an in-memory signing key.
             if (!key || isNcryptsec(key)) {
                 return null;
@@ -99,7 +104,7 @@ export class KeyStorage {
 
     readStoredKey(pubkeyHex?: string): StoredSecretKeyReadResult {
         try {
-            const secretKey = this.localStorage.getItem(getNsecStorageKey(pubkeyHex));
+            const secretKey = this.localStorage.getItem(this.storageKeys.secretKey(pubkeyHex));
             if (!secretKey) return { status: 'missing' };
             return isNcryptsec(secretKey)
                 ? { status: 'encrypted', ncryptsec: secretKey }
@@ -117,8 +122,8 @@ export class KeyStorage {
         | { status: 'saved' }
         | { status: 'error' } {
         try {
-            this.localStorage.setItem(getNsecStorageKey(pubkeyHex), secretKey);
-            return this.localStorage.getItem(getNsecStorageKey(pubkeyHex)) === secretKey
+            this.localStorage.setItem(this.storageKeys.secretKey(pubkeyHex), secretKey);
+            return this.localStorage.getItem(this.storageKeys.secretKey(pubkeyHex)) === secretKey
                 ? { status: 'saved' }
                 : { status: 'error' };
         } catch {
@@ -134,7 +139,7 @@ export class KeyStorage {
         | { status: 'removed' }
         | { status: 'error' } {
         try {
-            const storageKey = getNsecStorageKey(pubkeyHex);
+            const storageKey = this.storageKeys.secretKey(pubkeyHex);
             this.localStorage.removeItem(storageKey);
             return this.localStorage.getItem(storageKey) === null
                 ? { status: 'removed' }
@@ -154,7 +159,7 @@ export class KeyStorage {
 
     hasStoredKey(pubkeyHex?: string): boolean {
         try {
-            return !!this.localStorage.getItem(getNsecStorageKey(pubkeyHex));
+            return !!this.localStorage.getItem(this.storageKeys.secretKey(pubkeyHex));
         } catch (error) {
             this.console.error("ストレージアクセスエラー:", error);
             return false;
@@ -163,7 +168,7 @@ export class KeyStorage {
 
     removeFromStorage(pubkeyHex: string): void {
         try {
-            this.localStorage.removeItem(getNsecStorageKey(pubkeyHex));
+            this.localStorage.removeItem(this.storageKeys.secretKey(pubkeyHex));
         } catch (error) {
             this.console.error("鍵の削除に失敗:", error);
         }

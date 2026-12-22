@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 
 // keyManagerモジュールを部分的にモックして本物の実装を使う
 vi.mock('../../lib/keyManager.svelte', async () => {
@@ -234,6 +235,7 @@ describe('KeyManager統合テスト', () => {
 
         mockDeps = {
             localStorage: mockStorage,
+            storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS,
             console: {
                 log: vi.fn(),
                 error: vi.fn(),
@@ -248,6 +250,13 @@ describe('KeyManager統合テスト', () => {
         };
 
         keyManager = new KeyManager(mockDeps);
+    });
+
+    it('保存のキーを AuthService の確認のために公開し、そのキーで鍵を保存する', () => {
+        expect(keyManager.storageKeys).toBe(EHAGAKI_LOGIN_STORAGE_KEYS);
+        const pubkey = 'a'.repeat(64);
+        keyManager.saveToStorage('nsec1saved', pubkey);
+        expect(mockStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(pubkey))).toBe('nsec1saved');
     });
 
     describe('統合的な操作', () => {

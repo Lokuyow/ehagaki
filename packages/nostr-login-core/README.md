@@ -37,7 +37,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `passkeyUnlock` | パスキー（WebAuthn PRF）で秘密鍵を包んで保存する仕組み。WebAuthn と WebCrypto は `PasskeyUnlockEnvironment` として渡す |
 | `passkeyUnlockStorage` | アカウントのパスキーの記録の読み書きと削除。書いたあと、消したあとに読み直して確かめ、消したときはパスキーの管理側に `forget` で知らせる。保存した鍵とパスキーの記録から、鍵の保存のしかた（平文、暗号化、パスキーだけ、保存しない）を決める `readSecretKeyStorageMode` と、解除に使う値も返す `readSavedSecretKey` |
 | `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す。ncryptsec は `saveEncryptedToStorage` で保存する（メモリ上の鍵は変えない） |
-| `storageKeys` | 秘密鍵、パスキーの記録、NIP-46 のセッションを保存するキー |
+| `storageKeys` | 秘密鍵、パスキーの記録、NIP-46 のセッションを保存する `localStorage` のキーを、使う側が決めた接頭辞から作る `createLoginStorageKeys` |
 | `nip07AuthService` | NIP-07（ブラウザ拡張機能）の `Nip07AuthService`。拡張機能の注入を `nip07-awaiter` で待ち、公開鍵（64 文字の 16 進数だけ）の読み取りと署名をする。拡張機能を探す場所（ページでは `window`）を `Nip07Host` として渡す |
 | `nosskey/nosskeyService` | Nosskey（nosskey.app のパスキー署名）の `createNosskeyService`。承認の iframe（`nosskey-iframe`。最初の要求のときに読み込む）を開き、公開鍵の読み取りと署名を1件ずつ順に頼む。承認の取り消し（`dismissApproval`）、署名結果の検証、エラーの分類をする。画面はもたず、表示の状態は `onStateChange` などのコールバックで知らせる |
 | `nosskey/nosskeyErrors` | Nosskey のエラー `NosskeyError` とエラーコード。`message` は `nosskey.<コード>` で、画面側の翻訳のキーに使える |
@@ -58,29 +58,28 @@ eHagaki のログインの指揮役（複数のアカウント、アカウント
 
 | モジュール | 渡すもの | eHagaki で渡している所 |
 | --- | --- | --- |
-| `loginSession` | `createLoginSession(options)`：保存先の `Storage`、セッションの記録（`LoginSessionRecord`）、ログの出力先、方式ごとの部品（`nsec`：`KeyStorage`、NIP-49 の codec、`PasskeyUnlock`、nsec の署名者。`nip07`：`Nip07AuthService`。`nip46`：`Nip46Service`。`nosskey`：Nosskey のサービス）。どれも省略でき、渡した方式だけを使える。別のアカウントへの切り替えで前のアカウントの保存したものも消すかは `forgetPreviousAccount` で決める。状態の変化は `session.subscribe` で受け取る | 使っていない。`AuthService` は同じ判断をする部品（`passkeyUnlockStorage`、`Nip46Service` の `loadSavedSession` / `clearSavedSession`）を使う（[eHagaki の `AuthService` との関係](../../docs/AUTH_ARCHITECTURE.md#ehagaki-の-authservice-との関係)）。使う例は `examples/minimal-login-client/src/loginClient.ts` |
+| `loginSession` | `createLoginSession(options)`：保存先の `Storage`、保存のキー（`storageKeys`。必須。NIP-46 のセッションは `Nip46Service` に渡したキーを使うので、同じものを渡す）、セッションの記録（`LoginSessionRecord`）、ログの出力先、方式ごとの部品（`nsec`：`KeyStorage`、NIP-49 の codec、`PasskeyUnlock`、nsec の署名者。`nip07`：`Nip07AuthService`。`nip46`：`Nip46Service`。`nosskey`：Nosskey のサービス）。どれも省略でき、渡した方式だけを使える。別のアカウントへの切り替えで前のアカウントの保存したものも消すかは `forgetPreviousAccount` で決める。状態の変化は `session.subscribe` で受け取る | 使っていない。`AuthService` は同じ判断をする部品（`passkeyUnlockStorage`、`Nip46Service` の `loadSavedSession` / `clearSavedSession`）を使う（[eHagaki の `AuthService` との関係](../../docs/AUTH_ARCHITECTURE.md#ehagaki-の-authservice-との関係)）。使う例は `examples/minimal-login-client/src/loginClient.ts` |
 | `sessionSigner` | `resolveSessionSigner` の `providers`（`SessionSignerProviders`）：方式ごとの署名者の取得、nsec の読み出し、nsec から署名者を作る処理。`getCurrentAuth` で今のセッション | `src/lib/appNostrAuth.ts` の `appNostrAuthContext`、`src/lib/postManager.ts` など投稿系のサービス |
 | `nostrAuthService`、`nip42` | `NostrAuthContext`：今のセッション（`authState`）と `signerProviders`。`NostrAuthService` には操作ごとに `signal` と `expectedPubkey`、`createNip42Authenticator` には `waitForDemand` も渡せる | `src/lib/appNostrAuth.ts` |
 | `sessionSecretKey` | `SessionSecretKeySource`：メモリ上の nsec と、保存した nsec の読み出し | `src/lib/appNostrAuth.ts`、投稿系のサービス（`keyManager` を渡す） |
-| `keyStorage` | `new KeyStorage(storage, console, secretKeyStore)`：保存先の `Storage`、ログの出力先、メモリ上の鍵の置き場 | `src/lib/keyManager.svelte.ts` |
+| `keyStorage` | `new KeyStorage(storage, storageKeys, console, secretKeyStore)`：保存先の `Storage`、保存のキー（`createLoginStorageKeys`。必須）、ログの出力先、メモリ上の鍵の置き場 | `src/lib/keyManager.svelte.ts`（保存のキーは `src/lib/appLoginStorageKeys.ts`） |
 | `nip07AuthService` | `new Nip07AuthService(host, console, waitNostrFn)`：拡張機能を探す場所（`Nip07Host`。省略すると `globalThis`）、ログの出力先、注入を待つ処理。`host` を見るのは構築したときの確認だけで、`waitForExtension` は既定では `nip07-awaiter` でブラウザの `window.nostr` を待つ。別の場所を待つときは `waitNostrFn` を渡す | `src/lib/authServiceRuntime.ts`（`window` を渡す） |
 | `nosskey/nosskeyService` | `createNosskeyService(options)`：使えるかの判定（`isAvailable`。省略すると常に使える。既定のクライアントが iframe を作るときにだけ確かめるので、`createClient` を渡すならそちらで確かめる）、WebAuthn の環境（`environment`：安全なコンテキストか、`PublicKeyCredential`、`navigator.credentials`）、承認ページの URL（`iframeUrl`。省略すると `NOSSKEY_IFRAME_URL`。iframe はページのパスキーを使えるので、信頼できる Nosskey のオリジン（`https:`、開発中は localhost）だけを渡し、ユーザーが入力した URL は渡さない）、表示とお知らせと状態の変化を受け取るコールバック（`onVisibilityChange`、`onNoticeChange`、`onStateChange`）。iframe を置く要素は `attach(element)` で渡す。テーマは要素の文書の `<html>` に `dark` クラスがあるかで決める | `src/lib/appNosskeyService.svelte.ts`（承認画面は `src/components/NosskeyApprovalLayer.svelte`） |
 | `passkeyUnlock` | `createPasskeyUnlock(env)` の `PasskeyUnlockEnvironment`：`navigator.credentials`、`crypto`、`PublicKeyCredential`、安全なコンテキストか、`rpId`（ページのホスト名）と `rpName`、鍵の導出に使う HKDF の `info`（`hkdfInfo`。必須。クライアントごとに決めて変えない） | `src/lib/appAuthService.ts`（`hkdfInfo` は `src/lib/appKeyProtectionNames.ts`） |
 | `nip49` | 暗号化と復号の `Nip49Codec`。`createInlineNip49Codec` は呼び出し元のスレッドで scrypt を動かす。Worker で動かす実装は使う側が用意する | `src/lib/appNip49Codec.ts`（Worker は `src/lib/nip49Worker.ts`） |
-| `nip46Service` | `new Nip46Service({ clientMetadata, clientKeyProtection })`：リモートサイナーに名乗るアプリ名、URL、アイコンと、保存するクライアント鍵の守り方。`bindSessionPersistence(storage, pubkey)` でセッションの保存先。保存したセッションの読み出しと削除は `loadSavedSession` / `clearSavedSession` でする（封をしたクライアント鍵は、このサービスの `clientKeyProtection` で開く） | `src/lib/appNip46Service.ts`（`clientKeyProtection` は `nip46/clientKeyProtection` の `createBrowserClientKeyProtection` に、封の鍵を置く IndexedDB の名前と追加データ（`ClientKeyProtectionNames`。必須）を渡して作る。名前は `src/lib/appKeyProtectionNames.ts`）。保存先は `src/lib/authRestoreUtils.ts` が渡す |
+| `nip46Service` | `new Nip46Service({ clientMetadata, clientKeyProtection, storageKeys })`：リモートサイナーに名乗るアプリ名、URL、アイコンと、保存するクライアント鍵の守り方と、セッションを保存するキー（`createLoginStorageKeys`。必須）。`bindSessionPersistence(storage, pubkey)` でセッションの保存先。保存したセッションの読み出しと削除は `loadSavedSession` / `clearSavedSession` でする（封をしたクライアント鍵は、このサービスの `clientKeyProtection` で開く） | `src/lib/appNip46Service.ts`（`clientKeyProtection` は `nip46/clientKeyProtection` の `createBrowserClientKeyProtection` に、封の鍵を置く IndexedDB の名前と追加データ（`ClientKeyProtectionNames`。必須）を渡して作る。名前は `src/lib/appKeyProtectionNames.ts`。保存のキーは `src/lib/appLoginStorageKeys.ts`）。保存先は `src/lib/authRestoreUtils.ts` が渡す |
 
 リレー URL の検証（`relayUrl`）は差し替えられません。差し替えられると、使う側が検証を弱められるためです。
 
 ## 保存データの名前
 
-`localStorage` のキー（`storageKeys` の `SECRET_KEY_STORAGE_KEYS`、`NIP46_STORAGE_KEYS`）は、保存データの互換性を保つため、eHagaki が使ってきた値のままです。別のクライアントで使うと、同じオリジンの eHagaki と同じ場所を読み書きします。
+次の名前はパッケージに既定の値がなく、使う側が必ず渡します。どれも、変えるとそれまでに保存したデータを開けなくなるので、一度決めたら変えないでください。同じオリジンの 2 つのクライアントが別の名前を渡せば、パッケージが作るキーと封の名前は重なりません。
 
-次の名前はパッケージに既定の値がなく、使う側が必ず渡します。どれも、変えるとそれまでに保存したデータを開けなくなるので、一度決めたら変えないでください。
-
+- `localStorage` の保存のキーの接頭辞（`storageKeys` の `createLoginStorageKeys(prefix)`）。秘密鍵は `<prefix>secret-key-<pubkey>`、パスキーの記録は `<prefix>secret-key-passkey-<pubkey>`、NIP-46 のセッションは `<prefix>nip46-session-<pubkey>` に置く。`KeyStorage`、`passkeyUnlockStorage` の関数、`Nip46Service`（`storageKeys`）、`createLoginSession`（`storageKeys`）に渡す。接頭辞に `secret-key` か `nip46-` を含めることはできない（`TypeError`）。これを含む接頭辞だと、あるクライアントのキーが別のクライアントのキーの種類の始まり（`nostr-secret-key-` など）で始まることがあり、その始まりで探して消す処理（eHagaki のアカウントの削除とリセット）に巻き込まれるためです。含まなければ、接頭辞が違うクライアントどうしで、キーも、キーの種類の始まりも重なりません。`KeyStorage`、`Nip46Service`、`createLoginSession` は、キーがないと作った時点で `TypeError` で止まる（`assertLoginStorageKeys`）。パスキーの記録を読み書きする関数も、キーがなければ「記録なし」と答えずに止まる。`createLoginSession` は、渡した `Nip46Service` や `nsec.keyStorage` のキーの接頭辞が違うときも止まる
 - NIP-46 のクライアント鍵を封する鍵の IndexedDB の名前と、封をした鍵に結びつける AES-GCM の追加データ（`createBrowserClientKeyProtection` / `createDeviceBoundClientKeyProtection` の `databaseName` と `additionalData`）
 - パスキーで包む鍵を導く HKDF の `info`（`createPasskeyUnlock` の `hkdfInfo`）
 
-eHagaki は `src/lib/appKeyProtectionNames.ts` で、今までと同じ値（`ehagaki-device-keys`、`ehagaki:nip46-client-key:v1`、`ehagaki passkey unlock v1`）を渡しています。同じオリジンで別の名前を渡すクライアントは、`localStorage` のキーは eHagaki と同じでも、eHagaki が封をした NIP-46 のセッションを開けず（ないものとして扱い、消しません）、eHagaki が保存したパスキーの記録でもロックを解除できません。そのクライアントでログインし直したりパスキーを設定し直したりすると、同じキーにある eHagaki の記録を上書きし、eHagaki では開けなくなります。古い版が平文で保存した NIP-46 のセッションは、読んだときにその場で封をし直すので、そのクライアントで復元しただけでも eHagaki では開けなくなります。パスキーを設定し直すときは前の記録の資格情報をパスキーの管理側に `forget` で知らせるので、eHagaki のパスキーが消えることもあります。eHagaki と同じオリジンでは使わないでください（[API の問題](../../docs/AUTH_ARCHITECTURE.md#api-の問題)の 24）。
+eHagaki は今までと同じ値を渡しています。保存のキーの接頭辞は `nostr-`（`src/lib/appLoginStorageKeys.ts`）、封と鍵の導出の名前は `ehagaki-device-keys`、`ehagaki:nip46-client-key:v1`、`ehagaki passkey unlock v1`（`src/lib/appKeyProtectionNames.ts`）です。
 
 ## 依存
 

@@ -10,9 +10,9 @@ import { AccountManager } from '../../lib/accountManager';
 import { KeyManager } from '../../lib/keyManager.svelte';
 import { createInlineNip49Codec, type Nip49Codec } from '@ehagaki/nostr-login-core/nip49';
 import type { PasskeyUnlock, PasskeyUnlockRecord } from '@ehagaki/nostr-login-core/passkeyUnlock';
-import { getNsecStorageKey, getPasskeyUnlockStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { createMockDependencies } from './authServiceTestUtils';
 import { expectConsoleCallsNotToContain } from '../logAssertions';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 
 const TEST_LOG_N = 4;
 const PASSWORD = 'correct horse';
@@ -68,7 +68,7 @@ function createTab(
 ) {
     const deps = createMockDependencies();
     const secretKeyStore = { value: null as string | null, set(value: string | null) { this.value = value; } };
-    const keyManager = new KeyManager({ localStorage, secretKeyStore });
+    const keyManager = new KeyManager({ storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS, localStorage, secretKeyStore });
     const service = new AuthService({
         ...deps,
         localStorage,
@@ -107,8 +107,8 @@ describe('AuthService: passkey unlock', () => {
         }));
         expect(tab.service.hasPasskeyUnlock(account.pubkey)).toBe(true);
         // The ncryptsec stays, so the password still unlocks the key.
-        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toMatch(/^ncryptsec1/);
-        const record = tab.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))!;
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toMatch(/^ncryptsec1/);
+        const record = tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(account.pubkey))!;
         expect(record).not.toContain(account.nsec);
         expectConsoleCallsNotToContain(consoleSpies(tab.deps.console!), [account.nsec, PASSWORD]);
     });
@@ -144,8 +144,8 @@ describe('AuthService: passkey unlock', () => {
         await tab.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD });
         await tab.service.enablePasskeyUnlock(other.pubkey, { currentPassword: PASSWORD });
         tab.localStorage.setItem(
-            getPasskeyUnlockStorageKey(account.pubkey),
-            tab.localStorage.getItem(getPasskeyUnlockStorageKey(other.pubkey))!,
+            EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(account.pubkey),
+            tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(other.pubkey))!,
         );
 
         await expect(tab.service.unlockAccountWithPasskey(account.pubkey))
@@ -165,7 +165,7 @@ describe('AuthService: passkey unlock', () => {
         expect(tab.service.hasPasskeyUnlock(account.pubkey)).toBe(true);
 
         await tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'plain', currentPassword: 'new password' });
-        expect(tab.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))).toBeNull();
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(account.pubkey))).toBeNull();
         expect(passkeys.forget).toHaveBeenCalledTimes(1);
     });
 
@@ -188,7 +188,7 @@ describe('AuthService: passkey unlock', () => {
         const { record } = await registered;
         passkeys.forget.mockClear();
         await tab.service.logoutAccount(account.pubkey);
-        expect(tab.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))).toBeNull();
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(account.pubkey))).toBeNull();
         // The passkey manager is told the passkey is no longer used.
         expect(passkeys.forget).toHaveBeenCalledWith(record);
     });
@@ -217,8 +217,8 @@ describe('AuthService: passkey-only storage', () => {
             pubkeyHex: account.pubkey,
             userName: nip19.npubEncode(account.pubkey),
         }));
-        expect(first.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
-        expect(first.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))).not.toContain(account.nsec);
+        expect(first.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBeNull();
+        expect(first.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(account.pubkey))).not.toContain(account.nsec);
         expect(first.service.getSecretKeyStatus(account.pubkey)).toEqual({ storage: 'passkey', available: true });
         expect(first.service.hasPasskeyUnlock(account.pubkey)).toBe(true);
         expect(first.deps.setNsecAuth).toHaveBeenCalled();
@@ -272,7 +272,7 @@ describe('AuthService: passkey-only storage', () => {
             .toEqual({ success: true, pubkeyHex: account.pubkey });
         expect(tab.keyManager.getUnlockedKey(account.pubkey)).toBe(account.nsec);
         expect(tab.service.getSecretKeyStatus(account.pubkey)).toEqual({ storage: 'passkey', available: true });
-        expect(tab.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))).not.toBeNull();
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(account.pubkey))).not.toBeNull();
     });
 
     it('saves nothing when the passkey cannot be created', async () => {
@@ -283,8 +283,8 @@ describe('AuthService: passkey-only storage', () => {
 
         await expect(tab.service.authenticateWithNsec(account.nsec, { storage: 'passkey' }))
             .resolves.toEqual({ success: false, error: 'passkey_create_prf_unavailable' });
-        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
-        expect(tab.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))).toBeNull();
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBeNull();
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(account.pubkey))).toBeNull();
         expect(tab.service.getSecretKeyStatus(account.pubkey)).toBeNull();
         expect(tab.deps.setNsecAuth).not.toHaveBeenCalled();
     });
@@ -295,10 +295,10 @@ describe('AuthService: passkey-only storage', () => {
         const account = createAccount();
         await tab.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD });
         await tab.service.enablePasskeyUnlock(account.pubkey, { currentPassword: PASSWORD });
-        const previous = JSON.parse(tab.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))!);
+        const previous = JSON.parse(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(account.pubkey))!);
 
         await tab.service.authenticateWithNsec(account.nsec, { storage: 'passkey' });
-        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBeNull();
         expect(passkeys.forget).toHaveBeenCalledWith(expect.objectContaining({ credentialId: previous.credentialId }));
         expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
     });
@@ -313,7 +313,7 @@ describe('AuthService: passkey-only storage', () => {
         await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'passkey', displayName: 'Alice' }))
             .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
         expect(passkeys.register).toHaveBeenLastCalledWith(expect.objectContaining({ displayName: 'Alice' }));
-        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBeNull();
         expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
         expect(tab.service.disablePasskeyUnlock(account.pubkey)).toEqual({ success: false, error: 'passkey_only' });
 
@@ -326,7 +326,7 @@ describe('AuthService: passkey-only storage', () => {
         // Adding a password keeps the passkey as a second way to unlock.
         await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'encrypted', password: PASSWORD }))
             .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
-        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toMatch(/^ncryptsec1/);
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toMatch(/^ncryptsec1/);
         expect(tab.service.hasPasskeyUnlock(account.pubkey)).toBe(true);
 
         // Dropping the password reuses that passkey after checking both.
@@ -336,7 +336,7 @@ describe('AuthService: passkey-only storage', () => {
         await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'passkey', currentPassword: PASSWORD }))
             .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
         expect(passkeys.register).toHaveBeenCalledTimes(registrations);
-        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBeNull();
         expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
 
         // Not saving the key drops the passkey record without asking for it.
@@ -344,7 +344,7 @@ describe('AuthService: passkey-only storage', () => {
         await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'none' }))
             .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
         expect(passkeys.unlock).toHaveBeenCalledTimes(unlocks);
-        expect(tab.localStorage.getItem(getPasskeyUnlockStorageKey(account.pubkey))).toBeNull();
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(account.pubkey))).toBeNull();
         expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('none');
 
         // Saving it again, with another passkey, needs the nsec typed.
@@ -364,7 +364,7 @@ describe('AuthService: passkey-only storage', () => {
         const account = createAccount();
         await tab.service.authenticateWithNsec(account.nsec, { storage: 'passkey' });
 
-        const recordKey = getPasskeyUnlockStorageKey(account.pubkey);
+        const recordKey = EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(account.pubkey);
         const removeItem = tab.localStorage.removeItem.bind(tab.localStorage);
         vi.spyOn(tab.localStorage, 'removeItem').mockImplementation((key: string) => {
             if (key !== recordKey) removeItem(key);
@@ -372,7 +372,7 @@ describe('AuthService: passkey-only storage', () => {
 
         await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'plain' }))
             .resolves.toEqual({ success: false, error: 'error_saving' });
-        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBeNull();
         expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
         expect(tab.keyManager.getUnlockedKey(account.pubkey)).toBe(account.nsec);
     });
@@ -383,7 +383,7 @@ describe('AuthService: passkey-only storage', () => {
         await tab.service.authenticateWithNsec(account.nsec, { storage: 'passkey' });
         expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
 
-        const recordKey = getPasskeyUnlockStorageKey(account.pubkey);
+        const recordKey = EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(account.pubkey);
         const removeItem = tab.localStorage.removeItem.bind(tab.localStorage);
         vi.spyOn(tab.localStorage, 'removeItem').mockImplementation((key: string) => {
             if (key !== recordKey) removeItem(key);

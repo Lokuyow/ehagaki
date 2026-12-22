@@ -184,7 +184,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ## API の問題
 
-最小クライアントで見つかったものと、#738〜#741 のレビューのメモを合わせた一覧です。API そのものの変更は、この一覧をまとめた PR とは別の PR で直しています。1〜6 はセッション管理の層と一緒に直しました。保存のキーや鍵の導出に関わるもの（11、16）は、すでに保存されたデータを読めるようにしたまま、名前を引数で受け取る形にしました。
+最小クライアントで見つかったものと、#738〜#741 のレビューのメモを合わせた一覧です。API そのものの変更は、この一覧をまとめた PR とは別の PR で直しています。1〜6 はセッション管理の層と一緒に直しました。保存のキーや鍵の導出に関わるもの（11、16、24）は、すでに保存されたデータを読めるようにしたまま、名前を引数で受け取る形にしました。
 
 ### セッション管理に関わるもの
 
@@ -231,7 +231,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ### 保存のキー
 
-24. **`localStorage` のキーがクライアントで分かれない**：11 と 16 で封と鍵の導出の名前はクライアントごとになったが、保存のキー（`nostr-secret-key-<pubkey>`、`nostr-secret-key-passkey-<pubkey>`、`nostr-nip46-session-<pubkey>` など）は eHagaki のものを全員が使う。同じオリジンの 2 つのクライアントは互いの封をしたセッションとパスキーの記録を開けず、どちらかが保存し直すと上書きする。パスキーを設定し直すときは前の記録の資格情報を `forget` で知らせるので、もう一方のパスキーがパスキーの管理側で消えることもある。保存のキーの接頭辞も引数で受け取れるとよい。eHagaki は今のキーを渡す。
+24. ~~**`localStorage` のキーがクライアントで分かれない**~~：直した。保存のキーは `createLoginStorageKeys(prefix)` で、使う側が決めた接頭辞から作る（`<prefix>secret-key-<pubkey>`、`<prefix>secret-key-passkey-<pubkey>`、`<prefix>nip46-session-<pubkey>` など）。11 と 16 と同じく既定の値はなく、接頭辞が空なら `TypeError` で止まる。`secret-key` か `nip46-` を含む接頭辞も止める。含むと、あるクライアントのキーが別のクライアントのキーの種類の始まり（`nostr-secret-key-`）で始まることがあり、その始まりで探して消す eHagaki のアカウントの削除とリセットに巻き込まれるため。`KeyStorage`、`passkeyUnlockStorage` の関数、`Nip46Service`、`createLoginSession` はこのキーを必ず受け取り、キーなしで作ると最初の保存を待たずに `TypeError` で止まる。`createLoginSession` は `Nip46Service` や `nsec.keyStorage` のキーの接頭辞が違うときも、eHagaki の `AuthService` は `KeyManager`、`Nip46Service`、`AccountManager` のキーの接頭辞が違うときも、作った時点で止まる。eHagaki は今までと同じキーになる `nostr-` を渡す（`src/lib/appLoginStorageKeys.ts`）。最小クライアントは `minimal-login-client:` を渡すので、同じオリジンでも、パッケージが作るキーは eHagaki のものと重ならない。eHagaki の名前だった `SECRET_KEY_STORAGE_KEYS`、`NIP46_STORAGE_KEYS` と、キーを作る関数（`getNsecStorageKey` など）はパッケージから外した。
 
 ## この後の手順
 
@@ -254,5 +254,5 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - Nosskey の UI 以外（`nosskey/nosskeyService.ts`、`nosskey/nosskeyErrors.ts`）を移した。インスタンスと画面の状態（`appNosskeyService.svelte.ts`）、使えるかの判定と遅延読み込み（`nosskeyBridge.svelte.ts`）、承認画面とお知らせのコンポーネントは eHagaki に残した。
    - `authService.ts`（ログインの指揮役）は移さず、セッション管理だけを足すと決めた（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
 4. **検証（済み）**：~~eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。~~ [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) で、nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、NIP-46（bunker、nostrconnect）、Nosskey、Lite での投稿まで通した（[最小クライアントでの検証](#最小クライアントでの検証)）。nosskey.app がほかのオリジンを受け入れるかは、まだ実機で確かめていない。
-5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。保存データに関わる 11 と 16 も、名前を引数で受け取る形にして済んだ。[API の問題](#api-の問題)の残り（7〜10、12〜15、17〜24）はそれぞれ別の PR で直す。
+5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。保存データに関わる 11、16、24 も、名前を引数で受け取る形にして済んだ。[API の問題](#api-の問題)の残り（7〜10、12〜15、17〜23）はそれぞれ別の PR で直す。
 6. **必要になったら**：NIP-55（Amber）などの方式の追加や、ログイン用の Web Component を作る。

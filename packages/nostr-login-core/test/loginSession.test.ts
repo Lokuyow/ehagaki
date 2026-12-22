@@ -8,8 +8,8 @@ import {
     type Nip46Port,
 } from "@ehagaki/nostr-login-core/loginSession";
 import { createInlineNip49Codec, type Nip49Codec } from "@ehagaki/nostr-login-core/nip49";
-import { getNip46SessionStorageKey, getNsecStorageKey, getPasskeyUnlockStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
-import { createDeferred, MockStorage } from "./support";
+import { createLoginStorageKeys, type LoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
+import { createDeferred, MockStorage, TEST_STORAGE_KEYS } from "./support";
 
 const RECORD_KEY = "test:session";
 const PASSWORD = "correct horse battery";
@@ -22,6 +22,7 @@ function account() {
 function create(storage: Storage, overrides: Partial<LoginSessionOptions> = {}) {
     return createLoginSession({
         storage,
+        storageKeys: TEST_STORAGE_KEYS,
         record: createStorageLoginSessionRecord(storage, RECORD_KEY),
         console: { error: vi.fn() },
         nsec: { nip49Codec: createInlineNip49Codec() },
@@ -58,19 +59,20 @@ function fakeNip07(key: Uint8Array) {
 }
 
 /** A NIP-46 service that keeps one session, saved in the clear. */
-function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
+function fakeNip46(user: { key: Uint8Array; pubkey: string }, storageKeys: LoginStorageKeys = TEST_STORAGE_KEYS) {
     let live = false;
     const service = {
+        storageKeys,
         connect: vi.fn(async () => { live = true; return user.pubkey; }),
         startNostrConnect: vi.fn(),
         saveSession: vi.fn((storage: Storage, pubkeyHex?: string) => {
-            storage.setItem(getNip46SessionStorageKey(pubkeyHex), JSON.stringify({ userPubkey: user.pubkey }));
+            storage.setItem(storageKeys.nip46Session(pubkeyHex), JSON.stringify({ userPubkey: user.pubkey }));
         }),
         loadSavedSession: vi.fn(async (storage: Storage, pubkeyHex: string) => {
-            const raw = storage.getItem(getNip46SessionStorageKey(pubkeyHex));
+            const raw = storage.getItem(storageKeys.nip46Session(pubkeyHex));
             return raw ? JSON.parse(raw) : null;
         }),
-        clearSavedSession: vi.fn((storage: Storage, pubkeyHex: string) => storage.removeItem(getNip46SessionStorageKey(pubkeyHex))),
+        clearSavedSession: vi.fn((storage: Storage, pubkeyHex: string) => storage.removeItem(storageKeys.nip46Session(pubkeyHex))),
         restoreSessionInBackground: vi.fn(async (session: { userPubkey: string }) => { live = true; return session.userPubkey; }),
         bindSessionPersistence: vi.fn(),
         disconnect: vi.fn(async () => { live = false; }),
@@ -85,7 +87,7 @@ function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
 describe("createLoginSession", () => {
     it("offers only the methods it was given parts for", async () => {
         const storage = new MockStorage();
-        const session = createLoginSession({ storage, record: createStorageLoginSessionRecord(storage, RECORD_KEY) });
+        const session = createLoginSession({ storage, storageKeys: TEST_STORAGE_KEYS, record: createStorageLoginSessionRecord(storage, RECORD_KEY) });
 
         await expect(session.loginWithNsec(account().nsec, "plain")).resolves.toEqual({ ok: false, error: "nsec_unsupported" });
         await expect(session.loginWithNip07()).resolves.toEqual({ ok: false, error: "nip07_unsupported" });
@@ -106,6 +108,91 @@ describe("createLoginSession", () => {
 
         const reloaded = create(storage);
         await expect(reloaded.restore()).resolves.toEqual({ status: "restored", pubkey: user.pubkey });
+    });
+
+    it("keeps two clients' saved data apart on one storage", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const other = createLoginStorageKeys("other:");
+        const first = create(storage);
+        const second = create(storage, {
+            storageKeys: other,
+            record: createStorageLoginSessionRecord(storage, "other:session"),
+        });
+
+        await expect(first.loginWithNsec(user.nsec, "plain")).resolves.toMatchObject({ ok: true });
+        await expect(second.loginWithNsec(user.nsec, "encrypted", PASSWORD)).resolves.toMatchObject({ ok: true });
+
+        expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toBe(user.nsec);
+        expect(storage.getItem(other.secretKey(user.pubkey))).toMatch(/^ncryptsec1/);
+
+        second.logout();
+        expect(storage.getItem(other.secretKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toBe(user.nsec);
+        await expect(create(storage).restore()).resolves.toEqual({ status: "restored", pubkey: user.pubkey });
+    });
+
+    it("keeps two clients' passkey records apart on one storage", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const other = createLoginStorageKeys("other:");
+        const passkeyFor = (credentialId: string) => ({
+            isSupported: async () => true,
+            register: vi.fn(async () => ({
+                ok: true as const,
+                record: { version: 1 as const, credentialId, prfSalt: "A".repeat(43), iv: "A".repeat(16), ciphertext: "A".repeat(64) },
+            })),
+            unlock: vi.fn(),
+            forget: vi.fn(),
+        });
+        const firstPasskey = passkeyFor("Zmlyc3Q");
+        const secondPasskey = passkeyFor("c2Vjb25k");
+        const first = create(storage, { nsec: { passkeyUnlock: firstPasskey } });
+        const second = create(storage, {
+            storageKeys: other,
+            record: createStorageLoginSessionRecord(storage, "other:session"),
+            nsec: { passkeyUnlock: secondPasskey },
+        });
+
+        await expect(first.loginWithNsec(user.nsec, "passkey")).resolves.toMatchObject({ ok: true });
+        await expect(second.loginWithNsec(user.nsec, "passkey")).resolves.toMatchObject({ ok: true });
+        expect(storage.getItem(TEST_STORAGE_KEYS.passkeyUnlock(user.pubkey))).toContain("Zmlyc3Q");
+        expect(storage.getItem(other.passkeyUnlock(user.pubkey))).toContain("c2Vjb25k");
+        // Setting up the second passkey replaced no record of the first client's.
+        expect(firstPasskey.forget).not.toHaveBeenCalled();
+        expect(secondPasskey.forget).not.toHaveBeenCalled();
+
+        second.logout();
+        expect(storage.getItem(other.passkeyUnlock(user.pubkey))).toBeNull();
+        expect(secondPasskey.forget).toHaveBeenCalledOnce();
+        expect(secondPasskey.forget).toHaveBeenCalledWith(expect.objectContaining({ credentialId: "c2Vjb25k" }));
+        expect(storage.getItem(TEST_STORAGE_KEYS.passkeyUnlock(user.pubkey))).toContain("Zmlyc3Q");
+        expect(firstPasskey.forget).not.toHaveBeenCalled();
+    });
+
+    it("keeps two clients' NIP-46 sessions apart on one storage", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const other = createLoginStorageKeys("other:");
+        const firstNip46 = fakeNip46(user);
+        const secondNip46 = fakeNip46(user, other);
+        const first = create(storage, { nip46: firstNip46.port });
+        const second = create(storage, {
+            storageKeys: other,
+            record: createStorageLoginSessionRecord(storage, "other:session"),
+            nip46: secondNip46.port,
+        });
+
+        await expect(first.loginWithBunker("bunker://first")).resolves.toMatchObject({ ok: true });
+        await expect(second.loginWithBunker("bunker://second")).resolves.toMatchObject({ ok: true });
+        expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(user.pubkey))).not.toBeNull();
+        expect(storage.getItem(other.nip46Session(user.pubkey))).not.toBeNull();
+
+        second.logout();
+        expect(storage.getItem(other.nip46Session(user.pubkey))).toBeNull();
+        expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(user.pubkey))).not.toBeNull();
+        await expect(create(storage, { nip46: fakeNip46(user).port }).restore())
+            .resolves.toEqual({ status: "restored", pubkey: user.pubkey });
     });
 
     it("refuses password storage without a NIP-49 codec", async () => {
@@ -153,7 +240,7 @@ describe("createLoginSession", () => {
 
         await expect(unlocking).resolves.toEqual({ ok: false, error: "cancelled" });
         expect(reloaded.session.value.isAuthenticated).toBe(false);
-        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toBeNull();
     }, 30_000);
 
     it("keeps a wrong password's lock for another try", async () => {
@@ -179,14 +266,14 @@ describe("createLoginSession", () => {
 
         // The connection ends; the saved session stays for a switch back.
         expect(nip46.calls.disconnect).toHaveBeenCalled();
-        expect(storage.getItem(getNip46SessionStorageKey(first.pubkey))).not.toBeNull();
+        expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(first.pubkey))).not.toBeNull();
 
         const third = account();
         const forgetting = create(storage, { nip46: nip46.port, forgetPreviousAccount: true });
         await forgetting.restore();
         await forgetting.loginWithNsec(third.nsec, "plain");
-        expect(storage.getItem(getNsecStorageKey(second.pubkey))).toBeNull();
-        expect(storage.getItem(getNsecStorageKey(third.pubkey))).toBe(third.nsec);
+        expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(second.pubkey))).toBeNull();
+        expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(third.pubkey))).toBe(third.nsec);
     });
 
     it("removes the old method's saved key when the same account changes method", async () => {
@@ -197,7 +284,7 @@ describe("createLoginSession", () => {
         await session.loginWithNsec(user.nsec, "plain");
 
         await session.loginWithNip07();
-        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toBeNull();
         await signNote(session);
         expect(nip07.calls.signEvent).toHaveBeenCalledOnce();
     });
@@ -230,6 +317,7 @@ describe("createLoginSession", () => {
         const error = vi.fn();
         const session = createLoginSession({
             storage,
+            storageKeys: TEST_STORAGE_KEYS,
             record: { read: () => null, write: () => { throw new Error("full"); }, clear: () => {} },
             console: { error },
             nsec: {},
@@ -281,7 +369,7 @@ describe("createLoginSession", () => {
 
         await expect(late).resolves.toEqual({ ok: false, error: "cancelled" });
         expect(reloaded.session.value).toMatchObject({ type: "nsec", pubkey: user.pubkey });
-        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toMatch(/^ncryptsec1/);
+        expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toMatch(/^ncryptsec1/);
     }, 30_000);
 
     it("fails a NIP-46 restore whose storage cannot be read, and keeps the record", async () => {
@@ -344,7 +432,7 @@ describe("createLoginSession", () => {
         await expect(reloaded.restore()).resolves.toEqual({ status: "signed-out" });
         await expect(reloaded.unlockWithPassword(PASSWORD)).resolves.toEqual({ ok: false, error: "nothing_to_unlock" });
         reloaded.logout();
-        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toMatch(/^ncryptsec1/);
+        expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toMatch(/^ncryptsec1/);
     });
 
     it("leaves other logins alone when no nostrconnect wait is running", async () => {
@@ -377,12 +465,12 @@ describe("createLoginSession", () => {
         await session.loginWithNsec(user.nsec, "plain");
         const removeItem = storage.removeItem.bind(storage);
         storage.removeItem = (key: string) => {
-            if (key !== getNsecStorageKey(user.pubkey)) removeItem(key);
+            if (key !== TEST_STORAGE_KEYS.secretKey(user.pubkey)) removeItem(key);
         };
 
         await expect(session.loginWithNsec(user.nsec, "passkey")).resolves.toEqual({ ok: false, error: "storage" });
         expect(passkeyUnlock.forget).toHaveBeenCalledOnce();
-        expect(storage.getItem(getPasskeyUnlockStorageKey(user.pubkey))).toBeNull();
-        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBe(user.nsec);
+        expect(storage.getItem(TEST_STORAGE_KEYS.passkeyUnlock(user.pubkey))).toBeNull();
+        expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toBe(user.nsec);
     });
 });

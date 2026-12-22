@@ -7,6 +7,7 @@ import type { ParentClientAuthService } from './parentClientAuthService';
 import type { Nip49Codec } from '@ehagaki/nostr-login-core/nip49';
 import type { PasskeyUnlock } from '@ehagaki/nostr-login-core/passkeyUnlock';
 import type { StoredSecretKeyReadResult } from '@ehagaki/nostr-login-core/storedSecretKey';
+import { assertLoginStorageKeys, isSameLoginStorageKeys, type LoginStorageKeys } from '@ehagaki/nostr-login-core/storageKeys';
 
 interface AuthServiceKeyManager {
     isValidNsec(secretKey: string): boolean;
@@ -25,6 +26,24 @@ interface AuthServiceKeyManager {
     rememberUnlockedKey(pubkeyHex: string, secretKey: string): void;
     getUnlockedKey(pubkeyHex: string): string | null;
     forgetUnlockedKey(pubkeyHex?: string): void;
+    /** The keys it saves secret keys under (`KeyManager` has them). */
+    readonly storageKeys?: LoginStorageKeys;
+}
+
+/**
+ * Stops when a part reports other storage keys than the service was given, so
+ * the service never removes one prefix's data while the part saves under
+ * another. A part that reports none (a test double) is not checked.
+ */
+function assertSameStorageKeys(
+    storageKeys: LoginStorageKeys,
+    part: { storageKeys?: LoginStorageKeys } | null | undefined,
+    name: string,
+): void {
+    const partKeys = part?.storageKeys;
+    if (partKeys && !isSameLoginStorageKeys(partKeys, storageKeys)) {
+        throw new TypeError(`AuthService and its ${name} need storageKeys with the same prefix`);
+    }
 }
 
 function isAuthServiceKeyManager(
@@ -48,6 +67,7 @@ export interface AuthServiceRuntime {
     nip07Service: Nip07AuthService;
     keyManager: AuthServiceKeyManager;
     localStorage: Storage;
+    storageKeys: LoginStorageKeys;
     indexedDB: IDBFactory;
     caches: CacheStorage;
     navigator: Navigator;
@@ -74,10 +94,13 @@ export function createAuthServiceRuntime(dependencies: AuthServiceDependencies):
     const {
         session,
         localStorage,
+        storageKeys,
         serviceWorkerEnabled,
         localNsecAuthEnabled,
         publicKeyAuthEnabled,
     } = dependencies;
+    assertLoginStorageKeys(storageKeys, 'AuthService');
+    assertSameStorageKeys(storageKeys, dependencies.nip46Service, 'Nip46Service');
     const clearAuthStateFn = dependencies.clearAuthState ?? (() => session.clearAuthState());
     const keyManager = isAuthServiceKeyManager(dependencies.keyManager)
         ? dependencies.keyManager
@@ -85,7 +108,9 @@ export function createAuthServiceRuntime(dependencies: AuthServiceDependencies):
             secretKeyStore: dependencies.secretKeyStore ?? session.secretKey,
             clearAuthStateFn,
             localStorage,
+            storageKeys,
         });
+    assertSameStorageKeys(storageKeys, keyManager, 'KeyManager');
     const windowObj = dependencies.window ?? (typeof window !== 'undefined' ? window : {} as Window);
     const navigator = dependencies.navigator ?? (typeof window !== 'undefined' ? window.navigator : {} as Navigator);
     const consoleObj = dependencies.console ?? (typeof window !== 'undefined' ? window.console : {} as Console);
@@ -102,6 +127,7 @@ export function createAuthServiceRuntime(dependencies: AuthServiceDependencies):
 
     return {
         localStorage,
+        storageKeys,
         indexedDB,
         caches,
         navigator,

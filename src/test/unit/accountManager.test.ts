@@ -19,8 +19,8 @@ vi.mock('../../lib/storage/relayConfigsRepository', () => ({
 
 import { AccountManager } from '../../lib/accountManager';
 import { STORAGE_KEYS } from '../../lib/constants';
-import { getNsecStorageKey, getPasskeyUnlockStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { createMockConsole, type MockConsole, MockStorage } from '../helpers';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 
 describe('AccountManager', () => {
     let storage: MockStorage;
@@ -290,7 +290,7 @@ describe('AccountManager', () => {
             const throwingStorage = new MockStorage();
             const originalRemoveItem = throwingStorage.removeItem.bind(throwingStorage);
             throwingStorage.removeItem = vi.fn().mockImplementation((key: string) => {
-                if (key === getNsecStorageKey('abc123')) {
+                if (key === EHAGAKI_LOGIN_STORAGE_KEYS.secretKey('abc123')) {
                     throw new Error('Storage error');
                 }
                 originalRemoveItem(key);
@@ -300,7 +300,7 @@ describe('AccountManager', () => {
             await errorManager.cleanupAccountData('abc123');
 
             expect(throwingStorage.removeItem).toHaveBeenCalledTimes(7);
-            expect(throwingStorage.removeItem).toHaveBeenCalledWith(getPasskeyUnlockStorageKey('abc123'));
+            expect(throwingStorage.removeItem).toHaveBeenCalledWith(EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock('abc123'));
             expect(repositoryMocks.profileDelete).toHaveBeenCalledWith('abc123');
             expect(repositoryMocks.relayConfigDelete).toHaveBeenCalledWith('abc123');
             expect(mockConsole.error).toHaveBeenCalledWith(

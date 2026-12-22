@@ -10,11 +10,11 @@ import { AuthService } from '../../lib/authService';
 import { AccountManager } from '../../lib/accountManager';
 import { KeyManager } from '../../lib/keyManager.svelte';
 import { createInlineNip49Codec, readNcryptsecParams, type Nip49Codec } from '@ehagaki/nostr-login-core/nip49';
-import { getNsecStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { STORAGE_KEYS } from '../../lib/constants';
 import { isValidNsec } from '@ehagaki/nostr-login-core/keys';
 import { createMockDependencies } from './authServiceTestUtils';
 import { expectConsoleCallsNotToContain } from '../logAssertions';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 
 // The real cost (2^16) takes about a second per call; tests encrypt at 2^4.
 const TEST_LOG_N = 4;
@@ -42,7 +42,7 @@ function consoleSpies(console: Console) {
 function createTab(localStorage = createMockDependencies().localStorage!) {
     const deps = createMockDependencies();
     const secretKeyStore = { value: null as string | null, set(value: string | null) { this.value = value; } };
-    const keyManager = new KeyManager({ localStorage, secretKeyStore });
+    const keyManager = new KeyManager({ storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS, localStorage, secretKeyStore });
     const codec = createTestCodec();
     const service = new AuthService({ ...deps, localStorage, keyManager: keyManager as never, nip49Codec: codec });
     const accounts = new AccountManager({ localStorage, console: deps.console });
@@ -58,7 +58,7 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
         await expect(tab.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD }))
             .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
 
-        const stored = tab.localStorage.getItem(getNsecStorageKey(account.pubkey))!;
+        const stored = tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))!;
         expect(stored).toMatch(/^ncryptsec1/);
         expect(tab.codec.encrypt).toHaveBeenCalledWith(expect.any(Uint8Array), PASSWORD, { logN: 16, keySecurityByte: 0x00 });
         expect(readNcryptsecParams(stored)?.keySecurityByte).toBe(0x00);
@@ -77,7 +77,7 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
 
         await expect(tab.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: 'short' }))
             .resolves.toEqual({ success: false, error: 'password_too_short' });
-        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBeNull();
         expect(tab.accounts.getAccounts()).toEqual([]);
         expect(tab.deps.setNsecAuth).not.toHaveBeenCalled();
     });
@@ -86,7 +86,7 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
         const first = createTab();
         const account = createAccount();
         await first.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD });
-        const stored = first.localStorage.getItem(getNsecStorageKey(account.pubkey));
+        const stored = first.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey));
 
         const reloaded = createTab(first.localStorage);
         await expect(reloaded.service.initializeAuth()).resolves.toMatchObject({
@@ -97,7 +97,7 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
         expect(reloaded.deps.setNsecAuth).not.toHaveBeenCalled();
         expect(reloaded.secretKeyStore.value).toBeNull();
         expect(reloaded.accounts.getActiveAccountPubkey()).toBe(account.pubkey);
-        expect(reloaded.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBe(stored);
+        expect(reloaded.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBe(stored);
         // Versions without NIP-49 reject the value as credential-invalid and skip it.
         expect(isValidNsec(stored!)).toBe(false);
     });
@@ -142,7 +142,7 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
         const account = createAccount();
         await tab.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD });
         tab.localStorage.setItem(
-            getNsecStorageKey(account.pubkey),
+            EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey),
             encrypt(createAccount().secretKey, PASSWORD, TEST_LOG_N, 0x00),
         );
 
@@ -159,7 +159,7 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
             .resolves.toEqual({ success: false, error: 'wrong_password' });
         await expect(tab.service.authenticateWithNcryptsec(`  ${ncryptsec} `, PASSWORD))
             .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
-        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBe(ncryptsec);
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBe(ncryptsec);
         expect(tab.secretKeyStore.value).toBe(account.nsec);
         await expect(tab.service.authenticateWithNcryptsec('ncryptsec1broken', PASSWORD))
             .resolves.toEqual({ success: false, error: 'invalid_ncryptsec' });
@@ -172,7 +172,7 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
 
         await expect(tab.service.authenticateWithNsec(account.nsec, { storage: 'none' }))
             .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
-        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBeNull();
         expect(tab.secretKeyStore.value).toBe(account.nsec);
         await expect(tab.service.restoreAccount(account.pubkey, 'nsec'))
             .resolves.toEqual({ hasAuth: true, pubkeyHex: account.pubkey });
@@ -189,7 +189,7 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
         const tab = createTab();
         const account = createAccount();
         await tab.service.authenticateWithNsec(account.nsec);
-        const storageKey = getNsecStorageKey(account.pubkey);
+        const storageKey = EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey);
 
         await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'encrypted', password: PASSWORD }))
             .resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
@@ -225,7 +225,7 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
         const account = createAccount();
         const other = createAccount();
         await tab.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD });
-        const storageKey = getNsecStorageKey(account.pubkey);
+        const storageKey = EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey);
 
         // Not saving needs no password, but it must not lead around it.
         await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'none' }))
@@ -274,18 +274,18 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
         const first = createTab();
         const account = createAccount();
         await first.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD });
-        const stored = first.localStorage.getItem(getNsecStorageKey(account.pubkey));
+        const stored = first.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey));
         first.localStorage.setItem(STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY, account.nsec);
 
         await createTab(first.localStorage).service.initializeAuth();
-        expect(first.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBe(stored);
+        expect(first.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBe(stored);
     });
 
     it('exports the saved ncryptsec after checking the current password, or re-encrypts it', async () => {
         const tab = createTab();
         const account = createAccount();
         await tab.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD });
-        const stored = tab.localStorage.getItem(getNsecStorageKey(account.pubkey))!;
+        const stored = tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))!;
 
         await expect(tab.service.exportNcryptsec(account.pubkey, {}))
             .resolves.toEqual({ success: false, error: 'wrong_password' });
@@ -303,7 +303,7 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
         expect(readNcryptsecParams(reencrypted.ncryptsec)?.keySecurityByte).toBe(readNcryptsecParams(stored)?.keySecurityByte);
         expect(nip19.nsecEncode(await tab.codec.decrypt(reencrypted.ncryptsec, 'other password'))).toBe(account.nsec);
         // Exporting never changes the saved key.
-        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBe(stored);
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBe(stored);
         expectConsoleCallsNotToContain(consoleSpies(tab.deps.console!), [account.nsec, stored, PASSWORD]);
     });
 
@@ -319,7 +319,7 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
         expect(exported.ncryptsec).toMatch(/^ncryptsec1/);
         expect(readNcryptsecParams(exported.ncryptsec)?.keySecurityByte).toBe(0x00);
         expect(nip19.nsecEncode(await tab.codec.decrypt(exported.ncryptsec, PASSWORD))).toBe(account.nsec);
-        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBe(account.nsec);
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBe(account.nsec);
         expect(tab.service.getSecretKeyStatus(account.pubkey)).toEqual({ storage: 'plain', available: true });
     });
 
@@ -339,7 +339,7 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
             secretKey: account.nsec,
         });
         expect(exported).toMatchObject({ success: true });
-        expect(tab.localStorage.getItem(getNsecStorageKey(account.pubkey))).toBeNull();
+        expect(tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey))).toBeNull();
     });
 
     it('needs the key in memory to export it', async () => {
@@ -354,7 +354,7 @@ describe('AuthService: encrypted secret-key storage (NIP-49)', () => {
 
     it('refuses NIP-49 logins without a codec', async () => {
         const deps = createMockDependencies();
-        const service = new AuthService({ ...deps, keyManager: new KeyManager({ localStorage: deps.localStorage! }) as never });
+        const service = new AuthService({ ...deps, keyManager: new KeyManager({ storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS, localStorage: deps.localStorage! }) as never });
         service.setAccountManager(new AccountManager({ localStorage: deps.localStorage!, console: deps.console }));
         const account = createAccount();
 

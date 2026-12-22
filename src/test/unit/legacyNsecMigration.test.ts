@@ -18,10 +18,10 @@ import {
 } from '../../lib/legacyNsecMigration';
 import { buildManagedRestoreCandidates } from '../../lib/authManagedRestoreUtils';
 import { getParentClientSessionStorageKey } from '../../lib/authStorageKeys';
-import { getNip46SessionStorageKey, getNsecStorageKey } from '@ehagaki/nostr-login-core/storageKeys';
 import { STORAGE_KEYS } from '../../lib/constants';
 import type { StoredAccount } from '../../lib/types';
 import { MockStorage, createMockConsole } from '../helpers';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 
 class FaultStorage extends MockStorage {
     readonly failingGetKeys = new Set<string>();
@@ -58,6 +58,7 @@ function createCredential(seed: number): string {
 
 function createKeyManager(storage: Storage): KeyManager {
     return new KeyManager({
+        storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS,
         localStorage: storage,
         console: createMockConsole(),
         secretKeyStore: { value: null, set: () => undefined },
@@ -108,7 +109,7 @@ describe('legacy nsec migration', () => {
         storage.setItem(STORAGE_KEYS.NOSTR_RELAYS + 'e'.repeat(64), '[]');
 
         expect(migrate(storage, keyManager)).toEqual({ status: 'migrated' });
-        expect(storage.getItem(getNsecStorageKey(derivedPubkey)) === credential).toBe(true);
+        expect(storage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(derivedPubkey)) === credential).toBe(true);
         expect(storage.getItem(STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY)).toBeNull();
         expect(storage.getItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT)).toBe(derivedPubkey);
         expect(JSON.parse(storage.getItem(STORAGE_KEYS.NOSTR_ACCOUNTS) ?? '[]')).toEqual([
@@ -187,7 +188,7 @@ describe('legacy nsec migration', () => {
         expect(migrate(storage, keyManager)).toEqual({ status: 'migrated' });
         expect(storage.getItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT)).toBe(activePubkey);
         expect(storage.getItem(getParentClientSessionStorageKey(activePubkey))).toBe('parent-session');
-        expect(storage.getItem(getNsecStorageKey(derivedPubkey)) === credential).toBe(true);
+        expect(storage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(derivedPubkey)) === credential).toBe(true);
 
         const accounts = JSON.parse(storage.getItem(STORAGE_KEYS.NOSTR_ACCOUNTS) ?? '[]') as StoredAccount[];
         expect(buildManagedRestoreCandidates({
@@ -217,7 +218,7 @@ describe('legacy nsec migration', () => {
         const credential = createCredential(10);
         const derivedPubkey = keyManager.derivePublicKey(credential).hex;
         storage.setItem(STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY, credential);
-        storage.setItem(getNsecStorageKey(derivedPubkey), credential);
+        storage.setItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(derivedPubkey), credential);
         storage.setItem(STORAGE_KEYS.NOSTR_ACCOUNTS, JSON.stringify([account(derivedPubkey, 'nsec')]));
         storage.setItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT, derivedPubkey);
         const originalSetItem = storage.setItem.bind(storage);
@@ -239,11 +240,11 @@ describe('legacy nsec migration', () => {
         const derivedPubkey = keyManager.derivePublicKey(credential).hex;
         const conflictingCredential = createCredential(12);
         storage.setItem(STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY, credential);
-        storage.setItem(getNsecStorageKey(derivedPubkey), conflictingCredential);
+        storage.setItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(derivedPubkey), conflictingCredential);
 
         expect(migrate(storage, keyManager)).toEqual({ status: 'destination-credential-conflict' });
         expect(storage.getItem(STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY) === credential).toBe(true);
-        expect(storage.getItem(getNsecStorageKey(derivedPubkey)) === conflictingCredential).toBe(true);
+        expect(storage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(derivedPubkey)) === conflictingCredential).toBe(true);
         expect(storage.getItem(STORAGE_KEYS.NOSTR_ACCOUNTS)).toBeNull();
         expect(storage.getItem(STORAGE_KEYS.NOSTR_ACTIVE_ACCOUNT)).toBeNull();
     });
@@ -283,7 +284,7 @@ describe('legacy nsec migration', () => {
                 throw new Error('derivation failed');
             },
             readStoredKey: (pubkeyHex?: string) => {
-                const value = derivationStorage.getItem(getNsecStorageKey(pubkeyHex));
+                const value = derivationStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(pubkeyHex));
                 return value ? { status: 'found' as const, secretKey: value } : { status: 'missing' as const };
             },
             writeStoredKeyForMigration: () => ({ status: 'error' as const }),
@@ -336,13 +337,13 @@ describe('legacy nsec migration', () => {
         const destinationPubkey = destinationReadKeyManager.derivePublicKey(destinationCredential).hex;
         destinationReadFailure.setItem(STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY, destinationCredential);
         const destinationSnapshot = getSnapshot(destinationReadFailure);
-        destinationReadFailure.failingGetKeys.add(getNsecStorageKey(destinationPubkey));
+        destinationReadFailure.failingGetKeys.add(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(destinationPubkey));
         expect(migrateLegacyNsec({
             localStorage: destinationReadFailure,
             keyManager: destinationReadKeyManager,
             snapshot: destinationSnapshot,
         })).toEqual({ status: 'destination-credential-read-failed' });
-        destinationReadFailure.failingGetKeys.delete(getNsecStorageKey(destinationPubkey));
+        destinationReadFailure.failingGetKeys.delete(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(destinationPubkey));
         expect(destinationReadFailure.getItem(STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY)).not.toBeNull();
 
         const accountReadFailure = new FaultStorage();
@@ -365,11 +366,11 @@ describe('legacy nsec migration', () => {
             expected: string;
         }> = [
             {
-                setup: (storage, derivedPubkey) => storage.failingSetKeys.add(getNsecStorageKey(derivedPubkey)),
+                setup: (storage, derivedPubkey) => storage.failingSetKeys.add(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(derivedPubkey)),
                 expected: 'destination-credential-save-failed',
             },
             {
-                setup: (storage, derivedPubkey) => storage.ignoredSetKeys.add(getNsecStorageKey(derivedPubkey)),
+                setup: (storage, derivedPubkey) => storage.ignoredSetKeys.add(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(derivedPubkey)),
                 expected: 'destination-credential-save-failed',
             },
             {
@@ -431,9 +432,9 @@ describe('legacy nsec migration', () => {
         const credential = createCredential(19);
         const sessionPubkey = 'a'.repeat(64);
         storage.setItem(STORAGE_KEYS.NOSTR_SECRET_KEY_LEGACY, credential);
-        storage.setItem(getNip46SessionStorageKey(sessionPubkey), 'session-value');
+        storage.setItem(EHAGAKI_LOGIN_STORAGE_KEYS.nip46Session(sessionPubkey), 'session-value');
 
         expect(migrate(storage, keyManager)).toEqual({ status: 'migrated' });
-        expect(storage.getItem(getNip46SessionStorageKey(sessionPubkey))).toBe('session-value');
+        expect(storage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.nip46Session(sessionPubkey))).toBe('session-value');
     });
 });

@@ -3,8 +3,8 @@ import { finalizeEvent, generateSecretKey, getPublicKey, nip19, type EventTempla
 import { createInlineNip49Codec } from "@ehagaki/nostr-login-core/nip49";
 import type { PasskeyUnlock, PasskeyUnlockRecord } from "@ehagaki/nostr-login-core/passkeyUnlock";
 import { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
-import { getNip46SessionStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
 import { createLoginClient, type LoginClientOptions } from "../src/loginClient";
+import { LOGIN_STORAGE_KEYS } from "../src/session";
 
 /** Test doubles shared by the example's tests. */
 
@@ -104,6 +104,7 @@ export function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
         signEvent: vi.fn(async (template: EventTemplate) => finalizeEvent(template, user.key)),
     };
     const service = {
+        storageKeys: LOGIN_STORAGE_KEYS,
         connect: vi.fn(async (url: string) => {
             if (!url.startsWith("bunker://")) throw new Error("Invalid bunker URL");
             if (holdBunker) await new Promise<void>((resolve) => { connectBunker = resolve; });
@@ -131,7 +132,7 @@ export function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
         }),
         // The real service writes the session itself; this writes its shape.
         saveSession: vi.fn((storage: Storage, pubkeyHex?: string) => {
-            storage.setItem(getNip46SessionStorageKey(pubkeyHex), JSON.stringify({
+            storage.setItem(LOGIN_STORAGE_KEYS.nip46Session(pubkeyHex), JSON.stringify({
                 clientSecretKeyHex: "11".repeat(32),
                 remoteSignerPubkey,
                 relays: ["wss://relay.example/"],
@@ -139,8 +140,8 @@ export function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
             }));
         }),
         // Reads and removes what saveSession wrote, as the real service does.
-        loadSavedSession: vi.fn((storage: Storage, pubkeyHex: string) => Nip46Service.loadSession(storage, pubkeyHex)),
-        clearSavedSession: vi.fn((storage: Storage, pubkeyHex: string) => Nip46Service.clearSession(storage, pubkeyHex)),
+        loadSavedSession: vi.fn((storage: Storage, pubkeyHex: string) => Nip46Service.loadSession(storage, LOGIN_STORAGE_KEYS, pubkeyHex)),
+        clearSavedSession: vi.fn((storage: Storage, pubkeyHex: string) => Nip46Service.clearSession(storage, LOGIN_STORAGE_KEYS, pubkeyHex)),
         restoreSessionInBackground: vi.fn(async (session: { userPubkey: string }) => {
             live = true;
             return session.userPubkey;

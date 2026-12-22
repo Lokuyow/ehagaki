@@ -1,4 +1,5 @@
 import { expect, vi } from "vitest";
+import { createLoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
 
 export type MockConsole = Console & {
     log: ReturnType<typeof vi.fn>;
@@ -109,3 +110,6 @@ export function expectConsoleCallsNotToContain(
         expect(values.some((value) => value.includes(forbiddenValue))).toBe(false);
     }
 }
+
+/** Storage keys under a prefix of the tests' own, apart from any client's. */
+export const TEST_STORAGE_KEYS = createLoginStorageKeys("test:");

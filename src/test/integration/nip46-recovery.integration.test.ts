@@ -8,6 +8,7 @@ import {
     NIP46_BACKGROUND_RECOVERY_THRESHOLD_MS,
     registerNip46VisibilityHandler,
 } from '../../lib/bootstrap/appInitializationBootstrap';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 
 // Keep the installed BunkerSigner and its real request/subscription ownership.
 // Only relay transport is replaced; responses use actual NIP-44 and signatures.
@@ -143,7 +144,7 @@ describe('NIP-46 recovery with in-flight signatures', () => {
             transport.closed = true;
             transport.destroyCount += 1;
         });
-        service = new Nip46Service({ clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA });
+        service = new Nip46Service({ storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS, clientMetadata: EHAGAKI_NIP46_CLIENT_METADATA });
         await service.reconnect(session);
     });
 

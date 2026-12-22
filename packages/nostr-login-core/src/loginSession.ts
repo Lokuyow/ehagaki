@@ -28,6 +28,7 @@ import { isSameAuthSession } from "./sessionLiveness";
 import { readSessionSecretKey } from "./sessionSecretKey";
 import type { SessionSignerCandidate, SessionSignerProviders } from "./sessionSigner";
 import type { SecretKeyStorageMode } from "./storedSecretKey";
+import { assertLoginStorageKeys, isSameLoginStorageKeys, type LoginStorageKeys } from "./storageKeys";
 
 /**
  * The session layer every client ends up writing: login per method, the
@@ -119,6 +120,7 @@ export type SecretKeyStoragePort = Pick<
     | "setCurrentSecretKey"
     | "getFromStore"
     | "loadFromStorage"
+    | "storageKeys"
 >;
 
 /** The parts of `Nip07AuthService` the layer uses. */
@@ -137,6 +139,7 @@ export type Nip46Port = Pick<
     | "disconnect"
     | "getSignerForSession"
     | "setIdentityMismatchHandler"
+    | "storageKeys"
 >;
 
 /** The parts of the Nosskey service the layer uses. */
@@ -145,13 +148,19 @@ export type NosskeyPort = Pick<NosskeyService, "readPublicKey" | "signer" | "dis
 export interface LoginSessionOptions {
     /** Where passkey records and NIP-46 sessions are saved, and the default `KeyStorage`'s storage. */
     storage: Storage;
+    /**
+     * The keys secret keys and passkey records are saved under
+     * (`createLoginStorageKeys`). NIP-46 sessions use the `Nip46Service`'s own
+     * `storageKeys`, which must have the same prefix.
+     */
+    storageKeys: LoginStorageKeys;
     /** Where the session is kept across reloads (`createStorageLoginSessionRecord`). */
     record: LoginSessionRecord;
     /** Receives failed writes. Defaults to `globalThis.console`. */
     console?: Pick<Console, "error">;
     /** Enables nsec logins. */
     nsec?: {
-        /** Defaults to a `KeyStorage` over `storage` with the in-memory key kept here. */
+        /** Defaults to a `KeyStorage` over `storage` and `storageKeys` with the in-memory key kept here. One passed in must save under the same prefix. */
         keyStorage?: SecretKeyStoragePort;
         /** Encrypts and decrypts ncryptsec keys; without it, password storage is refused. */
         nip49Codec?: Nip49Codec;
@@ -215,7 +224,22 @@ type PendingUnlock =
 const CANCELLED: LoginFailure = { ok: false, error: "cancelled" };
 
 export function createLoginSession(options: LoginSessionOptions) {
-    const { storage, record, nip46, nosskey } = options;
+    const { storage, storageKeys, record, nip46, nosskey } = options;
+    assertLoginStorageKeys(storageKeys, "createLoginSession");
+    if (nip46) assertLoginStorageKeys(nip46.storageKeys, "createLoginSession's Nip46Service");
+    if (nip46 && !isSameLoginStorageKeys(nip46.storageKeys, storageKeys)) {
+        // One client's data would be split over two prefixes, and a cleanup
+        // of one prefix would leave the NIP-46 session behind.
+        throw new TypeError("createLoginSession and its Nip46Service need storageKeys with the same prefix");
+    }
+    const customKeyStorage = options.nsec?.keyStorage;
+    if (customKeyStorage) {
+        assertLoginStorageKeys(customKeyStorage.storageKeys, "createLoginSession's keyStorage");
+        if (!isSameLoginStorageKeys(customKeyStorage.storageKeys, storageKeys)) {
+            // Keys would go under one prefix and passkey records under another.
+            throw new TypeError("createLoginSession and its keyStorage need storageKeys with the same prefix");
+        }
+    }
     const logger = options.console ?? globalThis.console;
     const nsecOptions = options.nsec;
     const nip07 = options.nip07?.service;
@@ -223,7 +247,7 @@ export function createLoginSession(options: LoginSessionOptions) {
 
     let memoryKey: string | null = null;
     const keyStorage: SecretKeyStoragePort | null = nsecOptions
-        ? nsecOptions.keyStorage ?? new KeyStorage(storage, logger, {
+        ? nsecOptions.keyStorage ?? new KeyStorage(storage, storageKeys, logger, {
             get value() { return memoryKey; },
             set: (value: string | null) => { memoryKey = value; },
         })
@@ -337,7 +361,7 @@ export function createLoginSession(options: LoginSessionOptions) {
 
     /** Removes the account's passkey record, and logs when it stays. */
     function forgetPasskeyRecord(pubkey: string): void {
-        if (!removePasskeyUnlockRecord(storage, pubkey, passkeyUnlock)) {
+        if (!removePasskeyUnlockRecord(storage, storageKeys, pubkey, passkeyUnlock)) {
             logger.error("passkey record removal failed");
         }
     }
@@ -439,8 +463,8 @@ export function createLoginSession(options: LoginSessionOptions) {
                 passkeyUnlock.forget(registered.record);
                 return "cancelled";
             }
-            const previous = readPasskeyUnlockRecord(storage, pubkey);
-            if (!writePasskeyUnlockRecord(storage, pubkey, registered.record)) {
+            const previous = readPasskeyUnlockRecord(storage, storageKeys, pubkey);
+            if (!writePasskeyUnlockRecord(storage, storageKeys, pubkey, registered.record)) {
                 // The new passkey protects nothing, so the passkey manager may drop it.
                 passkeyUnlock.forget(registered.record);
                 return "storage";
@@ -449,8 +473,8 @@ export function createLoginSession(options: LoginSessionOptions) {
             if (store.readStoredKey(pubkey).status !== "missing") {
                 // A saved key read first on reload would bypass the passkey,
                 // so the old state is put back and the new passkey let go.
-                if (previous) writePasskeyUnlockRecord(storage, pubkey, previous);
-                else removePasskeyUnlockRecord(storage, pubkey);
+                if (previous) writePasskeyUnlockRecord(storage, storageKeys, pubkey, previous);
+                else removePasskeyUnlockRecord(storage, storageKeys, pubkey);
                 passkeyUnlock.forget(registered.record);
                 return "storage";
             }
@@ -662,7 +686,7 @@ export function createLoginSession(options: LoginSessionOptions) {
 
     function restoreNsec(pubkey: string): RestoreResult {
         if (!keyStorage) return { status: "failed", error: "nsec_unsupported" };
-        const saved = readSavedSecretKey(storage, pubkey, keyStorage.readStoredKey(pubkey));
+        const saved = readSavedSecretKey(storage, storageKeys, pubkey, keyStorage.readStoredKey(pubkey));
         switch (saved.mode) {
             case "unavailable":
                 return { status: "failed", error: "storage" };

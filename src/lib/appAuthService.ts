@@ -3,6 +3,7 @@ import { authStoreSessionSink, keyManager } from './appAuthSession';
 import { createAppNip49Codec } from './appNip49Codec';
 import { createPasskeyUnlock, type PasskeyUnlock } from '@ehagaki/nostr-login-core/passkeyUnlock';
 import { EHAGAKI_PASSKEY_UNLOCK_HKDF_INFO } from './appKeyProtectionNames';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from './appLoginStorageKeys';
 import { getAppRuntimeEnvironment } from './appRuntimeEnvironment';
 import { getAppStorage } from './appStorage';
 import { nip46Service } from './appNip46Service';
@@ -36,6 +37,7 @@ export const authService = new AuthService({
     nip46Service,
     parentClientAuthService,
     localStorage: getAppStorage(),
+    storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS,
     serviceWorkerEnabled: runtimeEnvironment.serviceWorkerEnabled,
     localNsecAuthEnabled: runtimeEnvironment.localNsecAuthEnabled,
     publicKeyAuthEnabled: runtimeEnvironment.publicKeyAuthEnabled,

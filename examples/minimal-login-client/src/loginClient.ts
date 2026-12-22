@@ -3,7 +3,7 @@ import type { Nip46Port, NosskeyPort } from "@ehagaki/nostr-login-core/loginSess
 import type { Nip49Codec } from "@ehagaki/nostr-login-core/nip49";
 import { Nip07AuthService, type Nip07Host } from "@ehagaki/nostr-login-core/nip07AuthService";
 import type { PasskeyUnlock } from "@ehagaki/nostr-login-core/passkeyUnlock";
-import { SESSION_STORAGE_KEY } from "./session";
+import { LOGIN_STORAGE_KEYS, SESSION_STORAGE_KEY } from "./session";
 
 export type { LoginFailure, LoginResult, PendingNostrConnect, RestoreResult } from "@ehagaki/nostr-login-core/loginSession";
 export type { Nip46Port, NosskeyPort } from "@ehagaki/nostr-login-core/loginSession";
@@ -37,6 +37,7 @@ export function createLoginClient(options: LoginClientOptions) {
     const nip07 = new Nip07AuthService(options.nip07Host, options.console);
     const session = createLoginSession({
         storage: options.storage,
+        storageKeys: LOGIN_STORAGE_KEYS,
         record: createStorageLoginSessionRecord(options.storage, SESSION_STORAGE_KEY),
         console: options.console,
         nsec: { nip49Codec: options.nip49Codec, passkeyUnlock: options.passkeyUnlock },

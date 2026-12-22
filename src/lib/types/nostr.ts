@@ -8,6 +8,7 @@ import type { ImetaField, ImageImetaMetadataMap } from "./media";
 import type { AppPostNotificationPort } from "../appNotificationPort";
 import type { PostHistoryRawEventAttestation } from "../postHistoryRawEventVerification";
 import type { AuthSessionSink } from "@ehagaki/nostr-login-core/authSessionSink";
+import type { LoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
 import type { PublicKeyData } from "@ehagaki/nostr-login-core/keys";
 import type { KeyManagerError } from "@ehagaki/nostr-login-core/keyStorage";
 import type { LoginMethod } from "@ehagaki/nostr-login-core/session";
@@ -88,6 +89,8 @@ export interface AuthServiceDependencies {
     passkeyUnlock?: import('@ehagaki/nostr-login-core/passkeyUnlock').PasskeyUnlock;
     /** Where accounts, saved keys and NIP-46 sessions are kept. */
     localStorage: Storage;
+    /** The keys saved secret keys and passkey records are kept under (eHagaki: `EHAGAKI_LOGIN_STORAGE_KEYS`). */
+    storageKeys: LoginStorageKeys;
     indexedDB?: IDBFactory;
     caches?: CacheStorage;
     window?: Window;
@@ -121,6 +124,8 @@ export interface KeyManagerInterface {
 export interface KeyManagerDeps {
     /** Where saved secret keys are kept. */
     localStorage: Storage;
+    /** The keys saved secret keys are kept under. */
+    storageKeys: LoginStorageKeys;
     console?: Console;
     secretKeyStore?: {
         value: string | null;

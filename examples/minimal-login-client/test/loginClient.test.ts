@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { verifyEvent } from "nostr-tools";
-import { getNsecStorageKey, getPasskeyUnlockStorageKey } from "@ehagaki/nostr-login-core/storageKeys";
 import { publishNote } from "../src/composer";
 import { readNostrConnectRelays, readRelays } from "../src/config";
-import { SESSION_STORAGE_KEY } from "../src/session";
+import { LOGIN_STORAGE_KEYS, SESSION_STORAGE_KEY } from "../src/session";
 import { BlockedStorage, MemoryStorage, PASSWORD, account, createClient, fakeNip07, fakePasskey, signNote } from "./support";
 
 describe("minimal login client", () => {
@@ -13,7 +12,7 @@ describe("minimal login client", () => {
         const client = createClient(storage);
 
         await expect(client.loginWithNsec(user.nsec, "plain")).resolves.toEqual({ ok: true, pubkey: user.pubkey });
-        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBe(user.nsec);
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.secretKey(user.pubkey))).toBe(user.nsec);
         const event = await signNote(client);
         expect(verifyEvent(event)).toBe(true);
         expect(event.pubkey).toBe(user.pubkey);
@@ -30,7 +29,7 @@ describe("minimal login client", () => {
 
         await expect(client.loginWithNsec(user.nsec, "encrypted", "short")).resolves.toEqual({ ok: false, error: "password_too_short" });
         await expect(client.loginWithNsec(user.nsec, "encrypted", PASSWORD)).resolves.toMatchObject({ ok: true });
-        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toMatch(/^ncryptsec1/);
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.secretKey(user.pubkey))).toMatch(/^ncryptsec1/);
         expect((await signNote(client)).pubkey).toBe(user.pubkey);
 
         const reloaded = createClient(storage);
@@ -48,8 +47,8 @@ describe("minimal login client", () => {
         const client = createClient(storage, { passkeyUnlock });
 
         await expect(client.loginWithNsec(user.nsec, "passkey")).resolves.toMatchObject({ ok: true });
-        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBeNull();
-        const record = storage.getItem(getPasskeyUnlockStorageKey(user.pubkey));
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.secretKey(user.pubkey))).toBeNull();
+        const record = storage.getItem(LOGIN_STORAGE_KEYS.passkeyUnlock(user.pubkey));
         expect(record).toBeTruthy();
         expect(record).not.toContain(user.nsec);
 
@@ -60,7 +59,7 @@ describe("minimal login client", () => {
 
         reloaded.logout();
         expect(passkeyUnlock.forget).toHaveBeenCalledOnce();
-        expect(storage.getItem(getPasskeyUnlockStorageKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.passkeyUnlock(user.pubkey))).toBeNull();
         expect(storage.getItem(SESSION_STORAGE_KEY)).toBeNull();
     });
 
@@ -81,7 +80,7 @@ describe("minimal login client", () => {
 
         const client = createClient(storage);
         await expect(client.loginWithNsec(user.nsec, "encrypted", PASSWORD)).resolves.toEqual({ ok: false, error: "storage" });
-        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBe(user.nsec);
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.secretKey(user.pubkey))).toBe(user.nsec);
         expect(client.session.value.isAuthenticated).toBe(false);
     });
 
@@ -96,8 +95,8 @@ describe("minimal login client", () => {
         await expect(client.loginWithNsec(user.nsec, "passkey")).resolves.toEqual({ ok: false, error: "storage" });
         const registered = await passkeyUnlock.register.mock.results[0]!.value;
         expect(passkeyUnlock.forget).toHaveBeenCalledWith(registered.record);
-        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBe(user.nsec);
-        expect(storage.getItem(getPasskeyUnlockStorageKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.secretKey(user.pubkey))).toBe(user.nsec);
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.passkeyUnlock(user.pubkey))).toBeNull();
     });
 
     it("drops an extension answer that comes after another login", async () => {
@@ -143,7 +142,7 @@ describe("minimal login client", () => {
         const user = account();
         const client = createClient(storage);
         await client.loginWithNsec(user.nsec, "none");
-        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.secretKey(user.pubkey))).toBeNull();
         expect((await signNote(client)).pubkey).toBe(user.pubkey);
 
         const reloaded = createClient(storage);
@@ -186,7 +185,7 @@ describe("minimal login client", () => {
         const auth = client.createAuthService();
 
         client.logout();
-        expect(storage.getItem(getNsecStorageKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(LOGIN_STORAGE_KEYS.secretKey(user.pubkey))).toBeNull();
         await expect(auth.getEventSigner(user.pubkey)).rejects.toThrow();
         await expect(createClient(storage).restore()).resolves.toEqual({ status: "signed-out" });
     });

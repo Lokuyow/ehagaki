@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { KeyStorage } from "@ehagaki/nostr-login-core/keyStorage";
-import { createMockConsole, type MockConsole, MockStorage } from "./support";
+import { createMockConsole, type MockConsole, MockStorage, TEST_STORAGE_KEYS } from "./support";
 
 describe('KeyStorage', () => {
     let storage: KeyStorage;
@@ -15,7 +15,7 @@ describe('KeyStorage', () => {
             value: null,
             set: vi.fn()
         };
-        storage = new KeyStorage(mockLocalStorage, mockConsole, mockSecretKeyStore);
+        storage = new KeyStorage(mockLocalStorage, TEST_STORAGE_KEYS, mockConsole, mockSecretKeyStore);
     });
 
     describe('saveToStorage', () => {
@@ -23,7 +23,7 @@ describe('KeyStorage', () => {
             const result = storage.saveToStorage('valid-key-123');
 
             expect(result.success).toBe(true);
-            expect(mockLocalStorage.getItem('nostr-secret-key')).toBe('valid-key-123');
+            expect(mockLocalStorage.getItem('test:secret-key')).toBe('valid-key-123');
             expect(mockSecretKeyStore.set).toHaveBeenCalledWith('valid-key-123');
         });
 
@@ -67,7 +67,7 @@ describe('KeyStorage', () => {
 
         it('ローカルストレージからキーを取得してストアに保存する', () => {
             mockSecretKeyStore.value = null;
-            mockLocalStorage.setItem('nostr-secret-key', 'localStorage-key');
+            mockLocalStorage.setItem('test:secret-key', 'localStorage-key');
 
             const result = storage.loadFromStorage();
 
@@ -100,14 +100,14 @@ describe('KeyStorage', () => {
         const NCRYPTSEC = 'ncryptsec1' + 'q'.repeat(150);
 
         it('loadFromStorage は ncryptsec を返さず、メモリにも入れない', () => {
-            mockLocalStorage.setItem('nostr-secret-key-pubkey', NCRYPTSEC);
+            mockLocalStorage.setItem('test:secret-key-pubkey', NCRYPTSEC);
 
             expect(storage.loadFromStorage('pubkey')).toBeNull();
             expect(mockSecretKeyStore.set).not.toHaveBeenCalled();
         });
 
         it('readStoredKey は ncryptsec を encrypted として返す', () => {
-            mockLocalStorage.setItem('nostr-secret-key-pubkey', NCRYPTSEC);
+            mockLocalStorage.setItem('test:secret-key-pubkey', NCRYPTSEC);
 
             expect(storage.readStoredKey('pubkey')).toEqual({ status: 'encrypted', ncryptsec: NCRYPTSEC });
         });
@@ -115,7 +115,7 @@ describe('KeyStorage', () => {
 
     it('pubkey を指定した loadFromStorage は、メモリの鍵ではなくそのアカウントの保存キーを読む', () => {
         mockSecretKeyStore.value = 'memory-key';
-        mockLocalStorage.setItem('nostr-secret-key-pubkey', 'saved-key');
+        mockLocalStorage.setItem('test:secret-key-pubkey', 'saved-key');
 
         expect(storage.loadFromStorage('pubkey')).toBe('saved-key');
         expect(mockSecretKeyStore.set).toHaveBeenCalledWith('saved-key');
@@ -123,11 +123,11 @@ describe('KeyStorage', () => {
 
     describe('removeFromStorage', () => {
         it('アカウントの保存キーを消す', () => {
-            mockLocalStorage.setItem('nostr-secret-key-pubkey', 'saved-key');
+            mockLocalStorage.setItem('test:secret-key-pubkey', 'saved-key');
 
             storage.removeFromStorage('pubkey');
 
-            expect(mockLocalStorage.getItem('nostr-secret-key-pubkey')).toBeNull();
+            expect(mockLocalStorage.getItem('test:secret-key-pubkey')).toBeNull();
         });
 
         it('ストレージエラーを投げずに記録する', () => {
@@ -142,7 +142,7 @@ describe('KeyStorage', () => {
 
     describe('readStoredKey', () => {
         it('指定アカウントの保存済みキーを秘密鍵ストアへ反映せずに読む', () => {
-            mockLocalStorage.setItem('nostr-secret-key-test-pubkey', 'stored-key');
+            mockLocalStorage.setItem('test:secret-key-test-pubkey', 'stored-key');
 
             const result = storage.readStoredKey('test-pubkey');
 
@@ -169,7 +169,7 @@ describe('KeyStorage', () => {
             const result = storage.writeStoredKeyForMigration('migration-pubkey', 'migration-value');
 
             expect(result).toEqual({ status: 'saved' });
-            expect(mockLocalStorage.getItem('nostr-secret-key-migration-pubkey')).toBe('migration-value');
+            expect(mockLocalStorage.getItem('test:secret-key-migration-pubkey')).toBe('migration-value');
             expect(mockSecretKeyStore.set).not.toHaveBeenCalled();
         });
 
@@ -182,15 +182,15 @@ describe('KeyStorage', () => {
         });
 
         it('legacy credentialの削除をin-memory stateへ反映せずに確認する', () => {
-            mockLocalStorage.setItem('nostr-secret-key', 'migration-value');
+            mockLocalStorage.setItem('test:secret-key', 'migration-value');
 
             expect(storage.removeStoredKeyForMigration()).toEqual({ status: 'removed' });
-            expect(mockLocalStorage.getItem('nostr-secret-key')).toBeNull();
+            expect(mockLocalStorage.getItem('test:secret-key')).toBeNull();
             expect(mockSecretKeyStore.set).not.toHaveBeenCalled();
         });
 
         it('silent remove failureを成功扱いしない', () => {
-            mockLocalStorage.setItem('nostr-secret-key', 'migration-value');
+            mockLocalStorage.setItem('test:secret-key', 'migration-value');
             mockLocalStorage.removeItem = vi.fn();
 
             expect(storage.removeStoredKeyForMigration()).toEqual({ status: 'error' });
@@ -202,12 +202,12 @@ describe('KeyStorage', () => {
         storage.setCurrentSecretKey('runtime-key');
 
         expect(mockSecretKeyStore.set).toHaveBeenCalledWith('runtime-key');
-        expect(mockLocalStorage.getItem('nostr-secret-key')).toBeNull();
+        expect(mockLocalStorage.getItem('test:secret-key')).toBeNull();
     });
 
     describe('hasStoredKey', () => {
         it('キーが存在する場合はtrueを返す', () => {
-            mockLocalStorage.setItem('nostr-secret-key', 'some-key');
+            mockLocalStorage.setItem('test:secret-key', 'some-key');
 
             expect(storage.hasStoredKey()).toBe(true);
         });
@@ -234,7 +234,7 @@ describe('KeyStorage', () => {
             const result = storage.saveEncryptedToStorage(NCRYPTSEC, PUBKEY);
 
             expect(result).toEqual({ success: true });
-            expect(mockLocalStorage.getItem(`nostr-secret-key-${PUBKEY}`)).toBe(NCRYPTSEC);
+            expect(mockLocalStorage.getItem(`test:secret-key-${PUBKEY}`)).toBe(NCRYPTSEC);
             expect(mockSecretKeyStore.set).not.toHaveBeenCalled();
         });
 
@@ -251,13 +251,13 @@ describe('KeyStorage', () => {
         });
 
         it('keeps the saved key when the write fails', () => {
-            mockLocalStorage.setItem(`nostr-secret-key-${PUBKEY}`, 'old-key');
+            mockLocalStorage.setItem(`test:secret-key-${PUBKEY}`, 'old-key');
             mockLocalStorage.setItem = vi.fn(() => {
                 throw new Error('QuotaExceededError');
             });
 
             expect(storage.saveEncryptedToStorage(NCRYPTSEC, PUBKEY)).toMatchObject({ success: false, error: { type: 'storage' } });
-            expect(mockLocalStorage.getItem(`nostr-secret-key-${PUBKEY}`)).toBe('old-key');
+            expect(mockLocalStorage.getItem(`test:secret-key-${PUBKEY}`)).toBe('old-key');
             expect(mockConsole.error).toHaveBeenCalled();
         });
     });

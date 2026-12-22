@@ -10,6 +10,7 @@ import type { Nip46Service } from '@ehagaki/nostr-login-core/nip46Service';
 import type { PublicKeyData, StoredAccount } from './types';
 import type { ParentClientAuthService } from './parentClientAuthService';
 import type { StoredSecretKeyReadResult } from '@ehagaki/nostr-login-core/storedSecretKey';
+import type { LoginStorageKeys } from '@ehagaki/nostr-login-core/storageKeys';
 
 const LEGACY_NIP07_STORAGE_KEY = 'nostr-nip07-pubkey';
 
@@ -113,6 +114,7 @@ interface LegacyNip07Dependencies extends PublicKeyAuthDependencies {
 
 interface LegacyNip46Dependencies extends PublicKeyAuthDependencies {
     localStorage: Storage;
+    storageKeys: LoginStorageKeys;
     nip46Svc: Pick<Nip46Service, 'reconnect' | 'saveSession'>
         & Partial<Pick<Nip46Service, 'clientKeyProtection'>>;
     accountManager?: AccountMigrationTarget | null;
@@ -473,6 +475,7 @@ export async function checkLegacyNip46Auth(
 ): Promise<RestoreResult> {
     const session = await Nip46Storage.loadSession(
         dependencies.localStorage,
+        dependencies.storageKeys,
         undefined,
         dependencies.nip46Svc.clientKeyProtection,
     );
@@ -484,7 +487,7 @@ export async function checkLegacyNip46Auth(
         const result = applyPublicKeyAuth('nip46', pubkey, dependencies);
         dependencies.accountManager?.addAccount(pubkey, 'nip46');
         dependencies.nip46Svc.saveSession(dependencies.localStorage, pubkey);
-        Nip46Storage.clearSession(dependencies.localStorage);
+        Nip46Storage.clearSession(dependencies.localStorage, dependencies.storageKeys);
         return result;
     } catch (error) {
         dependencies.console.error('NIP-46セッション復元エラー', {

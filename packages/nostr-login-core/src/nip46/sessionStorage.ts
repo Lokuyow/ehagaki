@@ -8,7 +8,7 @@
  * saved in the clear by an older version is still read, and sealed in place.
  */
 import type { Nip46SessionData } from './types';
-import { getNip46SessionStorageKey } from '../storageKeys';
+import type { LoginStorageKeys } from '../storageKeys';
 import {
     isSealedNip46ClientKey,
     type Nip46ClientKeyProtection,
@@ -121,10 +121,11 @@ function parseSavedSession(data: string): SavedNip46Session | null {
  */
 export async function loadNip46Session(
     storage: Storage,
+    storageKeys: LoginStorageKeys,
     pubkeyHex?: string,
     protection?: Nip46ClientKeyProtection,
 ): Promise<Nip46SessionData | null> {
-    const storageKey = getNip46SessionStorageKey(pubkeyHex);
+    const storageKey = storageKeys.nip46Session(pubkeyHex);
     const data = storage.getItem(storageKey);
     if (!data) return null;
     const saved = parseSavedSession(data);
@@ -179,11 +180,12 @@ async function sealInPlace(
  */
 export function writeNip46Session(
     storage: Storage,
+    storageKeys: LoginStorageKeys,
     pubkeyHex: string | undefined,
     session: Nip46SessionData,
     protection?: Nip46ClientKeyProtection,
 ): Promise<void> {
-    const storageKey = getNip46SessionStorageKey(pubkeyHex);
+    const storageKey = storageKeys.nip46Session(pubkeyHex);
     const generation = nextGeneration(storageKey);
     if (!protection) {
         sealedSessions.delete(storageKey);
@@ -216,8 +218,8 @@ export function writeNip46Session(
     });
 }
 
-export function clearNip46Session(storage: Storage, pubkeyHex?: string): void {
-    const storageKey = getNip46SessionStorageKey(pubkeyHex);
+export function clearNip46Session(storage: Storage, storageKeys: LoginStorageKeys, pubkeyHex?: string): void {
+    const storageKey = storageKeys.nip46Session(pubkeyHex);
     nextGeneration(storageKey);
     sealedSessions.delete(storageKey);
     storage.removeItem(storageKey);

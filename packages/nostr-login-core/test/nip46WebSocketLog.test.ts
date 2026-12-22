@@ -1,6 +1,6 @@
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 
-import { expectConsoleCallsNotToContain } from './support';
+import { expectConsoleCallsNotToContain, TEST_STORAGE_KEYS } from './support';
 
 const mockPool = {
     ensureRelay: vi.fn().mockResolvedValue({}),
@@ -92,7 +92,7 @@ describe('NIP-46 WebSocket logging', () => {
         });
         mockSigner.sendRequest.mockImplementation((method: string) =>
             method === 'get_public_key' ? 'b'.repeat(64) : 'ok');
-        const service = new Nip46Service({ clientMetadata: { name: 'eHagaki' } });
+        const service = new Nip46Service({ storageKeys: TEST_STORAGE_KEYS, clientMetadata: { name: 'eHagaki' } });
         await service.connect('bunker://ignored');
 
         webSocketImplementation = mockUseWebSocketImplementation.mock.calls

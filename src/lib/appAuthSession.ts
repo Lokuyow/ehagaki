@@ -1,5 +1,6 @@
 import type { AuthSessionSink } from '@ehagaki/nostr-login-core/authSessionSink';
 import { getAppStorage } from './appStorage';
+import { EHAGAKI_LOGIN_STORAGE_KEYS } from './appLoginStorageKeys';
 import { KeyManager } from './keyManager.svelte';
 import {
     clearAuthState,
@@ -27,4 +28,4 @@ export const authStoreSessionSink: AuthSessionSink = {
 };
 
 /** The app's key manager; it shares the in-memory nsec with `authService`. */
-export const keyManager = new KeyManager({ secretKeyStore, localStorage: getAppStorage() });
+export const keyManager = new KeyManager({ secretKeyStore, localStorage: getAppStorage(), storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS });
