@@ -179,7 +179,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 - **使った部品**：`KeyStorage`、`storageKeys`、`nip49`（`createInlineNip49Codec`、`decryptNcryptsec`）、`passkeyUnlock`、`Nip07AuthService`、`Nip46Service` と `createBrowserClientKeyProtection`、`createNosskeyService`、`sessionLiveness`、`readSessionSecretKey`、`NostrAuthService`、`relayUrl`、`logger`（ログの出し先）。部品はどれも状態や保存先を引数で受け取るので、eHagaki のコードなしで組み立てられた。
 - **自前で書いたもの**：上の結論に書いたセッション管理のほか、nsec の署名者（`createSecretKeySigner`。nostr-tools の `finalizeEvent`）、Nosskey の承認の覆い（表示の切り替え、背景の `inert`、Escape での中止。約 20 行）。セッション管理と nsec の署名者は、その後パッケージに移した（[足す層：セッション管理](#足す層セッション管理)）。
 - **NIP-46 の確かめ方**：E2E と単体テスト（例の `test/nip46Relay.test.ts`）で、テスト側が NIP-44 で答えるリモート署名役を演じた。単体テストはパッケージの本物の `Nip46Service` をメモリ上のリレーにつなぐ。
-- **nosskey.app**：計画では、nosskey.app の iframe が eHagaki 以外のオリジンで動くかを最初に確かめることになっていた。作業の環境からは nosskey.app に接続できず、実機では確かめられていない。`nosskey-iframe` の README では、受け入れる親のオリジンは iframe を配る側（`allowedOrigins` と `Content-Security-Policy: frame-ancestors`）が決めるとされ、パッケージからは変えられない。E2E では nosskey.app を、同じ `postMessage` の約束で答える偽のページに置き換えた。
+- **nosskey.app**：実機では、`http://localhost:5180/` からログイン（公開鍵の読み取り）はできたが、投稿の署名は `passkey_connection_security` で失敗した（2026-12-22）。これは、iframe の中でブラウザがパスキーの使用を「TLS 証明書に問題のあるサイトでは使えない」と断ったときの分類。同じ日の `nosskey.app` の応答ヘッダーは、どのオリジンからの埋め込みも許し（`frame-ancestors *`）、パスキーの使用も許している。原因は、親のページが https でないためと推定している（Chromium のソースでは確かめていない）。https のオリジンから署名できることは、この例では確かめていない。E2E は nosskey.app を、同じ `postMessage` の約束で答える偽のページに置き換えているので、この失敗は見つけられない。
 - **Lite**：`configureHostOwned({ submit })` だけで投稿まで通った。返信や引用（`context`）から `e` / `p` / `q` タグを組み立てる処理は使う側の仕事で、例では扱っていない。Lite の配布物は npm で配っていないので、ほかのクライアントは今は手元でビルドするしかない。
 
 ## API の問題
@@ -257,6 +257,6 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - 手順 4 の準備として、NIP-07（`nip07AuthService.ts`）を移した。起動時の自動ログイン（`bootstrap/nip07AutoLoginBootstrap.ts`）と、遅れて注入されたときの復元（`delayedNip07Recovery.ts`）は eHagaki に残した。
    - Nosskey の UI 以外（`nosskey/nosskeyService.ts`、`nosskey/nosskeyErrors.ts`）を移した。インスタンスと画面の状態（`appNosskeyService.svelte.ts`）、使えるかの判定と遅延読み込み（`nosskeyBridge.svelte.ts`）、承認画面とお知らせのコンポーネントは eHagaki に残した。
    - `authService.ts`（ログインの指揮役）は移さず、セッション管理だけを足すと決めた（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
-4. **検証（済み）**：~~eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。~~ [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) で、nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、NIP-46（bunker、nostrconnect）、Nosskey、Lite での投稿まで通した（[最小クライアントでの検証](#最小クライアントでの検証)）。nosskey.app がほかのオリジンを受け入れるかは、まだ実機で確かめていない。
+4. **検証（済み）**：~~eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。~~ [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) で、nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、NIP-46（bunker、nostrconnect）、Nosskey、Lite での投稿まで通した（[最小クライアントでの検証](#最小クライアントでの検証)）。nosskey.app は `http://localhost` からのログインは受け付けたが、署名はできなかった。
 5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。保存データに関わる 11、16、24 も、名前を引数で受け取る形にして済んだ。依存を減らす 20〜22、ログとテーマの 17〜19（#753）、署名者と方式ごとの部品の 7〜10（#754）、NIP-46 の 12〜15 も済んだ。[API の問題](#api-の問題)の残り（23、25）はそれぞれ別の PR で直す。
 6. **必要になったら**：NIP-55（Amber）などの方式の追加や、ログイン用の Web Component を作る。
