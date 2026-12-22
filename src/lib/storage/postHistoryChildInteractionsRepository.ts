@@ -233,6 +233,20 @@ export class DexiePostHistoryChildInteractionsRepository
         });
     }
 
+    /**
+     * One getAll per parent. `anyOf` walks a cursor with a main-thread round trip per
+     * row, and writers queued behind that long read also hold back unrelated readers
+     * of the shared events store, such as the notification list.
+     */
+    private readRowsForParents(uniqueParentEventIds: string[]) {
+        const table = this.db.postHistoryChildInteractions;
+        // Sorted like the index, so rows keep the order an index walk returns.
+        const parentEventIds = [...uniqueParentEventIds].sort();
+        return this.db.transaction("r", table, async () => (await Promise.all(
+            parentEventIds.map((parentEventId) => table.where("parentEventId").equals(parentEventId).toArray()),
+        )).flat());
+    }
+
     private async filterKnownReactionTargets(
         records: PostHistoryChildInteractionRecord[],
         targets: ReactionReferenceTarget[],
@@ -283,10 +297,8 @@ export class DexiePostHistoryChildInteractionsRepository
 
         await this.ensureSavedReactionsRepaired();
 
-        const records = await this.db.postHistoryChildInteractions
-            .where("parentEventId")
-            .anyOf(uniqueParentEventIds)
-            .toArray().then(rows => eventRecords(this.db, "postHistoryChildInteractions").hydrate(rows));
+        const records = await eventRecords(this.db, "postHistoryChildInteractions")
+            .hydrate(await this.readRowsForParents(uniqueParentEventIds));
         return reactionTargets ? this.filterKnownReactionTargets(records, reactionTargets) : records;
     }
 
@@ -309,11 +321,8 @@ export class DexiePostHistoryChildInteractionsRepository
             return [];
         }
 
-        const rows = await this.db.postHistoryChildInteractions
-            .where("parentEventId")
-            .anyOf(uniqueParentEventIds)
-            .filter((row) => row.kind === ZAP_RECEIPT_KIND)
-            .toArray();
+        const rows = (await this.readRowsForParents(uniqueParentEventIds))
+            .filter((row) => row.kind === ZAP_RECEIPT_KIND);
         return filterZapRecords(await eventRecords(this.db, "postHistoryChildInteractions").hydrate(rows));
     }
 
