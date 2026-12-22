@@ -307,9 +307,30 @@ test('a delayed content module leaves the 280px shell closable and reopens safel
     expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('notification-skeleton-280.png') });
     await expect(frame.locator('.notification-btn')).toHaveAttribute('aria-pressed', 'true');
+    const closeIcon = frame.locator('.notification-btn .footer-panel-close-icon');
+    await expect(closeIcon).toBeVisible();
+    await expect(frame.locator('.notification-btn .notification-icon')).toHaveCount(0);
+    await expect(closeIcon).toHaveCSS('mask-image', /close_24dp_000000_FILL0_wght400_GRAD0_opsz24\.svg/);
+    const geometry = await frame.locator('.notification-btn').evaluate((button) => {
+        const icon = button.querySelector<HTMLElement>('.footer-panel-close-icon')!;
+        const b = button.getBoundingClientRect();
+        const i = icon.getBoundingClientRect();
+        return {
+            iconWidth: i.width,
+            iconHeight: i.height,
+            dx: Math.abs((i.left + i.width / 2) - (b.left + b.width / 2)),
+            dy: Math.abs((i.top + i.height / 2) - (b.top + b.height / 2)),
+        };
+    });
+    expect(geometry.iconWidth).toBeGreaterThanOrEqual(24);
+    expect(geometry.iconHeight).toBeGreaterThanOrEqual(24);
+    expect(geometry.dx).toBeLessThanOrEqual(2);
+    expect(geometry.dy).toBeLessThanOrEqual(2);
     await frame.locator('.notification-btn').click();
     await expect(dialog).toHaveCount(0);
     await expect(frame.locator('.notification-btn')).toHaveAttribute('aria-pressed', 'false');
+    await expect(frame.locator('.notification-btn .footer-panel-close-icon')).toHaveCount(0);
+    await expect(frame.locator('.notification-btn .notification-icon')).toBeVisible();
     await frame.locator('.notification-btn').click();
     await expect(dialog.locator('.notification-opening-placeholder')).toBeVisible();
     release();

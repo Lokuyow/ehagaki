@@ -3302,21 +3302,55 @@ test("toggles and switches Web Component footer panels with real pointer clicks"
     const history = composer.locator(".post-history-dialog");
     const settings = composer.locator(".settings-dialog");
 
+    const expectCloseIcon = async (button: ReturnType<typeof composer.locator>) => {
+        const icon = button.locator(".footer-panel-close-icon");
+        await expect(icon).toBeVisible();
+        const metrics = await button.evaluate((node) => {
+            const el = node.querySelector<HTMLElement>(".footer-panel-close-icon")!;
+            const b = node.getBoundingClientRect();
+            const i = el.getBoundingClientRect();
+            return {
+                maskImage: getComputedStyle(el).maskImage,
+                iconWidth: i.width,
+                iconHeight: i.height,
+                dx: Math.abs((i.left + i.width / 2) - (b.left + b.width / 2)),
+                dy: Math.abs((i.top + i.height / 2) - (b.top + b.height / 2)),
+            };
+        });
+        expect(metrics.maskImage).toContain(componentOrigin);
+        expect(metrics.maskImage).toContain("close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+        expect(metrics.iconWidth).toBeGreaterThanOrEqual(24);
+        expect(metrics.iconHeight).toBeGreaterThanOrEqual(24);
+        expect(metrics.dx).toBeLessThanOrEqual(2);
+        expect(metrics.dy).toBeLessThanOrEqual(2);
+    };
+
     // A pointer press on the footer toggle reaches bits-ui retargeted to the shadow host;
     // the panel must still treat it as a footer press and close only through the toggle.
     await historyButton.click();
     await expect(history).toBeVisible();
     await expect(historyButton).toHaveAttribute("aria-pressed", "true");
+    await expect(historyButton.locator(".post-history-icon")).toHaveCount(0);
+    await expectCloseIcon(historyButton);
     await historyButton.click();
     await expect(history).toHaveCount(0);
     await expect(historyButton).toHaveAttribute("aria-pressed", "false");
+    await expect(historyButton.locator(".footer-panel-close-icon")).toHaveCount(0);
+    await expect(historyButton.locator(".post-history-icon")).toBeVisible();
 
     await historyButton.click();
     await expect(history).toBeVisible();
+    await expectCloseIcon(historyButton);
     await settingsButton.click();
     await expect(settings).toBeVisible();
     await expect(history).toHaveCount(0);
+    await expect(historyButton.locator(".footer-panel-close-icon")).toHaveCount(0);
+    await expect(historyButton.locator(".post-history-icon")).toBeVisible();
     await expect(settingsButton).toHaveAttribute("aria-pressed", "true");
+    await expect(settingsButton.locator(".settings-icon")).toHaveCount(0);
+    await expectCloseIcon(settingsButton);
     await settingsButton.click();
     await expect(settings).toHaveCount(0);
+    await expect(settingsButton.locator(".footer-panel-close-icon")).toHaveCount(0);
+    await expect(settingsButton.locator(".settings-icon")).toBeVisible();
 });

@@ -191,6 +191,7 @@
             shape="circle"
             className="profile-display"
             ariaLabel={profileLabel}
+            keepContentMounted={true}
         >
             <ProfileAvatar
                 pubkeyHex={authState.value.pubkey}
@@ -215,6 +216,7 @@
             variant="primary"
             shape="pill"
             contentLayout="iconText"
+            ariaLabel={loginOpen ? $_("app.login") : undefined}
         >
             <div class="login-icon svg-icon"></div>
             <span class="btn-text">{$_("app.login")}</span>
@@ -326,7 +328,7 @@
         position: relative;
         overflow: visible;
     }
-    /* ログインボタンは主ボタンの色を保ち、下の線だけで開いていることを示す */
+    /* ログインボタンは主ボタンの色を保ち、閉じるアイコンと下の線で開いていることを示す */
     :global(.footer-bar button.footer-panel-toggle[data-state="on"]:not(.login-btn)) {
         --btn-bg: var(--dialog-bg);
         background-color: var(--dialog-bg);
