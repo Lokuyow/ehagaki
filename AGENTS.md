@@ -8,7 +8,7 @@ Canonical repository-wide guidance for eHagaki, a post-focused Nostr client with
 - Resolve routine choices from the task and current checkout. Continue authorized investigation, reversible editing, and verification without redundant permission checks. Ask only about unresolved choices that materially affect behavior, public contracts, security/data, compatibility, scope, or actions outside the standing authorization below; continue independent work while waiting.
 - For ordinary work that changes code, configuration, documentation, or other repository files, once required verification succeeds, commit and push the changes and create a normal, non-draft PR targeting `main`. These Git operations have standing prior authorization: do not wait for further instructions or request approval again for each task.
 - For additional changes to an existing unmerged PR, commit and push to that PR's branch instead of creating a new PR.
-- Do not perform Git operations in Plan mode or read-only investigations.
+- Do not commit, push, or open or update PRs in Plan mode or during read-only investigations. Read-only commands such as `git log`, `git blame`, and `git diff` are fine.
 - Do not automatically merge, release, deploy, force push, or make destructive Git history changes. These actions require explicit task-specific authorization.
 - If verification fails, permissions are insufficient, or another blocker prevents completing the Git workflow, clearly report the blocker, which steps completed, and which remain incomplete.
 - Skills provide domain guidance, not extra scope or inferred approval gates. Explicit task instructions take precedence. If a Skill explicitly requires a pause that affects the task, quote and link that instruction and explain its applicability.
@@ -36,11 +36,11 @@ Use code/types/tests to locate and verify current implementation, product docs f
 Use npm, Svelte 5, TypeScript, Vite, Tiptap v3/ProseMirror, bits-ui, rx-nostr v3/nostr-tools, Dexie, svelte-i18n, and installed media libraries. Prefer current abstractions and installed APIs before adding dependencies.
 
 - `src/App.svelte` owns top-level wiring. Business logic, persistence, protocol construction, and complex transitions belong in existing controllers/services/bootstrap modules.
-- `src/components/` owns rendering, accessibility, and event wiring; `src/lib/hooks/` reusable UI coordination; `src/stores/` reactive state. Authentication, session restoration, dialog coordination, and external input belong in existing app/controller/bootstrap layers.
+- `src/components/` owns rendering, accessibility, and event wiring; `src/lib/hooks/` reusable UI coordination; `src/stores/` reactive state. Shared login code (signers, key storage, NIP-07, NIP-46, NIP-49, Nosskey without its UI, and session management) lives in `packages/nostr-login-core/`, which must not import from `src/`. `AuthService`, account switching, startup restoration, dialog coordination, and external input belong in existing app/controller/bootstrap layers. [docs/AUTH_ARCHITECTURE.md](docs/AUTH_ARCHITECTURE.md) defines the boundary.
 - Keep initialization in `src/lib/bootstrap/`, persistence in `src/lib/storage/`, upload transport/protocol in `src/lib/upload/`, compression in `src/lib/videoCompression/`, editor internals in `src/lib/editor/`, and Nostr tags in `src/lib/tags/`.
 - Keep upload transport separate from component state and post-specific transitions in post controllers. Preserve abort/retry/progress, placeholders, gallery/free placement, destinations, compression selection, MIME support, and persisted metadata unless requested otherwise.
 
-Prefer a local solution unless a shared responsibility and actual reuse justify an abstraction. Judge common helpers, state machines, adapters, and extension points by duplication removed and maintenance cost versus added state/lifecycle coupling; no fixed number of examples is required. Fix demonstrated defects without waiting for additional cases.
+Prefer a local solution unless a shared responsibility and actual reuse justify an abstraction. Judge common helpers, state machines, adapters, and extension points by duplication removed and maintenance cost versus added state/lifecycle coupling, not by the number of examples. Fix a demonstrated defect even if you have seen only one case.
 
 ## Compatibility and persistence
 
