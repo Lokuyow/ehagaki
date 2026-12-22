@@ -2765,17 +2765,19 @@ test("keeps a large Web Component post history list scrolling above its footer",
             };
         });
 
-        shadow.querySelector<HTMLButtonElement>(".post-history-btn")?.click();
         return { composer, shadow, buttonColors };
     }, { componentStoragePrefix, testPubkeyHex });
+    // whenReady() does not wait for the account's relay session. Starting it replaces
+    // the history list, so open the history only after the profile has finished loading.
+    // That startup takes about 5s in Playwright's WebKit on Windows.
+    await expect(page.locator("ehagaki-composer .footer-bar .profile-display:not(.loading)")).toBeVisible({ timeout: 20_000 });
+    await page.locator("ehagaki-composer .post-history-btn").click();
     // The dialog chunk and the stored posts load asynchronously, so wait for the
-    // list to overflow rather than for a number of frames. Migrating and reading the
-    // 70 seeded posts takes hundreds of IndexedDB requests, about 4s in Playwright's
-    // WebKit on Windows, so this wait needs more than the default 5s.
+    // list to overflow rather than for a number of frames.
     await expect.poll(() => setup.evaluate(({ shadow }) => {
         const list = shadow.querySelector<HTMLElement>(".post-history-container");
         return !!list && list.scrollHeight > list.clientHeight;
-    }), { timeout: 20_000 }).toBe(true);
+    })).toBe(true);
     const result = await setup.evaluate(async ({ composer, shadow, buttonColors }) => {
         const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         const overlayRoot = shadow.querySelector<HTMLElement>('.ehagaki-web-component-overlays')!;

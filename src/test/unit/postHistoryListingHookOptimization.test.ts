@@ -24,6 +24,44 @@ describe("usePostHistoryListing Step 2 optimizations", () => {
         cleanupPostHistoryDialogHarness();
     });
 
+    it("初回読み込み中にリレー設定が変わっても読み直して投稿を表示する", async () => {
+        const posts = [createRecord({ eventId: "e".repeat(64), content: "post after relay change" })];
+        let finishFirstRead!: () => void;
+        repositoryMock.countForPubkey.mockResolvedValue(1);
+        repositoryMock.getLatestVisibleChunk
+            .mockImplementationOnce(() => new Promise((resolve) => {
+                finishFirstRead = () => resolve(posts);
+            }))
+            .mockResolvedValue(posts);
+
+        let history!: ReturnType<typeof usePostHistoryListing>;
+        const props = {
+            show: true,
+            pubkeyHex: PUBKEY_HEX,
+            onReady: (value: ReturnType<typeof usePostHistoryListing>) => {
+                history = value;
+            },
+        };
+        const view = render(PostHistoryListingHookHarness, { props });
+        await waitFor(() => {
+            expect(repositoryMock.getLatestVisibleChunk).toHaveBeenCalledTimes(1);
+        });
+
+        await view.rerender({
+            ...props,
+            relayConfig: { "wss://relay.example.com/": { read: true, write: true } },
+        });
+        finishFirstRead();
+
+        await screen.findByText("post after relay change");
+        await waitFor(() => {
+            expect(history.initialLocalLoadStatus).toBe("ready");
+        });
+        expect(repositoryMock.getLatestVisibleChunk).toHaveBeenCalledTimes(2);
+
+        view.unmount();
+    });
+
     it("内容が変わらない再読込では loadedPosts のレコード参照を維持し余分な更新を行わない", async () => {
         const makeRecords = () => [
             createRecord({
