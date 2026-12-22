@@ -251,6 +251,21 @@ describe("createLoginSession", () => {
         }
     });
 
+    it("keeps the saved NIP-07 session when the port answers a restore with a malformed key", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        await create(storage, { nip07: { service: fakeNip07(user.key).port } }).loginWithNip07();
+        for (const pubkeyHex of [undefined, user.pubkey.toUpperCase()]) {
+            const port = {
+                ...fakeNip07(user.key).port,
+                authenticate: async () => ({ success: true, pubkeyHex }) as never,
+            } satisfies Nip07Port;
+            const reloaded = create(storage, { nip07: { service: port } });
+            await expect(reloaded.restore()).resolves.toEqual({ status: "failed", error: "nip07_invalid_pubkey" });
+            expect(reloaded.readSaved()).toEqual({ method: "nip07", pubkey: user.pubkey });
+        }
+    });
+
     it("reports a failed NIP-07 key read as Authentication required, keeping the cause", async () => {
         const user = account();
         const nip07 = fakeNip07(user.key);
@@ -263,6 +278,11 @@ describe("createLoginSession", () => {
         const failure = await signer.getPublicKey().catch((error: unknown) => error);
         expect(failure).toBeInstanceOf(AuthenticationRequiredError);
         expect((failure as Error).cause).toBe(cause);
+
+        nip07.calls.getPublicKey.mockResolvedValueOnce(user.pubkey.toUpperCase());
+        const malformed = await signer.getPublicKey().catch((error: unknown) => error);
+        expect(malformed).toBeInstanceOf(AuthenticationRequiredError);
+        expect(((malformed as Error).cause as Error).message).toBe("nip07_invalid_pubkey");
     });
 
     it("drops a restore that a login overtook while it waited for the extension", async () => {

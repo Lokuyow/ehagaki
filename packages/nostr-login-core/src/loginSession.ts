@@ -156,11 +156,16 @@ function nip07Signer(port: Nip07Port): { getPublicKey?: () => Promise<string>; s
         ...(readKey
             ? {
                 getPublicKey: async () => {
+                    let key: unknown;
                     try {
-                        return await readKey();
+                        key = await readKey();
                     } catch (error) {
                         throw new AuthenticationRequiredError({ cause: error });
                     }
+                    if (!isLowerHex64(key)) {
+                        throw new AuthenticationRequiredError({ cause: new Error("nip07_invalid_pubkey") });
+                    }
+                    return key;
                 },
             }
             : {}),
@@ -700,6 +705,8 @@ export function createLoginSession(options: LoginSessionOptions) {
         const result = await nip07.authenticate({ timeoutMs: options.nip07?.restoreTimeoutMs ?? 3000 });
         if (!isCurrent()) return { status: "cancelled" };
         if (!result.success) return { status: "failed", error: result.error ?? "nip07_auth_error" };
+        // A malformed key is a broken answer, not another account: keep the record.
+        if (!isLowerHex64(result.pubkeyHex)) return { status: "failed", error: "nip07_invalid_pubkey" };
         if (result.pubkeyHex !== pubkey) {
             signOut();
             return { status: "failed", error: "identity_mismatch" };
