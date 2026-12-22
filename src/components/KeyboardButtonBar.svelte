@@ -9,7 +9,10 @@
         contentWarningReasonStore,
     } from "../stores/tagsStore.svelte";
     import { editorState, submitPost } from "../stores/editorStore.svelte";
-    import { preventKeyboardFocusChange } from "../lib/utils/keyboardFocusUtils";
+    import {
+        isComposerInputFocusActive,
+        preventKeyboardFocusChange,
+    } from "../lib/utils/keyboardFocusUtils";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
     import { usePostButtonLongPress } from "../lib/hooks/usePostButtonLongPress.svelte";
     import { settingsStore } from "../stores/settingsStore.svelte";
@@ -94,6 +97,9 @@
     let moreMenuTooltipOpen = $state(false);
     let moreMenuButton = $state<HTMLElement | null>(null);
     let suppressMenuCloseAutoFocus = false;
+    // 入力欄にフォーカスがあるままタッチで開いたメニューは、フォーカスを動かさずキーボードを閉じない
+    let moreMenuKeepsInputFocus = false;
+    let moreMenuPointerType = "";
     // 項目を選んだあとフォーカスだけがボタンへ戻るときは、操作していないツールチップを出さない
     let skipTooltipOnFocusReturn = false;
 
@@ -401,6 +407,10 @@
                                 moreMenuTooltipOpen = false;
                                 suppressMenuCloseAutoFocus = false;
                                 skipTooltipOnFocusReturn = false;
+                                // マウスでは項目のホバーでフォーカスが動くので対象外
+                                moreMenuKeepsInputFocus =
+                                    moreMenuPointerType !== "mouse" &&
+                                    isComposerInputFocusActive();
                             }
                         }
                     }
@@ -461,6 +471,8 @@
                                                 }
                                             }}
                                             onpointerdown={(e) => {
+                                                moreMenuPointerType =
+                                                    e.pointerType;
                                                 if (
                                                     typeof tooltipPointerDown ===
                                                     "function"
@@ -515,8 +527,21 @@
                             class="keyboard-more-menu-content"
                             trapFocus={false}
                             preventScroll={false}
+                            onpointerdown={(event: PointerEvent) => {
+                                if (moreMenuKeepsInputFocus) {
+                                    event.preventDefault();
+                                }
+                            }}
+                            onOpenAutoFocus={(event: Event) => {
+                                if (moreMenuKeepsInputFocus) {
+                                    event.preventDefault();
+                                }
+                            }}
                             onCloseAutoFocus={(event: Event) => {
-                                if (suppressMenuCloseAutoFocus) {
+                                if (
+                                    suppressMenuCloseAutoFocus ||
+                                    moreMenuKeepsInputFocus
+                                ) {
                                     event.preventDefault();
                                     suppressMenuCloseAutoFocus = false;
                                 }

@@ -198,3 +198,39 @@ test("splits visual media picker and rightmost more menu with attach file and po
     await expect(menu).toBeHidden();
     await expect(moreButton).toBeFocused();
 });
+
+test.describe("touch", () => {
+    test.use({ hasTouch: true });
+
+    test("keeps focus in the editor while the more menu opens and closes", async ({ page }) => {
+        await page.setViewportSize({ width: 360, height: 740 });
+        await enterLoggedInApp(page);
+
+        const editor = page.locator(".tiptap-editor");
+        const moreButton = page.locator(".more-menu-button");
+        const menu = page.locator('[role="menu"].keyboard-more-menu-content');
+        await editor.tap();
+        await expect(editor).toBeFocused();
+
+        // Moving focus anywhere else closes the on-screen keyboard on Android.
+        await moreButton.tap();
+        await expect(menu).toBeVisible();
+        await expect(editor).toBeFocused();
+        await moreButton.tap();
+        await expect(menu).toBeHidden();
+        await expect(editor).toBeFocused();
+
+        await moreButton.tap();
+        await page.keyboard.press("Escape");
+        await expect(menu).toBeHidden();
+        await expect(editor).toBeFocused();
+
+        await moreButton.tap();
+        await Promise.all([
+            page.waitForEvent("filechooser"),
+            menu.getByRole("menuitem", { name: "ファイル添付" }).tap(),
+        ]);
+        await expect(menu).toBeHidden();
+        await expect(editor).toBeFocused();
+    });
+});
