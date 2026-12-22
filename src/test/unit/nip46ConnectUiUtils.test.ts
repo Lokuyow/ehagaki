@@ -145,6 +145,9 @@ describe('resolveNip46NostrConnectErrorDisplay', () => {
                 'signerClosed',
                 'clientKeyInvalid',
                 'clientKeyProtectionUnavailable',
+                'bunkerNoResponse',
+                'signEventFallbackTimeout',
+                'userPubkeyMismatch',
             ].includes(name)) {
                 expect(display).toEqual({ kind: 'raw', message });
                 continue;
@@ -153,6 +156,23 @@ describe('resolveNip46NostrConnectErrorDisplay', () => {
             if (display.kind !== 'key') continue;
             expect(ja.has(display.key), `ja ${display.key}`).toBe(true);
             expect(en.has(display.key), `en ${display.key}`).toBe(true);
+        }
+    });
+
+    it('shows the shared NIP-46 errors with the same English text as the package message', async () => {
+        const { resolveNip46NostrConnectErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
+        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const en = (await import('../../lib/i18n/en.json')).default as { loginDialog: Record<string, string> };
+
+        for (const message of [
+            NIP46_ERROR_MESSAGES.publicKeyTimeout,
+            NIP46_ERROR_MESSAGES.userPubkeyInvalid,
+            NIP46_ERROR_MESSAGES.authChallenge,
+        ]) {
+            const display = resolveNip46NostrConnectErrorDisplay(message);
+            expect(display.kind).toBe('key');
+            if (display.kind !== 'key') continue;
+            expect(en.loginDialog[display.key.replace('loginDialog.', '')]).toBe(message);
         }
     });
 
@@ -171,5 +191,56 @@ describe('resolveNip46NostrConnectErrorDisplay', () => {
 
         expect(resolveNip46NostrConnectErrorDisplay('Something else'))
             .toEqual({ kind: 'raw', message: 'Something else' });
+    });
+});
+
+describe('resolveNip46BunkerErrorDisplay', () => {
+    it('maps the package bunker messages to keys in both locales, with the English text unchanged', async () => {
+        const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
+        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const ja = (await import('../../lib/i18n/ja.json')).default as { loginDialog: Record<string, string> };
+        const en = (await import('../../lib/i18n/en.json')).default as { loginDialog: Record<string, string> };
+
+        for (const name of [
+            'bunkerUrlNoRelays',
+            'userPubkeyUnresolved',
+            'bunkerNoResponse',
+            'signEventFallbackTimeout',
+            'publicKeyTimeout',
+            'userPubkeyInvalid',
+            'authChallenge',
+        ] as const) {
+            const message = NIP46_ERROR_MESSAGES[name];
+            const display = resolveNip46BunkerErrorDisplay(message);
+            expect(display.kind, name).toBe('key');
+            if (display.kind !== 'key') continue;
+            const key = display.key.replace('loginDialog.', '');
+            expect(ja.loginDialog[key], `ja ${key}`).toBeTruthy();
+            expect(en.loginDialog[key], `en ${key}`).toBe(message);
+        }
+        // The English text of this one was the dialog's own before, and stays so.
+        expect(resolveNip46BunkerErrorDisplay(NIP46_ERROR_MESSAGES.invalidBunkerUrl))
+            .toEqual({ kind: 'key', key: 'loginDialog.bunker_invalid' });
+    });
+
+    it('keeps the details of a relay connection failure', async () => {
+        const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
+        const { formatNip46RelayConnectionFailure } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+
+        expect(resolveNip46BunkerErrorDisplay(formatNip46RelayConnectionFailure('wss://a.example/: refused')))
+            .toEqual({
+                kind: 'key',
+                key: 'loginDialog.bunker_relay_connection_failed',
+                values: { details: 'wss://a.example/: refused' },
+            });
+        expect(resolveNip46BunkerErrorDisplay('Relay connection failed'))
+            .toEqual({ kind: 'raw', message: 'Relay connection failed' });
+    });
+
+    it('passes the remote signer\'s own errors through unchanged', async () => {
+        const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
+
+        expect(resolveNip46BunkerErrorDisplay('permission denied'))
+            .toEqual({ kind: 'raw', message: 'permission denied' });
     });
 });

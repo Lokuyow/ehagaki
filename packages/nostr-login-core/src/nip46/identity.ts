@@ -3,7 +3,7 @@
  * and the `connect` handshake used to re-verify a saved session.
  */
 import { isLowerHex64 } from '../hex';
-import { Nip46Error } from '../nip46ErrorMessages';
+import { Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import type { LoginLogger } from '../logger';
 import { BunkerSigner } from 'nostr-tools/nip46';
 import { SimplePool } from 'nostr-tools/pool';
@@ -12,17 +12,13 @@ import { withTimeout, logNip46PhaseDuration } from './logging';
 export const NIP46_GET_PUBLIC_KEY_TIMEOUT_MS = 5000;
 export const NIP46_LIVE_IDENTITY_TIMEOUT_MS = 5000;
 
-export const NIP46_GET_PUBLIC_KEY_TIMEOUT_MESSAGE =
-    'Timed out waiting for get_public_key response';
+export const NIP46_GET_PUBLIC_KEY_TIMEOUT_MESSAGE = NIP46_ERROR_MESSAGES.publicKeyTimeout;
 
-export const NIP46_LIVE_IDENTITY_AUTH_CHALLENGE_MESSAGE =
-    'Remote signer requested authentication during automatic identity verification';
+export const NIP46_LIVE_IDENTITY_AUTH_CHALLENGE_MESSAGE = NIP46_ERROR_MESSAGES.authChallenge;
 
-export const NIP46_LIVE_IDENTITY_INVALID_MESSAGE =
-    'Remote signer returned an invalid user public key';
+export const NIP46_LIVE_IDENTITY_INVALID_MESSAGE = NIP46_ERROR_MESSAGES.userPubkeyInvalid;
 
-export const NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE =
-    'Remote signer returned an unexpected user public key';
+export const NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE = NIP46_ERROR_MESSAGES.userPubkeyMismatch;
 
 /**
  * How the client introduces itself to the remote signer, in the `connect`

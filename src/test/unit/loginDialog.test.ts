@@ -378,12 +378,36 @@ describe('LoginDialog', () => {
         ['userPubkeyUnresolved', 'ja', '接続しましたが、公開鍵を受け取れませんでした'],
         ['bunkerUrlNoRelays', 'en', 'No relays specified in bunker URL'],
         ['userPubkeyUnresolved', 'en', 'Failed to resolve user public key after connect'],
+        ['bunkerNoResponse', 'ja', '署名アプリから応答がありません。署名アプリを開いて接続を承認するか、新しいbunker URLで接続し直してください'],
+        ['authChallenge', 'ja', '署名アプリが承認を求めています。署名アプリを開いて承認してから、もう一度接続してください'],
+        ['bunkerNoResponse', 'en', 'Bunker did not respond. The relay is connected but the remote signer may be offline or the secret may have expired.'],
     ] as const)('bunker の %s のエラーを %s の画面の文で表示する（英語の行は、英語の文が前と同じことだけを確かめる）', async (name, language, expected) => {
         locale.set(language);
         await waitLocale();
         const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
         const onNip46Login = vi.fn<() => Promise<string | undefined>>()
             .mockResolvedValue(NIP46_ERROR_MESSAGES[name]);
+
+        render(LoginDialog, { props: { ...defaultProps, onNip46Login } });
+
+        await fireEvent.click(screen.getByText(language === 'ja' ? 'bunker:// を入力' : 'Enter bunker://'));
+        await waitFor(() => expect(screen.getByPlaceholderText('bunker://...')).toBeTruthy());
+        await fireEvent.input(screen.getByPlaceholderText('bunker://...'), {
+            target: { value: 'bunker://example?relay=wss://relay.example.com' },
+        });
+        await fireEvent.click(screen.getByText(language === 'ja' ? '接続' : 'Connect'));
+
+        expect(await screen.findByText(expected)).toBeTruthy();
+    });
+
+    it.each([
+        ['ja', 'リレーに接続できませんでした。bunker URLのリレーを見直してください（wss://a.example/: refused）'],
+        ['en', 'Relay connection failed: wss://a.example/: refused'],
+    ] as const)('bunker のリレーの接続の失敗を、詳しい内容を残して %s の画面の文で表示する', async (language, expected) => {
+        locale.set(language);
+        await waitLocale();
+        const onNip46Login = vi.fn<() => Promise<string | undefined>>()
+            .mockResolvedValue('Relay connection failed: wss://a.example/: refused');
 
         render(LoginDialog, { props: { ...defaultProps, onNip46Login } });
 

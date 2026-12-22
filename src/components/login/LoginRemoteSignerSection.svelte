@@ -2,15 +2,16 @@
     import { _ } from "svelte-i18n";
     import { Tabs } from "bits-ui";
     import { BUNKER_REGEX } from "@ehagaki/nostr-login-core/nip46Service";
-    import { NIP46_ERROR_MESSAGES } from "@ehagaki/nostr-login-core/nip46ErrorMessages";
     import { preventKeyboardFocusChange } from "../../lib/utils/keyboardFocusUtils";
     import {
         createNip46ConnectionRelayDrafts,
         ensureNip46ConnectionRelayDraftRows,
         getDefaultNip46ConnectionRelayCandidates,
         openNip46ConnectionUri,
+        resolveNip46BunkerErrorDisplay,
         resolveNip46NostrConnectErrorDisplay,
         validateNip46ConnectionRelayDrafts,
+        type Nip46NostrConnectErrorDisplay,
     } from "../../lib/nip46ConnectUiUtils";
     import { tryCopyToClipboard } from "../../lib/utils/clipboardUtils";
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
@@ -223,28 +224,20 @@
         bunkerInputEl?.focus({ preventScroll: true });
     }
 
-    function resolveNip46ErrorMessage(errorMessage: string): string {
-        switch (errorMessage) {
-            case NIP46_ERROR_MESSAGES.invalidBunkerUrl:
-                return $_("loginDialog.bunker_invalid");
-            case NIP46_ERROR_MESSAGES.bunkerUrlNoRelays:
-                return $_("loginDialog.bunker_no_relays");
-            case NIP46_ERROR_MESSAGES.userPubkeyUnresolved:
-                return $_("loginDialog.bunker_user_pubkey_unresolved");
-            case "nip46_connection_failed":
-                return $_("loginDialog.bunker_connection_failed");
-            default:
-                return errorMessage;
-        }
-    }
-
-    function resolveNostrConnectErrorMessage(errorMessage: string): string {
-        const display = resolveNip46NostrConnectErrorDisplay(errorMessage);
+    function showNip46ErrorDisplay(display: Nip46NostrConnectErrorDisplay): string {
         return display.kind === "key"
-            ? $_(display.key)
+            ? $_(display.key, display.values ? { values: display.values } : undefined)
             : display.kind === "hidden"
               ? ""
               : display.message;
+    }
+
+    function resolveNip46ErrorMessage(errorMessage: string): string {
+        return showNip46ErrorDisplay(resolveNip46BunkerErrorDisplay(errorMessage));
+    }
+
+    function resolveNostrConnectErrorMessage(errorMessage: string): string {
+        return showNip46ErrorDisplay(resolveNip46NostrConnectErrorDisplay(errorMessage));
     }
 
     async function handleNip46Login() {
