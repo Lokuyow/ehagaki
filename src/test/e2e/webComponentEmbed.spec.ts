@@ -3228,6 +3228,92 @@ test("Full Web Component restores left and right footer shortcuts in its storage
     }
 });
 
+test("closes an open Popover by pressing its trigger again inside the Shadow DOM", async ({ page }) => {
+    await page.goto(hostOrigin);
+    await page.evaluate(async ({ componentOrigin, componentStoragePrefix }) => {
+        localStorage.setItem(`${componentStoragePrefix}footerSettingShortcuts`, '{"version":1,"left":"image-quality","right":"video-quality"}');
+        await import(`${componentOrigin}/ehagaki-composer.js`);
+        const composer = document.createElement("ehagaki-composer") as HTMLElement & { whenReady(): Promise<void> };
+        composer.style.cssText = "display:block;width:360px;height:640px";
+        document.body.append(composer);
+        await composer.whenReady();
+    }, { componentOrigin, componentStoragePrefix });
+    const composer = page.locator("ehagaki-composer");
+    // bits-ui closes on an outside pointerdown after a 10 ms debounce, so a press has to last
+    // longer than that: a 0 ms click() does not reproduce a close-and-reopen.
+    const press = { delay: 80 };
+    // A retrying assertion could pass in the gap between the close and the reopen, so let the
+    // click settle and check the trigger state once.
+    const expectClosedByTrigger = async (trigger: import("@playwright/test").Locator) => {
+        const expanded = await trigger.evaluate(async (element) => {
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            return element.getAttribute("aria-expanded");
+        });
+        expect(expanded).toBe("false");
+    };
+
+    const shortcut = composer.locator(".footer-setting-shortcut-button").first();
+    const shortcutPopover = composer.locator(".footer-setting-shortcut-popover");
+    await shortcut.click(press);
+    await expect(shortcutPopover).toBeVisible();
+    await shortcut.click(press);
+    await expectClosedByTrigger(shortcut);
+    await expect(shortcutPopover).toHaveCount(0);
+    await shortcut.click(press);
+    await expect(shortcutPopover).toBeVisible();
+    await composer.locator(".editor-container").click(press);
+    await expect(shortcutPopover).toHaveCount(0);
+
+    await composer.locator("button.settings-btn").click();
+    const settings = composer.locator(".settings-dialog");
+    await settings.getByRole("button", { name: /^(投稿|Posting)$/ }).click();
+    const info = settings.locator("button.info-trigger").first();
+    const infoPopover = composer.locator(".popover-content");
+    await info.click(press);
+    await expect(infoPopover).toBeVisible();
+    await info.click(press);
+    await expectClosedByTrigger(info);
+    await expect(infoPopover).toHaveCount(0);
+    await info.click(press);
+    await expect(infoPopover).toBeVisible();
+    await settings.locator(".setting-label").last().click(press);
+    await expect(infoPopover).toHaveCount(0);
+    await expect(settings).toBeVisible();
+});
+
+test("keeps a selected image when the editor is pressed inside the Shadow DOM", async ({ page }) => {
+    await page.route("https://media.example.test/**", (route) => route.fulfill({ contentType: "image/gif", body: Buffer.from(createGifFixture()) }));
+    await page.goto(hostOrigin);
+    await page.evaluate(async ({ componentOrigin }) => {
+        await import(`${componentOrigin}/ehagaki-composer.js`);
+        const composer = document.createElement("ehagaki-composer") as HTMLElement & { whenReady(): Promise<void> };
+        composer.style.cssText = "display:block;width:360px;height:640px";
+        document.body.append(composer);
+        await composer.whenReady();
+    }, { componentOrigin });
+    const composer = page.locator("ehagaki-composer");
+    const editor = composer.locator(".tiptap");
+    await editor.evaluate((element: any) => element.editor.commands.insertContent([
+        { type: "paragraph", content: [{ type: "text", text: "hello" }] },
+        { type: "image", attrs: { src: "https://media.example.test/a.gif" } },
+    ]));
+    const image = composer.locator(".node-image");
+    await expect(image).toHaveCount(1);
+    const selectedNode = () => editor.evaluate((element: any) => element.editor.state.selection.node?.type.name ?? null);
+    await editor.evaluate((element: any) => {
+        element.editor.state.doc.descendants((node: any, position: number) => {
+            if (node.type.name === "image") element.editor.commands.setNodeSelection(position);
+        });
+    });
+    await expect.poll(selectedNode).toBe("image");
+
+    // The editor's outside-press handler listens on document, where the event is retargeted to the host.
+    await image.dispatchEvent("touchstart", { bubbles: true, composed: true });
+    expect(await selectedNode()).toBe("image");
+    await composer.locator(".footer-bar").dispatchEvent("touchstart", { bubbles: true, composed: true });
+    expect(await selectedNode()).toBeNull();
+});
+
 test("Full Web Component contains compact quote and reply pair pills at 320px", async ({ page }) => {
     await page.goto(hostOrigin);
     await page.evaluate(async ({ componentOrigin, componentStoragePrefix }) => {
@@ -3337,21 +3423,21 @@ test("toggles and switches Web Component footer panels with real pointer clicks"
 
     // A pointer press on the footer toggle reaches bits-ui retargeted to the shadow host;
     // the panel must still treat it as a footer press and close only through the toggle.
-    await historyButton.click();
+    await historyButton.click({ delay: 50 });
     await expect(history).toBeVisible();
     await expect(historyButton).toHaveAttribute("aria-pressed", "true");
     await expect(historyButton.locator(".post-history-icon")).toHaveCount(0);
     await expectCloseIcon(historyButton);
-    await historyButton.click();
+    await historyButton.click({ delay: 50 });
     await expect(history).toHaveCount(0);
     await expect(historyButton).toHaveAttribute("aria-pressed", "false");
     await expect(historyButton.locator(".footer-panel-close-icon")).toHaveCount(0);
     await expect(historyButton.locator(".post-history-icon")).toBeVisible();
 
-    await historyButton.click();
+    await historyButton.click({ delay: 50 });
     await expect(history).toBeVisible();
     await expectCloseIcon(historyButton);
-    await settingsButton.click();
+    await settingsButton.click({ delay: 50 });
     await expect(settings).toBeVisible();
     await expect(history).toHaveCount(0);
     await expect(historyButton.locator(".footer-panel-close-icon")).toHaveCount(0);
@@ -3359,7 +3445,7 @@ test("toggles and switches Web Component footer panels with real pointer clicks"
     await expect(settingsButton).toHaveAttribute("aria-pressed", "true");
     await expect(settingsButton.locator(".settings-icon")).toHaveCount(0);
     await expectCloseIcon(settingsButton);
-    await settingsButton.click();
+    await settingsButton.click({ delay: 50 });
     await expect(settings).toHaveCount(0);
     await expect(settingsButton.locator(".footer-panel-close-icon")).toHaveCount(0);
     await expect(settingsButton.locator(".settings-icon")).toBeVisible();
