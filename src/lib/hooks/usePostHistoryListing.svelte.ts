@@ -3561,6 +3561,7 @@ export function usePostHistoryListing({
         }
 
         const generation = ++initialLocalLoadGeneration;
+        const startedCoverageGeneration = coverageGeneration;
         initialLocalLoadStatus = "loading";
         latestWindowAvailabilityTail = Promise.resolve();
         // Predict only cases that are known to sync before the local window
@@ -3578,6 +3579,13 @@ export function usePostHistoryListing({
                     && initialLocalLoadKey === pubkeyKey
                     && generation === initialLocalLoadGeneration
                 ) {
+                    // A relay or runtime change while this load was reading
+                    // discards its result, so read again instead of reporting
+                    // an empty history.
+                    if (coverageGeneration !== startedCoverageGeneration && state.loadedPosts.length === 0) {
+                        startInitialLocalLoad(load);
+                        return;
+                    }
                     initialLocalLoadStatus = "ready";
                 }
             })

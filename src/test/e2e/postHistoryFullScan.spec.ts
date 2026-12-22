@@ -284,6 +284,7 @@ test("full scan: keeps the current search page after saving", async ({ page }) =
     expect(await page.locator(".post-history-item").evaluateAll((items) => items.map((item) => item.getAttribute("data-post-history-event-id")))).toEqual(ids);
 });
 test("full scan: preserves 150 loaded rows and the scroll anchor", async ({ page }) => {
+    test.setTimeout(60_000);
     const { dialog } = await open(page, "completed", "&infinite-scroll=1");
     await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
     await expect(dialog).not.toBeVisible();
@@ -304,7 +305,10 @@ test("full scan: preserves 150 loaded rows and the scroll anchor", async ({ page
     const ids = await page.locator(".post-history-item").evaluateAll((items) => items.map((item) => item.getAttribute("data-post-history-event-id")));
     const scrollTop = await container.evaluate((element) => element.scrollTop);
     await openDialog(page); await dialog.getByRole("button", { name: "取得開始", exact: true }).click();
-    await expect(dialog.getByRole("status")).toContainText("対象リレーの走査が終了しました");
+    // The status turns final only after the 150 loaded rows are read again. Playwright's
+    // WebKit on Windows takes about 15ms per IndexedDB get (two sets of 150 gets here),
+    // so this one wait needs more than the default 5s.
+    await expect(dialog.getByRole("status")).toContainText("対象リレーの走査が終了しました", { timeout: 20_000 });
     await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
     await expect(page.locator(".post-history-item")).toHaveCount(150);
     expect(await page.locator(".post-history-item").evaluateAll((items) => items.map((item) => item.getAttribute("data-post-history-event-id")))).toEqual(ids);
