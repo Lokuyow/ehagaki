@@ -99,6 +99,11 @@
     import { profileMetadataCache } from "../lib/profileMetadataCache.svelte";
     import ZapReceiptSummary from "./ZapReceiptSummary.svelte";
     import { profileMentionLabel, shortenProfileMentionLabel, type ProfileMention, type ProfileMentionCandidate } from "../lib/profileMention";
+    import {
+        createComposerTargetDeletionChecker,
+        type ComposerTargetDeletionChecker,
+        type ComposerTargetDeletionCheckTask,
+    } from "../lib/composerTargetDeletionCheck";
     import { createSensitivePayloadBodyLoader } from "../lib/sensitiveContentPayloadReader";
 
     type DialogPhase =
@@ -119,6 +124,7 @@
         | "mismatch"
         | "invalid-event"
         | "channel-unavailable"
+        | "deleted"
         | "nostr-not-ready";
 
     interface Props {
@@ -136,6 +142,7 @@
         relayConfig?: RelayConfig | null;
         profileService?: Pick<RelayProfileService, "fetchProfileRealtime">;
         resolver?: ComposerTargetResolver;
+        deletionChecker?: ComposerTargetDeletionChecker;
         relatedResolver?: PostHistoryRelatedTargetResolver;
         quoteResolver?: PostHistoryRelatedTargetResolver;
         pubkeyHex?: string | null;
@@ -159,6 +166,7 @@
         relayConfig = null,
         profileService = undefined,
         resolver = createComposerTargetResolver(),
+        deletionChecker = createComposerTargetDeletionChecker(),
         relatedResolver = undefined,
         quoteResolver = undefined,
         pubkeyHex = null,
@@ -212,6 +220,7 @@
     let generation = 0;
     let debounceId: ReturnType<typeof setTimeout> | undefined;
     let activeTask: ComposerTargetResolveTask | null = null;
+    let deletionCheckTask: ComposerTargetDeletionCheckTask | null = null;
     let fullscreenMediaItems = $state<FullscreenMediaItem[]>([]);
     let fullscreenIndex = $state(-1);
     let showImageFullscreen = $state(false);
@@ -545,6 +554,8 @@
         }
         activeTask?.cancel();
         activeTask = null;
+        deletionCheckTask?.cancel();
+        deletionCheckTask = null;
     }
 
     function hideBroadcastFloatingMessage(): void {
@@ -610,6 +621,7 @@
         if (errorReason === "not-found") return $_("composerTarget.notFound");
         if (errorReason === "timeout") return $_("composerTarget.timeout");
         if (errorReason === "mismatch") return $_("composerTarget.mismatch");
+        if (errorReason === "deleted") return $_("composerTarget.deleted");
         if (errorReason === "channel-unavailable") {
             return $_("composerTarget.channelUnavailable");
         }
@@ -648,13 +660,39 @@
             partialAuthorProfile = null;
             phase = "ready";
             errorReason = null;
+            void watchDeletion(result.target, runGeneration);
             return;
         }
 
-        partialEvent = result.event ?? null;
-        partialAuthorProfile = result.authorProfile ?? null;
+        target = result.target ?? null;
+        partialEvent = target ? null : result.event ?? null;
+        partialAuthorProfile = target ? null : result.authorProfile ?? null;
         phase = "error";
         errorReason = result.reason;
+        if (result.target) void watchDeletion(result.target, runGeneration);
+    }
+
+    /** The target is shown at once; relays may still report that its author deleted it. */
+    async function watchDeletion(
+        resolvedTarget: ComposerResolvedTarget,
+        runGeneration: number,
+    ): Promise<void> {
+        if (!rxNostr) return;
+        const task = deletionChecker.check({
+            event: resolvedTarget.event,
+            relayHints: resolvedTarget.relayHints,
+            rxNostr,
+            relayConfig,
+        });
+        deletionCheckTask = task;
+        const deleted = await task.promise;
+        if (deletionCheckTask !== task || generation !== runGeneration) return;
+        deletionCheckTask = null;
+        if (!deleted) return;
+        resetTargetActionUiState();
+        target = null;
+        phase = "error";
+        errorReason = "deleted";
     }
 
     function handleRetry(): void {

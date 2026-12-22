@@ -87,6 +87,7 @@ const translations: Record<string, string> = {
     "composerTarget.secretKey": "秘密鍵は入力できません。",
     "composerTarget.mismatch": "ヒントとイベントが一致しません。",
     "composerTarget.clearInput": "入力内容を消去",
+    "composerTarget.deleted": "このイベントは削除済みです。",
     "composerTarget.channelUnavailable": "チャンネルを確認できませんでした。",
     "composerTarget.preview": "イベントのプレビュー",
     "composerTarget.creator": "作成者",
@@ -150,6 +151,16 @@ vi.mock("../../lib/postDeletionService", async () => {
         },
     };
 });
+
+const deletionCheckMock = vi.hoisted(() => ({ check: vi.fn() }));
+
+vi.mock("../../lib/composerTargetDeletionCheck", () => ({
+    isLocallyDeletedEvent: vi.fn(async () => false),
+    createComposerTargetDeletionChecker: () => ({
+        check: (params: unknown) => deletionCheckMock.check(params)
+            ?? { promise: Promise.resolve(false), cancel: () => undefined },
+    }),
+}));
 
 vi.mock("../../lib/customEmoji", async () => {
     const actual = await vi.importActual<typeof import("../../lib/customEmoji")>(
@@ -1616,7 +1627,7 @@ describe("ComposerTargetDialog", () => {
         expect(post.rawEvent).toStrictEqual(resolved.event);
     });
 
-    it("部分解決では日時だけを表示し、完全解決済み未対応kindではメニューだけを表示する", async () => {
+    it("部分解決では日時だけを表示し、その他のkindでは引用とメニューだけを表示する", async () => {
         const partial = resolvedTarget(1).event;
         const { unmount } = render(ComposerTargetDialog, {
             show: true,
@@ -1650,10 +1661,59 @@ describe("ComposerTargetDialog", () => {
             }),
         });
         await enterNote();
-        expect(screen.queryByRole("button", { name: /リプライ|引用|投稿する/ }))
+        expect(screen.queryByRole("button", { name: /リプライ|投稿する|reaction.action/ }))
             .toBeNull();
+        expect(screen.getByRole("button", { name: "引用" })).toBeTruthy();
+        expect(screen.queryByText("このkindには対応していません。")).toBeNull();
         expect(screen.getByRole("button", { name: "アクションを表示" }))
             .toBeTruthy();
+    });
+
+    it("チャンネルを確認できないkind 42はエラーと再試行を出したままリアクションとメニューを使える", async () => {
+        const target = { ...resolvedTarget(42), channelContext: null, channelQuery: null,
+            channelCreatorPubkey: null, channelPictureCacheEligible: false };
+        const onApply = vi.fn(() => true);
+        render(ComposerTargetDialog, { show: true, onClose: vi.fn(), onApply, rxNostr: {} as never,
+            resolver: createResolver({ status: "error", reason: "channel-unavailable", event: target.event, target }) });
+        await enterNote();
+        expect(screen.getByText("チャンネルを確認できませんでした。")).toBeTruthy();
+        expect(screen.getByRole("button", { name: "再試行" })).toBeTruthy();
+        expect(screen.queryByRole("button", { name: /リプライ|引用/ })).toBeNull();
+        expect(screen.getByRole("button", { name: "アクションを表示" })).toBeTruthy();
+        await fireEvent.click(screen.getByRole("button", { name: "reaction.action" }));
+        expect(onApply).toHaveBeenCalledWith("reaction", expect.objectContaining({ kind: 42, channelQuery: null }));
+    });
+
+    it("表示後にリレーで削除要求が見つかったら、操作を消して削除済みと表示する", async () => {
+        let finish!: (deleted: boolean) => void;
+        deletionCheckMock.check.mockReturnValueOnce({
+            promise: new Promise<boolean>(resolve => { finish = resolve; }), cancel: vi.fn(),
+        });
+        render(ComposerTargetDialog, { show: true, onClose: vi.fn(), onApply: vi.fn(() => true),
+            rxNostr: {} as never, resolver: createResolver({ status: "resolved", target: resolvedTarget(1) }) });
+        await enterNote();
+        expect(screen.getByRole("button", { name: "リプライ" })).toBeTruthy();
+        finish(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(screen.getByText("このイベントは削除済みです。")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: /リプライ|引用|アクションを表示|再試行/ })).toBeNull();
+    });
+
+    it("入力を変えたら古い削除確認を中止し、遅れて届いた結果を反映しない", async () => {
+        let finish!: (deleted: boolean) => void;
+        const cancel = vi.fn();
+        deletionCheckMock.check.mockReturnValueOnce({
+            promise: new Promise<boolean>(resolve => { finish = resolve; }), cancel,
+        });
+        render(ComposerTargetDialog, { show: true, onClose: vi.fn(), onApply: vi.fn(() => true),
+            rxNostr: {} as never, resolver: createResolver({ status: "resolved", target: resolvedTarget(1) }) });
+        await enterNote();
+        await enterNoteFor("9".repeat(64));
+        expect(cancel).toHaveBeenCalled();
+        finish(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(screen.queryByText("このイベントは削除済みです。")).toBeNull();
+        expect(screen.getByRole("button", { name: "リプライ" })).toBeTruthy();
     });
 
     it.each([1, 7])("kind %sの削除は自己投稿だけに表示し、キャンセル・送信中・失敗・再試行を扱う", async kind => {

@@ -1246,6 +1246,7 @@
     "profileLoading": "Checking profile",
     "fetchFailed": "Could not fetch event",
     "notFound": "Event was not found",
+    "deleted": "This event was deleted",
     "timeout": "Event fetch timed out",
     "reply": "Reply",
     "quote": "Quote",

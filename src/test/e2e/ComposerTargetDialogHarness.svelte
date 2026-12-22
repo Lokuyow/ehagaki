@@ -452,6 +452,7 @@
     onApply={apply}
     rxNostr={fixtureRuntime}
     {resolver}
+    deletionChecker={{ check: () => ({ promise: Promise.resolve(false), cancel: () => undefined }) }}
     {relatedResolver}
     {pubkeyHex}
     onRepostPost={async post => { reposts.push(post.eventId); return { success: true }; }}

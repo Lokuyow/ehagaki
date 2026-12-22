@@ -1,6 +1,7 @@
 import { nip19 } from "nostr-tools";
 import { RelayConfigUtils } from "./relayConfigUtils";
 import { parseProfilePointer, type ProfileMention } from "./profileMention";
+import { SENSITIVE_CONTENT_PAYLOAD_KIND } from "./sensitiveContentPayload";
 import { POLL_KIND } from "./tags/pollTags";
 
 export const COMPOSER_TARGET_INPUT_MAX_LENGTH = 5_000;
@@ -109,7 +110,10 @@ export function getComposerTargetActions(
     if (kind === 42) {
         return hasResolvedChannel ? ["reply", "quote", "reaction"] : ["reaction"];
     }
-    return [];
+    // The payload of a sensitive post is never a target; its structure event is.
+    if (kind === SENSITIVE_CONTENT_PAYLOAD_KIND) return [];
+    // Any event can be quoted (NIP-18 `q` tag), as with a `nostr:nevent` in the text.
+    return ["quote"];
 }
 
 export function truncateComposerTargetPreview(
