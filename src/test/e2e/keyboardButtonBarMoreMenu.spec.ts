@@ -30,10 +30,16 @@ async function enterLoggedInApp(page: Page) {
     await expect(page.locator(".more-menu-button")).toBeEnabled({ timeout: 15000 });
 }
 
-test("keeps the visible gaps around the toolbar icons even at narrow and maximum widths", async ({ page }) => {
+test("keeps the visible gaps around the toolbar icons balanced at narrow and maximum widths", async ({ page }) => {
     await enterLoggedInApp(page);
     // 320px: an embed narrower than standalone (360px); 1000px: the bar is capped at its 800px maximum.
-    for (const width of [320, 360, 600, 1000]) {
+    // `outer`: bar edge to icon and icon to post button; `middle`: between the two icons.
+    for (const { width, outer, middle } of [
+        { width: 320, outer: 20, middle: 28 },
+        { width: 360, outer: 24, middle: 34 },
+        { width: 600, outer: 59, middle: 79 },
+        { width: 1000, outer: 93, middle: 111 },
+    ]) {
         await page.setViewportSize({ width, height: 740 });
         const { left, right, overflow } = await page.evaluate(() => {
             // Drawn width of the Material Symbols used here (about 27px), not the 32-36px icon box.
@@ -60,9 +66,9 @@ test("keeps the visible gaps around the toolbar icons even at narrow and maximum
         });
         expect(overflow, `${width}px overflow`).toBeLessThanOrEqual(0);
         for (const gaps of [left, right]) {
-            expect(gaps, `${width}px icon count`).toHaveLength(3);
-            expect(Math.min(...gaps), `${width}px gaps ${gaps}`).toBeGreaterThan(0);
-            expect(Math.max(...gaps) - Math.min(...gaps), `${width}px gaps ${gaps}`).toBeLessThanOrEqual(2);
+            for (const [index, expected] of [outer, middle, outer].entries()) {
+                expect(Math.abs(gaps[index]! - expected), `${width}px gaps ${gaps}`).toBeLessThanOrEqual(2);
+            }
         }
     }
 });

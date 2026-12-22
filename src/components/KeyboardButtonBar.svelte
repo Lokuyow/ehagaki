@@ -650,9 +650,9 @@
         }
 
         .more-menu-icon {
-            mask-image: url("/icons/pending_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-            width: 32px;
-            height: 32px;
+            mask-image: url("/icons/menu_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
+            width: 36px;
+            height: 36px;
         }
     }
 
@@ -681,14 +681,14 @@
     }
 
     /*
-     * 「端・アイコン・アイコン・投稿ボタン」の見た目の隙間をそろえる。ボタンは絵より広く、
-     * ボタン内の余白がアイコンの間にだけ 2 つ分入るので、その差を両端の余白で埋める。
-     * 絵の幅を約 27px として、上限（.footer の max-width 100px）までは (列幅 / 2 - 27px) / 3、
-     * 上限に達したあとは (100px - 27px) / 2。
+     * ボタンは絵より広く、ボタン内の余白がアイコンの間にだけ 2 つ分入るので、両端が狭く見える。
+     * 両端に余白を足して差を半分ほどに縮める（同じ幅までそろえると、外側が広く見える）。
+     * 絵の幅を約 27px とすると、差がなくなる余白は (列幅 / 2 - 27px) / 3 で、ボタンが上限
+     * （.footer の max-width 100px）に達したあとは (100px - 27px) / 2。その半分を使う。
      */
     .button-group-left,
     div.button-group-right {
-        padding-inline: min(100% / 6 - 9px, 36.5px);
+        padding-inline: min(100% / 12 - 4.5px, 18.25px);
     }
 
     .button-group-left {
