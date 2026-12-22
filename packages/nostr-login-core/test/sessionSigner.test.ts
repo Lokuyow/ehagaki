@@ -180,6 +180,10 @@ describe("resolveSessionSigner", () => {
         expect(plainIsActive()).toBe(false);
         current = { ...plain, pubkey: "b".repeat(64) };
         expect(plainIsActive()).toBe(false);
+        // As isSameAuthSession: a session that started without a generation
+        // is not stopped by one appearing later.
+        current = { ...plain, nosskeySessionGeneration: 5 };
+        expect(plainIsActive()).toBe(true);
     });
 
     it("signs stored-key logins with the key for the session pubkey", async () => {

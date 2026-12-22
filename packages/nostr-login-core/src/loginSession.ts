@@ -137,8 +137,11 @@ export interface Nip07Port {
     isAvailable(): boolean;
     waitForExtension(maxWaitMs?: number, options?: { signal?: AbortSignal }): Promise<boolean>;
     authenticate(options?: { timeoutMs?: number }): Promise<Nip07AuthResult>;
-    /** The extension's checked key; the session's signer compares it with the session's. */
-    getPublicKey(): Promise<string>;
+    /**
+     * The extension's checked key; the session's signer compares it with the
+     * session's. Without it, the signer answers with the session's key.
+     */
+    getPublicKey?(): Promise<string>;
     signEvent(event: EventTemplate): Promise<Event>;
 }
 
@@ -553,7 +556,6 @@ export function createLoginSession(options: LoginSessionOptions) {
         const result = await nip07.authenticate();
         if (attemptId !== attempt) return CANCELLED;
         if (!result.success) return { ok: false, error: result.error ?? "nip07_auth_error" };
-        if (!result.pubkeyHex) return { ok: false, error: "nip07_auth_error" };
         return finishLogin("nip07", result.pubkeyHex);
     }
 

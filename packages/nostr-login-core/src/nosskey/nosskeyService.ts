@@ -3,7 +3,7 @@ import type { NosskeyIframeClient } from "nosskey-iframe";
 import { isLowerHex64 } from "../hex";
 import { validateSignedEventResult } from "../signedEventResult";
 import type { LoginLogger } from "../logger";
-import { isLoopbackRelayHostname } from "../nip46/relayUrls";
+import { isLoopbackHostname } from "../loopbackHost";
 import { NosskeyError, type NosskeyErrorCode } from "./nosskeyErrors";
 
 /** The part of the nosskey-iframe client the service uses. */
@@ -50,7 +50,8 @@ export interface NosskeyServiceOptions {
     /** WebAuthn support the default client requires. Default: read from `globalThis` when a request starts. */
     environment?: NosskeyEnvironment;
     /**
-     * The approval page for the default client. Default: `NOSSKEY_IFRAME_URL`.
+     * The approval page for the default client. Default (also for an empty
+     * string): `NOSSKEY_IFRAME_URL`.
      * The iframe may use the page's passkeys (WebAuthn), so pass only a
      * Nosskey origin you trust (`https:`, or localhost while developing),
      * never a URL a user typed. Anything else that is not `https:` (apart
@@ -137,7 +138,7 @@ function checkIframeUrl(iframeUrl: string): string {
     } catch {
         throw new TypeError("createNosskeyService: iframeUrl must be an absolute URL");
     }
-    const isLocal = url.protocol === "http:" && isLoopbackRelayHostname(url.hostname);
+    const isLocal = url.protocol === "http:" && isLoopbackHostname(url.hostname);
     if (url.protocol !== "https:" && !isLocal) {
         throw new TypeError("createNosskeyService: iframeUrl must use https: (or http: on localhost)");
     }
@@ -183,7 +184,8 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
         logger = globalThis.console,
     } = options;
     const createClient = options.createClient
-        ?? createHostedClientFactory(isAvailable, options.environment, checkIframeUrl(options.iframeUrl ?? NOSSKEY_IFRAME_URL));
+        // An empty iframeUrl (an unset setting) means the default page.
+        ?? createHostedClientFactory(isAvailable, options.environment, checkIframeUrl(options.iframeUrl || NOSSKEY_IFRAME_URL));
     // A fixed theme is known from the start; a function is read when the iframe starts.
     let state: Readonly<NosskeyServiceState> = {
         visible: false,

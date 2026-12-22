@@ -982,9 +982,6 @@ export class AuthService {
         if (!result.success) {
             return { success: false, error: result.error || 'nip07_auth_error' };
         }
-        if (!result.pubkeyHex || !result.pubkeyData) {
-            return { success: false, error: 'nip07_auth_error' };
-        }
         if (options.isCurrent && !options.isCurrent()) {
             return { success: false, error: AUTH_SUPERSEDED_ERROR };
         }
@@ -1005,9 +1002,6 @@ export class AuthService {
             const result = await this.runtime.nip07Service.authenticate({ timeoutMs: 3000 });
             if (!result.success) {
                 return { success: false, error: result.error || 'nip07_auth_error' };
-            }
-            if (!result.pubkeyHex || !result.pubkeyData) {
-                return { success: false, error: 'nip07_auth_error' };
             }
             if (result.pubkeyHex !== result.pubkeyData.hex) {
                 return { success: false, error: 'nip07_auth_error' };

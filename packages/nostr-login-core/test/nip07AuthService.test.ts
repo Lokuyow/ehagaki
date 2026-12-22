@@ -199,6 +199,26 @@ describe('Nip07AuthService', () => {
             await short;
         });
 
+        it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])('待ち時間 %s は上限を黙って外さず、TypeError で拒む', async (timeoutMs) => {
+            const getPublicKey = vi.fn();
+            const service = new Nip07AuthService(createMockWindow({ getPublicKey, signEvent: vi.fn() }), mockConsole);
+            await expect(service.getPublicKey({ timeoutMs })).rejects.toThrow(TypeError);
+            expect(getPublicKey).not.toHaveBeenCalled();
+        });
+
+        it('待ち時間 0 は答えを待ち続ける', async () => {
+            vi.useFakeTimers();
+            let answer!: (pubkey: string) => void;
+            const service = new Nip07AuthService(
+                createMockWindow({ getPublicKey: vi.fn(() => new Promise((resolve) => { answer = resolve; })), signEvent: vi.fn() }),
+                mockConsole,
+            );
+            const reading = service.getPublicKey({ timeoutMs: 0 });
+            await vi.advanceTimersByTimeAsync(NIP07_GET_PUBLIC_KEY_TIMEOUT_MS * 2);
+            answer('cd'.repeat(32));
+            await expect(reading).resolves.toBe('cd'.repeat(32));
+        });
+
         it('拡張機能がなければ投げる', async () => {
             await expect(new Nip07AuthService(createMockWindow(), mockConsole).getPublicKey())
                 .rejects.toThrow('nip07_not_available');

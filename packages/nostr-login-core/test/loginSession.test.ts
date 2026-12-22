@@ -228,6 +228,16 @@ describe("createLoginSession", () => {
         await expect(signNote(session)).rejects.toThrow();
     });
 
+    it("accepts a NIP-07 port without getPublicKey, whose signer answers with the session's key", async () => {
+        const user = account();
+        const { getPublicKey: _left, ...rest } = fakeNip07(user.key).port;
+        const port: Nip07Port = rest;
+        const session = create(new MockStorage(), { nip07: { service: port } });
+        await expect(session.loginWithNip07()).resolves.toMatchObject({ ok: true });
+        const signer = await session.createAuthService().getEventSigner(user.pubkey);
+        await expect(signer.getPublicKey()).resolves.toBe(user.pubkey);
+    });
+
     it("drops a restore that a login overtook while it waited for the extension", async () => {
         const storage = new MockStorage();
         const user = account();

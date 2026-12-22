@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 // so it is a devDependency of the package.
 import * as ipaddr from "ipaddr.js";
 import { isLoopbackRelayHostname, isLoopbackRelayUrl } from "@ehagaki/nostr-login-core/nip46/relayUrls";
+import { isLoopbackHostname } from "@ehagaki/nostr-login-core/loopbackHost";
 
 /** The check as it was with ipaddr.js. */
 function previousIsLoopbackRelayHostname(hostname: string): boolean {
@@ -45,6 +46,16 @@ const HOSTILE = [
 ];
 const NAMES = ["localhost", "LOCALHOST", "a.localhost", "localhost.", "notlocalhost", "example.com", "", "   ", "127.0.0.1.nip.io"];
 const ALL = [...IPV4_HOSTS, ...IPV6_HOSTS, ...NAMES, ...HOSTILE];
+
+describe("isLoopbackHostname", () => {
+    it("is what the NIP-46 relay rules use", () => {
+        for (const host of ["localhost", "a.localhost", "127.0.0.1", "[::1]", "::ffff:7f00:1", "example.com", "localhost.example", ""]) {
+            expect(isLoopbackRelayHostname(host), host).toBe(isLoopbackHostname(host));
+        }
+        expect(isLoopbackHostname("127.0.0.1")).toBe(true);
+        expect(isLoopbackHostname("localhost.example")).toBe(false);
+    });
+});
 
 describe("isLoopbackRelayHostname without ipaddr.js", () => {
     it("answers as before for every host a URL gives", () => {

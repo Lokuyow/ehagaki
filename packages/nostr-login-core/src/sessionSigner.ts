@@ -155,7 +155,9 @@ export function resolveSessionSigner(
                 return current.isAuthenticated
                     && current.type === "nosskey"
                     && current.pubkey === pubkey
-                    && current.nosskeySessionGeneration === auth.nosskeySessionGeneration;
+                    // As `isSameAuthSession`: the generation counts when the session started with one.
+                    && (auth.nosskeySessionGeneration === undefined
+                        || current.nosskeySessionGeneration === auth.nosskeySessionGeneration);
             };
             return bindSigner(
                 providers.nosskey?.(auth, () => isSameSession() && isActive()),

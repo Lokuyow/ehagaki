@@ -39,11 +39,12 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `passkeyUnlockStorage` | アカウントのパスキーの記録の読み書きと削除。書いたあと、消したあとに読み直して確かめ、消したときはパスキーの管理側に `forget` で知らせる。保存した鍵とパスキーの記録から、鍵の保存のしかた（平文、暗号化、パスキーだけ、保存しない）を決める `readSecretKeyStorageMode` と、解除に使う値も返す `readSavedSecretKey` |
 | `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す。ncryptsec は `saveEncryptedToStorage` で保存する（メモリ上の鍵は変えない） |
 | `storageKeys` | 秘密鍵、パスキーの記録、NIP-46 のセッションを保存する `localStorage` のキーを、使う側が決めた接頭辞から作る `createLoginStorageKeys` |
-| `nip07Types` | NIP-07 の型（`Nip07Extension`、`Nip07Host`、`Nip07AuthResult`）。`nip07-awaiter` を読まないので、型だけが要るモジュールはこちらを使う |
+| `nip07Types` | NIP-07 の型（`Nip07Extension`、`Nip07Host`、`Nip07AuthResult`、`Nip07AuthError`）。`nip07-awaiter` を読まないので、型だけが要るモジュールはこちらを使う |
 | `nip07AuthService` | NIP-07（ブラウザ拡張機能）の `Nip07AuthService`。拡張機能の注入を `nip07-awaiter` で待ち、公開鍵（64 文字の 16 進数だけ）の読み取りと署名をする。`authenticate` の結果は成功（`pubkeyHex`、`pubkeyData`）と失敗（`error`）で形が違う。`getPublicKey` も同じ確認をした公開鍵を返す（呼ぶたびに拡張機能に聞くので確認の画面が出ることがあり、答えがなければ既定で 60 秒で投げる）ので、`providers.nip07` に渡すと署名者の公開鍵をセッションの公開鍵と比べられる（拡張機能そのもの、`window.nostr` を渡してもよい）。拡張機能を探す場所（ページでは `window`）を `Nip07Host` として渡す。`nostr` を宣言していない `window` も渡せ、拡張機能そのものを渡すと型の誤りになる |
 | `nosskey/nosskeyService` | Nosskey（nosskey.app のパスキー署名）の `createNosskeyService`。承認の iframe（`nosskey-iframe`。最初の要求のときに読み込む）を開き、公開鍵の読み取りと署名を1件ずつ順に頼む。承認の取り消し（`dismissApproval`）、署名結果の検証、エラーの分類をする。画面はもたず、表示の状態は `onStateChange` などのコールバックで知らせる |
 | `nosskey/nosskeyErrors` | Nosskey のエラー `NosskeyError` とエラーコード。`message` は `nosskey.<コード>` で、画面側の翻訳のキーに使える |
 | `relayUrl` | 外部の入力のリレー URL の検証と正規化、サービス終了した relay の一覧 |
+| `loopbackHost` | ホストがこの端末（`localhost` とそのサブドメイン、127.0.0.0/8、`::1`、127.0.0.0/8 の IPv4-mapped）かの判定 `isLoopbackHostname`。NIP-46 のリレーの決まりと、Nosskey の承認ページの確認が使う |
 | `nip46Service` | NIP-46（bunker:// と nostrconnect://）の入口 `Nip46Service`。プロトコルの処理（`nip46/nip46Runtime`）は最初の接続のときに読み込む。アプリ名などは `clientMetadata`、保存するクライアント鍵の守り方は `clientKeyProtection` で渡す |
 | `nip46/*` | NIP-46 の部品（権限、リレー、セッションの保存、クライアント鍵の暗号化など）。構成は [NIP-46 の構成](../../docs/AUTH_ARCHITECTURE.md#nip-46-の構成) |
 | `nip46ErrorMessages` | NIP-46 が投げるエラーの文言。画面側の翻訳と共有する |

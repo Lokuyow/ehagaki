@@ -125,12 +125,18 @@ export class Nip07AuthService {
      * Each call asks the extension, which may show a prompt.
      * Throws when there is no extension, it gives no key, the key is not 64
      * hex characters, or it does not answer within `timeoutMs` (default
-     * {@link NIP07_GET_PUBLIC_KEY_TIMEOUT_MS}; 0 waits as long as it takes).
+     * {@link NIP07_GET_PUBLIC_KEY_TIMEOUT_MS}; 0 waits as long as it takes; a
+     * negative or non-finite value throws a `TypeError`).
      */
     async getPublicKey(options: { timeoutMs?: number } = {}): Promise<string> {
+        const timeoutMs = options.timeoutMs ?? NIP07_GET_PUBLIC_KEY_TIMEOUT_MS;
+        // A negative or non-number limit would quietly mean "wait forever".
+        if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
+            throw new TypeError('timeoutMs must be 0 or a positive number of milliseconds');
+        }
         const nostr = this.capturedNostr;
         if (!nostr) throw new Error('nip07_not_available');
-        const read = await readPubkey(nostr, options.timeoutMs ?? NIP07_GET_PUBLIC_KEY_TIMEOUT_MS);
+        const read = await readPubkey(nostr, timeoutMs);
         if (!read.ok) throw new Error(read.error);
         return read.pubkeyHex;
     }

@@ -109,6 +109,15 @@ describe("default Nosskey client", () => {
         expect(NosskeyIframeClient).not.toHaveBeenCalled();
     });
 
+    it("embeds the default approval page for an empty iframeUrl", async () => {
+        const service = createNosskeyService({ environment: supported, iframeUrl: "" });
+        const dispose = attachTo(service);
+
+        await expect(service.readPublicKey(() => true)).resolves.toBe(owner);
+        expect(NosskeyIframeClient).toHaveBeenCalledWith(expect.objectContaining({ iframeUrl: NOSSKEY_IFRAME_URL }));
+        dispose();
+    });
+
     it("leaves iframeUrl to a client of its own", () => {
         const createClient = vi.fn();
         expect(() => createNosskeyService({ createClient, iframeUrl: "http://nosskey.example/" })).not.toThrow();
