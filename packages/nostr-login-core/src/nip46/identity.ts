@@ -3,11 +3,11 @@
  * and the `connect` handshake used to re-verify a saved session.
  */
 import { isLowerHex64 } from '../hex';
+import { Nip46Error } from '../nip46ErrorMessages';
 import type { LoginLogger } from '../logger';
 import { BunkerSigner } from 'nostr-tools/nip46';
 import { SimplePool } from 'nostr-tools/pool';
 import { withTimeout, logNip46PhaseDuration } from './logging';
-import { NIP46_REQUESTED_PERMS } from './permissions';
 
 export const NIP46_GET_PUBLIC_KEY_TIMEOUT_MS = 5000;
 export const NIP46_LIVE_IDENTITY_TIMEOUT_MS = 5000;
@@ -55,7 +55,7 @@ export function createLiveIdentityAuthChallenge(): LiveIdentityAuthChallenge {
             }
 
             rejected = true;
-            rejectChallenge?.(new Error(NIP46_LIVE_IDENTITY_AUTH_CHALLENGE_MESSAGE));
+            rejectChallenge?.(new Nip46Error('identity_auth_challenge', NIP46_LIVE_IDENTITY_AUTH_CHALLENGE_MESSAGE));
         },
     };
 }
@@ -96,7 +96,7 @@ export async function readLiveNip46UserPubkey(
     logNip46PhaseDuration(logger, 'get_public_key', startedAt, 'success');
 
     if (!isValidNip46UserPubkey(response)) {
-        throw new Error(NIP46_LIVE_IDENTITY_INVALID_MESSAGE);
+        throw new Nip46Error('identity_invalid', NIP46_LIVE_IDENTITY_INVALID_MESSAGE);
     }
 
     return response;
@@ -119,15 +119,17 @@ export async function sendSessionConnectRequest(
     authChallenge: LiveIdentityAuthChallenge,
     remoteSignerPubkey: string,
     clientMetadata: Nip46ClientMetadata,
+    /** `connect`'s comma-separated permission parameter. */
+    perms: string,
 ): Promise<void> {
     const connectParamCandidates = [
         [
             remoteSignerPubkey,
             '',
-            NIP46_REQUESTED_PERMS,
+            perms,
             JSON.stringify(clientMetadata),
         ],
-        [remoteSignerPubkey, '', NIP46_REQUESTED_PERMS],
+        [remoteSignerPubkey, '', perms],
         [remoteSignerPubkey, ''],
     ];
 
@@ -163,6 +165,7 @@ export async function readSessionLiveNip46UserPubkey(
     authChallenge: LiveIdentityAuthChallenge,
     remoteSignerPubkey: string,
     clientMetadata: Nip46ClientMetadata,
+    perms: string,
 ): Promise<string> {
     try {
         return await readLiveNip46UserPubkey(logger, signer, authChallenge);
@@ -173,7 +176,7 @@ export async function readSessionLiveNip46UserPubkey(
     }
 
     logger.debug('[NIP-46] get_public_key rejected; retrying after connect');
-    await sendSessionConnectRequest(signer, authChallenge, remoteSignerPubkey, clientMetadata);
+    await sendSessionConnectRequest(signer, authChallenge, remoteSignerPubkey, clientMetadata, perms);
     return await readLiveNip46UserPubkey(logger, signer, authChallenge);
 }
 

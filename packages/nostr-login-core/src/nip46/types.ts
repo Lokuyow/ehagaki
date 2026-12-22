@@ -24,6 +24,13 @@ export interface Nip46ServiceOptions {
      * client never saves under another client's keys.
      */
     storageKeys: LoginStorageKeys;
+    /**
+     * What to ask the remote signer for (`get_public_key`, `sign_event:<kind>`,
+     * ...), in `connect` and the nostrconnect:// URI. Default:
+     * `NIP46_DEFAULT_PERMISSIONS` (the public key only). Signers that honour
+     * it use it for their approval settings; some ignore it.
+     */
+    permissions?: readonly string[];
     /** Receives the connection's logs. Default: `globalThis.console`. */
     logger?: LoginLogger;
 }

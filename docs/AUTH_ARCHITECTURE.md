@@ -78,7 +78,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 | ファイル | 内容 |
 | --- | --- |
-| `permissions.ts` | リモートサイナーに要求する権限（`NIP46_REQUESTED_PERMISSIONS`）と、権限がないという応答の判定 |
+| `permissions.ts` | 権限を渡さないときに求める権限（`NIP46_DEFAULT_PERMISSIONS`）、渡された権限の確認（`readNip46Permissions`）、権限がないという応答の判定 |
 | `identity.ts` | `get_public_key` によるユーザー公開鍵の確認、保存済みセッションの `connect` による再確認、クライアントのメタデータの型（`Nip46ClientMetadata`） |
 | `relayUrls.ts` | セッションで使えるリレー URL の判定と正規化、ローカル（loopback）リレーに届かないときのヒント |
 | `relayTransport.ts` | リレープールへの接続と、`switch_relays` による最終リレーの取り決め |
@@ -86,11 +86,11 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 | `clientKeyProtection.ts` | クライアント鍵の封と開封。この端末だけにある鍵で AES-GCM をかける（[NIP-46 のクライアント鍵](SECRET_KEY_STORAGE.md#nip-46-のクライアント鍵)） |
 | `signerAdapter.ts` | `BunkerSigner` をアプリの署名者の形に合わせ、入れ替え前の接続が送信済みの要求を終えられるようにする |
 | `logging.ts` | タイムアウトと、フェーズごとの所要時間のログ（鍵や要求の本文は出さない） |
-| `constants.ts`, `types.ts` | 入口と `Nip46Runtime` が共有するタイムアウトの値と型（保存するセッションの型 `Nip46SessionData` を含む。起動時に読み込んでもプロトコルの処理を引き込まない） |
+| `constants.ts`, `types.ts` | 入口と `Nip46Runtime` が共有するタイムアウトの値、nostrconnect の既定のリレー（`NIP46_DEFAULT_NOSTRCONNECT_RELAYS`）と型（保存するセッションの型 `Nip46SessionData` を含む。起動時に読み込んでもプロトコルの処理を引き込まない） |
 
-`nip46Service.ts` は、これまでの公開 API（`NIP46_REQUESTED_PERMISSIONS`、`Nip46SignerAdapter`、`sanitizeNip46NostrConnectRelays` など）を再エクスポートしています。`nip46Service.ts` と `nip46/` はパッケージにあり、パッケージの外を import しません（`packages/nostr-login-core/test/packageBoundary.test.ts`）。
+`nip46Service.ts` は `Nip46Service` と `BUNKER_REGEX` だけを公開し、ほかのモジュールのものは再エクスポートしません。使う側は、型や値をそれを定義したサブパス（`nip46/types`、`nip46/constants`、`nip46/relayUrls` など）から import します。公開するサブパスはパッケージの README の表にあります。パッケージ自身の失敗は `nip46ErrorMessages.ts` の `Nip46Error`（`code` で見分ける。`message` は前と同じ英語の文）で投げ、リモートサイナーが返したエラーはそのまま渡します。`nip46Service.ts` と `nip46/` はパッケージにあり、パッケージの外を import しません（`packages/nostr-login-core/test/packageBoundary.test.ts`）。
 
-リモートサイナーに名乗るアプリ名、URL、アイコン（`connect` 要求と nostrconnect:// URI に入るもの）は、`new Nip46Service({ clientMetadata })` で渡します。eHagaki のインスタンス（`nip46Service`）と、そのときに渡す値（`EHAGAKI_NIP46_CLIENT_METADATA`）は `src/lib/appNip46Service.ts` にあります。保存するクライアント鍵の守り方も `new Nip46Service({ clientKeyProtection })` で渡し、eHagaki はこのファイルでブラウザの IndexedDB と WebCrypto を使うものを渡しています。
+リモートサイナーに名乗るアプリ名、URL、アイコン（`connect` 要求と nostrconnect:// URI に入るもの）は、`new Nip46Service({ clientMetadata })` で渡します。求める権限は `permissions` で渡し、省略すると公開鍵の読み取り（`get_public_key`）だけを求めます。eHagaki は署名する kind の一覧（`src/lib/appNip46Permissions.ts` の `EHAGAKI_NIP46_PERMISSIONS`。前と同じ並び）を渡します。eHagaki のインスタンス（`nip46Service`）と、そのときに渡す値（`EHAGAKI_NIP46_CLIENT_METADATA`）は `src/lib/appNip46Service.ts` にあります。保存するクライアント鍵の守り方も `new Nip46Service({ clientKeyProtection })` で渡し、eHagaki はこのファイルでブラウザの IndexedDB と WebCrypto を使うものを渡しています。
 
 リレー URL の検証は外から渡す形にしていません。差し替えられるようにすると、呼び出し側が検証を弱められるためです。検証（ws:// か wss:// で、ホストがあり、認証情報を含まないこと）と、サービス終了した relay の一覧（`DECOMMISSIONED_RELAYS`）は `packages/nostr-login-core/src/relayUrl.ts` にあります。eHagaki の `RelayConfigUtils.normalizeExternalRelayUrl` はこれを呼ぶので、アプリと NIP-46 で同じ検証を使います。一覧はどのクライアントにも当てはまる事実なので、アプリの設定にはしていません。
 
@@ -210,10 +210,10 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 ### NIP-46
 
 11. ~~**クライアント鍵の封の名前が eHagaki のもの**~~：直した。`createBrowserClientKeyProtection(names)` と `createDeviceBoundClientKeyProtection` は、IndexedDB の名前（`databaseName`）と AES-GCM の追加データ（`additionalData`）を必ず受け取る。既定の値はなく、どちらかが空なら `TypeError` で止まるので、渡し忘れたクライアントが eHagaki の名前を使ってしまうことはない。eHagaki は今までと同じ `ehagaki-device-keys` と `ehagaki:nip46-client-key:v1` を渡す（`src/lib/appKeyProtectionNames.ts`）。最小クライアントは自分の名前を渡す。eHagaki の名前だった `NIP46_DEVICE_KEY_DATABASE_NAME` はパッケージから外した。
-12. **`NIP46_REQUESTED_PERMISSIONS` が eHagaki の要求**：リモート署名役に求める権限（eHagaki が署名する kind の一覧）が固定で、`Nip46Service` のオプションで変えられない。最小クライアントも nostrconnect の URI で eHagaki と同じ権限を求めている。
-13. **NIP-46 の失敗がコードでなくメッセージ**：`connect` や nostrconnect は `Error` のメッセージ（"Invalid bunker URL" など）で失敗を伝える。Nosskey は `NosskeyError` のコードを返すので、そろっていない。eHagaki は `nip46ErrorMessages` でメッセージを見分けている。
-14. **nostrconnect の既定のリレーがない**：URI に載せるリレーの候補は eHagaki のアプリ（`src/lib/nip46ConnectUiUtils.ts`）にある。最小クライアントはその 4 つを写した。
-15. **型と値の再エクスポート**：`nip46Service.ts` は、以前の公開 API（`NIP46_REQUESTED_PERMISSIONS`、`Nip46SignerAdapter`、`sanitizeNip46NostrConnectRelays`、タイムアウトの値と型）を再エクスポートしている。npm に公開する前に、どのサブパスから何を公開するかを決める。
+12. ~~**`NIP46_REQUESTED_PERMISSIONS` が eHagaki の要求**~~：直した。`Nip46Service` は求める権限を `permissions` で受け取り、`connect`、nostrconnect:// の URI、保存したセッションを確かめ直す `connect` のどれにも使う。省略すると `NIP46_DEFAULT_PERMISSIONS`（`get_public_key` だけ）を求める。配列でないもの、空の文字列、空白かカンマを含むものは、作った時点で `TypeError` で止まる。重なりは 1 つにし、渡したあとに配列を変えても影響しない。eHagaki の一覧は `src/lib/appNip46Permissions.ts`（`EHAGAKI_NIP46_PERMISSIONS`）に移し、前と同じ並びで渡すので、リモートサイナーが受け取る文字列は変わらない。最小クライアントは `get_public_key` と `sign_event:1`（投稿する kind 1）を求める。
+13. ~~**NIP-46 の失敗がコードでなくメッセージ**~~：直した。パッケージ自身の失敗は `Nip46Error`（`nip46ErrorMessages.ts`）で投げ、`code`（`Nip46ErrorCode`。`invalid_bunker_url`、`bunker_url_no_relays`、`nostrconnect_relay_required`、`nostrconnect_timeout`、`cancelled`、`relay_connection_failed`、最終リレーの取り決めの失敗、`identity_mismatch`、`signer_closed`、`timeout` など）で見分けられる。`message` は前と同じ英語の文なので、メッセージを見ていた使う側も変わらない。リモートサイナーが返したエラー（`connect` を断られたときなど）は、そのまま渡す。eHagaki のログイン画面は、エラーを文字列として画面まで渡す作りなので、今までどおりメッセージ（`NIP46_ERROR_MESSAGES` の定数）で見分ける。表示は変わらない。
+14. ~~**nostrconnect の既定のリレーがない**~~：直した。eHagaki の 4 つの候補を `nip46/constants.ts` の `NIP46_DEFAULT_NOSTRCONNECT_RELAYS` に移した。`startNostrConnect` は今までどおりリレーを必ず受け取るので、使う側はこれか自分のリレーを渡す。eHagaki（`src/lib/nip46ConnectUiUtils.ts` の `DEFAULT_NIP46_CONNECTION_RELAY_CANDIDATES`）と最小クライアントはこれを使う。候補は同じなので、eHagaki の画面に出る既定のリレーは変わらない。
+15. ~~**型と値の再エクスポート**~~：直した。`nip46Service.ts` の再エクスポートをやめ、`Nip46Service` と `BUNKER_REGEX` だけを公開する。型と値は定義したサブパス（`nip46/types`、`nip46/identity`、`nip46/permissions`、`nip46/constants`、`nip46/relayUrls`、`nip46/signerAdapter`、`nip46/clientKeyProtection`、`nip46ErrorMessages`）から import する。公開するサブパスはパッケージの README の表に書き、表にないもの（`nip46/nip46Runtime` など）はパッケージ内の部品とした。
 
 ### eHagaki の名前と文言が残っているもの
 
@@ -258,5 +258,5 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - Nosskey の UI 以外（`nosskey/nosskeyService.ts`、`nosskey/nosskeyErrors.ts`）を移した。インスタンスと画面の状態（`appNosskeyService.svelte.ts`）、使えるかの判定と遅延読み込み（`nosskeyBridge.svelte.ts`）、承認画面とお知らせのコンポーネントは eHagaki に残した。
    - `authService.ts`（ログインの指揮役）は移さず、セッション管理だけを足すと決めた（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
 4. **検証（済み）**：~~eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。~~ [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) で、nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、NIP-46（bunker、nostrconnect）、Nosskey、Lite での投稿まで通した（[最小クライアントでの検証](#最小クライアントでの検証)）。nosskey.app がほかのオリジンを受け入れるかは、まだ実機で確かめていない。
-5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。保存データに関わる 11、16、24 も、名前を引数で受け取る形にして済んだ。依存を減らす 20〜22、ログとテーマの 17〜19（#753）、署名者と方式ごとの部品の 7〜10（#754）も済んだ。[API の問題](#api-の問題)の残り（12〜15、23、25）はそれぞれ別の PR で直す。
+5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。保存データに関わる 11、16、24 も、名前を引数で受け取る形にして済んだ。依存を減らす 20〜22、ログとテーマの 17〜19（#753）、署名者と方式ごとの部品の 7〜10（#754）、NIP-46 の 12〜15 も済んだ。[API の問題](#api-の問題)の残り（23、25）はそれぞれ別の PR で直す。
 6. **必要になったら**：NIP-55（Amber）などの方式の追加や、ログイン用の Web Component を作る。

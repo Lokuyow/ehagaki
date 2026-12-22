@@ -5,6 +5,7 @@
 import type { VerifiedEvent } from 'nostr-tools';
 import type { BunkerSigner } from 'nostr-tools/nip46';
 import type { LoginLogger } from '../logger';
+import { Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import type { Nip46LogFailureReason } from './logging';
 
 // --- rx-nostr EventSigner アダプタ ---
@@ -37,12 +38,12 @@ export class Nip46SignerAdapter {
     cancelPendingRequests(): void {
         this.retired = true;
         for (const cancel of this.pendingRequests) {
-            cancel(new Error('NIP-46 signer connection was closed'));
+            cancel(new Nip46Error('signer_closed', NIP46_ERROR_MESSAGES.signerClosed));
         }
     }
 
     private async runRequest<T>(request: () => Promise<T>): Promise<T> {
-        if (this.retired) throw new Error('NIP-46 signer connection was closed');
+        if (this.retired) throw new Nip46Error('signer_closed', NIP46_ERROR_MESSAGES.signerClosed);
         let cancel!: (reason: Error) => void;
         const cancellation = new Promise<never>((_, reject) => { cancel = reject; });
         this.pendingRequests.add(cancel);

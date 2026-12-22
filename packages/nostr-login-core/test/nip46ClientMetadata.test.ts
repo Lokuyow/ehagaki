@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BunkerSigner } from 'nostr-tools/nip46';
 import { createLiveIdentityAuthChallenge, sendSessionConnectRequest } from '@ehagaki/nostr-login-core/nip46/identity';
-import { NIP46_REQUESTED_PERMS } from '@ehagaki/nostr-login-core/nip46/permissions';
 
 describe('NIP-46 client metadata', () => {
     it('sends the metadata the caller passes in the connect request', async () => {
@@ -14,12 +13,13 @@ describe('NIP-46 client metadata', () => {
             createLiveIdentityAuthChallenge(),
             'a'.repeat(64),
             clientMetadata,
+            'get_public_key,sign_event:1',
         );
 
         expect(sendRequest).toHaveBeenCalledWith('connect', [
             'a'.repeat(64),
             '',
-            NIP46_REQUESTED_PERMS,
+            'get_public_key,sign_event:1',
             JSON.stringify(clientMetadata),
         ]);
     });

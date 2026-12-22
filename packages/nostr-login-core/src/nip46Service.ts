@@ -1,4 +1,4 @@
-import { NIP46_ERROR_MESSAGES } from './nip46ErrorMessages';
+import { Nip46Error, NIP46_ERROR_MESSAGES } from './nip46ErrorMessages';
 import { NIP46_NOSTRCONNECT_TIMEOUT_MS } from './nip46/constants';
 import type { Nip46ClientMetadata } from './nip46/identity';
 import type { Nip46Runtime } from './nip46/nip46Runtime';
@@ -8,25 +8,9 @@ import type { Nip46PendingNostrConnectSession, Nip46ServiceOptions, Nip46Session
 import type { Nip46ClientKeyProtection } from './nip46/clientKeyProtection';
 import type { LoginLogger } from './logger';
 import { assertLoginStorageKeys, type LoginStorageKeys } from './storageKeys';
+import { readNip46Permissions } from './nip46/permissions';
 
 export const BUNKER_REGEX = /^bunker:\/\/([0-9a-f]{64})\??([?\/\w:.=&%-]*)$/;
-export { NIP46_REQUESTED_PERMISSIONS, NIP46_REQUESTED_PERMS } from './nip46/permissions';
-export { Nip46SignerAdapter } from './nip46/signerAdapter';
-export type { Nip46ClientMetadata } from './nip46/identity';
-export { normalizeSupportedNip46FinalRelay, sanitizeNip46NostrConnectRelays } from './nip46/relayUrls';
-export {
-    NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS,
-    NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS,
-    NIP46_INITIAL_READINESS_RETRY_WINDOW_MS,
-    NIP46_INITIAL_RELAY_COLLECTION_WINDOW_MS,
-    NIP46_NOSTRCONNECT_TIMEOUT_MS,
-    NIP46_RETIRED_RUNTIME_TIMEOUT_MS,
-} from './nip46/constants';
-export type {
-    Nip46PendingNostrConnectSession,
-    Nip46ServiceOptions,
-} from './nip46/types';
-
 type SessionPersistenceBinding = {
     storage: Storage;
     pubkeyHex?: string;
@@ -51,7 +35,8 @@ export class Nip46Service {
 
     constructor(options: Nip46ServiceOptions) {
         assertLoginStorageKeys(options?.storageKeys, 'Nip46Service');
-        this.options = options;
+        // Checked here so a wrong list fails when the service is made, not on the first connect.
+        this.options = { ...options, permissions: readNip46Permissions(options.permissions) };
     }
 
     private async getOrCreateRuntime(): Promise<Nip46Runtime> {
@@ -90,7 +75,7 @@ export class Nip46Service {
         const epoch = this.disconnectEpoch;
         const runtime = await this.getOrCreateRuntime();
         if (epoch !== this.disconnectEpoch) {
-            throw new Error(NIP46_ERROR_MESSAGES.nostrConnectCancelled);
+            throw new Nip46Error('cancelled', NIP46_ERROR_MESSAGES.nostrConnectCancelled);
         }
         return runtime;
     }

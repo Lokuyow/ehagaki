@@ -1,19 +1,15 @@
 import { EHAGAKI_LOGIN_STORAGE_KEYS } from './appLoginStorageKeys';
+import { NIP46_DEFAULT_NOSTRCONNECT_RELAYS } from '@ehagaki/nostr-login-core/nip46/constants';
 import { sanitizeNip46NostrConnectRelays } from '@ehagaki/nostr-login-core/nip46/relayUrls';
 import {
     NIP46_ERROR_MESSAGES,
     NIP46_RELAY_CONNECTION_FAILED_PREFIX,
 } from '@ehagaki/nostr-login-core/nip46ErrorMessages';
 
-// Default relay candidates for the initial NIP-46 connection attempt.
-// The published nostrconnect URI is rebuilt from the ready relay subset,
-// not from this full candidate list.
-export const DEFAULT_NIP46_CONNECTION_RELAY_CANDIDATES = [
-    'wss://nostr.oxtr.dev/',
-    'wss://theforest.nostr1.com/',
-    'wss://relay.primal.net/',
-    'wss://ephemeral.snowflare.cc/',
-] as const;
+// Default relay candidates for the initial NIP-46 connection attempt: the
+// package's defaults. The published nostrconnect URI is rebuilt from the ready
+// relay subset, not from this full candidate list.
+export const DEFAULT_NIP46_CONNECTION_RELAY_CANDIDATES = NIP46_DEFAULT_NOSTRCONNECT_RELAYS;
 
 export type Nip46ConnectionRelayValidationErrorKey =
     | 'loginDialog.nostrconnect_relay_required'

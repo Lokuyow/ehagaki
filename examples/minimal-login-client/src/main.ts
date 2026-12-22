@@ -6,7 +6,7 @@ import { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
 import { createInlineNip49Codec } from "@ehagaki/nostr-login-core/nip49";
 import { createNosskeyService } from "@ehagaki/nostr-login-core/nosskey/nosskeyService";
 import { createPasskeyUnlock } from "@ehagaki/nostr-login-core/passkeyUnlock";
-import { CLIENT_NAME, readNostrConnectRelays, readRelays } from "./config";
+import { CLIENT_NAME, NIP46_PERMISSIONS, readNostrConnectRelays, readRelays } from "./config";
 import { mountComposer, publishNote } from "./composer";
 import { createLoginClient, type LoginResult, type SecretKeyStorage } from "./loginClient";
 import { LOGIN_STORAGE_KEYS, NIP46_CLIENT_KEY_PROTECTION_NAMES, PASSKEY_UNLOCK_HKDF_INFO } from "./session";
@@ -69,6 +69,7 @@ const client = createLoginClient({
     nip07Host: window,
     nip46: new Nip46Service({
         clientMetadata: { name: CLIENT_NAME, url: location.origin },
+        permissions: NIP46_PERMISSIONS,
         // Saved sessions keep the client key sealed with a key that stays in this browser.
         clientKeyProtection: createBrowserClientKeyProtection(NIP46_CLIENT_KEY_PROTECTION_NAMES),
         storageKeys: LOGIN_STORAGE_KEYS,
