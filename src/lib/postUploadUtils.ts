@@ -64,7 +64,10 @@ export function createPostUploadHandlers({
     setUploadErrorMessage,
     uploadFiles,
 }: CreatePostUploadHandlersParams) {
-    const performUpload = async (files: UploadableFiles): Promise<UploadHelperResult | null> => {
+    const performUpload = async (
+        files: UploadableFiles,
+        sourceFileInput?: HTMLInputElement,
+    ): Promise<UploadHelperResult | null> => {
         if (!hasFiles(files)) {
             return null;
         }
@@ -72,7 +75,7 @@ export function createPostUploadHandlers({
         return (await uploadFiles({
             files,
             currentEditor: getCurrentEditor(),
-            fileInput: getFileInput(),
+            fileInput: sourceFileInput ?? getFileInput(),
             updateUploadState,
             setUploadErrorMessage,
             imageOxMap: getImageOxMap(),
@@ -85,7 +88,10 @@ export function createPostUploadHandlers({
         const files = getFilesFromInputEvent(event);
 
         if (files) {
-            void performUpload(files);
+            const sourceFileInput = event.target instanceof HTMLInputElement
+                ? event.target
+                : undefined;
+            void performUpload(files, sourceFileInput);
         }
     };
 

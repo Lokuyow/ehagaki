@@ -2915,6 +2915,9 @@
         pollAvailable={true}
         {pollDisabled}
         onOpenPollDialog={() => (pollDialogOpen = true)}
+        onUploadFile={() => postComponentRef?.openAttachmentFileDialog()}
+        fileAttachmentAvailable={true}
+        fileAttachmentDisabled={!!reactionComposerState.value}
       />
       {#if pollDialogOpen}
         <PollDialog

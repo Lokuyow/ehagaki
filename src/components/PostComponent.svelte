@@ -35,7 +35,10 @@
     updateEditorUploadState,
   } from "../lib/postUploadUtils";
   import { isUntypedAvifFile } from "../lib/utils/avifFile";
-  import { MEDIA_FILE_ACCEPT_TYPES } from "../lib/utils/mediaKind";
+  import {
+    MEDIA_FILE_ACCEPT_TYPES,
+    VISUAL_MEDIA_FILE_ACCEPT_TYPES,
+  } from "../lib/utils/mediaKind";
   import FloatingMessage from "./FloatingMessage.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import ComposerMediaGallery from "./ComposerMediaGallery.svelte";
@@ -209,6 +212,7 @@
   let submittedCompositionReadOnly = $state(false);
   let dragOver = $state(false);
   let fileInput: HTMLInputElement | undefined = $state();
+  let attachmentFileInput: HTMLInputElement | undefined = $state();
   let postManager: PostManager | undefined = $state();
   let componentDestroyed = false;
   let imageOxMap: Record<string, string> = $state({});
@@ -1633,6 +1637,18 @@
     fileInput?.click();
   }
 
+  export function openAttachmentFileDialog() {
+    if (
+      !mediaEnabled ||
+      isHostOwned ||
+      reactionComposerState.value ||
+      isEditorMutationBlocked() ||
+      editorState.isSubmitPending ||
+      editorState.isUploading
+    ) return;
+    attachmentFileInput?.click();
+  }
+
   // --- モード切替時の自動整理 ---
   let isFirstModeRender = true;
   let previousGalleryMode = !mediaFreePlacementStore.value;
@@ -1791,16 +1807,26 @@
   {#if mediaEnabled}
     <input
       type="file"
+      data-file-picker="media"
       accept={reactionComposerState.value
         ? 'image/png,image/jpeg,image/webp,image/gif,image/avif,.avif'
-        : isHostOwned
-          ? 'image/*,video/*,.avif'
-          : MEDIA_FILE_ACCEPT_TYPES.join(',')}
+        : VISUAL_MEDIA_FILE_ACCEPT_TYPES.join(',')}
       multiple={!reactionComposerState.value}
       onchange={handleFileSelect}
       bind:this={fileInput}
       style="display: none;"
     />
+    {#if !isHostOwned && !reactionComposerState.value}
+      <input
+        type="file"
+        data-file-picker="attachment"
+        accept={MEDIA_FILE_ACCEPT_TYPES.join(',')}
+        multiple
+        onchange={handleFileSelect}
+        bind:this={attachmentFileInput}
+        style="display: none;"
+      />
+    {/if}
   {/if}
 
   {#if uploadErrorMessage}

@@ -53,7 +53,7 @@ for (const { mode, input, format } of scenarios) {
 
         const editor = page.locator('.tiptap-editor');
         if (input === 'picker') {
-            const picker = page.locator('input[type=file]');
+            const picker = page.locator('input[type=file][data-file-picker="media"]');
             await expect(picker).toHaveAttribute('accept', /\.avif/);
             await picker.setInputFiles({ name, mimeType, buffer: bytes });
         } else {
