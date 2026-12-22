@@ -77,7 +77,7 @@ export function normalizeIpHostname(hostname: string): string {
 }
 
 /** One part of an IPv4 address: decimal, octal with a leading 0, or hex with 0x. */
-const IPV4_PART = '(0?\\d+|0x[a-f0-9]+)';
+const IPV4_PART = '(\\d+|0x[a-f0-9]+)';
 /** IPv4 written as four, three, two or one parts (127.0.0.1, 127.1, 2130706433). */
 const IPV4_FORMS = [4, 3, 2, 1].map(
     (count) => new RegExp(`^${Array.from({ length: count }, () => IPV4_PART).join('\\.')}$`, 'i'),
@@ -123,10 +123,16 @@ function canonicalIpv6(text: string): string | null {
 
 /**
  * Whether the host is this device: `localhost` and its subdomains, IPv4
- * 127.0.0.0/8, IPv6 `::1`, and IPv4-mapped IPv6 for 127.0.0.0/8. The answers
- * are those of ipaddr.js, which this replaces, for every host that a URL
- * gives; a few unusual spellings that only a direct call can pass read as
- * not loopback, which only refuses more.
+ * 127.0.0.0/8, IPv6 `::1`, and IPv4-mapped IPv6 for 127.0.0.0/8.
+ *
+ * The answers are those of ipaddr.js, which this replaces, for every host
+ * that a URL gives (`new URL(relay).hostname`, what this package passes).
+ * Called directly with other spellings, it reads IPv6 as the URL parser does,
+ * which differs from ipaddr.js in a few: ipaddr.js took `::a.b.c.d` as
+ * IPv4-mapped, so `::127.0.0.1` was loopback and `::0.0.0.1` was not, while
+ * here they are `::7f00:1` (not loopback) and `::1` (loopback); and it took
+ * embedded IPv4 that the URL parser refuses (`::ffff:0x7f.0.0.1`,
+ * `::ffff:127.0.0.01`), which here is not loopback.
  */
 export function isLoopbackRelayHostname(hostname: string): boolean {
     const normalized = hostname.trim().toLowerCase();

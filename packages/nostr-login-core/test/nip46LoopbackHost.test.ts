@@ -27,6 +27,7 @@ const IPV4_HOSTS = [
     "0177.0.0.1", "0177.1", "127.0.0.01", "127.0.0.08", "127.0.0.256", "127.0.0.1.", "128.0.0.1",
     "126.255.255.255", "0.0.0.0", "10.0.0.1", "192.168.0.1", "1.2.3.4", "255.255.255.255",
     "4294967295", "4294967296", "0x80000000", "127.16777215", "127.16777216", "127.0.65535",
+    "2130706431", "2130706432", "2147483647", "2147483648", "0x7effffff", "0x7fffffff",
     "127.0.65536", "00127.0.0.1", "0x7F.0.0.1", "127..0.1", ".127.0.0.1", "127.0.0.1x", "1",
 ];
 const IPV6_HOSTS = [
@@ -34,7 +35,7 @@ const IPV6_HOSTS = [
     "::ffff:127.0.0.1", "::ffff:7f00:1", "::ffff:7fff:ffff", "::ffff:8000:1", "::ffff:127.1.2.3",
     "0:0:0:0:0:ffff:7f00:1", "::ffff:126.0.0.1", "::127.0.0.1", "::7f00:1", "::", "::2",
     "fe80::1", "2001:db8::1", "::FFFF:7F00:1", "1::1", "::1::", "::g", "00001::", ":::",
-    "::ffff:0x7f.0.0.1", "64:ff9b::7f00:1",
+    "64:ff9b::7f00:1", "::ffff:127.0.0.0", "::ffff:7f00:0", "::ffff:7eff:ffff", "::ffff:8000:0",
 ];
 // Strings that only a direct call can pass: they try to close the brackets
 // the check puts around an IPv6 address, or carry a host of their own.
@@ -61,11 +62,32 @@ describe("isLoopbackRelayHostname without ipaddr.js", () => {
         }
     });
 
-    it("never takes a host as loopback that the previous check refused", () => {
-        for (const host of ALL) {
-            if (isLoopbackRelayHostname(host)) {
-                expect(previousIsLoopbackRelayHostname(host), host).toBe(true);
+    // Called directly, IPv6 is read as the URL parser reads it. ipaddr.js took
+    // `::a.b.c.d` as IPv4-mapped and took embedded IPv4 that URL refuses.
+    const DIRECT_CALL_CHANGES: Record<string, { before: boolean; now: boolean }> = {
+        "::127.0.0.1": { before: true, now: false },
+        "::0.0.0.1": { before: false, now: true },
+        "::ffff:0x7f.0.0.1": { before: true, now: false },
+        "::ffff:127.0.0.01": { before: true, now: false },
+    };
+
+    it("answers a direct call as before but for the listed spellings", () => {
+        for (const host of [...ALL, ...Object.keys(DIRECT_CALL_CHANGES)]) {
+            const change = DIRECT_CALL_CHANGES[host];
+            expect(previousIsLoopbackRelayHostname(host), `before: ${host}`).toBe(change ? change.before : isLoopbackRelayHostname(host));
+            if (change) expect(isLoopbackRelayHostname(host), `now: ${host}`).toBe(change.now);
+        }
+    });
+
+    it("answers the listed spellings through a URL as before", () => {
+        for (const host of Object.keys(DIRECT_CALL_CHANGES)) {
+            let hostname: string;
+            try {
+                hostname = new URL(`ws://[${host}]/`).hostname;
+            } catch {
+                continue;
             }
+            expect(isLoopbackRelayHostname(hostname), hostname).toBe(previousIsLoopbackRelayHostname(hostname));
         }
     });
 
