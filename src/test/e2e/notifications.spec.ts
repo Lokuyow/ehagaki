@@ -374,6 +374,16 @@ test('opening shows local notifications while background writes keep invalidatin
     await expect(dialog.getByText('A mention addressed to you', { exact: true })).toBeVisible();
 });
 
+test('opening does not report an empty inbox while a failed local read is being retried', async ({ page }) => {
+    await page.goto('post-history-dialog-playwright.html?notifications=1&opening=slow-retry');
+    await page.locator('.notification-btn').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('.notification-list')).toHaveAttribute('aria-busy', 'false');
+    await expect(dialog.getByText('通知はありません', { exact: true })).toHaveCount(0);
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').releaseInitialList());
+    await expect(dialog.getByText('A mention addressed to you', { exact: true })).toBeVisible();
+});
+
 for (const mode of ['empty', 'fail']) test(`opening exits the skeleton for local ${mode} and honors reduced motion`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(`post-history-dialog-playwright.html?notifications=1&opening=${mode}`);

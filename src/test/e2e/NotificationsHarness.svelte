@@ -33,9 +33,14 @@
     const listMethod = notificationRepository.list.bind(notificationRepository);
     const openingMode = new URLSearchParams(location.search).get('opening');
     let localListUnavailable = openingMode === 'fail';
-    let busyWrites = 0;
+    let busyWrites = 0, firstReadFailed = false;
     if (openingMode) notificationRepository.list = async (...args) => {
         if (openingMode === 'delay') await listGate;
+        // The first read fails; the automatic retry stays pending until released.
+        if (openingMode === 'slow-retry') {
+            if (!firstReadFailed) { firstReadFailed = true; throw new Error('Fixture local read failure'); }
+            await listGate;
+        }
         if (localListUnavailable) throw new Error('Fixture local read failure');
         if (openingMode === 'empty') return [];
         const rows = await listMethod(...args);

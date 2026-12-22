@@ -426,7 +426,7 @@
 {/snippet}
     <PostRepostFeedback result={null} saveFailure={repostSaveFailure} pending={repostPending} onRetrySave={onRetryRepostSave} />
     <div class="notification-list" bind:this={listElement} aria-busy={busy || !loaded}>
-        {#if loaded && !busy && !failed && !localReadFailed && !records.length}<p>{$_('notifications.empty')}</p>{/if}
+        {#if loaded && !busy && !readingLocalPage && !failed && !localReadFailed && !records.length}<p>{$_('notifications.empty')}</p>{/if}
         {#each rendering.cards as card (card.key)}
             {@const group = card.group}
             {@const record = group.record}
