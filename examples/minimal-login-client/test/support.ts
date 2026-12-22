@@ -75,7 +75,7 @@ export function fakePasskey() {
 export function createClient(storage: Storage, overrides: Partial<LoginClientOptions> = {}) {
     return createLoginClient({
         storage,
-        console: { ...console, error: vi.fn() },
+        logger: { ...console, error: vi.fn() },
         nip49Codec: createInlineNip49Codec(),
         nip07Host: {},
         nip07WaitMs: 10,

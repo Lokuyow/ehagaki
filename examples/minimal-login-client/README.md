@@ -18,6 +18,8 @@
 - ログアウト（この端末に保存した鍵とパスキーの記録、NIP-46 のセッションも消し、NIP-46 は切断する）
 - Lite から受け取った `{ content, tags }` で kind 1 を作り、セッションの署名者（`NostrAuthService`）で署名して、nostr-tools の `SimplePool` でリレーに送る
 
+ログの出し先は、パッケージのどの部品にも同じ `logger`（`LoginLogger`）を渡しています。この例ではページの `console` です。Nosskey の iframe は、テーマを渡していないので明るい表示です。
+
 返信や引用（Lite の `context`）は扱いません。eHagaki を埋め込んだときの親クライアントからの受け渡しは eHagaki 独自のものなので、この例には入れていません。
 
 ## 動かし方

@@ -6,6 +6,7 @@ import type { Nip46SignerAdapter } from './nip46/signerAdapter';
 import { clearNip46Session, loadNip46Session } from './nip46/sessionStorage';
 import type { Nip46PendingNostrConnectSession, Nip46ServiceOptions, Nip46SessionData } from './nip46/types';
 import type { Nip46ClientKeyProtection } from './nip46/clientKeyProtection';
+import type { LoginLogger } from './logger';
 import { assertLoginStorageKeys, type LoginStorageKeys } from './storageKeys';
 
 export const BUNKER_REGEX = /^bunker:\/\/([0-9a-f]{64})\??([?\/\w:.=&%-]*)$/;
@@ -196,7 +197,13 @@ export class Nip46Service {
      * service's `clientKeyProtection`. Null when none is saved for the account.
      */
     loadSavedSession(storage: Storage, pubkeyHex: string): Promise<Nip46SessionData | null> {
-        return loadNip46Session(storage, this.options.storageKeys, pubkeyHex, this.options.clientKeyProtection);
+        return loadNip46Session(
+            storage,
+            this.options.storageKeys,
+            pubkeyHex,
+            this.options.clientKeyProtection,
+            this.options.logger,
+        );
     }
 
     /** Removes the account's saved session; a live connection stays as it is. */
@@ -214,9 +221,10 @@ export class Nip46Service {
         storageKeys: LoginStorageKeys,
         pubkeyHex?: string,
         protection?: Nip46ClientKeyProtection,
+        logger?: Pick<LoginLogger, 'warn'>,
     ): Promise<Nip46SessionData | null> {
         assertLoginStorageKeys(storageKeys, 'Nip46Service.loadSession');
-        return loadNip46Session(storage, storageKeys, pubkeyHex, protection);
+        return loadNip46Session(storage, storageKeys, pubkeyHex, protection, logger);
     }
 
     static clearSession(storage: Storage, storageKeys: LoginStorageKeys, pubkeyHex?: string): void {

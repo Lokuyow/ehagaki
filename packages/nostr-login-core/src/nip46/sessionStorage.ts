@@ -7,6 +7,7 @@
  * (`sealedClientSecretKey`) instead of as `clientSecretKeyHex`. A session
  * saved in the clear by an older version is still read, and sealed in place.
  */
+import type { LoginLogger } from '../logger';
 import type { Nip46SessionData } from './types';
 import type { LoginStorageKeys } from '../storageKeys';
 import {
@@ -118,12 +119,14 @@ function parseSavedSession(data: string): SavedNip46Session | null {
 /**
  * Reads the account's session. A sealed client key needs `protection`, and
  * the browser key it was sealed with: without them the session reads as none.
+ * A key that cannot be unsealed is reported to `logger`.
  */
 export async function loadNip46Session(
     storage: Storage,
     storageKeys: LoginStorageKeys,
     pubkeyHex?: string,
     protection?: Nip46ClientKeyProtection,
+    logger: Pick<LoginLogger, 'warn'> = globalThis.console,
 ): Promise<Nip46SessionData | null> {
     const storageKey = storageKeys.nip46Session(pubkeyHex);
     const data = storage.getItem(storageKey);
@@ -147,7 +150,7 @@ export async function loadNip46Session(
         }
         return { ...rest, clientSecretKeyHex };
     } catch {
-        console.warn('nip46_session_client_key_unavailable', { stage: 'unseal', reason: 'unsealable' });
+        logger.warn('nip46_session_client_key_unavailable', { stage: 'unseal', reason: 'unsealable' });
         return null;
     }
 }
@@ -184,6 +187,7 @@ export function writeNip46Session(
     pubkeyHex: string | undefined,
     session: Nip46SessionData,
     protection?: Nip46ClientKeyProtection,
+    logger: Pick<LoginLogger, 'warn'> = globalThis.console,
 ): Promise<void> {
     const storageKey = storageKeys.nip46Session(pubkeyHex);
     const generation = nextGeneration(storageKey);
@@ -208,13 +212,13 @@ export function writeNip46Session(
         },
         () => {
             if (!isCurrentGeneration(storageKey, generation)) return;
-            console.warn('nip46_session_client_key_unprotected', { stage: 'seal', reason: 'unavailable' });
+            logger.warn('nip46_session_client_key_unprotected', { stage: 'seal', reason: 'unavailable' });
             storage.setItem(storageKey, JSON.stringify(snapshot));
         },
     ).catch(() => {
         // The write itself failed (storage full or blocked); the session stays
         // as it was, as a failed synchronous write would leave it.
-        console.warn('nip46_session_write_failed', { stage: 'write', reason: 'storage' });
+        logger.warn('nip46_session_write_failed', { stage: 'write', reason: 'storage' });
     });
 }
 

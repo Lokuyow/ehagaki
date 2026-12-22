@@ -22,7 +22,8 @@
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
     import { getAccountLoginMethodLabelKeys } from "../lib/accountLoginMethodLabel";
-    import { appendPasskeyErrorDetail, splitPasskeyErrorDetail } from "@ehagaki/nostr-login-core/passkeyErrorDetail";
+    import { splitPasskeyErrorDetail } from "@ehagaki/nostr-login-core/passkeyErrorDetail";
+    import { appendPasskeyErrorDetail } from "../lib/passkeyErrorMessage";
     import { useDialogHistory } from "../lib/hooks/useDialogHistory.svelte";
     import { useOnDialogOpen } from "../lib/hooks/useOnDialogOpen.svelte";
     import { formatShortNpub } from "../lib/utils/nostrUtils";

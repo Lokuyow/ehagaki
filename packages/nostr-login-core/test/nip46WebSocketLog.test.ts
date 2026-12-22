@@ -134,4 +134,37 @@ describe('NIP-46 WebSocket logging', () => {
             await service.disconnect();
         }
     });
+
+    it('sends the WebSocket logs to the logger the service is given', async () => {
+        mockParseBunkerInput.mockResolvedValueOnce({
+            pubkey: 'd'.repeat(64),
+            relays: ['wss://relay.example.com'],
+            secret: null,
+        });
+        mockSigner.sendRequest.mockImplementation((method: string) =>
+            method === 'get_public_key' ? 'b'.repeat(64) : 'ok');
+        mockUseWebSocketImplementation.mockClear();
+        const logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
+        const service = new Nip46Service({ storageKeys: TEST_STORAGE_KEYS, clientMetadata: { name: 'eHagaki' }, logger });
+        await service.connect('bunker://ignored');
+
+        const implementation = mockUseWebSocketImplementation.mock.calls
+            .map(([candidate]) => candidate)
+            .find((candidate) => candidate?.name === 'Nip46WebSocket');
+        expect(implementation).toBeDefined();
+        const debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => { });
+        try {
+            const socket = new implementation('wss://relay.example.com');
+            socket.dispatchEvent(new Event('message'));
+            socket.send(JSON.stringify(['REQ', 'sub', { kinds: [24133], limit: 0 }]));
+
+            expect(logger.debug).toHaveBeenCalledWith('[NIP-46 WS] receive', { direction: 'inbound' });
+            expect(logger.debug).toHaveBeenCalledWith('[NIP-46 WS] patched REQ: limit:0 → since');
+            expect(logger.debug).toHaveBeenCalledWith('[NIP-46 WS] send', { direction: 'outbound' });
+            expect(debugSpy).not.toHaveBeenCalled();
+        } finally {
+            debugSpy.mockRestore();
+            await service.disconnect();
+        }
+    });
 });

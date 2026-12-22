@@ -217,6 +217,33 @@ describe("createNip42Authenticator with waitForDemand", () => {
         vi.restoreAllMocks();
     });
 
+    it("sends the signing logs to the logger instead of the console", async () => {
+        const consoleSpies = (["debug", "warn"] as const)
+            .map((method) => vi.spyOn(console, method).mockImplementation(() => undefined));
+        const logger = { debug: vi.fn(), warn: vi.fn() };
+        const created = createContext();
+        try {
+            const authenticator = createNip42Authenticator(created.context, created.pubkey, { logger })(relay);
+            await authenticator.signer!.signEvent(authTemplate);
+            created.state.value = { ...created.state.value, isAuthenticated: false, pubkey: "", type: "none" };
+            await expect(authenticator.signer!.signEvent(authTemplate)).rejects.toBeInstanceOf(AuthenticationRequiredError);
+
+            expect(logger.debug.mock.calls.map(([message]) => message))
+                .toEqual(["nip42_auth_sign_requested", "nip42_auth_sign_succeeded"]);
+            expect(logger.warn).not.toHaveBeenCalled();
+            for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
+
+            const failing = createContext();
+            failing.getSecretKey.mockImplementation(() => { throw new Error("locked"); });
+            await expect(createNip42Authenticator(failing.context, failing.pubkey, { logger })(relay)
+                .signer!.signEvent(authTemplate)).rejects.toThrow();
+            expect(logger.warn).toHaveBeenCalledWith("nip42_auth_sign_failed", expect.objectContaining({ stage: "failure" }));
+            for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
+        } finally {
+            for (const spy of consoleSpies) spy.mockRestore();
+        }
+    });
+
     it("checks the challenge before holding it", async () => {
         const { authenticator, waitForDemand } = heldAuthenticator();
         await expect(authenticator.signer!.signEvent({

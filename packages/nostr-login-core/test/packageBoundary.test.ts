@@ -125,6 +125,20 @@ describe("nostr-login-core package boundary", () => {
         expect(source).not.toMatch(/\$(?:state|derived|effect|props|bindable|inspect|host)\b/);
         expect(source).not.toMatch(/\bwindow\s*(?:\?\.|\.|\[)|\btypeof\s+window\b/);
     });
+
+    // Other clients choose where logs go: every log goes through a logger the
+    // client can pass, with `globalThis.console` only as the default value.
+    it.each(FILES)("%s logs only through a logger it is given", (path) => {
+        const source = code(readFileSync(path, "utf8"));
+        expect(source).not.toMatch(/(?<!globalThis\.)\bconsole\b/);
+        expect(source).not.toMatch(/\bglobalThis\.console\s*(?:\?\.|\.|\[)/);
+    });
+
+    // Logs, warnings and error messages are English or codes; the app
+    // translates what it shows.
+    it.each(FILES)("%s has no Japanese text outside comments", (path) => {
+        expect(code(readFileSync(path, "utf8"))).not.toMatch(/[\u3040-\u30ff\u3400-\u9fff\uff01-\uff60]/u);
+    });
 });
 
 const TEST_ROOT = join(PACKAGE_ROOT, "test");
@@ -157,6 +171,14 @@ describe("package boundary checks", () => {
             "./b",
             "dexie",
         ]);
+    });
+
+    it("tell a console call from the console as a default logger", () => {
+        const call = /(?<!globalThis\.)\bconsole\b/;
+        expect(code("const logger = options.logger ?? globalThis.console;")).not.toMatch(call);
+        expect(code("console.warn('x');")).toMatch(call);
+        expect(code("globalThis.console.warn('x');")).toMatch(/\bglobalThis\.console\s*(?:\?\.|\.|\[)/);
+        expect(code("// console.warn('x')\nexport const a = 1;")).not.toMatch(call);
     });
 
     it("ignore window and runes in comments only", () => {

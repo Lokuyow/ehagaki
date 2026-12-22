@@ -1,3 +1,4 @@
+import type { LoginLogger } from "./logger";
 import { isNcryptsec } from "./nip49";
 import { assertLoginStorageKeys, type LoginStorageKeys } from "./storageKeys";
 import type { StoredSecretKeyReadResult } from "./storedSecretKey";
@@ -19,7 +20,8 @@ export class KeyStorage {
         private localStorage: Storage,
         /** The keys secret keys are saved under. */
         readonly storageKeys: LoginStorageKeys,
-        private console: Pick<Console, 'error'>,
+        /** Receives failed reads and writes, with the caught error. */
+        private logger: Pick<LoginLogger, 'error'>,
         private secretKeyStore: { value: string | null; set: (value: string | null) => void }
     ) {
         assertLoginStorageKeys(storageKeys, "KeyStorage");
@@ -40,10 +42,10 @@ export class KeyStorage {
         } catch (error) {
             const keyError: KeyManagerError = {
                 type: 'storage',
-                message: '鍵の保存に失敗しました',
+                message: 'Failed to save the secret key',
                 originalError: error
             };
-            this.console.error("鍵の保存に失敗:", error);
+            this.logger.error("secret key save failed:", error);
             return { success: false, error: keyError };
         }
     }
@@ -73,7 +75,7 @@ export class KeyStorage {
             }
             return { success: true };
         } catch (error) {
-            this.console.error("ncryptsec save failed", error);
+            this.logger.error("ncryptsec save failed", error);
             return {
                 success: false,
                 error: { type: 'storage', message: 'ncryptsec save failed', originalError: error }
@@ -97,7 +99,7 @@ export class KeyStorage {
             this.secretKeyStore.set(key);
             return key;
         } catch (error) {
-            this.console.error("鍵の読み込みに失敗:", error);
+            this.logger.error("secret key read failed:", error);
             return null;
         }
     }
@@ -161,7 +163,7 @@ export class KeyStorage {
         try {
             return !!this.localStorage.getItem(this.storageKeys.secretKey(pubkeyHex));
         } catch (error) {
-            this.console.error("ストレージアクセスエラー:", error);
+            this.logger.error("secret key storage access failed:", error);
             return false;
         }
     }
@@ -170,7 +172,7 @@ export class KeyStorage {
         try {
             this.localStorage.removeItem(this.storageKeys.secretKey(pubkeyHex));
         } catch (error) {
-            this.console.error("鍵の削除に失敗:", error);
+            this.logger.error("secret key removal failed:", error);
         }
     }
 }

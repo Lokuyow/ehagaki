@@ -27,7 +27,7 @@ function create(storage: Storage, overrides: Partial<LoginSessionOptions> = {}) 
         storage,
         storageKeys: TEST_STORAGE_KEYS,
         record: createStorageLoginSessionRecord(storage, RECORD_KEY),
-        console: { error: vi.fn() },
+        logger: { error: vi.fn() },
         nsec: { nip49Codec: createInlineNip49Codec() },
         ...overrides,
     });
@@ -329,7 +329,7 @@ describe("createLoginSession", () => {
             storage,
             storageKeys: TEST_STORAGE_KEYS,
             record: { read: () => null, write: () => { throw new Error("full"); }, clear: () => {} },
-            console: { error },
+            logger: { error },
             nsec: {},
         });
 

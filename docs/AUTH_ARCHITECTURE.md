@@ -176,7 +176,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) に、eHagaki のアプリコード（`src/`）を import しない最小クライアントを置いています（#740、#741）。素の TypeScript と DOM で書き、投稿の入力欄には Host-owned Composer Lite を使います。import してよいのがパッケージ、その peer、例の中のファイルだけであることは、例の `test/boundary.test.ts` で確かめています。
 
 - **確かめた方式**：nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、NIP-46（bunker、nostrconnect）、Nosskey。どれも、ログイン、Lite からの投稿（kind 1 を署名して nostr-tools の `SimplePool` で送る）、再読み込みのあとの復元、ログアウトまで通した（単体テストと、`src/test/e2e/minimalLoginClient.spec.ts`）。
-- **使った部品**：`KeyStorage`、`storageKeys`、`nip49`（`createInlineNip49Codec`、`decryptNcryptsec`）、`passkeyUnlock`、`Nip07AuthService`、`Nip46Service` と `createBrowserClientKeyProtection`、`createNosskeyService`、`sessionLiveness`、`readSessionSecretKey`、`NostrAuthService`、`relayUrl`。部品はどれも状態や保存先を引数で受け取るので、eHagaki のコードなしで組み立てられた。
+- **使った部品**：`KeyStorage`、`storageKeys`、`nip49`（`createInlineNip49Codec`、`decryptNcryptsec`）、`passkeyUnlock`、`Nip07AuthService`、`Nip46Service` と `createBrowserClientKeyProtection`、`createNosskeyService`、`sessionLiveness`、`readSessionSecretKey`、`NostrAuthService`、`relayUrl`、`logger`（ログの出し先）。部品はどれも状態や保存先を引数で受け取るので、eHagaki のコードなしで組み立てられた。
 - **自前で書いたもの**：上の結論に書いたセッション管理のほか、nsec の署名者（`createSecretKeySigner`。nostr-tools の `finalizeEvent`）、Nosskey の承認の覆い（表示の切り替え、背景の `inert`、Escape での中止。約 20 行）。セッション管理と nsec の署名者は、その後パッケージに移した（[足す層：セッション管理](#足す層セッション管理)）。
 - **NIP-46 の確かめ方**：E2E と単体テスト（例の `test/nip46Relay.test.ts`）で、テスト側が NIP-44 で答えるリモート署名役を演じた。単体テストはパッケージの本物の `Nip46Service` をメモリ上のリレーにつなぐ。
 - **nosskey.app**：計画では、nosskey.app の iframe が eHagaki 以外のオリジンで動くかを最初に確かめることになっていた。作業の環境からは nosskey.app に接続できず、実機では確かめられていない。`nosskey-iframe` の README では、受け入れる親のオリジンは iframe を配る側（`allowedOrigins` と `Content-Security-Policy: frame-ancestors`）が決めるとされ、パッケージからは変えられない。E2E では nosskey.app を、同じ `postMessage` の約束で答える偽のページに置き換えた。
@@ -218,9 +218,9 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 ### eHagaki の名前と文言が残っているもの
 
 16. ~~**パスキーの鍵の導出の `HKDF_INFO`**~~：直した。`createPasskeyUnlock` の `PasskeyUnlockEnvironment` は `hkdfInfo` を必ず受け取る。11 と同じく既定の値はなく、空なら `TypeError` で止まる。eHagaki は今までと同じ `ehagaki passkey unlock v1` を渡す（`src/lib/appKeyProtectionNames.ts`）。最小クライアントは自分の値を渡す。
-17. **日本語のログと警告**：`keys.ts`（「無効なnsec形式です」など）、`KeyStorage`（「鍵の保存に失敗」など）、`Nip07AuthService`（「NIP-07認証エラー:」）。ほかのクライアントには英語かコードがよい。`KeyStorage` のコンストラクターは `Console` 全体を求めるが、使うのは `error` だけ。
-18. **ログの出し先を渡せない**：Nosskey、NIP-42、NIP-46 の部品は `console.warn` / `console.debug` をそのまま呼ぶ。ログを出す関数を引数で受け取れるとよい。
-19. **Nosskey のテーマ**：`<html class="dark">` で決まる（eHagaki の書き方）。ほかのクライアントはテーマを引数で渡したい。承認の覆い自体は使う側の仕事のままでよい。
+17. ~~**日本語のログと警告**~~：直した。パッケージのログ、警告、エラーの文は英語か決まったコードにした（`KeyStorage` は `secret key save failed:` など、`Nip07AuthService` は `NIP-07 authentication failed:`）。`keys.ts` の `derivePublicKeyFromNsec` は、nsec でない値に警告を出さなくなった（空の公開鍵を返すのは前と同じで、壊れた値のときも前から黙って返していた）。画面に出る書式だったパスキーのエラーの「（段階）」は、パッケージから eHagaki（`src/lib/passkeyErrorMessage.ts`）に移した。コメントの外に日本語がないことは `packageBoundary.test.ts` で確かめる。`KeyStorage` が使うのは `error` だけで、型も `Pick<LoginLogger, 'error'>` にしてある。
+18. ~~**ログの出し先を渡せない**~~：直した。ログの出し先の型 `LoginLogger`（`debug`、`warn`、`error`。`console` がそのまま当てはまる）を `logger.ts` に置き、ログを出す部品はどれも `logger` を受け取る（`Nip46Service`、`createNip42Authenticator`、`createNosskeyService`、`KeyStorage`、`Nip07AuthService`、`createLoginSession`。`createLoginSession` の `console` は `logger` に名前を変えた）。省略すると `globalThis.console` で、eHagaki は渡さないので、出るログは前と同じ。パッケージのコードが `console` を直接呼ばないことは `packageBoundary.test.ts` で確かめる。
+19. ~~**Nosskey のテーマ**~~：直した。`createNosskeyService` は `theme`（`"neutral-light"` か `"neutral-dark"`、または iframe を開くたびに呼ぶ関数）を受け取る。省略すると `"neutral-light"` で、`<html class="dark">` は見なくなった。eHagaki は今までと同じく、iframe を開くときに `<html>` の `dark` クラスを見る関数を渡す（`src/lib/appNosskeyService.svelte.ts`）。承認の覆いは使う側の仕事のまま。
 
 ### 依存を減らす
 

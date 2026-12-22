@@ -1,3 +1,5 @@
+import type { LoginLogger } from '../logger';
+
 /**
  * Shared NIP-46 logging and timeout helpers. Logs carry phase names,
  * outcomes and durations only, never keys, tokens or request bodies.
@@ -53,11 +55,12 @@ export type Nip46TimedPhase =
  * or signer round trip. Only the phase name, outcome and duration are logged.
  */
 export function logNip46PhaseDuration(
+    logger: Pick<LoginLogger, 'debug'>,
     phase: Nip46TimedPhase,
     startedAt: number,
     outcome: 'success' | 'failure' | 'timeout',
 ): void {
-    console.debug('[NIP-46] phase timing', {
+    logger.debug('[NIP-46] phase timing', {
         phase,
         outcome,
         durationMs: Date.now() - startedAt,

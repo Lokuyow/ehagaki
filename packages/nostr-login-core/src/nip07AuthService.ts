@@ -1,6 +1,7 @@
 import type { Event, EventTemplate } from "nostr-tools";
 import { waitNostr } from "nip07-awaiter";
 import { isHex64 } from "./hex";
+import type { LoginLogger } from "./logger";
 import { createPublicKeyFormats } from "./keys";
 import type { Nip07AuthResult, Nip07Extension, Nip07Host } from "./nip07Types";
 
@@ -26,7 +27,7 @@ export class Nip07AuthService {
 
     constructor(
         private windowObj: Nip07Host = globalThis as Nip07Host,
-        private console: Pick<Console, "error"> = globalThis.console,
+        private logger: Pick<LoginLogger, "error"> = globalThis.console,
         waitNostrFn?: (
             timeout: number,
             options?: { signal?: AbortSignal },
@@ -127,7 +128,7 @@ export class Nip07AuthService {
             };
         } catch (error) {
             if (typeof options.timeoutMs !== 'number' || options.timeoutMs <= 0) {
-                this.console.error('NIP-07認証エラー:', error);
+                this.logger.error('NIP-07 authentication failed:', error);
             }
             return { success: false, error: 'nip07_auth_error' };
         } finally {
