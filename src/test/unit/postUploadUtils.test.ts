@@ -196,4 +196,34 @@ describe('createPostUploadHandlers', () => {
 
         expect(uploadFiles).toHaveBeenCalledWith(expect.objectContaining({ files }));
     });
+
+    it('handleFileSelect は発火元の input 要素を優先して uploadFiles に渡す', async () => {
+        const defaultFileInput = document.createElement('input');
+        defaultFileInput.type = 'file';
+        const attachmentFileInput = document.createElement('input');
+        attachmentFileInput.type = 'file';
+        const files = [new File(['audio'], 'voice.mp3', { type: 'audio/mpeg' })] as unknown as FileList;
+        Object.defineProperty(attachmentFileInput, 'files', { value: files });
+        const uploadFiles = vi.fn(async (_params: unknown) => undefined);
+        const handlers = createPostUploadHandlers({
+            getCurrentEditor: () => null,
+            getFileInput: () => defaultFileInput,
+            getImageOxMap: () => ({}),
+            getImageXMap: () => ({}),
+            getUploadFailedText: (key: string) => key,
+            updateUploadState: vi.fn(),
+            setUploadErrorMessage: vi.fn(),
+            uploadFiles,
+        });
+
+        handlers.handleFileSelect({
+            target: attachmentFileInput,
+        } as unknown as Event);
+        await Promise.resolve();
+
+        expect(uploadFiles).toHaveBeenCalledWith(expect.objectContaining({
+            files,
+            fileInput: attachmentFileInput,
+        }));
+    });
 });

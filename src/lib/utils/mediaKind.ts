@@ -8,7 +8,10 @@ export type MediaKind = 'image' | 'video' | 'audio';
 /** エディター内でメディアとして扱うノード名（ノード名はメディア種別と一致する） */
 export const EDITOR_MEDIA_NODE_TYPES: readonly MediaKind[] = ['image', 'video', 'audio'];
 
-/** 通常投稿のファイル選択・共有で受け付ける MIME type / 拡張子 */
+/** 通常のメディアボタンで受け付ける画像・動画の MIME type / 拡張子（audio/* を含めると Android で Photo Picker が開かないため分離する） */
+export const VISUAL_MEDIA_FILE_ACCEPT_TYPES: readonly string[] = ['image/*', 'video/*', '.avif'];
+
+/** ファイル添付・共有ターゲットで受け付ける全メディアの MIME type / 拡張子 */
 export const MEDIA_FILE_ACCEPT_TYPES: readonly string[] = ['image/*', 'video/*', 'audio/*', '.avif'];
 
 export function isEditorMediaNodeType(name: string | null | undefined): name is MediaKind {

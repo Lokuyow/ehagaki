@@ -5,6 +5,7 @@ import {
     getMediaKindFromMimeType,
     isEditorMediaNodeType,
     MEDIA_FILE_ACCEPT_TYPES,
+    VISUAL_MEDIA_FILE_ACCEPT_TYPES,
 } from '../../lib/utils/mediaKind';
 import { getAudioDisplayName } from '../../lib/utils/audioDisplayName';
 
@@ -34,7 +35,9 @@ describe('mediaKind', () => {
         expect(isEditorMediaNodeType(undefined)).toBe(false);
     });
 
-    it('ファイル選択で音声を受け付ける', () => {
+    it('通常メディア選択は画像・動画のみにし、ファイル添付では音声を受け付ける', () => {
+        expect(VISUAL_MEDIA_FILE_ACCEPT_TYPES).toEqual(['image/*', 'video/*', '.avif']);
+        expect(VISUAL_MEDIA_FILE_ACCEPT_TYPES).not.toContain('audio/*');
         expect(MEDIA_FILE_ACCEPT_TYPES).toContain('audio/*');
     });
 });

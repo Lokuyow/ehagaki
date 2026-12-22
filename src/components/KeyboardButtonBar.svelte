@@ -1,7 +1,7 @@
 <script lang="ts">
     import type { Snippet } from "svelte";
     import { _ } from "svelte-i18n";
-    import { Tooltip } from "bits-ui";
+    import { DropdownMenu, Tooltip } from "bits-ui";
     import Button from "./Button.svelte";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
     import {
@@ -16,6 +16,7 @@
 
     interface Props {
         onUploadImage?: () => void;
+        onUploadFile?: () => void;
         onPostButtonTap?: () => void;
         customEmojiPickerOpen?: boolean;
         onCustomEmojiPickerOpenChange?: (open: boolean) => void;
@@ -23,6 +24,8 @@
         showPostButton?: boolean;
         postLoading?: boolean;
         mediaEnabled?: boolean;
+        fileAttachmentAvailable?: boolean;
+        fileAttachmentDisabled?: boolean;
         customEmojiEnabled?: boolean;
         customEmojiAvailable?: boolean;
         contentWarningAvailable?: boolean;
@@ -30,7 +33,8 @@
         pollAvailable?: boolean;
         /** 投稿できない状態などでアンケートを作成できない場合 */
         pollDisabled?: boolean;
-        onOpenPollDialog?: () => void;
+        /** trigger はダイアログを閉じたあとにフォーカスを戻すボタン */
+        onOpenPollDialog?: (trigger: HTMLElement | null) => void;
     }
 
     interface TooltipButtonConfig {
@@ -49,6 +53,7 @@
 
     let {
         onUploadImage,
+        onUploadFile,
         onPostButtonTap,
         customEmojiPickerOpen = false,
         onCustomEmojiPickerOpenChange,
@@ -56,6 +61,8 @@
         showPostButton = true,
         postLoading,
         mediaEnabled = true,
+        fileAttachmentAvailable = false,
+        fileAttachmentDisabled = false,
         customEmojiEnabled = true,
         customEmojiAvailable = true,
         contentWarningAvailable = true,
@@ -74,6 +81,27 @@
             editorState.isSubmitPending ||
             isUploading,
     );
+    let fileAttachmentVisible = $derived(fileAttachmentAvailable && mediaEnabled);
+    let effectiveFileAttachmentDisabled = $derived(
+        mediaDisabled || fileAttachmentDisabled,
+    );
+    let hasMoreMenu = $derived(fileAttachmentVisible || pollAvailable);
+    let moreMenuDisabled = $derived(
+        (!fileAttachmentVisible || effectiveFileAttachmentDisabled) &&
+            (!pollAvailable || pollDisabled),
+    );
+    let moreMenuOpen = $state(false);
+    let moreMenuTooltipOpen = $state(false);
+    let moreMenuButton = $state<HTMLElement | null>(null);
+    let suppressMenuCloseAutoFocus = false;
+    // 項目を選んだあとフォーカスだけがボタンへ戻るときは、操作していないツールチップを出さない
+    let skipTooltipOnFocusReturn = false;
+
+    $effect(() => {
+        if (moreMenuDisabled && moreMenuOpen) {
+            moreMenuOpen = false;
+        }
+    });
     let postDisabled = $derived(
         !editorState.canPost ||
             editorState.isSubmitPending ||
@@ -204,8 +232,8 @@
     ></div>
 {/snippet}
 
-{#snippet pollIcon()}
-    <div class="poll-icon svg-icon"></div>
+{#snippet moreMenuIcon()}
+    <div class="more-menu-icon svg-icon"></div>
 {/snippet}
 
 <div class="footer-button-bar" data-long-pressing={longPress.ringVisible}>
@@ -363,17 +391,176 @@
                     contentWarningIcon,
                 )}
             {/if}
-            {#if pollAvailable}
-                {@render tooltipButton(
-                    {
-                        tooltip: $_("keyboardButtonBar.poll_tooltip"),
-                        ariaLabel: $_("keyboardButtonBar.poll"),
-                        onClick: () => onOpenPollDialog?.(),
-                        className: "poll-button",
-                        disabled: pollDisabled,
-                    },
-                    pollIcon,
-                )}
+            {#if hasMoreMenu}
+                <DropdownMenu.Root
+                    bind:open={
+                        () => moreMenuOpen,
+                        (v) => {
+                            moreMenuOpen = v;
+                            if (v) {
+                                moreMenuTooltipOpen = false;
+                                suppressMenuCloseAutoFocus = false;
+                                skipTooltipOnFocusReturn = false;
+                            }
+                        }
+                    }
+                >
+                    <Tooltip.Root
+                        delayDuration={500}
+                        disabled={moreMenuOpen}
+                        bind:open={
+                            () => moreMenuTooltipOpen && !moreMenuOpen,
+                            (v) => {
+                                if (v && skipTooltipOnFocusReturn) {
+                                    skipTooltipOnFocusReturn = false;
+                                    return;
+                                }
+                                moreMenuTooltipOpen = v && !moreMenuOpen;
+                            }
+                        }
+                    >
+                        <Tooltip.Trigger>
+                            {#snippet child({ props: tooltipProps })}
+                                {@const {
+                                    onclick: tooltipOnclick,
+                                    onpointerdown: tooltipPointerDown,
+                                    onpointerup: tooltipPointerUp,
+                                    ...restTooltipProps
+                                } = tooltipProps}
+                                <DropdownMenu.Trigger
+                                    bind:ref={moreMenuButton}
+                                    {...restTooltipProps}
+                                    disabled={moreMenuDisabled}
+                                >
+                                    {#snippet child({ props })}
+                                        {@const {
+                                            onclick: triggerOnclick,
+                                            onpointerdown: triggerPointerDown,
+                                            onpointerup: triggerPointerUp,
+                                            ...restProps
+                                        } = props}
+                                        <Button
+                                            variant="footer"
+                                            contentLayout="icon"
+                                            className="more-menu-button"
+                                            selected={moreMenuOpen}
+                                            disabled={moreMenuDisabled}
+                                            ariaLabel={$_("keyboardButtonBar.more_menu")}
+                                            onClick={(e) => {
+                                                if (
+                                                    typeof tooltipOnclick ===
+                                                    "function"
+                                                ) {
+                                                    tooltipOnclick(e);
+                                                }
+                                                if (
+                                                    typeof triggerOnclick ===
+                                                    "function"
+                                                ) {
+                                                    triggerOnclick(e);
+                                                }
+                                            }}
+                                            onpointerdown={(e) => {
+                                                if (
+                                                    typeof tooltipPointerDown ===
+                                                    "function"
+                                                ) {
+                                                    tooltipPointerDown(e);
+                                                }
+                                                if (
+                                                    typeof triggerPointerDown ===
+                                                    "function"
+                                                ) {
+                                                    triggerPointerDown(e);
+                                                }
+                                            }}
+                                            onpointerup={(e) => {
+                                                if (
+                                                    typeof tooltipPointerUp ===
+                                                    "function"
+                                                ) {
+                                                    tooltipPointerUp(e);
+                                                }
+                                                if (
+                                                    typeof triggerPointerUp ===
+                                                    "function"
+                                                ) {
+                                                    triggerPointerUp(e);
+                                                }
+                                            }}
+                                            {...restProps}
+                                        >
+                                            {@render moreMenuIcon()}
+                                        </Button>
+                                    {/snippet}
+                                </DropdownMenu.Trigger>
+                            {/snippet}
+                        </Tooltip.Trigger>
+                        <Tooltip.Portal to={overlayTarget}>
+                            <Tooltip.Content
+                                sideOffset={8}
+                                class="tooltip-content"
+                            >
+                                {$_("keyboardButtonBar.more_menu_tooltip")}
+                            </Tooltip.Content>
+                        </Tooltip.Portal>
+                    </Tooltip.Root>
+                    <DropdownMenu.Portal to={overlayTarget}>
+                        <DropdownMenu.Content
+                            side="top"
+                            align="end"
+                            sideOffset={8}
+                            collisionBoundary={overlayTarget.parentElement}
+                            collisionPadding={8}
+                            class="keyboard-more-menu-content"
+                            trapFocus={false}
+                            preventScroll={false}
+                            onCloseAutoFocus={(event: Event) => {
+                                if (suppressMenuCloseAutoFocus) {
+                                    event.preventDefault();
+                                    suppressMenuCloseAutoFocus = false;
+                                }
+                            }}
+                        >
+                            <div class="keyboard-more-menu-body">
+                                {#if fileAttachmentVisible}
+                                    <DropdownMenu.Item
+                                        class="keyboard-more-menu-item"
+                                        disabled={effectiveFileAttachmentDisabled}
+                                        onSelect={() => {
+                                            skipTooltipOnFocusReturn = true;
+                                            onUploadFile?.();
+                                        }}
+                                    >
+                                        <span
+                                            class="attach-file-icon svg-icon"
+                                            aria-hidden="true"
+                                        ></span>
+                                        <span>{$_("keyboardButtonBar.attach_file")}</span>
+                                    </DropdownMenu.Item>
+                                {/if}
+                                {#if pollAvailable}
+                                    <DropdownMenu.Item
+                                        class="keyboard-more-menu-item"
+                                        disabled={pollDisabled}
+                                        onSelect={() => {
+                                            // 開くダイアログとフォーカスを取り合わないよう、戻すのはダイアログに任せる
+                                            suppressMenuCloseAutoFocus = true;
+                                            skipTooltipOnFocusReturn = true;
+                                            onOpenPollDialog?.(moreMenuButton);
+                                        }}
+                                    >
+                                        <span
+                                            class="poll-icon svg-icon"
+                                            aria-hidden="true"
+                                        ></span>
+                                        <span>{$_("keyboardButtonBar.poll")}</span>
+                                    </DropdownMenu.Item>
+                                {/if}
+                            </div>
+                        </DropdownMenu.Content>
+                    </DropdownMenu.Portal>
+                </DropdownMenu.Root>
             {/if}
         </div>
     </div>
@@ -462,8 +649,8 @@
             --svg: var(--danger);
         }
 
-        .poll-icon {
-            mask-image: url("/icons/insert_chart_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
+        .more-menu-icon {
+            mask-image: url("/icons/menu_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
         }
     }
 
@@ -489,6 +676,17 @@
     .button-group-center,
     .button-group-right {
         min-width: 0;
+    }
+
+    /*
+     * ボタンは絵より広く、ボタン内の余白がアイコンの間にだけ 2 つ分入るので、両端が狭く見える。
+     * 両端に余白を足して差を半分ほどに縮める（同じ幅までそろえると、外側が広く見える）。
+     * 絵の幅を約 27px とすると、差がなくなる余白は (列幅 / 2 - 27px) / 3 で、ボタンが上限
+     * （.footer の max-width 100px）に達したあとは (100px - 27px) / 2。その半分を使う。
+     */
+    .button-group-left,
+    div.button-group-right {
+        padding-inline: min(100% / 12 - 4.5px, 18.25px);
     }
 
     .button-group-left {
@@ -553,5 +751,131 @@
         --tooltip-z-index: 100;
         --tooltip-max-width: none;
         font-weight: 600;
+    }
+
+    :global(.keyboard-more-menu-content) {
+        box-sizing: border-box;
+        background: var(--dialog-bg, #fff);
+        color: var(--text, #000);
+        border: 1px solid var(--border, #ccc);
+        border-radius: 6px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+        padding: 6px;
+        min-width: 172px;
+        max-inline-size: min(
+            var(--bits-dropdown-menu-content-available-width, 100vw),
+            calc(100vw - 16px)
+        );
+        z-index: 100;
+        outline: none;
+        --keyboard-more-menu-hover-bg: light-dark(
+            color-mix(in srgb, var(--dialog-bg), black 6%),
+            color-mix(in srgb, var(--dialog-bg), white 10%)
+        );
+        --keyboard-more-menu-hover-color: light-dark(
+            color-mix(in srgb, var(--text), black 6%),
+            color-mix(in srgb, var(--text), white 10%)
+        );
+    }
+
+    :global(.keyboard-more-menu-body) {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 2px;
+    }
+
+    :global(.keyboard-more-menu-content .keyboard-more-menu-item) {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 10px;
+        width: 100%;
+        min-height: 44px;
+        padding: 10px 12px;
+        border: none;
+        border-radius: 6px;
+        background-color: transparent;
+        color: inherit;
+        font: inherit;
+        white-space: nowrap;
+        text-align: start;
+        cursor: pointer;
+    }
+
+    :global(
+            .keyboard-more-menu-content
+                .keyboard-more-menu-item[data-highlighted]:not([data-disabled])
+        ) {
+        background-color: var(--keyboard-more-menu-hover-bg);
+        color: var(--keyboard-more-menu-hover-color);
+        --svg: currentColor;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        :global(
+                .keyboard-more-menu-content
+                    .keyboard-more-menu-item:hover:not([data-disabled])
+            ) {
+            background-color: var(--keyboard-more-menu-hover-bg);
+            color: var(--keyboard-more-menu-hover-color);
+            --svg: currentColor;
+        }
+    }
+
+    :global(.keyboard-more-menu-content .keyboard-more-menu-item[data-disabled]) {
+        opacity: 0.55;
+        cursor: not-allowed;
+    }
+
+    :global(.keyboard-more-menu-content .keyboard-more-menu-item .svg-icon) {
+        flex: 0 0 auto;
+        --icon-size: 22px;
+        --svg: currentColor;
+    }
+
+    :global(.keyboard-more-menu-content .attach-file-icon) {
+        mask-image: url("/icons/attach_file_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
+    }
+
+    :global(.keyboard-more-menu-content .poll-icon) {
+        mask-image: url("/icons/insert_chart_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
+    }
+
+    :global(.keyboard-more-menu-content[data-state="open"]) {
+        animation: keyboard-more-menu-in 150ms ease-out;
+    }
+
+    :global(.keyboard-more-menu-content[data-state="closed"]) {
+        animation: keyboard-more-menu-out 100ms ease-in;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :global(.keyboard-more-menu-content[data-state="open"]),
+        :global(.keyboard-more-menu-content[data-state="closed"]) {
+            animation: none;
+        }
+    }
+
+    @keyframes keyboard-more-menu-in {
+        from {
+            opacity: 0;
+            translate: 0 4px;
+        }
+        to {
+            opacity: 1;
+            translate: 0 0;
+        }
+    }
+
+    @keyframes keyboard-more-menu-out {
+        from {
+            opacity: 1;
+            translate: 0 0;
+        }
+        to {
+            opacity: 0;
+            translate: 0 4px;
+        }
     }
 </style>

@@ -137,7 +137,7 @@ test('JPEG EXIF orientation is retained when resizing from oriented dimensions',
 test('cancel in free placement preserves original inline media and restores the uploaded image as normal media', async ({ page }) => {
     await uploadedReaction(page, true);
     await page.evaluate(() => (window as unknown as HarnessWindow).__REACTION__.cancelReaction());
-    await page.locator('input[type=file]').setInputFiles(await imagePayload(page, 'image/png', 64, 64));
+    await page.locator('input[type=file][data-file-picker="media"]').setInputFiles(await imagePayload(page, 'image/png', 64, 64));
     await expect.poll(async () => (await read(page)).isUploading).toBe(false);
     const originalImage = page.locator('.tiptap-editor img').first(); await expect(originalImage).toBeVisible();
     await page.evaluate(() => (window as unknown as HarnessWindow).__REACTION__.startReaction());
@@ -168,7 +168,7 @@ test('old upload cannot reenter a new Reaction session after cancel', async ({ p
 test('free-placement Reaction fullscreen keeps inline and temporary Gallery identities through navigation', async ({ page }) => {
     const h = await uploadedReaction(page, true);
     await page.evaluate(() => (window as unknown as HarnessWindow).__REACTION__.cancelReaction());
-    await page.locator('input[type=file]').setInputFiles(await imagePayload(page, 'image/png', 64, 64));
+    await page.locator('input[type=file][data-file-picker="media"]').setInputFiles(await imagePayload(page, 'image/png', 64, 64));
     await expect.poll(async () => (await read(page)).isUploading).toBe(false);
     const inline = (await read(page)).inlineMedia[0];
     expect(inline.id).toBeTruthy(); expect(inline.src).toBe(h.profilePicture);

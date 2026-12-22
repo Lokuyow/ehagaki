@@ -976,7 +976,10 @@
     "custom_emoji": "カスタム絵文字",
     "post_tooltip": "投稿",
     "poll": "アンケート",
-    "poll_tooltip": "アンケートを作成"
+    "poll_tooltip": "アンケートを作成",
+    "more_menu": "その他",
+    "more_menu_tooltip": "その他の操作",
+    "attach_file": "ファイル添付"
   },
   "customEmoji": {
     "search_label": "カスタム絵文字検索",

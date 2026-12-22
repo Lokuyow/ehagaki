@@ -976,7 +976,10 @@
     "custom_emoji": "Custom emoji",
     "post_tooltip": "Post",
     "poll": "Poll",
-    "poll_tooltip": "Create a poll"
+    "poll_tooltip": "Create a poll",
+    "more_menu": "More",
+    "more_menu_tooltip": "More actions",
+    "attach_file": "Attach file"
   },
   "customEmoji": {
     "search_label": "Search custom emoji",

@@ -996,6 +996,7 @@
       !!reactionComposerState.value,
   );
   let pollDialogOpen = $state(false);
+  let pollReturnFocus: HTMLElement | null = $state(null);
   // AccountManager初期化
   // 単体ページではタブごとに使用中アカウントを持つ(埋め込み時は保存先が親や名前空間に委ねられるため共有のまま)
   const accountManager = new AccountManager({
@@ -2914,11 +2915,18 @@
         onCustomEmojiPickerOpenChange={(open) => (customEmojiPickerOpen = open)}
         pollAvailable={true}
         {pollDisabled}
-        onOpenPollDialog={() => (pollDialogOpen = true)}
+        onOpenPollDialog={(trigger) => {
+          pollReturnFocus = trigger;
+          pollDialogOpen = true;
+        }}
+        onUploadFile={() => postComponentRef?.openAttachmentFileDialog()}
+        fileAttachmentAvailable={true}
+        fileAttachmentDisabled={!!reactionComposerState.value}
       />
       {#if pollDialogOpen}
         <PollDialog
           bind:open={pollDialogOpen}
+          returnFocus={pollReturnFocus}
           onSubmit={(draft) => postComponentRef?.publishPoll(draft) ?? Promise.resolve(undefined)}
         />
       {/if}

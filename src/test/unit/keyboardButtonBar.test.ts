@@ -18,6 +18,9 @@ const mockTranslate = vi.hoisted(() => (key: string) => {
         'keyboardButtonBar.post_tooltip': '投稿',
         'keyboardButtonBar.content_warning_tooltip': '閲覧注意',
         'keyboardButtonBar.poll_tooltip': 'アンケートを作成',
+        'keyboardButtonBar.more_menu': 'その他',
+        'keyboardButtonBar.more_menu_tooltip': 'その他の操作',
+        'keyboardButtonBar.attach_file': 'ファイル添付',
     };
 
     return translations[key] || key;
@@ -218,24 +221,201 @@ describe('KeyboardButtonBar', () => {
         expect(contentWarning.getAttribute('aria-pressed')).toBe('true');
     });
 
-    it('ハッシュタグ固定ボタンは無く、アンケートボタンはダイアログを開く', () => {
-        const onOpenPollDialog = vi.fn();
-        render(KeyboardButtonBarWithProvider, { props: { pollAvailable: true, onOpenPollDialog } });
-
-        expect(screen.queryByRole('button', { name: 'ハッシュタグ固定を切り替え' })).toBeNull();
-        const poll = screen.getByRole('button', { name: 'アンケート' });
-        expect(poll.classList.contains('selected')).toBe(false);
-        poll.click();
-        expect(onOpenPollDialog).toHaveBeenCalledTimes(1);
-    });
-
-    it('アンケートを作れない状態では無効化し、既定では表示しない', () => {
-        const { unmount } = render(KeyboardButtonBarWithProvider, { props: { pollAvailable: true, pollDisabled: true } });
-        expect(screen.getByRole('button', { name: 'アンケート' }).hasAttribute('disabled')).toBe(true);
+    it('ファイル添付もアンケートも無効または非表示のときはメニューボタンを制御する', () => {
+        const { unmount } = render(KeyboardButtonBarWithProvider);
+        expect(screen.queryByRole('button', { name: 'その他' })).toBeNull();
+        expect(screen.queryByRole('button', { name: 'アンケート' })).toBeNull();
         unmount();
 
-        render(KeyboardButtonBarWithProvider);
+        const view2 = render(KeyboardButtonBarWithProvider, {
+            props: { pollAvailable: true, pollDisabled: true },
+        });
+        expect(screen.getByRole('button', { name: 'その他' }).hasAttribute('disabled')).toBe(true);
+        view2.unmount();
+
+        const view3 = render(KeyboardButtonBarWithProvider, {
+            props: {
+                hasPostingCapability: true,
+                fileAttachmentAvailable: true,
+                fileAttachmentDisabled: true,
+                pollAvailable: true,
+                pollDisabled: true,
+            },
+        });
+        expect(screen.getByRole('button', { name: 'その他' }).hasAttribute('disabled')).toBe(true);
+        view3.unmount();
+
+        render(KeyboardButtonBarWithProvider, {
+            props: {
+                hasPostingCapability: false,
+                fileAttachmentAvailable: true,
+                pollAvailable: true,
+                pollDisabled: true,
+            },
+        });
+        expect(screen.getByRole('button', { name: 'その他' }).hasAttribute('disabled')).toBe(true);
+    });
+
+    it('ハッシュタグ固定ボタンは無く、右端のその他メニューにファイル添付とアンケートが入る', async () => {
+        const onUploadFile = vi.fn();
+        const onOpenPollDialog = vi.fn();
+        const { container } = render(KeyboardButtonBarWithProvider, {
+            props: {
+                hasPostingCapability: true,
+                fileAttachmentAvailable: true,
+                pollAvailable: true,
+                onUploadFile,
+                onOpenPollDialog,
+            },
+        });
+
+        expect(screen.queryByRole('button', { name: 'ハッシュタグ固定を切り替え' })).toBeNull();
         expect(screen.queryByRole('button', { name: 'アンケート' })).toBeNull();
+
+        const rightButtons = Array.from(
+            container.querySelectorAll('.button-group-right button'),
+        );
+        expect(rightButtons.at(-1)?.getAttribute('aria-label')).toBe('その他');
+
+        const moreButton = screen.getByRole('button', { name: 'その他' });
+        moreButton.click();
+        await tick();
+
+        const items = screen.getAllByRole('menuitem');
+        expect(items.map((item) => item.textContent?.trim())).toEqual([
+            'ファイル添付',
+            'アンケート',
+        ]);
+
+        items[0].click();
+        await tick();
+        expect(onUploadFile).toHaveBeenCalledTimes(1);
+        expect(moreButton.getAttribute('aria-expanded')).toBe('false');
+        expect(screen.queryByRole('menu')?.getAttribute('data-state') ?? 'closed').toBe('closed');
+
+        moreButton.click();
+        await tick();
+        expect(moreButton.getAttribute('aria-expanded')).toBe('true');
+        screen.getByRole('menuitem', { name: 'アンケート' }).click();
+        await tick();
+        expect(onOpenPollDialog).toHaveBeenCalledExactlyOnceWith(moreButton);
+        expect(moreButton.getAttribute('aria-expanded')).toBe('false');
+        expect(screen.queryByRole('menu')?.getAttribute('data-state') ?? 'closed').toBe('closed');
+    });
+
+    it('ファイル添付を選ぶと、メニューを閉じてその他ボタンへフォーカスを戻す', async () => {
+        const onUploadFile = vi.fn();
+        render(KeyboardButtonBarWithProvider, {
+            props: { hasPostingCapability: true, fileAttachmentAvailable: true, onUploadFile },
+        });
+        const moreButton = screen.getByRole('button', { name: 'その他' });
+        moreButton.focus();
+        moreButton.click();
+        await tick();
+        const item = screen.getByRole('menuitem', { name: 'ファイル添付' });
+        item.focus();
+        expect(document.activeElement).toBe(item);
+
+        item.click();
+
+        expect(onUploadFile).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => expect(document.activeElement).toBe(moreButton));
+    });
+
+    it('一部のメニュー項目だけが無効な場合はメニューを開けて該当項目だけを無効化する', async () => {
+        const onUploadFile = vi.fn();
+        const onOpenPollDialog = vi.fn();
+        const view1 = render(KeyboardButtonBarWithProvider, {
+            props: {
+                hasPostingCapability: true,
+                fileAttachmentAvailable: true,
+                fileAttachmentDisabled: true,
+                pollAvailable: true,
+                pollDisabled: false,
+                onUploadFile,
+                onOpenPollDialog,
+            },
+        });
+
+        const more1 = screen.getByRole('button', { name: 'その他' });
+        expect(more1.hasAttribute('disabled')).toBe(false);
+        more1.click();
+        await tick();
+
+        const attachDisabled = screen.getByRole('menuitem', { name: 'ファイル添付' });
+        const pollEnabled = screen.getByRole('menuitem', { name: 'アンケート' });
+        expect(attachDisabled.getAttribute('aria-disabled')).toBe('true');
+        expect(pollEnabled.getAttribute('aria-disabled')).toBe('false');
+        attachDisabled.click();
+        await tick();
+        expect(onUploadFile).not.toHaveBeenCalled();
+        view1.unmount();
+
+        render(KeyboardButtonBarWithProvider, {
+            props: {
+                hasPostingCapability: true,
+                fileAttachmentAvailable: true,
+                fileAttachmentDisabled: false,
+                pollAvailable: true,
+                pollDisabled: true,
+                onUploadFile,
+                onOpenPollDialog,
+            },
+        });
+
+        const more2 = screen.getByRole('button', { name: 'その他' });
+        expect(more2.hasAttribute('disabled')).toBe(false);
+        more2.click();
+        await tick();
+
+        expect(screen.getByRole('menuitem', { name: 'ファイル添付' }).getAttribute('aria-disabled')).toBe('false');
+        const pollDisabled = screen.getByRole('menuitem', { name: 'アンケート' });
+        expect(pollDisabled.getAttribute('aria-disabled')).toBe('true');
+        pollDisabled.click();
+        await tick();
+        expect(onOpenPollDialog).not.toHaveBeenCalled();
+    });
+
+    it('preservePostPressFocus で preventDefault されても mouse / touch の pointer 操作でメニューを開閉できる', async () => {
+        render(KeyboardButtonBarWithProvider, {
+            props: {
+                hasPostingCapability: true,
+                fileAttachmentAvailable: true,
+                pollAvailable: true,
+            },
+        });
+
+        const moreButton = screen.getByRole('button', { name: 'その他' });
+
+        const mouseDown = new Event('pointerdown', {
+            bubbles: true,
+            cancelable: true,
+        });
+        Object.defineProperty(mouseDown, 'pointerType', { value: 'mouse' });
+        Object.defineProperty(mouseDown, 'button', { value: 0 });
+        Object.defineProperty(mouseDown, 'ctrlKey', { value: false });
+        moreButton.dispatchEvent(mouseDown);
+        await tick();
+        expect(mouseDown.defaultPrevented).toBe(true);
+        expect(moreButton.getAttribute('aria-expanded')).toBe('true');
+
+        const touchDown = new Event('pointerdown', {
+            bubbles: true,
+            cancelable: true,
+        });
+        Object.defineProperty(touchDown, 'pointerType', { value: 'touch' });
+        moreButton.dispatchEvent(touchDown);
+        await tick();
+        expect(touchDown.defaultPrevented).toBe(true);
+
+        const touchUp = new Event('pointerup', {
+            bubbles: true,
+            cancelable: true,
+        });
+        Object.defineProperty(touchUp, 'pointerType', { value: 'touch' });
+        moreButton.dispatchEvent(touchUp);
+        await tick();
+        expect(moreButton.getAttribute('aria-expanded')).toBe('false');
     });
 
     it('投稿ボタンは既定で表示され、内部propで投稿surfaceだけを隠せる', () => {

@@ -24,11 +24,13 @@
     interface Props {
         open?: boolean;
         onOpenChange?: (open: boolean) => void;
+        /** 閉じたあとのフォーカスの戻り先。未指定なら開いたときの要素 */
+        returnFocus?: HTMLElement | null;
         /** kind 1068 を発行し、成功したら本文へ引用を挿入する */
         onSubmit?: (draft: PollDraft) => Promise<PostResult | undefined>;
     }
 
-    let { open = $bindable(false), onOpenChange, onSubmit }: Props = $props();
+    let { open = $bindable(false), onOpenChange, returnFocus = null, onSubmit }: Props = $props();
 
     const DURATION_PRESETS = [
         { key: "none", seconds: null },
@@ -123,6 +125,7 @@
     description={$_("poll.description")}
     contentClass="poll-dialog"
     footerVariant="close-button"
+    {returnFocus}
 >
     <div class="poll-dialog-body" data-testid="poll-dialog">
         <h2 class="poll-dialog-heading">{$_("poll.title")}</h2>
