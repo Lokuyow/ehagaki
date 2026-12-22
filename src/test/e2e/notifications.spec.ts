@@ -1309,6 +1309,9 @@ test('unavailable targets retain the incoming notification and offer retry', asy
 });
 
 test('opening notifications clears unread saved beyond the first local page without fetching more', async ({ page }) => {
+    // The next cards render once the list end is within 600px of the viewport. At the default
+    // height the first ten short cards already are, so keep them clear of that distance.
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: 480 });
     const url = 'post-history-dialog-playwright.html?notifications=1';
     await page.goto(url);
     await page.waitForFunction(() => Reflect.has(window, '__NOTIFICATIONS__'));
@@ -1317,11 +1320,14 @@ test('opening notifications clears unread saved beyond the first local page with
     await expect(page.getByRole('dialog').locator('.notification-entry')).toHaveCount(10);
     await expect(page.locator('.notification-badge')).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => (window as any).__NOTIFICATIONS__.unread())).toBe(false);
+    await expect(page.getByRole('dialog').locator('.notification-target-placeholder')).toHaveCount(0);
+    await expect(page.getByRole('dialog').locator('.notification-entry')).toHaveCount(10);
     // Even an older event arriving while the inbox is open must not leave the badge on.
     await page.evaluate(() => (window as any).__NOTIFICATIONS__.addOlder(102));
     await expect.poll(() => page.evaluate(() => (window as any).__NOTIFICATIONS__.unread())).toBe(false);
     expect(await page.evaluate(() => (window as any).__NOTIFICATIONS__.requests()
         .flat().some((filter: { since?: number }) => filter.since === 0))).toBe(false);
+    await expect(page.getByRole('dialog').locator('.notification-entry')).toHaveCount(10);
     await page.locator('.notification-btn').click();
     await page.reload();
     await expect(page.getByRole('button', { name: '通知', exact: true })).toBeVisible();
