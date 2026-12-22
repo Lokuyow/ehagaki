@@ -3,6 +3,8 @@ import { NIP46_DEFAULT_NOSTRCONNECT_RELAYS } from '@ehagaki/nostr-login-core/nip
 import { sanitizeNip46NostrConnectRelays } from '@ehagaki/nostr-login-core/nip46/relayUrls';
 import {
     NIP46_ERROR_MESSAGES,
+    NIP46_LOCAL_RELAY_HINT_OPENINGS,
+    NIP46_NO_REACHABLE_RELAYS_DETAILS,
     NIP46_RELAY_CONNECTION_FAILED_PREFIX,
 } from '@ehagaki/nostr-login-core/nip46ErrorMessages';
 
@@ -228,6 +230,7 @@ const NIP46_NOSTR_CONNECT_ERROR_KEYS = new Map<string, string>([
     [NIP46_ERROR_MESSAGES.finalRelayNoUsable, 'loginDialog.nostrconnect_no_usable_final_relay'],
     [NIP46_ERROR_MESSAGES.finalLocalRelayUnreachable, 'loginDialog.nostrconnect_local_final_relay_unreachable'],
     [NIP46_ERROR_MESSAGES.finalRelayVerificationFailed, 'loginDialog.nostrconnect_final_relay_verification_failed'],
+    ['nip46_connection_failed', 'loginDialog.nostrconnect_connection_failed'],
     ...NIP46_SHARED_ERROR_KEYS,
 ]);
 
@@ -258,24 +261,44 @@ const NIP46_BUNKER_ERROR_KEYS = new Map<string, string>([
 ]);
 
 /**
+ * The details name the relays and what went wrong, so they are kept as they
+ * are. The package's English advice about a local relay is replaced with the
+ * dialog's own text.
+ */
+function resolveNip46BunkerRelayFailureDisplay(details: string): Nip46ErrorDisplay {
+    if (details === NIP46_NO_REACHABLE_RELAYS_DETAILS) {
+        return { kind: 'key', key: 'loginDialog.bunker_no_usable_relays' };
+    }
+    for (const opening of Object.values(NIP46_LOCAL_RELAY_HINT_OPENINGS)) {
+        const hintStart = details.indexOf(`. ${opening}`);
+        if (hintStart >= 0) {
+            return {
+                kind: 'key',
+                key: 'loginDialog.bunker_local_relay_connection_failed',
+                values: { details: details.slice(0, hintStart) },
+            };
+        }
+    }
+    return { kind: 'key', key: 'loginDialog.bunker_relay_connection_failed', values: { details } };
+}
+
+/**
  * Maps a bunker:// login error message to the login dialog's display. Errors
  * the remote signer returns itself pass through as they are.
  */
 export function resolveNip46BunkerErrorDisplay(
     errorMessage: string,
 ): Nip46ErrorDisplay {
+    if (errorMessage === NIP46_ERROR_MESSAGES.nostrConnectCancelled) {
+        return { kind: 'hidden' };
+    }
     const key = NIP46_BUNKER_ERROR_KEYS.get(errorMessage);
     if (key) {
         return { kind: 'key', key };
     }
     const relayFailurePrefix = `${NIP46_RELAY_CONNECTION_FAILED_PREFIX}: `;
     if (errorMessage.startsWith(relayFailurePrefix) && errorMessage.length > relayFailurePrefix.length) {
-        // The details name the relays and what went wrong, so they are kept as they are.
-        return {
-            kind: 'key',
-            key: 'loginDialog.bunker_relay_connection_failed',
-            values: { details: errorMessage.slice(relayFailurePrefix.length) },
-        };
+        return resolveNip46BunkerRelayFailureDisplay(errorMessage.slice(relayFailurePrefix.length));
     }
     return { kind: 'raw', message: errorMessage };
 }

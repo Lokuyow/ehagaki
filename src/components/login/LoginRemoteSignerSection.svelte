@@ -67,7 +67,8 @@
     let lastRequestedNostrConnectSignature = $state<string | null>(null);
     let nostrConnectRelayDrafts = $state<string[]>([""]);
     let bunkerInputEl: HTMLInputElement | null = $state(null);
-    let nip46ErrorMessage = $state("");
+    // Kept untranslated, so the message follows a language switch.
+    let bunkerError = $state<Nip46ErrorDisplay | null>(null);
     let hasCopiedNostrConnectUri = $state(false);
     let showNostrConnectDirectOpenHint = $state(false);
     let isNostrConnectOpeningSigner = $state(false);
@@ -113,7 +114,7 @@
         () => open,
         () => {
             bunkerUrl = "";
-            nip46ErrorMessage = "";
+            bunkerError = null;
             hasCopiedNostrConnectUri = false;
             resetNostrConnectDraftState();
             queueMicrotask(() => {
@@ -208,7 +209,7 @@
 
     function handleBunkerInput(event: Event): void {
         bunkerUrl = (event.currentTarget as HTMLInputElement).value;
-        nip46ErrorMessage = "";
+        bunkerError = null;
         if (bunkerInputEl) {
             bunkerInputEl.setCustomValidity("");
         }
@@ -219,7 +220,7 @@
             return;
         }
         bunkerUrl = "";
-        nip46ErrorMessage = "";
+        bunkerError = null;
         bunkerInputEl?.setCustomValidity("");
         bunkerInputEl?.focus({ preventScroll: true });
     }
@@ -232,32 +233,45 @@
               : display.message;
     }
 
-    function resolveNip46ErrorMessage(errorMessage: string): string {
-        return showNip46ErrorDisplay(resolveNip46BunkerErrorDisplay(errorMessage));
-    }
-
     function resolveNostrConnectErrorMessage(errorMessage: string): string {
         return showNip46ErrorDisplay(resolveNip46NostrConnectErrorDisplay(errorMessage));
     }
 
+    let nip46ErrorMessage = $derived(
+        bunkerError ? showNip46ErrorDisplay(bunkerError) : "",
+    );
+
+    // Also puts the message back on the input after a language or tab switch.
+    $effect(() => {
+        bunkerInputEl?.setCustomValidity(nip46ErrorMessage);
+    });
+
+    function reportBunkerError(error: Nip46ErrorDisplay): void {
+        bunkerError = error;
+        bunkerInputEl?.setCustomValidity(nip46ErrorMessage);
+        bunkerInputEl?.reportValidity();
+    }
+
     async function handleNip46Login() {
         cleanupNostrConnectDirectOpenState();
-        nip46ErrorMessage = "";
+        bunkerError = null;
         if (bunkerInputEl) {
             const trimmed = bunkerInputEl.value.trim();
             bunkerUrl = trimmed;
 
             if (bunkerInputEl.validity.valueMissing) {
-                nip46ErrorMessage = $_("loginDialog.bunker_url_required");
-                bunkerInputEl.setCustomValidity(nip46ErrorMessage);
-                bunkerInputEl.reportValidity();
+                reportBunkerError({
+                    kind: "key",
+                    key: "loginDialog.bunker_url_required",
+                });
                 return;
             }
 
             if (!BUNKER_REGEX.test(trimmed)) {
-                nip46ErrorMessage = $_("loginDialog.bunker_invalid");
-                bunkerInputEl.setCustomValidity(nip46ErrorMessage);
-                bunkerInputEl.reportValidity();
+                reportBunkerError({
+                    kind: "key",
+                    key: "loginDialog.bunker_invalid",
+                });
                 return;
             }
 
@@ -267,14 +281,11 @@
         const trimmed = bunkerUrl.trim();
         const errorMsg = await onNip46Login?.(trimmed);
         if (errorMsg && bunkerInputEl) {
-            const localizedMessage = resolveNip46ErrorMessage(errorMsg);
-            nip46ErrorMessage = localizedMessage;
-            bunkerInputEl.setCustomValidity(localizedMessage);
-            bunkerInputEl.reportValidity();
+            reportBunkerError(resolveNip46BunkerErrorDisplay(errorMsg));
             return;
         }
 
-        nip46ErrorMessage = "";
+        bunkerError = null;
     }
 
     function selectRemoteSignerTab(tab: RemoteSignerTab) {

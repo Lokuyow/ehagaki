@@ -117,3 +117,52 @@ describe('createNip46AuthFlowController', () => {
         expect(state.setPendingAuthSession).toHaveBeenLastCalledWith(null);
     });
 });
+
+describe('nostrconnect の失敗の表示', () => {
+    function createController(overrides: Record<string, unknown>) {
+        const state = {
+            setPendingAuthSession: vi.fn(),
+            setHasPendingAuthSession: vi.fn(),
+            setConnectionUri: vi.fn(),
+            setHandshakeStarted: vi.fn(),
+            setLoading: vi.fn(),
+            setErrorMessage: vi.fn(),
+        };
+        const controller = createNip46AuthFlowController({
+            startNip46NostrConnect: vi.fn(),
+            finalizeNip46Authentication: vi.fn(),
+            onAuthenticated: vi.fn(),
+            saveLastUsedRelayCandidates: vi.fn(),
+            console: { error: vi.fn() },
+            state,
+            ...overrides,
+        });
+        return { controller, state };
+    }
+
+    it('ログインの確定に失敗したら、エラーを表示する', async () => {
+        const pending = createPendingSession();
+        const onAuthenticated = vi.fn();
+        const { controller, state } = createController({
+            startNip46NostrConnect: vi.fn().mockResolvedValue(pending.session),
+            finalizeNip46Authentication: vi.fn().mockResolvedValue({ success: false, error: 'nip46_connection_failed' }),
+            onAuthenticated,
+        });
+
+        await controller.handleNostrConnectStart(['wss://relay.example.com']);
+        pending.completion.resolve({ success: true, pubkeyHex: 'pubkey-1' });
+
+        await vi.waitFor(() => expect(state.setErrorMessage).toHaveBeenLastCalledWith('nip46_connection_failed'));
+        expect(onAuthenticated).not.toHaveBeenCalled();
+    });
+
+    it('Error でない値で開始に失敗したら、翻訳できる値を渡す', async () => {
+        const { controller, state } = createController({
+            startNip46NostrConnect: vi.fn().mockRejectedValue('boom'),
+        });
+
+        await controller.handleNostrConnectStart(['wss://relay.example.com']);
+
+        expect(state.setErrorMessage).toHaveBeenLastCalledWith('nip46_connection_failed');
+    });
+});

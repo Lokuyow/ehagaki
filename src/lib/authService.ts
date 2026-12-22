@@ -1042,7 +1042,7 @@ export class AuthService {
     async authenticateWithNip46(bunkerUrl: string): Promise<AuthResult> {
         try {
             const pubkeyHex = await this.runtime.nip46Svc.connect(bunkerUrl);
-            return this.finalizeNip46Authentication(pubkeyHex);
+            return await this.finalizeNip46Authentication(pubkeyHex);
         } catch (error) {
             this.runtime.console.error('NIP-46認証エラー', {
                 stage: 'bunker-connect',
@@ -1273,16 +1273,47 @@ export class AuthService {
     async finalizeNip46Authentication(
         pubkeyHex: string,
     ): Promise<AuthResult> {
-        // Credential, then account record, then runtime state.
-        this.runtime.nip46Svc.saveSession(this.runtime.localStorage, pubkeyHex);
-        const previousType = this.recordAccount(pubkeyHex, 'nip46');
-        applyPublicKeyAuth('nip46', pubkeyHex, {
-            setNip07AuthFn: this.runtime.setNip07AuthFn,
-            setNip46AuthFn: this.runtime.setNip46AuthFn,
-            setParentClientAuthFn: this.runtime.setParentClientAuthFn,
-        });
+        let previousType: StoredAccount['type'] | null;
+        try {
+            // Credential, then account record, then runtime state.
+            this.runtime.nip46Svc.saveSession(this.runtime.localStorage, pubkeyHex);
+            previousType = this.recordAccount(pubkeyHex, 'nip46');
+            applyPublicKeyAuth('nip46', pubkeyHex, {
+                setNip07AuthFn: this.runtime.setNip07AuthFn,
+                setNip46AuthFn: this.runtime.setNip46AuthFn,
+                setParentClientAuthFn: this.runtime.setParentClientAuthFn,
+            });
+        } catch {
+            this.runtime.console.error('NIP-46認証の確定に失敗しました', {
+                stage: 'commit',
+                reason: 'unexpected',
+            });
+            await this.discardUnfinishedNip46Login(pubkeyHex);
+            return { success: false, error: 'nip46_connection_failed' };
+        }
+
         await this.cleanupReplacedAuthData(pubkeyHex, previousType, 'nip46');
         return { success: true, pubkeyHex };
+    }
+
+    /**
+     * Closes the connection of a NIP-46 login that could not be completed. Its
+     * saved session is removed unless the account is recorded as NIP-46, which
+     * still needs one to restore from.
+     */
+    private async discardUnfinishedNip46Login(pubkeyHex: string): Promise<void> {
+        try {
+            await this.runtime.nip46Svc.disconnect();
+            if (this.accountManager?.getAccountType(pubkeyHex) !== 'nip46') {
+                this.runtime.nip46Svc.clearSavedSession(this.runtime.localStorage, pubkeyHex);
+            }
+        } catch {
+            this.runtime.console.error('認証方式固有データの削除に失敗しました', {
+                stage: 'commit',
+                target: 'nip46-session',
+                reason: 'unexpected',
+            });
+        }
     }
 
     /** Records the account as active and returns the auth type it replaces. */

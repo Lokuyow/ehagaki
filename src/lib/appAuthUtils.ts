@@ -149,7 +149,7 @@ export async function runNip46Login(
                 stage: 'result',
                 reason: 'unexpected',
             });
-            return result.error ?? 'NIP-46 authentication failed';
+            return result.error ?? 'nip46_connection_failed';
         }
 
         await handleSuccessfulAuthResult(result, deps.handlePostAuth);
@@ -159,7 +159,9 @@ export async function runNip46Login(
             stage: 'request',
             reason: 'unexpected',
         });
-        return error instanceof Error ? error.message : 'NIP-46 login failed';
+        // Not the signer's answer (that comes back as a result), so its
+        // internal English message is not for the dialog.
+        return 'nip46_connection_failed';
     } finally {
         deps.setLoading(false);
     }

@@ -252,3 +252,48 @@ describe('resolveNip46BunkerErrorDisplay', () => {
             .toEqual({ kind: 'raw', message: 'permission denied' });
     });
 });
+
+describe('NIP-46 の内部の値と取り消し・リレーの失敗の表示', () => {
+    it('bunker の接続の取り消しは表示しない', async () => {
+        const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
+        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+
+        expect(resolveNip46BunkerErrorDisplay(NIP46_ERROR_MESSAGES.nostrConnectCancelled))
+            .toEqual({ kind: 'hidden' });
+    });
+
+    it('nostrconnect の nip46_connection_failed は接続の失敗の文にする', async () => {
+        const { resolveNip46NostrConnectErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
+
+        expect(resolveNip46NostrConnectErrorDisplay('nip46_connection_failed'))
+            .toEqual({ kind: 'key', key: 'loginDialog.nostrconnect_connection_failed' });
+    });
+
+    it('bunker URL に使えるリレーがないときは、接続の失敗と分ける', async () => {
+        const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
+        const { formatNip46RelayConnectionFailure } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+
+        expect(resolveNip46BunkerErrorDisplay(formatNip46RelayConnectionFailure('no reachable relays')))
+            .toEqual({ kind: 'key', key: 'loginDialog.bunker_no_usable_relays' });
+    });
+
+    it.each([false, true])('この端末のリレーの失敗は、英語の案内文を詳細に入れない（iframe: %s）', async (inIframe) => {
+        const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
+        const { formatNip46RelayConnectionFailure } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const { getRelayConnectionFailureHint } = await import('@ehagaki/nostr-login-core/nip46/relayUrls');
+        if (inIframe) vi.stubGlobal('window', { self: {}, top: {} });
+        try {
+            const hint = getRelayConnectionFailureHint(['ws://127.0.0.1:4869/']);
+
+            expect(resolveNip46BunkerErrorDisplay(
+                formatNip46RelayConnectionFailure(`ws://127.0.0.1:4869/: refused. ${hint}`),
+            )).toEqual({
+                kind: 'key',
+                key: 'loginDialog.bunker_local_relay_connection_failed',
+                values: { details: 'ws://127.0.0.1:4869/: refused' },
+            });
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+});

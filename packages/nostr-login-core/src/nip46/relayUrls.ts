@@ -2,6 +2,7 @@
  * NIP-46 relay URL rules: which relays a session may use, and hints for
  * local (loopback) relays that cannot be reached, for example from an iframe.
  */
+import { NIP46_LOCAL_RELAY_HINT_OPENINGS } from '../nip46ErrorMessages';
 import type { Nip46RelayResolution } from './types';
 import { normalizeExternalRelayUrl } from '../relayUrl';
 import { isLoopbackHostname } from '../loopbackHost';
@@ -64,10 +65,10 @@ export function getIframeLoopbackPermissionHint(): string | null {
 
     const blockedFeatures = getBlockedLocalNetworkPermissionFeatures();
     if (blockedFeatures.length > 0) {
-        return `This page is running inside an iframe and the browser reports that ${blockedFeatures.join(', ')} is not delegated to that frame. Add allow="${LOCAL_NETWORK_IFRAME_ALLOW_VALUE}" to the parent iframe and reload.`;
+        return `${NIP46_LOCAL_RELAY_HINT_OPENINGS.iframe} and the browser reports that ${blockedFeatures.join(', ')} is not delegated to that frame. Add allow="${LOCAL_NETWORK_IFRAME_ALLOW_VALUE}" to the parent iframe and reload.`;
     }
 
-    return `This page is running inside an iframe. On Chrome-based browsers, local ws://127.0.0.1 relays may require the parent iframe to delegate local/loopback network access. Add allow="${LOCAL_NETWORK_IFRAME_ALLOW_VALUE}" to the parent iframe and reload.`;
+    return `${NIP46_LOCAL_RELAY_HINT_OPENINGS.iframe}. On Chrome-based browsers, local ws://127.0.0.1 relays may require the parent iframe to delegate local/loopback network access. Add allow="${LOCAL_NETWORK_IFRAME_ALLOW_VALUE}" to the parent iframe and reload.`;
 }
 
 export { normalizeIpHostname } from '../loopbackHost';
@@ -97,7 +98,7 @@ export function getRelayConnectionFailureHint(relays: string[]): string | null {
                 return `${iframeHint} ${localRelayHint}`;
             }
 
-            return `The browser is attempting the local ws:// relay, but the connection is being refused. ${localRelayHint}`;
+            return `${NIP46_LOCAL_RELAY_HINT_OPENINGS.standalone}, but the connection is being refused. ${localRelayHint}`;
         }
     }
 

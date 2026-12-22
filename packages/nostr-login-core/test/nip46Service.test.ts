@@ -733,6 +733,17 @@ describe('Nip46Service', () => {
             expect(service.isConnected()).toBe(false);
         });
 
+        it('connect に応答がないときは、ほかのパラメーターの形を試さずに timeout で終える', async () => {
+            const sendRequest = vi.fn().mockImplementation(() => new Promise(() => { /* never resolves */ }));
+            const { parseBunkerInput, BunkerSigner } = await import('nostr-tools/nip46');
+            const mockBp = { pubkey: 'a'.repeat(64), relays: ['wss://relay.example.com'], secret: 'with space' };
+            (parseBunkerInput as any).mockResolvedValue(mockBp);
+            (BunkerSigner.fromBunker as any).mockReturnValue({ sendRequest, bp: mockBp, close: vi.fn() });
+
+            await expect(service.connect(`bunker://${mockBp.pubkey}`, 20)).rejects.toMatchObject({ code: 'timeout' });
+            expect(sendRequest).toHaveBeenCalledOnce();
+        });
+
         it('リレー接続失敗時にRelay connection failedエラー', async () => {
             const { parseBunkerInput } = await import('nostr-tools/nip46');
 
@@ -3185,7 +3196,7 @@ describe('Nip46Service', () => {
             options.onauth('https://secret.example/auth');
 
             await expect(reconnect).rejects.toThrow(
-                'Remote signer requested authentication during automatic identity verification',
+                'Remote signer requested authentication, which is not supported here',
             );
             expect(candidate.close).toHaveBeenCalledOnce();
             expect(service.getSigner()).toBeNull();
