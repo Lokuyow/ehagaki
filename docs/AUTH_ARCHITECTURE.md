@@ -197,15 +197,15 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ### 署名者と方式ごとの部品
 
-7. **Nosskey の署名者がセッションを確かめない**：`providers.nosskey(auth, isActive)` の `isActive` だけでは、ログアウトや切り替えのあとの署名を止められない。eHagaki と最小クライアントは `isSameAuthSession(session.value, auth)` を足している。パッケージの側で確かめてもよい。
-8. **NIP-07 の部品の形**
-   - `Nip07Host` が「弱い型」：プロパティがすべて省略可能なので、`Window` に `nostr` を宣言していないクライアントが `window` を渡すと TypeScript が TS2559 で拒む。
-   - `Nip07AuthService` に `getPublicKey` がない：署名者として渡すと `bindSigner` がセッションの公開鍵で補う。動くが、拡張機能の公開鍵を確かめる機会がない。
-   - `providers.nip07` との関係：eHagaki は `appNostrAuth.ts` で `() => window.nostr` を渡し、最小クライアントは `Nip07AuthService` を渡した。どちらを渡すべきかが決まっていない。
-   - `Nip07AuthResult` を、成功と失敗で形の違う型（判別可能な共用体）にする。
-   - `waitForExtension` が見つけた拡張機能も `isNip07Extension` で確かめる。
-9. **NIP-49 の解除の入口が 2 つある**：`Nip49Codec.decrypt` と `decryptNcryptsec`（形式の確認と scrypt のコストの上限つき）。保存した値を解くなら後者を使うべきだが、名前からはわかりにくい。`keySecurityByte` もどれを選ぶべきか使う側にはわからない。
-10. **Nosskey の `iframeUrl` を確かめない**：`createNosskeyService` の `iframeUrl` は、信頼できる Nosskey のオリジン（https）だけを渡すよう JSDoc と README に書いているだけで、URL を検証していない。iframe はページのパスキーを使えるので、https でないものなどを拒んでもよい（#739 のレビューのメモ）。
+7. ~~**Nosskey の署名者がセッションを確かめない**~~：直した。`resolveSessionSigner` は、Nosskey の署名者に渡す `isActive` で、`getCurrentAuth` の今のセッションが始めたときと同じか（ログイン中か、方式、公開鍵、Nosskey の世代）も確かめる。ログアウトや切り替えのあとに待っていた署名は、パッケージの側で止まる。eHagaki（`nosskeySignerForSession`）とセッション管理の層が自分でしている `isSameAuthSession` の確認は、そのまま残している。
+8. ~~**NIP-07 の部品の形**~~：直した。
+   - `Nip07Host` は `object` にした。`nostr` を宣言していない `window` もそのまま渡せる。
+   - `Nip07AuthService` に `getPublicKey` を足した。`authenticate` と同じく 64 文字の 16 進数かを確かめて小文字で返し、そうでなければ投げる。署名者として渡すと、`NostrAuthService` が署名者の公開鍵をセッションの公開鍵と比べられる。
+   - `providers.nip07` には、拡張機能そのもの（`window.nostr`）でも `Nip07AuthService` でもよい。公開鍵を確かめる後者を勧める（README）。セッション管理の層は `Nip07AuthService` を渡し、`Nip07Port` に `getPublicKey` を足した。eHagaki は今までどおり `window.nostr` を渡す。
+   - `Nip07AuthResult` は、成功（`pubkeyHex`、`pubkeyData`）と失敗（`error`。`Nip07AuthError`）で形の違う型にした。
+   - `waitForExtension` が見つけたものも `isNip07Extension` で確かめ、形が違えば見つからなかったとする。
+9. ~~**NIP-49 の解除の入口が 2 つある**~~：直した。`Nip49Codec.decrypt` は codec を作る側が実装するもので、保存した値を解くときは `decryptNcryptsec` を使う、と JSDoc と README に書いた。同梱の `createInlineNip49Codec` の `decrypt` も、コストが上限（`NIP49_MAX_LOG_N`。`maxLogN` で変えられる）を超える値を scrypt の前に拒む。どちらから解いても、重すぎる値は scrypt に届かない。eHagaki は前から `decryptNcryptsec` を同じ上限で使っているので、変わらない。`keySecurityByte` は、`NIP49_KEY_SECURITY_BYTE_SECURE`（0x01）と `_UNKNOWN`（0x02）の定数と、どれを選ぶかの説明を足した。引数は今までどおり必須。
+10. ~~**Nosskey の `iframeUrl` を確かめない**~~：直した。既定のクライアントを使うとき、`createNosskeyService` は `iframeUrl` が `https:` でなければ `TypeError` で止まる。開発用に、この端末（`localhost` とそのサブドメイン、127.0.0.0/8、`::1`）の `http:` は許す。ユーザー名やパスワードを含む URL も拒む。自分の `createClient` を渡すときは、`iframeUrl` は使わないので確かめない。eHagaki は既定の `https://nosskey.app/#/iframe` を使う。
 
 ### NIP-46
 

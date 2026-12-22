@@ -7,12 +7,23 @@ export const NIP49_ENCRYPT_LOG_N = 16;
  */
 export const NIP49_MAX_LOG_N = 18;
 
-/**
- * NIP-49 key security byte for a key known to have been handled insecurely.
- * eHagaki never generates keys: every key it encrypts was pasted or stored as
- * plain nsec first.
+/*
+ * NIP-49 key security byte: what the encrypting client knows about how the key
+ * was handled before. Pick by what the client did with the key:
+ * - INSECURE (0x00): the key was ever shown, pasted, saved or sent as a plain
+ *   nsec. Choose this for a key a user typed or pasted in, or one stored in
+ *   the clear before (eHagaki: every key it encrypts).
+ * - SECURE (0x01): the key never existed unencrypted outside this client's
+ *   memory, for example one generated here and encrypted at once.
+ * - UNKNOWN (0x02): the client cannot tell.
+ * When re-encrypting an ncryptsec, keep its byte (`readNcryptsecParams`).
  */
+/** The key was handled insecurely: shown, pasted or stored as a plain nsec. */
 export const NIP49_KEY_SECURITY_BYTE_INSECURE = 0x00;
+/** The key never existed unencrypted outside this client's memory. */
+export const NIP49_KEY_SECURITY_BYTE_SECURE = 0x01;
+/** The client does not know how the key was handled. */
+export const NIP49_KEY_SECURITY_BYTE_UNKNOWN = 0x02;
 
 export const NIP49_MIN_PASSWORD_LENGTH = 8;
 
@@ -35,9 +46,15 @@ export interface Nip49EncryptOptions {
  * Encrypts and decrypts NIP-49 `ncryptsec` keys. scrypt is slow on purpose, so
  * implementations should run it off the UI thread. Failures reject with a
  * {@link Nip49Error}.
+ *
+ * This is what a codec implements (`createInlineNip49Codec`, or a worker
+ * around it). To unlock a saved or pasted ncryptsec, call
+ * {@link decryptNcryptsec} with the codec rather than `decrypt`: it checks
+ * the format and refuses a cost that could exhaust memory before scrypt runs.
  */
 export interface Nip49Codec {
     encrypt(secretKey: Uint8Array, password: string, options: Nip49EncryptOptions): Promise<string>;
+    /** For implementations and {@link decryptNcryptsec}; callers use {@link decryptNcryptsec}. */
     decrypt(ncryptsec: string, password: string): Promise<Uint8Array>;
 }
 
@@ -138,7 +155,9 @@ export function readNcryptsecParams(
 
 /**
  * Decrypts an ncryptsec after checking its format and refusing a cost above
- * `maxLogN`, so a hostile or oversized value never reaches scrypt.
+ * `maxLogN`, so a hostile or oversized value never reaches scrypt. This is
+ * the way to unlock an ncryptsec; the codec may apply its own limit too
+ * (`createInlineNip49Codec` refuses above `NIP49_MAX_LOG_N` by default).
  */
 export async function decryptNcryptsec(
     codec: Nip49Codec,
@@ -160,8 +179,13 @@ export async function decryptNcryptsec(
  * A codec that runs nostr-tools' NIP-49 on the calling thread. scrypt blocks
  * that thread for about a second at the default cost, so the app runs this
  * inside a worker and uses it directly only where workers are unavailable.
+ *
+ * Its `decrypt` refuses a malformed value and a cost above `maxLogN` (default
+ * `NIP49_MAX_LOG_N`) itself, so a direct call is as safe as
+ * {@link decryptNcryptsec}.
  */
-export function createInlineNip49Codec(): Nip49Codec {
+export function createInlineNip49Codec(options: { maxLogN?: number } = {}): Nip49Codec {
+    const maxLogN = options.maxLogN ?? NIP49_MAX_LOG_N;
     // scrypt is large, so it loads only when a key is encrypted or decrypted.
     const loadNip49 = () => import('nostr-tools/nip49').catch(() => {
         throw new Nip49Error('codec-failed');
@@ -176,7 +200,9 @@ export function createInlineNip49Codec(): Nip49Codec {
             }
         },
         async decrypt(ncryptsec, password) {
-            if (!readNcryptsecParams(ncryptsec)) throw new Nip49Error('invalid-ncryptsec');
+            const params = readNcryptsecParams(ncryptsec);
+            if (!params) throw new Nip49Error('invalid-ncryptsec');
+            if (params.logN > maxLogN) throw new Nip49Error('cost-too-high');
             // A failed load is not a wrong password, so it is outside the try.
             const { decrypt } = await loadNip49();
             try {

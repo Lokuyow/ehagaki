@@ -3,6 +3,7 @@ import type { NosskeyIframeClient } from "nosskey-iframe";
 import { isLowerHex64 } from "../hex";
 import { validateSignedEventResult } from "../signedEventResult";
 import type { LoginLogger } from "../logger";
+import { isLoopbackRelayHostname } from "../nip46/relayUrls";
 import { NosskeyError, type NosskeyErrorCode } from "./nosskeyErrors";
 
 /** The part of the nosskey-iframe client the service uses. */
@@ -52,7 +53,9 @@ export interface NosskeyServiceOptions {
      * The approval page for the default client. Default: `NOSSKEY_IFRAME_URL`.
      * The iframe may use the page's passkeys (WebAuthn), so pass only a
      * Nosskey origin you trust (`https:`, or localhost while developing),
-     * never a URL a user typed.
+     * never a URL a user typed. Anything else that is not `https:` (apart
+     * from `http:` on localhost), or a URL with a user name or password,
+     * makes `createNosskeyService` throw a `TypeError`.
      */
     iframeUrl?: string;
     /** The approval appeared or went away; a host can block its own dialogs meanwhile. */
@@ -121,6 +124,29 @@ function normalizeError(
     return new NosskeyError("connection");
 }
 
+/**
+ * The approval page may use the page's passkeys, so the default client embeds
+ * only an `https:` page, or `http:` on this device (localhost, 127.0.0.0/8,
+ * ::1) while developing, and never a URL with a user name or password.
+ * Whether the origin is a Nosskey one you trust is still the caller's call.
+ */
+function checkIframeUrl(iframeUrl: string): string {
+    let url: URL;
+    try {
+        url = new URL(iframeUrl);
+    } catch {
+        throw new TypeError("createNosskeyService: iframeUrl must be an absolute URL");
+    }
+    const isLocal = url.protocol === "http:" && isLoopbackRelayHostname(url.hostname);
+    if (url.protocol !== "https:" && !isLocal) {
+        throw new TypeError("createNosskeyService: iframeUrl must use https: (or http: on localhost)");
+    }
+    if (url.username || url.password) {
+        throw new TypeError("createNosskeyService: iframeUrl must not contain a user name or password");
+    }
+    return iframeUrl;
+}
+
 function readGlobalEnvironment(): NosskeyEnvironment {
     const scope = globalThis as typeof globalThis & { PublicKeyCredential?: unknown };
     return {
@@ -157,7 +183,7 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
         logger = globalThis.console,
     } = options;
     const createClient = options.createClient
-        ?? createHostedClientFactory(isAvailable, options.environment, options.iframeUrl ?? NOSSKEY_IFRAME_URL);
+        ?? createHostedClientFactory(isAvailable, options.environment, checkIframeUrl(options.iframeUrl ?? NOSSKEY_IFRAME_URL));
     // A fixed theme is known from the start; a function is read when the iframe starts.
     let state: Readonly<NosskeyServiceState> = {
         visible: false,

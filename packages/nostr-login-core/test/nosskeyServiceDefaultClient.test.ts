@@ -88,6 +88,33 @@ describe("default Nosskey client", () => {
     });
 
     it.each([
+        "http://localhost:5173/#/iframe",
+        "http://127.0.0.1:5173/#/iframe",
+        "http://[::1]:5173/#/iframe",
+        "http://nosskey.localhost/#/iframe",
+    ])("accepts http on this device while developing (%s)", (iframeUrl) => {
+        expect(() => createNosskeyService({ environment: supported, iframeUrl })).not.toThrow();
+    });
+
+    it.each([
+        ["http on another host", "http://nosskey.example/#/iframe"],
+        ["a look-alike of localhost", "http://localhost.evil.example/#/iframe"],
+        ["another scheme", "javascript:alert(1)"],
+        ["a data URL", "data:text/html,<p>x</p>"],
+        ["a relative URL", "/#/iframe"],
+        ["a user name", "https://user@nosskey.example/#/iframe"],
+        ["a password", "https://user:secret@nosskey.example/#/iframe"],
+    ])("refuses an approval page with %s", (_label, iframeUrl) => {
+        expect(() => createNosskeyService({ environment: supported, iframeUrl })).toThrow(TypeError);
+        expect(NosskeyIframeClient).not.toHaveBeenCalled();
+    });
+
+    it("leaves iframeUrl to a client of its own", () => {
+        const createClient = vi.fn();
+        expect(() => createNosskeyService({ createClient, iframeUrl: "http://nosskey.example/" })).not.toThrow();
+    });
+
+    it.each([
         ["Nosskey is not offered here", { isAvailable: () => false, environment: supported }],
         ["the page is not a secure context", { environment: { ...supported, isSecureContext: false } }],
         ["the browser has no PublicKeyCredential", { environment: { ...supported, publicKeyCredential: undefined } }],

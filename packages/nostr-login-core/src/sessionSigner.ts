@@ -14,6 +14,8 @@ import type { SessionAuthSnapshot } from "./session";
  * - NIP-46 waits for the provider, then re-checks that the same NIP-46 session
  *   is still current.
  * - Parent-client, Nosskey and stored-key logins use their provider's signer.
+ *   The Nosskey provider gets an `isActive` that is also false once the live
+ *   session is no longer the one the operation started with.
  *
  * Only a provider that returns a promise (the NIP-46 remote signer lookup)
  * makes the result a promise. Every other login resolves synchronously, so a
@@ -72,8 +74,11 @@ export interface ResolveSessionSignerParams {
     auth: SessionAuthSnapshot;
     /** The session pubkey the signer must belong to. */
     pubkey: string;
-    /** Reads the live auth state for the NIP-46 re-check after awaiting. */
-    getCurrentAuth: () => Pick<SessionAuthSnapshot, "isAuthenticated" | "type" | "pubkey">;
+    /**
+     * Reads the live auth state: for the NIP-46 re-check after awaiting, and
+     * for the Nosskey signer, which checks it before each request.
+     */
+    getCurrentAuth: () => Pick<SessionAuthSnapshot, "isAuthenticated" | "type" | "pubkey" | "nosskeySessionGeneration">;
     /** Extra liveness condition handed to signers that check it per request. */
     isActive?: () => boolean;
     providers: SessionSignerProviders;
@@ -134,13 +139,24 @@ export function resolveSessionSigner(
                 "parent_client_signer_not_available",
             );
 
-        case "nosskey":
+        case "nosskey": {
+            // The Nosskey signer asks `isActive` before each request, so a
+            // logout or an account switch stops a signature still waiting.
+            const isSameNosskeySession = () => {
+                const current = params.getCurrentAuth();
+                return current.isAuthenticated
+                    && current.type === "nosskey"
+                    && current.pubkey === pubkey
+                    && (auth.nosskeySessionGeneration === undefined
+                        || current.nosskeySessionGeneration === auth.nosskeySessionGeneration);
+            };
             return bindSigner(
-                providers.nosskey?.(auth, isActive),
+                providers.nosskey?.(auth, () => isSameNosskeySession() && isActive()),
                 "nosskey",
                 pubkey,
                 "nosskey_signer_not_available",
             );
+        }
 
         case "nsec": {
             const secretKey = providers.getSecretKey?.(pubkey);

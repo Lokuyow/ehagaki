@@ -3,9 +3,9 @@ import { waitNostr } from "nip07-awaiter";
 import { isHex64 } from "./hex";
 import type { LoginLogger } from "./logger";
 import { createPublicKeyFormats } from "./keys";
-import type { Nip07AuthResult, Nip07Extension, Nip07Host } from "./nip07Types";
+import type { Nip07AuthError, Nip07AuthResult, Nip07Extension, Nip07Host } from "./nip07Types";
 
-export type { Nip07AuthResult, Nip07Extension, Nip07Host } from "./nip07Types";
+export type { Nip07AuthError, Nip07AuthResult, Nip07Extension, Nip07Host } from "./nip07Types";
 
 // --- NIP-07（ブラウザ拡張機能）認証サービス ---
 
@@ -26,7 +26,7 @@ export class Nip07AuthService {
     ) => Promise<Nip07Extension | undefined>;
 
     constructor(
-        private windowObj: Nip07Host = globalThis as Nip07Host,
+        private windowObj: Nip07Host = globalThis,
         private logger: Pick<LoginLogger, "error"> = globalThis.console,
         waitNostrFn?: (
             timeout: number,
@@ -42,7 +42,7 @@ export class Nip07AuthService {
      * windowObj.nostrが有効なNIP-07インターフェースを持つか確認し、持つなら返す
      */
     private getValidNostr(): Nip07Extension | null {
-        const nostr: unknown = this.windowObj.nostr;
+        const nostr: unknown = (this.windowObj as { nostr?: unknown }).nostr;
         return isNip07Extension(nostr) ? nostr : null;
     }
 
@@ -65,7 +65,7 @@ export class Nip07AuthService {
     ): Promise<boolean> {
         if (this.isAvailable()) return true;
 
-        let nostr: Nip07Extension | undefined;
+        let nostr: unknown;
         try {
             nostr = options.signal
                 ? await this.waitNostrFn(maxWaitMs, options)
@@ -73,7 +73,8 @@ export class Nip07AuthService {
         } catch {
             return false;
         }
-        if (nostr) {
+        // What the wait found is checked like the extension found at construction.
+        if (isNip07Extension(nostr)) {
             this.capturedNostr = nostr;
             return true;
         }
@@ -91,36 +92,11 @@ export class Nip07AuthService {
             return { success: false, error: 'nip07_not_available' };
         }
 
-        let timeoutId: ReturnType<typeof setTimeout> | undefined;
-
         try {
-            const readPromise = Promise.resolve().then(
-                () => nostr.getPublicKey(),
-            );
-            const timeoutMs = options.timeoutMs;
-            const rawPubkey: unknown = typeof timeoutMs === 'number' && timeoutMs > 0
-                ? await Promise.race([
-                    readPromise,
-                    new Promise<never>((_, reject) => {
-                        timeoutId = setTimeout(() => {
-                            reject(new Error('nip07_identity_read_timeout'));
-                        }, timeoutMs);
-                    }),
-                ])
-                : await readPromise;
-
-            if (!rawPubkey) {
-                return { success: false, error: 'nip07_no_pubkey' };
-            }
-            // The extension is outside our trust boundary: only a 64-hex key
-            // may become an account identity.
-            if (!isHex64(rawPubkey)) {
-                return { success: false, error: 'nip07_invalid_pubkey' };
-            }
-            const pubkeyHex = rawPubkey.toLowerCase();
-
+            const read = await readPubkey(nostr, options.timeoutMs);
+            if (!read.ok) return { success: false, error: read.error };
+            const pubkeyHex = read.pubkeyHex;
             const { npub, nprofile } = createPublicKeyFormats(pubkeyHex);
-
             return {
                 success: true,
                 pubkeyHex,
@@ -131,11 +107,22 @@ export class Nip07AuthService {
                 this.logger.error('NIP-07 authentication failed:', error);
             }
             return { success: false, error: 'nip07_auth_error' };
-        } finally {
-            if (timeoutId !== undefined) {
-                clearTimeout(timeoutId);
-            }
         }
+    }
+
+    /**
+     * The extension's public key, checked as {@link authenticate} checks it
+     * (64 hex characters, returned in lowercase). As a session signer, this
+     * lets the caller compare the extension's account with the session's.
+     * Throws when there is no extension, it gives no key or the key is not
+     * 64 hex characters.
+     */
+    async getPublicKey(): Promise<string> {
+        const nostr = this.capturedNostr;
+        if (!nostr) throw new Error('nip07_not_available');
+        const read = await readPubkey(nostr);
+        if (!read.ok) throw new Error(read.error);
+        return read.pubkeyHex;
     }
 
     /**
@@ -157,4 +144,34 @@ function isNip07Extension(value: unknown): value is Nip07Extension {
         && typeof value.getPublicKey === "function"
         && "signEvent" in value
         && typeof value.signEvent === "function";
+}
+
+/**
+ * Reads the extension's public key, within `timeoutMs` when it is positive.
+ * The extension is outside our trust boundary: only a 64-hex key may become an
+ * account identity. Throws what the extension throws, or on the timeout.
+ */
+async function readPubkey(
+    nostr: Nip07Extension,
+    timeoutMs?: number,
+): Promise<{ ok: true; pubkeyHex: string } | { ok: false; error: Exclude<Nip07AuthError, 'nip07_not_available' | 'nip07_auth_error'> }> {
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+        const readPromise = Promise.resolve().then(() => nostr.getPublicKey());
+        const rawPubkey: unknown = typeof timeoutMs === 'number' && timeoutMs > 0
+            ? await Promise.race([
+                readPromise,
+                new Promise<never>((_, reject) => {
+                    timeoutId = setTimeout(() => {
+                        reject(new Error('nip07_identity_read_timeout'));
+                    }, timeoutMs);
+                }),
+            ])
+            : await readPromise;
+        if (!rawPubkey) return { ok: false, error: 'nip07_no_pubkey' };
+        if (!isHex64(rawPubkey)) return { ok: false, error: 'nip07_invalid_pubkey' };
+        return { ok: true, pubkeyHex: rawPubkey.toLowerCase() };
+    } finally {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+    }
 }
