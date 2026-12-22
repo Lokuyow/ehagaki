@@ -602,8 +602,11 @@ export class Nip46Runtime {
                         connectError = null;
                     } catch (error) {
                         // A signer that refuses get_public_key may still sign; read the key from a kind 1
-                        // probe, but only when the client asked for kind 1 signing.
-                        if (isNoPermissionError(error) && this.permissions.includes('sign_event:1')) {
+                        // probe, but only when the client asked for kind 1 signing (or any kind).
+                        if (
+                            isNoPermissionError(error)
+                            && (this.permissions.includes('sign_event:1') || this.permissions.includes('sign_event'))
+                        ) {
                             const signedProbe = await withTimeout(
                                 Promise.race([
                                     candidateBunkerSigner.signEvent({

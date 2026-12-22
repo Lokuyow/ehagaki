@@ -55,8 +55,8 @@ export type Nip46ErrorCode =
     | 'identity_invalid'
     /** The signer returned another account's public key than the saved session's. */
     | 'identity_mismatch'
-    /** The signer asked for authentication while a saved session was being checked without the user. */
-    | 'identity_auth_challenge'
+    /** The signer answered with an auth_url challenge (approval on a web page) where the package cannot follow one. */
+    | 'auth_challenge'
     /** A NIP-46 client key to seal or one just unsealed is not 32 bytes. */
     | 'client_key_invalid'
     /** This browser has no key to unseal a saved client key with. */

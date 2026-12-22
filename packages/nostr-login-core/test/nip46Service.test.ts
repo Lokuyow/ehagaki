@@ -945,6 +945,32 @@ describe('Nip46Service', () => {
             expect(service.getSigner()).toBeNull();
         });
 
+        it('kind を限らない sign_event を求めたときも、get_public_key を断られたら kind 1 の署名で確かめる', async () => {
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                permissions: ['get_public_key', 'sign_event'],
+            });
+            const { parseBunkerInput, BunkerSigner } = await import('nostr-tools/nip46');
+            const mockBp = { pubkey: 'a'.repeat(64), relays: ['wss://relay.example.com'], secret: null };
+            (parseBunkerInput as any).mockResolvedValue(mockBp);
+            const candidate = {
+                sendRequest: vi.fn().mockImplementation((method: string) =>
+                    method === 'connect'
+                        ? Promise.resolve('ack')
+                        : Promise.reject(new Error('permission denied')),
+                ),
+                signEvent: vi.fn().mockResolvedValue({ pubkey: TEST_USER_PUBKEY }),
+                getPublicKey: vi.fn(),
+                bp: mockBp,
+                close: vi.fn().mockResolvedValue(undefined),
+            };
+            (BunkerSigner.fromBunker as any).mockReturnValue(candidate);
+
+            await expect(service.connect(`bunker://${mockBp.pubkey}`)).resolves.toBe(TEST_USER_PUBKEY);
+            expect(candidate.signEvent).toHaveBeenCalledOnce();
+        });
+
         it('sign_event:1 を求めていなければ、get_public_key を断られても kind 1 の署名で確かめない', async () => {
             const { parseBunkerInput, BunkerSigner } = await import('nostr-tools/nip46');
             const mockBp = { pubkey: 'a'.repeat(64), relays: ['wss://relay.example.com'], secret: null };

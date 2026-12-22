@@ -55,7 +55,7 @@ export function createLiveIdentityAuthChallenge(): LiveIdentityAuthChallenge {
             }
 
             rejected = true;
-            rejectChallenge?.(new Nip46Error('identity_auth_challenge', NIP46_LIVE_IDENTITY_AUTH_CHALLENGE_MESSAGE));
+            rejectChallenge?.(new Nip46Error('auth_challenge', NIP46_LIVE_IDENTITY_AUTH_CHALLENGE_MESSAGE));
         },
     };
 }
