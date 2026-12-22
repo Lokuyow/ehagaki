@@ -57,7 +57,8 @@ function createCredential(seed: number): string {
 }
 
 function createKeyManager(storage: Storage): KeyManager {
-    return new KeyManager({ storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS,
+    return new KeyManager({
+        storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS,
         localStorage: storage,
         console: createMockConsole(),
         secretKeyStore: { value: null, set: () => undefined },

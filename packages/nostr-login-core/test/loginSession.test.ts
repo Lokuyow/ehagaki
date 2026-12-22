@@ -8,7 +8,7 @@ import {
     type Nip46Port,
 } from "@ehagaki/nostr-login-core/loginSession";
 import { createInlineNip49Codec, type Nip49Codec } from "@ehagaki/nostr-login-core/nip49";
-import { createLoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
+import { createLoginStorageKeys, type LoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
 import { createDeferred, MockStorage, TEST_STORAGE_KEYS } from "./support";
 
 const RECORD_KEY = "test:session";
@@ -59,20 +59,20 @@ function fakeNip07(key: Uint8Array) {
 }
 
 /** A NIP-46 service that keeps one session, saved in the clear. */
-function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
+function fakeNip46(user: { key: Uint8Array; pubkey: string }, storageKeys: LoginStorageKeys = TEST_STORAGE_KEYS) {
     let live = false;
     const service = {
-        storageKeys: TEST_STORAGE_KEYS,
+        storageKeys,
         connect: vi.fn(async () => { live = true; return user.pubkey; }),
         startNostrConnect: vi.fn(),
         saveSession: vi.fn((storage: Storage, pubkeyHex?: string) => {
-            storage.setItem(TEST_STORAGE_KEYS.nip46Session(pubkeyHex), JSON.stringify({ userPubkey: user.pubkey }));
+            storage.setItem(storageKeys.nip46Session(pubkeyHex), JSON.stringify({ userPubkey: user.pubkey }));
         }),
         loadSavedSession: vi.fn(async (storage: Storage, pubkeyHex: string) => {
-            const raw = storage.getItem(TEST_STORAGE_KEYS.nip46Session(pubkeyHex));
+            const raw = storage.getItem(storageKeys.nip46Session(pubkeyHex));
             return raw ? JSON.parse(raw) : null;
         }),
-        clearSavedSession: vi.fn((storage: Storage, pubkeyHex: string) => storage.removeItem(TEST_STORAGE_KEYS.nip46Session(pubkeyHex))),
+        clearSavedSession: vi.fn((storage: Storage, pubkeyHex: string) => storage.removeItem(storageKeys.nip46Session(pubkeyHex))),
         restoreSessionInBackground: vi.fn(async (session: { userPubkey: string }) => { live = true; return session.userPubkey; }),
         bindSessionPersistence: vi.fn(),
         disconnect: vi.fn(async () => { live = false; }),
@@ -126,10 +126,73 @@ describe("createLoginSession", () => {
         expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toBe(user.nsec);
         expect(storage.getItem(other.secretKey(user.pubkey))).toMatch(/^ncryptsec1/);
 
-        await second.logout();
+        second.logout();
         expect(storage.getItem(other.secretKey(user.pubkey))).toBeNull();
         expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toBe(user.nsec);
         await expect(create(storage).restore()).resolves.toEqual({ status: "restored", pubkey: user.pubkey });
+    });
+
+    it("keeps two clients' passkey records apart on one storage", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const other = createLoginStorageKeys("other:");
+        const passkeyFor = (credentialId: string) => ({
+            isSupported: async () => true,
+            register: vi.fn(async () => ({
+                ok: true as const,
+                record: { version: 1 as const, credentialId, prfSalt: "A".repeat(43), iv: "A".repeat(16), ciphertext: "A".repeat(64) },
+            })),
+            unlock: vi.fn(),
+            forget: vi.fn(),
+        });
+        const firstPasskey = passkeyFor("Zmlyc3Q");
+        const secondPasskey = passkeyFor("c2Vjb25k");
+        const first = create(storage, { nsec: { passkeyUnlock: firstPasskey } });
+        const second = create(storage, {
+            storageKeys: other,
+            record: createStorageLoginSessionRecord(storage, "other:session"),
+            nsec: { passkeyUnlock: secondPasskey },
+        });
+
+        await expect(first.loginWithNsec(user.nsec, "passkey")).resolves.toMatchObject({ ok: true });
+        await expect(second.loginWithNsec(user.nsec, "passkey")).resolves.toMatchObject({ ok: true });
+        expect(storage.getItem(TEST_STORAGE_KEYS.passkeyUnlock(user.pubkey))).toContain("Zmlyc3Q");
+        expect(storage.getItem(other.passkeyUnlock(user.pubkey))).toContain("c2Vjb25k");
+        // Setting up the second passkey replaced no record of the first client's.
+        expect(firstPasskey.forget).not.toHaveBeenCalled();
+        expect(secondPasskey.forget).not.toHaveBeenCalled();
+
+        second.logout();
+        expect(storage.getItem(other.passkeyUnlock(user.pubkey))).toBeNull();
+        expect(secondPasskey.forget).toHaveBeenCalledOnce();
+        expect(secondPasskey.forget).toHaveBeenCalledWith(expect.objectContaining({ credentialId: "c2Vjb25k" }));
+        expect(storage.getItem(TEST_STORAGE_KEYS.passkeyUnlock(user.pubkey))).toContain("Zmlyc3Q");
+        expect(firstPasskey.forget).not.toHaveBeenCalled();
+    });
+
+    it("keeps two clients' NIP-46 sessions apart on one storage", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const other = createLoginStorageKeys("other:");
+        const firstNip46 = fakeNip46(user);
+        const secondNip46 = fakeNip46(user, other);
+        const first = create(storage, { nip46: firstNip46.port });
+        const second = create(storage, {
+            storageKeys: other,
+            record: createStorageLoginSessionRecord(storage, "other:session"),
+            nip46: secondNip46.port,
+        });
+
+        await expect(first.loginWithBunker("bunker://first")).resolves.toMatchObject({ ok: true });
+        await expect(second.loginWithBunker("bunker://second")).resolves.toMatchObject({ ok: true });
+        expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(user.pubkey))).not.toBeNull();
+        expect(storage.getItem(other.nip46Session(user.pubkey))).not.toBeNull();
+
+        second.logout();
+        expect(storage.getItem(other.nip46Session(user.pubkey))).toBeNull();
+        expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(user.pubkey))).not.toBeNull();
+        await expect(create(storage, { nip46: fakeNip46(user).port }).restore())
+            .resolves.toEqual({ status: "restored", pubkey: user.pubkey });
     });
 
     it("refuses password storage without a NIP-49 codec", async () => {

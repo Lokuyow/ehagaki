@@ -1,7 +1,6 @@
 import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 
-import { expectConsoleCallsNotToContain } from './support';
-import { TEST_STORAGE_KEYS } from "./support";
+import { expectConsoleCallsNotToContain, TEST_STORAGE_KEYS } from './support';
 
 const mockPool = {
     ensureRelay: vi.fn().mockResolvedValue({}),

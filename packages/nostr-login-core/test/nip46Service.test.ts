@@ -14,8 +14,7 @@ import {
 import { createDeviceBoundClientKeyProtection } from '@ehagaki/nostr-login-core/nip46/clientKeyProtection';
 import { DECOMMISSIONED_RELAYS } from '@ehagaki/nostr-login-core/relayUrl';
 import type { Nip46SessionData } from '@ehagaki/nostr-login-core/nip46/types';
-import { createDeferred, expectConsoleCallsNotToContain, MockStorage } from './support';
-import { TEST_STORAGE_KEYS } from "./support";
+import { createDeferred, expectConsoleCallsNotToContain, MockStorage, TEST_STORAGE_KEYS } from './support';
 
 const TEST_USER_PUBKEY = 'b'.repeat(64);
 const TEST_RECONNECT_PUBKEY = 'c'.repeat(64);
@@ -2580,7 +2579,8 @@ describe('Nip46Service', () => {
                 databaseName: 'nip46-service-test-device-keys',
                 additionalData: 'nip46-service-test:nip46-client-key:v1',
             });
-            service = new Nip46Service({ storageKeys: TEST_STORAGE_KEYS,
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
                 clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
                 clientKeyProtection: protection,
             });

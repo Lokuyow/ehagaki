@@ -58,9 +58,9 @@ export default defineConfig({
     // The example lives outside the npm workspaces and resolves the package
     // through the repository root's node_modules link.
     server: {
-        // Not eHagaki's 5173: on one origin the two would write over each
-        // other's saved passkey records and NIP-46 sessions, which they seal
-        // under different names and cannot open (README, 保存するもの).
+        // Not eHagaki's 5173, so the example opens on an origin of its own.
+        // The two would not overlap on one origin either: the example saves
+        // under its own storage key prefix and sealing names (README, 保存するもの).
         port: 5180,
         // Another port would be another origin, without the saved data.
         strictPort: true,
