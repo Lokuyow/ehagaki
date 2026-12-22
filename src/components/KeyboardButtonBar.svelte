@@ -680,6 +680,17 @@
         min-width: 0;
     }
 
+    /*
+     * 「端・アイコン・アイコン・投稿ボタン」の見た目の隙間をそろえる。ボタンは絵より広く、
+     * ボタン内の余白がアイコンの間にだけ 2 つ分入るので、その差を両端の余白で埋める。
+     * 絵の幅を約 27px として、上限（.footer の max-width 100px）までは (列幅 / 2 - 27px) / 3、
+     * 上限に達したあとは (100px - 27px) / 2。
+     */
+    .button-group-left,
+    div.button-group-right {
+        padding-inline: min(100% / 6 - 9px, 36.5px);
+    }
+
     .button-group-left {
         display: flex;
         align-items: center;

@@ -30,6 +30,43 @@ async function enterLoggedInApp(page: Page) {
     await expect(page.locator(".more-menu-button")).toBeEnabled({ timeout: 15000 });
 }
 
+test("keeps the visible gaps around the toolbar icons even at narrow and maximum widths", async ({ page }) => {
+    await enterLoggedInApp(page);
+    // 320px: an embed narrower than standalone (360px); 1000px: the bar is capped at its 800px maximum.
+    for (const width of [320, 360, 600, 1000]) {
+        await page.setViewportSize({ width, height: 740 });
+        const { left, right, overflow } = await page.evaluate(() => {
+            // Drawn width of the Material Symbols used here (about 27px), not the 32-36px icon box.
+            const drawn = 27;
+            const bar = document.querySelector(".footer-button-bar")!;
+            const barRect = bar.getBoundingClientRect();
+            const post = bar.querySelector(".post-button")!.getBoundingClientRect();
+            const measure = (group: string, start: number, end: number) => {
+                const centers = Array.from(bar.querySelectorAll(`${group} button .svg-icon`), (icon) => {
+                    const rect = icon.getBoundingClientRect();
+                    return rect.left + rect.width / 2;
+                });
+                return [
+                    centers[0]! - drawn / 2 - start,
+                    centers[1]! - centers[0]! - drawn,
+                    end - centers[1]! - drawn / 2,
+                ];
+            };
+            return {
+                left: measure(".button-group-left", barRect.left, post.left),
+                right: measure(".button-group-right", post.right, barRect.right),
+                overflow: bar.scrollWidth - bar.clientWidth,
+            };
+        });
+        expect(overflow, `${width}px overflow`).toBeLessThanOrEqual(0);
+        for (const gaps of [left, right]) {
+            expect(gaps, `${width}px icon count`).toHaveLength(3);
+            expect(Math.min(...gaps), `${width}px gaps ${gaps}`).toBeGreaterThan(0);
+            expect(Math.max(...gaps) - Math.min(...gaps), `${width}px gaps ${gaps}`).toBeLessThanOrEqual(2);
+        }
+    }
+});
+
 test("splits visual media picker and rightmost more menu with attach file and poll at 360px", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
     await enterLoggedInApp(page);
