@@ -10,6 +10,7 @@
         FOOTER_SETTING_SHORTCUTS,
         type FooterSettingShortcutId,
     } from "../lib/footerSettingShortcuts";
+    import { usePopoverTriggerPress } from "../lib/hooks/usePopoverTriggerPress";
     import { settingsStore } from "../stores/settingsStore.svelte";
     import { themeModeStore } from "../stores/themeStore.svelte";
 
@@ -20,6 +21,8 @@
     let { shortcutId }: Props = $props();
     const overlayTarget = getAppRuntimeEnvironment().overlayTarget;
     let qualityPopoverOpen = $state(false);
+    let qualityTriggerElement = $state<HTMLButtonElement | null>(null);
+    const qualityTriggerPress = usePopoverTriggerPress(() => qualityTriggerElement);
     let compressionLevels = $derived(getCompressionLevels($_));
     let isQualityShortcut = $derived(
         shortcutId === "image-quality" || shortcutId === "video-quality",
@@ -200,9 +203,11 @@
     </span>
 {/snippet}
 
+<svelte:document onpointerdowncapture={qualityTriggerPress.rememberPressedTarget} />
+
 {#if isQualityShortcut}
     <Popover.Root bind:open={qualityPopoverOpen}>
-        <Popover.Trigger>
+        <Popover.Trigger bind:ref={qualityTriggerElement}>
             {#snippet child({ props })}
                 <Button
                     {...props}
@@ -225,6 +230,7 @@
                 collisionBoundary={overlayTarget.parentElement}
                 collisionPadding={1}
                 aria-label={label}
+                onInteractOutside={qualityTriggerPress.ignoreTriggerPress}
             >
                 <RadioGroup.Root
                     class="quality-shortcut-radio-group"

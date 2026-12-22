@@ -1,6 +1,7 @@
 <script lang="ts">
     import { Popover } from "bits-ui";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
+    import { usePopoverTriggerPress } from "../lib/hooks/usePopoverTriggerPress";
 
     interface Props {
         /** ポップオーバーの表示位置 */
@@ -20,10 +21,14 @@
         children,
     }: Props = $props();
     const overlayTarget = getAppRuntimeEnvironment().overlayTarget;
+    let triggerElement = $state<HTMLButtonElement | null>(null);
+    const triggerPress = usePopoverTriggerPress(() => triggerElement);
 </script>
 
+<svelte:document onpointerdowncapture={triggerPress.rememberPressedTarget} />
+
 <Popover.Root>
-    <Popover.Trigger class="info-trigger" aria-label={ariaLabel}>
+    <Popover.Trigger bind:ref={triggerElement} class="info-trigger" aria-label={ariaLabel}>
         <div class="info-icon svg-icon"></div>
     </Popover.Trigger>
     <Popover.Portal to={overlayTarget}>
@@ -32,6 +37,7 @@
             {sideOffset}
             class="popover-content"
             trapFocus={false}
+            onInteractOutside={triggerPress.ignoreTriggerPress}
             onCloseAutoFocus={(e) => e.preventDefault()}
         >
             <div class="popover-body">

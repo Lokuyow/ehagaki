@@ -121,7 +121,8 @@ const GapCursorFocusReset = Extension.create({
     onCreate() {
         const handleOutsideClick = (event: MouseEvent | TouchEvent) => {
             const { view } = this.editor;
-            const target = event.target as HTMLElement;
+            // Web Component では document に届く event.target がホスト要素に置き換わる
+            const target = event.composedPath()[0] as HTMLElement;
 
             // エディターDOM内のクリックは無視
             if (view.dom.contains(target)) {
