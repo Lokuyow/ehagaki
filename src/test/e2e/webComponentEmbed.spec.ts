@@ -3304,7 +3304,7 @@ test("closes the open post history date picker by pressing its trigger again ins
     await expect(calendar).toBeVisible();
     await trigger.click(press);
     // A faulty reopen renders 20-40 ms after the click. Let it happen, then check once: a retrying
-    // assertion would also pass in the gap before the reopen.
+    // assertion would also accept a later, unrelated close.
     await page.waitForTimeout(200);
     expect(await calendar.count()).toBe(0);
     await trigger.click(press);
