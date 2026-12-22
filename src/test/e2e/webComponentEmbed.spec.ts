@@ -3242,12 +3242,22 @@ test("closes an open Popover by pressing its trigger again inside the Shadow DOM
     // bits-ui closes on an outside pointerdown after a 10 ms debounce, so a press has to last
     // longer than that: a 0 ms click() does not reproduce a close-and-reopen.
     const press = { delay: 80 };
+    // A retrying assertion could pass in the gap between the close and the reopen, so let the
+    // click settle and check the trigger state once.
+    const expectClosedByTrigger = async (trigger: import("@playwright/test").Locator) => {
+        const expanded = await trigger.evaluate(async (element) => {
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            return element.getAttribute("aria-expanded");
+        });
+        expect(expanded).toBe("false");
+    };
 
     const shortcut = composer.locator(".footer-setting-shortcut-button").first();
     const shortcutPopover = composer.locator(".footer-setting-shortcut-popover");
     await shortcut.click(press);
     await expect(shortcutPopover).toBeVisible();
     await shortcut.click(press);
+    await expectClosedByTrigger(shortcut);
     await expect(shortcutPopover).toHaveCount(0);
     await shortcut.click(press);
     await expect(shortcutPopover).toBeVisible();
@@ -3262,6 +3272,7 @@ test("closes an open Popover by pressing its trigger again inside the Shadow DOM
     await info.click(press);
     await expect(infoPopover).toBeVisible();
     await info.click(press);
+    await expectClosedByTrigger(info);
     await expect(infoPopover).toHaveCount(0);
     await info.click(press);
     await expect(infoPopover).toBeVisible();
