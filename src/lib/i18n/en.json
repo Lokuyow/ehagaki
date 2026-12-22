@@ -1224,6 +1224,13 @@
       ]
     }
   },
+  "eventMetadata": {
+    "profile": "Profile",
+    "channel": "Public chat",
+    "unnamedProfile": "Unnamed profile",
+    "unnamedChannel": "Unnamed public chat",
+    "relays": "Public chat relays"
+  },
   "composerTarget": {
     "genericRepost": "Generic Repost",
     "reaction": "Reaction",

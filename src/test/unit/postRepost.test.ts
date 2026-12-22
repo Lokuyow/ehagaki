@@ -57,7 +57,7 @@ describe("kind 6 reference and wire policy", () => {
     });
     it("rejects unsupported, unsigned and mismatching targets", () => {
         const target = sign(); const ref = getRepostReference(outer(target))!;
-        expect(() => buildRepostEvent(sign(40), target.pubkey, relay, 200)).toThrow();
+        expect(() => buildRepostEvent(sign(20), target.pubkey, relay, 200)).toThrow();
         expect(verifyRepostTarget({ ...target, sig: "0".repeat(128) })).toBeNull();
         expect(verifyRepostTarget(sign(), ref)).toBeNull();
         expect(verifyRepostTarget(target, { ...ref, authorHint: "a".repeat(64) })).toBeNull();
@@ -79,6 +79,24 @@ describe("Generic Repost references and supported target projection", () => {
             kind: 16, content: "", pubkey: "a".repeat(64), created_at: 200,
             tags: [["e", target.id, relay], ["p", target.pubkey], ["k", String(kind)], ["client", "eHagaki"]],
         });
+    });
+    it("reposts a channel by ID, and a profile by ID and coordinate", () => {
+        const channel = sign(40, JSON.stringify({ name: "Channel" })); const profile = sign(0, JSON.stringify({ name: "alice" }));
+        expect(buildRepostEvent(channel, "a".repeat(64), relay, 200).tags).toEqual([["e", channel.id, relay], ["p", channel.pubkey], ["k", "40"]]);
+        const repost = buildRepostEvent(profile, "a".repeat(64), relay, 200);
+        expect(repost).toMatchObject({ kind: 16, content: "",
+            tags: [["e", profile.id, relay], ["p", profile.pubkey], ["a", `0:${profile.pubkey}:`, relay], ["k", "0"]] });
+        expect(verifySupportedRepostTarget(profile, getRepostReference(repost)!)).not.toBeNull();
+    });
+    it.each([0, 40])("searches a reposted kind %s by its readable text, not its JSON", async (kind) => {
+        const { repo } = repository();
+        const target = sign(kind, JSON.stringify({ name: "Readable name", about: "Readable about", picture: "https://example.com/hidden-picture.jpg" }));
+        const event = sign(16, "", [["e", target.id, relay], ["p", target.pubkey], ["k", String(kind)]]);
+        await repo.putPostedEvent({ event, repostTarget: { event: target, relayHints: [relay] } });
+        const search = new PostHistoryLocalSearchService(repo);
+        const total = async (query: string) => (await search.searchLocalPosts({ pubkeyHex: event.pubkey, query, page: 1, pageSize: 50 })).total;
+        expect(await total("readable about")).toBe(1);
+        expect(await total("hidden-picture")).toBe(0);
     });
     it.each([6, 16])("builds kind 16 with k %s for a repost of a repost", (kind) => {
         const target = sign(kind, "", [["e", "b".repeat(64), relay], ["p", "c".repeat(64)], ...(kind === 16 ? [["k", "1111"]] : [])]);

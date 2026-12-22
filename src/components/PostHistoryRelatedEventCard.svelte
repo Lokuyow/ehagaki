@@ -127,7 +127,7 @@
                     <span class="post-history-related-zap-sender">{@render authorIdentity()}</span>
                     <ZapReceiptMeta amountMsat={zapReceipt.amountMsat} {recipientName} signerStatus={zapSignerStatus} />
                 </div>
-            {:else}
+            {:else if previewModel.metadata?.type !== "profile"}
                 <div class="post-history-related-author">{@render authorIdentity()}</div>
             {/if}
             <PostContentPreview

@@ -1,3 +1,4 @@
+import { getEventReadableText } from './eventMetadataPreview';
 import { formatShortNpub } from './utils/nostrUtils';
 import { DRAFT_PREVIEW_LENGTH } from './constants';
 import { extractDraftPreviewParts } from './draftPreviewUtils';
@@ -81,7 +82,7 @@ function getReplyQuoteDetail(entry: DraftReplyQuoteEntryData): string {
     if (isZapReceiptKind(entry.referencedEvent?.kind)) {
         return sanitizeText(parseZapReceipt(entry.referencedEvent)?.comment);
     }
-    return sanitizeText(entry.referencedEvent?.content);
+    return sanitizeText(entry.referencedEvent && getEventReadableText(entry.referencedEvent));
 }
 
 function getChannelName(channel: DraftChannelData): string {

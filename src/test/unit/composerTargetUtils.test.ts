@@ -105,7 +105,9 @@ describe("composerTargetUtils", () => {
 
     it("kindごとの操作候補を返す", () => {
         expect(getComposerTargetActions(1, false)).toEqual(["reply", "quote", "reaction"]);
-        expect(getComposerTargetActions(40, true)).toEqual(["channel"]);
+        expect(getComposerTargetActions(40, true)).toEqual(["channel", "quote", "reaction"]);
+        expect(getComposerTargetActions(40, false)).toEqual(["quote", "reaction"]);
+        expect(getComposerTargetActions(0, false)).toEqual(["quote", "reaction"]);
         expect(getComposerTargetActions(42, true)).toEqual(["reply", "quote", "reaction"]);
         expect(getComposerTargetActions(42, false)).toEqual(["reaction"]);
         expect(getComposerTargetActions(7, false)).toEqual(["reply", "quote", "reaction"]);

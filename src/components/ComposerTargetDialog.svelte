@@ -28,6 +28,7 @@
     import PostRepostFeedback from "./PostRepostFeedback.svelte";
     import type { RepostPostHandler } from "../lib/hooks/usePostRepostOperation.svelte";
     import type { PostRepostResult } from "../lib/postRepostService";
+    import { isMetadataKind } from "../lib/eventMetadataPreview";
     import { isRepostTargetKind, repostTargetToPost } from "../lib/postRepostUtils";
     import { createPostHistoryRelatedTargetResolver } from "../lib/postHistoryRelatedTargetResolver.svelte";
     import PostHistoryActionMenu from "./PostHistoryActionMenu.svelte";
@@ -295,7 +296,7 @@
     // The target, or the event a repost/reaction target points to, shows its quotes.
     let quoteSources = $derived.by(() => {
         if (!target) return [];
-        if (![6, 7, 16, 40, 9735].includes(target.event.kind)) {
+        if (![0, 6, 7, 16, 40, 9735].includes(target.event.kind)) {
             return [{ event: target.event, relayHints: target.relayHints }];
         }
         return relatedPreview?.status === "resolved" && relatedPreview.event
@@ -339,8 +340,25 @@
             formatShortNpub(pubkey)
         );
     });
+    // A profile or channel is shown as a card. A channel uses its latest metadata (kind 41) once resolved.
+    let metadataModel = $derived.by(() => {
+        if (!previewEvent || !isMetadataKind(previewEvent.kind)) return null;
+        const channel = previewEvent.kind === 40 ? target?.channelContext : null;
+        const model = buildPostContentRenderModel({
+            kind: previewEvent.kind,
+            eventId: previewEvent.id,
+            sourceContent: channel
+                ? JSON.stringify({ name: channel.name, about: channel.about, picture: channel.picture, relays: channel.channelRelays })
+                : previewEvent.content,
+            tags: previewEvent.tags,
+        });
+        if (!model.metadata) return null;
+        return { ...model, metadata: { ...model.metadata, eventId: channel?.eventId ?? previewEvent.id,
+            pictureCacheEligible: target?.channelPictureCacheEligible ?? false } };
+    });
     let rawPreviewContent = $derived.by(() => {
-        if (!previewEvent || [6, 7, 16, 40, 9735].includes(previewEvent.kind)) return "";
+        if (!previewEvent || isComposerInteractionKind(previewEvent.kind)) return "";
+        if (metadataModel) return metadataModel.metadata?.about ?? "";
         const content = resolveEventContentBody(previewEvent.content, previewEvent.tags);
         // A resolved target shows its quotes as cards, so their URIs leave the text.
         return previewEvent === target?.event
@@ -456,14 +474,8 @@
     let sourcePreviewRenderModel = $derived.by(() =>
         previewEvent && isComposerInteractionKind(previewEvent.kind)
             ? buildComposerInteractionRenderModel(previewEvent)
-            : previewEvent?.kind === 40
-            ? buildPostContentRenderModel({
-                  sourceContent: "",
-                  displayContent: "",
-                  tags: [],
-                  kind: previewEvent?.kind,
-                  media: [],
-              })
+            : metadataModel
+            ? metadataModel
             : buildPostContentRenderModel({
                   sourceContent: rawPreviewContent,
                   kind: previewEvent?.kind,
@@ -472,7 +484,7 @@
               }),
     );
     let previewRenderModel = $derived.by(() => {
-        if (displayedContent === rawPreviewContent) {
+        if (metadataModel || displayedContent === rawPreviewContent) {
             return sourcePreviewRenderModel;
         }
 
@@ -1130,6 +1142,22 @@
         <PostHistoryZapDetails readModel={model} {rxNostr} />
     {/if}
 {/snippet}
+{#snippet channelPostAction()}
+    <PostPreviewFooterActionButton
+        type="button"
+        className="post-preview-action-button post-history-action-button"
+        ariaLabel={$_("composerTarget.post")}
+        contentLayout="icon"
+        shape="circle"
+        onClick={() => handleApply("channel")}
+        tooltipContent={$_("composerTarget.post")}
+    >
+        <div
+            class="post-icon svg-icon"
+            aria-hidden="true"
+        ></div>
+    </PostPreviewFooterActionButton>
+{/snippet}
 {#snippet interactionFooter()}
     {#if targetPost}
         <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(targetPost.postedAt)}>
@@ -1417,6 +1445,7 @@
                     {#if previewEvent.kind === 42 && target?.channelContext}
                         {@render channelPreview()}
                     {/if}
+                    {#if previewRenderModel.metadata?.type !== "profile"}
                     <div class="event-author">
                     <ProfileAvatar
                         pubkeyHex={previewEvent?.pubkey ?? ""} displayName={authorProfile?.displayName} name={authorProfile?.name}
@@ -1430,6 +1459,7 @@
                     <span>{authorDisplay}</span>
                     <span class="event-kind">kind {previewEvent.kind}</span>
                     </div>
+                    {/if}
                     {#if [6, 7, 16].includes(previewEvent.kind)}
                         <p class="interaction-label">{$_(interactionLabelKey(previewEvent.kind))}</p>
                     {/if}
@@ -1480,10 +1510,6 @@
                     {/snippet}
                     </PostContentPreview>
 
-                    {#if previewEvent.kind !== 42 && target?.channelContext}
-                        {@render channelPreview()}
-                    {/if}
-
                     {#if deleteRequestState === "failed" && target}
                         <p class="delete-failed">
                             {$_("postHistory.deleteFailed")}
@@ -1502,6 +1528,7 @@
                                         post={targetPost}
                                         zapExtras={zapReadModels.getReadModel(targetPost.eventId) ? zapTotal : undefined}
                                         resolvedChannelEventId={target.channelContext?.eventId}
+                                        primaryAction={targetActions.includes("channel") ? channelPostAction : undefined}
                                         onReplyPost={targetActions.includes("reply")
                                             ? () => handleApply("reply")
                                             : undefined}
@@ -1526,23 +1553,6 @@
                                     zapExtras={zapReadModels.getReadModel(targetPost.eventId) ? zapTotal : undefined}>
                                     {#snippet reactionExtras()}{@render reactionCount(targetPost)}{/snippet}
                                 </PostHistoryPostActions>
-                            {:else if !readOnly && targetActions.includes("channel")}
-                                <div class="composer-target-channel-action">
-                                    <PostPreviewFooterActionButton
-                                        type="button"
-                                        className="post-preview-action-button post-history-action-button"
-                                        ariaLabel={$_("composerTarget.post")}
-                                        contentLayout="icon"
-                                        shape="circle"
-                                        onClick={() => handleApply("channel")}
-                                        tooltipContent={$_("composerTarget.post")}
-                                    >
-                                        <div
-                                            class="post-icon svg-icon"
-                                            aria-hidden="true"
-                                        ></div>
-                                    </PostPreviewFooterActionButton>
-                                </div>
                             {/if}
                         {/if}
                     {/snippet}
@@ -1844,12 +1854,6 @@
         background: var(--bg-input);
     }
 
-    .composer-target-channel-action {
-        display: flex;
-        width: 100%;
-        justify-content: center;
-    }
-
     :global(.target-preview .post-preview-footer) {
         --post-history-preview-footer-surface: var(--bg-input);
     }
@@ -2017,6 +2021,7 @@
     }
 
     :global(.target-preview .post-icon) {
+        --icon-size: 20px;
         mask-image: url("/icons/forum_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
     }
 

@@ -12,6 +12,7 @@
     import { buildPostContentRenderModel, type SensitiveBodyLoader } from '../lib/postContentPreview';
     import { stripPostHistoryInlineQuoteUrisForDisplay } from '../lib/postHistoryQuoteUtils';
     import { isZapReceiptKind, parseZapReceipt } from '../lib/zap/zapReceipt';
+    import { parseEventMetadata } from '../lib/eventMetadataPreview';
     import PostPreviewToggleButton from './PostPreviewToggleButton.svelte';
     interface Props {
         event: NostrEvent;
@@ -32,7 +33,8 @@
     const interactions = getNotificationPostInteractions();
     // Collapse measurement and emoji loading are owned by the list, as in post history.
     const preview = interactions.preview!;
-    const collapseContent = $derived(isZapReceiptKind(event.kind) ? (parseZapReceipt(event)?.comment ?? '') : event.content);
+    const collapseContent = $derived(isZapReceiptKind(event.kind) ? (parseZapReceipt(event)?.comment ?? '')
+        : parseEventMetadata(event)?.about ?? event.content);
     const collapsePost = $derived({ eventId: previewId, content: collapseContent });
     const basePost = $derived(repostTargetToPost(event, relayUrls));
     const deleted = $derived(interactions.isDeleted(event.id));

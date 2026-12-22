@@ -1224,6 +1224,13 @@
       ]
     }
   },
+  "eventMetadata": {
+    "profile": "プロフィール",
+    "channel": "チャンネル",
+    "unnamedProfile": "名前のないプロフィール",
+    "unnamedChannel": "名前のないチャンネル",
+    "relays": "チャンネルのリレー"
+  },
   "composerTarget": {
     "genericRepost": "リポスト（汎用）",
     "reaction": "リアクション",

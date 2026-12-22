@@ -20,6 +20,7 @@ type HarnessState = {
         | "longNameChannel"
         | "unsupported"
         | "nsec"
+        | "profile" | "channelCard" | "profileRepost" | "channelRepost"
         | "zapReceipt" | "repost6" | "repost16" | "repostTo6" | "repostTo16" | "reaction7" | "emojiReaction" | "channelReaction"
         | "missingReaction" | "heldReaction" | "invalidReaction" | "markerReaction",
         string
@@ -726,21 +727,19 @@ test.describe("composer target dialog fixture", () => {
             )!;
             const toRect = (element: Element) => {
                 const rect = element.getBoundingClientRect();
-                return { left: rect.left, width: rect.width };
+                return { left: rect.left, right: rect.right };
             };
             return {
                 actions: toRect(actions),
                 button: toRect(button),
+                quote: toRect(actions.querySelector("button[aria-label='引用']")!),
                 background: getComputedStyle(button).backgroundColor,
                 cardBackground: getComputedStyle(card).backgroundColor,
             };
         });
-        expect(
-            Math.abs(
-                channelGeometry.button.left + channelGeometry.button.width / 2
-                    - (channelGeometry.actions.left + channelGeometry.actions.width / 2),
-            ),
-        ).toBeLessThanOrEqual(1);
+        // It takes the reply button's place, before the quote button.
+        expect(channelGeometry.button.left).toBeGreaterThanOrEqual(channelGeometry.actions.left);
+        expect(channelGeometry.button.right).toBeLessThanOrEqual(channelGeometry.quote.left);
         expect(channelGeometry.background).toBe(channelGeometry.cardBackground);
 
         if (testInfo.project.name === "desktop-chromium") {
@@ -751,6 +750,37 @@ test.describe("composer target dialog fixture", () => {
             await expect.poll(() => channelButton.evaluate(
                 (button) => getComputedStyle(button).backgroundColor,
             )).not.toBe(normalBackground);
+        }
+    });
+
+    test("プロフィールとチャンネルを専用カードで表示し、狭幅でもはみ出さない", async ({ page }, testInfo) => {
+        await page.route(/^https:\/\/example\.com\/.*\.svg/, (route) => {
+            const color = route.request().url().includes("banner") ? "#4a90a4" : route.request().url().includes("avatar") ? "#e08a5b" : "#6b8e4e";
+            return route.fulfill({ contentType: "image/svg+xml", headers: { "access-control-allow-origin": "*" },
+                body: `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="${color}"/><circle cx="150" cy="150" r="80" fill="#fff8"/></svg>` });
+        });
+        const harness = await gotoHarness(page);
+        await openDialog(page);
+        for (const [key, name, about] of [
+            ["profile", "はがきの人 📮", "投稿専用クライアント"], ["channelCard", "はがき開発室", "開発の相談"],
+            ["profileRepost", "はがきの人 📮", "投稿専用クライアント"], ["channelRepost", "はがき開発室", "開発の相談"],
+        ] as const) {
+            await page.getByLabel("イベントID").fill(harness.inputs[key]);
+            const card = page.locator(".event-metadata-card");
+            await expect(card.locator(".metadata-name")).toHaveText(name);
+            await expect(card).toContainText(about);
+            await expect(card).not.toContainText("{");
+            await expect(page.getByRole("dialog").getByRole("button", { name: "引用", exact: true }).first()).toBeVisible();
+            for (const width of [320, 414]) {
+                await page.setViewportSize({ width, height: 860 });
+                expect(await card.evaluate((element) => {
+                    const parent = element.closest("[role=dialog]")!;
+                    return { card: element.scrollWidth - element.clientWidth, dialog: parent.scrollWidth - parent.clientWidth };
+                })).toEqual({ card: 0, dialog: 0 });
+            }
+            await expect.poll(() => card.locator("img").evaluateAll((images) =>
+                images.every((image) => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
+            await page.screenshot({ path: testInfo.outputPath(`card-${key}.png`) });
         }
     });
 

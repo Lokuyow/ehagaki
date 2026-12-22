@@ -9,6 +9,7 @@
     import PostZapActionButton from './PostZapActionButton.svelte';
     import { isZapTargetKind } from '../lib/zap/zapCapability';
     import { isReactionTargetKind } from '../lib/postReactionUtils';
+    import { isMetadataKind } from '../lib/eventMetadataPreview';
     import { extractPostHistoryChannelReference } from '../lib/postHistoryEventUtils';
 
     interface Props {
@@ -21,6 +22,8 @@
         onQuotePost?: (post: PostHistoryRecord) => void;
         /** Present only for signed-in views. The button is shown for other authors' posts. */
         onZapPost?: (post: PostHistoryRecord) => void;
+        /** Takes the reply button's place, e.g. posting to a channel. */
+        primaryAction?: Snippet;
         replyExtras?: Snippet;
         reactionExtras?: Snippet;
         /** Shown in the Zap cell when the post cannot be zapped, e.g. received-zap totals on one's own post. */
@@ -34,6 +37,7 @@
         onReplyPost = undefined,
         onQuotePost = undefined,
         onZapPost = undefined,
+        primaryAction = undefined,
         replyExtras = undefined,
         reactionExtras = undefined,
         zapExtras = undefined,
@@ -60,7 +64,9 @@
 <div class="post-preview-action-buttons-group">
     <div class="post-preview-action-cell post-preview-reply-action-cell">
         <div class="post-preview-reply-button-slot">
-            {#if onReplyPost && canReplyOrQuote}
+            {#if primaryAction}
+                {@render primaryAction()}
+            {:else if onReplyPost && canReplyOrQuote && !isMetadataKind(post.kind)}
                 <PostPreviewFooterActionButton
                     type="button"
                     className="post-preview-action-button post-history-action-button"

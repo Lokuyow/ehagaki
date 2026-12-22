@@ -61,7 +61,7 @@ export type ComposerTargetResolveResult =
         event?: NostrEvent;
         relayHints?: string[];
         authorProfile?: ProfileData | null;
-        /** A kind 42 whose channel could not be verified; it has no channel context. */
+        /** A kind 40 or 42 whose channel could not be verified; it has no channel context. */
         target?: ComposerResolvedTarget;
     }
     | { status: "cancelled" };
@@ -294,8 +294,8 @@ export function createComposerTargetResolver(
                 }).catch(() => null)
                 : Promise.resolve(null);
 
-            // Without its channel a kind 42 cannot be replied to or quoted, but the
-            // event itself is verified, so its other actions stay available.
+            // Without its channel a kind 42 cannot be replied to or quoted, nor a kind 40
+            // posted to, but the event itself is verified, so its other actions stay available.
             const channelUnavailable = (
                 profile: ProfileData | null,
             ): ComposerTargetResolveResult => ({
@@ -304,7 +304,7 @@ export function createComposerTargetResolver(
                 event,
                 relayHints,
                 authorProfile: profile,
-                ...(event.kind === 42 ? {
+                ...(event.kind === 40 || event.kind === 42 ? {
                     target: {
                         event,
                         relayHints,

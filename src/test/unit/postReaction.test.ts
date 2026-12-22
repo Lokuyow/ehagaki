@@ -51,7 +51,7 @@ describe('Reaction wire event', () => {
         expect(() => buildReactionEvent(target(), owner, { type: 'customEmoji', emoji }, [], 200)).toThrow();
     });
     it('fully verifies targets and rejects unsupported kinds', () => {
-        for (const event of [target(40), { ...target(), content: 'tampered' }, { ...target(), sig: '0'.repeat(128) }]) {
+        for (const event of [target(20), { ...target(), content: 'tampered' }, { ...target(), sig: '0'.repeat(128) }]) {
             expect(() => buildReactionEvent(event, owner, { type: 'text', text: '+' }, [], 200)).toThrow('invalid_reaction_target');
         }
     });

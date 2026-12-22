@@ -106,7 +106,9 @@ export function getComposerTargetActions(
 ): ComposerTargetAction[] {
     // 9735: NIP-57 zap receipt; 1068: NIP-88 poll. Replies to both are NIP-22 comments.
     if ([1, 6, 7, 16, 1111, 9735, POLL_KIND].includes(kind)) return ["reply", "quote", "reaction"];
-    if (kind === 40) return hasResolvedChannel ? ["channel"] : [];
+    if (kind === 40) return hasResolvedChannel ? ["channel", "quote", "reaction"] : ["quote", "reaction"];
+    // A profile is quoted and reacted to; a conversation with its owner is a mention.
+    if (kind === 0) return ["quote", "reaction"];
     if (kind === 42) {
         return hasResolvedChannel ? ["reply", "quote", "reaction"] : ["reaction"];
     }

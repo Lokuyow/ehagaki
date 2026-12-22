@@ -551,9 +551,9 @@ for (const [targetKind, label] of [[6, 'リポスト'], [16, 'リポスト（汎
     });
 }
 
-test('kind 40 Composer target keeps its existing menu without a Repost action', async ({ page }) => {
+test('kind 40 Composer target can be reposted', async ({ page }) => {
     await open(page, '&source=target&target-kind=40');
     await page.locator('.composer-target-dialog input').fill(await page.evaluate(() => (window as unknown as FixtureWindow).__REPOST__.targetInput));
     await page.locator('.composer-target-dialog').getByRole('button', { name: 'アクションを表示', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'リポスト', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'リポスト', exact: true })).toBeVisible();
 });

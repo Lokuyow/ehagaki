@@ -150,6 +150,18 @@ describe("createComposerTargetApplyController", () => {
         expect(deps.addQuoteReference).toHaveBeenCalledOnce();
     });
 
+    it("kind 40の引用ではchannelへの投稿にしない", () => {
+        const deps = dependencies();
+        const controller = createComposerTargetApplyController(deps as never);
+        expect(controller.applyQuote(target({
+            kind: 40,
+            channelQuery: { eventId: "4".repeat(64), relayHints: [] },
+        }) as never)).toBe(true);
+        expect(deps.startChannelContextQuery).not.toHaveBeenCalled();
+        expect(deps.clearChannelContext).toHaveBeenCalledOnce();
+        expect(deps.addQuoteReference).toHaveBeenCalledOnce();
+    });
+
     it("manual kind 42でchannel適用に失敗した場合はcomposerを変更しない", () => {
         const deps = dependencies({
             startChannelContextQuery: vi.fn(() => {

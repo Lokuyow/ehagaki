@@ -909,7 +909,8 @@ describe("ComposerTargetDialog", () => {
 
     it.each([
         [1, ["リプライ", "引用"]],
-        [40, ["投稿する"]],
+        [0, ["引用"]],
+        [40, ["投稿する", "引用"]],
         [42, ["リプライ", "引用"]],
     ] as const)("kind %iに対応する操作だけを表示する", async (kind, labels) => {
         render(ComposerTargetDialog, {
@@ -932,7 +933,7 @@ describe("ComposerTargetDialog", () => {
         })).toHaveLength(labels.length);
     });
 
-    it("kind 40はチャンネル情報を維持しつつ投稿本文・絵文字・imetaメディアを表示しない", async () => {
+    it("kind 40はチャンネル情報をカードで表示し、JSON・絵文字・imetaメディアを表示しない", async () => {
         const mediaUrl = "https://example.com/channel-post-media.jpg";
         const emojiUrl = "https://example.com/channel-emoji.webp";
         render(ComposerTargetDialog, {
@@ -951,17 +952,36 @@ describe("ComposerTargetDialog", () => {
 
         await enterNote();
 
-        expect(document.querySelector(".channel-preview")).toBeTruthy();
-        expect(document.querySelector(".channel-name")?.textContent).toContain(
-            "General",
-        );
-        expect(document.querySelector(".post-content-preview")).toBeNull();
+        const card = document.querySelector(".event-metadata-card")!;
+        expect(card.querySelector(".channel-name")?.textContent).toBe("General");
+        expect(card.querySelector(".event-content")?.textContent?.trim()).toBe("Channel");
+        expect(card.querySelector(".metadata-relays")?.textContent?.trim()).toBe("verified.example.com");
+        expect(document.querySelector(".target-preview")?.textContent).not.toContain("{");
         expect(document.querySelector(".post-history-media-section")).toBeNull();
         expect(document.querySelector(".post-history-custom-emoji-slot")).toBeNull();
         expect(screen.queryByText(mediaUrl)).toBeNull();
         expect(screen.queryByText(":party:")).toBeNull();
         expect(screen.queryByRole("button", { name: "もっと見る" })).toBeNull();
         expect(document.querySelector("[aria-controls]")).toBeNull();
+    });
+
+    it("kind 0はプロフィールカードで表示し、リポストできる", async () => {
+        const profile = signInteraction(0, JSON.stringify({ name: "alice", display_name: "Alice", about: "Hello from Alice",
+            nip05: "alice@example.com", website: "https://alice.example/" }));
+        const onRepostPost = vi.fn(async () => ({ success: true }));
+        const { rerender } = renderRelatedTarget(profile, null);
+        await rerender({ onRepostPost });
+        await enterNoteFor(profile.id);
+        const card = document.querySelector("[data-metadata-type=profile]")!;
+        expect(card.querySelector(".metadata-name")?.textContent).toBe("Alice");
+        expect(card.textContent).toContain("@alice");
+        expect(card.textContent).toContain("alice@example.com");
+        expect(card.querySelector(".event-content")?.textContent?.trim()).toBe("Hello from Alice");
+        expect(card.querySelector(".metadata-link")?.getAttribute("href")).toBe("https://alice.example/");
+        expect(document.querySelector(".event-author")).toBeNull();
+        await openActionMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: "repost.action" }));
+        expect(onRepostPost).toHaveBeenCalledWith(expect.objectContaining({ eventId: profile.id, kind: 0 }), expect.any(Function));
     });
 
     it("入力変更で古いtaskをcancelし、古い結果を表示しない", async () => {
