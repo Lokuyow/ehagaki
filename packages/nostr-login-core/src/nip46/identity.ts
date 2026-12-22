@@ -3,6 +3,7 @@
  * and the `connect` handshake used to re-verify a saved session.
  */
 import { isLowerHex64 } from '../hex';
+import type { LoginLogger } from '../logger';
 import { BunkerSigner } from 'nostr-tools/nip46';
 import { SimplePool } from 'nostr-tools/pool';
 import { withTimeout, logNip46PhaseDuration } from './logging';
@@ -64,6 +65,7 @@ export function isValidNip46UserPubkey(value: unknown): value is string {
 }
 
 export async function readLiveNip46UserPubkey(
+    logger: Pick<LoginLogger, 'debug'>,
     signer: BunkerSigner,
     authChallenge: LiveIdentityAuthChallenge,
     timeoutMs: number = NIP46_LIVE_IDENTITY_TIMEOUT_MS,
@@ -81,6 +83,7 @@ export async function readLiveNip46UserPubkey(
         );
     } catch (error) {
         logNip46PhaseDuration(
+            logger,
             'get_public_key',
             startedAt,
             error instanceof Error
@@ -90,7 +93,7 @@ export async function readLiveNip46UserPubkey(
         );
         throw error;
     }
-    logNip46PhaseDuration('get_public_key', startedAt, 'success');
+    logNip46PhaseDuration(logger, 'get_public_key', startedAt, 'success');
 
     if (!isValidNip46UserPubkey(response)) {
         throw new Error(NIP46_LIVE_IDENTITY_INVALID_MESSAGE);
@@ -155,22 +158,23 @@ export async function sendSessionConnectRequest(
  * at all is treated as offline: `connect` would wait just as long.
  */
 export async function readSessionLiveNip46UserPubkey(
+    logger: Pick<LoginLogger, 'debug'>,
     signer: BunkerSigner,
     authChallenge: LiveIdentityAuthChallenge,
     remoteSignerPubkey: string,
     clientMetadata: Nip46ClientMetadata,
 ): Promise<string> {
     try {
-        return await readLiveNip46UserPubkey(signer, authChallenge);
+        return await readLiveNip46UserPubkey(logger, signer, authChallenge);
     } catch (error) {
         if (!isSignerErrorResponse(error)) {
             throw error;
         }
     }
 
-    console.debug('[NIP-46] get_public_key rejected; retrying after connect');
+    logger.debug('[NIP-46] get_public_key rejected; retrying after connect');
     await sendSessionConnectRequest(signer, authChallenge, remoteSignerPubkey, clientMetadata);
-    return await readLiveNip46UserPubkey(signer, authChallenge);
+    return await readLiveNip46UserPubkey(logger, signer, authChallenge);
 }
 
 export function createNostrConnectBunkerSigner(
@@ -212,11 +216,12 @@ export async function closeNostrConnectTemporarySigner(
 }
 
 export async function getNostrConnectPublicKeyWithTimeout(
+    logger: Pick<LoginLogger, 'debug'>,
     signer: BunkerSigner,
     authChallenge: LiveIdentityAuthChallenge,
     timeoutMs: number = NIP46_GET_PUBLIC_KEY_TIMEOUT_MS,
 ): Promise<string> {
-    return await readLiveNip46UserPubkey(signer, authChallenge, timeoutMs);
+    return await readLiveNip46UserPubkey(logger, signer, authChallenge, timeoutMs);
 }
 
 export function isNostrConnectPublicKeyTimeoutError(error: unknown): boolean {

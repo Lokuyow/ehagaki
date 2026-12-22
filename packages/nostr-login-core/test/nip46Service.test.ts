@@ -605,6 +605,122 @@ describe('Nip46Service', () => {
         };
     }
 
+    describe('logger', () => {
+        it('sends every log of a connect, a negotiated nostrconnect, a reconnect and a signature to the logger, none to the console', async () => {
+            const logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
+            const consoleSpies = (['debug', 'warn', 'error', 'log', 'info'] as const)
+                .map((method) => vi.spyOn(console, method).mockImplementation(() => { }));
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                logger,
+            });
+
+            try {
+                await connectService({
+                    signerOverrides: { signEvent: vi.fn().mockRejectedValue(new Error('declined')) },
+                });
+                await expect(service.getSigner()!.signEvent({ kind: 1, content: '', tags: [], created_at: 1 }))
+                    .rejects.toThrow('declined');
+                await service.disconnect();
+
+                const pendingFlow = await createPendingNegotiatedFinalRelayNostrConnect({
+                    finalRelayResponse: ['wss://relay.final.example.com'],
+                    finalSignerRelays: ['wss://relay.final.example.com'],
+                });
+                await pendingFlow.handlers.onevent({
+                    content: 'encrypted-content',
+                    pubkey: pendingFlow.remoteSignerPubkey,
+                });
+                await expect(pendingFlow.pending.completion).resolves.toBe(TEST_USER_PUBKEY);
+                await service.disconnect();
+
+                await reconnectService();
+                service.saveSession(mockStorage, TEST_RECONNECT_PUBKEY);
+
+                const phases = logger.debug.mock.calls
+                    .filter(([message]) => message === '[NIP-46] phase timing')
+                    .map(([, detail]) => (detail as { phase: string }).phase);
+                expect(phases).toEqual(expect.arrayContaining([
+                    'relay-connect', 'get_public_key', 'bunker-connect', 'switch_relays', 'reconnect',
+                ]));
+                expect(logger.debug).toHaveBeenCalledWith('[NIP-46] sign_event start', expect.any(Object));
+                expect(logger.error).toHaveBeenCalledWith('[NIP-46] sign_event failed', expect.any(Object));
+                for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
+            } finally {
+                for (const spy of consoleSpies) spy.mockRestore();
+            }
+        });
+
+        it('sends the session read and write warnings of an instance to its logger', async () => {
+            const logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
+            const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => { });
+            const protection = {
+                seal: vi.fn().mockRejectedValue(new Error('no browser key')),
+                unseal: vi.fn().mockRejectedValue(new Error('gone')),
+            };
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                clientKeyProtection: protection as never,
+                logger,
+            });
+            const sealedKey = TEST_STORAGE_KEYS.nip46Session(TEST_RECONNECT_PUBKEY);
+
+            try {
+                mockStorage.setItem(sealedKey, JSON.stringify({
+                    sealedClientSecretKey: { version: 1, iv: 'aa', ciphertext: 'bb' },
+                    remoteSignerPubkey: 'd'.repeat(64),
+                    relays: ['wss://relay.test.com'],
+                    userPubkey: TEST_RECONNECT_PUBKEY,
+                }));
+                await expect(service.loadSavedSession(mockStorage, TEST_RECONNECT_PUBKEY)).resolves.toBeNull();
+                expect(logger.warn).toHaveBeenCalledWith('nip46_session_client_key_unavailable', expect.any(Object));
+
+                await connectService();
+                service.saveSession(mockStorage, TEST_USER_PUBKEY);
+                await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledWith(
+                    'nip46_session_client_key_unprotected', expect.any(Object),
+                ));
+
+                const failingStorage = new MockStorage();
+                failingStorage.setItem = vi.fn(() => { throw new Error('quota'); });
+                service.saveSession(failingStorage, TEST_USER_PUBKEY);
+                await vi.waitFor(() => expect(logger.warn).toHaveBeenCalledWith(
+                    'nip46_session_write_failed', expect.any(Object),
+                ));
+                expect(consoleWarn).not.toHaveBeenCalled();
+            } finally {
+                consoleWarn.mockRestore();
+            }
+        });
+
+        it('reports a saved session that cannot be unsealed to the logger it is given', async () => {
+            const logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
+            const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => { });
+            const protection = {
+                seal: vi.fn(),
+                unseal: vi.fn().mockRejectedValue(new Error('gone')),
+            };
+            mockStorage.setItem(TEST_STORAGE_KEYS.nip46Session(TEST_RECONNECT_PUBKEY), JSON.stringify({
+                sealedClientSecretKey: { version: 1, iv: 'aa', ciphertext: 'bb' },
+                remoteSignerPubkey: 'd'.repeat(64),
+                relays: ['wss://relay.test.com'],
+                userPubkey: TEST_RECONNECT_PUBKEY,
+            }));
+
+            try {
+                await expect(Nip46Service.loadSession(
+                    mockStorage, TEST_STORAGE_KEYS, TEST_RECONNECT_PUBKEY, protection as never, logger,
+                )).resolves.toBeNull();
+                expect(logger.warn).toHaveBeenCalledWith('nip46_session_client_key_unavailable', expect.any(Object));
+                expect(consoleWarn).not.toHaveBeenCalled();
+            } finally {
+                consoleWarn.mockRestore();
+            }
+        });
+    });
+
     describe('connect', () => {
         it('有効なbunker URLで接続成功', async () => {
             const { mockBp, mockSigner } = await connectService({ secret: 'test-secret' });

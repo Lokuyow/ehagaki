@@ -152,14 +152,16 @@ describe("Nosskey state", () => {
         const states: NosskeyServiceState[] = [];
         const visibility: boolean[] = [];
         const notices: unknown[] = [];
+        let theme: "neutral-dark" | "neutral-light" = "neutral-light";
         const service = createNosskeyService({
             createClient,
+            theme: () => theme,
             onStateChange: (state) => { states.push(state); },
             onVisibilityChange: (visible) => { visibility.push(visible); },
             onNoticeChange: (notice) => { notices.push(notice); },
         });
         const dispose = service.attach(container);
-        container.ownerDocument.documentElement.classList.add("dark");
+        theme = "neutral-dark";
         let answer!: (pubkey: string) => void;
         client.getPublicKey.mockImplementationOnce(() => {
             client.iframe.style.display = "block";
@@ -189,7 +191,6 @@ describe("Nosskey state", () => {
             expect(states.at(-1)).toEqual(service.state);
             expect(notices).toEqual([null]);
         } finally {
-            container.ownerDocument.documentElement.classList.remove("dark");
             dispose();
         }
     });
@@ -200,5 +201,68 @@ describe("Nosskey state", () => {
         service.clearNotice();
         expect(service.state).toBe(before);
         dispose();
+    });
+});
+
+describe("Nosskey options", () => {
+    it("starts the iframe light by default, whatever the page's classes say", async () => {
+        const { container, createClient } = createFixture();
+        const service = createNosskeyService({ createClient });
+        const dispose = service.attach(container);
+        container.ownerDocument.documentElement.classList.add("dark");
+        try {
+            await expect(service.readPublicKey(() => true)).resolves.toBe(owner);
+            expect(createClient).toHaveBeenCalledWith(container, "neutral-light");
+            expect(service.state.theme).toBe("neutral-light");
+        } finally {
+            container.ownerDocument.documentElement.classList.remove("dark");
+            dispose();
+        }
+    });
+
+    it("passes a fixed theme, and reads a theme function again when the iframe restarts", async () => {
+        const fixed = createFixture();
+        const fixedThemes: string[] = [];
+        const fixedService = createNosskeyService({
+            createClient: fixed.createClient,
+            theme: "neutral-dark",
+            onStateChange: (state) => { fixedThemes.push(state.theme); },
+        });
+        expect(fixedService.state.theme).toBe("neutral-dark");
+        const disposeFixed = fixedService.attach(fixed.container);
+        await expect(fixedService.readPublicKey(() => true)).resolves.toBe(owner);
+        expect(fixed.createClient).toHaveBeenCalledWith(fixed.container, "neutral-dark");
+        expect(fixedThemes.length).toBeGreaterThan(0);
+        expect(fixedThemes.every((theme) => theme === "neutral-dark")).toBe(true);
+        disposeFixed();
+
+        const { container, createClient } = createFixture();
+        let theme: "neutral-dark" | "neutral-light" = "neutral-dark";
+        const service = createNosskeyService({ createClient, theme: () => theme });
+        const dispose = service.attach(container);
+        await expect(service.readPublicKey(() => true)).resolves.toBe(owner);
+        theme = "neutral-light";
+        service.dismissApproval();
+        await expect(service.readPublicKey(() => true)).resolves.toBe(owner);
+        expect(createClient).toHaveBeenNthCalledWith(1, container, "neutral-dark");
+        expect(createClient).toHaveBeenNthCalledWith(2, container, "neutral-light");
+        dispose();
+    });
+
+    it("sends failed iframe requests to the logger instead of the console", async () => {
+        const { client, container, createClient } = createFixture();
+        const logger = { warn: vi.fn() };
+        const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const service = createNosskeyService({ createClient, logger });
+        const dispose = service.attach(container);
+        client.getPublicKey.mockRejectedValueOnce(Object.assign(new Error("host text"), { code: "NOT_AUTHORIZED" }));
+        try {
+            await expect(service.readPublicKey(() => true)).rejects.toMatchObject({ code: "connection" });
+            expect(logger.warn).toHaveBeenCalledExactlyOnceWith("nosskey_iframe_request_failed", { code: "NOT_AUTHORIZED" });
+            expect(consoleWarn).not.toHaveBeenCalled();
+        } finally {
+            consoleWarn.mockRestore();
+            dispose();
+        }
     });
 });

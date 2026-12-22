@@ -3,6 +3,7 @@ import { decode, npubEncode, nsecEncode } from "nostr-tools/nip19";
 import { isLowerHex64 } from "./hex";
 import { derivePublicKeyFromNsec, derivePublicKeyHex, isValidNsec } from "./keys";
 import { KeyStorage } from "./keyStorage";
+import type { LoginLogger } from "./logger";
 import type { Nip07AuthResult } from "./nip07Types";
 import type { Nip46Service } from "./nip46Service";
 import {
@@ -177,7 +178,7 @@ export interface LoginSessionOptions {
     /** Where the session is kept across reloads (`createStorageLoginSessionRecord`). */
     record: LoginSessionRecord;
     /** Receives failed writes. Defaults to `globalThis.console`. */
-    console?: Pick<Console, "error">;
+    logger?: Pick<LoginLogger, "error">;
     /** Enables nsec logins. */
     nsec?: {
         /** Defaults to a `KeyStorage` over `storage` and `storageKeys` with the in-memory key kept here. One passed in must save under the same prefix. */
@@ -260,7 +261,7 @@ export function createLoginSession(options: LoginSessionOptions) {
             throw new TypeError("createLoginSession and its keyStorage need storageKeys with the same prefix");
         }
     }
-    const logger = options.console ?? globalThis.console;
+    const logger = options.logger ?? globalThis.console;
     const nsecOptions = options.nsec;
     const nip07 = options.nip07?.service;
     const nip07WaitMs = options.nip07?.waitMs ?? 3000;

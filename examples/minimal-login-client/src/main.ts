@@ -1,5 +1,6 @@
 import { nip19 } from "nostr-tools";
 import { SimplePool } from "nostr-tools/pool";
+import type { LoginLogger } from "@ehagaki/nostr-login-core/logger";
 import { createBrowserClientKeyProtection } from "@ehagaki/nostr-login-core/nip46/clientKeyProtection";
 import { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
 import { createInlineNip49Codec } from "@ehagaki/nostr-login-core/nip49";
@@ -27,8 +28,12 @@ const relays = readRelays(location.search);
 const nostrConnectRelays = readNostrConnectRelays(location.search);
 const pool = new SimplePool();
 
+// Every login part takes a logger; this page sends them all to the console.
+const logger: LoginLogger = console;
+
 const nosskeyLayer = element("nosskey-layer");
 const nosskey = createNosskeyService({
+    logger,
     environment: {
         isSecureContext,
         publicKeyCredential: typeof PublicKeyCredential === "undefined" ? undefined : PublicKeyCredential,
@@ -50,7 +55,7 @@ document.addEventListener("keydown", (event) => {
 
 const client = createLoginClient({
     storage: localStorage,
-    console,
+    logger,
     nip49Codec: createInlineNip49Codec(),
     passkeyUnlock: createPasskeyUnlock({
         credentials: navigator.credentials,
@@ -67,6 +72,7 @@ const client = createLoginClient({
         // Saved sessions keep the client key sealed with a key that stays in this browser.
         clientKeyProtection: createBrowserClientKeyProtection(NIP46_CLIENT_KEY_PROTECTION_NAMES),
         storageKeys: LOGIN_STORAGE_KEYS,
+        logger,
     }),
     nosskey,
 });

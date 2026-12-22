@@ -1,5 +1,6 @@
 import type { Nip46ClientKeyProtection } from './clientKeyProtection';
 import type { Nip46ClientMetadata } from './identity';
+import type { LoginLogger } from '../logger';
 import type { LoginStorageKeys } from '../storageKeys';
 
 export interface Nip46PendingNostrConnectSession {
@@ -23,6 +24,8 @@ export interface Nip46ServiceOptions {
      * client never saves under another client's keys.
      */
     storageKeys: LoginStorageKeys;
+    /** Receives the connection's logs. Default: `globalThis.console`. */
+    logger?: LoginLogger;
 }
 
 /** How the relays of a session were decided. */

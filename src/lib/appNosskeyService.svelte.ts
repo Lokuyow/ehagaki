@@ -21,6 +21,8 @@ export const nosskeyApprovalState = $state<NosskeyServiceState>({
 
 export const nosskey = createNosskeyService({
     isAvailable: canUseNosskey,
+    // The iframe follows eHagaki's dark mode, read when the iframe starts.
+    theme: () => document.documentElement.classList.contains("dark") ? "neutral-dark" : "neutral-light",
     environment: {
         isSecureContext: window.isSecureContext,
         publicKeyCredential: typeof PublicKeyCredential === "undefined" ? undefined : PublicKeyCredential,

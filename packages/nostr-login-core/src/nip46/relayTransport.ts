@@ -5,6 +5,7 @@
 import { formatNip46RelayConnectionFailure, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import { BunkerSigner } from 'nostr-tools/nip46';
 import { SimplePool, useWebSocketImplementation } from 'nostr-tools/pool';
+import type { LoginLogger } from '../logger';
 import type { Nip46RelayResolution } from './types';
 import { type Nip46LogFailureReason, logNip46PhaseDuration } from './logging';
 import { getRelayConnectionFailureHint, normalizeSupportedNip46FinalRelay, sanitizeNip46NostrConnectRelays } from './relayUrls';
@@ -33,58 +34,66 @@ export const NEGOTIATED_FINAL_RELAY_CONNECTION_LOG_MESSAGES: RelayConnectionLogM
 };
 
 /**
- * NIP-46用WebSocketラッパー。
- * - デバッグログ: 送受信メッセージをコンソールに出力
- * - limit:0 修正: nostr-tools BunkerSignerがREQフィルタに limit:0 をハードコードするが、
- *   一部リレー(ephemeral.snowflare.cc等)がこれを "unsupported elements" として拒否する。
- *   limit:0 を since:<now> に置換して同等の動作を確保する。
+ * Makes the WebSocket class the NIP-46 relay pool uses.
+ * - Debug logs: each open, receive, send, close and error goes to `logger`,
+ *   without the message itself.
+ * - limit:0 fix: nostr-tools' BunkerSigner puts `limit: 0` in its REQ
+ *   filters, which some relays (ephemeral.snowflare.cc and others) refuse as
+ *   "unsupported elements". It is replaced with `since: <now>`, which asks
+ *   for the same thing.
  */
-export class Nip46WebSocket extends WebSocket {
-    constructor(url: string | URL, protocols?: string | string[]) {
-        super(url, protocols);
-        this.addEventListener('open', () => {
-            console.debug('[NIP-46 WS] open', { direction: 'transport' });
-        });
-        this.addEventListener('message', () => {
-            console.debug('[NIP-46 WS] receive', { direction: 'inbound' });
-        });
-        this.addEventListener('close', (ev: CloseEvent) => {
-            console.debug('[NIP-46 WS] close', {
-                direction: 'transport',
-                closeCode: ev.code,
+export function createNip46WebSocketClass(logger: Pick<LoginLogger, 'debug'>): typeof WebSocket {
+    return class Nip46WebSocket extends WebSocket {
+        constructor(url: string | URL, protocols?: string | string[]) {
+            super(url, protocols);
+            this.addEventListener('open', () => {
+                logger.debug('[NIP-46 WS] open', { direction: 'transport' });
             });
-        });
-        this.addEventListener('error', () => {
-            console.debug('[NIP-46 WS] error', { direction: 'transport' });
-        });
-    }
-    send(data: string | Blob | BufferSource): void {
-        let outData: string | Blob | BufferSource = data;
-        if (typeof data === 'string') {
-            try {
-                const parsed = JSON.parse(data);
-                if (Array.isArray(parsed) && parsed[0] === 'REQ') {
-                    let modified = false;
-                    for (let i = 2; i < parsed.length; i++) {
-                        if (parsed[i] && typeof parsed[i] === 'object' && parsed[i].limit === 0) {
-                            delete parsed[i].limit;
-                            parsed[i].since = Math.floor(Date.now() / 1000);
-                            modified = true;
+            this.addEventListener('message', () => {
+                logger.debug('[NIP-46 WS] receive', { direction: 'inbound' });
+            });
+            this.addEventListener('close', (ev: CloseEvent) => {
+                logger.debug('[NIP-46 WS] close', {
+                    direction: 'transport',
+                    closeCode: ev.code,
+                });
+            });
+            this.addEventListener('error', () => {
+                logger.debug('[NIP-46 WS] error', { direction: 'transport' });
+            });
+        }
+        send(data: string | Blob | BufferSource): void {
+            let outData: string | Blob | BufferSource = data;
+            if (typeof data === 'string') {
+                try {
+                    const parsed = JSON.parse(data);
+                    if (Array.isArray(parsed) && parsed[0] === 'REQ') {
+                        let modified = false;
+                        for (let i = 2; i < parsed.length; i++) {
+                            if (parsed[i] && typeof parsed[i] === 'object' && parsed[i].limit === 0) {
+                                delete parsed[i].limit;
+                                parsed[i].since = Math.floor(Date.now() / 1000);
+                                modified = true;
+                            }
+                        }
+                        if (modified) {
+                            outData = JSON.stringify(parsed);
+                            logger.debug('[NIP-46 WS] patched REQ: limit:0 → since');
                         }
                     }
-                    if (modified) {
-                        outData = JSON.stringify(parsed);
-                        console.debug('[NIP-46 WS] patched REQ: limit:0 → since');
-                    }
-                }
-            } catch { /* not JSON, send as-is */ }
+                } catch { /* not JSON, send as-is */ }
+            }
+            logger.debug('[NIP-46 WS] send', { direction: 'outbound' });
+            super.send(outData);
         }
-        console.debug('[NIP-46 WS] send', { direction: 'outbound' });
-        super.send(outData);
-    }
+    };
 }
 
+/** The WebSocket class with logs to `globalThis.console`. */
+export const Nip46WebSocket = createNip46WebSocketClass(globalThis.console);
+
 export async function createConnectedPoolReadyOnFirstReachable(
+    logger: Pick<LoginLogger, 'debug' | 'warn'>,
     relays: string[],
     logMessages: RelayConnectionLogMessages =
         FIRST_REACHABLE_RELAY_CONNECTION_LOG_MESSAGES,
@@ -97,7 +106,7 @@ export async function createConnectedPoolReadyOnFirstReachable(
 
     const startedAt = Date.now();
     const origWs = globalThis.WebSocket;
-    useWebSocketImplementation(Nip46WebSocket);
+    useWebSocketImplementation(createNip46WebSocketClass(logger));
     const pool = new SimplePool();
     useWebSocketImplementation(origWs);
 
@@ -149,14 +158,14 @@ export async function createConnectedPoolReadyOnFirstReachable(
 
     const connectionAttempts = uniqueRelays.map(async (relay, index) => {
         try {
-            console.debug(logMessages.connecting, {
+            logger.debug(logMessages.connecting, {
                 attempt: index + 1,
                 total: uniqueRelays.length,
             });
             await pool.ensureRelay(relay, {
                 connectionTimeout: RELAY_CONNECT_TIMEOUT_MS,
             });
-            console.debug(logMessages.connected, {
+            logger.debug(logMessages.connected, {
                 connected: connectedRelays.length + 1,
                 total: uniqueRelays.length,
             });
@@ -165,7 +174,7 @@ export async function createConnectedPoolReadyOnFirstReachable(
             settleFirstReachable();
         } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
-            console.warn(logMessages.failed, {
+            logger.warn(logMessages.failed, {
                 reason: 'relay-unreachable' satisfies Nip46LogFailureReason,
                 failed: connectionErrors.length + 1,
                 total: uniqueRelays.length,
@@ -182,7 +191,7 @@ export async function createConnectedPoolReadyOnFirstReachable(
     try {
         await firstReachable;
     } catch (error) {
-        logNip46PhaseDuration('relay-connect', startedAt, 'failure');
+        logNip46PhaseDuration(logger, 'relay-connect', startedAt, 'failure');
         pool.destroy();
         throw error;
     }
@@ -216,13 +225,13 @@ export async function createConnectedPoolReadyOnFirstReachable(
     );
 
     if (connectionErrors.length > 0) {
-        console.warn(logMessages.partial, {
+        logger.warn(logMessages.partial, {
             connected: finalizedConnectedRelays.length,
             failed: connectionErrors.length,
         });
     }
 
-    logNip46PhaseDuration('relay-connect', startedAt, 'success');
+    logNip46PhaseDuration(logger, 'relay-connect', startedAt, 'success');
     return {
         pool,
         connectedRelays: finalizedConnectedRelays,
@@ -256,7 +265,7 @@ export type Nip46RelayResolutionResult =
         sessionRelayResolution: Nip46RelayResolution;
     };
 
-export function parseDeterministicRelayList(value: string): {
+export function parseDeterministicRelayList(logger: Pick<LoginLogger, 'warn'>, value: string): {
     supportedRelays: string[];
     parsedCount: number;
     unsupportedCount: number;
@@ -266,7 +275,7 @@ export function parseDeterministicRelayList(value: string): {
     try {
         parsed = JSON.parse(value) as unknown;
     } catch {
-        console.warn(
+        logger.warn(
             '[NIP-46] switch_relays returned malformed relay list response:',
             'invalid JSON',
         );
@@ -274,7 +283,7 @@ export function parseDeterministicRelayList(value: string): {
     }
 
     if (!Array.isArray(parsed)) {
-        console.warn(
+        logger.warn(
             '[NIP-46] switch_relays returned malformed relay list response:',
             'response was not an array',
         );
@@ -287,7 +296,7 @@ export function parseDeterministicRelayList(value: string): {
 
     for (const relay of parsed) {
         if (typeof relay !== 'string') {
-            console.warn(
+            logger.warn(
                 '[NIP-46] switch_relays returned malformed relay list response:',
                 'relay entry was not a string',
             );
@@ -341,6 +350,7 @@ export function isUnsupportedSwitchRelaysError(error: unknown): boolean {
 }
 
 export async function resolveNostrConnectRelayResolution(
+    logger: Pick<LoginLogger, 'debug' | 'warn'>,
     signer: BunkerSigner,
     fallbackRelays: string[],
 ): Promise<Nip46RelayResolutionResult> {
@@ -361,6 +371,7 @@ export async function resolveNostrConnectRelayResolution(
     ]);
 
     logNip46PhaseDuration(
+        logger,
         'switch_relays',
         startedAt,
         reconciliationResult.type === 'response'
@@ -380,7 +391,7 @@ export async function resolveNostrConnectRelayResolution(
 
     if (reconciliationResult.type === 'error') {
         if (isUnsupportedSwitchRelaysError(reconciliationResult.error)) {
-            console.warn('[NIP-46] switch_relays not supported by signer', {
+            logger.warn('[NIP-46] switch_relays not supported by signer', {
                 method: 'switch_relays',
                 outcome: 'method-unsupported',
                 reason: 'method-unsupported' satisfies Nip46LogFailureReason,
@@ -405,9 +416,10 @@ export async function resolveNostrConnectRelayResolution(
     }
 
     const relayList = parseDeterministicRelayList(
+        logger,
         reconciliationResult.value,
     );
-    console.debug('[NIP-46] switch_relays response classified', {
+    logger.debug('[NIP-46] switch_relays response classified', {
         method: 'switch_relays',
         parsed: relayList.parsedCount,
         supported: relayList.supportedRelays.length,

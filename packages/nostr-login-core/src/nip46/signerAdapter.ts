@@ -4,6 +4,7 @@
  */
 import type { VerifiedEvent } from 'nostr-tools';
 import type { BunkerSigner } from 'nostr-tools/nip46';
+import type { LoginLogger } from '../logger';
 import type { Nip46LogFailureReason } from './logging';
 
 // --- rx-nostr EventSigner アダプタ ---
@@ -16,6 +17,7 @@ export class Nip46SignerAdapter {
     constructor(
         private bunkerSigner: BunkerSigner,
         private fallbackPubkey: string | null = null,
+        private logger: Pick<LoginLogger, 'debug' | 'error'> = globalThis.console,
     ) { }
 
     get hasPendingRequests(): boolean {
@@ -74,7 +76,7 @@ export class Nip46SignerAdapter {
             ...(effectivePubkey ? { pubkey: effectivePubkey } : {}),
         };
         const startedAt = Date.now();
-        console.debug('[NIP-46] sign_event start', {
+        this.logger.debug('[NIP-46] sign_event start', {
             method: 'sign_event',
             stage: 'start',
             kind: template.kind,
@@ -83,7 +85,7 @@ export class Nip46SignerAdapter {
         try {
             const signedEvent = await this.runRequest(() => this.bunkerSigner.signEvent(template));
             const durationMs = Date.now() - startedAt;
-            console.debug('[NIP-46] sign_event resolved', {
+            this.logger.debug('[NIP-46] sign_event resolved', {
                 method: 'sign_event',
                 stage: 'success',
                 kind: template.kind,
@@ -92,7 +94,7 @@ export class Nip46SignerAdapter {
             return signedEvent;
         } catch (error) {
             const durationMs = Date.now() - startedAt;
-            console.error('[NIP-46] sign_event failed', {
+            this.logger.error('[NIP-46] sign_event failed', {
                 method: 'sign_event',
                 stage: 'failure',
                 kind: template.kind,

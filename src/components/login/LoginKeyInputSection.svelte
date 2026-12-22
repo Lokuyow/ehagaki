@@ -19,7 +19,8 @@
     import type { SecretKeyStorageMode } from "@ehagaki/nostr-login-core/storedSecretKey";
     import type { SecretKeyLoginOptions } from "../../lib/appAuthLoginController";
     import { preventKeyboardFocusChange } from "../../lib/utils/keyboardFocusUtils";
-    import { appendPasskeyErrorDetail, splitPasskeyErrorDetail } from "@ehagaki/nostr-login-core/passkeyErrorDetail";
+    import { splitPasskeyErrorDetail } from "@ehagaki/nostr-login-core/passkeyErrorDetail";
+    import { appendPasskeyErrorDetail } from "../../lib/passkeyErrorMessage";
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
     import Button from "../Button.svelte";
     import LoadingPlaceholder from "../LoadingPlaceholder.svelte";

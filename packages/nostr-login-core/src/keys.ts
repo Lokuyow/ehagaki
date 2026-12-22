@@ -35,7 +35,6 @@ export function derivePublicKeyFromNsec(nsec: string): PublicKeyData {
     try {
         const { type, data } = nip19.decode(nsec);
         if (type !== "nsec") {
-            console.warn("無効なnsec形式です");
             return { hex: "", npub: "", nprofile: "" };
         }
 

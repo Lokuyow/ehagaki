@@ -2,6 +2,7 @@ import type { EventTemplate } from "nostr-tools";
 import type { NosskeyIframeClient } from "nosskey-iframe";
 import { isLowerHex64 } from "../hex";
 import { validateSignedEventResult } from "../signedEventResult";
+import type { LoginLogger } from "../logger";
 import { NosskeyError, type NosskeyErrorCode } from "./nosskeyErrors";
 
 /** The part of the nosskey-iframe client the service uses. */
@@ -63,11 +64,23 @@ export interface NosskeyServiceOptions {
      * called when a value is set to what it already was.
      */
     onStateChange?: (state: NosskeyServiceState) => void;
+    /**
+     * The iframe's theme, read each time the iframe client starts. Default:
+     * `"neutral-light"`. Pass a function to follow the page's own theme
+     * (eHagaki reads `<html class="dark">`).
+     */
+    theme?: NosskeyTheme | (() => NosskeyTheme);
+    /** Receives failed iframe requests. Default: `globalThis.console`. */
+    logger?: Pick<LoginLogger, "warn">;
 }
 const READY_TIMEOUT = 15_000;
 const REQUEST_TIMEOUT = "Nosskey iframe request timed out";
 
-function normalizeError(error: unknown, method?: NosskeyMethod): NosskeyError {
+function normalizeError(
+    logger: Pick<LoginLogger, "warn">,
+    error: unknown,
+    method?: NosskeyMethod,
+): NosskeyError {
     if (error instanceof NosskeyError) return error;
     const codes = { NO_KEY: "no_key", USER_REJECTED: "declined", RATE_LIMITED: "rate_limited" } as const;
     if (error instanceof Error && "code" in error) {
@@ -79,7 +92,7 @@ function normalizeError(error: unknown, method?: NosskeyMethod): NosskeyError {
             case "NOT_AUTHORIZED":
             case "INVALID_REQUEST":
             case "UNKNOWN_METHOD":
-                console.warn("nosskey_iframe_request_failed", { code });
+                logger.warn("nosskey_iframe_request_failed", { code });
                 break;
             case "INTERNAL": {
                 let reason: NosskeyError["code"] = "connection";
@@ -96,7 +109,7 @@ function normalizeError(error: unknown, method?: NosskeyMethod): NosskeyError {
                         reason = "passkey_failed";
                     }
                 }
-                console.warn("nosskey_iframe_request_failed", { code, reason });
+                logger.warn("nosskey_iframe_request_failed", { code, reason });
                 return new NosskeyError(reason);
             }
         }
@@ -140,10 +153,18 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
         onVisibilityChange,
         onNoticeChange,
         onStateChange,
+        theme: themeOption = "neutral-light",
+        logger = globalThis.console,
     } = options;
     const createClient = options.createClient
         ?? createHostedClientFactory(isAvailable, options.environment, options.iframeUrl ?? NOSSKEY_IFRAME_URL);
-    let state: Readonly<NosskeyServiceState> = { visible: false, pending: 0, notice: null, theme: "neutral-light" };
+    // A fixed theme is known from the start; a function is read when the iframe starts.
+    let state: Readonly<NosskeyServiceState> = {
+        visible: false,
+        pending: 0,
+        notice: null,
+        theme: typeof themeOption === "function" ? "neutral-light" : themeOption,
+    };
 
     /** Replaces `state` with a new object, so a snapshot can be compared by reference. */
     function update(next: Partial<NosskeyServiceState>): void {
@@ -220,7 +241,7 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
     async function initialize(generation: number): Promise<NosskeyClient> {
         const target = container;
         if (!target) throw new NosskeyError("unavailable");
-        const theme = target.ownerDocument.documentElement.classList.contains("dark") ? "neutral-dark" : "neutral-light";
+        const theme = typeof themeOption === "function" ? themeOption() : themeOption;
         update({ theme });
         const instance = await createClient(target, theme);
         if (container !== target || generation !== frameGeneration) {
@@ -272,7 +293,7 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
     }
 
     function report(error: unknown, method?: NosskeyMethod): NosskeyError {
-        const normalized = normalizeError(error, method);
+        const normalized = normalizeError(logger, error, method);
         if (normalized.code !== "cancelled") setNotice(normalized.code);
         return normalized;
     }

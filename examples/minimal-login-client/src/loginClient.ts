@@ -1,5 +1,6 @@
 import { createLoginSession, createStorageLoginSessionRecord } from "@ehagaki/nostr-login-core/loginSession";
 import type { Nip46Port, NosskeyPort } from "@ehagaki/nostr-login-core/loginSession";
+import type { LoginLogger } from "@ehagaki/nostr-login-core/logger";
 import type { Nip49Codec } from "@ehagaki/nostr-login-core/nip49";
 import { Nip07AuthService, type Nip07Host } from "@ehagaki/nostr-login-core/nip07AuthService";
 import type { PasskeyUnlock } from "@ehagaki/nostr-login-core/passkeyUnlock";
@@ -12,7 +13,8 @@ export type { SecretKeyStorageMode as SecretKeyStorage } from "@ehagaki/nostr-lo
 
 export interface LoginClientOptions {
     storage: Storage;
-    console: Console;
+    /** Where the login parts send their logs (the page's `console` in this example). */
+    logger: LoginLogger;
     /** Encrypts and decrypts ncryptsec keys (`createInlineNip49Codec` in this example). */
     nip49Codec: Nip49Codec;
     /** Wraps a key with a passkey; without it, passkey storage is refused. */
@@ -34,12 +36,12 @@ export interface LoginClientOptions {
  * for the previous one.
  */
 export function createLoginClient(options: LoginClientOptions) {
-    const nip07 = new Nip07AuthService(options.nip07Host, options.console);
+    const nip07 = new Nip07AuthService(options.nip07Host, options.logger);
     const session = createLoginSession({
         storage: options.storage,
         storageKeys: LOGIN_STORAGE_KEYS,
         record: createStorageLoginSessionRecord(options.storage, SESSION_STORAGE_KEY),
-        console: options.console,
+        logger: options.logger,
         nsec: { nip49Codec: options.nip49Codec, passkeyUnlock: options.passkeyUnlock },
         nip07: { service: nip07, waitMs: options.nip07WaitMs },
         nip46: options.nip46,

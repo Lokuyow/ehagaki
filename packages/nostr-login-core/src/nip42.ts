@@ -1,3 +1,4 @@
+import type { LoginLogger } from './logger';
 import type { Authenticator } from "rx-nostr";
 import { makeAuthEvent } from "nostr-tools/nip42";
 import { NostrAuthService, type NostrAuthContext } from "./nostrAuthService";
@@ -52,6 +53,8 @@ export interface Nip42AuthenticatorOptions {
      * challenge is signed when it arrives.
      */
     waitForDemand?: (relayUrl: string) => Promise<void>;
+    /** Receives the AUTH signing logs. Default: `globalThis.console`. */
+    logger?: Pick<LoginLogger, 'debug' | 'warn'>;
 }
 
 /**
@@ -65,6 +68,7 @@ export function createNip42Authenticator(
     options: Nip42AuthenticatorOptions = {},
 ): (boundRelayUrl: string) => Authenticator {
     const authService = new NostrAuthService(context);
+    const logger = options.logger ?? globalThis.console;
     const assertCurrentSession = (pubkey: string) => assertActiveSession(context.authState, pubkey);
     return (boundRelayUrl) => ({
         signer: {
@@ -94,7 +98,7 @@ export function createNip42Authenticator(
                 const authEvent = makeAuthEvent(relayUrl, challenge);
 
                 try {
-                    console.debug('nip42_auth_sign_requested', {
+                    logger.debug('nip42_auth_sign_requested', {
                         method: 'sign_event:22242',
                         stage: 'start',
                     });
@@ -103,7 +107,7 @@ export function createNip42Authenticator(
                     const signed = await signer.signEvent(authEvent);
                     assertCurrentSession(sessionPubkey);
                     validateAuthEvent(signed, relayUrl, challenge, sessionPubkey);
-                    console.debug('nip42_auth_sign_succeeded', {
+                    logger.debug('nip42_auth_sign_succeeded', {
                         method: 'sign_event:22242',
                         stage: 'success',
                     });
@@ -117,7 +121,7 @@ export function createNip42Authenticator(
                         created_at: signed.created_at,
                     };
                 } catch (error) {
-                    console.warn('nip42_auth_sign_failed', {
+                    logger.warn('nip42_auth_sign_failed', {
                         method: 'sign_event:22242',
                         stage: 'failure',
                         reason: 'unexpected',

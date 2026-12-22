@@ -1,3 +1,4 @@
+import type { LoginLogger } from '../logger';
 import { formatNip46RelayConnectionFailure, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import { kinds, nip44 } from 'nostr-tools';
 import { BunkerSigner, createNostrConnectURI, parseBunkerInput } from 'nostr-tools/nip46';
@@ -69,6 +70,7 @@ export class Nip46Runtime {
     private readonly clientMetadata: Nip46ClientMetadata;
     private readonly clientKeyProtection: Nip46ClientKeyProtection | undefined;
     private readonly storageKeys: LoginStorageKeys;
+    private readonly logger: LoginLogger;
     private bunkerSigner: BunkerSigner | null = null;
     private signerAdapter: Nip46SignerAdapter | null = null;
     private userPubkey: string | null = null;
@@ -92,6 +94,7 @@ export class Nip46Runtime {
         this.clientMetadata = options.clientMetadata;
         this.clientKeyProtection = options.clientKeyProtection;
         this.storageKeys = options.storageKeys;
+        this.logger = options.logger ?? globalThis.console;
     }
 
     /** Installs a verified runtime and publishes its session in one step. */
@@ -150,7 +153,7 @@ export class Nip46Runtime {
         pubkeyHex: string | undefined,
         session: Nip46SessionData,
     ): void {
-        void writeNip46Session(storage, this.storageKeys, pubkeyHex, session, this.clientKeyProtection);
+        void writeNip46Session(storage, this.storageKeys, pubkeyHex, session, this.clientKeyProtection, this.logger);
     }
 
     private writeSession(storage: Storage, pubkeyHex?: string): void {
@@ -262,11 +265,11 @@ export class Nip46Runtime {
         this.retiredRuntimeClosers.add(close);
         timer = setTimeout(() => {
             void close().catch(() => {
-                console.warn('[NIP-46] retired runtime cleanup failed');
+                this.logger.warn('[NIP-46] retired runtime cleanup failed');
             });
         }, NIP46_RETIRED_RUNTIME_TIMEOUT_MS);
         void drained.then(close).catch(() => {
-            console.warn('[NIP-46] retired runtime cleanup failed');
+            this.logger.warn('[NIP-46] retired runtime cleanup failed');
         });
     }
 
@@ -352,6 +355,7 @@ export class Nip46Runtime {
             const clientSecretKey = hexToBytes(session.clientSecretKeyHex);
             const supportedRelays = sanitizeNip46NostrConnectRelays(session.relays);
             const { pool } = await createConnectedPoolReadyOnFirstReachable(
+                this.logger,
                 supportedRelays,
             );
             candidatePool = pool;
@@ -367,9 +371,11 @@ export class Nip46Runtime {
             const candidateSignerAdapter = new Nip46SignerAdapter(
                 candidateBunkerSigner,
                 session.userPubkey,
+                this.logger,
             );
 
             const liveUserPubkey = await readSessionLiveNip46UserPubkey(
+                this.logger,
                 candidateBunkerSigner,
                 authChallenge,
                 session.remoteSignerPubkey,
@@ -414,13 +420,13 @@ export class Nip46Runtime {
             candidatePool = null;
             candidateBunkerSigner = null;
             await this.retireRuntimeSnapshot(runtime);
-            logNip46PhaseDuration('rebuild', startedAt, 'success');
-            console.debug('[NIP-46] rebuildConnection: pool + BunkerSigner rebuilt');
+            logNip46PhaseDuration(this.logger, 'rebuild', startedAt, 'success');
+            this.logger.debug('[NIP-46] rebuildConnection: pool + BunkerSigner rebuilt');
             return true;
         } catch (error) {
-            logNip46PhaseDuration('rebuild', startedAt, 'failure');
+            logNip46PhaseDuration(this.logger, 'rebuild', startedAt, 'failure');
             await failCandidate();
-            console.warn('[NIP-46] rebuildConnection candidate verification failed');
+            this.logger.warn('[NIP-46] rebuildConnection candidate verification failed');
             if (
                 error instanceof Error
                 && error.message === NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE
@@ -439,14 +445,14 @@ export class Nip46Runtime {
             return;
         }
 
-        console.warn('[NIP-46] saved session identity mismatch', {
+        this.logger.warn('[NIP-46] saved session identity mismatch', {
             reason: 'identity-mismatch' satisfies Nip46LogFailureReason,
         });
         void (async () => {
             try {
                 await handler(userPubkey);
             } catch {
-                console.error('[NIP-46] identity mismatch handler failed', {
+                this.logger.error('[NIP-46] identity mismatch handler failed', {
                     reason: 'unexpected' satisfies Nip46LogFailureReason,
                 });
             }
@@ -495,14 +501,14 @@ export class Nip46Runtime {
     }
 
     async connect(bunkerUrl: string, timeoutMs: number = 30000): Promise<string> {
-        console.debug('[NIP-46] bunker connect parsing', {
+        this.logger.debug('[NIP-46] bunker connect parsing', {
             stage: 'start',
         });
         const bp = await parseBunkerInput(bunkerUrl);
         if (!bp) {
             throw new Error('Invalid bunker URL');
         }
-        console.debug('[NIP-46] bunker connect input parsed', {
+        this.logger.debug('[NIP-46] bunker connect input parsed', {
             stage: 'parsed',
             relays: bp.relays.length,
         });
@@ -532,6 +538,7 @@ export class Nip46Runtime {
         try {
             const supportedRelays = sanitizeNip46NostrConnectRelays(bp.relays);
             const { pool } = await createConnectedPoolReadyOnFirstReachable(
+                this.logger,
                 supportedRelays,
             );
             candidatePool = pool;
@@ -582,6 +589,7 @@ export class Nip46Runtime {
 
                     try {
                         resolvedUserPubkey = await readLiveNip46UserPubkey(
+                            this.logger,
                             candidateBunkerSigner,
                             authChallenge,
                         );
@@ -629,6 +637,7 @@ export class Nip46Runtime {
             const candidateSignerAdapter = new Nip46SignerAdapter(
                 candidateBunkerSigner,
                 resolvedUserPubkey,
+                this.logger,
             );
             await this.closeRuntimeResources();
             this.adoptRuntime({
@@ -645,10 +654,10 @@ export class Nip46Runtime {
             });
             candidatePool = null;
             candidateBunkerSigner = null;
-            logNip46PhaseDuration('bunker-connect', startedAt, 'success');
+            logNip46PhaseDuration(this.logger, 'bunker-connect', startedAt, 'success');
             return resolvedUserPubkey;
         } catch (error) {
-            logNip46PhaseDuration('bunker-connect', startedAt, 'failure');
+            logNip46PhaseDuration(this.logger, 'bunker-connect', startedAt, 'failure');
             await closeCandidateResources();
             throw error;
         }
@@ -776,6 +785,7 @@ export class Nip46Runtime {
 
                 try {
                     const userPubkey = await getNostrConnectPublicKeyWithTimeout(
+                        this.logger,
                         attemptSigner,
                         attemptCandidate.authChallenge,
                         NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS,
@@ -809,7 +819,7 @@ export class Nip46Runtime {
                         throw timeoutError;
                     }
 
-                    console.debug(
+                    this.logger.debug(
                         '[NIP-46] get_public_key readiness timed out; retrying on initial ready relay',
                     );
                     await waitForReadinessRetryDelay();
@@ -837,6 +847,7 @@ export class Nip46Runtime {
 
             try {
                 finalConnection = await createConnectedPoolReadyOnFirstReachable(
+                    this.logger,
                     finalRelayCandidates,
                     NEGOTIATED_FINAL_RELAY_CONNECTION_LOG_MESSAGES,
                 );
@@ -868,13 +879,14 @@ export class Nip46Runtime {
                     finalSignerCandidate = finalCandidate.signer;
 
                     const verifiedUserPubkey = await getNostrConnectPublicKeyWithTimeout(
+                        this.logger,
                         finalSignerCandidate,
                         finalCandidate.authChallenge,
                     );
                     ensurePendingActive();
 
                     if (verifiedUserPubkey !== expectedUserPubkey) {
-                        console.warn(
+                        this.logger.warn(
                             '[NIP-46] negotiated final relay identity mismatch',
                             {
                                 reason: 'identity-mismatch' satisfies Nip46LogFailureReason,
@@ -893,7 +905,7 @@ export class Nip46Runtime {
                         throw createNostrConnectCancellationError();
                     }
 
-                    console.warn('[NIP-46] negotiated final relay verification failed', {
+                    this.logger.warn('[NIP-46] negotiated final relay verification failed', {
                         reason: 'relay-negotiation-invalid' satisfies Nip46LogFailureReason,
                     });
 
@@ -915,7 +927,7 @@ export class Nip46Runtime {
                         throw new Error(NIP46_FINAL_RELAY_VERIFICATION_FAILED_MESSAGE);
                     }
 
-                    console.debug(
+                    this.logger.debug(
                         '[NIP-46] negotiated final relay readiness timed out; retrying',
                     );
                     await waitForReadinessRetryDelay();
@@ -1009,6 +1021,7 @@ export class Nip46Runtime {
         void (async () => {
             try {
                 const initialConnection = await createConnectedPoolReadyOnFirstReachable(
+                    this.logger,
                     sanitizedRelays,
                     FIRST_REACHABLE_RELAY_CONNECTION_LOG_MESSAGES,
                     NIP46_INITIAL_RELAY_COLLECTION_WINDOW_MS,
@@ -1051,22 +1064,22 @@ export class Nip46Runtime {
                     },
                     {
                         oneose: () => {
-                            console.debug('[NIP-46] EOSE received on handshake subscription; subscription remains open awaiting signer response');
+                            this.logger.debug('[NIP-46] EOSE received on handshake subscription; subscription remains open awaiting signer response');
                         },
                         onevent: async (event: { id?: string; content: string; pubkey: string }) => {
-                            console.debug('[NIP-46] handshake response received', {
+                            this.logger.debug('[NIP-46] handshake response received', {
                                 stage: 'response-received',
                             });
 
                             if (settled) {
-                                console.debug('[NIP-46] EVENT ignored: already settled');
+                                this.logger.debug('[NIP-46] EVENT ignored: already settled');
                                 return;
                             }
 
                             settleHandshakeStartedSuccess();
 
                             try {
-                                console.debug('[NIP-46] handshake decrypt started', {
+                                this.logger.debug('[NIP-46] handshake decrypt started', {
                                     stage: 'decrypt-start',
                                 });
                                 const temporaryConversationKey = nip44.getConversationKey(
@@ -1079,11 +1092,11 @@ export class Nip46Runtime {
                                         event.content,
                                         temporaryConversationKey,
                                     );
-                                    console.debug('[NIP-46] handshake decrypt succeeded', {
+                                    this.logger.debug('[NIP-46] handshake decrypt succeeded', {
                                         stage: 'decrypt-success',
                                     });
                                 } catch (decryptErr) {
-                                    console.debug('[NIP-46] handshake decrypt failed', {
+                                    this.logger.debug('[NIP-46] handshake decrypt failed', {
                                         stage: 'decrypt-failure',
                                         reason: 'unexpected' satisfies Nip46LogFailureReason,
                                     });
@@ -1100,25 +1113,26 @@ export class Nip46Runtime {
 
                                 const isSecretMatch = resultValue === sharedSecret;
                                 if (!isSecretMatch && !isKnownAck) {
-                                    console.debug('[NIP-46] handshake response rejected', {
+                                    this.logger.debug('[NIP-46] handshake response rejected', {
                                         stage: 'response-rejected',
                                         reason: 'unexpected' satisfies Nip46LogFailureReason,
                                     });
                                     return;
                                 }
                                 if (isKnownAck && !isSecretMatch) {
-                                    console.warn('[NIP-46] handshake accepted compatibility acknowledgement', {
+                                    this.logger.warn('[NIP-46] handshake accepted compatibility acknowledgement', {
                                         stage: 'compatibility-ack',
                                     });
                                 }
 
-                                console.debug('[NIP-46] handshake accepted', {
+                                this.logger.debug('[NIP-46] handshake accepted', {
                                     stage: 'accepted',
                                 });
                                 handshakeAccepted = true;
                                 handshakeAcceptedAt = Date.now();
                                 if (handshakeSubscribedAt !== null) {
                                     logNip46PhaseDuration(
+                                        this.logger,
                                         'handshake-wait',
                                         handshakeSubscribedAt,
                                         'success',
@@ -1140,6 +1154,7 @@ export class Nip46Runtime {
                                 let resolvedUserPubkey = readiness.userPubkey;
 
                                 const relayResolution = await resolveNostrConnectRelayResolution(
+                                    this.logger,
                                     interimSigner,
                                     connectedRelays,
                                 );
@@ -1185,7 +1200,7 @@ export class Nip46Runtime {
                                         );
                                     }
 
-                                    console.debug(
+                                    this.logger.debug(
                                         '[NIP-46] switch_relays timed out; verifying signer on initial ready relay',
                                     );
                                     await closeNostrConnectTemporarySigner(interimSigner);
@@ -1201,6 +1216,7 @@ export class Nip46Runtime {
                                     fallbackSigner = fallbackCandidate.signer;
                                     finalSigner = fallbackSigner;
                                     resolvedUserPubkey = await getNostrConnectPublicKeyWithTimeout(
+                                        this.logger,
                                         finalSigner,
                                         fallbackCandidate.authChallenge,
                                     );
@@ -1224,6 +1240,7 @@ export class Nip46Runtime {
                                     signerAdapter: new Nip46SignerAdapter(
                                         finalSigner,
                                         resolvedUserPubkey,
+                                        this.logger,
                                     ),
                                 }, {
                                     clientSecretKeyHex,
@@ -1246,12 +1263,13 @@ export class Nip46Runtime {
 
                                 if (handshakeAcceptedAt !== null) {
                                     logNip46PhaseDuration(
+                                        this.logger,
                                         'post-handshake',
                                         handshakeAcceptedAt,
                                         'success',
                                     );
                                 }
-                                console.debug('[NIP-46] auth completed after identity verification');
+                                this.logger.debug('[NIP-46] auth completed after identity verification');
                                 settled = true;
                                 resolveCompletion?.(resolvedUserPubkey);
                             } catch (error) {
@@ -1262,19 +1280,20 @@ export class Nip46Runtime {
 
                                 if (handshakeAcceptedAt !== null) {
                                     logNip46PhaseDuration(
+                                        this.logger,
                                         'post-handshake',
                                         handshakeAcceptedAt,
                                         'failure',
                                     );
                                 }
-                                console.debug('[NIP-46] Nostr Connect candidate verification failed');
+                                this.logger.debug('[NIP-46] Nostr Connect candidate verification failed');
                                 settled = true;
                                 await closeHandshakeResources();
                                 rejectCompletion?.(error);
                             }
                         },
                         onclose: async () => {
-                            console.debug('[NIP-46] handshake subscription closed', {
+                            this.logger.debug('[NIP-46] handshake subscription closed', {
                                 stage: 'closed',
                             });
                             if (settled || handshakeAccepted) {
@@ -1343,6 +1362,7 @@ export class Nip46Runtime {
                 sessionSnapshot.relays,
             );
             const { pool } = await createConnectedPoolReadyOnFirstReachable(
+                this.logger,
                 supportedRelays,
             );
             candidatePool = pool;
@@ -1358,6 +1378,7 @@ export class Nip46Runtime {
             });
 
             const liveUserPubkey = await readSessionLiveNip46UserPubkey(
+                this.logger,
                 candidateBunkerSigner,
                 authChallenge,
                 bunkerPointer.pubkey,
@@ -1370,6 +1391,7 @@ export class Nip46Runtime {
             const candidateSignerAdapter = new Nip46SignerAdapter(
                 candidateBunkerSigner,
                 sessionSnapshot.userPubkey,
+                this.logger,
             );
             const nextSession: Nip46SessionData = {
                 ...sessionSnapshot,
@@ -1387,11 +1409,11 @@ export class Nip46Runtime {
             candidatePool = null;
             candidateBunkerSigner = null;
 
-            logNip46PhaseDuration('reconnect', startedAt, 'success');
-            console.debug('[NIP-46] reconnect: session restored after live identity verification');
+            logNip46PhaseDuration(this.logger, 'reconnect', startedAt, 'success');
+            this.logger.debug('[NIP-46] reconnect: session restored after live identity verification');
             return sessionSnapshot.userPubkey;
         } catch (error) {
-            logNip46PhaseDuration('reconnect', startedAt, 'failure');
+            logNip46PhaseDuration(this.logger, 'reconnect', startedAt, 'failure');
             await closeCandidateResources();
             throw error;
         }
@@ -1426,7 +1448,7 @@ export class Nip46Runtime {
         this.persistenceBinding = persistence ? { ...persistence } : null;
 
         void this.runOperation(() => this.rebuildConnection()).catch(() => {
-            console.warn('[NIP-46] background session restore failed', {
+            this.logger.warn('[NIP-46] background session restore failed', {
                 reason: 'unexpected' satisfies Nip46LogFailureReason,
             });
         });
@@ -1484,7 +1506,7 @@ export class Nip46Runtime {
                 pendingOperationSucceeded = await pendingOperationPromise;
             } catch {
                 pendingOperationSucceeded = false;
-                console.warn('[NIP-46] signer request: pending operation failed', {
+                this.logger.warn('[NIP-46] signer request: pending operation failed', {
                     reason: 'unexpected' satisfies Nip46LogFailureReason,
                 });
             }
@@ -1501,20 +1523,20 @@ export class Nip46Runtime {
             }
         }
 
-        console.debug('[NIP-46] signer request: starting limited reconnect');
+        this.logger.debug('[NIP-46] signer request: starting limited reconnect');
 
         let recovered: boolean;
         try {
             recovered = await this.ensureConnection();
         } catch {
-            console.error('[NIP-46] signer request: reconnect threw unexpectedly', {
+            this.logger.error('[NIP-46] signer request: reconnect threw unexpectedly', {
                 reason: 'unexpected' satisfies Nip46LogFailureReason,
             });
             return null;
         }
 
         if (!recovered) {
-            console.warn('[NIP-46] signer request: limited reconnect failed');
+            this.logger.warn('[NIP-46] signer request: limited reconnect failed');
             return null;
         }
 
@@ -1524,7 +1546,7 @@ export class Nip46Runtime {
 
         const signer = this.getRuntimeSignerForSession(expectedPubkey);
         if (signer) {
-            console.debug('[NIP-46] signer request: limited reconnect succeeded');
+            this.logger.debug('[NIP-46] signer request: limited reconnect succeeded');
         }
         return signer;
     }
