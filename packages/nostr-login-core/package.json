@@ -10,13 +10,21 @@
     "./*": "./src/*.ts"
   },
   "peerDependencies": {
-    "ipaddr.js": "^2.5.0",
     "nip07-awaiter": "^1.1.0",
-    "nosskey-iframe": "0.2.1",
+    "nosskey-iframe": "^0.2.1",
     "nostr-tools": "^2.25.2",
     "rx-nostr": "^3.7.8"
   },
+  "devDependencies": {
+    "ipaddr.js": "^2.5.0"
+  },
   "peerDependenciesMeta": {
+    "nip07-awaiter": {
+      "optional": true
+    },
+    "nosskey-iframe": {
+      "optional": true
+    },
     "rx-nostr": {
       "optional": true
     }

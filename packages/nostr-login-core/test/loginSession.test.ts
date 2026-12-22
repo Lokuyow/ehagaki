@@ -6,7 +6,10 @@ import {
     type LoginSessionOptions,
     type Nip07Port,
     type Nip46Port,
+    type NosskeyPort,
 } from "@ehagaki/nostr-login-core/loginSession";
+import type { Nip07AuthService } from "@ehagaki/nostr-login-core/nip07AuthService";
+import type { NosskeyService } from "@ehagaki/nostr-login-core/nosskey/nosskeyService";
 import { createInlineNip49Codec, type Nip49Codec } from "@ehagaki/nostr-login-core/nip49";
 import { createLoginStorageKeys, type LoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
 import { createDeferred, MockStorage, TEST_STORAGE_KEYS } from "./support";
@@ -83,6 +86,13 @@ function fakeNip46(user: { key: Uint8Array; pubkey: string }, storageKeys: Login
     };
     return { port: service as unknown as Nip46Port, calls: service };
 }
+
+// The ports name only the shape the layer uses; the package's services must
+// keep fitting them (svelte-check fails here when they drift apart).
+const nip07ServiceFitsPort: (service: Nip07AuthService) => Nip07Port = (service) => service;
+const nosskeyServiceFitsPort: (service: NosskeyService) => NosskeyPort = (service) => service;
+void nip07ServiceFitsPort;
+void nosskeyServiceFitsPort;
 
 describe("createLoginSession", () => {
     it("offers only the methods it was given parts for", async () => {

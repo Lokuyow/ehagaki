@@ -1,8 +1,9 @@
+import type { Event, EventTemplate } from "nostr-tools";
 import { decode, npubEncode, nsecEncode } from "nostr-tools/nip19";
 import { isLowerHex64 } from "./hex";
 import { derivePublicKeyFromNsec, derivePublicKeyHex, isValidNsec } from "./keys";
 import { KeyStorage } from "./keyStorage";
-import type { Nip07AuthService } from "./nip07AuthService";
+import type { Nip07AuthResult } from "./nip07Types";
 import type { Nip46Service } from "./nip46Service";
 import {
     NIP49_ENCRYPT_LOG_N,
@@ -13,7 +14,6 @@ import {
     type Nip49Codec,
 } from "./nip49";
 import { NosskeyError } from "./nosskey/nosskeyErrors";
-import type { NosskeyService } from "./nosskey/nosskeyService";
 import { NostrAuthService, type NostrAuthContext } from "./nostrAuthService";
 import type { PasskeyUnlock, PasskeyUnlockRecord } from "./passkeyUnlock";
 import {
@@ -123,8 +123,21 @@ export type SecretKeyStoragePort = Pick<
     | "storageKeys"
 >;
 
+/*
+ * The NIP-07 and Nosskey ports name only the shape the layer uses, not the
+ * services' modules: those load the optional peers `nip07-awaiter` and
+ * `nosskey-iframe`, and a client without them still type-checks the layer.
+ * `Nip07AuthService` and `createNosskeyService(...)` fit them (checked in
+ * `loginSession.test.ts`).
+ */
+
 /** The parts of `Nip07AuthService` the layer uses. */
-export type Nip07Port = Pick<Nip07AuthService, "isAvailable" | "waitForExtension" | "authenticate" | "signEvent">;
+export interface Nip07Port {
+    isAvailable(): boolean;
+    waitForExtension(maxWaitMs?: number, options?: { signal?: AbortSignal }): Promise<boolean>;
+    authenticate(options?: { timeoutMs?: number }): Promise<Nip07AuthResult>;
+    signEvent(event: EventTemplate): Promise<Event>;
+}
 
 /** The parts of `Nip46Service` the layer uses. */
 export type Nip46Port = Pick<
@@ -142,8 +155,15 @@ export type Nip46Port = Pick<
     | "storageKeys"
 >;
 
-/** The parts of the Nosskey service the layer uses. */
-export type NosskeyPort = Pick<NosskeyService, "readPublicKey" | "signer" | "dismissApproval">;
+/** The parts of the Nosskey service (`createNosskeyService(...)`) the layer uses. */
+export interface NosskeyPort {
+    readPublicKey(isCurrent: () => boolean, expected?: string): Promise<string>;
+    signer(pubkey: string, isCurrent: () => boolean): {
+        getPublicKey(): Promise<string>;
+        signEvent(event: EventTemplate): Promise<Event>;
+    };
+    dismissApproval(): void;
+}
 
 export interface LoginSessionOptions {
     /** Where passkey records and NIP-46 sessions are saved, and the default `KeyStorage`'s storage. */

@@ -53,6 +53,73 @@ describe("nostr-login-core package boundary", () => {
         }
     });
 
+    // An optional peer is installed only by clients that use its method, so
+    // only that method's module may load it, and the session layer and the
+    // other modules keep working without it.
+    it("loads each optional peer only from the module of its method", () => {
+        const optional = Object.entries(manifest.peerDependenciesMeta ?? {})
+            .filter(([, meta]) => (meta as { optional?: boolean }).optional)
+            .map(([name]) => name);
+        expect(optional.sort()).toEqual(["nip07-awaiter", "nosskey-iframe", "rx-nostr"]);
+        const allowed: Record<string, string[]> = {
+            "nip07-awaiter": ["nip07AuthService.ts"],
+            "nosskey-iframe": ["nosskey/nosskeyService.ts"],
+            "rx-nostr": ["nip42.ts"],
+        };
+        for (const path of FILES) {
+            const file = relative(SOURCE_ROOT, path).replaceAll("\\", "/");
+            for (const specifier of importSpecifiers(readFileSync(path, "utf8"))) {
+                const peer = optional.find((name) => specifier === name || specifier.startsWith(`${name}/`));
+                if (peer) expect(allowed[peer], `${file} -> ${specifier}`).toContain(file);
+            }
+        }
+    });
+
+    // Type-checking follows type imports and `import()` too, and the package
+    // ships its source, so a module that reaches an optional peer in any way
+    // needs the peer installed to build. From every module, everything it
+    // reaches may load only the optional peer of its own method.
+    it("reaches from each module no optional peer but that of its own method", () => {
+        const ownPeer: Record<string, string> = {
+            "nip07AuthService.ts": "nip07-awaiter",
+            "nosskey/nosskeyService.ts": "nosskey-iframe",
+            "nip42.ts": "rx-nostr",
+        };
+        const optional = Object.values(ownPeer);
+        const byFile = new Map(FILES.map((path) => [relative(SOURCE_ROOT, path).replaceAll("\\", "/"), path]));
+        /** The package file a local specifier names (`./x`, `./x.ts`, `./x.js` or `./x/index`), or null. */
+        const resolveLocal = (from: string, specifier: string): string | null => {
+            const base = relative(SOURCE_ROOT, join(byFile.get(from)!, "..", specifier)).replaceAll("\\", "/");
+            const stem = base.replace(/\.(?:ts|js)$/, "");
+            return [`${stem}.ts`, `${stem}/index.ts`].find((candidate) => byFile.has(candidate)) ?? null;
+        };
+        for (const start of byFile.keys()) {
+            const allowed = ownPeer[start];
+            const seen = new Set<string>([start]);
+            const queue = [start];
+            while (queue.length > 0) {
+                const file = queue.shift()!;
+                for (const specifier of importSpecifiers(readFileSync(byFile.get(file)!, "utf8"))) {
+                    if (!specifier.startsWith(".")) {
+                        const peer = optional.find((name) => specifier === name || specifier.startsWith(`${name}/`));
+                        if (peer) expect(peer, `${start} reaches ${specifier} through ${file}`).toBe(allowed);
+                        continue;
+                    }
+                    const target = resolveLocal(file, specifier);
+                    expect(target, `${file} imports ${specifier}, which is no package file`).not.toBeNull();
+                    if (target && !seen.has(target)) {
+                        seen.add(target);
+                        queue.push(target);
+                    }
+                }
+            }
+        }
+    });
+
+    it("needs no IP address library", () => {
+        expect(PEERS).not.toContain("ipaddr.js");
+    });
+
     it.each(FILES)("%s does not use Svelte runes or the browser window", (path) => {
         const source = code(readFileSync(path, "utf8"));
         expect(source).not.toMatch(/\$(?:state|derived|effect|props|bindable|inspect|host)\b/);
