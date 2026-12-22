@@ -53,6 +53,32 @@ describe("nostr-login-core package boundary", () => {
         }
     });
 
+    // An optional peer is installed only by clients that use its method, so
+    // only that method's module may load it, and the session layer and the
+    // other modules keep working without it.
+    it("loads each optional peer only from the module of its method", () => {
+        const optional = Object.entries(manifest.peerDependenciesMeta ?? {})
+            .filter(([, meta]) => (meta as { optional?: boolean }).optional)
+            .map(([name]) => name);
+        expect(optional.sort()).toEqual(["nip07-awaiter", "nosskey-iframe", "rx-nostr"]);
+        const allowed: Record<string, string[]> = {
+            "nip07-awaiter": ["nip07AuthService.ts"],
+            "nosskey-iframe": ["nosskey/nosskeyService.ts"],
+            "rx-nostr": ["nip42.ts"],
+        };
+        for (const path of FILES) {
+            const file = relative(SOURCE_ROOT, path).replaceAll("\\", "/");
+            for (const specifier of importSpecifiers(readFileSync(path, "utf8"))) {
+                const peer = optional.find((name) => specifier === name || specifier.startsWith(`${name}/`));
+                if (peer) expect(allowed[peer], `${file} -> ${specifier}`).toContain(file);
+            }
+        }
+    });
+
+    it("needs no IP address library", () => {
+        expect(PEERS).not.toContain("ipaddr.js");
+    });
+
     it.each(FILES)("%s does not use Svelte runes or the browser window", (path) => {
         const source = code(readFileSync(path, "utf8"));
         expect(source).not.toMatch(/\$(?:state|derived|effect|props|bindable|inspect|host)\b/);

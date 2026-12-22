@@ -83,7 +83,13 @@ eHagaki は今までと同じ値を渡しています。保存のキーの接頭
 
 ## 依存
 
-`nostr-tools`、`ipaddr.js`、`rx-nostr`、`nip07-awaiter`、`nosskey-iframe` を peerDependencies にしています。使う側の1つだけを使います。`nip07-awaiter` は `nip07AuthService` が拡張機能の注入を待つのに、`nosskey-iframe` は `nosskey/nosskeyService` が承認の iframe を開くのに使います。`nosskey-iframe` は eHagaki と同じく版を固定しています（`0.2.1`）。`rx-nostr` は `nip42` の `Authenticator` の型だけに使うので optional です。`nip42` を使わないなら入れなくてかまいません。
+`nostr-tools`、`rx-nostr`、`nip07-awaiter`、`nosskey-iframe` を peerDependencies にしています。使う側の1つだけを使います。`nostr-tools` のほかは方式ごとの依存なので、`peerDependenciesMeta` で optional にしています。使わない方式の依存は入れなくてかまいません（npm 7 以降でも、optional の peer は自動では入りません）。
+
+- `nip07-awaiter`：`nip07AuthService` が拡張機能の注入を待つのに使う。NIP-07 を使うときだけ要る
+- `nosskey-iframe`：`nosskey/nosskeyService` が承認の iframe を開くのに使う（最初の要求のときに読み込む）。Nosskey を使うときだけ要る。版は `^0.2.1`（0.2 系）で、eHagaki 自身は `0.2.1` に固定している
+- `rx-nostr`：`nip42` の `Authenticator` の型だけに使う。`nip42` を使うときだけ要る
+
+どの peer をどのモジュールだけが読むかは、`packageBoundary.test.ts` で確かめています。NIP-46 のリレーが自分の端末（loopback）かの判定は、以前は `ipaddr.js` を使っていましたが、今はパッケージの中で書いています（`nip46/relayUrls.ts`。URL が返すホスト名については、`ipaddr.js` と同じ答えになることを `nip46LoopbackHost.test.ts` で比べています）。
 
 ## テスト
 
