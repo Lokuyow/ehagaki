@@ -33,7 +33,9 @@ npm run dev:minimal-login-client
 
 開発サーバーは `http://localhost:5180/` で開きます（ポートが使われていれば起動しません。別のポートでは別のオリジンになり、保存したものが見えないためです）。eHagaki の開発サーバー（5173）とは別のオリジンです。同じオリジンで開いても、保存のキーと封の名前が eHagaki と別なので、パッケージが保存するものは重なりません（[保存するもの](#保存するもの)）。
 
-投稿先のリレーは、ページの URL の `?relay=` で指定します（複数可）。指定がなければ `wss://nos.lol/` と `wss://yabu.me/` に送ります。nostrconnect の URI に載せるリレーは `?nip46-relay=` で指定します（指定がなければパッケージの既定の `NIP46_DEFAULT_NOSTRCONNECT_RELAYS`。eHagaki と同じ 4 つ）。パスキーと Nosskey は `localhost` か https のページでしか使えません。nosskey.app がこの例のオリジンを受け入れるかは確かめていません（[最小クライアントでの検証](../../docs/AUTH_ARCHITECTURE.md#最小クライアントでの検証)）。
+投稿先のリレーは、ページの URL の `?relay=` で指定します（複数可）。指定がなければ `wss://nos.lol/` と `wss://yabu.me/` に送ります。nostrconnect の URI に載せるリレーは `?nip46-relay=` で指定します（指定がなければパッケージの既定の `NIP46_DEFAULT_NOSTRCONNECT_RELAYS`。eHagaki と同じ 4 つ）。パスキーでの鍵の保護は `localhost` か https のページで使えます。
+
+Nosskey は、この開発サーバー（`http://localhost:5180/`）ではログインできても、署名（投稿）に失敗します（`passkey_connection_security`）。信頼された証明書の https のページが必要と考えていますが、https で署名できることはこの例では確かめていません（[最小クライアントでの検証](../../docs/AUTH_ARCHITECTURE.md#最小クライアントでの検証)）。
 
 ## ファイル
 
