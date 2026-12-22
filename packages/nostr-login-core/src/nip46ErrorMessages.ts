@@ -1,10 +1,16 @@
 /**
- * Error messages nip46Service throws for Nostr Connect failures that the login
- * UI translates. They reach LoginDialog as plain strings, so the service and
- * the UI mapping (nip46ConnectUiUtils) must share these constants.
+ * The errors `Nip46Service` throws for its own failures: a `Nip46Error` with a
+ * code, and a fixed English message for logs and for clients that show the
+ * message. Errors the remote signer itself returns are passed on as they come.
  * Side-effect free: safe to import from UI code without loading the service.
  */
 export const NIP46_ERROR_MESSAGES = {
+    invalidBunkerUrl: 'Invalid bunker URL',
+    bunkerUrlNoRelays: 'No relays specified in bunker URL',
+    userPubkeyUnresolved: 'Failed to resolve user public key after connect',
+    signerClosed: 'NIP-46 signer connection was closed',
+    clientKeyInvalid: 'Invalid NIP-46 client key',
+    clientKeyProtectionUnavailable: 'NIP-46 client key protection is not set up in this browser',
     nostrConnectRelayRequired: 'At least one public wss relay is required for nostrconnect',
     nostrConnectTimeout: 'Nostr Connect timed out before the remote signer connected',
     nostrConnectCancelled: 'Nostr Connect connection was cancelled',
@@ -17,9 +23,69 @@ export const NIP46_ERROR_MESSAGES = {
         'Communication could not be verified on the relay selected by the remote signer',
 } as const;
 
+/** What a `Nip46Error` reports. */
+export type Nip46ErrorCode =
+    /** The bunker:// URL cannot be read. */
+    | 'invalid_bunker_url'
+    /** The bunker:// URL names no relay. */
+    | 'bunker_url_no_relays'
+    /** `connect` was answered, but the signer gave no user public key. */
+    | 'user_pubkey_unresolved'
+    /** `startNostrConnect` got no usable wss:// relay. */
+    | 'nostrconnect_relay_required'
+    /** No remote signer answered the nostrconnect:// URI in time. */
+    | 'nostrconnect_timeout'
+    /** The connection was cancelled (by `disconnect` or a newer attempt). */
+    | 'cancelled'
+    /** The relay pool of a Nostr Connect handshake was gone when it was needed. */
+    | 'handshake_pool_unavailable'
+    /** None of the relays could be reached. The message ends with the details. */
+    | 'relay_connection_failed'
+    /** The signer gave no final relay list. */
+    | 'final_relay_list_missing'
+    /** The signer's final relay list cannot be read. */
+    | 'final_relay_list_invalid'
+    /** None of the signer's final relays can be used. */
+    | 'final_relay_no_usable'
+    /** The local relay the signer picked cannot be reached. */
+    | 'final_local_relay_unreachable'
+    /** The signer did not answer on the relay it picked. */
+    | 'final_relay_verification_failed'
+    /** The signer returned a user public key that is not 64 lowercase hex characters. */
+    | 'identity_invalid'
+    /** The signer returned another account's public key than the saved session's. */
+    | 'identity_mismatch'
+    /** The signer answered with an auth_url challenge (approval on a web page) where the package cannot follow one. */
+    | 'auth_challenge'
+    /** A NIP-46 client key to seal or one just unsealed is not 32 bytes. */
+    | 'client_key_invalid'
+    /** This browser has no key to unseal a saved client key with. */
+    | 'client_key_protection_unavailable'
+    /** The signer this adapter used was closed or replaced. */
+    | 'signer_closed'
+    /** The signer did not answer a request in time (any request: the message says which). */
+    | 'timeout';
+
+/** A NIP-46 failure of the package's own, with a code to tell it by. */
+export class Nip46Error extends Error {
+    constructor(
+        readonly code: Nip46ErrorCode,
+        message: string,
+        options?: ErrorOptions,
+    ) {
+        super(message, options);
+        this.name = 'Nip46Error';
+    }
+}
+
 /** Relay pool failures are thrown as `${prefix}: ${details}`. */
 export const NIP46_RELAY_CONNECTION_FAILED_PREFIX = 'Relay connection failed';
 
 export function formatNip46RelayConnectionFailure(details: string): string {
     return `${NIP46_RELAY_CONNECTION_FAILED_PREFIX}: ${details}`;
+}
+
+/** A `relay_connection_failed` error with the given details. */
+export function createNip46RelayConnectionFailure(details: string): Nip46Error {
+    return new Nip46Error('relay_connection_failed', formatNip46RelayConnectionFailure(details));
 }

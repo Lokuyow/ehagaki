@@ -124,7 +124,7 @@ describe('resolveNip46NostrConnectErrorDisplay', () => {
                 flatten(child, prefix ? `${prefix}.${key}` : key))
             : [prefix];
 
-    it('maps every message nip46Service throws to a key present in both locales', async () => {
+    it('maps every Nostr Connect message nip46Service throws to a key present in both locales', async () => {
         const { resolveNip46NostrConnectErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
         const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
         const ja = new Set(flatten((await import('../../lib/i18n/ja.json')).default));
@@ -134,6 +134,19 @@ describe('resolveNip46NostrConnectErrorDisplay', () => {
             const display = resolveNip46NostrConnectErrorDisplay(message);
             if (name === 'nostrConnectCancelled') {
                 expect(display).toEqual({ kind: 'hidden' });
+                continue;
+            }
+            // Not Nostr Connect failures: the bunker section maps the URL error itself, and the
+            // others were shown as they are before they had constants, so they stay that way.
+            if ([
+                'invalidBunkerUrl',
+                'bunkerUrlNoRelays',
+                'userPubkeyUnresolved',
+                'signerClosed',
+                'clientKeyInvalid',
+                'clientKeyProtectionUnavailable',
+            ].includes(name)) {
+                expect(display).toEqual({ kind: 'raw', message });
                 continue;
             }
             expect(display.kind, name).toBe('key');

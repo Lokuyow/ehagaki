@@ -16,7 +16,7 @@ description: "eHagaki の Nostr event・tag・署名・relay 取得/配送を調
 - event/tag 構築を変える場合は kind/content、tag 順序/重複、marker、root/parent、author/relay hint の該当する条件を protocol-focused test で直接検証する。NIP-10 の root と直接 parent、kind 42 の channel root を混同しない。
 - quote/public chat/NIP-19 pointer は event ID だけでなく author/kind/relay hint の validation と sanitize 境界を保つ。
 - signer pubkey、session pubkey、pointer author hint、relay-bound AUTH の一致検証を弱めない。署名結果の ID/署名/template 検証と operation の session ownership を維持する。
-- 署名する kind を増やす場合は `NIP46_REQUESTED_PERMISSIONS` と関連テストを実際の範囲に合わせる。
+- 署名する kind を増やす場合は `src/lib/appNip46Permissions.ts` の `EHAGAKI_NIP46_PERMISSIONS` と関連テストを実際の範囲に合わせる。
 - NIP-46 payload と署名要求本文も秘密情報として扱う。認証調査では kind/件数/長さ/状態など秘密を含まない情報だけを記録する。
 
 ## 取得・購読の制約

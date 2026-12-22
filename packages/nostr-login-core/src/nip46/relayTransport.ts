@@ -2,7 +2,7 @@
  * NIP-46 relay transport: connecting the relay pool and negotiating the
  * final relays with the remote signer (`switch_relays`).
  */
-import { formatNip46RelayConnectionFailure, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
+import { createNip46RelayConnectionFailure, Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import { BunkerSigner } from 'nostr-tools/nip46';
 import { SimplePool, useWebSocketImplementation } from 'nostr-tools/pool';
 import type { LoginLogger } from '../logger';
@@ -101,7 +101,7 @@ export async function createConnectedPoolReadyOnFirstReachable(
 ): Promise<{ pool: SimplePool; connectedRelays: string[] }> {
     const uniqueRelays = [...new Set(sanitizeNip46NostrConnectRelays(relays))];
     if (uniqueRelays.length === 0) {
-        throw new Error(formatNip46RelayConnectionFailure('no reachable relays'));
+        throw createNip46RelayConnectionFailure('no reachable relays');
     }
 
     const startedAt = Date.now();
@@ -146,11 +146,7 @@ export async function createConnectedPoolReadyOnFirstReachable(
             ? connectionErrors.join('; ')
             : 'no reachable relays';
         rejectAllFailed?.(
-            new Error(
-                hint
-                    ? formatNip46RelayConnectionFailure(`${message}. ${hint}`)
-                    : formatNip46RelayConnectionFailure(message),
-            ),
+            createNip46RelayConnectionFailure(hint ? `${message}. ${hint}` : message),
         );
         resolveFirstReachable = null;
         rejectAllFailed = null;
@@ -279,7 +275,7 @@ export function parseDeterministicRelayList(logger: Pick<LoginLogger, 'warn'>, v
             '[NIP-46] switch_relays returned malformed relay list response:',
             'invalid JSON',
         );
-        throw new Error(NIP46_FINAL_RELAY_LIST_INVALID_MESSAGE);
+        throw new Nip46Error('final_relay_list_invalid', NIP46_FINAL_RELAY_LIST_INVALID_MESSAGE);
     }
 
     if (!Array.isArray(parsed)) {
@@ -287,7 +283,7 @@ export function parseDeterministicRelayList(logger: Pick<LoginLogger, 'warn'>, v
             '[NIP-46] switch_relays returned malformed relay list response:',
             'response was not an array',
         );
-        throw new Error(NIP46_FINAL_RELAY_LIST_MISSING_MESSAGE);
+        throw new Nip46Error('final_relay_list_missing', NIP46_FINAL_RELAY_LIST_MISSING_MESSAGE);
     }
 
     const supportedRelays: string[] = [];
@@ -300,7 +296,7 @@ export function parseDeterministicRelayList(logger: Pick<LoginLogger, 'warn'>, v
                 '[NIP-46] switch_relays returned malformed relay list response:',
                 'relay entry was not a string',
             );
-            throw new Error(NIP46_FINAL_RELAY_LIST_INVALID_MESSAGE);
+            throw new Nip46Error('final_relay_list_invalid', NIP46_FINAL_RELAY_LIST_INVALID_MESSAGE);
         }
 
         const normalizedRelay = normalizeSupportedNip46FinalRelay(relay);
@@ -427,7 +423,7 @@ export async function resolveNostrConnectRelayResolution(
     });
 
     if (relayList.supportedRelays.length === 0) {
-        throw new Error(NIP46_FINAL_RELAY_NO_USABLE_MESSAGE);
+        throw new Nip46Error('final_relay_no_usable', NIP46_FINAL_RELAY_NO_USABLE_MESSAGE);
     }
 
     return {

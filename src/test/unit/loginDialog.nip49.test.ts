@@ -9,9 +9,6 @@ vi.mock('../../lib/hooks/useDialogHistory.svelte', () => ({
 
 vi.mock('@ehagaki/nostr-login-core/nip46Service', () => ({
     BUNKER_REGEX: /^bunker:\/\/.+$/,
-    sanitizeNip46NostrConnectRelays: vi.fn((relays: string[]) =>
-        relays.filter((relay) => relay.startsWith('wss://')),
-    ),
 }));
 
 vi.mock('../../lib/utils/clipboardUtils', () => ({

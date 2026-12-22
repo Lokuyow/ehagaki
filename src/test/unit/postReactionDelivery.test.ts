@@ -4,14 +4,14 @@ import type { RxNostr } from 'rx-nostr';
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
 import { PostManager } from '../../lib/postManager';
 import { PostReactionService } from '../../lib/postReactionService';
-import { NIP46_REQUESTED_PERMISSIONS } from '@ehagaki/nostr-login-core/nip46Service';
+import { EHAGAKI_NIP46_PERMISSIONS } from '../../lib/appNip46Permissions';
 import { createDeferred } from '../deferredTestUtils';
 import type { AuthState, NostrEvent } from '../../lib/types';
 
 const author = 'wss://author.example/'; const recipient = 'wss://recipient.example/'; const hint = 'wss://hint.example/';
 afterEach(() => vi.useRealTimers());
 describe('Reaction reuses PostManager NIP-65 delivery', () => {
-    it('requests kind 7 permission from NIP-46', () => { expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:7'); });
+    it('requests kind 7 permission from NIP-46', () => { expect(EHAGAKI_NIP46_PERMISSIONS).toContain('sign_event:7'); });
     it.each(['found', 'empty', 'not-found', 'timeout', 'reject', 'outsider'] as const)('routes and classifies %s', async route => {
         if (route === 'timeout') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
         const key = generateSecretKey();

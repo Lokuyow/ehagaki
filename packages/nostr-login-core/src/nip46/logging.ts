@@ -1,4 +1,5 @@
 import type { LoginLogger } from '../logger';
+import { Nip46Error } from '../nip46ErrorMessages';
 
 /**
  * Shared NIP-46 logging and timeout helpers. Logs carry phase names,
@@ -24,7 +25,7 @@ export function withTimeout<T>(
 ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
         const timeoutId = setTimeout(() => {
-            reject(new Error(timeoutMessage));
+            reject(new Nip46Error('timeout', timeoutMessage));
         }, timeoutMs);
 
         void promise.then(

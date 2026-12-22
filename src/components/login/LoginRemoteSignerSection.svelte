@@ -2,6 +2,7 @@
     import { _ } from "svelte-i18n";
     import { Tabs } from "bits-ui";
     import { BUNKER_REGEX } from "@ehagaki/nostr-login-core/nip46Service";
+    import { NIP46_ERROR_MESSAGES } from "@ehagaki/nostr-login-core/nip46ErrorMessages";
     import { preventKeyboardFocusChange } from "../../lib/utils/keyboardFocusUtils";
     import {
         createNip46ConnectionRelayDrafts,
@@ -224,7 +225,7 @@
 
     function resolveNip46ErrorMessage(errorMessage: string): string {
         switch (errorMessage) {
-            case "Invalid bunker URL":
+            case NIP46_ERROR_MESSAGES.invalidBunkerUrl:
                 return $_("loginDialog.bunker_invalid");
             case "nip46_connection_failed":
                 return $_("loginDialog.bunker_connection_failed");

@@ -9,9 +9,6 @@ vi.mock('../../lib/hooks/useDialogHistory.svelte', () => ({
 
 vi.mock('@ehagaki/nostr-login-core/nip46Service', () => ({
     BUNKER_REGEX: /^bunker:\/\/.+$/,
-    sanitizeNip46NostrConnectRelays: vi.fn((relays: string[]) =>
-        relays.filter((relay) => relay.startsWith('wss://')),
-    ),
 }));
 
 vi.mock('../../lib/utils/clipboardUtils', () => ({
@@ -356,6 +353,24 @@ describe('LoginDialog', () => {
         expect(bunkerInput.value).toBe('');
         expect(screen.queryByText('接続に失敗しました')).toBeNull();
         expect(bunkerInput.validity.customError).toBe(false);
+    });
+
+    it('パッケージの bunker URL のエラーは、翻訳した文で表示する', async () => {
+        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const onNip46Login = vi.fn<() => Promise<string | undefined>>()
+            .mockResolvedValue(NIP46_ERROR_MESSAGES.invalidBunkerUrl);
+
+        render(LoginDialog, { props: { ...defaultProps, onNip46Login } });
+
+        await fireEvent.click(screen.getByText('bunker:// を入力'));
+        await waitFor(() => expect(screen.getByPlaceholderText('bunker://...')).toBeTruthy());
+        await fireEvent.input(screen.getByPlaceholderText('bunker://...'), {
+            target: { value: 'bunker://example?relay=wss://relay.example.com' },
+        });
+        await fireEvent.click(screen.getByText('接続'));
+
+        expect(await screen.findByText('無効なbunker URLです')).toBeTruthy();
+        expect(screen.queryByText(NIP46_ERROR_MESSAGES.invalidBunkerUrl)).toBeNull();
     });
 
     it('bunker URLクリア後に入力欄へフォーカスが戻る', async () => {

@@ -12,7 +12,7 @@
   - パスキーで保護して保存（`createPasskeyUnlock`。パスワードは使わない）
   - 保存しない（ページを閉じるとログアウト）
 - ブラウザ拡張機能（NIP-07。`Nip07AuthService`）でのログイン
-- リモート署名（NIP-46。`Nip46Service`）でのログイン。bunker:// の URL と、署名アプリに読ませる nostrconnect:// の URI の 2 通り。保存するセッションのクライアント鍵は、このブラウザに残る鍵で封をします（`createBrowserClientKeyProtection`）
+- リモート署名（NIP-46。`Nip46Service`）でのログイン。bunker:// の URL と、署名アプリに読ませる nostrconnect:// の URI の 2 通り。保存するセッションのクライアント鍵は、このブラウザに残る鍵で封をします（`createBrowserClientKeyProtection`）。リモート署名役には、公開鍵の読み取りと kind 1 の署名だけを求めます（`permissions`）
 - Nosskey（`createNosskeyService`）でのログイン。承認は nosskey.app の iframe を覆いの中に出します
 - 再読み込みのあとのセッションの復元（暗号化した鍵はパスワード、パスキーで守った鍵はパスキーで解除）
 - ログアウト（この端末に保存した鍵とパスキーの記録、NIP-46 のセッションも消し、NIP-46 は切断する）
@@ -33,7 +33,7 @@ npm run dev:minimal-login-client
 
 開発サーバーは `http://localhost:5180/` で開きます（ポートが使われていれば起動しません。別のポートでは別のオリジンになり、保存したものが見えないためです）。eHagaki の開発サーバー（5173）とは別のオリジンです。同じオリジンで開いても、保存のキーと封の名前が eHagaki と別なので、パッケージが保存するものは重なりません（[保存するもの](#保存するもの)）。
 
-投稿先のリレーは、ページの URL の `?relay=` で指定します（複数可）。指定がなければ `wss://nos.lol/` と `wss://yabu.me/` に送ります。nostrconnect の URI に載せるリレーは `?nip46-relay=` で指定します（指定がなければ eHagaki と同じ 4 つ）。パスキーと Nosskey は `localhost` か https のページでしか使えません。nosskey.app がこの例のオリジンを受け入れるかは確かめていません（[最小クライアントでの検証](../../docs/AUTH_ARCHITECTURE.md#最小クライアントでの検証)）。
+投稿先のリレーは、ページの URL の `?relay=` で指定します（複数可）。指定がなければ `wss://nos.lol/` と `wss://yabu.me/` に送ります。nostrconnect の URI に載せるリレーは `?nip46-relay=` で指定します（指定がなければパッケージの既定の `NIP46_DEFAULT_NOSTRCONNECT_RELAYS`。eHagaki と同じ 4 つ）。パスキーと Nosskey は `localhost` か https のページでしか使えません。nosskey.app がこの例のオリジンを受け入れるかは確かめていません（[最小クライアントでの検証](../../docs/AUTH_ARCHITECTURE.md#最小クライアントでの検証)）。
 
 ## ファイル
 
@@ -42,7 +42,7 @@ npm run dev:minimal-login-client
 | `src/loginClient.ts` | パッケージの `createLoginSession` に、この例が使う部品（nsec、NIP-07、NIP-46、Nosskey）を渡す。アカウントは 1 つだけなので、別のアカウントに切り替えると前のアカウントの保存したものも消す（`forgetPreviousAccount`） |
 | `src/session.ts` | 再読み込みをまたいで残すセッションの記録のキー（`createStorageLoginSessionRecord` に渡す。鍵は含まない）、パッケージの保存のキーの接頭辞（`createLoginStorageKeys`）、NIP-46 のクライアント鍵の封とパスキーの鍵の導出に使う、この例だけの名前 |
 | `src/composer.ts` | Lite の読み込みと、kind 1 の署名と送信 |
-| `src/config.ts` | 投稿先と nostrconnect のリレー（パッケージの `relayUrl` と `sanitizeNip46NostrConnectRelays` で確かめる） |
+| `src/config.ts` | 投稿先と nostrconnect のリレー（パッケージの `relayUrl` と `sanitizeNip46NostrConnectRelays` で確かめる）、リモート署名役に求める権限 |
 | `src/main.ts` | 画面のつなぎ込み。NIP-46 と Nosskey のサービスの作成、Nosskey の承認の覆い |
 | `vite.config.ts` | 開発サーバー。`/lite/` で `dist-web-component/host-owned/` を配る |
 

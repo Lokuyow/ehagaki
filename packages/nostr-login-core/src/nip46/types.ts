@@ -24,6 +24,17 @@ export interface Nip46ServiceOptions {
      * client never saves under another client's keys.
      */
     storageKeys: LoginStorageKeys;
+    /**
+     * What to ask the remote signer for (`get_public_key`, `sign_event:<kind>`,
+     * ...), in `connect` and the nostrconnect:// URI. Default:
+     * `NIP46_DEFAULT_PERMISSIONS` (the public key only). Signers that honour
+     * it use it for their approval settings; some ignore it. A bunker that
+     * refuses `get_public_key` can still be used when `sign_event:1` (or a
+     * bare `sign_event`) is asked for: the key is read from a kind 1
+     * signature. Without it, such a bunker fails after `connect`, which may
+     * have used up a one-time secret.
+     */
+    permissions?: readonly string[];
     /** Receives the connection's logs. Default: `globalThis.console`. */
     logger?: LoginLogger;
 }

@@ -1,5 +1,5 @@
 import type { LoginLogger } from '../logger';
-import { formatNip46RelayConnectionFailure, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
+import { createNip46RelayConnectionFailure, Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import { kinds, nip44 } from 'nostr-tools';
 import { BunkerSigner, createNostrConnectURI, parseBunkerInput } from 'nostr-tools/nip46';
 import { SimplePool } from 'nostr-tools/pool';
@@ -14,7 +14,7 @@ import {
     NIP46_RETIRED_RUNTIME_TIMEOUT_MS,
 } from './constants';
 import { type Nip46LogFailureReason, withTimeout, logNip46PhaseDuration } from './logging';
-import { NIP46_REQUESTED_PERMISSIONS, NIP46_REQUESTED_PERMS, isNoPermissionError } from './permissions';
+import { isNoPermissionError, readNip46Permissions } from './permissions';
 import { isLoopbackRelayUrl, normalizeRelayResolution, sanitizeNip46NostrConnectRelays } from './relayUrls';
 import {
     FIRST_REACHABLE_RELAY_CONNECTION_LOG_MESSAGES,
@@ -71,6 +71,9 @@ export class Nip46Runtime {
     private readonly clientKeyProtection: Nip46ClientKeyProtection | undefined;
     private readonly storageKeys: LoginStorageKeys;
     private readonly logger: LoginLogger;
+    /** What the remote signer is asked for, as a list and as `connect`'s comma-separated parameter. */
+    private readonly permissions: readonly string[];
+    private readonly perms: string;
     private bunkerSigner: BunkerSigner | null = null;
     private signerAdapter: Nip46SignerAdapter | null = null;
     private userPubkey: string | null = null;
@@ -95,6 +98,8 @@ export class Nip46Runtime {
         this.clientKeyProtection = options.clientKeyProtection;
         this.storageKeys = options.storageKeys;
         this.logger = options.logger ?? globalThis.console;
+        this.permissions = readNip46Permissions(options.permissions);
+        this.perms = this.permissions.join(',');
     }
 
     /** Installs a verified runtime and publishes its session in one step. */
@@ -380,9 +385,10 @@ export class Nip46Runtime {
                 authChallenge,
                 session.remoteSignerPubkey,
                 this.clientMetadata,
+                this.perms,
             );
             if (liveUserPubkey !== session.userPubkey) {
-                throw new Error(NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE);
+                throw new Nip46Error('identity_mismatch', NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE);
             }
 
             const nextSession: Nip46SessionData = {
@@ -506,7 +512,7 @@ export class Nip46Runtime {
         });
         const bp = await parseBunkerInput(bunkerUrl);
         if (!bp) {
-            throw new Error('Invalid bunker URL');
+            throw new Nip46Error('invalid_bunker_url', NIP46_ERROR_MESSAGES.invalidBunkerUrl);
         }
         this.logger.debug('[NIP-46] bunker connect input parsed', {
             stage: 'parsed',
@@ -514,7 +520,7 @@ export class Nip46Runtime {
         });
 
         if (bp.relays.length === 0) {
-            throw new Error('No relays specified in bunker URL');
+            throw new Nip46Error('bunker_url_no_relays', NIP46_ERROR_MESSAGES.bunkerUrlNoRelays);
         }
 
         const startedAt = Date.now();
@@ -565,10 +571,10 @@ export class Nip46Runtime {
                 [
                     bunkerPointer.pubkey,
                     secret,
-                    NIP46_REQUESTED_PERMS,
+                    this.perms,
                     JSON.stringify(this.clientMetadata),
                 ],
-                [bunkerPointer.pubkey, secret, NIP46_REQUESTED_PERMS],
+                [bunkerPointer.pubkey, secret, this.perms],
                 [bunkerPointer.pubkey, secret],
             ]);
 
@@ -595,7 +601,12 @@ export class Nip46Runtime {
                         );
                         connectError = null;
                     } catch (error) {
-                        if (isNoPermissionError(error)) {
+                        // A signer that refuses get_public_key may still sign; read the key from a kind 1
+                        // probe, but only when the client asked for kind 1 signing (or any kind).
+                        if (
+                            isNoPermissionError(error)
+                            && (this.permissions.includes('sign_event:1') || this.permissions.includes('sign_event'))
+                        ) {
                             const signedProbe = await withTimeout(
                                 Promise.race([
                                     candidateBunkerSigner.signEvent({
@@ -611,7 +622,7 @@ export class Nip46Runtime {
                             ) as { pubkey?: unknown };
 
                             if (!isValidNip46UserPubkey(signedProbe.pubkey)) {
-                                throw new Error(NIP46_LIVE_IDENTITY_INVALID_MESSAGE);
+                                throw new Nip46Error('identity_invalid', NIP46_LIVE_IDENTITY_INVALID_MESSAGE);
                             }
                             resolvedUserPubkey = signedProbe.pubkey;
                             connectError = null;
@@ -631,7 +642,7 @@ export class Nip46Runtime {
             }
 
             if (connectError || !resolvedUserPubkey) {
-                throw connectError ?? new Error('Failed to resolve user public key after connect');
+                throw connectError ?? new Nip46Error('user_pubkey_unresolved', NIP46_ERROR_MESSAGES.userPubkeyUnresolved);
             }
 
             const candidateSignerAdapter = new Nip46SignerAdapter(
@@ -669,7 +680,7 @@ export class Nip46Runtime {
     ): Promise<Nip46PendingNostrConnectSession> {
         const sanitizedRelays = sanitizeNip46NostrConnectRelays(relays);
         if (sanitizedRelays.length === 0) {
-            throw new Error(NIP46_ERROR_MESSAGES.nostrConnectRelayRequired);
+            throw new Nip46Error('nostrconnect_relay_required', NIP46_ERROR_MESSAGES.nostrConnectRelayRequired);
         }
 
         const clientSecretKey = generateSecretKey();
@@ -680,7 +691,7 @@ export class Nip46Runtime {
             clientPubkey,
             relays: sanitizedRelays,
             secret: sharedSecret,
-            perms: [...NIP46_REQUESTED_PERMISSIONS],
+            perms: [...this.permissions],
             ...this.clientMetadata,
         });
 
@@ -699,7 +710,7 @@ export class Nip46Runtime {
         let handshakeAcceptedAt: number | null = null;
 
         const createNostrConnectCancellationError = (): Error =>
-            new Error(NIP46_ERROR_MESSAGES.nostrConnectCancelled);
+            new Nip46Error('cancelled', NIP46_ERROR_MESSAGES.nostrConnectCancelled);
 
         const closeHandshakeResources = async (): Promise<void> => {
             if (handshakeClosed) {
@@ -858,7 +869,7 @@ export class Nip46Runtime {
                 }
 
                 if (containsLoopbackFinalRelay) {
-                    throw new Error(NIP46_FINAL_LOCAL_RELAY_UNREACHABLE_MESSAGE);
+                    throw new Nip46Error('final_local_relay_unreachable', NIP46_FINAL_LOCAL_RELAY_UNREACHABLE_MESSAGE);
                 }
 
                 throw error;
@@ -892,7 +903,7 @@ export class Nip46Runtime {
                                 reason: 'identity-mismatch' satisfies Nip46LogFailureReason,
                             },
                         );
-                        throw new Error(NIP46_FINAL_RELAY_VERIFICATION_FAILED_MESSAGE);
+                        throw new Nip46Error('final_relay_verification_failed', NIP46_FINAL_RELAY_VERIFICATION_FAILED_MESSAGE);
                     }
 
                     return {
@@ -914,7 +925,7 @@ export class Nip46Runtime {
 
                     if (!isNostrConnectPublicKeyTimeoutError(error)) {
                         finalConnection.pool.destroy();
-                        throw new Error(NIP46_FINAL_RELAY_VERIFICATION_FAILED_MESSAGE);
+                        throw new Nip46Error('final_relay_verification_failed', NIP46_FINAL_RELAY_VERIFICATION_FAILED_MESSAGE);
                     }
 
                     if (
@@ -924,7 +935,7 @@ export class Nip46Runtime {
                         > readinessDeadline
                     ) {
                         finalConnection.pool.destroy();
-                        throw new Error(NIP46_FINAL_RELAY_VERIFICATION_FAILED_MESSAGE);
+                        throw new Nip46Error('final_relay_verification_failed', NIP46_FINAL_RELAY_VERIFICATION_FAILED_MESSAGE);
                     }
 
                     this.logger.debug(
@@ -1037,7 +1048,7 @@ export class Nip46Runtime {
                     clientPubkey,
                     relays: connectedRelays,
                     secret: sharedSecret,
-                    perms: [...NIP46_REQUESTED_PERMISSIONS],
+                    perms: [...this.permissions],
                     ...this.clientMetadata,
                 });
 
@@ -1143,7 +1154,7 @@ export class Nip46Runtime {
 
                                 const activePool = pendingPool;
                                 if (!activePool) {
-                                    throw new Error(NIP46_ERROR_MESSAGES.handshakePoolUnavailable);
+                                    throw new Nip46Error('handshake_pool_unavailable', NIP46_ERROR_MESSAGES.handshakePoolUnavailable);
                                 }
 
                                 const readiness = await establishReadyRelaySigner(
@@ -1195,8 +1206,9 @@ export class Nip46Runtime {
                                 ) {
                                     const fallbackPool = finalPool;
                                     if (!fallbackPool) {
-                                        throw new Error(
-                                            'Nostr Connect handshake pool is unavailable',
+                                        throw new Nip46Error(
+                                            'handshake_pool_unavailable',
+                                            NIP46_ERROR_MESSAGES.handshakePoolUnavailable,
                                         );
                                     }
 
@@ -1222,7 +1234,8 @@ export class Nip46Runtime {
                                     );
                                     ensurePendingActive();
                                     if (resolvedUserPubkey !== readiness.userPubkey) {
-                                        throw new Error(
+                                        throw new Nip46Error(
+                                            'final_relay_verification_failed',
                                             NIP46_FINAL_RELAY_VERIFICATION_FAILED_MESSAGE,
                                         );
                                     }
@@ -1302,7 +1315,8 @@ export class Nip46Runtime {
 
                             settled = true;
                             await closeHandshakeResources();
-                            const timeoutError = new Error(
+                            const timeoutError = new Nip46Error(
+                                'nostrconnect_timeout',
                                 NIP46_ERROR_MESSAGES.nostrConnectTimeout,
                             );
                             settleHandshakeStartedFailure(timeoutError);
@@ -1383,9 +1397,10 @@ export class Nip46Runtime {
                 authChallenge,
                 bunkerPointer.pubkey,
                 this.clientMetadata,
+                this.perms,
             );
             if (liveUserPubkey !== sessionSnapshot.userPubkey) {
-                throw new Error(NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE);
+                throw new Nip46Error('identity_mismatch', NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE);
             }
 
             const candidateSignerAdapter = new Nip46SignerAdapter(
@@ -1435,7 +1450,7 @@ export class Nip46Runtime {
     ): Promise<string> {
         const relays = sanitizeNip46NostrConnectRelays(session.relays);
         if (relays.length === 0) {
-            throw new Error(formatNip46RelayConnectionFailure('no reachable relays'));
+            throw createNip46RelayConnectionFailure('no reachable relays');
         }
 
         // Detach the previous runtime, swap the session and start verifying in

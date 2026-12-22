@@ -1,20 +1,22 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { Nip46Service } from '@ehagaki/nostr-login-core/nip46Service';
+import { Nip46SignerAdapter } from '@ehagaki/nostr-login-core/nip46/signerAdapter';
 import {
-    Nip46SignerAdapter,
-    Nip46Service,
     NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS,
     NIP46_INITIAL_RELAY_COLLECTION_WINDOW_MS,
     NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS,
     NIP46_INITIAL_READINESS_RETRY_WINDOW_MS,
-    NIP46_REQUESTED_PERMISSIONS,
-    NIP46_REQUESTED_PERMS,
-    normalizeSupportedNip46FinalRelay,
-    sanitizeNip46NostrConnectRelays,
-} from '@ehagaki/nostr-login-core/nip46Service';
+} from '@ehagaki/nostr-login-core/nip46/constants';
+import { normalizeSupportedNip46FinalRelay, sanitizeNip46NostrConnectRelays } from '@ehagaki/nostr-login-core/nip46/relayUrls';
+import { NIP46_DEFAULT_PERMISSIONS } from '@ehagaki/nostr-login-core/nip46/permissions';
+import { Nip46Error } from '@ehagaki/nostr-login-core/nip46ErrorMessages';
 import { createDeviceBoundClientKeyProtection } from '@ehagaki/nostr-login-core/nip46/clientKeyProtection';
 import { DECOMMISSIONED_RELAYS } from '@ehagaki/nostr-login-core/relayUrl';
 import type { Nip46SessionData } from '@ehagaki/nostr-login-core/nip46/types';
 import { createDeferred, expectConsoleCallsNotToContain, MockStorage, TEST_STORAGE_KEYS } from './support';
+
+/** What a service made without `permissions` asks the remote signer for. */
+const DEFAULT_PERMS = NIP46_DEFAULT_PERMISSIONS.join(',');
 
 const TEST_USER_PUBKEY = 'b'.repeat(64);
 const TEST_RECONNECT_PUBKEY = 'c'.repeat(64);
@@ -31,49 +33,6 @@ function runtimeOf(service: Nip46Service): any {
     if (!runtime) throw new Error('The NIP-46 runtime has not been loaded');
     return runtime;
 }
-
-describe('NIP46_REQUESTED_PERMISSIONS', () => {
-    it('requests both upload preference kinds without wildcard signing permission', () => {
-        expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:10063');
-        expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:10096');
-        expect(NIP46_REQUESTED_PERMS.split(',')).toContain('sign_event:10096');
-        expect(NIP46_REQUESTED_PERMS.split(',')).not.toContain('sign_event');
-    });
-    it('接続確認用のping権限を要求しない', () => {
-        expect(NIP46_REQUESTED_PERMISSIONS).not.toContain('ping');
-        expect(NIP46_REQUESTED_PERMS.split(',')).not.toContain('ping');
-        expect(NIP46_REQUESTED_PERMISSIONS).toContain('get_public_key');
-    });
-    it('requests both kind 6 and kind 16 signing', () => {
-        expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:6');
-        expect(NIP46_REQUESTED_PERMS).toContain('sign_event:6');
-        expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:16');
-    });
-    it('NIP-42 AUTHイベントの署名許可を要求する', () => {
-        expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:22242');
-        expect(NIP46_REQUESTED_PERMS).toContain('sign_event:22242');
-    });
-    it('NIP-88 Poll の署名許可を要求する', () => {
-        expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:1068');
-        expect(NIP46_REQUESTED_PERMS.split(',')).toContain('sign_event:1068');
-        expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:1018');
-        expect(NIP46_REQUESTED_PERMS.split(',')).toContain('sign_event:1018');
-    });
-    it('NIP-57 Zap request の署名許可を要求し、Zap receipt は要求しない', () => {
-        expect(NIP46_REQUESTED_PERMISSIONS).toContain('sign_event:9734');
-        expect(NIP46_REQUESTED_PERMS.split(',')).toContain('sign_event:9734');
-        expect(NIP46_REQUESTED_PERMISSIONS).not.toContain('sign_event:9735');
-    });
-
-    it('Sensitive Content PayloadとNIP-22 comment系の署名許可を要求する', () => {
-        for (const kind of [36, 1111]) {
-            expect(NIP46_REQUESTED_PERMISSIONS).toContain(`sign_event:${kind}`);
-            expect(NIP46_REQUESTED_PERMS).toContain(`sign_event:${kind}`);
-        }
-        expect(NIP46_REQUESTED_PERMISSIONS).not.toContain('sign_event:3636');
-        expect(NIP46_REQUESTED_PERMS).not.toContain('sign_event:3636');
-    });
-});
 
 describe('sanitizeNip46NostrConnectRelays', () => {
     it('サービス終了 relay を Nostr Connect 候補から除外する', () => {
@@ -735,7 +694,7 @@ describe('Nip46Service', () => {
                 [
                     mockBp.pubkey,
                     'test-secret',
-                    NIP46_REQUESTED_PERMS,
+                    DEFAULT_PERMS,
                     JSON.stringify(EXPECTED_NIP46_CLIENT_METADATA),
                 ],
             );
@@ -745,7 +704,11 @@ describe('Nip46Service', () => {
             const { parseBunkerInput } = await import('nostr-tools/nip46');
             (parseBunkerInput as any).mockResolvedValue(null);
 
-            await expect(service.connect('invalid-url')).rejects.toThrow('Invalid bunker URL');
+            await expect(service.connect('invalid-url')).rejects.toSatisfy(
+                (error) => error instanceof Nip46Error
+                    && error.code === 'invalid_bunker_url'
+                    && error.message === 'Invalid bunker URL',
+            );
         });
 
         it('connect()がタイムアウトした場合エラー', async () => {
@@ -915,6 +878,11 @@ describe('Nip46Service', () => {
         });
 
         it('対話的な初回接続ではget_public_key permission拒否時だけ検証済みsign_eventをfallbackに使う', async () => {
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                permissions: ['get_public_key', 'sign_event:1'],
+            });
             const { parseBunkerInput, BunkerSigner } = await import('nostr-tools/nip46');
             const mockBp = {
                 pubkey: 'a'.repeat(64),
@@ -944,6 +912,11 @@ describe('Nip46Service', () => {
         });
 
         it('get_public_keyとsign_eventが拒否された初回接続はremote signer pubkeyへfallbackしない', async () => {
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                permissions: ['get_public_key', 'sign_event:1'],
+            });
             const { parseBunkerInput, BunkerSigner } = await import('nostr-tools/nip46');
             const mockBp = {
                 pubkey: 'a'.repeat(64),
@@ -972,6 +945,54 @@ describe('Nip46Service', () => {
             expect(service.getSigner()).toBeNull();
         });
 
+        it('kind を限らない sign_event を求めたときも、get_public_key を断られたら kind 1 の署名で確かめる', async () => {
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                permissions: ['get_public_key', 'sign_event'],
+            });
+            const { parseBunkerInput, BunkerSigner } = await import('nostr-tools/nip46');
+            const mockBp = { pubkey: 'a'.repeat(64), relays: ['wss://relay.example.com'], secret: null };
+            (parseBunkerInput as any).mockResolvedValue(mockBp);
+            const candidate = {
+                sendRequest: vi.fn().mockImplementation((method: string) =>
+                    method === 'connect'
+                        ? Promise.resolve('ack')
+                        : Promise.reject(new Error('permission denied')),
+                ),
+                signEvent: vi.fn().mockResolvedValue({ pubkey: TEST_USER_PUBKEY }),
+                getPublicKey: vi.fn(),
+                bp: mockBp,
+                close: vi.fn().mockResolvedValue(undefined),
+            };
+            (BunkerSigner.fromBunker as any).mockReturnValue(candidate);
+
+            await expect(service.connect(`bunker://${mockBp.pubkey}`)).resolves.toBe(TEST_USER_PUBKEY);
+            expect(candidate.signEvent).toHaveBeenCalledOnce();
+        });
+
+        it('sign_event:1 を求めていなければ、get_public_key を断られても kind 1 の署名で確かめない', async () => {
+            const { parseBunkerInput, BunkerSigner } = await import('nostr-tools/nip46');
+            const mockBp = { pubkey: 'a'.repeat(64), relays: ['wss://relay.example.com'], secret: null };
+            (parseBunkerInput as any).mockResolvedValue(mockBp);
+            const candidate = {
+                sendRequest: vi.fn().mockImplementation((method: string) =>
+                    method === 'connect'
+                        ? Promise.resolve('ack')
+                        : Promise.reject(new Error('permission denied')),
+                ),
+                signEvent: vi.fn().mockResolvedValue({ pubkey: TEST_USER_PUBKEY }),
+                getPublicKey: vi.fn(),
+                bp: mockBp,
+                close: vi.fn().mockResolvedValue(undefined),
+            };
+            (BunkerSigner.fromBunker as any).mockReturnValue(candidate);
+
+            await expect(service.connect(`bunker://${mockBp.pubkey}`)).rejects.toThrow('permission denied');
+            expect(candidate.signEvent).not.toHaveBeenCalled();
+            expect(service.getUserPubkey()).toBeNull();
+        });
+
         it('relaysが空の場合エラー', async () => {
             const { parseBunkerInput } = await import('nostr-tools/nip46');
 
@@ -981,7 +1002,10 @@ describe('Nip46Service', () => {
                 secret: null,
             });
 
-            await expect(service.connect(`bunker://${'a'.repeat(64)}`)).rejects.toThrow('No relays specified');
+            await expect(service.connect(`bunker://${'a'.repeat(64)}`)).rejects.toMatchObject({
+                code: 'bunker_url_no_relays',
+                message: 'No relays specified in bunker URL',
+            });
         });
 
         it('終了済み relay だけの bunker input は接続試行せず直ちに失敗する', async () => {
@@ -992,9 +1016,10 @@ describe('Nip46Service', () => {
                 secret: null,
             });
 
-            await expect(service.connect(`bunker://${'a'.repeat(64)}`)).rejects.toThrow(
-                'Relay connection failed: no reachable relays',
-            );
+            await expect(service.connect(`bunker://${'a'.repeat(64)}`)).rejects.toMatchObject({
+                code: 'relay_connection_failed',
+                message: 'Relay connection failed: no reachable relays',
+            });
             expect(mockPool.ensureRelay).not.toHaveBeenCalled();
             expect(BunkerSigner.fromBunker).not.toHaveBeenCalled();
         });
@@ -1267,9 +1292,10 @@ describe('Nip46Service', () => {
             await pending.cancel();
             relayConnection.resolve({});
 
-            await expect(pending.ready).rejects.toThrow(
-                'Nostr Connect connection was cancelled',
-            );
+            await expect(pending.ready).rejects.toMatchObject({
+                code: 'cancelled',
+                message: 'Nostr Connect connection was cancelled',
+            });
             await expect(pending.completion).rejects.toThrow(
                 'Nostr Connect connection was cancelled',
             );
@@ -1377,7 +1403,7 @@ describe('Nip46Service', () => {
             expect(createNostrConnectURI).toHaveBeenCalledWith(
                 expect.objectContaining({
                     relays: initialRelays,
-                    perms: [...NIP46_REQUESTED_PERMISSIONS],
+                    perms: [...NIP46_DEFAULT_PERMISSIONS],
                     ...EXPECTED_NIP46_CLIENT_METADATA,
                 }),
             );
@@ -1643,9 +1669,10 @@ describe('Nip46Service', () => {
                 pubkey: pendingFlow.remoteSignerPubkey,
             });
 
-            await expect(pendingFlow.pending.completion).rejects.toThrow(
-                'Remote signer returned an invalid final relay list',
-            );
+            await expect(pendingFlow.pending.completion).rejects.toMatchObject({
+                code: 'final_relay_list_invalid',
+                message: 'Remote signer returned an invalid final relay list',
+            });
             expect(service.isConnected()).toBe(false);
         });
 
@@ -2549,9 +2576,10 @@ describe('Nip46Service', () => {
             const handlers = await getPendingNostrConnectHandlers();
             await handlers.onclose();
 
-            await expect(pending.completion).rejects.toThrow(
-                'Nostr Connect timed out before the remote signer connected',
-            );
+            await expect(pending.completion).rejects.toMatchObject({
+                code: 'nostrconnect_timeout',
+                message: 'Nostr Connect timed out before the remote signer connected',
+            });
             service.saveSession(mockStorage, TEST_USER_PUBKEY);
             expect(
                 mockStorage.getItem(`test:nip46-session-${TEST_USER_PUBKEY}`),
@@ -2570,16 +2598,77 @@ describe('Nip46Service', () => {
                 [
                     mockBp.pubkey,
                     'test-secret',
-                    NIP46_REQUESTED_PERMS,
+                    DEFAULT_PERMS,
                     JSON.stringify(EXPECTED_NIP46_CLIENT_METADATA),
                 ],
             );
             expect(createNostrConnectURI).toHaveBeenCalledWith(
                 expect.objectContaining({
-                    perms: [...NIP46_REQUESTED_PERMISSIONS],
+                    perms: [...NIP46_DEFAULT_PERMISSIONS],
                     ...EXPECTED_NIP46_CLIENT_METADATA,
                 }),
             );
+        });
+
+        it('permissions を渡すと bunker connect と nostrconnect URI がその権限を求める', async () => {
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                permissions: ['get_public_key', 'sign_event:1', 'sign_event:1'],
+            });
+            const { mockBp, mockSigner } = await connectService({ secret: 'test-secret' });
+            const { createNostrConnectURI } = await import('nostr-tools/nip46');
+
+            await service.startNostrConnect(['wss://relay.example.com']);
+
+            expect(mockSigner.sendRequest).toHaveBeenCalledWith(
+                'connect',
+                [
+                    mockBp.pubkey,
+                    'test-secret',
+                    'get_public_key,sign_event:1',
+                    JSON.stringify(EXPECTED_NIP46_CLIENT_METADATA),
+                ],
+            );
+            expect(createNostrConnectURI).toHaveBeenCalledWith(
+                expect.objectContaining({ perms: ['get_public_key', 'sign_event:1'] }),
+            );
+        });
+
+        it('permissions を省略すると公開鍵だけを求める', () => {
+            expect(NIP46_DEFAULT_PERMISSIONS).toEqual(['get_public_key']);
+            expect(Object.isFrozen(NIP46_DEFAULT_PERMISSIONS)).toBe(true);
+        });
+
+        it('permissions は渡した時点の内容を使い、後から配列を変えても影響しない', async () => {
+            const permissions = ['get_public_key', 'sign_event:1'];
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                permissions,
+            });
+            permissions.push('sign_event:4');
+            const { mockSigner } = await connectService({ secret: 'test-secret' });
+
+            expect(mockSigner.sendRequest).toHaveBeenCalledWith(
+                'connect',
+                expect.arrayContaining(['get_public_key,sign_event:1']),
+            );
+        });
+
+        it.each([
+            ['an array', 'get_public_key' as unknown as string[]],
+            ['a non-empty array', []],
+            ['strings', [1] as unknown as string[]],
+            ['non-empty strings', ['']],
+            ['strings without commas', ['get_public_key,sign_event:1']],
+            ['strings without spaces', ['sign_event: 1']],
+        ])('permissions must be %s', (_label, permissions) => {
+            expect(() => new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                permissions,
+            })).toThrow(TypeError);
         });
 
         it('metadata付き bunker connect が失敗した場合は既存の metadataなし fallback を試す', async () => {
@@ -2599,14 +2688,14 @@ describe('Nip46Service', () => {
                 [
                     mockBp.pubkey,
                     'test-secret',
-                    NIP46_REQUESTED_PERMS,
+                    DEFAULT_PERMS,
                     JSON.stringify(EXPECTED_NIP46_CLIENT_METADATA),
                 ],
             );
             expect(mockSigner.sendRequest).toHaveBeenNthCalledWith(
                 2,
                 'connect',
-                [mockBp.pubkey, 'test-secret', NIP46_REQUESTED_PERMS],
+                [mockBp.pubkey, 'test-secret', DEFAULT_PERMS],
             );
         });
     });
@@ -2950,12 +3039,36 @@ describe('Nip46Service', () => {
                     [
                         sessionData.remoteSignerPubkey,
                         '',
-                        NIP46_REQUESTED_PERMS,
+                        DEFAULT_PERMS,
                         JSON.stringify(EXPECTED_NIP46_CLIENT_METADATA),
                     ],
                 ],
-                ['connect', [sessionData.remoteSignerPubkey, '', NIP46_REQUESTED_PERMS]],
+                ['connect', [sessionData.remoteSignerPubkey, '', DEFAULT_PERMS]],
                 ['get_public_key', []],
+            ]);
+        });
+
+        it('保存済み session の再検証で送る connect も permissions を使う', async () => {
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                permissions: ['get_public_key', 'sign_event:1'],
+            });
+            const sendRequest = vi.fn()
+                .mockRejectedValueOnce(new Error('not connected'))
+                .mockResolvedValueOnce('ack')
+                .mockResolvedValueOnce(TEST_RECONNECT_PUBKEY);
+
+            const { sessionData, mockSigner } = await reconnectService({ signerOverrides: { sendRequest } });
+
+            expect(mockSigner.sendRequest.mock.calls[1]).toEqual([
+                'connect',
+                [
+                    sessionData.remoteSignerPubkey,
+                    '',
+                    'get_public_key,sign_event:1',
+                    JSON.stringify(EXPECTED_NIP46_CLIENT_METADATA),
+                ],
             ]);
         });
 
@@ -3000,9 +3113,10 @@ describe('Nip46Service', () => {
             };
             (BunkerSigner.fromBunker as any).mockReturnValue(candidate);
 
-            await expect(service.reconnect(session)).rejects.toThrow(
-                'Remote signer returned an unexpected user public key',
-            );
+            await expect(service.reconnect(session)).rejects.toMatchObject({
+                code: 'identity_mismatch',
+                message: 'Remote signer returned an unexpected user public key',
+            });
             expect(candidate.sendRequest).toHaveBeenCalledWith('get_public_key', []);
             expect(candidate.getPublicKey).not.toHaveBeenCalled();
             expect(candidate.close).toHaveBeenCalledOnce();

@@ -7,6 +7,8 @@
  * the same origin can still use it, as it could use the live session.
  */
 
+import { Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
+
 export const SEALED_NIP46_CLIENT_KEY_VERSION = 1;
 
 /** The sealed client key in a saved session. None of it is secret on its own. */
@@ -200,7 +202,7 @@ export function createDeviceBoundClientKeyProtection(
     return {
         async seal(clientSecretKeyHex) {
             if (!CLIENT_SECRET_KEY_HEX.test(clientSecretKeyHex)) {
-                throw new Error('Invalid NIP-46 client key');
+                throw new Nip46Error('client_key_invalid', NIP46_ERROR_MESSAGES.clientKeyInvalid);
             }
             const key = await getSealingKey();
             const iv = env.crypto.getRandomValues(new Uint8Array(12));
@@ -222,14 +224,14 @@ export function createDeviceBoundClientKeyProtection(
         },
         async unseal(sealed) {
             const key = await getExistingKey();
-            if (!key) throw new Error('NIP-46 client key protection is not set up in this browser');
+            if (!key) throw new Nip46Error('client_key_protection_unavailable', NIP46_ERROR_MESSAGES.clientKeyProtectionUnavailable);
             const plain = new Uint8Array(await env.crypto.subtle.decrypt(
                 { name: 'AES-GCM', iv: fromBase64Url(sealed.iv), additionalData },
                 key,
                 fromBase64Url(sealed.ciphertext),
             ));
             try {
-                if (plain.length !== 32) throw new Error('Invalid NIP-46 client key');
+                if (plain.length !== 32) throw new Nip46Error('client_key_invalid', NIP46_ERROR_MESSAGES.clientKeyInvalid);
                 return bytesToHex(plain);
             } finally {
                 plain.fill(0);
