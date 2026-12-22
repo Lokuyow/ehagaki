@@ -9,10 +9,11 @@ export type { Nip07AuthError, Nip07AuthResult, Nip07Extension, Nip07Host } from 
 
 /**
  * How long {@link Nip07AuthService.getPublicKey} waits for the extension by
- * default. A signer asks for the key while signing, after the login already
- * read it, so a long wait means the extension is locked or stuck.
+ * default. The extension may show a prompt first (to unlock, or to allow the
+ * read), so this leaves a person time to answer, and still ends a wait for an
+ * extension that never answers.
  */
-export const NIP07_GET_PUBLIC_KEY_TIMEOUT_MS = 10_000;
+export const NIP07_GET_PUBLIC_KEY_TIMEOUT_MS = 60_000;
 
 // --- NIP-07（ブラウザ拡張機能）認証サービス ---
 
@@ -121,6 +122,7 @@ export class Nip07AuthService {
      * The extension's public key, checked as {@link authenticate} checks it
      * (64 hex characters, returned in lowercase). As a session signer, this
      * lets the caller compare the extension's account with the session's.
+     * Each call asks the extension, which may show a prompt.
      * Throws when there is no extension, it gives no key, the key is not 64
      * hex characters, or it does not answer within `timeoutMs` (default
      * {@link NIP07_GET_PUBLIC_KEY_TIMEOUT_MS}; 0 waits as long as it takes).

@@ -50,6 +50,17 @@ describe('createAppNip49Codec', () => {
             .rejects.toMatchObject({ code: 'cost-too-high' });
     });
 
+    it('refuses a bad cost limit with the same TypeError with or without the worker', async () => {
+        const ncryptsec = encrypt(generateSecretKey(), 'password', 4, 0x00);
+        const worker = createFakeWorker(reply({ type: 'error', code: 'codec-failed' }));
+
+        await expect(createAppNip49Codec(() => worker).decrypt(ncryptsec, 'password', { maxLogN: Number.NaN }))
+            .rejects.toThrow(TypeError);
+        expect(worker.postMessage).not.toHaveBeenCalled();
+        await expect(createAppNip49Codec(null).decrypt(ncryptsec, 'password', { maxLogN: Number.NaN }))
+            .rejects.toThrow(TypeError);
+    });
+
     it('runs on the calling thread where the worker cannot be created or loaded', async () => {
         const secretKey = generateSecretKey();
         const ncryptsec = encrypt(secretKey, 'password', 4, 0x00);

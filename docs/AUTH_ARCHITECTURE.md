@@ -197,10 +197,10 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ### 署名者と方式ごとの部品
 
-7. ~~**Nosskey の署名者がセッションを確かめない**~~：直した。`resolveSessionSigner` は、Nosskey の署名者に渡す `isActive` で、`getCurrentAuth` の今のセッションが始めたときと同じかも確かめる（`isSameAuthSession`。Nosskey の世代があれば、ログイン中か、方式、公開鍵、世代で比べ、なければ同じスナップショットかで比べるので、ログアウトして同じアカウントで入り直したときも止まる）。ログアウトや切り替えのあとに待っていた署名は、パッケージの側で止まる。eHagaki（`nosskeySignerForSession`）とセッション管理の層が自分でしている `isSameAuthSession` の確認は、そのまま残している。
+7. ~~**Nosskey の署名者がセッションを確かめない**~~：直した。`resolveSessionSigner` は、Nosskey の署名者に渡す `isActive` で、`getCurrentAuth` の今のセッションが始めたときと同じか（ログイン中か、方式、公開鍵、Nosskey の世代）も確かめる。読むたびに新しいオブジェクトを返すストアでも動くよう、オブジェクトの同一性ではなく値で比べる。ログアウトして同じアカウントで入り直したときも止めるには、Nosskey のセッションごとに `nosskeySessionGeneration` を変える。eHagaki とパッケージのセッション管理の層はそうしている（セッション管理の層は、この PR から世代を付ける）。ログアウトや切り替えのあとに待っていた署名は、パッケージの側で止まる。eHagaki（`nosskeySignerForSession`）とセッション管理の層が自分でしている `isSameAuthSession` の確認は、そのまま残している。
 8. ~~**NIP-07 の部品の形**~~：直した。
    - `Nip07Host` は `object & { nostr?: unknown; getPublicKey?: never; signEvent?: never }` にした。`nostr` を宣言していない `window` もそのまま渡せ、`window` の代わりに拡張機能そのもの（`window.nostr`）を渡すと型の誤りになる。
-   - `Nip07AuthService` に `getPublicKey` を足した。`authenticate` と同じく 64 文字の 16 進数かを確かめて小文字で返し、そうでなければ投げる。署名のときに呼ばれるので、拡張機能が答えなければ `NIP07_GET_PUBLIC_KEY_TIMEOUT_MS`（10 秒。`timeoutMs` で変えられる）で投げる。署名者として渡すと、`NostrAuthService` が署名者の公開鍵をセッションの公開鍵と比べられる。
+   - `Nip07AuthService` に `getPublicKey` を足した。`authenticate` と同じく 64 文字の 16 進数かを確かめて小文字で返し、そうでなければ投げる。呼ぶたびに拡張機能に聞くので、拡張機能が確認の画面を出すことがある。答えがなければ `NIP07_GET_PUBLIC_KEY_TIMEOUT_MS`（60 秒。人が確認の画面に答えられる長さ。`timeoutMs` で変えられる）で投げる。署名者として渡すと、署名者の `getPublicKey` を聞かれたときに、`NostrAuthService` が拡張機能の公開鍵をセッションの公開鍵と比べる（署名そのものの前には聞かない。署名したイベントの公開鍵は前から確かめている）。
    - `providers.nip07` には、拡張機能そのもの（`window.nostr`）でも `Nip07AuthService` でもよい。公開鍵を確かめる後者を勧める（README）。セッション管理の層は `Nip07AuthService` を渡し、`Nip07Port` に `getPublicKey` を足した。eHagaki は今までどおり `window.nostr` を渡す。
    - `Nip07AuthResult` は、成功（`pubkeyHex`、`pubkeyData`）と失敗（`error`。`Nip07AuthError`）で形の違う型にした。
    - `waitForExtension` が見つけたものも `isNip07Extension` で確かめ、形が違えば見つからなかったとする。
@@ -232,6 +232,10 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 ### 保存のキー
 
 24. ~~**`localStorage` のキーがクライアントで分かれない**~~：直した。保存のキーは `createLoginStorageKeys(prefix)` で、使う側が決めた接頭辞から作る（`<prefix>secret-key-<pubkey>`、`<prefix>secret-key-passkey-<pubkey>`、`<prefix>nip46-session-<pubkey>` など）。11 と 16 と同じく既定の値はなく、接頭辞が空なら `TypeError` で止まる。`secret-key` か `nip46-` を含む接頭辞も止める。含むと、あるクライアントのキーが別のクライアントのキーの種類の始まり（`nostr-secret-key-`）で始まることがあり、その始まりで探して消す eHagaki のアカウントの削除とリセットに巻き込まれるため。`KeyStorage`、`passkeyUnlockStorage` の関数、`Nip46Service`、`createLoginSession` はこのキーを必ず受け取り、キーなしで作ると最初の保存を待たずに `TypeError` で止まる。`createLoginSession` は `Nip46Service` や `nsec.keyStorage` のキーの接頭辞が違うときも、eHagaki の `AuthService` は `KeyManager`、`Nip46Service`、`AccountManager` のキーの接頭辞が違うときも、作った時点で止まる。eHagaki は今までと同じキーになる `nostr-` を渡す（`src/lib/appLoginStorageKeys.ts`）。最小クライアントは `minimal-login-client:` を渡すので、同じオリジンでも、パッケージが作るキーは eHagaki のものと重ならない。eHagaki の名前だった `SECRET_KEY_STORAGE_KEYS`、`NIP46_STORAGE_KEYS` と、キーを作る関数（`getNsecStorageKey` など）はパッケージから外した。
+
+### 署名の前の確認
+
+25. **NIP-07 の署名の前にアカウントを確かめない**：拡張機能の中でアカウントを切り替えたあとに投稿すると、`NostrAuthService` は拡張機能に署名を頼み、使う人は別のアカウントでの署名の確認画面に答えることになる。署名したイベントは公開鍵が違うので捨てられ、送られはしないが、確認は無駄になる。署名の前に署名者の `getPublicKey` を聞いて比べれば防げるが、拡張機能によっては確認の画面が 1 回増える（#754 のレビューのメモ。前からある問題）。
 
 ## この後の手順
 

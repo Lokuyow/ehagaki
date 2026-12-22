@@ -1,6 +1,5 @@
 import type { EventTemplate } from "nostr-tools";
 import type { SessionAuthSnapshot } from "./session";
-import { isSameAuthSession } from "./sessionLiveness";
 
 /**
  * Picks the signer for the current login, the one rule shared by posting,
@@ -16,9 +15,8 @@ import { isSameAuthSession } from "./sessionLiveness";
  *   is still current.
  * - Parent-client, Nosskey and stored-key logins use their provider's signer.
  *   The Nosskey provider gets an `isActive` that is also false once the live
- *   session is no longer the one the operation started with
- *   (`isSameAuthSession`: by its Nosskey generation, or else the same
- *   snapshot).
+ *   session is no longer the one the operation started with: logged out,
+ *   another method or account, or another `nosskeySessionGeneration`.
  *
  * Only a provider that returns a promise (the NIP-46 remote signer lookup)
  * makes the result a promise. Every other login resolves synchronously, so a
@@ -79,7 +77,9 @@ export interface ResolveSessionSignerParams {
     pubkey: string;
     /**
      * Reads the live auth state: for the NIP-46 re-check after awaiting, and
-     * for the Nosskey signer, which checks it before each request.
+     * for the Nosskey signer, which checks it before each request. Give each
+     * Nosskey session its own `nosskeySessionGeneration` so a signature still
+     * waiting also stops after a logout and a new login to the same account.
      */
     getCurrentAuth: () => Pick<SessionAuthSnapshot, "isAuthenticated" | "type" | "pubkey" | "nosskeySessionGeneration">;
     /** Extra liveness condition handed to signers that check it per request. */
@@ -145,10 +145,18 @@ export function resolveSessionSigner(
         case "nosskey": {
             // The Nosskey signer asks `isActive` before each request, so a
             // logout or an account switch stops a signature still waiting.
-            // With a Nosskey generation, the same account in the same session
-            // (a metadata update gives a new object); without one, the same
-            // snapshot, so logging out and back in to the account stops it too.
-            const isSameSession = () => isSameAuthSession(params.getCurrentAuth(), auth);
+            // Still logged in to the same account with Nosskey. A client that
+            // gives each Nosskey session a generation (eHagaki, the package's
+            // session layer) also stops it after logging out and back in to
+            // the same account; without one, fields are compared, since a
+            // client's store may hand out a new object on each read.
+            const isSameSession = () => {
+                const current = params.getCurrentAuth();
+                return current.isAuthenticated
+                    && current.type === "nosskey"
+                    && current.pubkey === pubkey
+                    && current.nosskeySessionGeneration === auth.nosskeySessionGeneration;
+            };
             return bindSigner(
                 providers.nosskey?.(auth, () => isSameSession() && isActive()),
                 "nosskey",

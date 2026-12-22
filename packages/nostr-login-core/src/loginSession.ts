@@ -297,6 +297,8 @@ export function createLoginSession(options: LoginSessionOptions) {
     let nostrConnectAttempt: number | null = null;
     /** The attempt whose Nosskey approval is open; a newer attempt closes it. */
     let nosskeyAttempt: number | null = null;
+    /** Counts Nosskey sessions; see `SessionAuthSnapshot.nosskeySessionGeneration`. */
+    let nosskeySessionGeneration = 0;
 
     function setState(next: SessionAuthSnapshot): void {
         current = next;
@@ -310,7 +312,11 @@ export function createLoginSession(options: LoginSessionOptions) {
             // A full or blocked storage keeps the session for this page only.
             logger.error("session record write failed", error);
         }
-        setState({ type: method, isAuthenticated: true, pubkey });
+        // A new Nosskey session gets its own generation, so a signature
+        // waiting from an earlier session of the same account stops.
+        setState(method === "nosskey"
+            ? { type: method, isAuthenticated: true, pubkey, nosskeySessionGeneration: ++nosskeySessionGeneration }
+            : { type: method, isAuthenticated: true, pubkey });
     }
 
     function signOut(): void {
@@ -546,7 +552,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         if (attemptId !== attempt) return CANCELLED;
         const result = await nip07.authenticate();
         if (attemptId !== attempt) return CANCELLED;
-        if (!result.success) return { ok: false, error: result.error };
+        if (!result.success) return { ok: false, error: result.error ?? "nip07_auth_error" };
         if (!result.pubkeyHex) return { ok: false, error: "nip07_auth_error" };
         return finishLogin("nip07", result.pubkeyHex);
     }
@@ -666,7 +672,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         if (!isCurrent()) return { status: "cancelled" };
         const result = await nip07.authenticate({ timeoutMs: options.nip07?.restoreTimeoutMs ?? 3000 });
         if (!isCurrent()) return { status: "cancelled" };
-        if (!result.success) return { status: "failed", error: result.error };
+        if (!result.success) return { status: "failed", error: result.error ?? "nip07_auth_error" };
         if (result.pubkeyHex !== pubkey) {
             signOut();
             return { status: "failed", error: "identity_mismatch" };

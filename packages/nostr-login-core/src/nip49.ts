@@ -49,9 +49,11 @@ export interface Nip49DecryptOptions {
 /**
  * The cost limit to use: `NIP49_MAX_LOG_N` when none is given. A limit that is
  * not a whole number from 0 to 255 (the range of the cost byte) is a mistake
- * that would turn the check off, so it throws.
+ * that would turn the check off, so it throws a `TypeError`. A codec that
+ * hands `decrypt` to a worker can call this first, so a bad limit fails the
+ * same way on either thread.
  */
-function readMaxLogN(maxLogN: number | undefined): number {
+export function resolveNip49MaxLogN(maxLogN: number | undefined): number {
     if (maxLogN === undefined) return NIP49_MAX_LOG_N;
     if (!Number.isInteger(maxLogN) || maxLogN < 0 || maxLogN > 255) {
         throw new TypeError("maxLogN must be a whole number from 0 to 255");
@@ -192,7 +194,7 @@ export async function decryptNcryptsec(
     password: string,
     maxLogN?: number,
 ): Promise<Uint8Array> {
-    const limit = readMaxLogN(maxLogN);
+    const limit = resolveNip49MaxLogN(maxLogN);
     const params = readNcryptsecParams(ncryptsec);
     if (!params) throw new Nip49Error('invalid-ncryptsec');
     if (params.logN > limit) throw new Nip49Error('cost-too-high');
@@ -228,7 +230,7 @@ export function createInlineNip49Codec(): Nip49Codec {
             }
         },
         async decrypt(ncryptsec, password, options = {}) {
-            const maxLogN = readMaxLogN(options.maxLogN);
+            const maxLogN = resolveNip49MaxLogN(options.maxLogN);
             const params = readNcryptsecParams(ncryptsec);
             if (!params) throw new Nip49Error('invalid-ncryptsec');
             if (params.logN > maxLogN) throw new Nip49Error('cost-too-high');

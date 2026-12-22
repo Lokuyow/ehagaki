@@ -412,6 +412,34 @@ describe("createLoginSession", () => {
         expect(reloaded.readSaved()).toEqual({ method: "nip46", pubkey: user.pubkey });
     });
 
+    it("gives each Nosskey session its own generation, so a signer of an earlier session stays stopped", async () => {
+        const user = account();
+        const isCurrentChecks: Array<() => boolean> = [];
+        const nosskey = {
+            readPublicKey: vi.fn(async () => user.pubkey),
+            signer: vi.fn((_pubkey: string, isCurrent: () => boolean) => {
+                isCurrentChecks.push(isCurrent);
+                return { getPublicKey: async () => user.pubkey, signEvent: vi.fn() };
+            }),
+            dismissApproval: vi.fn(),
+        };
+        const session = create(new MockStorage(), { nosskey });
+
+        await expect(session.loginWithNosskey()).resolves.toMatchObject({ ok: true });
+        const first = session.session.value.nosskeySessionGeneration;
+        await session.createAuthService().getEventSigner(user.pubkey);
+        session.logout();
+        await expect(session.loginWithNosskey()).resolves.toMatchObject({ ok: true });
+        const second = session.session.value.nosskeySessionGeneration;
+
+        expect(first).toEqual(expect.any(Number));
+        expect(second).not.toBe(first);
+        expect(isCurrentChecks).toHaveLength(1);
+        expect(isCurrentChecks[0]!()).toBe(false);
+        await session.createAuthService().getEventSigner(user.pubkey);
+        expect(isCurrentChecks[1]!()).toBe(true);
+    });
+
     it("closes an open Nosskey approval when a logout comes first", async () => {
         const nosskey = {
             readPublicKey: vi.fn(() => new Promise<string>(() => {})),

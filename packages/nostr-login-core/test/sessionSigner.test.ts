@@ -164,17 +164,21 @@ describe("resolveSessionSigner", () => {
             expect(isActive(), JSON.stringify(next)).toBe(false);
         }
 
-        // Without a generation, only the same snapshot is the session: logging
-        // out and back in to the same account gives a new one.
+        // A generation where the session started without one is another session.
+        current = { ...auth, nosskeySessionGeneration: undefined };
+        expect(isActive()).toBe(false);
+
+        // Without a generation, the fields are compared, so a store that hands
+        // out a copy on each read still signs.
         const plain = authOf("nosskey");
-        current = plain;
+        current = { ...plain };
         nosskey.mockClear();
-        await resolveSessionSigner({ auth: plain, pubkey: PUBKEY, getCurrentAuth: () => current, providers: providers({ nosskey }) });
+        await resolveSessionSigner({ auth: plain, pubkey: PUBKEY, getCurrentAuth: () => ({ ...current }), providers: providers({ nosskey }) });
         const plainIsActive = nosskey.mock.calls[0]![1];
         expect(plainIsActive()).toBe(true);
         current = { ...plain, type: "none", isAuthenticated: false, pubkey: "" };
         expect(plainIsActive()).toBe(false);
-        current = { ...plain };
+        current = { ...plain, pubkey: "b".repeat(64) };
         expect(plainIsActive()).toBe(false);
     });
 
