@@ -33,11 +33,17 @@
     const listMethod = notificationRepository.list.bind(notificationRepository);
     const openingMode = new URLSearchParams(location.search).get('opening');
     let localListUnavailable = openingMode === 'fail';
+    let busyWrites = 0;
     if (openingMode) notificationRepository.list = async (...args) => {
         if (openingMode === 'delay') await listGate;
         if (localListUnavailable) throw new Error('Fixture local read failure');
         if (openingMode === 'empty') return [];
-        return listMethod(...args);
+        const rows = await listMethod(...args);
+        // A write that lands during every read, as background history sync can do.
+        // The timer leaves the liveQuery scope, where writes are not allowed.
+        if (openingMode === 'busy') await new Promise<void>(resolve => setTimeout(() => void notificationRepository
+            .upsert(owner, [{ event: sign(`Background write ${++busyWrites}`) }]).then(resolve)));
+        return rows;
     };
     const authorKey = generateSecretKey();
     const now = Math.floor(Date.now() / 1000), relay = 'wss://fixture.example/';

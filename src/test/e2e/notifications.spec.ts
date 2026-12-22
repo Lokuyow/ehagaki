@@ -366,6 +366,14 @@ test('opening shows a noninteractive skeleton until local data renders without w
     await expect(page.locator('.notification-btn')).toBeFocused();
 });
 
+test('opening shows local notifications while background writes keep invalidating the read', async ({ page }) => {
+    await page.goto('post-history-dialog-playwright.html?notifications=1&opening=busy');
+    await page.locator('.notification-btn').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('.notification-viewport')).toHaveAttribute('aria-busy', 'false');
+    await expect(dialog.getByText('A mention addressed to you', { exact: true })).toBeVisible();
+});
+
 for (const mode of ['empty', 'fail']) test(`opening exits the skeleton for local ${mode} and honors reduced motion`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(`post-history-dialog-playwright.html?notifications=1&opening=${mode}`);
