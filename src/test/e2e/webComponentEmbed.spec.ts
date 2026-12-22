@@ -3281,6 +3281,50 @@ test("closes an open Popover by pressing its trigger again inside the Shadow DOM
     await expect(settings).toBeVisible();
 });
 
+test("closes the open post history date picker by pressing its trigger again inside the Shadow DOM", async ({ page }) => {
+    await page.goto(hostOrigin);
+    await page.evaluate(async ({ componentOrigin, componentStoragePrefix, relayOrigin, testPubkeyHex }) => {
+        // Startup replaces the relay runtime once its relays answer, and that closes the calendar.
+        // Answer from the local relay so this settles before the calendar opens.
+        window.WebSocket = new Proxy(window.WebSocket, {
+            construct: (target, [, protocols]) => new target(relayOrigin, protocols),
+        });
+        window.nostr = {
+            getPublicKey: async () => testPubkeyHex,
+            signEvent: async (event: any) => ({ ...event, id: "22".repeat(32), sig: "33".repeat(64) }),
+        };
+        localStorage.setItem(`${componentStoragePrefix}nostr-accounts`, JSON.stringify([{ pubkeyHex: testPubkeyHex, type: "nip07", addedAt: 1 }]));
+        localStorage.setItem(`${componentStoragePrefix}nostr-active-account`, testPubkeyHex);
+        await import(`${componentOrigin}/ehagaki-composer.js`);
+        const composer = document.createElement("ehagaki-composer") as HTMLElement & { relays?: unknown; whenReady(): Promise<void> };
+        composer.relays = [{ url: "wss://host-relay.example", read: true, write: true }];
+        composer.style.cssText = "display:block;width:360px;height:640px";
+        document.body.append(composer);
+        await composer.whenReady();
+    }, { componentOrigin, componentStoragePrefix, relayOrigin, testPubkeyHex });
+    const composer = page.locator("ehagaki-composer");
+    // As above, the press has to outlast the 10 ms outside-press debounce of bits-ui.
+    const press = { delay: 80 };
+
+    await composer.locator(".post-history-btn").click(press);
+    const history = composer.locator(".post-history-dialog");
+    await history.getByRole("button", { name: /^(日付へ移動|Jump to date)$/ }).click(press);
+    const trigger = history.locator(".post-history-date-picker-trigger");
+    const calendar = composer.locator(".post-history-date-picker-content");
+    await trigger.click(press);
+    await expect(calendar).toBeVisible();
+    await trigger.click(press);
+    // A faulty reopen renders 20-40 ms after the click. Let it happen, then check once: a retrying
+    // assertion would also accept a later, unrelated close.
+    await page.waitForTimeout(200);
+    expect(await calendar.count()).toBe(0);
+    await trigger.click(press);
+    await expect(calendar).toBeVisible();
+    await history.locator(".post-history-utility-label").click(press);
+    await expect(calendar).toHaveCount(0);
+    await expect(history).toBeVisible();
+});
+
 test("keeps a selected image when the editor is pressed inside the Shadow DOM", async ({ page }) => {
     await page.route("https://media.example.test/**", (route) => route.fulfill({ contentType: "image/gif", body: Buffer.from(createGifFixture()) }));
     await page.goto(hostOrigin);
