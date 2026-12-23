@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -59,6 +59,18 @@ describe("publishable build", () => {
         }
         expect(broken).toEqual([]);
     });
+
+    it("refuses an output folder that has files in it, and leaves them alone", () => {
+        const occupied = mkdtempSync(join(CACHE, "build-test-"));
+        try {
+            writeFileSync(join(occupied, "keep.txt"), "keep");
+            expect(() => execFileSync(process.execPath, [join(PACKAGE_ROOT, "scripts/build.mjs"), occupied], { stdio: "pipe" }))
+                .toThrow("The output folder is not empty");
+            expect(readdirSync(occupied)).toEqual(["keep.txt"]);
+        } finally {
+            rmSync(occupied, { recursive: true, force: true });
+        }
+    }, 60_000);
 
     it("loads every module in Node without a bundler", () => {
         const urls = modules().map((name) => pathToFileURL(join(outDir, `${name}.js`)).href);
