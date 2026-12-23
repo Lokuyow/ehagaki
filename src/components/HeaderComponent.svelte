@@ -5,6 +5,7 @@
     import { editorState } from "../stores/editorStore.svelte";
     import Button from "./Button.svelte";
     import BalloonMessage from "./BalloonMessage.svelte";
+    import MascotPostmark from "./MascotPostmark.svelte";
     import { type BalloonMessage as BalloonMessageType } from "../lib/types";
     import { resolveCompactMessageText } from "../lib/utils/headerComponentUtils";
     import { preventKeyboardFocusChange } from "../lib/utils/keyboardFocusUtils";
@@ -17,6 +18,8 @@
         onResetPostContent: () => void;
         onShowDraftList: () => void;
         onChooseTarget?: () => void;
+        /** ボタンに触れた時点で、開く画面の読み込みを始める */
+        onPreloadDialog?: (dialog: "draft-list" | "composer-target") => void;
         canResetPostContent?: boolean;
         balloonMessage?: BalloonMessageType | null;
         compactMessage?: BalloonMessageType | null;
@@ -30,6 +33,7 @@
         onResetPostContent,
         onShowDraftList,
         onChooseTarget = () => undefined,
+        onPreloadDialog = undefined,
         canResetPostContent = undefined,
         balloonMessage = null,
         compactMessage = null,
@@ -67,18 +71,28 @@
     const MASCOT_PENDING_OPACITY = .15;
     // The delivery row retires ~400ms after completion, so the celebration keeps its own clock.
     const MASCOT_CELEBRATION_MS = 700;
+    // The postmark stays readable after the stamp has settled, then fades by itself.
+    const POSTMARK_VISIBLE_MS = 4500;
     const deliveryCelebrates = $derived(!!deliveryProgress && deliveryProgress.progress.accepted > 0
         && deliveryProgress.progress.state !== "cancelled"
         && (deliveryProgress.progress.state === "complete" || deliveryProgress.fading));
     let celebrating = $state(false);
     let celebrationTimer: ReturnType<typeof setTimeout> | undefined;
+    let postmarkDate = $state.raw<Date | null>(null);
+    let postmarkTimer: ReturnType<typeof setTimeout> | undefined;
     $effect(() => {
         if (!deliveryCelebrates) return;
         celebrating = true;
         clearTimeout(celebrationTimer);
         celebrationTimer = setTimeout(() => { celebrating = false; }, MASCOT_CELEBRATION_MS);
+        postmarkDate = new Date();
+        clearTimeout(postmarkTimer);
+        postmarkTimer = setTimeout(() => { postmarkDate = null; }, POSTMARK_VISIBLE_MS);
     });
-    $effect(() => () => clearTimeout(celebrationTimer));
+    $effect(() => () => {
+        clearTimeout(celebrationTimer);
+        clearTimeout(postmarkTimer);
+    });
 </script>
 
 <div
@@ -97,6 +111,7 @@
                 <svg
                     class="site-icon"
                     class:mascot-delivery-complete={celebrating}
+                    class:mascot-speaking={showFlavorText && !!balloonMessage}
                     style={`--mascot-celebration-ms:${MASCOT_CELEBRATION_MS}ms`}
                     viewBox="0 0 700 700"
                     aria-hidden="true"
@@ -123,19 +138,19 @@
                         fill={mascotFaceFill}
                         data-mascot-part="face"
                     />
-                    <rect
+                    <g class="mascot-eye"><rect
                         width="46.7771"
                         height="133.689"
                         rx="23.3885"
                         transform="matrix(0.99863 -0.052336 0.048357 0.99883 155.532 284.427)"
                         fill={mascotFaceFill}
                         data-mascot-part="face"
-                    />
-                    <path
+                    /></g>
+                    <g class="mascot-eye"><path
                         d="M499.352 306.026C499.43 293.111 509.963 282.607 522.878 282.564V282.564C535.793 282.521 546.199 292.955 546.12 305.87L545.591 392.817C545.512 405.731 534.979 416.235 522.064 416.279V416.279C509.149 416.322 498.744 405.887 498.822 392.973L499.352 306.026Z"
                         fill={mascotFaceFill}
                         data-mascot-part="face"
-                    />
+                    /></g>
                         </g>
                         <clipPath id={`${mascotId}-progress`}>
                             <rect class="mascot-progress-clip" width="700" height="700"
@@ -148,6 +163,15 @@
                         <use href={`#${mascotId}-art`} clip-path={`url(#${mascotId}-progress)`} />
                     {/if}
                 </svg>
+                {#if postmarkDate}
+                    {#key postmarkDate}
+                        <MascotPostmark
+                            date={postmarkDate}
+                            stampMs={MASCOT_CELEBRATION_MS}
+                            visibleMs={POSTMARK_VISIBLE_MS}
+                        />
+                    {/key}
+                {/if}
             </a>
             {#if deliveryProgress}
                 <span class="mascot-progress-accessible" role="progressbar"
@@ -221,6 +245,8 @@
                                 shape="square"
                                 contentLayout="icon"
                                 className="draft-list-button"
+                                onmouseenter={() => onPreloadDialog?.("draft-list")}
+                                onpointerdowncapture={() => onPreloadDialog?.("draft-list")}
                                 onClick={(e) => {
                                     onShowDraftList();
                                     if (typeof tooltipOnclick === "function") {
@@ -251,6 +277,8 @@
                                 shape="square"
                                 contentLayout="icon"
                                 className="choose-target-button"
+                                onmouseenter={() => onPreloadDialog?.("composer-target")}
+                                onpointerdowncapture={() => onPreloadDialog?.("composer-target")}
                                 disabled={postStatus.sending || isUploading}
                                 onClick={(e) => {
                                     onChooseTarget();
@@ -280,15 +308,37 @@
     .mascot-progress-base { transition: opacity 150ms ease-out; }
     .mascot-progress-clip { transition: transform 150ms ease-out; }
     .mascot-progress-accessible { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .mascot-delivery-complete { animation: mascot-delivery-complete var(--mascot-celebration-ms) ease-out; transform-origin: center; }
+    /* 消印（MascotPostmark）が 28% で当たり、切手が沈んで戻る */
+    .mascot-delivery-complete { animation: mascot-delivery-complete var(--mascot-celebration-ms) linear; transform-origin: center; }
     @keyframes mascot-delivery-complete {
-        0%, 100% { transform: scale(1) rotate(0); filter: brightness(1) drop-shadow(0 0 0 transparent); }
-        25% { transform: scale(1.2) rotate(-5deg); filter: brightness(1.3) drop-shadow(0 0 10px var(--mascot-accent-color, #3FB57E)); }
-        45% { transform: scale(0.94) rotate(3deg); filter: brightness(1.15) drop-shadow(0 0 6px var(--mascot-accent-color, #3FB57E)); }
-        65% { transform: scale(1.08) rotate(-1deg); filter: brightness(1.1) drop-shadow(0 0 4px var(--mascot-accent-color, #3FB57E)); }
-        85% { transform: scale(0.98) rotate(0); }
+        0%, 24% { transform: scale(1) rotate(0); }
+        33% { transform: scale(0.84) rotate(3deg); }
+        52% { transform: scale(1.1) rotate(-4deg); }
+        70% { transform: scale(0.97) rotate(1.5deg); }
+        86% { transform: scale(1.02) rotate(0); }
+        100% { transform: scale(1) rotate(0); }
     }
-    @media (prefers-reduced-motion: reduce) { .mascot-delivery-complete { animation: none; } }
+    /* 目は、話し始めたときとポインターを重ねたときだけまばたきする（待機中に動かし続けない） */
+    .mascot-eye { transform-box: fill-box; transform-origin: center; }
+    .mascot-speaking .mascot-eye { animation: mascot-blink 700ms ease-in-out; }
+    @keyframes mascot-blink {
+        0%, 18%, 34%, 58%, 74%, 100% { transform: scaleY(1); }
+        26%, 66% { transform: scaleY(0.08); }
+    }
+    @media (hover: hover) and (pointer: fine) {
+        .site-icon-link:hover .site-icon { rotate: -5deg; scale: 1.05; }
+        .site-icon-link:hover .mascot-eye { animation: mascot-blink-hover 500ms ease-in-out; }
+    }
+    @keyframes mascot-blink-hover {
+        0%, 30%, 70%, 100% { transform: scaleY(1); }
+        50% { transform: scaleY(0.08); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .mascot-delivery-complete,
+        .mascot-speaking .mascot-eye,
+        .site-icon-link:hover .mascot-eye { animation: none; }
+        .site-icon-link:hover .site-icon { rotate: none; scale: none; }
+    }
     @media (prefers-reduced-motion: reduce) { .mascot-progress-base, .mascot-progress-clip { transition: none; } }
 
     .header-container {
@@ -299,16 +349,18 @@
         padding: 0 8px;
         display: flex;
         align-items: center;
+        position: relative;
+    }
 
-        @media (width >= 801px) {
-            padding: 0;
-        }
-
-        @container (width < 801px) {
-            &.container-layout {
-                padding: 0 8px;
-            }
-        }
+    /* 宛名側と通信文を分けるはがきの罫線 */
+    .header-container::after {
+        content: "";
+        position: absolute;
+        inset-inline: 8px;
+        bottom: -4px;
+        height: 1px;
+        background: var(--border-hr);
+        pointer-events: none;
     }
 
     .header-left {
@@ -320,6 +372,7 @@
     }
 
     a.site-icon-link {
+        position: relative;
         display: flex;
         height: 100%;
     }
@@ -345,6 +398,9 @@
         width: 52px;
         height: 52px;
         margin-top: auto;
+        transition:
+            rotate var(--motion-base) var(--ease-spring),
+            scale var(--motion-base) var(--ease-spring);
     }
 
     .test-build-with-mascot {
@@ -381,6 +437,13 @@
         font-size: 1rem;
         line-height: 1.2;
         border: 1px solid var(--compact-message-border);
+        animation: compact-message-enter var(--motion-enter) var(--ease-enter);
+    }
+
+    @keyframes compact-message-enter {
+        from {
+            transform: translateX(-8px);
+        }
     }
 
     .compact-message.success {
@@ -451,6 +514,20 @@
 
     .choose-target-icon {
         mask-image: url("/icons/alternate_email_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+    }
+
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+        .buttons-container :global(button:hover:not(:disabled) .trash-icon) {
+            rotate: -10deg;
+        }
+
+        .buttons-container :global(button:hover:not(:disabled) .list-icon) {
+            translate: 2px -2px;
+        }
+
+        .buttons-container :global(button:hover:not(:disabled) .choose-target-icon) {
+            rotate: 18deg;
+        }
     }
 
     :global(.tooltip-content) {

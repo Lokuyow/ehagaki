@@ -340,7 +340,7 @@ test('composition intent transfers to secret confirmation and is consumed or can
         await page.evaluate(() => (window as any).__currentEditor.commands.setContent('<p>changed after dialog</p>'));
         await editor.dispatchEvent('compositionend', { data: detectedText });
         await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
-        await dialog.getByRole('button', { name: confirm ? '投稿' : 'キャンセル', exact: true }).click();
+        await dialog.getByRole('button', { name: confirm ? 'このまま投稿' : 'キャンセル', exact: true }).click();
         await expect(dialog).not.toBeVisible();
         if (confirm) {
             await expect(page.getByTestId('sending-state')).toHaveText('sending');

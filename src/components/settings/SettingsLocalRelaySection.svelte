@@ -140,7 +140,7 @@
         min-height: 44px;
         padding: 8px 47px 8px 10px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
         font: inherit;

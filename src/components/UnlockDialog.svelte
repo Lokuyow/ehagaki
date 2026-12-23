@@ -532,7 +532,7 @@
 
     .unlock-error {
         padding: 8px 10px;
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--balloon-error-bg, hsl(351, 99%, 96%));
         border: 1px solid var(--balloon-error-border, hsl(351, 99%, 70%));
         color: var(--balloon-error-color, hsl(351, 99%, 32%));
@@ -624,7 +624,7 @@
     :global(.other-account-avatar) {
         width: 38px;
         height: 38px;
-        border-radius: 50%;
+        border-radius: var(--radius);
         overflow: hidden;
         flex-shrink: 0;
     }

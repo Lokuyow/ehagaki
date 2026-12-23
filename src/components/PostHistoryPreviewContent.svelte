@@ -223,7 +223,7 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        border-radius: 50%;
+        border-radius: var(--radius);
     }
     .profile-mention-avatar :global(.profile-mention-avatar-image) {
         display: block;
@@ -275,7 +275,7 @@
         display: inline-grid;
         place-items: center;
         overflow: hidden;
-        border-radius: 4px;
+        border-radius: var(--radius);
         background: rgba(127, 127, 127, 0.18);
         font-size: 0.45em;
         line-height: 1;
@@ -286,7 +286,7 @@
 
     .post-history-custom-emoji-placeholder {
         display: block;
-        border-radius: 4px;
+        border-radius: var(--radius);
         background: rgba(127, 127, 127, 0.18);
     }
 </style>

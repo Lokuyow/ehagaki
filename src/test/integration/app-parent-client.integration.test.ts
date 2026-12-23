@@ -1372,7 +1372,7 @@ describe('App parentClient integration', () => {
             expect((saveButton as HTMLButtonElement).disabled).toBe(false),
         );
         await fireEvent.click(saveButton);
-        const confirmButton = await screen.findByRole('button', { name: 'common.ok' });
+        const confirmButton = await screen.findByRole('button', { name: 'draft.limit_confirm' });
 
         await fireEvent.click(confirmButton);
         await waitFor(() =>

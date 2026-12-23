@@ -131,6 +131,6 @@
 
     .notification-zap-comments { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-inline-start: 16px; }
     .notification-zap-comment-chip { gap: 6px; padding-inline-end: 12px; }
-    .notification-zap-comment-avatar { display: inline-flex; flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; overflow: hidden; }
+    .notification-zap-comment-avatar { display: inline-flex; flex: 0 0 auto; width: 22px; height: 22px; border-radius: var(--radius); overflow: hidden; }
     .notification-zap-comment-chip .notification-zap-comment { flex: 0 1 auto; }
 </style>

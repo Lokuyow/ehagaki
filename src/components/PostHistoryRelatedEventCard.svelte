@@ -237,7 +237,7 @@
         width: 24px;
         height: 24px;
         flex: 0 0 auto;
-        border-radius: 50%;
+        border-radius: var(--radius);
         overflow: hidden;
     }
     :global(.post-history-related-avatar-image) { width: 100%; height: 100%; object-fit: cover; }

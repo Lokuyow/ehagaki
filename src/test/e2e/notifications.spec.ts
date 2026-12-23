@@ -352,7 +352,7 @@ test('opening shows a noninteractive skeleton until local data renders without w
     await expect(dialog.locator('.notification-opening-placeholder')).toBeVisible();
     await expect(dialog.getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
     await expect(dialog.locator('.notification-viewport')).toHaveAttribute('aria-busy', 'true');
-    expect(await dialog.evaluate(node => getComputedStyle(node).animationDuration)).toBe('0.25s');
+    expect(await dialog.evaluate(node => getComputedStyle(node).animationDuration)).toBe('0.1s');
     await page.screenshot({ path: info.outputPath('notification-skeleton-360.png') });
     const viewportTop = (await dialog.locator('.notification-viewport').boundingBox())!.y;
     await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').releaseInitialList());

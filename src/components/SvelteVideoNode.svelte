@@ -220,7 +220,7 @@
         min-height: 150px;
         max-height: 380px;
         position: relative;
-        border-radius: 6px;
+        border-radius: var(--radius);
         overflow: hidden;
         aspect-ratio: 16 / 9;
         cursor: pointer;

@@ -23,6 +23,16 @@ function setup() {
     };
     return { targets, loaders: createAppComponentLoaders(targets) };
 }
+describe("dialog intent preloading", () => {
+    it.each(["login", "settings", "draft-list", "composer-target"] as const)("only starts loading the %s code", (dialog) => {
+        const { targets, loaders } = setup();
+        loaders.preloadDialogCode(dialog);
+        expect(imports.get(dialog)!.preload).toHaveBeenCalledOnce();
+        for (const target of Object.values(targets)) {
+            if (target !== targets.isStaleAssetReloadRequired) expect(target).not.toHaveBeenCalled();
+        }
+    });
+});
 describe("history intent preloading", () => {
     it.each(["posts", "media"])("starts the saved %s tab alongside the shell, without delaying shell publication", async (tab) => {
         getAppStorage().setItem("historyActiveTab", tab);

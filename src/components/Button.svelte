@@ -253,6 +253,13 @@
 
     .header {
         border: 1px solid var(--accent-color-custom, var(--hagaki));
+
+        :global(.svg-icon) {
+            transition:
+                rotate var(--motion-base) var(--ease-spring),
+                translate var(--motion-base) var(--ease-spring);
+        }
+
         @media (hover: hover) and (pointer: fine) {
             :global(:root.light) &,
             :global(:host(.light)) & {
@@ -367,7 +374,7 @@
         }
     }
     .rounded {
-        border-radius: 6px;
+        border-radius: var(--radius);
     }
     .pill {
         border-radius: 50px;

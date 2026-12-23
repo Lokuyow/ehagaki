@@ -251,7 +251,6 @@
 
 <style>
     :global(.post-history-dialog.dialog) { --btn-post-preview-action-hover: var(--svg); }
-    :global(.post-history-dialog.dialog[data-state="open"]) { animation: history-open 250ms ease-out; }
     :global(.post-history-dialog .dialog-content) { position: relative; display: flex; flex: 1; min-height: 0; max-height: none; overflow: hidden; padding: 0; }
     .single-tab :global(.history-tab-list) { grid-template-columns: 1fr; }
     :global(.history-tabs) { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 0; flex: 1; }
@@ -306,7 +305,6 @@
         content: "";
         width: min(4.5rem, 55%);
         height: 4px;
-        border-radius: 999px;
         background-color: var(--theme);
     }
     .history-tab-viewport {
@@ -327,11 +325,11 @@
     .history-tab-gesture.is-offset .history-tab-panels { transform: translate3d(var(--history-tab-drag), 0, 0); }
     .history-tab-viewport[data-opening-pending="true"] .history-tab-panels { visibility: hidden; }
     .history-opening-placeholder { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-    .history-opening-block { display: block; background: var(--text); opacity: 0.07; border-radius: 4px; }
+    .history-opening-block { display: block; background: var(--text); opacity: 0.07; border-radius: var(--radius); }
     .history-opening-line { height: 12px; }
     .history-opening-line.short { width: 30%; }
     .history-opening-line.medium { width: 70%; }
-    .history-opening-icon { width: 20px; height: 20px; flex: none; border-radius: 6px; }
+    .history-opening-icon { width: 20px; height: 20px; flex: none; border-radius: var(--radius); }
     .history-opening-post-heading { display: flex; align-items: center; justify-content: space-between; height: 48px; padding-inline: 12px 15px; border-bottom: 1px solid var(--border-hr); }
     .history-opening-heading-main { display: flex; align-items: center; gap: 20px; min-width: 0; }
     .history-opening-month { width: 64px; height: 24px; }
@@ -344,7 +342,7 @@
     .history-opening-post-actions { display: flex; justify-content: space-around; min-width: 0; }
     .history-opening-menu { width: 4px; height: 14px; justify-self: center; }
     .history-opening-media-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 4px; padding: 8px; align-items: center; }
-    .history-opening-media-server { display: flex; align-items: center; justify-content: space-between; height: 44px; padding-inline: 10px 14px; border: 1px solid var(--border); border-radius: 6px; }
+    .history-opening-media-server { display: flex; align-items: center; justify-content: space-between; height: 44px; padding-inline: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); }
     .history-opening-chevron { width: 10px; height: 6px; }
     .history-opening-media-toolbar > .history-opening-icon { justify-self: center; }
     .history-opening-media-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
@@ -353,7 +351,6 @@
     .history-opening-media-meta { position: absolute; bottom: 14px; left: 8px; right: 52px; display: grid; gap: 6px; }
     .history-opening-media-meta .history-opening-line { height: 8px; }
     .history-opening-media-action { position: absolute; right: 14px; bottom: 16px; width: 20px; height: 20px; }
-    @keyframes history-open { from { opacity: 0; } to { opacity: 1; } }
     @media (prefers-reduced-motion: reduce) {
         .history-tab-indicator { transition: none; }
         :global(.post-history-dialog.dialog[data-state="open"]) { animation: none; }

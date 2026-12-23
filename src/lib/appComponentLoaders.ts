@@ -58,11 +58,15 @@ export interface AppComponentLoaders {
     preloadNotificationDialog(): Promise<void>;
     loadPostHistoryDialog(): Promise<void>;
     preloadPostHistoryDialog(): Promise<void>;
+    /** ボタンに触れた時点で読み込みだけを始める。画面には何も出さず、失敗は開くときに扱う */
+    preloadDialogCode(dialog: PreloadableDialog): void;
     loadComposerTargetDialog(): Promise<void>;
     loadZapDialog(): Promise<void>;
     loadCustomEmojiPicker(): Promise<void>;
     loadChannelContextPreview(): Promise<void>;
 }
+
+export type PreloadableDialog = "login" | "settings" | "draft-list" | "composer-target";
 
 export interface AppComponentLoaderTargets {
     isStaleAssetReloadRequired(): boolean;
@@ -180,7 +184,17 @@ export function createAppComponentLoaders(
         commonOptions,
     );
 
+    const preloadableDialogs = {
+        login: loadLoginDialogModule,
+        settings: loadSettingsDialogModule,
+        "draft-list": loadDraftListDialogModule,
+        "composer-target": loadComposerTargetDialogModule,
+    } satisfies Record<PreloadableDialog, { preload: () => Promise<unknown> }>;
+
     return {
+        preloadDialogCode(dialog) {
+            void preloadableDialogs[dialog].preload();
+        },
         async loadPostComponent() {
             applyLoadResult(
                 await loadPostComponentModule(),

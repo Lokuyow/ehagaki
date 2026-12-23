@@ -3695,6 +3695,7 @@ test.describe('PostHistoryDialog Playwright', () => {
                 footer: rect(footer),
             };
         });
+        await dialog.evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
         const structureGeometry = await geometry();
 
         const rawJson = dialog.locator('.raw-json-panel[data-state="active"] .raw-json-content');

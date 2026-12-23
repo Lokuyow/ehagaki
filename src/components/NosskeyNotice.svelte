@@ -42,7 +42,7 @@
         width: 100%;
         padding: 10px 12px;
         box-sizing: border-box;
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--balloon-error-bg, hsl(351, 99%, 96%));
         border: 1px solid var(--balloon-error-border, hsl(351, 99%, 70%));
         color: var(--balloon-error-color, hsl(351, 99%, 32%));

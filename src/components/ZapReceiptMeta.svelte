@@ -56,7 +56,7 @@
         flex: none;
         padding: 0 6px;
         border: 1px solid currentColor;
-        border-radius: 4px;
+        border-radius: var(--radius);
         color: var(--text-muted);
         font-size: 0.75rem;
     }

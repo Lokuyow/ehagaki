@@ -117,6 +117,7 @@ test("splits visual media picker and rightmost more menu with attach file and po
     const pollItem = menu.getByRole("menuitem", { name: "アンケート" });
     await expect(attachItem).toBeVisible();
     await expect(pollItem).toBeVisible();
+    await menu.evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
 
     const geometry = await page.evaluate(() => {
         const bar = document.querySelector(".footer-button-bar")!.getBoundingClientRect();

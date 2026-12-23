@@ -65,7 +65,8 @@
     "retry": "再試行",
     "delete": "削除",
     "deleting": "削除中…",
-    "confirmDescription": "このメディアをこのサーバーから削除しますか？投稿や他サーバーのコピーは残ります。",
+    "confirmDescription": "投稿や他サーバーのコピーは残ります。",
+    "confirmTitle": "サーバーからメディアを削除",
     "deleted": "このサーバーから削除しました。",
     "cacheCleanupFailed": "このサーバーから削除しましたが、端末の画像キャッシュを消せませんでした。",
     "skipped": "対象外または種類不明のデータ: {excluded}件。不備のあるデータ: {invalid}件。",
@@ -225,6 +226,7 @@
     "back": "戻る"
   },
   "common": {
+    "confirm": "確認",
     "ok": "OK",
     "cancel": "キャンセル",
     "copySuccess": "コピーしました",
@@ -422,7 +424,7 @@
   },
   "logoutDialog": {
     "last_account_reset_confirmation": "すべてのアカウントをログアウト",
-    "last_account_reset_warning": "すべてのアカウントをログアウトすると、eHagaki が保存した認証情報、アカウント情報、プロフィール、リレー、絵文字、下書き、共有メディア、関連画像キャッシュを削除します。",
+    "last_account_reset_warning": "eHagaki が保存した認証情報、アカウント情報、プロフィール、リレー、絵文字、下書き、共有メディア、関連画像キャッシュを削除します。",
     "last_account_reset_error": "削除に失敗しました。時間をおいて再試行してください。",
     "logout": "ログアウト",
     "cancel": "キャンセル"
@@ -952,8 +954,9 @@
     "nip96MediaAvailabilityUnverified": "メディアを利用できることを確認できませんでした",
     "content_warning_reason_label": "Content Warning理由",
     "content_warning_reason_placeholder": "センシティブコンテンツ：理由を入力…",
-    "warning": "警告",
-    "secret_key_detected": "投稿内容に秘密鍵が含まれています。本当に投稿しますか？"
+    "secret_key_detected": "投稿すると、この秘密鍵を見た人がアカウントを自由に操作できるようになります。",
+    "secret_key_title": "投稿内容に秘密鍵が含まれています",
+    "secret_key_post": "このまま投稿"
   },
   "imageContextMenu": {
     "delete": "削除",
@@ -1050,7 +1053,9 @@
     "unpin": "ピン留めを解除",
     "save": "下書き保存",
     "saved": "下書きを保存しました",
-    "limit_reached": "下書きが上限（{maxDrafts}件）に達しています。最も古い下書きを削除して保存しますか？",
+    "limit_reached": "下書きが上限（{maxDrafts}件）に達しています。削除した下書きは元に戻せません。",
+    "limit_title": "最も古い下書きを削除して保存",
+    "limit_confirm": "削除して保存",
     "replace_save_failed": "下書きを保存できませんでした。再試行してください。",
     "load_failed": "下書き一覧を読み込めませんでした。",
     "retry_load": "再試行",

@@ -76,8 +76,7 @@
         background: var(--dialog-bg, #fff);
         color: var(--text, #000);
         border: 1px solid var(--border, #ccc);
-        border-radius: 6px;
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+        border-radius: var(--radius);
         padding: 10px 12px;
         max-width: 320px;
         z-index: 100001;
@@ -85,20 +84,18 @@
     }
 
     :global(.popover-content[data-state="open"]) {
-        animation: popover-in 150ms ease-out;
+        animation: popover-in var(--motion-enter) var(--ease-enter);
     }
 
     :global(.popover-content[data-state="closed"]) {
-        animation: popover-out 100ms ease-in;
+        animation: popover-out 60ms ease-in;
     }
 
     @keyframes popover-in {
         from {
-            opacity: 0;
-            translate: 0 -4px;
+            translate: 0 -8px;
         }
         to {
-            opacity: 1;
             translate: 0 0;
         }
     }

@@ -346,7 +346,7 @@
         max-width: 500px;
         background: var(--dialog-bg);
         color: var(--text);
-        border-radius: 0 0 6px 6px;
+        border-radius: 0 0 var(--radius) var(--radius);
         z-index: 101;
         font-family: monospace;
         font-size: 1rem;

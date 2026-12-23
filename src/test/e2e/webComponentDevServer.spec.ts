@@ -314,6 +314,7 @@ test("serves the Web Component sample through the local dev proxy", async ({ pag
             const reason = element.shadowRoot!.querySelector<HTMLElement>(".reason-input-container");
             return reason?.getBoundingClientRect().height ?? 0;
         })).toBe(50);
+        await page.locator(".reason-input-container").evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
         const hostOwnedWarningGeometry = await page.locator("ehagaki-composer").evaluate((element) => {
             const shadow = element.shadowRoot!;
             const reason = shadow.querySelector<HTMLElement>(".reason-input-container")!;

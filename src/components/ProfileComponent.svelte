@@ -458,7 +458,7 @@
             width: 72px;
             height: 72px;
             flex: 0 0 72px;
-            border-radius: 50%;
+            border-radius: var(--radius);
             overflow: hidden;
         }
 
@@ -608,7 +608,7 @@
         :global(.account-avatar) {
             width: 38px;
             height: 38px;
-            border-radius: 50%;
+            border-radius: var(--radius);
             overflow: hidden;
             flex-shrink: 0;
         }

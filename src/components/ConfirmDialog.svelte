@@ -18,7 +18,7 @@
         open?: boolean;
         /** open状態変更時のコールバック */
         onOpenChange?: (open: boolean) => void;
-        /** ダイアログのタイトル（スクリーンリーダー用） */
+        /** ダイアログの見出し。何の確認かを最初に示す（省略時はスクリーンリーダーだけに伝える） */
         title?: string;
         /** ダイアログの本文（短文）*/
         description: string;
@@ -181,15 +181,14 @@
             onOpenAutoFocus={handleOpenAutoFocus}
             onCloseAutoFocus={handleCloseAutoFocus}
         >
-            <AlertDialog.Title class="visually-hidden">
-                {defaultTitle}
-            </AlertDialog.Title>
-
             <AlertDialog.Description class="visually-hidden">
                 {description}
             </AlertDialog.Description>
 
             <div class="confirm-dialog-content">
+                <AlertDialog.Title class={title ? "confirm-dialog-title" : "visually-hidden"}>
+                    {defaultTitle}
+                </AlertDialog.Title>
                 {#if children}
                     {@render children()}
                 {:else}
@@ -199,6 +198,22 @@
                 {/if}
 
                 <div class="confirm-dialog-buttons">
+                    <!-- 決定は右下。左上の見出しと合わせて、両端を読めば内容が分かる -->
+                    <AlertDialog.Cancel>
+                        {#snippet child({ props })}
+                            <Button
+                                {...props}
+                                className="btn-cancel"
+                                variant="secondary"
+                                shape="square"
+                                onClick={handleCancel}
+                                disabled={closeLocked}
+                            >
+                                {defaultCancelLabel}
+                            </Button>
+                        {/snippet}
+                    </AlertDialog.Cancel>
+
                     <AlertDialog.Action>
                         {#snippet child({ props })}
                             <Button
@@ -238,21 +253,6 @@
                             </Button>
                         {/snippet}
                     </AlertDialog.Action>
-
-                    <AlertDialog.Cancel>
-                        {#snippet child({ props })}
-                            <Button
-                                {...props}
-                                className="btn-cancel"
-                                variant="secondary"
-                                shape="square"
-                                onClick={handleCancel}
-                                disabled={closeLocked}
-                            >
-                                {defaultCancelLabel}
-                            </Button>
-                        {/snippet}
-                    </AlertDialog.Cancel>
                 </div>
             </div>
         </AlertDialog.Content>
@@ -286,23 +286,59 @@
         outline: none;
     }
 
+    :global(.confirm-dialog-overlay[data-state="open"]) {
+        animation: confirm-overlay-enter var(--motion-enter) ease-out;
+    }
+
+    :global(.confirm-dialog-shell[data-state="open"]) {
+        animation: confirm-enter var(--motion-enter) var(--ease-enter);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :global(.confirm-dialog-overlay[data-state="open"]),
+        :global(.confirm-dialog-shell[data-state="open"]) {
+            animation: none;
+        }
+    }
+
+    @keyframes confirm-overlay-enter {
+        from {
+            opacity: 0.5;
+        }
+    }
+
+    @keyframes confirm-enter {
+        from {
+            transform: scale(0.94);
+        }
+    }
+
     .confirm-dialog-content {
         width: 100%;
         max-height: 85svh;
         padding: 16px;
         overflow-y: auto;
-        text-align: center;
+        text-align: start;
         display: flex;
         flex-direction: column;
         align-items: stretch;
     }
 
-    :global(.confirm-dialog-message) {
-        margin: 46px 0;
+    /* ななめ読みでも何の確認か分かるよう、見出しを左上に置き、本文は控えめにする */
+    :global(.confirm-dialog-title) {
+        margin: 8px 0 0;
         color: var(--text);
         font-size: 1.2rem;
         font-weight: bold;
         line-height: 1.5;
+        overflow-wrap: anywhere;
+    }
+
+    :global(.confirm-dialog-message) {
+        margin: 12px 0 28px;
+        color: var(--text);
+        font-size: 1rem;
+        line-height: 1.6;
     }
 
     .confirm-dialog-buttons {

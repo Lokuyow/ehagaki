@@ -47,9 +47,13 @@
 
     let stepTitleElement: HTMLHeadingElement | null = $state(null);
 
+    /** 進む・戻るの向きに合わせて、次のステップの中身を出す位置。ダイアログの余白（16px）を超えると横スクロールバーが出る */
+    let stepEnterOffset = $state("0");
+
     async function goToStep(index: number) {
         const nextIndex = Math.min(Math.max(index, 0), STEPS.length - 1);
         if (nextIndex === stepIndex) return;
+        stepEnterOffset = nextIndex > stepIndex ? "16px" : "-16px";
         stepIndex = nextIndex;
         await tick();
         // 押したボタンが最初・最後のステップで無効になるとフォーカスが失われるため、
@@ -142,6 +146,7 @@
 
         <section
             class="step-panel"
+            style:--welcome-step-from={stepEnterOffset}
             aria-live="polite"
             aria-labelledby="welcome-step-title"
         >
@@ -292,6 +297,20 @@
     .site-icon {
         width: 38px;
         height: 38px;
+        animation: welcome-stamp-enter 240ms var(--ease-spring);
+    }
+
+    /* 見出しの切手を、はがきに貼るように置く */
+    @keyframes welcome-stamp-enter {
+        from {
+            transform: scale(1.5) rotate(-16deg);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .site-icon {
+            animation: none;
+        }
     }
 
     h2 {
@@ -322,7 +341,6 @@
         content: "";
         width: 8px;
         height: 8px;
-        border-radius: 999px;
         background: color-mix(in srgb, var(--text) 30%, transparent);
         transition:
             width 0.2s ease,
@@ -344,6 +362,16 @@
         flex-direction: column;
         gap: 12px;
         min-width: 0;
+    }
+
+    .step-panel > :global(*) {
+        animation: welcome-step-enter var(--motion-enter) var(--ease-enter);
+    }
+
+    @keyframes welcome-step-enter {
+        from {
+            transform: translateX(var(--welcome-step-from, 0));
+        }
     }
 
     .step-title {
@@ -403,7 +431,6 @@
     }
 
     .step-number {
-        border-radius: 999px;
         color: var(--theme);
         font-weight: 700;
         font-size: 1.05rem;

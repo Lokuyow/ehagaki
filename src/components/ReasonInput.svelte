@@ -65,6 +65,14 @@
         z-index: 97;
         transition: translate var(--keyboard-follow-duration)
             var(--keyboard-follow-easing);
+        /* 手前のボタンバー（z-index: 98）の後ろからせり出す */
+        animation: reason-input-enter var(--motion-enter) var(--ease-enter);
+    }
+
+    @keyframes reason-input-enter {
+        from {
+            transform: translateY(100%);
+        }
     }
 
     .reason-input {
@@ -72,7 +80,7 @@
         height: 38px;
         padding: 0 10px;
         border: 1px solid var(--border);
-        border-radius: 4px;
+        border-radius: var(--radius);
         background: var(--bg-input);
         color: var(--text);
         font-size: 1.125rem;

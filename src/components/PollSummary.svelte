@@ -395,7 +395,7 @@
         min-height: 38px;
         padding: 6px 12px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--bg);
         box-sizing: border-box;
         font-size: max(0.85em, 0.875rem);
@@ -486,7 +486,7 @@
         min-height: 36px;
         padding: 0 16px;
         border: 1px solid var(--theme);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--theme);
         color: #fff;
         font: inherit;
@@ -513,7 +513,7 @@
     }
 
     .poll-summary-marker.multiple {
-        border-radius: 3px;
+        border-radius: var(--radius);
     }
 
     .poll-summary-option-label {
@@ -537,7 +537,7 @@
         margin-inline-start: 4px;
         padding: 0 6px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: transparent;
         color: var(--text-muted);
         font: inherit;
@@ -592,7 +592,7 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        border-radius: 50%;
+        border-radius: var(--radius);
     }
 
     .poll-summary-voter-avatar :global(.poll-summary-voter-avatar-image) {

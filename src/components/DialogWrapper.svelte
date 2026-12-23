@@ -212,7 +212,7 @@
                             <Button
                                 className="dialog-page-button dialog-page-icon-button dialog-page-first-button"
                                 variant="default"
-                                shape="pill"
+                                shape="rounded"
                                 contentLayout="icon"
                                 disabled={!canGoFirst}
                                 ariaLabel={firstPageLabel}
@@ -226,7 +226,7 @@
                         <Button
                             className="dialog-page-button dialog-page-icon-button dialog-page-previous-button"
                             variant="default"
-                            shape="pill"
+                            shape="rounded"
                             contentLayout="icon"
                             disabled={!canGoPrevious}
                             ariaLabel={previousPageLabel}
@@ -248,7 +248,7 @@
                         <Button
                             className={`dialog-page-button dialog-page-icon-button dialog-page-next-button ${nextPageLoading ? "loading" : ""}`}
                             variant="default"
-                            shape="pill"
+                            shape="rounded"
                             contentLayout="icon"
                             disabled={!canGoNext || nextPageLoading}
                             ariaLabel={nextPageLabel}
@@ -271,7 +271,7 @@
                             <Button
                                 className="dialog-page-button dialog-page-icon-button dialog-page-last-button"
                                 variant="default"
-                                shape="pill"
+                                shape="rounded"
                                 contentLayout="icon"
                                 disabled={!canGoLast || nextPageLoading}
                                 ariaLabel={lastPageLabel}
@@ -402,6 +402,71 @@
         outline: none;
     }
 
+    /*
+     * 開くときの動き。待たされたように見えないよう、面は 1 コマ目から不透明で出し、位置だけを動かす。
+     * 中央の置き方は translate が決めるので、ずらす動きには transform を使う。
+     * 閉じるときは動きを付けず、すぐに消す
+     */
+    :global(.dialog-overlay[data-state="open"]) {
+        animation: dialog-overlay-enter var(--motion-enter) ease-out;
+    }
+
+    :global(.dialog[data-state="open"]) {
+        animation: dialog-enter var(--motion-enter) var(--ease-enter);
+    }
+
+    /* フッターの上端から紙を引き出すように出す。フッターに重なる分は切り取る */
+    :global(.dialog.dialog-fit-content[data-state="open"]) {
+        animation: dialog-sheet-enter var(--motion-enter) var(--ease-enter);
+    }
+
+    /* 画面を埋めるパネルは、開く途中に中身の位置を測るので動かさず、見せる範囲だけを上へ広げる */
+    :global(.dialog.post-history-dialog[data-state="open"]),
+    :global(.dialog.notification-dialog[data-state="open"]) {
+        animation: dialog-panel-enter var(--motion-enter) var(--ease-enter);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :global(.dialog-overlay[data-state="open"]),
+        :global(.dialog[data-state="open"]),
+        :global(.dialog.dialog-fit-content[data-state="open"]),
+        :global(.dialog.post-history-dialog[data-state="open"]),
+        :global(.dialog.notification-dialog[data-state="open"]) {
+            animation: none;
+        }
+    }
+
+    @keyframes dialog-overlay-enter {
+        from {
+            opacity: 0.5;
+        }
+    }
+
+    @keyframes dialog-enter {
+        from {
+            transform: translateY(16px);
+        }
+    }
+
+    @keyframes dialog-sheet-enter {
+        from {
+            transform: translateY(28px);
+            clip-path: inset(0 0 28px);
+        }
+        to {
+            clip-path: inset(0);
+        }
+    }
+
+    @keyframes dialog-panel-enter {
+        from {
+            clip-path: inset(48px 0 0);
+        }
+        to {
+            clip-path: inset(0);
+        }
+    }
+
     .dialog-content {
         display: flex;
         flex-direction: column;
@@ -527,7 +592,7 @@
         :global(.modal-close) {
             --icon-size: 20px;
             border: 1px solid var(--btn-border);
-            border-radius: 50px;
+            border-radius: var(--radius);
             width: 100%;
             min-width: 72px;
             min-height: 44px;

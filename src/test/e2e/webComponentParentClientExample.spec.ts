@@ -340,7 +340,7 @@ test("keeps Web Component header controls responsive to component width", async 
             label: "wide component",
             viewport: { width: 1280, height: 900 },
             mountWidth: "900px",
-            expectedPadding: 0,
+            expectedPadding: 8,
             expandSample: true,
         },
     ]) {
@@ -382,7 +382,7 @@ test("keeps Web Component header controls responsive to component width", async 
         });
 
         expect(geometry.component.width < 801, `${label}: component width breakpoint`)
-            .toBe(expectedPadding !== 0);
+            .toBe(!expandSample);
         expect(geometry.headerPaddingLeft, `${label}: header left padding`).toBe(`${expectedPadding}px`);
         expect(geometry.headerPaddingRight, `${label}: header right padding`).toBe(`${expectedPadding}px`);
         const mascotInset = geometry.mascot.left - geometry.component.left;
@@ -390,7 +390,7 @@ test("keeps Web Component header controls responsive to component width", async 
         expect(mascotInset, `${label}: mascot inset`).toBeGreaterThanOrEqual(expectedPadding);
         expect(rightButtonInset, `${label}: right button inset`).toBeGreaterThanOrEqual(expectedPadding);
         expect(mascotInset, `${label}: symmetric header edges`).toBeCloseTo(rightButtonInset, 0);
-        if (expectedPadding !== 0) {
+        if (!expandSample) {
             expect(mascotInset, `${label}: mascot inset`).toBeCloseTo(expectedPadding, 0);
             expect(rightButtonInset, `${label}: right button inset`).toBeCloseTo(expectedPadding, 0);
         }
@@ -407,8 +407,8 @@ test("keeps the normal app desktop header layout viewport-based", async ({ page 
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/");
     await page.waitForFunction(() => !!document.querySelector(".header-container"));
-    await expect(page.locator(".header-container")).toHaveCSS("padding-left", "0px");
-    await expect(page.locator(".header-container")).toHaveCSS("padding-right", "0px");
+    await expect(page.locator(".header-container")).toHaveCSS("padding-left", "8px");
+    await expect(page.locator(".header-container")).toHaveCSS("padding-right", "8px");
     await expect(page.locator(".header-container")).not.toHaveClass(/container-layout/);
 });
 

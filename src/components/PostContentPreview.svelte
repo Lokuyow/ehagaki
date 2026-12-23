@@ -376,7 +376,7 @@
         box-sizing: border-box;
         padding: 10px 12px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: color-mix(in srgb, var(--dialog-bg), var(--border-hr) 16%);
         color: var(--text);
     }
@@ -404,7 +404,7 @@
         box-sizing: border-box;
         padding: 6px 10px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
         font: inherit;

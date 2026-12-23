@@ -204,7 +204,7 @@
             animation: none;
             outline: 1px dotted currentColor;
             outline-offset: -1px;
-            border-radius: 50%;
+            border-radius: inherit;
         }
     }
 

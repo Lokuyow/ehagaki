@@ -1838,9 +1838,9 @@
      posting path stays out of the Host-owned module graph. -->
 <ConfirmDialog
   open={isHostOwnedLiteBuild ? pendingHostOwnedSecretKeySubmit !== null : showSecretKeyDialog}
-  title={$_("postComponent.warning")}
+  title={$_("postComponent.secret_key_title")}
   description={$_("postComponent.secret_key_detected")}
-  confirmLabel={$_("postComponent.post")}
+  confirmLabel={$_("postComponent.secret_key_post")}
   cancelLabel={$_("postComponent.cancel")}
   confirmVariant="danger"
   onConfirm={isHostOwnedLiteBuild ? confirmHostOwnedSecretKeySubmit : confirmSendWithSecretKey}
@@ -1976,7 +1976,7 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    border-radius: 50%;
+    border-radius: var(--radius);
   }
 
   :global(.editor-account-placeholder-image),
@@ -1984,7 +1984,7 @@
     display: block;
     width: 100%;
     height: 100%;
-    border-radius: 50%;
+    border-radius: var(--radius);
   }
 
   :global(.editor-account-placeholder-image) {
@@ -2059,8 +2059,11 @@
     margin-top: 1px;
   }
 
+  /* 中身がずれないよう、border ではなく内側の outline で囲む */
   .editor-container.drag-over {
-    border: 3px dashed var(--theme);
+    outline: 3px dashed var(--theme);
+    outline-offset: -6px;
+    background: color-mix(in srgb, var(--surface-editor), var(--theme) 8%);
   }
 
   /* 画像・アンケートカードのドラッグ中は行間のバーで位置を示すため、テキスト用のドロップカーソルを隠す */
@@ -2080,6 +2083,7 @@
     font-family: inherit;
     font-size: 1.25rem;
     line-height: var(--post-editor-line-height);
+    caret-color: var(--theme);
     outline: none;
     overflow-y: auto;
     overflow-x: hidden;
@@ -2106,7 +2110,7 @@
       font-weight: 600;
       background: var(--hashtag-bg);
       padding: 2px 4px;
-      border-radius: 4px;
+      border-radius: var(--radius);
       word-break: break-all;
     }
 
@@ -2146,6 +2150,7 @@
       height: 0;
       pointer-events: none;
       opacity: 0.6;
+      animation: editor-placeholder-enter var(--motion-enter) ease-out;
     }
 
     :global(.toolbar-caret) {
@@ -2157,6 +2162,12 @@
       vertical-align: -0.25em;
       pointer-events: none;
       animation: toolbar-caret-blink 1s steps(1) infinite;
+    }
+  }
+
+  @keyframes editor-placeholder-enter {
+    from {
+      opacity: 0;
     }
   }
 

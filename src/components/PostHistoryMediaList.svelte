@@ -551,7 +551,7 @@
         max-width: 100%;
         height: 100%;
         overflow: hidden;
-        border-radius: 6px;
+        border-radius: var(--radius);
     }
 
     .post-preview-gallery-card :is(video, .post-history-media-surface) {
@@ -653,7 +653,7 @@
         height: 100%;
         padding: 6px 12px;
         border: 1px solid var(--border, #ccc);
-        border-radius: 6px;
+        border-radius: var(--radius);
         color: var(--text, #111);
         font: inherit;
         cursor: pointer;
@@ -687,7 +687,7 @@
         display: flex;
         flex-direction: column;
         width: 100%;
-        border-radius: 6px;
+        border-radius: var(--radius);
         border: 1px solid var(--border-hr);
         background: var(--bg-input);
         overflow: hidden;

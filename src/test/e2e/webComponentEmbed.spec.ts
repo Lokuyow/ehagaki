@@ -2116,7 +2116,7 @@ test("applies Button variants and host theme classes inside the Shadow DOM", asy
     await page.waitForFunction(() => {
         const shadow = document.querySelector("ehagaki-composer")?.shadowRoot;
         return !!shadow?.querySelector("button.primary.content-iconText")
-            && !!shadow.querySelector("button.default")
+            && !!shadow.querySelector("button.default:not(.footer-setting-shortcut-button)")
             && !!shadow.querySelector(".footer-bar button");
     });
 
@@ -2126,7 +2126,7 @@ test("applies Button variants and host theme classes inside the Shadow DOM", asy
         };
         const shadow = composer.shadowRoot!;
         const primary = shadow.querySelector<HTMLButtonElement>("button.primary.content-iconText")!;
-        const defaultButton = shadow.querySelector<HTMLButtonElement>("button.default")!;
+        const defaultButton = shadow.querySelector<HTMLButtonElement>("button.default:not(.footer-setting-shortcut-button)")!;
         primary.querySelector(".svg-icon")!.classList.remove("login-icon");
         defaultButton.classList.remove("circle", "square", "content-icon");
 

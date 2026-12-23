@@ -85,18 +85,15 @@
 </DialogWrapper>
 <style>
     :global(.notification-dialog .dialog-content) { overflow-anchor: none; }
-    :global(.notification-dialog.dialog[data-state="open"]) { animation: notification-open 250ms ease-out; }
-    @keyframes notification-open { from { opacity: 0; } to { opacity: 1; } }
-    @media (prefers-reduced-motion: reduce) { :global(.notification-dialog.dialog[data-state="open"]) { animation: none; } }
     .notification-viewport { position: relative; width: 100%; min-width: 0; }
     .hidden { visibility: hidden; }
     .notification-opening-placeholder { position: absolute; inset: 0; min-height: 420px; overflow: hidden; pointer-events: none; }
     .notification-viewport[aria-busy="true"] { min-height: 420px; }
     .placeholder-entry { padding-block: 12px; border-bottom: 1px solid var(--border-hr); }
     .placeholder-heading { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-    .placeholder-avatar, .placeholder-chip, .placeholder-line { display: block; background: var(--text); opacity: .07; border-radius: 4px; }
-    .placeholder-avatar { width: 24px; height: 24px; border-radius: 50%; }
-    .placeholder-chip { width: 70px; height: 24px; border-radius: 20px; }
+    .placeholder-avatar, .placeholder-chip, .placeholder-line { display: block; background: var(--text); opacity: .07; border-radius: var(--radius); }
+    .placeholder-avatar { width: 24px; height: 24px; }
+    .placeholder-chip { width: 70px; height: 24px; }
     .placeholder-card { display: grid; gap: 12px; padding: 8px; background: var(--bg-input); }
     .placeholder-line { width: 90%; height: 12px; }
     .placeholder-line.short { width: 55%; }

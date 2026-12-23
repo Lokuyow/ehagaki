@@ -527,6 +527,7 @@
     loadNotificationDialog,
     preloadNotificationDialog,
     preloadPostHistoryDialog,
+    preloadDialogCode,
     loadComposerTargetDialog,
     loadZapDialog,
     loadCustomEmojiPicker,
@@ -2737,6 +2738,7 @@
           deliveryProgress={deliveryFeedback.mascot}
           onResetPostContent={handleResetPostContent}
           onShowDraftList={draftListDialog.open}
+          onPreloadDialog={preloadDialogCode}
           onChooseTarget={() => { urlComposerTargetLaunch.cancel(); composerTargetDialog.open(); }}
           canResetPostContent={hasDraftComposerContext || undefined}
           balloonMessage={showHeaderBalloonMessage
@@ -2991,6 +2993,7 @@
         loginOpen={showLoginDialogStore.value || showUnlockDialogStore.value}
         onToggleLogin={toggleLoginPanel}
         onPreloadPostHistoryDialog={handlePreloadPostHistoryDialog}
+        onPreloadDialog={preloadDialogCode}
         postHistoryOpen={showPostHistoryDialogStore.value}
         notificationOpen={showNotificationDialogStore.value}
         onToggleNotification={toggleNotificationPanel}
@@ -3024,7 +3027,7 @@
         description={$_("staleAsset.temporary_error_description")}
         confirmLabel={$_("staleAsset.reload")}
         cancelLabel={$_("common.cancel")}
-        confirmVariant="secondary"
+        confirmVariant="primary"
         closeOnConfirm={false}
         onConfirm={handleReloadConfirmation}
         onCancel={() => (transientComponentLoadFailure = null)}
@@ -3256,9 +3259,9 @@
       {#if showDraftLimitConfirmStore.value}
         <ConfirmDialog
           open={showDraftLimitConfirmStore.value}
-          title={$_("common.confirm")}
+          title={$_("draft.limit_title")}
           description={$_("draft.limit_reached", { values: { maxDrafts: MAX_DRAFTS } })}
-          confirmLabel={$_("common.ok")}
+          confirmLabel={$_("draft.limit_confirm")}
           cancelLabel={$_("common.cancel")}
           confirmVariant="danger"
           closeOnConfirm={false}
@@ -3319,7 +3322,7 @@
     width: min(480px, calc(100vw - 24px));
   }
   .nosskey-notice {
-    border-radius: 6px;
+    border-radius: var(--radius);
     box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
   }
   .nosskey-shared-upload {
@@ -3332,7 +3335,7 @@
     color: var(--text);
     background: var(--dialog-bg);
     border: 1px solid var(--btn-border);
-    border-radius: 6px;
+    border-radius: var(--radius);
     box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
   }
   .nosskey-shared-upload .upload-icon {
@@ -3401,6 +3404,19 @@
     );
     min-height: 0;
     overflow: hidden;
+    /* 切手・郵便番号枠・書き込み部分を 1 枚の紙に載せる。幅は .header-container などと同じ 800px */
+    background:
+      linear-gradient(var(--surface-editor), var(--surface-editor)) center / min(100%, 800px) 100% no-repeat;
+  }
+
+  .composer-reference-block {
+    animation: composer-reference-enter var(--motion-enter) var(--ease-enter);
+  }
+
+  @keyframes composer-reference-enter {
+    from {
+      transform: translateY(-8px);
+    }
   }
 
   .composer-scroll-region {
@@ -3452,5 +3468,16 @@
     min-height: 0;
     position: relative;
     z-index: 99;
+    animation: custom-emoji-picker-enter var(--motion-enter) var(--ease-enter);
+  }
+
+  /* 高さをレイアウト計算に使うので位置は動かさず、見せる範囲だけを上へ広げる */
+  @keyframes custom-emoji-picker-enter {
+    from {
+      clip-path: inset(28px 0 0);
+    }
+    to {
+      clip-path: inset(0);
+    }
   }
 </style>

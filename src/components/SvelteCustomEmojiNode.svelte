@@ -159,7 +159,7 @@
         height: 34px;
         margin: 0;
         vertical-align: bottom;
-        border-radius: 4px;
+        border-radius: var(--radius);
         line-height: 0;
     }
 

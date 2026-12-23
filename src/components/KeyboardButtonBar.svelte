@@ -679,6 +679,62 @@
         }
     }
 
+    /* すき間なく並ぶので、フォーカスの枠はボタンの内側に描く */
+    .footer-button-bar :global(button:focus-visible) {
+        outline-offset: -2px;
+    }
+
+    .footer-button-bar .svg-icon {
+        transition:
+            rotate var(--motion-base) var(--ease-spring),
+            translate var(--motion-base) var(--ease-spring);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        /* 投稿できるようになったとき、紙飛行機が構える */
+        .footer-button-bar :global(button.post-button:not(:disabled) .plane-icon) {
+            animation: post-icon-ready var(--motion-slow) var(--ease-spring);
+        }
+
+        .footer-button-bar :global(button.post-button:not(:disabled) .favorite-icon),
+        .custom-emoji-icon.active,
+        .footer-button-bar :global(button.selected .content-warning-icon) {
+            animation: toolbar-icon-pop var(--motion-slow) var(--ease-spring);
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+            .footer-button-bar :global(button.post-button:hover:not(:disabled) .plane-icon) {
+                translate: 3px -3px;
+            }
+
+            .footer-button-bar :global(button.post-button:hover:not(:disabled) .favorite-icon),
+            .footer-button-bar :global(button.image-button:hover:not(:disabled) .image-icon),
+            .footer-button-bar :global(button.more-menu-button:hover:not(:disabled) .more-menu-icon) {
+                translate: 0 -2px;
+            }
+
+            .footer-button-bar :global(button.custom-emoji-button:hover:not(:disabled) .custom-emoji-icon) {
+                rotate: 14deg;
+            }
+
+            .footer-button-bar :global(button:hover:not(:disabled) .content-warning-icon) {
+                rotate: -10deg;
+            }
+        }
+    }
+
+    @keyframes post-icon-ready {
+        from {
+            transform: translate(-8px, 8px) scale(0.85);
+        }
+    }
+
+    @keyframes toolbar-icon-pop {
+        from {
+            transform: scale(0.7);
+        }
+    }
+
     .footer-button-bar[data-long-pressing="true"] {
         z-index: 100;
     }
@@ -783,8 +839,7 @@
         background: var(--dialog-bg, #fff);
         color: var(--text, #000);
         border: 1px solid var(--border, #ccc);
-        border-radius: 6px;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+        border-radius: var(--radius);
         padding: 6px;
         min-width: 172px;
         max-inline-size: min(
@@ -819,7 +874,7 @@
         min-height: 44px;
         padding: 10px 12px;
         border: none;
-        border-radius: 6px;
+        border-radius: var(--radius);
         background-color: transparent;
         color: inherit;
         font: inherit;
@@ -868,11 +923,11 @@
     }
 
     :global(.keyboard-more-menu-content[data-state="open"]) {
-        animation: keyboard-more-menu-in 150ms ease-out;
+        animation: keyboard-more-menu-in var(--motion-enter) var(--ease-enter);
     }
 
     :global(.keyboard-more-menu-content[data-state="closed"]) {
-        animation: keyboard-more-menu-out 100ms ease-in;
+        animation: keyboard-more-menu-out 60ms ease-in;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -884,11 +939,9 @@
 
     @keyframes keyboard-more-menu-in {
         from {
-            opacity: 0;
-            translate: 0 4px;
+            translate: 0 8px;
         }
         to {
-            opacity: 1;
             translate: 0 0;
         }
     }

@@ -67,7 +67,14 @@
         overflow-wrap: anywhere;
     }
 
+    @media (hover: hover) and (pointer: fine) {
+        :global(button.login-method-card:hover:not(:disabled)) .method-arrow {
+            translate: 4px 0;
+        }
+    }
+
     .method-arrow {
+        transition: translate var(--motion-base) var(--ease-out);
         flex: 0 0 auto;
         --svg: var(--text-light);
         --icon-size: 24px;

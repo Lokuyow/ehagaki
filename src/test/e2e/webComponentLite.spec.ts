@@ -1964,7 +1964,7 @@ test("Lite asks for confirmation before handing content with a secret key to the
     await editor.click();
     await editor.press("Control+Enter");
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: "Post", exact: true }).or(dialog.getByRole("button", { name: "投稿", exact: true })).click();
+    await dialog.getByRole("button", { name: "Post anyway", exact: true }).or(dialog.getByRole("button", { name: "このまま投稿", exact: true })).click();
     await expect(dialog).not.toBeVisible();
     await expect.poll(submitted).toEqual([secretText]);
 });
@@ -2434,6 +2434,7 @@ test("Lite keeps the Host-owned public contract across context, submission, medi
     await composer.locator(".tiptap-editor").pressSequentially(" body #LiteTag ");
     await composer.locator(".button-group-right button").nth(0).click();
     await composer.locator("#content-warning-reason-input").fill("Lite CW");
+    await composer.locator(".reason-input-container").evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
     const warningGeometry = await composer.evaluate((element) => {
         const shadow = element.shadowRoot!;
         const reason = shadow.querySelector<HTMLElement>(".reason-input-container")!;

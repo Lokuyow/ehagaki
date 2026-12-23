@@ -275,8 +275,7 @@
         background: var(--dialog-bg, #fff);
         color: var(--text, #000);
         border: 1px solid var(--border, #ccc);
-        border-radius: 6px;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+        border-radius: var(--radius);
         padding: 8px;
         min-width: 180px;
         z-index: 102;
@@ -314,11 +313,11 @@
     }
 
     :global(.post-history-menu-content[data-state="open"]) {
-        animation: post-history-menu-popover-in 150ms ease-out;
+        animation: post-history-menu-popover-in var(--motion-enter) var(--ease-enter);
     }
 
     :global(.post-history-menu-content[data-state="closed"]) {
-        animation: post-history-menu-popover-out 100ms ease-in;
+        animation: post-history-menu-popover-out 60ms ease-in;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -343,7 +342,7 @@
         min-height: 44px;
         padding: 10px 12px;
         border: none;
-        border-radius: 6px;
+        border-radius: var(--radius);
         background-color: transparent;
         color: inherit;
         font: inherit;
@@ -410,11 +409,9 @@
 
     @keyframes post-history-menu-popover-in {
         from {
-            opacity: 0;
-            translate: 0 -4px;
+            translate: 0 -8px;
         }
         to {
-            opacity: 1;
             translate: 0 0;
         }
     }

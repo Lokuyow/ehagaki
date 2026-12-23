@@ -274,7 +274,7 @@
         padding: 8px;
         overflow: auto;
         border: 1px solid var(--border-hr);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: color-mix(in srgb, var(--dialog-bg), var(--text) 4%);
         color: var(--text);
         font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
