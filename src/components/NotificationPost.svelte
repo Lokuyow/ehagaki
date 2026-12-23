@@ -9,7 +9,7 @@
     import PostHistoryPostActions from './PostHistoryPostActions.svelte';
     import { repostTargetToPost } from '../lib/postRepostUtils';
     import { buildComposerInteractionRenderModel, isComposerInteractionKind } from '../lib/composerTargetRelatedPreview';
-    import { buildPostContentRenderModel, type SensitiveBodyLoader } from '../lib/postContentPreview';
+    import { buildPostContentRenderModel, type PostContentRenderModel, type SensitiveBodyLoader } from '../lib/postContentPreview';
     import { stripPostHistoryInlineQuoteUrisForDisplay } from '../lib/postHistoryQuoteUtils';
     import { isZapReceiptKind, parseZapReceipt } from '../lib/zap/zapReceipt';
     import PostPreviewToggleButton from './PostPreviewToggleButton.svelte';
@@ -32,14 +32,18 @@
     const interactions = getNotificationPostInteractions();
     // Collapse measurement and emoji loading are owned by the list, as in post history.
     const preview = interactions.preview!;
-    const collapseContent = $derived(isZapReceiptKind(event.kind) ? (parseZapReceipt(event)?.comment ?? '') : event.content);
-    const collapsePost = $derived({ eventId: previewId, content: collapseContent });
     const basePost = $derived(repostTargetToPost(event, relayUrls));
     const deleted = $derived(interactions.isDeleted(event.id));
     const post = $derived(deleted ? { ...basePost, deletedAt: 1 } : basePost);
     const model = $derived(deleted ? buildPostContentRenderModel({ kind: event.kind, sourceContent: $_('postHistory.deleted'), tags: [] }) : isComposerInteractionKind(event.kind) ? buildComposerInteractionRenderModel(event) : buildPostContentRenderModel({ kind: event.kind, sourceContent: event.content, eventId: event.id,
         tags: event.tags, displayContent: keepQuoteUris ? undefined : stripPostHistoryInlineQuoteUrisForDisplay(event) }));
-    const emojiUrls = $derived(model.previewContent.segments.flatMap(segment => segment.type === 'emoji' ? [segment.url] : []));
+    // The card may show a newer version of a profile or channel, whose text is the one to measure and load emoji for.
+    let reportedModel = $state.raw<PostContentRenderModel | null>(null);
+    const shownModel = $derived(reportedModel?.metadata ? reportedModel : model);
+    const collapseContent = $derived(isZapReceiptKind(event.kind) ? (parseZapReceipt(event)?.comment ?? '')
+        : shownModel.metadata ? shownModel.metadata.about ?? '' : event.content);
+    const collapsePost = $derived({ eventId: previewId, content: collapseContent });
+    const emojiUrls = $derived(shownModel.previewContent.segments.flatMap(segment => segment.type === 'emoji' ? [segment.url] : []));
     $effect(() => {
         const entry = { eventId: previewId, content: collapseContent, emojiUrls };
         untrack(() => interactions.registerPreview(entry));
@@ -57,7 +61,7 @@
 </script>
 
 <div class="notification-post" use:inViewportAction={{ enabled: true, once: true, rootMargin: '160px', onEnterView: () => { entered = true; } }} class:plain>
-<PostHistoryRelatedEventCard {event} {profile} {model} {onImageOpen} {loadSensitiveBody}
+<PostHistoryRelatedEventCard {event} {profile} relayHints={relayUrls} {model} onModelChange={(value) => { reportedModel = value; }} {onImageOpen} {loadSensitiveBody}
     previewCollapseAction={preview.previewRef} previewCollapseEventId={previewId} previewContentId={previewId}
     isTextCollapsed={!preview.isPostExpanded(collapsePost)}
     emojiLoadStateByUrl={preview.emojiLoadStateByUrl} emojiImageMetaByUrl={preview.emojiImageMetaByUrl} {afterContent}>

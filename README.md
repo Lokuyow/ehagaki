@@ -63,7 +63,7 @@ eHagaki（えはがき）は、画像・動画の圧縮機能を備えた投稿�
 | [NIP-10](https://github.com/nostr-protocol/nips/blob/master/10.md) | Text Notes and Threads | テキスト投稿（kind 1）とリプライの `e` / `p` タグ（スレッド root 引き継ぎ） |
 | [NIP-11](https://github.com/nostr-protocol/nips/blob/master/11.md) | Relay Information Document | 投稿履歴取得時にリレーの `max_limit` を参照 |
 | [NIP-18](https://github.com/nostr-protocol/nips/blob/master/18.md) | Reposts | 引用（`q` タグ）、リポスト（kind 6 / kind 16） |
-| [NIP-19](https://github.com/nostr-protocol/nips/blob/master/19.md) | bech32-encoded entities | `npub` / `nsec` / `note` / `nevent` / `nprofile` の入出力 |
+| [NIP-19](https://github.com/nostr-protocol/nips/blob/master/19.md) | bech32-encoded entities | `npub` / `nsec` / `note` / `nevent` / `nprofile` と、プロフィールを指す `naddr` の入出力 |
 | [NIP-21](https://github.com/nostr-protocol/nips/blob/master/21.md) | `nostr:` URI scheme | 本文中の `nostr:` URI による引用・メンション |
 | [NIP-22](https://github.com/nostr-protocol/nips/blob/master/22.md) | Comment | コメント（kind 1111）への投稿・返信 |
 | [NIP-25](https://github.com/nostr-protocol/nips/blob/master/25.md) | Reactions | リアクション（kind 7）の送信・表示 |
@@ -120,13 +120,14 @@ eHagaki（えはがき）は、画像・動画の圧縮機能を備えた投稿�
 
 投稿欄で `@` または `＠` に続けて文字を入力すると、保存済みのフォロー相手を `name`、`display_name`、プロフィールに記載された NIP-05 で検索できます。フォローリストが未取得の場合は、バックグラウンドで取得します。フォローリストと候補のプロフィールは、設定の Nostr 項目から更新できます。
 
-「宛先を指定」からは、`npub`・`nprofile` でメンションを挿入できます。本文に貼り付けた有効な `nostr:npub…`・`nostr:nprofile…` も通知対象になります。これらは投稿履歴ではプロフィールへのリンクとして表示され、受け取ったメンションは通知ダイアログで確認できます。
+「宛先を指定」からは、`npub`・`nprofile` や、プロフィールを指す `naddr` を入れると、最新のプロフィールを確認して、メンションを挿入できます。プロフィールのイベント（kind 0）が見つかれば、そのまま引用・リアクション・リポスト・Zapもできます。プロフィールは更新のたびにイベントIDが変わるため、引用は `naddr`（`0:<公開鍵>:`）で行います。本文に貼り付けた有効な `nostr:npub…`・`nostr:nprofile…` も通知対象になります。これらは投稿履歴ではプロフィールへのリンクとして表示され、受け取ったメンションは通知ダイアログで確認できます。
 
 ### リプライ・引用
 
 - リプライ: NIP-10準拠の `e` / `p` タグを自動で構築します（スレッドrootの引き継ぎに対応）
 - 引用: NIP-18準拠の `q` タグを自動で構築し、投稿時に引用イベントとして処理します
 - URLクエリで指定した参照イベントは、プレビューが表示されます
+- 「宛先を指定」では、返信に対応していない種類のイベントも引用できます（センシティブ投稿の本文 kind `36` を除く）
 - 本文に `nostr:nevent1...` または `nostr:note1...` を含めた場合も、引用として処理します
   - 本文中に複数の `nostr:` URI がある場合は、出現順に処理します
   - 本文中の `nostr:` URI による引用では、プレビューは表示されません
@@ -140,14 +141,15 @@ eHagaki（えはがき）は、画像・動画の圧縮機能を備えた投稿�
 | 元投稿 | 送信するイベント |
 | --- | --- |
 | kind 1 | kind 6 |
-| kind 42 / 1111、アンケート（kind 1068） | kind 16 |
+| プロフィール（kind 0）、チャンネル（kind 40）、kind 6 / 7 / 16 / 42 / 1111、アンケート（kind 1068）、Zap レシート（kind 9735） | kind 16 |
 
-その他のkindや、`a` 参照によるGeneric Repostには対応していません。
+その他のkindや、`a` 参照だけによるGeneric Repostには対応していません。
 
 **イベントの構成**
 
 - contentは常に空文字です。
 - 元投稿は `e` / `p` タグと取得元のリレーヒントで参照します。kind 16には、対象のkindを示す `k` タグも付けます。
+- 置換可能なプロフィール（kind 0）には、座標（`0:<pubkey>:`）を示す `a` タグも付けます。
 
 **送信時の動作**
 
@@ -179,6 +181,7 @@ NIP-88 のアンケート（kind `1068`）を作成し、本文に引用とし�
 - **プレビュー**: 投稿履歴・通知・宛先指定などのプレビューで、引用したアンケートの選択肢・回答形式・期限を表示します。回答（kind `1018`）をNIP-88の規則（1人1票）で集計し、途中経過・結果と選択肢ごとの投票者も表示します。
 - **投票**: 締め切り前のアンケートには、プレビューから投票できます（kind `1018` を自分の書き込みリレーと、アンケートの relay タグのリレーへ送信）。投票の変更もできます。
 - **宛先を指定**: アンケートの `nevent` / `note` を入れると、アンケートそのものへの返信（NIP-22 のコメント kind `1111`）・引用・リアクション・リポスト（kind `16`）・Zap ができます。アンケートへのリアクション・リポスト・Zap レシートを入れた場合は、元のアンケートも表示します。
+- **削除**: 自分のアンケートは、プレビューのメニューから削除要求（NIP-09）を送信できます。
 
 ## URLクエリ
 
@@ -206,7 +209,7 @@ https://lokuyow.github.io/ehagaki/?quote=note1...
 
 ### 宛先の指定
 
-`?target=` にIDを付けてアクセスすると、そのIDを「宛先を指定」に入れた状態で起動します。プレビューの取得後、開いた人は、イベントIDなら返信・引用・リアクションなどを、プロフィールならメンションの挿入を選べます。`note1...` / `nevent1...` / `npub1...` / `nprofile1...` 形式に対応し、先頭に `nostr:` が付いていても受け付けます。
+`?target=` にIDを付けてアクセスすると、そのIDを「宛先を指定」に入れた状態で起動します。プレビューの取得後、開いた人は、イベントIDなら返信・引用・リアクションなどを、プロフィールならメンションの挿入を選べます。`note1...` / `nevent1...` / `npub1...` / `nprofile1...` と、プロフィールを指す `naddr1...` 形式に対応し、先頭に `nostr:` が付いていても受け付けます。
 
 ```
 https://lokuyow.github.io/ehagaki/?target=nevent1...

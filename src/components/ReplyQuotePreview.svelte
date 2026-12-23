@@ -137,7 +137,7 @@
 
     let canToggleExpand = $derived(
         isZapReceipt || resolvedModel.hasRenderableText || resolvedModel.hasRenderableMedia || !!resolvedModel.contentWarning
-            || !!resolvedModel.poll || !!quotes,
+            || !!resolvedModel.poll || !!resolvedModel.metadata || !!quotes,
     );
 
     let showLoadingStatus = $derived(reference.loading && showDelayedLoading);

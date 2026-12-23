@@ -90,6 +90,19 @@ describe("watchZapReceipt", () => {
         expect(rx.unsubscribedCount()).toBe(1);
     });
 
+    it("watches a profile zap without an event and ignores receipts that name one", () => {
+        const rx = createRx();
+        const onPaid = vi.fn();
+        watchZapReceipt({ ...match, targetEventId: null, rxNostr: rx.rxNostr, relays: ["wss://relay.example/"], sinceSec: 100, onPaid });
+        expect(rx.emitted).toEqual([{ kinds: [9735], "#p": [RECIPIENT], since: 40 }]);
+        rx.packets.next({ event: receipt(), from: "wss://relay.example/" });
+        expect(onPaid).not.toHaveBeenCalled();
+        const profileReceipt = finalizeEvent({ kind: 9735, created_at: 1, content: "", tags: receipt().tags.filter(([name]) => name !== "e") },
+            serviceKey) as NostrEvent;
+        rx.packets.next({ event: profileReceipt, from: "wss://relay.example/" });
+        expect(onPaid).toHaveBeenCalledOnce();
+    });
+
     it("stops on request and on timeout", () => {
         vi.useFakeTimers();
         const rx = createRx();

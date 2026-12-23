@@ -13,7 +13,9 @@ export const POST_HISTORY_SUPPORTED_DELETION_TARGET_KINDS: ReadonlySet<number> =
     21,
     22,
     36,
+    40,
     42,
+    1068,
     1111,
 ]);
 

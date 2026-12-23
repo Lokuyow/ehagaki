@@ -144,7 +144,8 @@ export function createComposerTargetApplyController(
 
     function applyQuote(target: ComposerEventTarget): boolean {
         reactionRequest++;
-        const channelApplied = applyChannelContext(target);
+        // Quoting a channel does not post into it.
+        const channelApplied = applyChannelContext(target.kind === 40 ? { ...target, channelQuery: null } : target);
         if (!channelApplied && target.source === "manual") {
             return false;
         }

@@ -8,6 +8,8 @@ import {
 import { finalizeEvent, generateSecretKey, nip19 } from "nostr-tools";
 import { createPostHistoryRelatedTargetResolver } from "../../lib/postHistoryRelatedTargetResolver.svelte";
 import type { NostrEvent } from "../../lib/types";
+import { SvelteMap } from "svelte/reactivity";
+import { profileMetadataCache } from "../../lib/profileMetadataCache.svelte";
 import { signedZapReceipt } from "./fixtures/zapReceiptFixture";
 import { readable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -87,6 +89,7 @@ const translations: Record<string, string> = {
     "composerTarget.secretKey": "秘密鍵は入力できません。",
     "composerTarget.mismatch": "ヒントとイベントが一致しません。",
     "composerTarget.clearInput": "入力内容を消去",
+    "composerTarget.deleted": "このイベントは削除済みです。",
     "composerTarget.channelUnavailable": "チャンネルを確認できませんでした。",
     "composerTarget.preview": "イベントのプレビュー",
     "composerTarget.creator": "作成者",
@@ -150,6 +153,16 @@ vi.mock("../../lib/postDeletionService", async () => {
         },
     };
 });
+
+const deletionCheckMock = vi.hoisted(() => ({ check: vi.fn() }));
+
+vi.mock("../../lib/composerTargetDeletionCheck", () => ({
+    isLocallyDeletedEvent: vi.fn(async () => false),
+    createComposerTargetDeletionChecker: () => ({
+        check: (params: unknown) => deletionCheckMock.check(params)
+            ?? { promise: Promise.resolve(false), cancel: () => undefined },
+    }),
+}));
 
 vi.mock("../../lib/customEmoji", async () => {
     const actual = await vi.importActual<typeof import("../../lib/customEmoji")>(
@@ -231,7 +244,7 @@ function signInteraction(kind: number, content: string, tags: string[][] = []): 
     return finalizeEvent({ kind, content, tags, created_at: 100 }, generateSecretKey());
 }
 
-function renderRelatedTarget(outer: NostrEvent, related: NostrEvent | null) {
+function renderRelatedTarget(outer: NostrEvent, related: NostrEvent | null, props: Record<string, unknown> = {}) {
     const target = { ...resolvedTarget(outer.kind), event: outer,
         authorProfile: { name: "Outer author", displayName: "", picture: "", npub: "", nprofile: "" } };
     const fetchEventById = vi.fn(() => ({ promise: Promise.resolve({ event: related, relayUrl: "wss://related.example/" }), cancel: vi.fn() }));
@@ -249,7 +262,7 @@ function renderRelatedTarget(outer: NostrEvent, related: NostrEvent | null) {
     const onApply = vi.fn(() => true);
     const onClose = vi.fn();
     const rendered = render(ComposerTargetDialog, { show: true, onClose, onApply,
-        rxNostr: {} as never, resolver: createResolver({ status: "resolved", target }), relatedResolver });
+        rxNostr: {} as never, resolver: createResolver({ status: "resolved", target }), relatedResolver, ...props });
     return { ...rendered, fetchEventById, onApply, onClose, relatedResolver };
 }
 
@@ -345,7 +358,7 @@ describe("ComposerTargetDialog", () => {
             expect(onApply).toHaveBeenLastCalledWith(action, expect.objectContaining({ kind: 1, eventId: related.id }));
         }
         await fireEvent.click(within(card).getByRole('button', { name: 'アクションを表示' }));
-        expect(screen.queryByRole('menuitem', { name: 'ブロードキャスト' })).toBeNull();
+        expect(screen.getByRole('menuitem', { name: 'ブロードキャスト' })).toBeTruthy();
         await fireEvent.click(screen.getByRole('menuitem', { name: 'repost.action' }));
         expect(onRepostPost).toHaveBeenLastCalledWith(expect.objectContaining({ eventId: related.id, kind: 1 }), expect.any(Function));
         await vi.advanceTimersByTimeAsync(500);
@@ -630,6 +643,115 @@ describe("ComposerTargetDialog", () => {
         }), expect.any(Function));
     });
 
+    it("Zap レシート（kind 9735）の宛先からリポストできる", async () => {
+        const receipt = signedZapReceipt({ recipient: "a".repeat(64) });
+        const { rerender } = renderRelatedTarget(receipt, null);
+        const onRepostPost = vi.fn(async () => ({ success: true }));
+        await rerender({ onRepostPost });
+        await enterNoteFor(receipt.id);
+        await openActionMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: "repost.action" }));
+        expect(onRepostPost).toHaveBeenCalledWith(expect.objectContaining({
+            eventId: receipt.id, kind: 9735, rawEvent: receipt,
+        }), expect.any(Function));
+    });
+
+    it("Zap レシートのリポストを宛先にすると、元の Zap レシートを表示する", async () => {
+        const receipt = signedZapReceipt({ recipient: "a".repeat(64) });
+        const outer = signInteraction(16, "", [["e", receipt.id, "wss://related.example/"], ["p", receipt.pubkey], ["k", "9735"]]);
+        renderRelatedTarget(outer, receipt);
+        await enterNoteFor(outer.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(screen.queryByText("repost.targetUnsupported")).toBeNull();
+        expect(document.querySelector(".post-history-repost .post-history-related-card")).toBeTruthy();
+    });
+
+    it("メニューから nevent のコピーと外部クライアントでの表示ができる", async () => {
+        const writeText = vi.fn(async () => undefined);
+        vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+        const open = vi.spyOn(window, "open").mockReturnValue(null);
+        const post = signInteraction(1, "Menu target");
+        renderRelatedTarget(post, null);
+        await enterNoteFor(post.id);
+        await openActionMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: "postHistory.copyNevent" }));
+        await vi.advanceTimersByTimeAsync(0);
+        const copied = (writeText.mock.calls as unknown as string[][])[0]![0]!.replace(/^nostr:/, "");
+        expect(nip19.decode(copied)).toMatchObject({ type: "nevent", data: { id: post.id } });
+        expect(screen.getByText("postHistory.copied")).toBeTruthy();
+        await vi.advanceTimersByTimeAsync(500);
+        await openActionMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: /postHistory\.openInExternalClient/ }));
+        expect(open).toHaveBeenCalledWith(expect.stringContaining("nevent1"), "_blank", "noopener,noreferrer");
+        open.mockRestore();
+    });
+
+    it("リポスト元のメニューからブロードキャストと削除ができ、削除してもダイアログは閉じない", async () => {
+        const related = signInteraction(1, "Own reposted note");
+        const outer = signInteraction(6, "", [["e", related.id, "wss://related.example/"], ["p", related.pubkey]]);
+        const { rerender, onClose, relatedResolver } = renderRelatedTarget(outer, related);
+        const retryTarget = vi.spyOn(relatedResolver, "retryTarget");
+        await rerender({ pubkeyHex: related.pubkey });
+        await enterNoteFor(outer.id);
+        await vi.advanceTimersByTimeAsync(0);
+        const openRelatedMenu = async () => {
+            const card = document.querySelector(".post-history-related-card") as HTMLElement;
+            await fireEvent.click(within(card).getByRole("button", { name: "アクションを表示" }));
+        };
+        postActionMocks.broadcast.mockResolvedValueOnce({ success: true });
+        await openRelatedMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: "ブロードキャスト" }));
+        await vi.advanceTimersByTimeAsync(500);
+        expect(postActionMocks.broadcast).toHaveBeenLastCalledWith(expect.objectContaining({ post: expect.objectContaining({ eventId: related.id }) }));
+        expect(screen.getByText("ブロードキャストしました")).toBeTruthy();
+
+        await openRelatedMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: "削除" }));
+        postActionMocks.requestDeletion.mockResolvedValueOnce({ success: true });
+        await fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "送信" }));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(postActionMocks.requestDeletion).toHaveBeenLastCalledWith(expect.objectContaining({ post: expect.objectContaining({ eventId: related.id }) }));
+        expect(onClose).not.toHaveBeenCalled();
+        expect(retryTarget).toHaveBeenCalledWith(expect.objectContaining({ targetEventId: related.id }));
+    });
+
+    it("送信中にリポスト元が削除済みになっても、リポスト自身のブロードキャストと削除を続けられる", async () => {
+        const secretKey = generateSecretKey();
+        const related = finalizeEvent({ kind: 1, content: "Own note", tags: [], created_at: 100 }, secretKey);
+        const outer = finalizeEvent({ kind: 6, content: "", tags: [["e", related.id], ["p", related.pubkey]], created_at: 101 }, secretKey);
+        const { rerender, relatedResolver } = renderRelatedTarget(outer, related);
+        const ensureTarget = vi.spyOn(relatedResolver, "ensureTarget");
+        await rerender({ pubkeyHex: related.pubkey });
+        await enterNoteFor(outer.id);
+        await vi.advanceTimersByTimeAsync(0);
+        const relatedMenuButton = () => within(document.querySelector(".post-history-related-card") as HTMLElement)
+            .getByRole("button", { name: "アクションを表示" });
+        let finishBroadcast!: (result: { success: boolean }) => void;
+        let finishDeletion!: (result: { success: boolean }) => void;
+        postActionMocks.broadcast.mockReturnValueOnce(new Promise(resolve => { finishBroadcast = resolve; }));
+        postActionMocks.requestDeletion.mockReturnValueOnce(new Promise(resolve => { finishDeletion = resolve; }));
+        await fireEvent.click(relatedMenuButton());
+        await fireEvent.click(screen.getByRole("menuitem", { name: "ブロードキャスト" }));
+        await vi.advanceTimersByTimeAsync(500);
+        await fireEvent.click(relatedMenuButton());
+        await fireEvent.click(screen.getByRole("menuitem", { name: "削除" }));
+        await fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "送信" }));
+
+        // The related event's own deletion check finishes first and takes its card away.
+        vi.spyOn(relatedResolver, "getTargetSnapshot").mockReturnValue({ status: "deleted", event: null, profile: null, relayHints: [] } as never);
+        await relatedResolver.retryTarget(ensureTarget.mock.calls[0]![0]);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(document.querySelector(".post-history-related-card")).toBeNull();
+        finishBroadcast({ success: true });
+        finishDeletion({ success: true });
+        await vi.advanceTimersByTimeAsync(500);
+
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+        await openActionMenu();
+        expect(screen.getByRole("menuitem", { name: "ブロードキャスト" }).hasAttribute("data-disabled")).toBe(false);
+        expect(screen.getByRole("menuitem", { name: "削除" }).hasAttribute("data-disabled")).toBe(false);
+    });
+
     it.each(["not-found", "network"])("keeps the main reaction and menu on %s, and retries only the related fetch", async failure => {
         const related = signInteraction(1, "Recovered related body");
         const outer = signInteraction(7, "+", [["e", related.id]]);
@@ -826,7 +948,8 @@ describe("ComposerTargetDialog", () => {
 
     it.each([
         [1, ["リプライ", "引用"]],
-        [40, ["投稿する"]],
+        [0, ["引用"]],
+        [40, ["投稿する", "引用"]],
         [42, ["リプライ", "引用"]],
     ] as const)("kind %iに対応する操作だけを表示する", async (kind, labels) => {
         render(ComposerTargetDialog, {
@@ -849,7 +972,7 @@ describe("ComposerTargetDialog", () => {
         })).toHaveLength(labels.length);
     });
 
-    it("kind 40はチャンネル情報を維持しつつ投稿本文・絵文字・imetaメディアを表示しない", async () => {
+    it("kind 40はチャンネル情報をカードで表示し、JSON・絵文字・imetaメディアを表示しない", async () => {
         const mediaUrl = "https://example.com/channel-post-media.jpg";
         const emojiUrl = "https://example.com/channel-emoji.webp";
         render(ComposerTargetDialog, {
@@ -868,17 +991,36 @@ describe("ComposerTargetDialog", () => {
 
         await enterNote();
 
-        expect(document.querySelector(".channel-preview")).toBeTruthy();
-        expect(document.querySelector(".channel-name")?.textContent).toContain(
-            "General",
-        );
-        expect(document.querySelector(".post-content-preview")).toBeNull();
+        const card = document.querySelector(".event-metadata-card")!;
+        expect(card.querySelector(".channel-name")?.textContent).toBe("General");
+        expect(card.querySelector(".event-content")?.textContent?.trim()).toBe("Channel");
+        expect(card.querySelector(".metadata-relays")?.textContent?.trim()).toBe("verified.example.com");
+        expect(document.querySelector(".target-preview")?.textContent).not.toContain("{");
         expect(document.querySelector(".post-history-media-section")).toBeNull();
         expect(document.querySelector(".post-history-custom-emoji-slot")).toBeNull();
         expect(screen.queryByText(mediaUrl)).toBeNull();
         expect(screen.queryByText(":party:")).toBeNull();
         expect(screen.queryByRole("button", { name: "もっと見る" })).toBeNull();
         expect(document.querySelector("[aria-controls]")).toBeNull();
+    });
+
+    it("kind 0はプロフィールカードで表示し、リポストできる", async () => {
+        const profile = signInteraction(0, JSON.stringify({ name: "alice", display_name: "Alice", about: "Hello from Alice",
+            nip05: "alice@example.com", website: "https://alice.example/" }));
+        const onRepostPost = vi.fn(async () => ({ success: true }));
+        const { rerender } = renderRelatedTarget(profile, null);
+        await rerender({ onRepostPost });
+        await enterNoteFor(profile.id);
+        const card = document.querySelector("[data-metadata-type=profile]")!;
+        expect(card.querySelector(".metadata-name")?.textContent).toBe("Alice");
+        expect(card.textContent).toContain("@alice");
+        expect(card.textContent).toContain("alice@example.com");
+        expect(card.querySelector(".event-content")?.textContent?.trim()).toBe("Hello from Alice");
+        expect(card.querySelector(".metadata-link")?.getAttribute("href")).toBe("https://alice.example/");
+        expect(document.querySelector(".event-author")).toBeNull();
+        await openActionMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: "repost.action" }));
+        expect(onRepostPost).toHaveBeenCalledWith(expect.objectContaining({ eventId: profile.id, kind: 0 }), expect.any(Function));
     });
 
     it("入力変更で古いtaskをcancelし、古い結果を表示しない", async () => {
@@ -923,6 +1065,164 @@ describe("ComposerTargetDialog", () => {
         await vi.runAllTicks();
         expect(screen.queryByRole("button", { name: "リプライ" }))
             .toBeNull();
+    });
+
+    it("公開鍵はプロフィールカードで表示し、自己紹介を取得する", async () => {
+        const pubkey = "6".repeat(64);
+        const entries = new SvelteMap<string, unknown>([[pubkey, { metadataRaw: null, staleAtMs: Number.MAX_SAFE_INTEGER,
+            profile: { name: "alice", displayName: "Alice", picture: "", nip05: null } }]]);
+        const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockImplementation((key) => (entries.get(key) ?? null) as never);
+        const cached = vi.spyOn(profileMetadataCache, "getCachedProfile").mockResolvedValue(null);
+        let finish!: () => void;
+        const fetchProfile = vi.fn((_pubkey: string, _force?: boolean, _signal?: AbortSignal, _relays?: string[]) =>
+            new Promise<null>((resolve) => { finish = () => resolve(null); }));
+        const onApplyMention = vi.fn(() => true);
+        const { onClose } = renderRelatedTarget(signInteraction(1, "unused"), null, { onApplyMention,
+            profileService: { fetchProfileRealtime: vi.fn(async () => null), fetchProfile } });
+        await fireEvent.input(screen.getByLabelText("Nostrイベント"),
+            { target: { value: nip19.nprofileEncode({ pubkey, relays: ["wss://hint.example/"] }) } });
+        await vi.advanceTimersByTimeAsync(0);
+        // The stored profile shows while its description is fetched.
+        const card = () => document.querySelector("[data-metadata-type=profile]")!;
+        expect(card().querySelector(".metadata-name")?.textContent).toBe("Alice");
+        expect(document.querySelector(".profile-loading")).toBeTruthy();
+        expect(fetchProfile).toHaveBeenCalledWith(pubkey, true, expect.any(AbortSignal), ["wss://hint.example/"]);
+
+        entries.set(pubkey, { ...(entries.get(pubkey) as object),
+            metadataRaw: JSON.stringify({ name: "alice", display_name: "Alice", about: "Hello from Alice" }) });
+        finish();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(card().querySelector(".event-content")?.textContent?.trim()).toBe("Hello from Alice");
+        expect(document.querySelector(".profile-loading")).toBeNull();
+        expect(fetchProfile).toHaveBeenCalledOnce();
+
+        await fireEvent.click(document.querySelector(".composer-target-mention-button")!);
+        expect(onApplyMention).toHaveBeenCalledWith(expect.objectContaining({ pubkey, label: "Alice" }));
+        expect(onClose).toHaveBeenCalled();
+        reactive.mockRestore(); cached.mockRestore();
+    });
+
+    it("プロフィールが見つからない公開鍵は短縮したnpubで表示し、入力を変えると取得を中止する", async () => {
+        const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockReturnValue(null);
+        const cached = vi.spyOn(profileMetadataCache, "getCachedProfile").mockResolvedValue(null);
+        const signals: AbortSignal[] = [];
+        const fetchProfile = vi.fn((_pubkey: string, _force?: boolean, signal?: AbortSignal) => {
+            signals.push(signal!);
+            return signals.length === 1 ? Promise.resolve(null) : new Promise<null>(() => undefined);
+        });
+        renderRelatedTarget(signInteraction(1, "unused"), null, { onApplyMention: vi.fn(() => true),
+            profileService: { fetchProfileRealtime: vi.fn(async () => null), fetchProfile } });
+        const input = screen.getByLabelText("Nostrイベント");
+        await fireEvent.input(input, { target: { value: nip19.npubEncode("6".repeat(64)) } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(document.querySelector(".metadata-name")?.textContent).toMatch(/^npub1/);
+        expect(document.querySelector(".profile-loading")).toBeNull();
+        await fireEvent.input(input, { target: { value: nip19.npubEncode("7".repeat(64)) } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(document.querySelector(".profile-loading")).toBeTruthy();
+        await fireEvent.input(input, { target: { value: "" } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(signals[1]!.aborted).toBe(true);
+        expect(document.querySelector(".event-metadata-card")).toBeNull();
+        reactive.mockRestore(); cached.mockRestore();
+    });
+
+    it("公開鍵のkind 0が見つかれば、Zapなどの操作とメンションを両方使える", async () => {
+        const metadataRaw = JSON.stringify({ name: "alice", display_name: "Alice", about: "Hello", lud16: "alice@pay.example" });
+        const profile = signInteraction(0, metadataRaw);
+        const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockImplementation((key) => (key === profile.pubkey
+            ? { metadataRaw, staleAtMs: Number.MAX_SAFE_INTEGER, sourceEventId: profile.id, sourceRelay: "wss://source.example/",
+                profile: { name: "alice", displayName: "Alice", picture: "", nip05: null } } : null) as never);
+        const cached = vi.spyOn(profileMetadataCache, "getCachedProfile").mockResolvedValue(null);
+        const resolver = createResolver({ status: "resolved", target: { ...resolvedTarget(0), event: profile } });
+        const onApplyMention = vi.fn(() => true);
+        const onZapPost = vi.fn();
+        const { onApply } = renderRelatedTarget(profile, null, { resolver, onApplyMention, onZapPost,
+            onRepostPost: vi.fn(async () => ({ success: true })) });
+        await fireEvent.input(screen.getByLabelText("Nostrイベント"), { target: { value: nip19.npubEncode(profile.pubkey) } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(resolver.resolve).toHaveBeenCalledOnce();
+        expect(resolver.resolve).toHaveBeenCalledWith(expect.objectContaining({ pointer: expect.objectContaining({
+            eventId: profile.id, authorHint: profile.pubkey, kindHint: 0, relayHints: ["wss://source.example/"] }) }));
+        expect(document.querySelectorAll("[data-metadata-type=profile]")).toHaveLength(1);
+        await fireEvent.click(document.querySelector(".zap-action-button")!);
+        expect(onZapPost).toHaveBeenCalledWith(expect.objectContaining({ eventId: profile.id, kind: 0 }));
+        expect(onApply).not.toHaveBeenCalled();
+        expect(document.querySelectorAll(".composer-target-mention-button")).toHaveLength(1);
+        expect(document.querySelector(".post-preview-reply-button-slot .composer-target-mention-button")).toBeTruthy();
+        await openActionMenu();
+        expect(screen.getByRole("menuitem", { name: "repost.action" })).toBeTruthy();
+        await fireEvent.click(document.querySelector(".composer-target-mention-button")!);
+        expect(onApplyMention).toHaveBeenCalledWith(expect.objectContaining({ pubkey: profile.pubkey, label: "Alice" }));
+        reactive.mockRestore(); cached.mockRestore();
+    });
+
+    it("古いkind 0のnoteを入れても、最新のプロフィールに切り替える", async () => {
+        const old = signInteraction(0, JSON.stringify({ name: "old" }));
+        const latest = { ...old, id: "9".repeat(64), created_at: old.created_at + 10, content: JSON.stringify({ name: "new" }) };
+        const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockReturnValue({ metadataRaw: latest.content,
+            staleAtMs: Number.MAX_SAFE_INTEGER, sourceEventId: latest.id, sourceRelay: null,
+            profile: { name: "new", displayName: "", picture: "", nip05: null } } as never);
+        const cached = vi.spyOn(profileMetadataCache, "getCachedProfile").mockResolvedValue(null);
+        const resolver = { resolve: vi.fn(({ pointer }: { pointer: { eventId: string } }) => ({ cancel: vi.fn(), promise: Promise.resolve({
+            status: "resolved" as const, target: { ...resolvedTarget(0), event: pointer.eventId === latest.id ? latest : old } }) })) };
+        const { onApply } = renderRelatedTarget(old, null, { resolver, onApplyMention: vi.fn(() => true) });
+        await enterNoteFor(old.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(document.querySelector(".metadata-name")?.textContent).toBe("new");
+        await fireEvent.click(screen.getByRole("button", { name: "引用" }));
+        expect(onApply).toHaveBeenCalledWith("quote", expect.objectContaining({ eventId: latest.id }));
+        expect(resolver.resolve).toHaveBeenCalledTimes(2);
+        reactive.mockRestore(); cached.mockRestore();
+    });
+
+    it.each(["repost", "broadcast"])("操作の途中で最新のプロフィールに切り替わっても、%sの結果を表示する", async (action) => {
+        const old = signInteraction(0, JSON.stringify({ name: "old" }));
+        const latest = { ...old, id: "9".repeat(64), created_at: old.created_at + 10, content: JSON.stringify({ name: "new" }) };
+        const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockReturnValue({ metadataRaw: latest.content,
+            staleAtMs: Number.MAX_SAFE_INTEGER, sourceEventId: latest.id, sourceRelay: null,
+            profile: { name: "new", displayName: "", picture: "", nip05: null } } as never);
+        const cached = vi.spyOn(profileMetadataCache, "getCachedProfile").mockResolvedValue(null);
+        const resolved = (event: NostrEvent) => ({ status: "resolved" as const, target: { ...resolvedTarget(0), event } });
+        let finishLatest!: (result: ReturnType<typeof resolved>) => void;
+        const resolver = { resolve: vi.fn(({ pointer }: { pointer: { eventId: string } }) => ({ cancel: vi.fn(),
+            promise: pointer.eventId === latest.id
+                ? new Promise<ReturnType<typeof resolved>>(resolve => { finishLatest = resolve; })
+                : Promise.resolve(resolved(old)) })) };
+        let finishAction!: (result: { success: boolean }) => void;
+        const pending = new Promise<{ success: boolean }>(resolve => { finishAction = resolve; });
+        const onRepostPost = vi.fn(() => pending);
+        if (action === "broadcast") postActionMocks.broadcast.mockReturnValueOnce(pending);
+        renderRelatedTarget(old, null, { resolver, onRepostPost });
+        await enterNoteFor(old.id);
+        await openActionMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: action === "repost" ? "repost.action" : "ブロードキャスト" }));
+        const started = action === "repost" ? onRepostPost.mock.calls.length : postActionMocks.broadcast.mock.calls.length;
+        expect(started).toBe(1);
+        finishLatest(resolved(latest));
+        await vi.advanceTimersByTimeAsync(0);
+        // The menu now belongs to the latest version.
+        expect(resolver.resolve).toHaveBeenCalledTimes(2);
+        finishAction({ success: true });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(screen.getByText(action === "repost" ? "repost.sent" : "ブロードキャストしました")).toBeTruthy();
+        reactive.mockRestore(); cached.mockRestore();
+    });
+
+    it("kind 0のイベントが取得できなくても、カードとメンションは残る", async () => {
+        const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockReturnValue({ metadataRaw: "{}",
+            staleAtMs: Number.MAX_SAFE_INTEGER, sourceEventId: "8".repeat(64), sourceRelay: null,
+            profile: { name: "alice", displayName: "Alice", picture: "", nip05: null } } as never);
+        const cached = vi.spyOn(profileMetadataCache, "getCachedProfile").mockResolvedValue(null);
+        renderRelatedTarget(signInteraction(1, "unused"), null, { onApplyMention: vi.fn(() => true),
+            resolver: createResolver({ status: "error", reason: "not-found" }) });
+        await fireEvent.input(screen.getByLabelText("Nostrイベント"), { target: { value: nip19.npubEncode("6".repeat(64)) } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(document.querySelector("[data-metadata-type=profile]")).toBeTruthy();
+        expect(document.querySelector(".composer-target-mention-button")).toBeTruthy();
+        expect(document.querySelector(".profile-loading")).toBeNull();
+        expect(document.querySelector(".target-status")).toBeNull();
+        reactive.mockRestore(); cached.mockRestore();
     });
 
     it("未対応形式とnsecを取得せず安全に拒否する", async () => {
@@ -1616,7 +1916,7 @@ describe("ComposerTargetDialog", () => {
         expect(post.rawEvent).toStrictEqual(resolved.event);
     });
 
-    it("部分解決では日時だけを表示し、完全解決済み未対応kindではメニューだけを表示する", async () => {
+    it("部分解決では日時だけを表示し、その他のkindでは引用とメニューだけを表示する", async () => {
         const partial = resolvedTarget(1).event;
         const { unmount } = render(ComposerTargetDialog, {
             show: true,
@@ -1650,10 +1950,59 @@ describe("ComposerTargetDialog", () => {
             }),
         });
         await enterNote();
-        expect(screen.queryByRole("button", { name: /リプライ|引用|投稿する/ }))
+        expect(screen.queryByRole("button", { name: /リプライ|投稿する|reaction.action/ }))
             .toBeNull();
+        expect(screen.getByRole("button", { name: "引用" })).toBeTruthy();
+        expect(screen.queryByText("このkindには対応していません。")).toBeNull();
         expect(screen.getByRole("button", { name: "アクションを表示" }))
             .toBeTruthy();
+    });
+
+    it("チャンネルを確認できないkind 42はエラーと再試行を出したままリアクションとメニューを使える", async () => {
+        const target = { ...resolvedTarget(42), channelContext: null, channelQuery: null,
+            channelCreatorPubkey: null, channelPictureCacheEligible: false };
+        const onApply = vi.fn(() => true);
+        render(ComposerTargetDialog, { show: true, onClose: vi.fn(), onApply, rxNostr: {} as never,
+            resolver: createResolver({ status: "error", reason: "channel-unavailable", event: target.event, target }) });
+        await enterNote();
+        expect(screen.getByText("チャンネルを確認できませんでした。")).toBeTruthy();
+        expect(screen.getByRole("button", { name: "再試行" })).toBeTruthy();
+        expect(screen.queryByRole("button", { name: /リプライ|引用/ })).toBeNull();
+        expect(screen.getByRole("button", { name: "アクションを表示" })).toBeTruthy();
+        await fireEvent.click(screen.getByRole("button", { name: "reaction.action" }));
+        expect(onApply).toHaveBeenCalledWith("reaction", expect.objectContaining({ kind: 42, channelQuery: null }));
+    });
+
+    it("表示後にリレーで削除要求が見つかったら、操作を消して削除済みと表示する", async () => {
+        let finish!: (deleted: boolean) => void;
+        deletionCheckMock.check.mockReturnValueOnce({
+            promise: new Promise<boolean>(resolve => { finish = resolve; }), cancel: vi.fn(),
+        });
+        render(ComposerTargetDialog, { show: true, onClose: vi.fn(), onApply: vi.fn(() => true),
+            rxNostr: {} as never, resolver: createResolver({ status: "resolved", target: resolvedTarget(1) }) });
+        await enterNote();
+        expect(screen.getByRole("button", { name: "リプライ" })).toBeTruthy();
+        finish(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(screen.getByText("このイベントは削除済みです。")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: /リプライ|引用|アクションを表示|再試行/ })).toBeNull();
+    });
+
+    it("入力を変えたら古い削除確認を中止し、遅れて届いた結果を反映しない", async () => {
+        let finish!: (deleted: boolean) => void;
+        const cancel = vi.fn();
+        deletionCheckMock.check.mockReturnValueOnce({
+            promise: new Promise<boolean>(resolve => { finish = resolve; }), cancel,
+        });
+        render(ComposerTargetDialog, { show: true, onClose: vi.fn(), onApply: vi.fn(() => true),
+            rxNostr: {} as never, resolver: createResolver({ status: "resolved", target: resolvedTarget(1) }) });
+        await enterNote();
+        await enterNoteFor("9".repeat(64));
+        expect(cancel).toHaveBeenCalled();
+        finish(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(screen.queryByText("このイベントは削除済みです。")).toBeNull();
+        expect(screen.getByRole("button", { name: "リプライ" })).toBeTruthy();
     });
 
     it.each([1, 7])("kind %sの削除は自己投稿だけに表示し、キャンセル・送信中・失敗・再試行を扱う", async kind => {

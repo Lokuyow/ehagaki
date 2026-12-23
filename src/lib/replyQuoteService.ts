@@ -7,7 +7,20 @@ import { RelayConfigUtils } from "./relayConfigUtils";
 import { FALLBACK_RELAYS } from "./relayLists";
 import { isHostRelayConfigActive } from "./hostRelayRuntime";
 import { parsePostHistoryThreadReferences } from "./postHistoryNip10Utils";
+import { parseProfileNaddr, profileAddress, profileQuoteUri } from "./profileReference";
 import { decodeEventPointerValue } from "./eventPointerUtils";
+
+/** `q` tag value of a quote: the event ID, or the address of a profile (kind 0). */
+export function getQuoteTagValue(quote: Pick<ReplyQuoteState, "eventId" | "referencedEvent">): string {
+    const event = quote.referencedEvent;
+    return event?.kind === 0 ? profileAddress(event.pubkey) : quote.eventId;
+}
+
+/** `nostr:naddr` of a quoted profile, or null for any other event. */
+export function getProfileQuoteUri(quote: Pick<ReplyQuoteState, "relayHints" | "referencedEvent">): string | null {
+    const event = quote.referencedEvent;
+    return event?.kind === 0 ? profileQuoteUri({ pubkey: event.pubkey, relayHints: quote.relayHints }) : null;
+}
 
 export interface ReplyQuoteServiceDeps {
     console?: Console;
@@ -223,7 +236,9 @@ export class ReplyQuoteService {
         const relayHint = state.relayHints[0] || '';
 
         // qタグ
-        tags.push(['q', state.eventId, relayHint, ...(state.authorPubkey ? [state.authorPubkey] : [])]);
+        // NIP-18: 作者はイベントIDで引用するときだけ付ける（アドレスには公開鍵が入っている）
+        const isProfile = state.referencedEvent?.kind === 0;
+        tags.push(['q', getQuoteTagValue(state), relayHint, ...(state.authorPubkey && !isProfile ? [state.authorPubkey] : [])]);
 
         // pタグ
         if (includePTags && state.authorPubkey) {
@@ -246,11 +261,11 @@ export class ReplyQuoteService {
     }
 
     /**
-     * コンテンツ内のnostr:nevent1.../nostr:note1... URIを検出し、引用用のq/pタグを構築する
+     * コンテンツ内のnostr:nevent1.../nostr:note1...とプロフィールを指すnostr:naddr1... URIを検出し、引用用のq/pタグを構築する
      * 複数URIがある場合は出現順に処理する
      */
     extractInlineQuoteTags(content: string, includePTags = false): string[][] {
-        const regex = /nostr:(nevent1[a-z0-9]+|note1[a-z0-9]+)/gi;
+        const regex = /nostr:(nevent1[a-z0-9]+|note1[a-z0-9]+|naddr1[a-z0-9]+)/gi;
         const tags: string[][] = [];
         const seenEventIds = new Set<string>();
         const pPubkeys = new Set<string>();
@@ -258,6 +273,15 @@ export class ReplyQuoteService {
 
         while ((match = regex.exec(content)) !== null) {
             try {
+                const profile = parseProfileNaddr(match[1]);
+                if (profile) {
+                    const address = profileAddress(profile.pubkey);
+                    if (seenEventIds.has(address)) continue;
+                    seenEventIds.add(address);
+                    tags.push(['q', address, profile.relayHints[0] || '']);
+                    if (includePTags) pPubkeys.add(profile.pubkey);
+                    continue;
+                }
                 const pointer = decodeEventPointerValue(match[1]);
                 if (!pointer) continue;
 

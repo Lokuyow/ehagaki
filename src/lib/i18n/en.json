@@ -631,6 +631,7 @@
     "deleteLocalHistoryFailed": "Failed to clear saved post history",
     "deletedBadge": "Deletion requested",
     "copyNevent": "Copy event ID",
+    "copyProfile": "Copy public key",
     "openInExternalClient": "Open in {client}",
     "openInExternalClientFallback": "Open in external client",
     "rawJson": "View event JSON",
@@ -1224,6 +1225,13 @@
       ]
     }
   },
+  "eventMetadata": {
+    "profile": "Profile",
+    "channel": "Public chat",
+    "unnamedProfile": "Unnamed profile",
+    "unnamedChannel": "Unnamed public chat",
+    "relays": "Public chat relays"
+  },
   "composerTarget": {
     "genericRepost": "Generic Repost",
     "reaction": "Reaction",
@@ -1246,6 +1254,7 @@
     "profileLoading": "Checking profile",
     "fetchFailed": "Could not fetch event",
     "notFound": "Event was not found",
+    "deleted": "This event was deleted",
     "timeout": "Event fetch timed out",
     "reply": "Reply",
     "quote": "Quote",

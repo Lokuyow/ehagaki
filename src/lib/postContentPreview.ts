@@ -5,7 +5,10 @@ import {
     type PostHistoryPreviewContent,
 } from "./postHistoryDialogUtils";
 import { extractPostHistoryMedia } from "./postHistoryMediaUtils";
+import { parseEventMetadata, type EventMetadata } from "./eventMetadataPreview";
 import type { PostHistoryMediaRecord } from "./storage/ehagakiDb";
+import type { ProfileMention } from "./profileMention";
+import { parseProfileQuotes, scanProfileNaddrs } from "./profileReference";
 import { parsePollEvent, type PollSummaryData } from "./pollQuote";
 
 export interface PostContentRenderInput {
@@ -45,6 +48,10 @@ export interface PostContentRenderModel {
     kind?: number;
     /** kind 1068（アンケート）なら選択肢・回答形式・期限。それ以外は null */
     poll: PostContentPoll | null;
+    /** kind 0（プロフィール）・kind 40（チャンネル）の内容。本文には JSON の代わりに about を使う */
+    metadata: EventMetadata | null;
+    /** Quoted profiles shown as cards. Those whose URI is still in the text are left out. */
+    profileQuotes?: ProfileMention[];
 }
 
 export function resolveEventContentBody(
@@ -74,6 +81,8 @@ export function buildPostContentRenderModel(
         input.sourceContent,
         input.tags,
     );
+    const metadata = parseEventMetadata({ kind: input.kind, content: resolvedSourceContent, eventId: input.eventId });
+    if (metadata) return buildMetadataRenderModel(input, metadata);
     const resolvedDisplayContent = input.displayContent ?? resolvedSourceContent;
     const extractedMedia = extractPostHistoryMedia({
         content: resolvedSourceContent,
@@ -97,6 +106,10 @@ export function buildPostContentRenderModel(
     const mediaSegments = resolvedDisplayContent === resolvedSourceContent
         ? previewContent.segments
         : buildPreviewContent({ content: resolvedSourceContent, tags: input.tags, media }).segments;
+    const quotedProfiles = parseProfileQuotes({ content: resolvedSourceContent, tags: input.tags });
+    const inlineProfiles = new Set(quotedProfiles.length > 0
+        ? scanProfileNaddrs(resolvedDisplayContent).map((profile) => profile.pubkey) : []);
+    const profileQuotes = quotedProfiles.filter((profile) => !inlineProfiles.has(profile.pubkey));
     const mediaLayout = buildPostHistoryMediaLayout([
         ...mediaSegments.flatMap((segment) =>
             segment.type === "media" ? [segment.media] : [],
@@ -123,7 +136,17 @@ export function buildPostContentRenderModel(
         sourceTags: input.tags.map((tag) => [...tag]),
         kind: input.kind,
         poll: buildPostContentPoll(input, resolvedSourceContent),
+        metadata: null,
+        ...(profileQuotes.length > 0 ? { profileQuotes } : {}),
     };
+}
+
+function buildMetadataRenderModel(input: PostContentRenderInput, metadata: EventMetadata): PostContentRenderModel {
+    // Only emoji tags apply to the description; the JSON's image URLs are not attachments.
+    const { kind: _kind, ...text } = input;
+    const model = buildPostContentRenderModel({ ...text, sourceContent: metadata.about, displayContent: undefined,
+        resolvedBody: true, media: [], tags: input.tags.filter((tag) => tag[0] === "emoji" || tag[0] === "content-warning") });
+    return { ...model, kind: input.kind, metadata, sourceTags: input.tags.map((tag) => [...tag]) };
 }
 
 function buildPostContentPoll(input: PostContentRenderInput, content: string): PostContentPoll | null {
@@ -148,6 +171,6 @@ export function buildPostContentRenderModelWithBody(
         displayContent,
         tags: model.sourceTags,
         resolvedBody: true,
-        eventId: model.poll?.eventId ?? undefined,
+        eventId: model.poll?.eventId ?? model.metadata?.eventId ?? undefined,
     });
 }

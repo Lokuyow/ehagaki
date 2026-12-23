@@ -66,6 +66,10 @@ export function buildPostHistoryExternalClientUrl(
     preference: ExternalNostrClientPreference,
     writeRelays: string[] = [],
 ): string | null {
+    // Clients open a profile by its public key, not by its kind 0 event.
+    if (post.kind === 0) {
+        return buildProfileExternalClientUrl({ pubkey: post.pubkeyHex, relayHints: post.relayHints }, preference);
+    }
     return buildExternalNostrClientUrl(
         preference,
         buildPostHistoryNevent(post, writeRelays),

@@ -75,6 +75,14 @@ async function setup(page: Page, options: {
             } as typeof window.nostr;
         }, { pubkey: owner, reject: options.rejectExtension === true });
     }
+    const sentProfiles = new Map<string, NostrEvent>();
+    // Superseded versions: a profile and a channel renamed since.
+    const oldProfile = finalizeEvent({ kind: 0, created_at: 100, tags: [], content: JSON.stringify({ name: 'Old Alice', about: 'Old text' }) }, otherKey);
+    const channel = finalizeEvent({ kind: 40, created_at: 100, tags: [], content: JSON.stringify({ name: 'Old channel', about: 'Old text' }) }, otherKey);
+    const channelUpdate = finalizeEvent({ kind: 41, created_at: 200, tags: [['e', channel.id]],
+        content: JSON.stringify({ name: 'はがき開発室', about: '開発の相談' }) }, otherKey);
+    sentProfiles.set(oldProfile.id, oldProfile);
+    sentProfiles.set(channel.id, channel);
     await page.routeWebSocket(/^wss?:\/\//, socket => {
         const respond = (subscription: string, event?: NostrEvent) => {
             try {
@@ -99,6 +107,15 @@ async function setup(page: Page, options: {
             const subscription = message[1] as string;
             const kind = message[2]?.kinds?.[0];
             if (options.profileHint && socket.url().startsWith(options.profileHint)) hintedKinds.push(kind);
+            const requested = message[2]?.ids && sentProfiles.get(message[2].ids[0]);
+            if (requested) {
+                respond(subscription, requested);
+                return;
+            }
+            if (kind === 41 && message[2]?.['#e']?.includes(channel.id)) {
+                respond(subscription, channelUpdate);
+                return;
+            }
             const eventKey = message[2]?.authors?.[0] === otherOwner ? otherKey : key;
             // A queued REQ can cross a second boundary before this fixture
             // receives it. Match its until bound just as a real relay would.
@@ -132,8 +149,9 @@ async function setup(page: Page, options: {
                 const name = mentionProfile ? 'alice' : eventKey === key ? 'Delayed profile' : 'Other profile';
                 const event = finalizeEvent({ kind, created_at: createdAt, tags: [],
                     content: JSON.stringify({ name, display_name: mentionProfile ? (options.mentionDisplayName ?? 'アリス Example') : name,
-                        ...(mentionProfile ? { nip05: 'alice@example.com' } : {}),
+                        ...(mentionProfile ? { nip05: 'alice@example.com', about: 'Alice introduces herself', lud16: 'alice@example.com' } : {}),
                         picture: (eventKey === otherKey ? options.mentionPicture : undefined) ?? options.profilePicture ?? '' }) }, eventKey);
+                sentProfiles.set(event.id, event);
                 const matchesHint = !options.profileHint || socket.url().startsWith(options.profileHint);
                 const send = () => respond(subscription, !options.profileMissing && matchesHint ? event : undefined);
                 if (options.timed) setTimeout(send, 1200);
@@ -169,7 +187,7 @@ async function setup(page: Page, options: {
         return started;
     };
     return {
-        owner, otherOwner, login, posts, recipientRelay, hintedKinds,
+        owner, otherOwner, login, posts, oldProfile, channel, recipientRelay, hintedKinds,
         signingAttempts: () => ({ signAttempts, relayAuthAttempts }),
         addAccount: async () => {
             await account(page).click();
@@ -389,7 +407,7 @@ async function expectMentionAvatarInline(mention: Locator) {
     expect(atBox!.height).toBeLessThan(slotBox!.height * 1.5);
 }
 
-test('searches saved mentions and delivers a tagged post to the recipient notifications', async ({ page }) => {
+test('searches saved mentions and delivers a tagged post to the recipient notifications', async ({ page }, testInfo) => {
     const prefix = '寿'.repeat(23) + '👩🏽‍💻';
     const longName = prefix + '長い名前'.repeat(100);
     const shortLabel = `@${prefix}…`;
@@ -425,15 +443,32 @@ test('searches saved mentions and delivers a tagged post to the recipient notifi
         await page.getByRole('button', { name: '宛先を指定' }).click();
         const dialog = page.getByRole('dialog', { name: '宛先を指定' });
         await dialog.locator('input').fill(pointer);
-        const profile = dialog.locator('.composer-target-profile');
-        await expect(profile.getByText(shortLabel, { exact: true })).toHaveAttribute('title', `@${longName}`);
-        const mentionButton = profile.getByRole('button', { name: 'メンション', exact: true });
-        await expect(mentionButton).toBeVisible();
+        const card = dialog.locator('[data-metadata-type="profile"]');
+        await expect(card.locator('.metadata-name')).toHaveText(longName);
+        await expect(card).toContainText('Alice introduces herself');
+        await expect(card).toContainText('alice@example.com');
+        // A very long name must not push the input, card or button out of the dialog.
+        const mentionButton = dialog.getByRole('button', { name: 'メンション', exact: true });
+        const dialogBox = (await dialog.boundingBox())!;
+        for (const part of [dialog.locator('input'), card, mentionButton]) {
+            const box = (await part.boundingBox())!;
+            expect(box.x + box.width).toBeLessThanOrEqual(dialogBox.x + dialogBox.width);
+        }
+        const mentionX = (await mentionButton.boundingBox())!.x;
+        // The profile event behind the public key offers the same actions as any other target.
+        const zapButton = dialog.locator('.zap-action-button');
+        await expect(zapButton).toBeEnabled({ timeout: 12_000 });
+        const quoteButton = dialog.getByRole('button', { name: '引用', exact: true });
+        // The mention takes the reply button's place and does not move when the other actions appear.
+        const mentionBox = (await mentionButton.boundingBox())!;
+        const quoteBox = (await quoteButton.boundingBox())!;
+        expect(mentionBox.x).toBeCloseTo(mentionX, 0);
+        expect(mentionBox.y).toBeCloseTo(quoteBox.y, 0);
+        expect(mentionBox.x).toBeLessThan(quoteBox.x);
+        expect((await mentionButton.locator('.svg-icon').boundingBox())!.width)
+            .toBe((await quoteButton.locator('.svg-icon').boundingBox())!.width);
+        await page.screenshot({ path: testInfo.outputPath('npub-card.png') });
         await expect(mentionButton.locator('.composer-target-mention-icon')).toHaveCSS('mask-image', /alternate_email_24dp.*\.svg/);
-        expect(await mentionButton.evaluate(button => {
-            const style = getComputedStyle(button);
-            return button.scrollWidth <= button.clientWidth && style.getPropertyValue('--btn-bg') === style.getPropertyValue('--theme');
-        })).toBe(true);
         await mentionButton.click();
         await expect(dialog).toBeHidden();
     }
@@ -884,3 +919,74 @@ for (const outcome of ['missing', 'image-error'] as const) {
         await expect(account(page)).toBeEnabled();
     });
 }
+
+test('quotes a profile by its address and shows it as a card in history', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    const app = await setup(page, { mentions: true });
+    await app.login();
+    app.releaseRelays();
+    app.releaseProfiles();
+    const address = nip19.naddrEncode({ kind: 0, pubkey: app.otherOwner, identifier: '' });
+
+    await page.getByRole('button', { name: '宛先を指定' }).click();
+    const dialog = page.getByRole('dialog', { name: '宛先を指定' });
+    await dialog.locator('input').fill(address);
+    await expect(dialog.locator('[data-metadata-type="profile"]')).toContainText('Alice introduces herself');
+    await dialog.getByRole('button', { name: '引用', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await page.locator('.tiptap-editor').fill('なんだろうね');
+    await post(page).click();
+    await expect.poll(() => app.posts.length).toBeGreaterThan(0);
+    const sent = app.posts[0]!.event;
+    expect(sent.tags.filter(tag => tag[0] === 'q').map(tag => tag[1])).toEqual([`0:${app.otherOwner}:`]);
+    const quoted = nip19.decode(/nostr:(naddr1[a-z0-9]+)$/.exec(sent.content)![1]!);
+    expect(quoted).toMatchObject({ type: 'naddr', data: { kind: 0, pubkey: app.otherOwner, identifier: '' } });
+    expect(sent.content).not.toContain('nevent1');
+
+    await page.locator('.post-history-btn').click();
+    const history = page.getByRole('dialog', { name: '履歴' });
+    const card = history.locator('.profile-reference-card');
+    await expect(card.locator('.metadata-name')).toHaveText('アリス Example');
+    await expect(card).toContainText('Alice introduces herself');
+    await expect(history.getByText('なんだろうね')).toBeVisible();
+    await expect(history.getByText('naddr1')).toHaveCount(0);
+    expect(await history.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: testInfo.outputPath('profile-quote.png') });
+});
+
+test('shows quoted profiles and channels in history as they are now, with the same actions as the target dialog', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    const app = await setup(page, { mentions: true });
+    await app.login();
+    app.releaseRelays();
+    app.releaseProfiles();
+    const uris = [app.oldProfile, app.channel].map(event => `nostr:${nip19.neventEncode({ id: event.id, author: event.pubkey, kind: event.kind })}`);
+    const editor = page.locator('.tiptap-editor');
+    await editor.click();
+    await page.keyboard.insertText(`更新後の表示 ${uris.join(' ')} `);
+    await post(page).click();
+    await expect.poll(() => app.posts.length).toBeGreaterThan(0);
+
+    const history = page.getByRole('dialog', { name: '履歴' });
+    const openHistory = async () => {
+        await page.locator('.post-history-btn').click();
+        await expect(history.locator('[data-metadata-type="profile"] .metadata-name')).toHaveText('アリス Example', { timeout: 15_000 });
+        await expect(history.locator('[data-metadata-type="channel"] .metadata-name')).toHaveText('はがき開発室', { timeout: 15_000 });
+    };
+    await openHistory();
+    await expect(history).toContainText('開発の相談');
+    await expect(history).not.toContainText('Old');
+    expect(await history.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: testInfo.outputPath('history-metadata.png') });
+
+    await history.getByRole('button', { name: 'メンション', exact: true }).click();
+    await expect(history).toBeHidden();
+    await expect(editor.locator('[data-nostr-mention]')).toHaveCount(1);
+
+    await openHistory();
+    await history.getByRole('button', { name: '投稿する', exact: true }).click();
+    await expect(history).toBeHidden();
+    await expect(page.getByText('はがき開発室').first()).toBeVisible();
+    await expect(editor.locator('[data-nostr-mention]')).toHaveCount(1);
+    await page.screenshot({ path: testInfo.outputPath('history-channel.png') });
+});

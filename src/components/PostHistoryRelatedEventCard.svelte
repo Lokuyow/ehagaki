@@ -1,10 +1,13 @@
 <script lang="ts">
-    import type { Snippet } from "svelte";
+    import { untrack, type Snippet } from "svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
     import ZapReceiptMeta from "./ZapReceiptMeta.svelte";
     import ZapReceiptNotice from "./ZapReceiptNotice.svelte";
     import PostContentPreview from "./PostContentPreview.svelte";
     import PostHistoryPreviewFooter from "./PostHistoryPreviewFooter.svelte";
+    import { isMetadataKind } from "../lib/eventMetadataPreview";
+    import { inViewportAction } from "../lib/hooks/inViewportAction.svelte";
+    import { useLatestMetadataModel } from "../lib/hooks/useLatestMetadataModel.svelte";
     import { buildComposerInteractionRenderModel } from "../lib/composerTargetRelatedPreview";
     import { formatPostedAtCompact } from "../lib/postHistoryDialogUtils";
     import {
@@ -27,6 +30,10 @@
     interface Props {
         event: NostrEvent;
         profile?: ProfileData | null;
+        /** Where to look for a newer version of a profile or channel. */
+        relayHints?: string[];
+        /** Told what the card shows: the latest version of a profile or channel replaces the event's own. */
+        onModelChange?: (model: PostContentRenderModel) => void;
         media?: PostHistoryMediaRecord[];
         model?: PostContentRenderModel;
         loadSensitiveBody?: () => Promise<string | null>;
@@ -60,6 +67,7 @@
     let {
         event,
         profile = null,
+        relayHints = [],
         media = undefined,
         model = undefined,
         loadSensitiveBody = undefined,
@@ -71,6 +79,7 @@
         previewCollapseEventId = undefined,
         previewContentId = undefined,
         textOverlay = undefined,
+        onModelChange = undefined,
         afterContent = undefined,
         onImageOpen = undefined,
         topActions = undefined,
@@ -95,7 +104,7 @@
     let zapSignerStatus = $derived(zapReceipt ? zapSignerDirectory.status(event) : "unknown");
     let authorPubkeyHex = $derived(zapReceipt ? zapReceipt.senderPubkey : event.pubkey);
     let authorName = $derived(formatProfileName(senderProfile, authorPubkeyHex));
-    let previewModel = $derived.by(() =>
+    let eventModel = $derived.by(() =>
         model ??
             (isZapReceipt
                 ? buildComposerInteractionRenderModel(event)
@@ -107,10 +116,20 @@
                     media,
                 })),
     );
+    let entered = $state(false);
+    const latestMetadata = useLatestMetadataModel({
+        getEvent: () => event, getModel: () => eventModel, getRelayHints: () => relayHints, getEnabled: () => entered,
+    });
+    let previewModel = $derived(latestMetadata.model);
+    $effect(() => {
+        const shown = previewModel;
+        untrack(() => onModelChange?.(shown));
+    });
     let postedAt = $derived(formatPostedAtCompact(event.created_at * 1000));
 </script>
 
-<article class="post-history-related-card">
+<article class="post-history-related-card" use:inViewportAction={{ enabled: isMetadataKind(event.kind), once: true,
+    rootMargin: "160px", onEnterView: () => { entered = true; } }}>
     {@render topActions?.()}
     <div class="post-history-related-card-body">
         {#snippet authorIdentity()}
@@ -127,7 +146,7 @@
                     <span class="post-history-related-zap-sender">{@render authorIdentity()}</span>
                     <ZapReceiptMeta amountMsat={zapReceipt.amountMsat} {recipientName} signerStatus={zapSignerStatus} />
                 </div>
-            {:else}
+            {:else if previewModel.metadata?.type !== "profile"}
                 <div class="post-history-related-author">{@render authorIdentity()}</div>
             {/if}
             <PostContentPreview

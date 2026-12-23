@@ -5,22 +5,28 @@
     import type { Snippet } from "svelte";
     import type { PostHistoryRecord } from "../lib/storage/ehagakiDb";
     import PostPreviewFooterActionButton from "./PostPreviewFooterActionButton.svelte";
+    import MetadataPrimaryActionButton from "./MetadataPrimaryActionButton.svelte";
     import PostReactionActionButton from './PostReactionActionButton.svelte';
     import PostZapActionButton from './PostZapActionButton.svelte';
     import { isZapTargetKind } from '../lib/zap/zapCapability';
     import { isReactionTargetKind } from '../lib/postReactionUtils';
+    import { isMetadataKind, PROFILE_METADATA_KIND } from '../lib/eventMetadataPreview';
+    import { getProfileMentionPreview } from '../lib/profileMentionPreviewContext';
     import { extractPostHistoryChannelReference } from '../lib/postHistoryEventUtils';
 
     interface Props {
         post: PostHistoryRecord;
         resolvedChannelEventId?: string;
         onReactionPost?: (post: PostHistoryRecord) => boolean | Promise<boolean>;
+        /** On a profile this mentions the person, and on a channel it posts to the channel. */
         onReplyPost?: (
             post: PostHistoryRecord,
         ) => boolean | void | Promise<boolean | void>;
         onQuotePost?: (post: PostHistoryRecord) => void;
         /** Present only for signed-in views. The button is shown for other authors' posts. */
         onZapPost?: (post: PostHistoryRecord) => void;
+        /** Takes the reply button's place, e.g. posting to a channel. */
+        primaryAction?: Snippet;
         replyExtras?: Snippet;
         reactionExtras?: Snippet;
         /** Shown in the Zap cell when the post cannot be zapped, e.g. received-zap totals on one's own post. */
@@ -34,11 +40,13 @@
         onReplyPost = undefined,
         onQuotePost = undefined,
         onZapPost = undefined,
+        primaryAction = undefined,
         replyExtras = undefined,
         reactionExtras = undefined,
         zapExtras = undefined,
     }: Props = $props();
 
+    const mentionContext = getProfileMentionPreview();
     const isPublicKeyLogin = $derived(authState.value.type === "npub");
     const replyIcon = resolveAppAssetUrl("icons/chat_bubble_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     const reactionIcon = resolveAppAssetUrl("icons/favorite_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
@@ -60,7 +68,15 @@
 <div class="post-preview-action-buttons-group">
     <div class="post-preview-action-cell post-preview-reply-action-cell">
         <div class="post-preview-reply-button-slot">
-            {#if onReplyPost && canReplyOrQuote}
+            {#if primaryAction}
+                {@render primaryAction()}
+            {:else if onReplyPost && canReplyOrQuote && isMetadataKind(post.kind)}
+                <MetadataPrimaryActionButton
+                    type={post.kind === PROFILE_METADATA_KIND ? "mention" : "channel"}
+                    disabled={post.kind === PROFILE_METADATA_KIND && mentionContext?.canMention?.() === false}
+                    onClick={() => onReplyPost?.(post)}
+                />
+            {:else if onReplyPost && canReplyOrQuote}
                 <PostPreviewFooterActionButton
                     type="button"
                     className="post-preview-action-button post-history-action-button"

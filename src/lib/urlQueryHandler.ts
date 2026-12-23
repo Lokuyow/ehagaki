@@ -229,7 +229,7 @@ export function getChannelFromUrlQuery(): ChannelContextQueryTarget | null {
 
 /**
  * URLクエリパラメータから「宛先を指定」に入れる ID を取得する
- * ?target=nevent1... / ?target=note1... / ?target=npub1... / ?target=nprofile1...
+ * ?target=nevent1... / ?target=note1... / ?target=npub1... / ?target=nprofile1... / ?target=naddr1...（プロフィールのみ）
  * （`nostr:` 接頭辞付きも可）
  *
  * 「宛先を指定」で解釈できるイベント・プロフィール参照だけを返す。
