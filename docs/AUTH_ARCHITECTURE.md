@@ -139,8 +139,9 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 - **保存の名前**：`names.ts` で、使う側の接頭辞（既定は `keytten:`）から作る。公開したあとで変えると、保存したログインが失われ、パスキーで守った鍵は解除できなくなる。値は `names.test.ts` で固定している。
 - **依存の境界**：`src/`（eHagaki）と `svelte-i18n`、`bits-ui` は import しない（`packageBoundary.test.ts`）。
 - **Nosskey の承認**：ログイン画面とは別の `<dialog>` に置き、最初の要求で作って、そのあとはページに残す（`nosskey.ts`、`ui/NosskeyApproval.svelte`）。署名でも承認が要るのと、iframe を動かすと読み込み直されるため。
+- **`window.nostr` の提供**（`windowNostr.ts`。既定ではオフ）：公開鍵と署名だけに答え、ログインしていなければ画面を出す。`Nip07AuthService` は既定でブラウザーの `window.nostr` を待つので、そのままでは keytten が自分を拡張機能だと思って呼び続ける。本物の拡張機能を別に取っておき、`Nip07Host` と `waitNostrFn` で渡す。拡張機能が定義し直した `window.nostr` は奪い返さない。
 - **エラーの文言**：core は NIP-46 の失敗を英語の文で、Nosskey の失敗をコードで返し、コードは方式の間で重なる（`storage`、`identity_mismatch`）。そのため `i18n/index.ts` は方式ごとの対応表を持つ。リモートサイナーが返した文は、そのまま画面に出さない。
-- **今ある方式**：NIP-07、Nosskey、NIP-46（nostrconnect と bunker）、nsec（パスキー、NIP-49、保存しない。平文は許したときだけ）。残りは、`window.nostr` の提供（既定ではオフ）、公開用のビルドの順に足す。
+- **今ある方式**：NIP-07、Nosskey、NIP-46（nostrconnect と bunker）、nsec（パスキー、NIP-49、保存しない。平文は許したときだけ）。残りは公開用のビルド。
 
 ## 結論：`authService.ts` を移すか
 

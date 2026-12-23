@@ -72,6 +72,14 @@ describe("createKeytten", () => {
         expect(hosts()).toHaveLength(0);
     });
 
+    it("keeps a login made through core before the first restore", async () => {
+        const user = account();
+        const keytten = create();
+        await keytten.core.loginWithNsec(user.nsec, "none");
+        await expect(keytten.restore()).resolves.toEqual({ status: "restored", pubkey: user.pubkey });
+        await expect(keytten.getPublicKey()).resolves.toBe(user.pubkey);
+    });
+
     it("gives the same dialog to calls made while it is open", async () => {
         const keytten = create();
         const first = keytten.open();

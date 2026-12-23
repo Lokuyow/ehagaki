@@ -281,6 +281,37 @@ test("Nosskey asks above the login dialog, and again to sign after a reload @and
     await logout(page);
 });
 
+for (const when of ["before the page", "after the page"]) {
+    test(`window.nostr logs in with an extension that comes ${when} @android-chrome`, async ({ page }) => {
+        const user = createAccount();
+        await page.exposeFunction("__keyttenSign", (template: EventTemplate) => finalizeEvent(template, user.key));
+        await page.addInitScript(({ pubkey, delay }) => {
+            const page = window as unknown as { nostr: unknown; __keyttenSign(template: unknown): Promise<unknown> };
+            const inject = () => { page.nostr = { getPublicKey: async () => pubkey, signEvent: page.__keyttenSign, isExtension: true }; };
+            if (delay) setTimeout(inject, delay);
+            else inject();
+        }, { pubkey: user.pubkey, delay: when === "after the page" ? 800 : 0 });
+        await openPage(page, "?window-nostr");
+
+        type Nostr = { getPublicKey(): Promise<string>; signEvent(event: unknown): Promise<{ pubkey: string; content: string }> };
+        const call = page.evaluate(async () => {
+            const { nostr } = window as unknown as { nostr: Nostr };
+            const pubkey = await nostr.getPublicKey();
+            const event = await nostr.signEvent({ kind: 1, content: "from the page", tags: [], created_at: 1_700_000_000 });
+            return { pubkey, signer: event.pubkey, content: event.content };
+        });
+        await dialogOf(page).locator("[data-method=nip07]").click();
+        expect(await call).toEqual({ pubkey: user.pubkey, signer: user.pubkey, content: "from the page" });
+        await expectSignedIn(page, user.pubkey, "nip07");
+        expect(await page.evaluate(() => "isExtension" in (window as unknown as { nostr: object }).nostr)).toBe(false);
+
+        await reload(page, "restored");
+        expect(await page.evaluate(() => (window as unknown as { nostr: Nostr }).nostr.getPublicKey())).toBe(user.pubkey);
+        await expect(dialogOf(page)).toHaveCount(0);
+        await logout(page);
+    });
+}
+
 test("the keyboard can use and leave the dialog, which gives the focus back", async ({ page }) => {
     await openPage(page);
     await page.locator("#open").focus();
