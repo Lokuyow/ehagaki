@@ -16,6 +16,7 @@
     import PostHistoryRelatedEventCard from "./PostHistoryRelatedEventCard.svelte";
     import PostHistoryRepostPreview from "./PostHistoryRepostPreview.svelte";
     import QuotePreviewList from "./QuotePreviewList.svelte";
+    import { useProfileCardMetadata } from "../lib/hooks/useProfileCardMetadata.svelte";
     import { useEventQuotePreviews } from "../lib/hooks/useEventQuotePreviews.svelte";
     import {
         buildQuoteSourceRenderModel,
@@ -148,7 +149,8 @@
         inboundInteractionSave?: { revision: number; parentEventIds: string[] } | null;
         rxNostr?: RxNostr;
         relayConfig?: RelayConfig | null;
-        profileService?: Pick<RelayProfileService, "fetchProfileRealtime">;
+        profileService?: Pick<RelayProfileService, "fetchProfileRealtime">
+            & Partial<Pick<RelayProfileService, "fetchProfile">>;
         resolver?: ComposerTargetResolver;
         deletionChecker?: ComposerTargetDeletionChecker;
         relatedResolver?: PostHistoryRelatedTargetResolver;
@@ -191,6 +193,10 @@
     const profileTargetLabel = $derived(profileTarget
         ? profileMentionLabel(profileTarget.pubkey, profileMetadataCache.getReactiveEntry(profileTarget.pubkey)?.profile)
         : "");
+    const profileCard = useProfileCardMetadata({
+        getTarget: () => show ? profileTarget : null,
+        getProfileService: () => profileService,
+    });
 
     let repostResolver: ReturnType<typeof createPostHistoryRelatedTargetResolver> | undefined;
     function getRepostResolver() {
@@ -342,6 +348,7 @@
     });
     // A profile or channel is shown as a card. A channel uses its latest metadata (kind 41) once resolved.
     let metadataModel = $derived.by(() => {
+        if (profileTarget) return profileCard.model;
         if (!previewEvent || !isMetadataKind(previewEvent.kind)) return null;
         const channel = previewEvent.kind === 40 ? target?.channelContext : null;
         const model = buildPostContentRenderModel({
@@ -357,8 +364,8 @@
             pictureCacheEligible: target?.channelPictureCacheEligible ?? false } };
     });
     let rawPreviewContent = $derived.by(() => {
+        if (metadataModel) return metadataModel.metadata.about;
         if (!previewEvent || isComposerInteractionKind(previewEvent.kind)) return "";
-        if (metadataModel) return metadataModel.metadata?.about ?? "";
         const content = resolveEventContentBody(previewEvent.content, previewEvent.tags);
         // A resolved target shows its quotes as cards, so their URIs leave the text.
         return previewEvent === target?.event
@@ -368,11 +375,13 @@
     let collapsedContent = $derived(
         limitComposerTargetCollapsedContent(rawPreviewContent),
     );
+    // A public key has no event, so its card is identified by the key.
+    let previewKey = $derived(previewEvent?.id ?? profileTarget?.pubkey ?? "");
     let previewCollapsePosts = $derived.by(() =>
-        previewEvent && rawPreviewContent
+        previewKey && rawPreviewContent
             ? [
                   {
-                      eventId: previewEvent.id,
+                      eventId: previewKey,
                       content: collapsedContent.content,
                       forceCollapsible:
                           collapsedContent.exceedsRenderLimit,
@@ -519,7 +528,7 @@
             previewCollapse.shouldCollapsePost(previewCollapsePost),
     );
     let previewContentId = $derived(
-        previewEvent ? `composer-target-preview-content-${previewEvent.id}` : "",
+        previewKey ? `composer-target-preview-content-${previewKey}` : "",
     );
     let channelAbout = $derived.by(() => {
         const about = target?.channelContext?.about;
@@ -1025,7 +1034,6 @@
             }
             profileTarget = parsed.profile;
             phase = "ready";
-            untrack(() => { void profileMetadataCache.getCachedProfile(parsed.profile.pubkey).catch(() => undefined); });
             return;
         }
         if (parsed.status === "secret-key") {
@@ -1222,6 +1230,14 @@
 
         {#if profileTarget}
             {@const label = shortenProfileMentionLabel(profileTargetLabel)}
+            <section bind:this={targetPreviewElement} class="target-preview" aria-label={$_("composerTarget.preview")}>
+                <div class="target-preview-body">
+                    {@render targetContentPreview()}
+                    {#if profileCard.loading}
+                        <p class="profile-loading" role="status">{$_("composerTarget.profileLoading")}</p>
+                    {/if}
+                </div>
+            </section>
             <div class="composer-target-profile">
                 <span title={label === profileTargetLabel ? undefined : `@${profileTargetLabel}`}>@{label}</span>
                 <Button
@@ -1311,6 +1327,55 @@
 
         {#snippet targetQuoteCards()}
             {#if target}{@render quoteCards(target.event.id)}{/if}
+        {/snippet}
+
+        {#snippet targetContentPreview()}
+                <PostContentPreview
+                model={previewRenderModel}
+                loadSensitiveBody={previewEvent ? createSensitivePayloadBodyLoader({
+                    ownerPubkey: pubkeyHex,
+                    structure: previewEvent,
+                    relayHints: target?.relayHints,
+                    rxNostr,
+                    relayConfig,
+                }) : undefined}
+                contentWarningEventId={previewKey}
+                density="dialog"
+                emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
+                emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
+                {previewContentId}
+                contentClass="event-content"
+                collapsedContentClass="event-content-collapsed"
+                renderWhenEmpty={shouldCollapsePreviewText}
+                isTextCollapsed={previewRenderModel.hasRenderableText &&
+                    !isPreviewExpanded &&
+                    shouldCollapsePreviewText}
+                {previewCollapseAction}
+                previewCollapseEventId={previewKey}
+                onImageOpen={handleImageOpen}
+                afterContentAndMedia={target && previewEvent === target.event
+                    && hasQuoteCards(target.event.id) ? targetQuoteCards : undefined}
+            >
+                {#snippet betweenContentAndMedia()}
+                    {#if previewCollapsePost && shouldCollapsePreviewText}
+                        {#if !previewRenderModel.hasRenderableText}
+                            <span
+                                id={previewContentId}
+                                hidden
+                                aria-hidden="true"
+                            ></span>
+                        {/if}
+                        <PostPreviewToggleButton
+                            expanded={isPreviewExpanded}
+                            controls={previewContentId}
+                            onToggle={() =>
+                                previewCollapse.togglePostExpanded(
+                                    previewCollapsePost.eventId,
+                                )}
+                        />
+                    {/if}
+                {/snippet}
+                </PostContentPreview>
         {/snippet}
 
         {#snippet interactionAuthor()}
@@ -1460,52 +1525,7 @@
                     {#if [6, 7, 16].includes(previewEvent.kind)}
                         <p class="interaction-label">{$_(interactionLabelKey(previewEvent.kind))}</p>
                     {/if}
-                    <PostContentPreview
-                    model={previewRenderModel}
-                    loadSensitiveBody={createSensitivePayloadBodyLoader({
-                        ownerPubkey: pubkeyHex,
-                        structure: previewEvent,
-                        relayHints: target?.relayHints,
-                        rxNostr,
-                        relayConfig,
-                    })}
-                    contentWarningEventId={previewEvent.id}
-                    density="dialog"
-                    emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
-                    emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
-                    {previewContentId}
-                    contentClass="event-content"
-                    collapsedContentClass="event-content-collapsed"
-                    renderWhenEmpty={shouldCollapsePreviewText}
-                    isTextCollapsed={previewRenderModel.hasRenderableText &&
-                        !isPreviewExpanded &&
-                        shouldCollapsePreviewText}
-                    {previewCollapseAction}
-                    previewCollapseEventId={previewEvent.id}
-                    onImageOpen={handleImageOpen}
-                    afterContentAndMedia={target && previewEvent === target.event
-                        && hasQuoteCards(target.event.id) ? targetQuoteCards : undefined}
-                >
-                    {#snippet betweenContentAndMedia()}
-                        {#if previewCollapsePost && shouldCollapsePreviewText}
-                            {#if !previewRenderModel.hasRenderableText}
-                                <span
-                                    id={previewContentId}
-                                    hidden
-                                    aria-hidden="true"
-                                ></span>
-                            {/if}
-                            <PostPreviewToggleButton
-                                expanded={isPreviewExpanded}
-                                controls={previewContentId}
-                                onToggle={() =>
-                                    previewCollapse.togglePostExpanded(
-                                        previewCollapsePost.eventId,
-                                    )}
-                            />
-                        {/if}
-                    {/snippet}
-                    </PostContentPreview>
+                    {@render targetContentPreview()}
 
                     {#if deleteRequestState === "failed" && target}
                         <p class="delete-failed">
@@ -1658,6 +1678,8 @@
 </FloatingMessage>
 
 <style>
+    .profile-loading { margin: 0; color: var(--text-muted); font-size: 0.85rem; }
+
     .composer-target-profile {
         display: flex;
         align-items: center;
@@ -1731,6 +1753,7 @@
 
     .composer-target-content {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         gap: 10px;
         width: 100%;
     }

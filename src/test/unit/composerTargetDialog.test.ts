@@ -8,6 +8,8 @@ import {
 import { finalizeEvent, generateSecretKey, nip19 } from "nostr-tools";
 import { createPostHistoryRelatedTargetResolver } from "../../lib/postHistoryRelatedTargetResolver.svelte";
 import type { NostrEvent } from "../../lib/types";
+import { SvelteMap } from "svelte/reactivity";
+import { profileMetadataCache } from "../../lib/profileMetadataCache.svelte";
 import { signedZapReceipt } from "./fixtures/zapReceiptFixture";
 import { readable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -242,7 +244,7 @@ function signInteraction(kind: number, content: string, tags: string[][] = []): 
     return finalizeEvent({ kind, content, tags, created_at: 100 }, generateSecretKey());
 }
 
-function renderRelatedTarget(outer: NostrEvent, related: NostrEvent | null) {
+function renderRelatedTarget(outer: NostrEvent, related: NostrEvent | null, props: Record<string, unknown> = {}) {
     const target = { ...resolvedTarget(outer.kind), event: outer,
         authorProfile: { name: "Outer author", displayName: "", picture: "", npub: "", nprofile: "" } };
     const fetchEventById = vi.fn(() => ({ promise: Promise.resolve({ event: related, relayUrl: "wss://related.example/" }), cancel: vi.fn() }));
@@ -260,7 +262,7 @@ function renderRelatedTarget(outer: NostrEvent, related: NostrEvent | null) {
     const onApply = vi.fn(() => true);
     const onClose = vi.fn();
     const rendered = render(ComposerTargetDialog, { show: true, onClose, onApply,
-        rxNostr: {} as never, resolver: createResolver({ status: "resolved", target }), relatedResolver });
+        rxNostr: {} as never, resolver: createResolver({ status: "resolved", target }), relatedResolver, ...props });
     return { ...rendered, fetchEventById, onApply, onClose, relatedResolver };
 }
 
@@ -1063,6 +1065,66 @@ describe("ComposerTargetDialog", () => {
         await vi.runAllTicks();
         expect(screen.queryByRole("button", { name: "リプライ" }))
             .toBeNull();
+    });
+
+    it("公開鍵はプロフィールカードで表示し、自己紹介を取得する", async () => {
+        const pubkey = "6".repeat(64);
+        const entries = new SvelteMap<string, unknown>([[pubkey, { metadataRaw: null, staleAtMs: Number.MAX_SAFE_INTEGER,
+            profile: { name: "alice", displayName: "Alice", picture: "", nip05: null } }]]);
+        const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockImplementation((key) => (entries.get(key) ?? null) as never);
+        const cached = vi.spyOn(profileMetadataCache, "getCachedProfile").mockResolvedValue(null);
+        let finish!: () => void;
+        const fetchProfile = vi.fn((_pubkey: string, _force?: boolean, _signal?: AbortSignal, _relays?: string[]) =>
+            new Promise<null>((resolve) => { finish = () => resolve(null); }));
+        const onApplyMention = vi.fn(() => true);
+        const { onClose } = renderRelatedTarget(signInteraction(1, "unused"), null, { onApplyMention,
+            profileService: { fetchProfileRealtime: vi.fn(async () => null), fetchProfile } });
+        await fireEvent.input(screen.getByLabelText("Nostrイベント"),
+            { target: { value: nip19.nprofileEncode({ pubkey, relays: ["wss://hint.example/"] }) } });
+        await vi.advanceTimersByTimeAsync(0);
+        // The stored profile shows while its description is fetched.
+        const card = () => document.querySelector("[data-metadata-type=profile]")!;
+        expect(card().querySelector(".metadata-name")?.textContent).toBe("Alice");
+        expect(document.querySelector(".profile-loading")).toBeTruthy();
+        expect(fetchProfile).toHaveBeenCalledWith(pubkey, true, expect.any(AbortSignal), ["wss://hint.example/"]);
+
+        entries.set(pubkey, { ...(entries.get(pubkey) as object),
+            metadataRaw: JSON.stringify({ name: "alice", display_name: "Alice", about: "Hello from Alice" }) });
+        finish();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(card().querySelector(".event-content")?.textContent?.trim()).toBe("Hello from Alice");
+        expect(document.querySelector(".profile-loading")).toBeNull();
+        expect(fetchProfile).toHaveBeenCalledOnce();
+
+        await fireEvent.click(document.querySelector(".composer-target-mention-button")!);
+        expect(onApplyMention).toHaveBeenCalledWith(expect.objectContaining({ pubkey, label: "Alice" }));
+        expect(onClose).toHaveBeenCalled();
+        reactive.mockRestore(); cached.mockRestore();
+    });
+
+    it("プロフィールが見つからない公開鍵は短縮したnpubで表示し、入力を変えると取得を中止する", async () => {
+        const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockReturnValue(null);
+        const cached = vi.spyOn(profileMetadataCache, "getCachedProfile").mockResolvedValue(null);
+        const signals: AbortSignal[] = [];
+        const fetchProfile = vi.fn((_pubkey: string, _force?: boolean, signal?: AbortSignal) => {
+            signals.push(signal!);
+            return signals.length === 1 ? Promise.resolve(null) : new Promise<null>(() => undefined);
+        });
+        renderRelatedTarget(signInteraction(1, "unused"), null, { onApplyMention: vi.fn(() => true),
+            profileService: { fetchProfileRealtime: vi.fn(async () => null), fetchProfile } });
+        const input = screen.getByLabelText("Nostrイベント");
+        await fireEvent.input(input, { target: { value: nip19.npubEncode("6".repeat(64)) } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(document.querySelector(".metadata-name")?.textContent).toMatch(/^npub1/);
+        expect(document.querySelector(".profile-loading")).toBeNull();
+        await fireEvent.input(input, { target: { value: nip19.npubEncode("7".repeat(64)) } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(document.querySelector(".profile-loading")).toBeTruthy();
+        await fireEvent.input(input, { target: { value: "" } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(signals[1]!.aborted).toBe(true);
+        expect(document.querySelector(".event-metadata-card")).toBeNull();
+        reactive.mockRestore(); cached.mockRestore();
     });
 
     it("未対応形式とnsecを取得せず安全に拒否する", async () => {

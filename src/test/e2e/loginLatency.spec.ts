@@ -132,7 +132,7 @@ async function setup(page: Page, options: {
                 const name = mentionProfile ? 'alice' : eventKey === key ? 'Delayed profile' : 'Other profile';
                 const event = finalizeEvent({ kind, created_at: createdAt, tags: [],
                     content: JSON.stringify({ name, display_name: mentionProfile ? (options.mentionDisplayName ?? 'アリス Example') : name,
-                        ...(mentionProfile ? { nip05: 'alice@example.com' } : {}),
+                        ...(mentionProfile ? { nip05: 'alice@example.com', about: 'Alice introduces herself' } : {}),
                         picture: (eventKey === otherKey ? options.mentionPicture : undefined) ?? options.profilePicture ?? '' }) }, eventKey);
                 const matchesHint = !options.profileHint || socket.url().startsWith(options.profileHint);
                 const send = () => respond(subscription, !options.profileMissing && matchesHint ? event : undefined);
@@ -389,7 +389,7 @@ async function expectMentionAvatarInline(mention: Locator) {
     expect(atBox!.height).toBeLessThan(slotBox!.height * 1.5);
 }
 
-test('searches saved mentions and delivers a tagged post to the recipient notifications', async ({ page }) => {
+test('searches saved mentions and delivers a tagged post to the recipient notifications', async ({ page }, testInfo) => {
     const prefix = '寿'.repeat(23) + '👩🏽‍💻';
     const longName = prefix + '長い名前'.repeat(100);
     const shortLabel = `@${prefix}…`;
@@ -425,6 +425,17 @@ test('searches saved mentions and delivers a tagged post to the recipient notifi
         await page.getByRole('button', { name: '宛先を指定' }).click();
         const dialog = page.getByRole('dialog', { name: '宛先を指定' });
         await dialog.locator('input').fill(pointer);
+        const card = dialog.locator('[data-metadata-type="profile"]');
+        await expect(card.locator('.metadata-name')).toHaveText(longName);
+        await expect(card).toContainText('Alice introduces herself');
+        await expect(card).toContainText('alice@example.com');
+        // A very long name must not push the input, card or button out of the dialog.
+        const dialogBox = (await dialog.boundingBox())!;
+        for (const part of [dialog.locator('input'), card, dialog.locator('.composer-target-mention-button')]) {
+            const box = (await part.boundingBox())!;
+            expect(box.x + box.width).toBeLessThanOrEqual(dialogBox.x + dialogBox.width);
+        }
+        await page.screenshot({ path: testInfo.outputPath('npub-card.png') });
         const profile = dialog.locator('.composer-target-profile');
         await expect(profile.getByText(shortLabel, { exact: true })).toHaveAttribute('title', `@${longName}`);
         const mentionButton = profile.getByRole('button', { name: 'メンション', exact: true });
