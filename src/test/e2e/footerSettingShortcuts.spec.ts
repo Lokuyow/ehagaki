@@ -144,6 +144,31 @@ for (const slots of [
     });
 }
 
+test("shows image quality, history, and notifications by default for a new user at 360px", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 844 });
+    await page.addInitScript((pubkey) => {
+        localStorage.setItem("locale", "ja");
+        localStorage.setItem("nostr-accounts", JSON.stringify([{ pubkeyHex: pubkey, type: "nip07", addedAt: 1 }]));
+        localStorage.setItem("nostr-active-account", pubkey);
+        (window as any).nostr = {
+            getPublicKey: async () => pubkey,
+            signEvent: async (event: any) => ({ ...event, id: "22".repeat(32), sig: "33".repeat(64) }),
+        };
+    }, "22".repeat(32));
+    await enterApp(page);
+    const controls = page.locator(".footer-setting-controls button");
+    await expect(controls).toHaveCount(3);
+    await expect(controls.nth(0)).toHaveAccessibleName("画像品質: 中");
+    await expect(controls.nth(1)).toHaveClass(/post-history-btn/);
+    await expect(controls.nth(2)).toHaveClass(/notification-btn/);
+    const rects = await controls.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON()));
+    expect(rects[0].right).toBeLessThanOrEqual(rects[1].left);
+    expect(rects[1].right).toBeLessThanOrEqual(rects[2].left);
+    for (const rect of rects) expect(rect.width).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await page.locator(".footer-bar").screenshot({ path: test.info().outputPath("default-footer.png") });
+});
+
 test("keeps authenticated left, history, and right controls in order at 360px", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 844 });
     await page.addInitScript((pubkey) => {
