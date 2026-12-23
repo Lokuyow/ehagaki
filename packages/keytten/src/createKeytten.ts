@@ -9,16 +9,21 @@ import {
     type RestoreResult,
 } from "keytten-core/loginSession";
 import { Nip07AuthService } from "keytten-core/nip07AuthService";
+import { createBrowserClientKeyProtection } from "keytten-core/nip46/clientKeyProtection";
+import { NIP46_DEFAULT_NOSTRCONNECT_RELAYS } from "keytten-core/nip46/constants";
+import { sanitizeNip46NostrConnectRelays } from "keytten-core/nip46/relayUrls";
+import { Nip46Service } from "keytten-core/nip46Service";
 import { createInlineNip49Codec } from "keytten-core/nip49";
 import { createPasskeyUnlock } from "keytten-core/passkeyUnlock";
 import { detectLocale, getMessages, type KeyttenLocale } from "./i18n";
 import { createKeyttenNames } from "./names";
+import { createKeyttenNosskey, isNosskeySupported } from "./nosskey";
 import type { DialogHandle, LockedAccount } from "./ui/dialogTypes";
 
 export type { KeyttenLocale } from "./i18n";
 
 /** The login methods the dialog can offer. */
-export type KeyttenMethod = "nip07" | "nsec";
+export type KeyttenMethod = "nip07" | "nosskey" | "nip46" | "nsec";
 export type KeyttenTheme = "auto" | "light" | "dark";
 
 export interface KeyttenOptions {
@@ -32,6 +37,13 @@ export interface KeyttenOptions {
      * loses the saved logins.
      */
     storagePrefix?: string;
+    /**
+     * What to ask a remote signer (NIP-46) for, such as `"sign_event:1"`.
+     * Default: the public key only, so the signer asks about each signature.
+     */
+    permissions?: readonly string[];
+    /** The relays to meet a remote signer on: `wss://`, or `ws://` on this device. Default: a few public ones. */
+    relays?: readonly string[];
     /** Default: the browser's language. */
     locale?: KeyttenLocale;
     /** Default: `"auto"`, the system's setting. */
@@ -67,7 +79,7 @@ export interface Keytten {
     readonly core: LoginSession;
 }
 
-const METHODS: readonly KeyttenMethod[] = ["nip07", "nsec"];
+const METHODS: readonly KeyttenMethod[] = ["nip07", "nosskey", "nip46", "nsec"];
 
 /** Creates the login for a page. Call it in the browser, once per page. */
 export function createKeytten(options: KeyttenOptions): Keytten {
@@ -78,11 +90,27 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     if (unknown !== undefined) throw new TypeError(`createKeytten does not know the method "${unknown}"`);
     if (methods.length === 0) throw new TypeError("createKeytten needs at least one method");
 
+    const nostrConnectRelays = sanitizeNip46NostrConnectRelays([...options.relays ?? NIP46_DEFAULT_NOSTRCONNECT_RELAYS]);
+    if (nostrConnectRelays.length === 0) throw new TypeError("createKeytten needs at least one usable relay (wss://) in relays");
+
     const logger = options.logger ?? globalThis.console;
     const names = createKeyttenNames(options.storagePrefix);
     const locale = options.locale ?? detectLocale(navigator.language);
+    const messages = getMessages(locale);
+    const theme = options.theme ?? "auto";
 
     const nip07 = methods.includes("nip07") ? new Nip07AuthService(window, logger) : null;
+    const nosskey = methods.includes("nosskey") ? createKeyttenNosskey({ messages, locale, theme, logger }) : null;
+    const nip46 = methods.includes("nip46")
+        ? new Nip46Service({
+            clientMetadata: { name: appName, url: location.origin },
+            permissions: options.permissions,
+            // A saved session keeps the client key sealed with a key that stays in this browser.
+            clientKeyProtection: createBrowserClientKeyProtection(names.nip46ClientKeyProtection),
+            storageKeys: names.storageKeys,
+            logger,
+        })
+        : null;
     const passkeyUnlock = createPasskeyUnlock({
         credentials: navigator.credentials,
         crypto,
@@ -99,6 +127,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         logger,
         ...(methods.includes("nsec") ? { nsec: { nip49Codec: createInlineNip49Codec(), passkeyUnlock } } : {}),
         ...(nip07 ? { nip07: { service: nip07 } } : {}),
+        ...(nip46 ? { nip46 } : {}),
+        ...(nosskey ? { nosskey: nosskey.port } : {}),
         // The dialog has one account at a time.
         forgetPreviousAccount: true,
     });
@@ -164,14 +194,16 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             handle = mountDialog({
                 appName,
                 methods,
-                messages: getMessages(locale),
+                messages,
                 locale,
-                theme: options.theme ?? "auto",
+                theme,
                 allowPlainStorage: options.allowPlainStorage ?? false,
                 ready,
                 core,
                 hasSavedKey,
                 nip07,
+                nosskeySupported: isNosskeySupported(),
+                nostrConnectRelays,
                 isPasskeySupported: () => passkeyUnlock.isSupported(),
                 onFinish: current.finish,
             });
@@ -220,6 +252,9 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             opened?.finish({ ok: false, error: "cancelled" });
             destroyed = true;
             unsubscribe();
+            nosskey?.destroy();
+            // Closes the connection to the signer; the saved session stays.
+            void nip46?.disconnect();
         },
         core,
     };

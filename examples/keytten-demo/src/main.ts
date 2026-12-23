@@ -16,6 +16,9 @@ const keytten = createKeytten({
     locale: (query.get("locale") as KeyttenLocale | null) ?? undefined,
     theme: (query.get("theme") as KeyttenTheme | null) ?? undefined,
     allowPlainStorage: query.has("plain"),
+    permissions: ["sign_event:1"],
+    // `?relay=wss://…` meets a remote signer on that relay instead of the default ones.
+    relays: query.has("relay") ? query.getAll("relay") : undefined,
 });
 
 const status = element("status");

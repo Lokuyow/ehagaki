@@ -45,7 +45,9 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 | 名前 | 既定 | 内容 |
 | --- | --- | --- |
 | `appName` | （必須） | 画面とパスキーの管理画面に出す名前 |
-| `methods` | `["nip07", "nsec"]` | 出す方式と順番 |
+| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | 出す方式と順番。ブラウザー拡張機能、Nosskey、リモートサイナー、秘密鍵 |
+| `permissions` | 公開鍵だけ | リモートサイナーに先に求める許可。例：`["sign_event:1"]`。求めなかった署名は、そのつど署名アプリが確認する |
+| `relays` | 公開リレー数件 | リモートサイナーと待ち合わせるリレー（`wss://`） |
 | `storagePrefix` | `"keytten:"` | 保存する名前の接頭辞。同じオリジンに複数のクライアントを置くときは、それぞれ別にする。**あとで変えると、保存したログインが失われる** |
 | `locale` | ブラウザーの言語 | `"ja"` か `"en"` |
 | `theme` | `"auto"` | `"light"`、`"dark"`、OS に合わせる `"auto"` |
@@ -59,6 +61,12 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 - 保存できるアカウントは 1 つです。ほかの方法やアカウントでログインすると、前に保存した鍵は消えます。該当するときは、方式の一覧で先に知らせます。
 - 暗号化した nsec（ncryptsec）の入力には対応していません。
 - nsec でログインしている間は、鍵がページのメモリにあります。同じページで動くほかのスクリプトから守るものではありません。
+
+## リモートサイナーと Nosskey
+
+- リモートサイナーは、QR コードか、同じ端末の署名アプリを開くリンクでつなぎます。`bunker://` の URL も使えます。つないだあとの秘密は、このブラウザーだけにある鍵で暗号化して保存します。
+- Nosskey は、ログインのときだけでなく、署名のたびに nosskey.app の確認画面を出します。画面は keytten がページに置くので、使う側の準備は要りません。
+- Nosskey は、パスキー対応のブラウザーと https が要ります。使えないときは、方式の一覧に理由を出します。`http://localhost` では、ログインできても署名はできません（ブラウザーが iframe の中のパスキーを止めるため）。
 
 ## 見た目を変える
 
@@ -74,12 +82,16 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 
 使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（アイコンと枠の強調）、`-accent-soft`（アイコンの背景）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。
 
-CSP でスタイルを制限しているページでは、`style-src` に `'unsafe-inline'` が要ります（画面のスタイルを `<style>` で入れるため）。
+CSP を使うページでは、次の指定が要ります。
+
+- `style-src` に `'unsafe-inline'`（画面のスタイルを `<style>` で入れるため）
+- リモートサイナーを使うなら、`connect-src` に `wss:`（リレーは署名アプリの側が決めることもあるため）
+- Nosskey を使うなら、`frame-src` に `https://nosskey.app`
 
 ## 確かめていないこと
 
 - パスワードマネージャーの自動入力。Shadow DOM の中の入力欄に対応していないものがあります。
-- iOS Safari と、実際の拡張機能での動作。
+- iOS Safari と、実際の拡張機能、署名アプリ、nosskey.app での動作（テストでは偽物を使っています）。
 
 ## 開発
 
@@ -87,4 +99,4 @@ CSP でスタイルを制限しているページでは、`style-src` に `'unsa
 npm run dev:keytten-demo
 ```
 
-`http://localhost:5181/` で [デモ](../../examples/keytten-demo/) が開きます。`?theme=dark`、`?locale=en`、`?plain` を付けると設定を試せます。テストは `packages/keytten/test/` と `src/test/e2e/keytten.spec.ts` です。
+`http://localhost:5181/` で [デモ](../../examples/keytten-demo/) が開きます。`?theme=dark`、`?locale=en`、`?plain`、`?relay=wss://…` を付けると設定を試せます。テストは `packages/keytten/test/` と `src/test/e2e/keytten.spec.ts` です。

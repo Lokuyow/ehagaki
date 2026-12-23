@@ -10,12 +10,13 @@
         messages: Messages;
         /** False once the page was given time to get an extension and has none. */
         nip07Available: boolean;
+        nosskeySupported: boolean;
         /** The method whose login runs now. */
         running: KeyttenMethod | null;
         onSelect: (method: KeyttenMethod) => void;
     }
 
-    let { methods, messages, nip07Available, running, onSelect }: Props = $props();
+    let { methods, messages, nip07Available, nosskeySupported, running, onSelect }: Props = $props();
 
     interface Item {
         method: KeyttenMethod;
@@ -36,6 +37,24 @@
                         ? messages.nip07Waiting
                         : nip07Available ? messages.nip07Description : messages.nip07Missing,
                     available: nip07Available,
+                };
+            case "nosskey":
+                return {
+                    method,
+                    icon: "passkey",
+                    title: messages.nosskeyTitle,
+                    description: running === "nosskey"
+                        ? messages.nosskeyWaiting
+                        : nosskeySupported ? messages.nosskeyDescription : messages.errorNosskeyUnavailable,
+                    available: nosskeySupported,
+                };
+            case "nip46":
+                return {
+                    method,
+                    icon: "remote",
+                    title: messages.nip46Title,
+                    description: messages.nip46Description,
+                    available: true,
                 };
             case "nsec":
                 return {
