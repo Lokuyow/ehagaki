@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Login dialog for Nostr clients, built on keytten-core.",
-  "keywords": ["nostr", "login", "signer", "nip-07", "nip-49", "passkey"],
+  "keywords": ["nostr", "login", "signer", "nip-07", "nip-46", "nip-49", "passkey", "nosskey"],
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -13,9 +13,12 @@
   "dependencies": {
     "keytten-core": "*",
     "nip07-awaiter": "^1.1.0",
-    "nostr-tools": "^2.25.2"
+    "nosskey-iframe": "^0.2.1",
+    "nostr-tools": "^2.25.2",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
+    "@types/qrcode": "^1.5.6",
     "svelte": "^5.57.2"
   }
 }

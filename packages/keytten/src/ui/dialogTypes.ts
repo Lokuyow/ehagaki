@@ -22,6 +22,9 @@ export interface DialogProps {
     /** Whether this device keeps a secret key that another login would remove. */
     hasSavedKey: () => boolean;
     nip07: Pick<Nip07AuthService, "isAvailable" | "waitForExtension"> | null;
+    nosskeySupported: boolean;
+    /** The relays offered in a nostrconnect:// URI. */
+    nostrConnectRelays: readonly string[];
     isPasskeySupported: () => Promise<boolean>;
     /** Called once, with the login's result or `cancelled` when the user closes the dialog. */
     onFinish: (result: LoginResult) => void;

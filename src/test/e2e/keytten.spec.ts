@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19, type EventTemplate } from "nostr-tools";
 import { build } from "vite";
+import { routeNosskey, routeRelayWithSigner } from "./remoteSignerRoutes";
 
 // The demo page in examples/keytten-demo, built as a client would build it.
 // Generate disposable credentials per test and keep them out of traces and
@@ -12,6 +13,7 @@ import { build } from "vite";
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
 const PASSWORD = "correct horse battery";
+const RELAY = "wss://relay.keytten.test/";
 const PREFIX = "keytten-demo:";
 const CONTENT_TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 
@@ -196,6 +198,89 @@ test("an extension that appears late logs in, signs and comes back after a reloa
     await logout(page);
 });
 
+test("a signer that answers the QR code's URI logs in, signs and comes back after a reload @android-chrome", async ({ page }) => {
+    test.setTimeout(90_000);
+    const user = createAccount();
+    const signer = await routeRelayWithSigner(page, user, RELAY);
+    await openPage(page, `?relay=${encodeURIComponent(RELAY)}`);
+    const dialog = await openDialog(page);
+    await dialog.locator("[data-method=nip46]").click();
+    await expect(dialog.getByRole("img")).toBeVisible({ timeout: 15_000 });
+    const uri = await dialog.locator("a.primary").getAttribute("href");
+    const { searchParams } = new URL(uri!);
+    expect(searchParams.getAll("relay")).toEqual([RELAY]);
+    expect(searchParams.get("perms")).toBe("get_public_key,sign_event:1");
+    await signer.acceptNostrConnect(uri!);
+    await expectSignedIn(page, user.pubkey, "nip46");
+    expect(signer.methods).toContain("sign_event");
+    const saved = await page.evaluate((key) => localStorage.getItem(key), `${PREFIX}nip46-session-${user.pubkey}`);
+    expect(JSON.parse(saved!)).not.toHaveProperty("clientSecretKeyHex");
+
+    await reload(page, "restored");
+    await expectSignedIn(page, user.pubkey, "nip46");
+    await logout(page);
+});
+
+test("a bunker URL logs in, after the QR code was left", async ({ page }) => {
+    test.setTimeout(90_000);
+    const user = createAccount();
+    const signer = await routeRelayWithSigner(page, user, RELAY);
+    await openPage(page, `?relay=${encodeURIComponent(RELAY)}`);
+    const dialog = await openDialog(page);
+    await dialog.locator("[data-method=nip46]").click();
+    await expect(dialog.locator("a.primary")).toBeVisible({ timeout: 15_000 });
+    await dialog.locator("[data-way=bunker]").click();
+    await expect(dialog.locator("input[name=bunker]")).toBeFocused();
+    await setValue(dialog.locator("input[name=bunker]"), signer.bunkerUrl);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, user.pubkey, "nip46");
+    await logout(page);
+});
+
+test("Nosskey asks above the login dialog, and again to sign after a reload @android-chrome", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "Nosskey needs WebAuthn in the page.");
+    const user = createAccount();
+    const nosskey = await routeNosskey(page, user, origin);
+    await openPage(page);
+    const approval = page.locator("[data-keytten] dialog", { has: page.locator(".frame") });
+    const frame = approval.frameLocator("iframe");
+    const login = page.locator("[data-keytten] dialog", { has: page.locator("[data-method]") });
+    await page.locator("#open").click();
+    expect(nosskey.frames).toBe(0);
+
+    await login.locator("[data-method=nosskey]").click();
+    await frame.locator("#decline").click();
+    await expect(login.getByRole("alert")).toHaveText("Nosskey で拒否されました");
+    await expect(approval).toBeHidden();
+
+    // Dismissing the request leaves the login dialog as it was.
+    await login.locator("[data-method=nosskey]").click();
+    await expect(approval).toBeVisible();
+    await approval.locator("button").click();
+    await expect(approval).toBeHidden();
+    await expect(login.locator("[data-method=nosskey]")).toBeEnabled();
+    await expect(login.getByRole("alert")).toHaveText("");
+
+    await login.locator("[data-method=nosskey]").click();
+    await frame.locator("#approve").click();
+    await expect(page.locator("#status")).toHaveAttribute("data-method", "nosskey");
+    await expect(login).toHaveCount(0);
+    await expect(approval).toBeHidden();
+
+    await reload(page, "restored");
+    const before = nosskey.frames;
+    for (let count = 0; count < 2; count++) {
+        await page.locator("#event").evaluate((element) => { element.textContent = ""; });
+        await page.locator("#sign").click();
+        await frame.locator("#approve").click();
+        await expect(page.locator("#event")).toHaveText(/^[0-9a-f]{64}$/);
+        await expect(approval).toBeHidden();
+    }
+    // The frame stays where it is between requests.
+    expect(nosskey.frames).toBe(before + 1);
+    await logout(page);
+});
+
 test("the keyboard can use and leave the dialog, which gives the focus back", async ({ page }) => {
     await openPage(page);
     await page.locator("#open").focus();
@@ -233,6 +318,14 @@ for (const width of [280, 320, 360]) {
         await dialog.locator("[data-method=nsec]").click();
         await dialog.locator("input[value=encrypted]").check();
         await expectFits();
+        await dialog.locator("header button").first().click();
+        await dialog.locator("[data-method=nip46]").click();
+        await expectFits();
+        await dialog.locator("[data-way=bunker]").click();
+        await expectFits();
+        await dialog.locator("header button").first().click();
+        await dialog.locator("[data-method=nsec]").click();
+        await dialog.locator("input[value=encrypted]").check();
         // The last control can still be reached by scrolling inside the dialog.
         await dialog.locator("button.primary").scrollIntoViewIfNeeded();
         await expect(dialog.locator("button.primary")).toBeInViewport();

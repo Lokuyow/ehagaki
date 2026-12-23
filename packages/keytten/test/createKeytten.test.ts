@@ -1,3 +1,4 @@
+import type { LoginResult } from "keytten-core/loginSession";
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type EventTemplate } from "nostr-tools";
 import { nsecEncode } from "nostr-tools/nip19";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,6 +60,8 @@ describe("createKeytten", () => {
         expect(() => create({ methods: [] })).toThrow(TypeError);
         expect(() => create({ methods: ["other" as "nsec"] })).toThrow(TypeError);
         expect(() => create({ storagePrefix: "" })).toThrow(TypeError);
+        expect(() => create({ relays: ["ws://relay.example.com"] })).toThrow(TypeError);
+        expect(() => create({ methods: ["nip46"], permissions: ["sign_event:1,sign_event:3"] })).toThrow(TypeError);
     });
 
     it("restores without showing anything, and only once", async () => {
@@ -280,6 +283,68 @@ describe("createKeytten", () => {
         (await find("button.secondary")).click();
         await find(".notice");
         locked.close();
+    });
+
+    it("offers every method by default, and says why Nosskey cannot be used", async () => {
+        const keytten = create({ methods: undefined });
+        void keytten.open();
+        await find("[data-method=nsec]");
+        const buttons = [...hosts()[0].shadowRoot!.querySelectorAll<HTMLButtonElement>("[data-method]")];
+        expect(buttons.map((button) => button.dataset.method)).toEqual(["nip07", "nosskey", "nip46", "nsec"]);
+        // jsdom has no passkeys.
+        expect(buttons[1].disabled).toBe(true);
+        expect(buttons[1].textContent).toContain("secure connection");
+        keytten.close();
+    });
+
+    it("shows the signer's URI, and stops waiting when it is left", async () => {
+        const keytten = create({ methods: ["nip46"] });
+        const uri = "nostrconnect://test?secret=once";
+        const waits: ((result: LoginResult) => void)[] = [];
+        const start = vi.spyOn(keytten.core, "startNostrConnect").mockImplementation(async () => ({
+            uri,
+            completion: new Promise<LoginResult>((resolve) => { waits.push(resolve); }),
+            cancel: async () => {},
+        }));
+        const cancel = vi.spyOn(keytten.core, "cancelNostrConnect");
+        const opened = keytten.open();
+        (await find("[data-method=nip46]")).click();
+        expect((await find("a.primary")).getAttribute("href")).toBe(uri);
+        await find("svg[role=img]");
+        expect(start.mock.calls[0][0].length).toBeGreaterThan(0);
+
+        // A failed wait can be started again.
+        waits[0]({ ok: false, error: "Nostr Connect timed out before the remote signer connected" });
+        expect((await find(".error")).textContent).toContain("did not answer");
+        (await find("button.primary")).click();
+        await find("a.primary");
+        expect(start).toHaveBeenCalledTimes(2);
+
+        expect(cancel).not.toHaveBeenCalled();
+        (await find("[data-way=bunker]")).click();
+        await find("input[name=bunker]");
+        expect(cancel).toHaveBeenCalledOnce();
+
+        (await find("[data-way=code]")).click();
+        await find("a.primary");
+        waits[2]({ ok: true, pubkey: "ab".repeat(32) });
+        await expect(opened).resolves.toEqual({ ok: true, pubkey: "ab".repeat(32) });
+    });
+
+    it("explains a bunker URL that cannot be used", async () => {
+        const keytten = create({ methods: ["nip46"] });
+        void keytten.open();
+        (await find("[data-method=nip46]")).click();
+        (await find("[data-way=bunker]")).click();
+        await find("input[name=bunker]");
+        const errorAfterSubmit = async (expected: string) => {
+            (await find("button.primary")).click();
+            await vi.waitFor(async () => expect((await find(".error")).textContent).toContain(expected), 5_000);
+        };
+        await errorAfterSubmit("Enter a bunker URL");
+        await type("input[name=bunker]", "https://example.com");
+        await errorAfterSubmit("not a valid bunker URL");
+        keytten.close();
     });
 
     it("stops after destroy and keeps the saved login", async () => {

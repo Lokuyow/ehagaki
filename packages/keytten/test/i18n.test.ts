@@ -1,4 +1,5 @@
 import type { Nip07AuthError } from "keytten-core/nip07Types";
+import { NIP46_ERROR_MESSAGES } from "keytten-core/nip46ErrorMessages";
 import type { Nip49ErrorCode } from "keytten-core/nip49";
 import type { PasskeyUnlockErrorCode } from "keytten-core/passkeyUnlock";
 import { describe, expect, it } from "vitest";
@@ -31,6 +32,20 @@ describe.each(["ja", "en"] as const)("%s messages", (locale) => {
         const message = errorMessage(messages, code);
         expect(message).not.toBe(messages.errorUnknown);
         expect(message).not.toMatch(/[{}]/);
+    });
+
+    it.each(Object.entries(NIP46_ERROR_MESSAGES))("explain the NIP-46 failure %s", (_name, error) => {
+        const message = errorMessage(messages, error, "nip46");
+        expect(message).not.toBe(messages.errorUnknown);
+        expect(message).not.toContain(error);
+    });
+
+    it("tell methods with the same code apart", () => {
+        expect(errorMessage(messages, "Relay connection failed: wss://a.test: refused", "nip46")).toBe(messages.errorRelayConnection);
+        expect(errorMessage(messages, "<b>from the signer</b>", "nip46")).toBe(messages.errorSigner);
+        expect(errorMessage(messages, "identity_mismatch", "nosskey")).toBe(messages.errorNosskeyFailed);
+        expect(errorMessage(messages, "identity_mismatch")).toBe(messages.errorStoredKey);
+        expect(errorMessage(messages, "toString", "nosskey")).toBe(messages.errorUnknown);
     });
 
     it.each(["something_new", "toString", "__proto__"])("do not show the unknown code %s", (code) => {

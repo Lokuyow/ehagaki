@@ -10,6 +10,11 @@ describe("createKeyttenNames", () => {
         const names = createKeyttenNames();
         expect(names.session).toBe("keytten:session");
         expect(names.passkeyHkdfInfo).toBe("keytten:passkey-unlock:v1");
+        expect(names.nip46ClientKeyProtection).toEqual({
+            databaseName: "keytten:device-keys",
+            additionalData: "keytten:nip46-client-key:v1",
+        });
+        expect(names.storageKeys.nip46Session(PUBKEY)).toBe(`keytten:nip46-session-${PUBKEY}`);
         expect(names.storageKeys.secretKey(PUBKEY)).toBe(`keytten:secret-key-${PUBKEY}`);
         expect(names.storageKeys.passkeyUnlock(PUBKEY)).toBe(`keytten:secret-key-passkey-${PUBKEY}`);
     });
@@ -18,6 +23,7 @@ describe("createKeyttenNames", () => {
         const names = createKeyttenNames("mine:");
         expect(names.session).toBe("mine:session");
         expect(names.passkeyHkdfInfo).toBe("mine:passkey-unlock:v1");
+        expect(names.nip46ClientKeyProtection.databaseName).toBe("mine:device-keys");
         expect(names.storageKeys.prefix).toBe("mine:");
     });
 

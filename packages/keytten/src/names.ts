@@ -1,3 +1,4 @@
+import type { ClientKeyProtectionNames } from "keytten-core/nip46/clientKeyProtection";
 import { createLoginStorageKeys, type LoginStorageKeys } from "keytten-core/storageKeys";
 
 export const DEFAULT_STORAGE_PREFIX = "keytten:";
@@ -8,6 +9,8 @@ export interface KeyttenNames {
     session: string;
     /** The HKDF info that a passkey's wrapping key is derived with. */
     passkeyHkdfInfo: string;
+    /** Where the key that seals a saved NIP-46 client key is kept, and what it is bound to. */
+    nip46ClientKeyProtection: ClientKeyProtectionNames;
 }
 
 /**
@@ -21,5 +24,9 @@ export function createKeyttenNames(prefix: string = DEFAULT_STORAGE_PREFIX): Key
         storageKeys: createLoginStorageKeys(prefix),
         session: `${prefix}session`,
         passkeyHkdfInfo: `${prefix}passkey-unlock:v1`,
+        nip46ClientKeyProtection: {
+            databaseName: `${prefix}device-keys`,
+            additionalData: `${prefix}nip46-client-key:v1`,
+        },
     };
 }
