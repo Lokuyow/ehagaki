@@ -209,7 +209,7 @@ test("a signer that answers the QR code's URI logs in, signs and comes back afte
     const uri = await dialog.locator("a.primary").getAttribute("href");
     const { searchParams } = new URL(uri!);
     expect(searchParams.getAll("relay")).toEqual([RELAY]);
-    expect(searchParams.get("perms")).toBe("sign_event:1");
+    expect(searchParams.get("perms")).toBe("get_public_key,sign_event:1");
     await signer.acceptNostrConnect(uri!);
     await expectSignedIn(page, user.pubkey, "nip46");
     expect(signer.methods).toContain("sign_event");

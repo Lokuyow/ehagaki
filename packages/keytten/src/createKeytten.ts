@@ -38,8 +38,8 @@ export interface KeyttenOptions {
      */
     storagePrefix?: string;
     /**
-     * What to ask a remote signer (NIP-46) for, such as `"sign_event:1"`.
-     * Default: the public key only, so the signer asks about each signature.
+     * What to ask a remote signer (NIP-46) for besides the public key, such as
+     * `"sign_event:1"`. Default: nothing, so the signer asks about each signature.
      */
     permissions?: readonly string[];
     /** The relays to meet a remote signer on: `wss://`, or `ws://` on this device. Default: a few public ones. */
@@ -104,7 +104,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     const nip46 = methods.includes("nip46")
         ? new Nip46Service({
             clientMetadata: { name: appName, url: location.origin },
-            permissions: options.permissions,
+            // Every login reads the public key, so a client cannot leave it out.
+            permissions: ["get_public_key", ...options.permissions ?? []],
             // A saved session keeps the client key sealed with a key that stays in this browser.
             clientKeyProtection: createBrowserClientKeyProtection(names.nip46ClientKeyProtection),
             storageKeys: names.storageKeys,
