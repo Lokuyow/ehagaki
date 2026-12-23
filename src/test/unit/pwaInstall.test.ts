@@ -163,6 +163,20 @@ describe('PWA のインストールボタン', () => {
         expect(isUsable()).toBe(true);
     });
 
+    it('古い画面の取り消しは、後から開いた画面の状態を変えない', async () => {
+        const first = dispatchInstallPrompt();
+        await openSettings();
+        await fireEvent.click(installButton()!);
+        const second = dispatchInstallPrompt();
+        await tick();
+        await fireEvent.click(installButton()!);
+        first.choose('dismissed');
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(pwaInstallStore.promptState).toBe('open');
+        second.choose('dismissed');
+        await vi.waitFor(() => expect(pwaInstallStore.promptState).toBe('unavailable'));
+    });
+
     it('インストール画面を開けなくても、エラーを外へ出さない', async () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
         const { event } = dispatchInstallPrompt();
@@ -182,12 +196,18 @@ describe('PWA のインストールボタン', () => {
         otherTab.close();
     });
 
-    it('このタブでインストールしたら、ほかのタブへ知らせる', async () => {
+    it.each([
+        ['ボタンが出ているとき', true],
+        ['ボタンが出ていないとき', false],
+    ])('このタブでインストールしたら、ほかのタブへ知らせる（%s）', async (_name, prompted) => {
+        if (prompted) dispatchInstallPrompt();
+        await openSettings();
         const otherTab = new BroadcastChannel('ehagaki-pwa-install');
         const received = vi.fn();
         otherTab.onmessage = received;
         window.dispatchEvent(new Event('appinstalled'));
         await vi.waitFor(() => expect(received).toHaveBeenCalledOnce());
+        expect(installButton()).toBeNull();
         otherTab.close();
     });
 

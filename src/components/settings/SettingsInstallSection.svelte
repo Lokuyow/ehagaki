@@ -38,7 +38,8 @@
                 <h3 id="pwa-install-title" class="install-title">
                     {$_("settingsDialog.install_title")}
                 </h3>
-                <p id="pwa-install-description" class="install-description">
+                <!-- 取り消したあとの案内を読み上げるため、role="status" にしている -->
+                <p id="pwa-install-description" class="install-description" role="status">
                     {pwaInstallStore.mode === "ios-guide"
                         ? $_("settingsDialog.install_ios_description")
                         : pwaInstallStore.promptState === "unavailable"
@@ -158,7 +159,8 @@
     /* 押したあとにフォーカスを失わないよう、disabled ではなく aria-disabled にしている */
     :global(.settings-dialog button.install-btn[aria-disabled="true"]) {
         opacity: 0.5;
-        cursor: default;
+        pointer-events: none;
+        scale: 1;
     }
 
     /* スマートフォンの幅では、文を細く折り返さずにボタンを次の行いっぱいに置く */

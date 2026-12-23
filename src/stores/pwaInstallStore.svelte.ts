@@ -23,6 +23,8 @@ export type PwaInstallPromptState = "ready" | "open" | "unavailable";
 
 // 1 つのイベントで開けるのは 1 回だけなので、開いたら手放す
 let installPrompt: BeforeInstallPromptEvent | null = null;
+/** いま開いているインストール画面のイベント。後から開いた画面の状態を上書きしないために持つ */
+let openPrompt: BeforeInstallPromptEvent | null = null;
 let promptState = $state<PwaInstallPromptState | null>(null);
 let installed = $state(false);
 
@@ -59,6 +61,7 @@ export function markPwaInstalled(): void {
 
 export function resetPwaInstallStateForTests(): void {
     installPrompt = null;
+    openPrompt = null;
     promptState = null;
     installed = false;
 }
@@ -68,6 +71,7 @@ export async function requestPwaInstall(): Promise<void> {
     const event = installPrompt;
     if (!event) return;
     installPrompt = null;
+    openPrompt = event;
     promptState = "open";
     try {
         await event.prompt();
@@ -80,5 +84,5 @@ export async function requestPwaInstall(): Promise<void> {
         console.warn("Failed to open the PWA install prompt:", error);
     }
     // 待つ間に新しいイベントかインストール完了が届いていれば、そちらに従う
-    if (promptState === "open") promptState = "unavailable";
+    if (promptState === "open" && openPrompt === event) promptState = "unavailable";
 }
