@@ -700,7 +700,7 @@
     "install_description": "Open it straight from its icon",
     "install_ios_description": "Open it from an icon on your Home Screen",
     "install": "Install",
-    "install_unavailable": "You can also install it from the browser menu",
+    "install_unavailable": "You can install it from the browser menu",
     "install_ios_show_steps": "Show steps",
     "install_ios_step_share": "Tap Share in your browser",
     "install_ios_step_share_note": "If you don't see it, tap “…” or “≡” by the address bar and choose Share.",

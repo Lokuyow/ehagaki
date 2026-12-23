@@ -700,7 +700,7 @@
     "install_description": "アイコンから直接開けます",
     "install_ios_description": "ホーム画面のアイコンから開けます",
     "install": "インストール",
-    "install_unavailable": "ブラウザのメニューからもインストールできます",
+    "install_unavailable": "ブラウザのメニューからインストールできます",
     "install_ios_show_steps": "手順を見る",
     "install_ios_step_share": "ブラウザの共有ボタンをタップ",
     "install_ios_step_share_note": "見当たらないときは、アドレスバーの横の「…」や「≡」から「共有」を選びます。",
