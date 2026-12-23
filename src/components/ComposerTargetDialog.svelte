@@ -2090,7 +2090,7 @@
 
     :global(.target-preview .post-icon) {
         --icon-size: 20px;
-        mask-image: url("/icons/forum_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
+        mask-image: url("/icons/forum_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
 </style>
