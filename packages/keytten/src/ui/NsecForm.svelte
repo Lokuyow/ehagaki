@@ -8,6 +8,7 @@
     import { errorMessage, format, type Messages } from "../i18n";
     import { afterPaint } from "./afterPaint";
     import { focusFirst } from "./focusFirst";
+    import Icon from "./Icon.svelte";
 
     interface Props {
         core: LoginSession;
@@ -81,21 +82,26 @@
 </script>
 
 <form class="form" novalidate onsubmit={submit}>
-    <label class="field">
-        <span>{messages.nsecLabel}</span>
+    <div class="field secret">
+        <!-- The dialog's title says what goes in here. -->
         <input
             name="nsec"
             type={inputType}
+            placeholder="nsec1…"
             bind:value={nsec}
             autocomplete="off"
             autocapitalize="none"
             spellcheck="false"
+            aria-labelledby="title"
             aria-invalid={nsecError}
             aria-describedby={error ? "error" : undefined}
             readonly={busy}
             {@attach focusFirst}
         />
-    </label>
+        <button class="icon-button" type="button" aria-label={messages.showSecret} aria-pressed={showSecret} onclick={() => { showSecret = !showSecret; }}>
+            <Icon name={showSecret ? "eyeOff" : "eye"} />
+        </button>
+    </div>
 
     <fieldset disabled={busy}>
         <legend>{messages.storageLabel}</legend>
@@ -129,11 +135,6 @@
         </label>
     {/if}
 
-    <label class="show">
-        <input type="checkbox" bind:checked={showSecret} />
-        <span>{messages.showSecret}</span>
-    </label>
-
     <p class="error" id="error" role="alert">{error ? errorMessage(messages, error) : ""}</p>
 
     <button class="primary" type="submit" disabled={busy} aria-busy={busy}>
@@ -142,24 +143,35 @@
 </form>
 
 <style>
+    .secret {
+        position: relative;
+    }
+
+    .secret input {
+        padding-inline-end: 48px;
+    }
+
+    .secret button {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: 0;
+    }
+
     fieldset {
         display: grid;
-        gap: 2px;
         min-width: 0;
         margin: 0;
-        padding: 8px 12px;
-        border: 1px solid var(--line);
-        border-radius: var(--radius);
+        padding: 0;
+        border: 0;
     }
 
     legend {
-        padding: 0 4px;
+        padding: 0 0 4px;
         font-size: 0.875rem;
         font-weight: 600;
     }
 
-    .choice,
-    .show {
+    .choice {
         display: flex;
         align-items: flex-start;
         gap: 8px;
@@ -167,23 +179,12 @@
         cursor: pointer;
     }
 
-    .choice input,
-    .show input {
+    .choice input {
         flex: none;
         width: 18px;
         height: 18px;
         margin: 3px 0 0;
         accent-color: var(--accent);
-    }
-
-    .show {
-        justify-self: start;
-        padding: 0;
-        font-size: 0.875rem;
-    }
-
-    .show input {
-        margin-top: 1px;
     }
 
     small {

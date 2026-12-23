@@ -22,7 +22,8 @@
         method: KeyttenMethod;
         icon: IconName;
         title: string;
-        description: string;
+        /** What it waits for, or why it cannot be used. */
+        note: string;
         available: boolean;
     }
 
@@ -33,9 +34,9 @@
                     method,
                     icon: "extension",
                     title: messages.nip07Title,
-                    description: running === "nip07"
+                    note: running === "nip07"
                         ? messages.nip07Waiting
-                        : nip07Available ? messages.nip07Description : messages.nip07Missing,
+                        : nip07Available ? "" : messages.nip07Missing,
                     available: nip07Available,
                 };
             case "nosskey":
@@ -43,9 +44,9 @@
                     method,
                     icon: "passkey",
                     title: messages.nosskeyTitle,
-                    description: running === "nosskey"
+                    note: running === "nosskey"
                         ? messages.nosskeyWaiting
-                        : nosskeySupported ? messages.nosskeyDescription : messages.errorNosskeyUnavailable,
+                        : nosskeySupported ? "" : messages.errorNosskeyUnavailable,
                     available: nosskeySupported,
                 };
             case "nip46":
@@ -53,7 +54,7 @@
                     method,
                     icon: "remote",
                     title: messages.nip46Title,
-                    description: messages.nip46Description,
+                    note: "",
                     available: true,
                 };
             case "nsec":
@@ -61,7 +62,7 @@
                     method,
                     icon: "key",
                     title: messages.nsecTitle,
-                    description: messages.nsecDescription,
+                    note: "",
                     available: true,
                 };
         }
@@ -74,19 +75,17 @@
             <button
                 type="button"
                 data-method={item.method}
-                class={{ unavailable: !item.available }}
                 disabled={!item.available || running !== null}
                 aria-busy={running === item.method}
                 onclick={() => onSelect(item.method)}
             >
-                <span class="tile"><Icon name={item.icon} /></span>
+                <Icon name={item.icon} />
                 <span class="text">
-                    <span class="title">{item.title}</span>
-                    <span class="description">{item.description}</span>
+                    {item.title}
+                    {#if item.note}
+                        <small>{item.note}</small>
+                    {/if}
                 </span>
-                {#if item.available}
-                    <span class="arrow"><Icon name="next" /></span>
-                {/if}
             </button>
         </li>
     {/each}
@@ -95,7 +94,7 @@
 <style>
     ul {
         display: grid;
-        gap: 10px;
+        gap: 8px;
         margin: 0;
         padding: 0;
         list-style: none;
@@ -106,74 +105,37 @@
         align-items: center;
         gap: 12px;
         width: 100%;
-        min-height: 68px;
-        padding: 10px 12px;
+        min-height: 48px;
+        padding: 8px 12px;
         color: var(--text);
         font: inherit;
         text-align: start;
-        background: var(--surface-raised);
+        background: none;
         border: 1px solid var(--line);
         border-radius: var(--radius);
         cursor: pointer;
-        transition: border-color 0.15s, background-color 0.15s;
     }
 
     button:disabled {
-        cursor: default;
-    }
-
-    button.unavailable {
-        background: none;
-        border-style: dashed;
-    }
-
-    .tile {
-        flex: none;
-        display: grid;
-        place-items: center;
-        width: 44px;
-        height: 44px;
-        color: var(--accent-text);
-        background: var(--accent-soft);
-        border-radius: var(--radius);
-    }
-
-    .unavailable .tile {
         color: var(--text-soft);
-        background: var(--surface-raised);
+        cursor: default;
     }
 
     .text {
         flex: 1;
-        display: grid;
-        gap: 2px;
         min-width: 0;
         overflow-wrap: anywhere;
     }
 
-    .title {
-        font-weight: 600;
-    }
-
-    .description {
+    small {
+        display: block;
         color: var(--text-soft);
-        font-size: 0.875rem;
-    }
-
-    .arrow {
-        flex: none;
-        color: var(--text-soft);
-        --icon-size: 20px;
-    }
-
-    .unavailable .title {
-        color: var(--text-soft);
+        font-size: 0.8125rem;
     }
 
     @media (hover: hover) {
         button:hover:not(:disabled) {
-            background: var(--accent-soft);
-            border-color: var(--accent);
+            background: var(--surface-raised);
         }
     }
 </style>

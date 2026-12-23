@@ -301,7 +301,7 @@ describe("createKeytten", () => {
 
         const locked = create();
         void locked.open();
-        (await find("button.secondary")).click();
+        (await find("button.link")).click();
         await find(".notice");
         locked.close();
     });

@@ -3,7 +3,7 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import type { KeyttenMethod } from "../createKeytten";
-    import { errorMessage, format } from "../i18n";
+    import { errorMessage } from "../i18n";
     import type { DialogProps, LockedAccount } from "./dialogTypes";
     import DialogShell from "./DialogShell.svelte";
     import Icon from "./Icon.svelte";
@@ -13,7 +13,7 @@
     import UnlockForm from "./UnlockForm.svelte";
 
     let {
-        appName, methods, messages, locale, theme, allowPlainStorage,
+        methods, messages, locale, theme, allowPlainStorage,
         ready, core, hasSavedKey, nip07, nosskeySupported, nostrConnectRelays, isPasskeySupported, onFinish,
     }: DialogProps = $props();
 
@@ -106,7 +106,6 @@
     {#if view === "restoring"}
         <p role="status">{messages.restoring}</p>
     {:else if view === "methods"}
-        <p>{format(messages.intro, { app: appName })}</p>
         {#if savedKeyAtRisk}
             <p class="notice">{messages.savedKeyNotice}</p>
         {/if}

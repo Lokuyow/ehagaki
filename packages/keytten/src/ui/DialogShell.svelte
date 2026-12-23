@@ -53,7 +53,6 @@
         --accent: var(--keytten-accent, #1f7a55);
         --on-accent: var(--keytten-on-accent, #fff);
         --accent-text: var(--keytten-accent-text, #1f7a55);
-        --accent-soft: var(--keytten-accent-soft, #e2f4eb);
         --surface: var(--keytten-surface, #fff);
         --surface-raised: var(--keytten-surface-raised, #f5f7f6);
         --text: var(--keytten-text, #26302c);
@@ -64,7 +63,7 @@
 
         color-scheme: light;
         box-sizing: border-box;
-        width: min(420px, calc(100vw - 24px));
+        width: min(380px, calc(100vw - 24px));
         max-width: none;
         max-height: calc(100vh - 24px);
         max-height: calc(100dvh - 24px);
@@ -83,7 +82,6 @@
         --accent: var(--keytten-accent, #5cc998);
         --on-accent: var(--keytten-on-accent, #0e2219);
         --accent-text: var(--keytten-accent-text, #7ad9ae);
-        --accent-soft: var(--keytten-accent-soft, #22382f);
         --surface: var(--keytten-surface, #1d2220);
         --surface-raised: var(--keytten-surface-raised, #272e2b);
         --text: var(--keytten-text, #e8eeeb);
@@ -98,7 +96,6 @@
             --accent: var(--keytten-accent, #5cc998);
             --on-accent: var(--keytten-on-accent, #0e2219);
             --accent-text: var(--keytten-accent-text, #7ad9ae);
-            --accent-soft: var(--keytten-accent-soft, #22382f);
             --surface: var(--keytten-surface, #1d2220);
             --surface-raised: var(--keytten-surface-raised, #272e2b);
             --text: var(--keytten-text, #e8eeeb);
@@ -115,21 +112,21 @@
 
     .panel {
         display: grid;
-        gap: 14px;
-        padding: 16px;
+        gap: 16px;
+        padding: 12px 20px 20px;
     }
 
     dialog :global(header) {
         display: flex;
         align-items: center;
-        gap: 12px;
+        gap: 4px;
     }
 
     dialog :global(h1) {
         flex: 1;
         min-width: 0;
         margin: 0;
-        font-size: 1.25rem;
+        font-size: 1.125rem;
         line-height: 1.3;
     }
 
@@ -151,12 +148,12 @@
         cursor: pointer;
     }
 
-    dialog :global(.icon-button:last-child) {
-        margin-inline-end: -8px;
+    dialog :global(header .icon-button:last-child) {
+        margin-inline-end: -12px;
     }
 
-    dialog :global(.icon-button:first-child) {
-        margin-inline-start: -8px;
+    dialog :global(header .icon-button:first-child) {
+        margin-inline-start: -12px;
     }
 
     /* Shared by the forms. */
@@ -202,19 +199,15 @@
         position: absolute;
     }
 
-    dialog :global(.primary),
-    dialog :global(.secondary) {
+    dialog :global(.primary) {
         box-sizing: border-box;
-        min-height: 48px;
+        min-height: 44px;
         padding: 8px 16px;
         font: inherit;
         font-weight: 600;
         border: 1px solid transparent;
         border-radius: var(--radius);
         cursor: pointer;
-    }
-
-    dialog :global(.primary) {
         display: grid;
         place-items: center;
         color: var(--on-accent);
@@ -223,21 +216,39 @@
         background: var(--accent);
     }
 
-    dialog :global(.secondary) {
-        color: var(--text);
-        background: none;
-        border-color: var(--line);
+    /* The ways out of a screen, below its one main button. */
+    dialog :global(.links) {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0 20px;
+        margin-block: -8px -12px;
     }
 
-    dialog :global(:is(.primary, .secondary):disabled) {
+    dialog :global(.link) {
+        min-height: 44px;
+        padding: 4px;
+        color: var(--accent-text);
+        font: inherit;
+        font-size: 0.875rem;
+        background: none;
+        border: 0;
+        border-radius: var(--radius);
+        cursor: pointer;
+    }
+
+    dialog :global(:is(.primary, .link):disabled) {
         opacity: 0.65;
         cursor: default;
     }
 
     @media (hover: hover) {
-        dialog :global(.icon-button:hover),
-        dialog :global(.secondary:hover:not(:disabled)) {
+        dialog :global(.icon-button:hover) {
             background: var(--surface-raised);
+        }
+
+        dialog :global(.link:hover:not(:disabled)) {
+            text-decoration: underline;
         }
     }
 

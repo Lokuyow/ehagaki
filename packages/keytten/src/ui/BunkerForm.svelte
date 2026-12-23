@@ -8,10 +8,11 @@
     interface Props {
         core: LoginSession;
         messages: Messages;
+        onUseCode: () => void;
         onFinish: (result: LoginResult) => void;
     }
 
-    let { core, messages, onFinish }: Props = $props();
+    let { core, messages, onUseCode, onFinish }: Props = $props();
 
     let bunkerUrl = $state("");
     let error = $state<string | null>(null);
@@ -53,18 +54,25 @@
             {@attach focusFirst}
         />
     </label>
-    <p class="hint">{busy ? messages.bunkerWaiting : messages.bunkerHint}</p>
+    <p class="hint" role="status">{busy ? messages.bunkerWaiting : ""}</p>
 
     <p class="error" id="error" role="alert">{error ? errorMessage(messages, error, "nip46") : ""}</p>
 
     <button class="primary" type="submit" disabled={busy} aria-busy={busy}>
         {busy ? messages.bunkerConnecting : messages.bunkerConnect}
     </button>
+    <div class="links">
+        <button class="link" type="button" data-way="code" onclick={onUseCode}>{messages.nostrConnectWay}</button>
+    </div>
 </form>
 
 <style>
     .hint {
         color: var(--text-soft);
         font-size: 0.875rem;
+    }
+
+    .hint:empty {
+        position: absolute;
     }
 </style>

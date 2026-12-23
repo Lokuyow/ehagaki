@@ -10,7 +10,6 @@ export interface LockedAccount {
 }
 
 export interface DialogProps {
-    appName: string;
     methods: readonly KeyttenMethod[];
     messages: Messages;
     locale: KeyttenLocale;

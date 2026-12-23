@@ -1,6 +1,7 @@
 <svelte:options css="injected" />
 
 <script lang="ts">
+    import { tick } from "svelte";
     import type { LoginResult, LoginSession } from "keytten-core/loginSession";
     import type { Messages } from "../i18n";
     import BunkerForm from "./BunkerForm.svelte";
@@ -16,59 +17,20 @@
     let { core, messages, relays, onFinish }: Props = $props();
 
     let way = $state<"code" | "bunker">("code");
-    let ways = $derived([
-        { value: "code" as const, label: messages.nostrConnectWay },
-        { value: "bunker" as const, label: messages.bunkerWay },
-    ]);
+    let nostrConnect = $state<NostrConnect>();
 
-    function choose(next: typeof way): void {
-        if (next === way) return;
+    async function choose(next: typeof way): Promise<void> {
         // The way that is left stops waiting for its signer.
         core.cancelLogin();
         way = next;
+        // The pressed button is gone; the bunker form takes the focus by itself.
+        await tick();
+        nostrConnect?.focus();
     }
 </script>
 
-<div class="ways" role="group" aria-label={messages.nip46Ways}>
-    {#each ways as { value, label } (value)}
-        <button type="button" data-way={value} aria-pressed={way === value} onclick={() => choose(value)}>{label}</button>
-    {/each}
-</div>
-
 {#if way === "code"}
-    <NostrConnect {core} {messages} {relays} {onFinish} />
+    <NostrConnect bind:this={nostrConnect} {core} {messages} {relays} onUseBunker={() => choose("bunker")} {onFinish} />
 {:else}
-    <BunkerForm {core} {messages} {onFinish} />
+    <BunkerForm {core} {messages} onUseCode={() => choose("code")} {onFinish} />
 {/if}
-
-<style>
-    .ways {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        border: 1px solid var(--line);
-        border-radius: var(--radius);
-        overflow: hidden;
-    }
-
-    button {
-        min-height: 44px;
-        padding: 6px 8px;
-        color: var(--text-soft);
-        font: inherit;
-        font-size: 0.875rem;
-        background: none;
-        border: 0;
-        cursor: pointer;
-    }
-
-    button[aria-pressed="true"] {
-        color: var(--text);
-        font-weight: 600;
-        background: var(--accent-soft);
-        box-shadow: inset 0 -2px var(--accent-text);
-    }
-
-    button:focus-visible {
-        outline-offset: -3px;
-    }
-</style>
