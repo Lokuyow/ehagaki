@@ -54,7 +54,7 @@ function isAndroidChrome(): boolean {
     return isAndroid && isChrome && !isOtherChromiumBrowser;
 }
 
-function isStandaloneDisplayMode(): boolean {
+export function isStandaloneDisplayMode(): boolean {
     return (
         window.matchMedia?.("(display-mode: standalone)")?.matches === true ||
         (navigator as Navigator & { standalone?: boolean }).standalone === true

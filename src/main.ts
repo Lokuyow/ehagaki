@@ -4,6 +4,7 @@ import { applyEmbedSettingsBootstrap } from './lib/bootstrap/embedSettingsBootst
 import { applyUploadDestinationBootstrap } from './lib/bootstrap/uploadDestinationBootstrap'
 import { handleStaleAssetPreloadError } from './lib/staleAssetPreloadError'
 import { configureAppRuntimeEnvironment } from './lib/appRuntimeEnvironment'
+import { startPwaInstallDetection } from './lib/bootstrap/pwaInstallBootstrap'
 import { startServiceWorkerRegistration } from './lib/bootstrap/serviceWorkerBootstrap'
 import { installAppOriginEhagakiDatabaseGate } from './lib/storage/ehagakiDbPageGate'
 import { bootstrapIframeHostRelayConfig } from './lib/iframeHostRelayConfigBootstrap'
@@ -43,6 +44,7 @@ function renderTerminalHostRelayBootstrapFailure(code: string): void {
   target.append(alert)
 }
 
+startPwaInstallDetection()
 installAppOriginEhagakiDatabaseGate(window, {
   serviceWorkerUpgrade: !import.meta.env.DEV,
 })

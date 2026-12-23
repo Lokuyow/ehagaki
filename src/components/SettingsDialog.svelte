@@ -45,6 +45,7 @@
         orphanDialogHistoryEntry,
         useDialogHistory,
     } from "../lib/hooks/useDialogHistory.svelte";
+    import SettingsInstallSection from "./settings/SettingsInstallSection.svelte";
     import SettingsRelaySection from "./settings/SettingsRelaySection.svelte";
     import SettingsLocalRelaySection from "./settings/SettingsLocalRelaySection.svelte";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
@@ -378,6 +379,9 @@
     {/if}
     <div class="modal-body" class:category-page={category !== null}>
         {#if category === null}
+        <!-- PWA のインストール。入れられないとき・インストール済みのときは何も出さない -->
+        <SettingsInstallSection />
+
         <!-- SW更新セクション -->
         {#if $swNeedRefresh || isStaleAssetReloadRequired}
             <div class="setting-section">
