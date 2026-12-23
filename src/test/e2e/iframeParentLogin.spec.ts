@@ -190,6 +190,31 @@ test('authenticates before silent relays finish and posts before profile retriev
         postingReady: postingAt - state.authAt, profileUpdated: Date.now() - state.authAt });
 });
 
+test('reloads in place from the site icon, clears the draft, and restores the parent login', async ({ page }) => {
+    const host = await openParentLogin(page);
+    await expect(host.frame.locator('.profile-display:not(.loading)')).toBeVisible();
+    await host.frame.locator('.tiptap-editor').fill('draft cleared by the site icon');
+    const child = page.frames().find(frame => frame.parentFrame() === page.mainFrame())!;
+    const childUrl = child.url();
+    expect(new URL(childUrl).searchParams.has('parentOrigin')).toBe(true);
+    await child.evaluate(() => { (window as any).__beforeReload = true; });
+
+    await host.frame.locator('button.site-icon-link').click();
+    await expect.poll(() => child.evaluate(() => (window as any).__beforeReload ?? null).catch(() => true)).toBeNull();
+
+    // Rebooting from the dev server is separate from restoring the login.
+    await host.frame.locator('.tiptap-editor').waitFor({ state: 'visible' });
+    await expect(host.frame.locator('.profile-display:not(.loading)')).toBeVisible();
+    expect(child.url()).toBe(childUrl);
+    await expect(host.frame.locator('.tiptap-editor')).toHaveText('');
+    host.releaseRelays();
+    await host.frame.locator('.tiptap-editor').fill('posted after reload');
+    const submit = host.frame.getByRole('button', { name: '投稿', exact: true });
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect.poll(() => page.evaluate(() => (window as any).__parentLogin.posted)).toBe(1);
+});
+
 test('invalidates a pending profile on logout and accepts login of the same account again', async ({ page }) => {
     const host = await openParentLogin(page);
     await expect(host.frame.locator('.profile-display:not(.loading)')).toBeVisible();

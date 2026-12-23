@@ -21,6 +21,7 @@ vi.mock('svelte-i18n', () => ({
 }));
 
 import HeaderComponent from '../../components/HeaderComponent.svelte';
+import { editorState } from '../../stores/editorStore.svelte';
 import { configureAppRuntimeEnvironment } from '../../lib/appRuntimeEnvironment';
 import { MockStorage } from '../helpers';
 
@@ -181,21 +182,67 @@ describe('HeaderComponent', () => {
         expect(link.getAttribute('href')).not.toBe('https://lokuyow.github.io/ehagaki/');
     });
 
+    it('iframe のきってんは埋め込みURLのまま再読み込みする', async () => {
+        const reload = vi.fn();
+        const onResetPostContent = vi.fn();
+        configureAppRuntimeEnvironment({
+            runtimeKind: 'iframe',
+            window: { location: { reload } } as unknown as Window,
+        });
+
+        const { container } = render(HeaderComponent, {
+            props: { onResetPostContent, onShowDraftList: vi.fn(), showFlavorText: false },
+        });
+
+        const mascot = screen.getByRole('button', { name: 'ehagaki' });
+        expect(mascot.classList.contains('site-icon-link')).toBe(true);
+        expect(container.querySelector('a.site-icon-link')).toBeNull();
+        await fireEvent.click(mascot);
+        expect(reload).toHaveBeenCalledOnce();
+        expect(onResetPostContent).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['送信準備中', (busy: boolean) => { editorState.isSubmitPending = busy; }],
+        ['送信中', (busy: boolean) => { editorState.postStatus.sending = busy; }],
+        ['アップロード中', (busy: boolean) => { editorState.isUploading = busy; }],
+    ])('iframe では%sにきってんを押しても何もしない', async (_label, setBusy) => {
+        const reload = vi.fn();
+        configureAppRuntimeEnvironment({
+            runtimeKind: 'iframe',
+            window: { location: { reload } } as unknown as Window,
+        });
+        setBusy(true);
+        try {
+            render(HeaderComponent, {
+                props: { onResetPostContent: vi.fn(), onShowDraftList: vi.fn(), showFlavorText: false },
+            });
+            await fireEvent.click(screen.getByRole('button', { name: 'ehagaki' }));
+        } finally {
+            setBusy(false);
+        }
+        expect(reload).not.toHaveBeenCalled();
+    });
+
     it('Web Component では公式サイトを新しいタブで開く', () => {
         configureAppRuntimeEnvironment({ runtimeKind: 'web-component' });
 
         const { container } = render(HeaderComponent, {
-            props: {
-                onResetPostContent: vi.fn(),
-                onShowDraftList: vi.fn(),
-                showFlavorText: false,
-            },
+            props: { onResetPostContent: vi.fn(), onShowDraftList: vi.fn(), showFlavorText: false },
         });
 
-        const link = container.querySelector<HTMLAnchorElement>('.site-icon-link')!;
+        const link = container.querySelector<HTMLAnchorElement>('a.site-icon-link')!;
         expect(link.getAttribute('href')).toBe('https://lokuyow.github.io/ehagaki/');
         expect(link.getAttribute('target')).toBe('_blank');
         expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    });
+
+    it.each(['iframe', 'web-component', 'standalone'] as const)('%s でもきってんとは別に右上のクリアボタンを表示する', (runtimeKind) => {
+        configureAppRuntimeEnvironment({ runtimeKind });
+        render(HeaderComponent, {
+            props: { onResetPostContent: vi.fn(), onShowDraftList: vi.fn(), showFlavorText: false },
+        });
+        expect(screen.getByRole('button', { name: 'エディターをクリア' }).classList.contains('clear-button')).toBe(true);
     });
 
     it('showMascot=false ではサイトアイコンリンクを表示しない', () => {
