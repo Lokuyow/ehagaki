@@ -105,8 +105,6 @@ writeFileSync(join(outDir, "package.json"), `${JSON.stringify({
     exports: { "./*": { types: "./*.d.ts", default: "./*.js" } },
     peerDependencies,
     peerDependenciesMeta,
-    // A scoped package is private on npm unless it says otherwise.
-    publishConfig: { access: "public" },
 }, null, 2)}\n`);
 
 // Links that leave the package do not work on npm, so they point at GitHub.
