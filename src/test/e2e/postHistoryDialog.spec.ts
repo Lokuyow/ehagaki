@@ -1135,7 +1135,9 @@ async function expectReactionContentsVerticallyCentered(
     selected: boolean,
 ) {
     const button = container.locator('.post-preview-reactions-button').first();
-    const geometry = await button.evaluate((element) => {
+    const geometry = await button.evaluate(async (element) => {
+        // A clicked button springs back from its pressed scale.
+        await Promise.all(element.getAnimations().map((animation) => animation.finished));
         const buttonRect = element.getBoundingClientRect();
         const count = element.querySelector('span')!;
         const countRect = count.getBoundingClientRect();
@@ -1227,7 +1229,6 @@ test.describe('PostHistoryDialog Playwright', () => {
     }
 
     test('Citrine backup scrolls locally through its restored range after reopen and reload', async ({ page }, testInfo) => {
-        test.setTimeout(60_000);
         await page.goto('post-history-dialog-playwright.html?relay-coverage=citrine');
         await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
         await expect(page.locator('.status-loading-placeholder .loader-container')).toHaveCount(0);
@@ -1262,7 +1263,6 @@ test.describe('PostHistoryDialog Playwright', () => {
         test(`Citrine restored ranges are cleared with local history and stay cleared after reload (${retainOtherAccount ? 'other account preserved' : 'single account'})`, async ({ page, browserName }) => {
             test.skip(!retainOtherAccount && browserName === 'webkit' && process.platform === 'win32',
                 'Windows Playwright WebKit reloads during the existing single-account IndexedDB clear() path, also reproduced on main acd624a4.');
-            test.setTimeout(60_000);
             await page.goto('post-history-dialog-playwright.html?relay-coverage=citrine');
             await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
             await expect(page.locator('.status-loading-placeholder .loader-container')).toHaveCount(0);
@@ -1317,8 +1317,6 @@ test.describe('PostHistoryDialog Playwright', () => {
     });
 
     test('Citrine backup replans an active open catchup and stops at the restored head', async ({ page }) => {
-        // The 250-event signed import, catchup rebase, scroll, and reload take 34.2s on focused mobile WebKit.
-        test.setTimeout(60_000);
         // Playwright's Windows WebKit spends about 15ms per IndexedDB request, so saving
         // the catchup and reloading each 50-row chunk takes seconds instead of milliseconds.
         const storageBound = { timeout: 15_000 };
@@ -1380,7 +1378,6 @@ test.describe('PostHistoryDialog Playwright', () => {
     });
 
     test('Citrine restoration from another database connection replans active open catchup', async ({ page }) => {
-        test.setTimeout(60_000);
         await page.goto('post-history-dialog-playwright.html?relay-coverage=citrine-head');
         await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
         await expect.poll(
@@ -1561,8 +1558,6 @@ test.describe('PostHistoryDialog Playwright', () => {
 
     for (const emptyGap of [false, true]) {
         test(`relay coverage bridges ${emptyGap ? 'an empty gap' : 'a gap'}, reuses saved history and preserves its scroll anchor after reopen and reload`, async ({ page }, testInfo) => {
-            // This story includes signed fixture setup, backfill, paging, reopen and reload.
-            test.setTimeout(60_000);
             await page.goto(`post-history-dialog-playwright.html?relay-coverage=${emptyGap ? 'empty-gap' : 'gap'}`);
             await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
             const ids = await page.evaluate(() => (window as HarnessWindow).__POST_HISTORY_COVERAGE__!.eventIds);
@@ -2105,7 +2100,6 @@ test.describe('PostHistoryDialog Playwright', () => {
     });
 
     test('normal history loads exactly one local chunk for each new bottom arrival', async ({ page }) => {
-        test.setTimeout(60_000);
         const harness = await gotoInfiniteScrollHarness(page);
         const expectedEventIds = harness.infiniteScrollEventIds;
 
@@ -2252,7 +2246,6 @@ test.describe('PostHistoryDialog Playwright', () => {
     });
 
     test('normal history preloads one local chunk before either edge and rearms after exit', async ({ page }) => {
-        test.setTimeout(60_000);
         const harness = await gotoInfiniteScrollHarness(page);
         const expectedEventIds = harness.infiniteScrollEventIds;
 
@@ -2436,7 +2429,6 @@ test.describe('PostHistoryDialog Playwright', () => {
     });
 
     test('successful newer autoload returns to latest without moving the visible anchor', async ({ page }) => {
-        test.setTimeout(60_000);
         const harness = await gotoInfiniteScrollHarness(page, {
             fixContainerHeight: false,
             longPreviews: true,
@@ -3533,7 +3525,6 @@ test.describe('PostHistoryDialog Playwright', () => {
     });
 
     test('Sensitive payload history previews hide body and media until explicit reveal', async ({ page }) => {
-        test.setTimeout(60_000);
         const emojiRequests: string[] = [];
         await page.route('https://example.com/sensitive-emoji.svg', (route) => {
             emojiRequests.push(route.request().url());

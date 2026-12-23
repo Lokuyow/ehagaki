@@ -303,6 +303,41 @@ describe('PostHistoryDialog 日付指定移動のエッジケース', () => {
             view.unmount();
         });
 
+        it.each([
+            { name: '保存した投稿だけなら表示する', withOtherNewer: false },
+            { name: 'ほかにも新しい投稿があれば表示位置を保つ', withOtherNewer: true },
+        ])('保存の通知より先に新しい投稿の存在が分かったとき、$name', async ({ withOtherNewer }) => {
+            const newest = createNewest();
+            const createNewer = (eventId: string, content: string, offset: number) => createRecord({
+                eventId,
+                content,
+                createdAt: newest.createdAt + offset,
+                postedAt: newest.postedAt + offset * 1000,
+            });
+            const other = createNewer('newer-other', '別の新しい投稿', 30);
+            const ownPost = createNewer('newer-own', '保存した自分の投稿', 60);
+            const newer = withOtherNewer ? [other, ownPost] : [ownPost];
+            repositoryMock.countForPubkey.mockResolvedValue(2);
+            repositoryMock.getLatestVisibleChunk.mockResolvedValue([newest]);
+            // The availability read sees the saved row before the save signal arrives.
+            repositoryMock.getNewerVisibleChunk.mockResolvedValue(newer);
+            repositoryMock.getOlderVisibleChunk.mockResolvedValue([]);
+            const { view, props } = renderDialog();
+            await screen.findByRole('button', { name: '最新へ戻る' });
+            await flushPendingWork();
+
+            repositoryMock.getLatestVisibleChunk.mockResolvedValue([...newer].reverse().concat(newest));
+            await view.rerender({
+                ...props,
+                authoredSelfPostSave: { revision: 1, eventIds: [ownPost.eventId] },
+            });
+            await flushPendingWork();
+
+            expect(screen.queryByText('保存した自分の投稿') !== null).toBe(!withOtherNewer);
+
+            view.unmount();
+        });
+
         it('検索中に日付パネルへ切り替えると検索を解除し、移動後は移動先の投稿を表示する', async () => {
             const searchHit = createRecord({
                 eventId: 'jump-date-search-hit',

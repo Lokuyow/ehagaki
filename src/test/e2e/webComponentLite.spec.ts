@@ -2224,7 +2224,6 @@ test("Lite ignores auto-login while preserving Host-owned ready", async ({ page 
 });
 
 test("Lite configuration is immutable and aborts host work when disconnected", async ({ page }) => {
-    test.setTimeout(60_000);
     await page.goto(hostOrigin);
     await page.evaluate(async ({ componentOrigin }) => {
         await import(`${componentOrigin}/host-owned/ehagaki-composer.js`);
@@ -2326,7 +2325,6 @@ test("Lite does not carry a queued context operation into a reconnect", async ({
 });
 
 test("Lite keeps the Host-owned public contract across context, submission, media, and reconnect", async ({ page }) => {
-    test.setTimeout(60_000);
     await page.goto(hostOrigin);
     const replyEvent = finalizeEvent({ kind: 1, content: "preloaded Lite reply", tags: [], created_at: 1 }, generateSecretKey());
     const quoteEvent = finalizeEvent({ kind: 1, content: "preloaded Lite quote", tags: [], created_at: 2 }, generateSecretKey());

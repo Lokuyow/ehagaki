@@ -61,9 +61,7 @@ test.describe('post gallery layout', () => {
         await expect(page.locator('.tiptap-editor')).toBeVisible();
 
         const welcomeDialog = page.locator('.welcome-dialog');
-        if (await welcomeDialog.isVisible().catch(() => false)) {
-            await welcomeDialog.getByRole('button', { name: 'はじめる' }).click();
-        }
+        await welcomeDialog.getByRole('button', { name: 'はじめる' }).click();
         await expect(page.getByRole('textbox', { name: '投稿エディター' })).toBeVisible();
 
         const result = await page.evaluate(() => {
@@ -103,7 +101,7 @@ test.describe('post gallery layout', () => {
         await page.goto('/ehagaki/');
         await expect(page.locator('.tiptap-editor')).toBeVisible();
         const welcome = page.locator('.welcome-dialog');
-        if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'はじめる' }).click();
+        await welcome.getByRole('button', { name: 'はじめる' }).click();
 
         await page.evaluate(async () => {
             const loadModule = (path: string) => import(/* @vite-ignore */ path);
@@ -175,9 +173,7 @@ test.describe('post gallery layout', () => {
         await expect(page.locator('.tiptap-editor')).toBeVisible();
 
         const welcomeDialog = page.locator('.welcome-dialog');
-        if (await welcomeDialog.isVisible().catch(() => false)) {
-            await welcomeDialog.getByRole('button', { name: 'はじめる' }).click();
-        }
+        await welcomeDialog.getByRole('button', { name: 'はじめる' }).click();
         await expect(editorContent).toBeVisible();
 
         await editor.click();

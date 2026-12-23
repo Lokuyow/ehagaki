@@ -8,11 +8,21 @@ import { isChromiumOnlyPlaywrightRun } from './scripts/playwrightChromiumOnlyMod
 
 const resolvedPort = resolvePlaywrightPort({});
 const endpoints = buildPlaywrightEndpoints(resolvedPort);
+// Inherited by the dev server and by specs that load its optimized deps directly.
+process.env.EHAGAKI_VITE_CACHE_DIR ??= 'node_modules/.vite-e2e';
 
 const productionSwSpecs = [
     '**/serviceWorkerUpdate.spec.ts',
     '**/uploadedMediaServiceWorker.spec.ts',
 ];
+
+// Playwright's Windows WebKit spends about 15ms per IndexedDB request, and Firefox starts
+// pages several times slower than Chromium. Passing tests used over 90% of the default
+// budget with parallel workers, so ordinary load turned into failures.
+const slowEngineTimeouts = {
+    timeout: 90_000,
+    expect: { timeout: 15_000 },
+} satisfies Partial<Project>;
 
 const playwrightProjects: Project[] = [
     {
@@ -49,6 +59,7 @@ const playwrightProjects: Project[] = [
     },
     {
         name: 'mobile-webkit',
+        ...slowEngineTimeouts,
         testMatch: [
             '**/uploadRelaySync.spec.ts',
             '**/nosskeyLogin.spec.ts',
@@ -78,6 +89,7 @@ const playwrightProjects: Project[] = [
     },
     {
         name: 'desktop-firefox',
+        ...slowEngineTimeouts,
         testMatch: ['**/nosskeyLogin.spec.ts', '**/notifications.spec.ts', '**/postMediaCacheConcurrency.spec.ts', '**/webComponentEmbed.spec.ts', '**/uploadRelaySync.spec.ts', '**/iframeParentLogin.spec.ts', '**/loginLatency.spec.ts',
             '**/gifUpload.spec.ts', '**/webpUpload.spec.ts', '**/avifUpload.spec.ts', '**/relayDeliveryProgress.spec.ts'],
         use: {
@@ -86,6 +98,7 @@ const playwrightProjects: Project[] = [
     },
     {
         name: 'desktop-firefox-editor-paste',
+        ...slowEngineTimeouts,
         testMatch: ['**/postEditorSending.spec.ts', '**/webComponentLite.spec.ts'],
         grep: /pastes HTML with clipboard plain text/,
         use: {

@@ -33,7 +33,7 @@
     "test:unit": "npm run complexity:thread-graph && vitest run src/test/unit packages examples",
     "test:e2e": "npm run test:e2e:dev-server && npm run test:e2e:parallel",
     "test:e2e:dev-server": "playwright test --config=playwright.web-component-dev.config.ts",
-    "test:e2e:parallel": "playwright test",
+    "test:e2e:parallel": "node scripts/prepareWebComponentE2EOutput.mjs && playwright test",
     "test:e2e:agent": "npm run test:e2e:dev-server -- --reporter=dot && npm run test:e2e:parallel -- --reporter=dot",
     "test:e2e:local-relay": "playwright test --config=playwright.local-relay.config.ts",
     "test:e2e:sw": "playwright test --config=playwright.service-worker.config.ts",

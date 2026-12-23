@@ -1474,7 +1474,6 @@ for (const width of [360, 280]) test(`stages cached notification cards and retai
 });
 
 for (const width of [360, 280]) test(`scrolling loads only saved notification pages at ${width}px`, async ({ page }) => {
-    test.setTimeout(60_000);
     await page.setViewportSize({ width: 360, height: 844 });
     const embedded = width === 280;
     await page.goto(`post-history-dialog-playwright.html?${embedded ? 'notifications-host' : 'notifications'}=1`);

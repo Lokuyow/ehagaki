@@ -91,7 +91,7 @@ async function routeNostrToolsCdnToVite(page: Page) {
         }
         const moduleName = entry === "nip19" ? "nostr-tools" : `nostr-tools_${entry}`;
         const localModuleUrl = new URL(
-            `/ehagaki/node_modules/.vite/deps/${moduleName}.js`,
+            `/ehagaki/${process.env.EHAGAKI_VITE_CACHE_DIR}/deps/${moduleName}.js`,
             page.url(),
         ).toString();
         const body = entry === "nip19"

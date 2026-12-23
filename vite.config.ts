@@ -44,6 +44,9 @@ verifyRxNostrPatch();
 
 export default defineConfig({
   base: baseUrl,
+  // E2E uses its own cache so it can run beside `npm run dev`: Vite allows one dev
+  // process per cache directory, and both would rewrite the same optimized deps.
+  cacheDir: process.env.EHAGAKI_VITE_CACHE_DIR || undefined,
   define: {
     __EHAGAKI_COMPOSER_LITE__: 'false',
     __EHAGAKI_TEST_BUILD__: JSON.stringify(isTestBuild),
