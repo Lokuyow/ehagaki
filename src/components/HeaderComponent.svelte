@@ -47,9 +47,16 @@
     const isContainerLayout = runtimeEnvironment.layoutMode === "container";
     const isWebComponent = runtimeEnvironment.runtimeKind === "web-component";
     const isIframe = runtimeEnvironment.runtimeKind === "iframe";
-    const siteIconHref = isWebComponent || isIframe
+    const siteIconHref = isWebComponent
         ? OFFICIAL_EHAGAKI_URL
         : runtimeEnvironment.appHomeHref;
+
+    // Navigating the iframe elsewhere would drop parentOrigin and with it the
+    // parent client session, so start over by reloading the embed URL instead.
+    function handleIframeMascotClick(): void {
+        if (editorState.isSubmitPending || postStatus.sending || isUploading) return;
+        runtimeEnvironment.window?.location.reload();
+    }
 
     let postStatus = $derived(editorState.postStatus);
     let isUploading = $derived(editorState.isUploading);
@@ -101,12 +108,18 @@
 >
     <div class={["header-left", { "test-build-with-mascot": showTestLabel && showMascot }]}>
         {#if showMascot}
-            <a
-                href={siteIconHref}
+            <svelte:element
+                this={isIframe ? "button" : "a"}
+                href={isIframe ? undefined : siteIconHref}
+                type={isIframe ? "button" : undefined}
+                role={isIframe ? "button" : undefined}
                 class="site-icon-link"
                 aria-label="ehagaki"
                 target={isWebComponent ? "_blank" : undefined}
                 rel={isWebComponent ? "noopener noreferrer" : undefined}
+                onmousedown={isIframe ? preventKeyboardFocusChange : undefined}
+                ontouchstart={isIframe ? preventKeyboardFocusChange : undefined}
+                onclick={isIframe ? handleIframeMascotClick : undefined}
             >
                 <svg
                     class="site-icon"
@@ -172,7 +185,7 @@
                         />
                     {/key}
                 {/if}
-            </a>
+            </svelte:element>
             {#if deliveryProgress}
                 <span class="mascot-progress-accessible" role="progressbar"
                     aria-label={$_(deliveryProgress.progress.discovering ? "relayDelivery.discovering" : "relayDelivery.progress", { values: { accepted: deliveryProgress.progress.accepted, total: deliveryProgress.progress.total } })}
@@ -371,10 +384,15 @@
         min-width: 0;
     }
 
-    a.site-icon-link {
+    .site-icon-link {
         position: relative;
         display: flex;
         height: 100%;
+    }
+
+    :global(.ehagaki-app-root button.site-icon-link),
+    :global(.ehagaki-app-root button.site-icon-link:hover:not(:disabled)) {
+        background-color: transparent;
     }
 
     .test-build-label {
