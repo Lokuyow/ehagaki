@@ -223,7 +223,7 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        border-radius: 50%;
+        border-radius: var(--radius);
     }
     .profile-mention-avatar :global(.profile-mention-avatar-image) {
         display: block;

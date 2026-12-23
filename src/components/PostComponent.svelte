@@ -1976,7 +1976,7 @@
     width: 100%;
     height: 100%;
     overflow: hidden;
-    border-radius: 50%;
+    border-radius: var(--radius);
   }
 
   :global(.editor-account-placeholder-image),
@@ -1984,7 +1984,7 @@
     display: block;
     width: 100%;
     height: 100%;
-    border-radius: 50%;
+    border-radius: var(--radius);
   }
 
   :global(.editor-account-placeholder-image) {

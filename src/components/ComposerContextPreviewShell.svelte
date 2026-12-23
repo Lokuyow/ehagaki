@@ -186,14 +186,14 @@
         height: 36px;
         flex: 0 0 auto;
         overflow: hidden;
-        border-radius: 50%;
+        border-radius: var(--radius);
     }
 
     :global(.reply-quote-profile-avatar-image),
     :global(.reply-quote-profile-avatar-fallback) {
         width: 100%;
         height: 100%;
-        border-radius: 50%;
+        border-radius: var(--radius);
     }
 
     :global(.reply-quote-profile-avatar-image) {

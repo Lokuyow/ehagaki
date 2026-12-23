@@ -605,7 +605,7 @@
         width: 100%;
         height: 100%;
         flex: 0 0 auto;
-        border-radius: 50%;
+        border-radius: var(--radius);
         overflow: hidden;
     }
     .notification-actor :global(.notification-avatar-image) {

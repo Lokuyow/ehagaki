@@ -77,7 +77,7 @@
         box-sizing: border-box;
         overflow: hidden;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
     }
@@ -114,7 +114,7 @@
         height: var(--metadata-picture-size);
         overflow: hidden;
     }
-    :global(.event-metadata-card .metadata-avatar) { border-radius: 50%; }
+    :global(.event-metadata-card .metadata-avatar) { border-radius: var(--radius); }
     /* Overlap the banner, as on profile pages. */
     .has-banner .metadata-header { align-items: flex-start; }
     :global(.event-metadata-card.has-banner .metadata-avatar) {
@@ -131,7 +131,7 @@
     .metadata-channel-picture {
         display: grid;
         place-items: center;
-        border-radius: 4px;
+        border-radius: var(--radius);
         background: color-mix(in srgb, var(--theme) 16%, var(--dialog-bg));
     }
     .metadata-channel-picture :global(.channel-picture) { position: absolute; inset: 0; }

@@ -92,8 +92,8 @@
     .placeholder-entry { padding-block: 12px; border-bottom: 1px solid var(--border-hr); }
     .placeholder-heading { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
     .placeholder-avatar, .placeholder-chip, .placeholder-line { display: block; background: var(--text); opacity: .07; border-radius: var(--radius); }
-    .placeholder-avatar { width: 24px; height: 24px; border-radius: 50%; }
-    .placeholder-chip { width: 70px; height: 24px; border-radius: 20px; }
+    .placeholder-avatar { width: 24px; height: 24px; }
+    .placeholder-chip { width: 70px; height: 24px; }
     .placeholder-card { display: grid; gap: 12px; padding: 8px; background: var(--bg-input); }
     .placeholder-line { width: 90%; height: 12px; }
     .placeholder-line.short { width: 55%; }

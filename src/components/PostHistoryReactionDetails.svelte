@@ -103,7 +103,7 @@
         gap: 8px;
         min-height: 32px;
         padding: 4px 8px;
-        border-radius: 18px;
+        border-radius: var(--radius);
         background: color-mix(in srgb, var(--btn-bg), transparent 40%);
         color: var(--text);
     }
@@ -180,7 +180,7 @@
         justify-content: center;
         width: 26px;
         height: 26px;
-        border-radius: 999px;
+        border-radius: var(--radius);
         overflow: hidden;
         flex: 0 0 auto;
     }

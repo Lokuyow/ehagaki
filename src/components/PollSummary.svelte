@@ -592,7 +592,7 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        border-radius: 50%;
+        border-radius: var(--radius);
     }
 
     .poll-summary-voter-avatar :global(.poll-summary-voter-avatar-image) {

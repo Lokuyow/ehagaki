@@ -1964,7 +1964,7 @@
     :global(.composer-target-avatar-fallback) {
         width: 100%;
         height: 100%;
-        border-radius: 50%;
+        border-radius: var(--radius);
     }
 
     :global(.target-preview .event-content),
