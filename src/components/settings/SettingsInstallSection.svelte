@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { tick } from "svelte";
+    import { tick, untrack } from "svelte";
     import { _ } from "svelte-i18n";
     import Button from "../Button.svelte";
     import {
@@ -13,17 +13,15 @@
     let sectionElement = $state<HTMLElement | null>(null);
     let guideOpen = $state(false);
 
-    async function handleInstall() {
-        const dialog = sectionElement?.closest<HTMLElement>('[role="dialog"]');
-        await requestPwaInstall();
-        await tick();
-        // 押したボタンごと消えてフォーカスが失われたときは、設定の中へ戻す
-        const focusLost =
-            !document.activeElement || document.activeElement === document.body;
-        if (focusLost && dialog?.isConnected) {
-            dialog.focus({ preventScroll: true });
-        }
-    }
+    // カードが消えるときに中のボタンがフォーカスを持っていたら、設定の中へ戻す。
+    // ブラウザのメニューやほかのタブからインストールして消えることもある
+    $effect.pre(() => {
+        if (pwaInstallStore.mode) return;
+        const section = untrack(() => sectionElement);
+        if (!section?.contains(document.activeElement)) return;
+        const dialog = section.closest<HTMLElement>('[role="dialog"]');
+        void tick().then(() => dialog?.focus({ preventScroll: true }));
+    });
 </script>
 
 {#if pwaInstallStore.mode}
@@ -39,7 +37,7 @@
                     {$_("settingsDialog.install_title")}
                 </h3>
                 <!-- 取り消したあとの案内を読み上げるため、role="status" にしている -->
-                <p id="pwa-install-description" class="install-description" role="status">
+                <p class="install-description" role="status">
                     {pwaInstallStore.mode === "ios-guide"
                         ? $_("settingsDialog.install_ios_description")
                         : pwaInstallStore.promptState === "unavailable"
@@ -54,8 +52,7 @@
                     contentLayout="iconText"
                     className="install-btn"
                     aria-disabled={pwaInstallStore.promptState !== "ready"}
-                    aria-describedby="pwa-install-description"
-                    onClick={handleInstall}
+                    onClick={requestPwaInstall}
                 >
                     <span class="install-icon svg-icon" aria-hidden="true"></span>
                     <span class="btn-text">{$_("settingsDialog.install")}</span>

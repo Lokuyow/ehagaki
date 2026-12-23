@@ -94,6 +94,7 @@ describe('PWA のインストールボタン', () => {
         await openSettings();
 
         const button = installButton()!;
+        button.focus();
         await fireEvent.click(button);
         await fireEvent.click(button);
         expect(event.prompt).toHaveBeenCalledOnce();
@@ -187,12 +188,20 @@ describe('PWA のインストールボタン', () => {
         expect(await screen.findByText('ブラウザのメニューからもインストールできます')).toBeTruthy();
     });
 
-    it('ほかのタブでインストールしたら、このタブのボタンも消える', async () => {
-        dispatchInstallPrompt();
+    it('ほかのタブでインストールしたら、このタブのボタンも消え、フォーカスは設定に残る', async () => {
+        const { choose } = dispatchInstallPrompt();
         await openSettings();
+        installButton()!.focus();
+        await fireEvent.click(installButton()!);
+        choose('dismissed');
+        await screen.findByText('ブラウザのメニューからもインストールできます');
+        expect(document.activeElement).toBe(installButton());
         const otherTab = new BroadcastChannel('ehagaki-pwa-install');
         otherTab.postMessage('installed');
         await vi.waitFor(() => expect(installButton()).toBeNull());
+        await vi.waitFor(() =>
+            expect(document.activeElement).toBe(screen.getByRole('dialog')),
+        );
         otherTab.close();
     });
 
