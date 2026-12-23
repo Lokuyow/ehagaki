@@ -1148,6 +1148,8 @@ describe("ComposerTargetDialog", () => {
         await fireEvent.click(document.querySelector(".zap-action-button")!);
         expect(onZapPost).toHaveBeenCalledWith(expect.objectContaining({ eventId: profile.id, kind: 0 }));
         expect(onApply).not.toHaveBeenCalled();
+        expect(document.querySelectorAll(".composer-target-mention-button")).toHaveLength(1);
+        expect(document.querySelector(".post-preview-reply-button-slot .composer-target-mention-button")).toBeTruthy();
         await openActionMenu();
         expect(screen.getByRole("menuitem", { name: "repost.action" })).toBeTruthy();
         await fireEvent.click(document.querySelector(".composer-target-mention-button")!);

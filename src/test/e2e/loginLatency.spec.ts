@@ -437,25 +437,27 @@ test('searches saved mentions and delivers a tagged post to the recipient notifi
         await expect(card).toContainText('Alice introduces herself');
         await expect(card).toContainText('alice@example.com');
         // A very long name must not push the input, card or button out of the dialog.
+        const mentionButton = dialog.getByRole('button', { name: 'メンション', exact: true });
         const dialogBox = (await dialog.boundingBox())!;
-        for (const part of [dialog.locator('input'), card, dialog.locator('.composer-target-mention-button')]) {
+        for (const part of [dialog.locator('input'), card, mentionButton]) {
             const box = (await part.boundingBox())!;
             expect(box.x + box.width).toBeLessThanOrEqual(dialogBox.x + dialogBox.width);
         }
+        const mentionX = (await mentionButton.boundingBox())!.x;
         // The profile event behind the public key offers the same actions as any other target.
         const zapButton = dialog.locator('.zap-action-button');
         await expect(zapButton).toBeEnabled({ timeout: 12_000 });
-        await expect(dialog.getByRole('button', { name: '引用', exact: true })).toBeVisible();
+        const quoteButton = dialog.getByRole('button', { name: '引用', exact: true });
+        // The mention takes the reply button's place and does not move when the other actions appear.
+        const mentionBox = (await mentionButton.boundingBox())!;
+        const quoteBox = (await quoteButton.boundingBox())!;
+        expect(mentionBox.x).toBeCloseTo(mentionX, 0);
+        expect(mentionBox.y).toBeCloseTo(quoteBox.y, 0);
+        expect(mentionBox.x).toBeLessThan(quoteBox.x);
+        expect((await mentionButton.locator('.svg-icon').boundingBox())!.width)
+            .toBe((await quoteButton.locator('.svg-icon').boundingBox())!.width);
         await page.screenshot({ path: testInfo.outputPath('npub-card.png') });
-        const profile = dialog.locator('.composer-target-profile');
-        await expect(profile.getByText(shortLabel, { exact: true })).toHaveAttribute('title', `@${longName}`);
-        const mentionButton = profile.getByRole('button', { name: 'メンション', exact: true });
-        await expect(mentionButton).toBeVisible();
         await expect(mentionButton.locator('.composer-target-mention-icon')).toHaveCSS('mask-image', /alternate_email_24dp.*\.svg/);
-        expect(await mentionButton.evaluate(button => {
-            const style = getComputedStyle(button);
-            return button.scrollWidth <= button.clientWidth && style.getPropertyValue('--btn-bg') === style.getPropertyValue('--theme');
-        })).toBe(true);
         await mentionButton.click();
         await expect(dialog).toBeHidden();
     }

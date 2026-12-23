@@ -107,7 +107,7 @@
     import { formatShortNpub } from "../lib/utils/nostrUtils";
     import { profileMetadataCache } from "../lib/profileMetadataCache.svelte";
     import ZapReceiptSummary from "./ZapReceiptSummary.svelte";
-    import { profileMentionLabel, shortenProfileMentionLabel, type ProfileMention, type ProfileMentionCandidate } from "../lib/profileMention";
+    import { profileMentionLabel, type ProfileMention, type ProfileMentionCandidate } from "../lib/profileMention";
     import {
         createComposerTargetDeletionChecker,
         type ComposerTargetDeletionChecker,
@@ -1200,6 +1200,33 @@
         ></div>
     </PostPreviewFooterActionButton>
 {/snippet}
+{#snippet mentionAction()}
+    <PostPreviewFooterActionButton
+        type="button"
+        className="post-preview-action-button post-history-action-button composer-target-mention-button"
+        ariaLabel={$_("composerTarget.mention")}
+        contentLayout="icon"
+        shape="circle"
+        disabled={!canApplyMention}
+        onClick={handleApplyMention}
+        tooltipContent={$_("composerTarget.mention")}
+    >
+        <div class="composer-target-mention-icon svg-icon" aria-hidden="true"></div>
+    </PostPreviewFooterActionButton>
+{/snippet}
+<!-- The cells of PostHistoryPostActions with only the mention, so it stays in place when the other actions appear. -->
+{#snippet mentionOnlyActions()}
+    <div class="post-preview-action-buttons-group">
+        <div class="post-preview-action-cell post-preview-reply-action-cell">
+            <div class="post-preview-reply-button-slot">{@render mentionAction()}</div>
+        </div>
+        <div class="post-preview-action-cell post-preview-quote-action-cell"></div>
+        <div class="post-preview-action-cell post-preview-reaction-action-cell">
+            <span class="reaction-compose-button" hidden></span>
+        </div>
+        {#if zapPost}<div class="post-preview-action-cell post-preview-zap-action-cell"></div>{/if}
+    </div>
+{/snippet}
 {#snippet interactionFooter()}
     {#if targetPost}
         <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(targetPost.postedAt)}>
@@ -1273,6 +1300,9 @@
                         <p class="profile-loading" role="status">{$_("composerTarget.profileLoading")}</p>
                     {/if}
                 </div>
+                {#if !readOnly}
+                    <PostHistoryPreviewFooter formattedDate="" actions={mentionOnlyActions} />
+                {/if}
             </section>
         {/if}
 
@@ -1568,7 +1598,7 @@
                                         post={targetPost}
                                         zapExtras={zapReadModels.getReadModel(targetPost.eventId) ? zapTotal : undefined}
                                         resolvedChannelEventId={target.channelContext?.eventId}
-                                        primaryAction={targetActions.includes("channel") ? channelPostAction : undefined}
+                                        primaryAction={targetActions.includes("channel") ? channelPostAction : mentionTarget ? mentionAction : undefined}
                                         onReplyPost={targetActions.includes("reply")
                                             ? () => handleApply("reply")
                                             : undefined}
@@ -1610,23 +1640,6 @@
                 {/if}
                 {#if targetPost}{@render zapDetails(targetPost)}{/if}
             </section>
-        {/if}
-
-        {#if mentionTarget}
-            {@const label = shortenProfileMentionLabel(mentionLabel)}
-            <div class="composer-target-profile">
-                <span title={label === mentionLabel ? undefined : `@${mentionLabel}`}>@{label}</span>
-                <Button
-                    class="composer-target-mention-button"
-                    variant="primary"
-                    contentLayout="iconText"
-                    onClick={handleApplyMention}
-                    disabled={!canApplyMention}
-                >
-                    <span class="composer-target-mention-icon svg-icon" aria-hidden="true"></span>
-                    {$_("composerTarget.mention")}
-                </Button>
-            </div>
         {/if}
 
         {#if target && targetActions.length === 0 && !relatedPreview}
@@ -1720,34 +1733,9 @@
 <style>
     .profile-loading { margin: 0; color: var(--text-muted); font-size: 0.85rem; }
 
-    .composer-target-profile {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.5rem;
-        margin-block: 0.75rem;
-    }
-
-    .composer-target-profile > span {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .composer-target-profile :global(.composer-target-mention-button) {
-        --btn-bg: var(--theme);
-        color: white;
-        gap: 0.375rem;
-        padding: 0.5rem 0.75rem;
-        flex-shrink: 0;
-        white-space: nowrap;
-    }
-
-    .composer-target-mention-icon {
-        --svg: currentColor;
-        width: 20px;
-        height: 20px;
+    :global(.post-preview-footer .composer-target-mention-icon.svg-icon) {
+        width: var(--post-history-preview-action-icon-size);
+        height: var(--post-history-preview-action-icon-size);
         mask-image: url("/icons/alternate_email_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
     .xmark-icon {
