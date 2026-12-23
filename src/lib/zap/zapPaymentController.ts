@@ -1,3 +1,4 @@
+import { isProfileZapTargetKind } from "./zapCapability";
 import type { RxNostr } from "rx-nostr";
 import { getSendableSatsRange } from "./lnurlPay";
 import { payWithWebLn, type WebLnProvider } from "./webln";
@@ -228,7 +229,7 @@ export function createZapPaymentController(options: ZapPaymentControllerOptions)
             invoice: invoiceResult.invoice,
             zapRequestId: invoiceResult.zapRequest.id,
             receiptSignerPubkey: preparation.lnurlPay.nostrPubkey,
-            targetEventId: preparation.target.id,
+            targetEventId: isProfileZapTargetKind(preparation.target.kind) ? null : preparation.target.id,
             recipientPubkey: preparation.recipientPubkey,
             sinceSec: invoiceResult.zapRequest.created_at,
                         onPaid: () => {

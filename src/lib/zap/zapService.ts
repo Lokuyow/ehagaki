@@ -25,7 +25,7 @@ import {
     type LnurlPayParams,
 } from "./lnurlPay";
 import { untilAborted } from "./zapAbort";
-import { isZapTargetKind } from "./zapCapability";
+import { isProfileZapTargetKind, isZapTargetKind } from "./zapCapability";
 import {
     selectZapRecipientResolver,
     type ZapMetadataRawLoader,
@@ -196,7 +196,9 @@ export class ZapService {
 
             const template: EventTemplate = {
                 ...makeZapRequest({
-                    event: verified.event,
+                    ...(isProfileZapTargetKind(verified.event.kind)
+                        ? { pubkey: verified.event.pubkey }
+                        : { event: verified.event }),
                     amount: amountMsat,
                     comment,
                     relays: preparation.relays,

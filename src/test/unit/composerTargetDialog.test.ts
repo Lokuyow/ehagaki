@@ -1127,6 +1127,50 @@ describe("ComposerTargetDialog", () => {
         reactive.mockRestore(); cached.mockRestore();
     });
 
+    it("公開鍵のkind 0が見つかれば、Zapなどの操作とメンションを両方使える", async () => {
+        const metadataRaw = JSON.stringify({ name: "alice", display_name: "Alice", about: "Hello", lud16: "alice@pay.example" });
+        const profile = signInteraction(0, metadataRaw);
+        const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockImplementation((key) => (key === profile.pubkey
+            ? { metadataRaw, staleAtMs: Number.MAX_SAFE_INTEGER, sourceEventId: profile.id, sourceRelay: "wss://source.example/",
+                profile: { name: "alice", displayName: "Alice", picture: "", nip05: null } } : null) as never);
+        const cached = vi.spyOn(profileMetadataCache, "getCachedProfile").mockResolvedValue(null);
+        const resolver = createResolver({ status: "resolved", target: { ...resolvedTarget(0), event: profile } });
+        const onApplyMention = vi.fn(() => true);
+        const onZapPost = vi.fn();
+        const { onApply } = renderRelatedTarget(profile, null, { resolver, onApplyMention, onZapPost,
+            onRepostPost: vi.fn(async () => ({ success: true })) });
+        await fireEvent.input(screen.getByLabelText("Nostrイベント"), { target: { value: nip19.npubEncode(profile.pubkey) } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(resolver.resolve).toHaveBeenCalledOnce();
+        expect(resolver.resolve).toHaveBeenCalledWith(expect.objectContaining({ pointer: expect.objectContaining({
+            eventId: profile.id, authorHint: profile.pubkey, kindHint: 0, relayHints: ["wss://source.example/"] }) }));
+        expect(document.querySelectorAll("[data-metadata-type=profile]")).toHaveLength(1);
+        await fireEvent.click(document.querySelector(".zap-action-button")!);
+        expect(onZapPost).toHaveBeenCalledWith(expect.objectContaining({ eventId: profile.id, kind: 0 }));
+        expect(onApply).not.toHaveBeenCalled();
+        await openActionMenu();
+        expect(screen.getByRole("menuitem", { name: "repost.action" })).toBeTruthy();
+        await fireEvent.click(document.querySelector(".composer-target-mention-button")!);
+        expect(onApplyMention).toHaveBeenCalledWith(expect.objectContaining({ pubkey: profile.pubkey, label: "Alice" }));
+        reactive.mockRestore(); cached.mockRestore();
+    });
+
+    it("kind 0のイベントが取得できなくても、カードとメンションは残る", async () => {
+        const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockReturnValue({ metadataRaw: "{}",
+            staleAtMs: Number.MAX_SAFE_INTEGER, sourceEventId: "8".repeat(64), sourceRelay: null,
+            profile: { name: "alice", displayName: "Alice", picture: "", nip05: null } } as never);
+        const cached = vi.spyOn(profileMetadataCache, "getCachedProfile").mockResolvedValue(null);
+        renderRelatedTarget(signInteraction(1, "unused"), null, { onApplyMention: vi.fn(() => true),
+            resolver: createResolver({ status: "error", reason: "not-found" }) });
+        await fireEvent.input(screen.getByLabelText("Nostrイベント"), { target: { value: nip19.npubEncode("6".repeat(64)) } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(document.querySelector("[data-metadata-type=profile]")).toBeTruthy();
+        expect(document.querySelector(".composer-target-mention-button")).toBeTruthy();
+        expect(document.querySelector(".profile-loading")).toBeNull();
+        expect(document.querySelector(".target-status")).toBeNull();
+        reactive.mockRestore(); cached.mockRestore();
+    });
+
     it("未対応形式とnsecを取得せず安全に拒否する", async () => {
         const resolver = createResolver({
             status: "resolved",

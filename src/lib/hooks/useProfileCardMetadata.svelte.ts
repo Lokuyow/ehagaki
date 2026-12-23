@@ -16,6 +16,7 @@ export function useProfileCardMetadata(params: {
     getProfileService: () => Partial<Pick<RelayProfileService, "fetchProfile">> | undefined;
 }) {
     let loading = $state(false);
+    let settledPubkey = $state<string | null>(null);
 
     $effect(() => {
         const target = params.getTarget();
@@ -31,12 +32,15 @@ export function useProfileCardMetadata(params: {
                 if (signal.aborted || (entry?.metadataRaw && entry.staleAtMs > Date.now())) return;
                 await service?.fetchProfile?.(target.pubkey, true, signal, target.relayHints);
             })().catch(() => undefined).finally(() => {
-                if (!signal.aborted) loading = false;
+                if (signal.aborted) return;
+                loading = false;
+                settledPubkey = target.pubkey;
             });
         });
         return () => {
             controller.abort();
             loading = false;
+            settledPubkey = null;
         };
     });
 
@@ -54,8 +58,18 @@ export function useProfileCardMetadata(params: {
         return { ...result, metadata: { ...result.metadata!, name: result.metadata!.name ?? formatShortNpub(target.pubkey) } };
     });
 
+    const settledEntry = $derived.by(() => {
+        const target = params.getTarget();
+        return target && settledPubkey === target.pubkey ? profileMetadataCache.getReactiveEntry(target.pubkey) : null;
+    });
+    const sourceEventId = $derived(settledEntry?.sourceEventId ?? null);
+    const sourceRelay = $derived(settledEntry?.sourceRelay ?? null);
+
     return {
         get model() { return model; },
+        /** The kind 0 event behind the card, once it is known to be the latest one found. */
+        get sourceEventId() { return sourceEventId; },
+        get sourceRelay() { return sourceRelay; },
         /** Loading with no description to show yet. */
         get loading() {
             const target = params.getTarget();

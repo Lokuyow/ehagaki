@@ -3,12 +3,14 @@ import { nip19 } from "nostr-tools";
 import {
     buildExternalNostrClientUrl,
     buildHashtagExternalClientUrl,
+    buildPostHistoryExternalClientUrl,
     buildProfileExternalClientUrl,
     getExternalNostrClientDisplayName,
     normalizeExternalNostrClientUrlTemplate,
     EXTERNAL_NOSTR_CLIENT_PRESET_TEMPLATES,
     type ExternalNostrClientPreference,
 } from "../../lib/postHistoryExternalClient";
+import type { PostHistoryRecord } from "../../lib/storage/ehagakiDb";
 
 const nevent = "nevent1example";
 
@@ -29,6 +31,13 @@ describe("post history external client URL", () => {
         expect(EXTERNAL_NOSTR_CLIENT_PRESET_TEMPLATES[client]).toContain(
             "{nevent}",
         );
+    });
+
+    it("kind 0はイベントではなくプロフィールのページを開く", () => {
+        const pubkeyHex = "a".repeat(64);
+        const post = { eventId: "b".repeat(64), kind: 0, pubkeyHex, relayHints: [] } as unknown as PostHistoryRecord;
+        expect(buildPostHistoryExternalClientUrl(post, { client: "primal", customUrlTemplate: "" }))
+            .toBe(`https://primal.net/p/${nip19.npubEncode(pubkeyHex)}`);
     });
 
     it("カスタムテンプレートの前後空白を除去してneventを置換する", () => {

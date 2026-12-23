@@ -190,9 +190,7 @@
     const zapPost = $derived(readOnly ? undefined : onZapPost);
 
     let profileTarget = $state.raw<ProfileMention | null>(null);
-    const profileTargetLabel = $derived(profileTarget
-        ? profileMentionLabel(profileTarget.pubkey, profileMetadataCache.getReactiveEntry(profileTarget.pubkey)?.profile)
-        : "");
+    let profileEventLoading = $state(false);
     const profileCard = useProfileCardMetadata({
         getTarget: () => show ? profileTarget : null,
         getProfileService: () => profileService,
@@ -278,6 +276,14 @@
             : [],
     );
     let previewEvent = $derived(target?.event ?? partialEvent);
+    // A profile can be mentioned however it was entered: as a public key or as its kind 0 event.
+    let mentionTarget = $derived<ProfileMention | null>(profileTarget
+        ?? (onApplyMention && target?.event.kind === 0
+            ? { pubkey: target.event.pubkey, relayHints: target.relayHints } : null));
+    let mentionLabel = $derived(mentionTarget
+        ? profileMentionLabel(mentionTarget.pubkey,
+            profileMetadataCache.getReactiveEntry(mentionTarget.pubkey)?.profile ?? target?.authorProfile)
+        : "");
     const relatedPreviewController = useComposerTargetRelatedPreview({
         getShow: () => show, getTarget: () => target, getRxNostr: () => rxNostr,
         getRelayConfig: () => relayConfig, getPubkey: () => pubkeyHex, resolver: untrack(() => relatedResolver),
@@ -348,7 +354,7 @@
     });
     // A profile or channel is shown as a card. A channel uses its latest metadata (kind 41) once resolved.
     let metadataModel = $derived.by(() => {
-        if (profileTarget) return profileCard.model;
+        if (profileTarget && !target) return profileCard.model;
         if (!previewEvent || !isMetadataKind(previewEvent.kind)) return null;
         const channel = previewEvent.kind === 40 ? target?.channelContext : null;
         const model = buildPostContentRenderModel({
@@ -720,6 +726,8 @@
         if (!deleted) return;
         resetTargetActionUiState();
         target = null;
+        // The public key itself can still be mentioned.
+        if (profileTarget) return;
         phase = "error";
         errorReason = "deleted";
     }
@@ -729,7 +737,7 @@
     }
 
     function handleApplyMention(): void {
-        if (profileTarget && canApplyMention && onApplyMention?.({ ...profileTarget, label: profileTargetLabel })) {
+        if (mentionTarget && canApplyMention && onApplyMention?.({ ...mentionTarget, label: mentionLabel })) {
             handleClose();
         }
     }
@@ -1062,6 +1070,35 @@
         };
     });
 
+    // A public key gets the actions of its kind 0 event once that event is found.
+    // Without it, the card and the mention stay available.
+    $effect(() => {
+        const eventId = profileCard.sourceEventId;
+        const runtime = rxNostr;
+        if (!show || !profileTarget || !eventId || !runtime) return;
+        const { pubkey, relayHints } = profileTarget;
+        const runGeneration = generation;
+        const task = untrack(() => resolver.resolve({
+            pointer: {
+                format: "nevent", eventId, authorHint: pubkey, kindHint: 0,
+                relayHints: [...(profileCard.sourceRelay ? [profileCard.sourceRelay] : []), ...relayHints],
+            },
+            rxNostr: runtime, relayConfig, profileService,
+        }));
+        profileEventLoading = true;
+        void task.promise.catch(() => null).then((result) => {
+            if (generation !== runGeneration || result?.status === "cancelled") return;
+            profileEventLoading = false;
+            if (result?.status !== "resolved") return;
+            target = result.target;
+            void watchDeletion(result.target, runGeneration);
+        });
+        return () => {
+            task.cancel();
+            profileEventLoading = false;
+        };
+    });
+
     onDestroy(() => {
         generation += 1;
         clearAsyncWork();
@@ -1228,29 +1265,15 @@
             {/if}
         </div>
 
-        {#if profileTarget}
-            {@const label = shortenProfileMentionLabel(profileTargetLabel)}
+        {#if profileTarget && !previewEvent}
             <section bind:this={targetPreviewElement} class="target-preview" aria-label={$_("composerTarget.preview")}>
                 <div class="target-preview-body">
                     {@render targetContentPreview()}
-                    {#if profileCard.loading}
+                    {#if profileCard.loading || profileEventLoading}
                         <p class="profile-loading" role="status">{$_("composerTarget.profileLoading")}</p>
                     {/if}
                 </div>
             </section>
-            <div class="composer-target-profile">
-                <span title={label === profileTargetLabel ? undefined : `@${profileTargetLabel}`}>@{label}</span>
-                <Button
-                    class="composer-target-mention-button"
-                    variant="primary"
-                    contentLayout="iconText"
-                    onClick={handleApplyMention}
-                    disabled={!canApplyMention}
-                >
-                    <span class="composer-target-mention-icon svg-icon" aria-hidden="true"></span>
-                    {$_("composerTarget.mention")}
-                </Button>
-            </div>
         {/if}
 
         {#if statusText}
@@ -1587,6 +1610,23 @@
                 {/if}
                 {#if targetPost}{@render zapDetails(targetPost)}{/if}
             </section>
+        {/if}
+
+        {#if mentionTarget}
+            {@const label = shortenProfileMentionLabel(mentionLabel)}
+            <div class="composer-target-profile">
+                <span title={label === mentionLabel ? undefined : `@${mentionLabel}`}>@{label}</span>
+                <Button
+                    class="composer-target-mention-button"
+                    variant="primary"
+                    contentLayout="iconText"
+                    onClick={handleApplyMention}
+                    disabled={!canApplyMention}
+                >
+                    <span class="composer-target-mention-icon svg-icon" aria-hidden="true"></span>
+                    {$_("composerTarget.mention")}
+                </Button>
+            </div>
         {/if}
 
         {#if target && targetActions.length === 0 && !relatedPreview}

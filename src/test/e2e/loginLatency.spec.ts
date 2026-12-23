@@ -75,6 +75,7 @@ async function setup(page: Page, options: {
             } as typeof window.nostr;
         }, { pubkey: owner, reject: options.rejectExtension === true });
     }
+    const sentProfiles = new Map<string, NostrEvent>();
     await page.routeWebSocket(/^wss?:\/\//, socket => {
         const respond = (subscription: string, event?: NostrEvent) => {
             try {
@@ -99,6 +100,11 @@ async function setup(page: Page, options: {
             const subscription = message[1] as string;
             const kind = message[2]?.kinds?.[0];
             if (options.profileHint && socket.url().startsWith(options.profileHint)) hintedKinds.push(kind);
+            const requested = message[2]?.ids && sentProfiles.get(message[2].ids[0]);
+            if (requested) {
+                respond(subscription, requested);
+                return;
+            }
             const eventKey = message[2]?.authors?.[0] === otherOwner ? otherKey : key;
             // A queued REQ can cross a second boundary before this fixture
             // receives it. Match its until bound just as a real relay would.
@@ -132,8 +138,9 @@ async function setup(page: Page, options: {
                 const name = mentionProfile ? 'alice' : eventKey === key ? 'Delayed profile' : 'Other profile';
                 const event = finalizeEvent({ kind, created_at: createdAt, tags: [],
                     content: JSON.stringify({ name, display_name: mentionProfile ? (options.mentionDisplayName ?? 'アリス Example') : name,
-                        ...(mentionProfile ? { nip05: 'alice@example.com', about: 'Alice introduces herself' } : {}),
+                        ...(mentionProfile ? { nip05: 'alice@example.com', about: 'Alice introduces herself', lud16: 'alice@example.com' } : {}),
                         picture: (eventKey === otherKey ? options.mentionPicture : undefined) ?? options.profilePicture ?? '' }) }, eventKey);
+                sentProfiles.set(event.id, event);
                 const matchesHint = !options.profileHint || socket.url().startsWith(options.profileHint);
                 const send = () => respond(subscription, !options.profileMissing && matchesHint ? event : undefined);
                 if (options.timed) setTimeout(send, 1200);
@@ -435,6 +442,10 @@ test('searches saved mentions and delivers a tagged post to the recipient notifi
             const box = (await part.boundingBox())!;
             expect(box.x + box.width).toBeLessThanOrEqual(dialogBox.x + dialogBox.width);
         }
+        // The profile event behind the public key offers the same actions as any other target.
+        const zapButton = dialog.locator('.zap-action-button');
+        await expect(zapButton).toBeEnabled({ timeout: 12_000 });
+        await expect(dialog.getByRole('button', { name: '引用', exact: true })).toBeVisible();
         await page.screenshot({ path: testInfo.outputPath('npub-card.png') });
         const profile = dialog.locator('.composer-target-profile');
         await expect(profile.getByText(shortLabel, { exact: true })).toHaveAttribute('title', `@${longName}`);

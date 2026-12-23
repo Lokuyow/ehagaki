@@ -12,7 +12,8 @@ export interface ZapReceiptMatchParams {
     zapRequestId: string;
     /** `nostrPubkey` advertised by the recipient's LNURL service. */
     receiptSignerPubkey: string;
-    targetEventId: string;
+    /** null for a profile zap, whose receipt names no event. */
+    targetEventId: string | null;
     recipientPubkey: string;
 }
 
@@ -25,7 +26,7 @@ export function isMatchingZapReceipt(event: NostrEvent, params: ZapReceiptMatchP
     if (!event || event.kind !== ZAP_RECEIPT_KIND) return false;
     if (event.pubkey !== params.receiptSignerPubkey) return false;
     if (firstTagValue(event, "bolt11")?.trim().toLowerCase() !== params.invoice) return false;
-    if (firstTagValue(event, "e") !== params.targetEventId) return false;
+    if ((firstTagValue(event, "e") ?? null) !== params.targetEventId) return false;
     if (firstTagValue(event, "p") !== params.recipientPubkey) return false;
     const description = firstTagValue(event, "description");
     if (!description) return false;
@@ -79,7 +80,7 @@ export function watchZapReceipt(params: WatchZapReceiptParams): () => void {
         }
         rxReq.emit({
             kinds: [ZAP_RECEIPT_KIND],
-            "#e": [params.targetEventId],
+            ...(params.targetEventId ? { "#e": [params.targetEventId] } : {}),
             "#p": [params.recipientPubkey],
             since: Math.max(0, params.sinceSec - ZAP_RECEIPT_SINCE_SLACK_SEC),
         });
