@@ -26,7 +26,8 @@ function account() {
 }
 
 describe("installWindowNostr", () => {
-    const provider = fakeProvider();
+    let provider: WindowNostrProvider;
+    beforeEach(() => { provider = fakeProvider(); });
     const fakePage = (nostr?: unknown) => (nostr === undefined ? {} : { nostr }) as Page;
 
     it("keeps an extension that is already there aside, and gives it back", async () => {
@@ -77,6 +78,37 @@ describe("installWindowNostr", () => {
         expect(installed.extensionHost.nostr).toBe(extension);
         installed.uninstall();
         expect(page.nostr).toBe(extension);
+    });
+
+    it.each([true, false])("does not take another keytten for the extension (hot reload: %s)", async (reloaded) => {
+        const page = fakePage();
+        const first = installWindowNostr(page, provider);
+        if (reloaded) vi.resetModules();
+        const { installWindowNostr: installAgain } = await import("../src/windowNostr");
+        const secondProvider = fakeProvider();
+        const second = installAgain(page, secondProvider);
+        expect(page.nostr).toBe(secondProvider);
+        expect(second.extensionHost.nostr).toBeUndefined();
+        expect(first.extensionHost.nostr).toBeUndefined();
+
+        const extension = fakeProvider();
+        page.nostr = extension;
+        expect(second.extensionHost.nostr).toBe(extension);
+        expect(first.extensionHost.nostr).toBe(extension);
+
+        first.uninstall();
+        expect(page.nostr).toBe(secondProvider);
+        second.uninstall();
+        expect(page.nostr).toBe(extension);
+    });
+
+    it("leaves nothing behind when another keytten took its place", () => {
+        const page = fakePage();
+        const first = installWindowNostr(page, provider);
+        const second = installWindowNostr(page, fakeProvider());
+        first.uninstall();
+        second.uninstall();
+        expect("nostr" in page).toBe(false);
     });
 
     it("removes the property when no extension came, and stops waiting on abort", async () => {

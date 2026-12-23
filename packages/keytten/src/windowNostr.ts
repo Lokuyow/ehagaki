@@ -3,6 +3,22 @@ import type { Nip07Extension, Nip07Host } from "keytten-core/nip07Types";
 
 const POLL_INTERVAL_MS = 50;
 
+/**
+ * Marks a provider of this package, and answers with the extension it keeps
+ * aside. In the global registry, because a second copy of this module (a hot
+ * reload, a second script) must know the first one's provider too.
+ */
+const KEPT_EXTENSION = Symbol.for("keytten.keptExtension");
+
+function isKeyttenProvider(value: unknown): value is { [KEPT_EXTENSION](): unknown } {
+    return typeof value === "object" && value !== null && KEPT_EXTENSION in value;
+}
+
+/** The extension behind what `window.nostr` holds, which may be a provider of this package. */
+function extensionBehind(value: unknown): unknown {
+    return isKeyttenProvider(value) ? value[KEPT_EXTENSION]() : value;
+}
+
 /** What `window.nostr` answers with: a NIP-07 provider for the public key and signatures only. */
 export interface WindowNostrProvider {
     getPublicKey(): Promise<string>;
@@ -28,7 +44,9 @@ export interface WindowNostr {
  */
 export function installWindowNostr(target: object, provider: WindowNostrProvider): WindowNostr {
     const page = target as { nostr?: unknown };
-    let extension: unknown = page.nostr;
+    // Never another keytten's provider: the login would ask that one instead of an extension.
+    let extension: unknown = extensionBehind(page.nostr);
+    Object.defineProperty(provider, KEPT_EXTENSION, { configurable: true, value: () => extension });
     try {
         Object.defineProperty(page, "nostr", {
             configurable: true,
@@ -36,17 +54,14 @@ export function installWindowNostr(target: object, provider: WindowNostrProvider
             get: () => provider,
             set: (value: unknown) => {
                 // A script may write back what it read, as in `window.nostr = window.nostr || other`.
-                if (value !== provider) extension = value;
+                if (!isKeyttenProvider(value)) extension = value;
             },
         });
     } catch {
         // The extension made the property its own for good.
     }
 
-    function currentExtension(): unknown {
-        const current = page.nostr;
-        return current === provider ? extension : current;
-    }
+    const currentExtension = () => extensionBehind(page.nostr);
 
     return {
         extensionHost: {
