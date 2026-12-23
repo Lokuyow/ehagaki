@@ -12,7 +12,7 @@ import type { MockConsole } from '../helpers';
 import { EHagakiDB } from '../../lib/storage/ehagakiDb';
 import { DexieRelayConfigsRepository } from '../../lib/storage/relayConfigsRepository';
 import { FALLBACK_RELAYS } from '../../lib/relayLists';
-import { DECOMMISSIONED_RELAYS } from '@ehagaki/nostr-login-core/relayUrl';
+import { DECOMMISSIONED_RELAYS } from 'keytten-core/relayUrl';
 
 describe('RelayConfigParser', () => {
     describe('parseKind10002Tags', () => {

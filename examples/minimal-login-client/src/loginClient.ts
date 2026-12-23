@@ -1,15 +1,15 @@
-import { createLoginSession, createStorageLoginSessionRecord } from "@ehagaki/nostr-login-core/loginSession";
-import type { Nip46Port, NosskeyPort } from "@ehagaki/nostr-login-core/loginSession";
-import type { LoginLogger } from "@ehagaki/nostr-login-core/logger";
-import type { Nip49Codec } from "@ehagaki/nostr-login-core/nip49";
-import { Nip07AuthService, type Nip07Host } from "@ehagaki/nostr-login-core/nip07AuthService";
-import type { PasskeyUnlock } from "@ehagaki/nostr-login-core/passkeyUnlock";
+import { createLoginSession, createStorageLoginSessionRecord } from "keytten-core/loginSession";
+import type { Nip46Port, NosskeyPort } from "keytten-core/loginSession";
+import type { LoginLogger } from "keytten-core/logger";
+import type { Nip49Codec } from "keytten-core/nip49";
+import { Nip07AuthService, type Nip07Host } from "keytten-core/nip07AuthService";
+import type { PasskeyUnlock } from "keytten-core/passkeyUnlock";
 import { LOGIN_STORAGE_KEYS, SESSION_STORAGE_KEY } from "./session";
 
-export type { LoginFailure, LoginResult, PendingNostrConnect, RestoreResult } from "@ehagaki/nostr-login-core/loginSession";
-export type { Nip46Port, NosskeyPort } from "@ehagaki/nostr-login-core/loginSession";
+export type { LoginFailure, LoginResult, PendingNostrConnect, RestoreResult } from "keytten-core/loginSession";
+export type { Nip46Port, NosskeyPort } from "keytten-core/loginSession";
 /** How an nsec is kept on this device. */
-export type { SecretKeyStorageMode as SecretKeyStorage } from "@ehagaki/nostr-login-core/storedSecretKey";
+export type { SecretKeyStorageMode as SecretKeyStorage } from "keytten-core/storedSecretKey";
 
 export interface LoginClientOptions {
     storage: Storage;

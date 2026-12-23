@@ -51,13 +51,13 @@ describe('Vitest shard metrics', () => {
     });
 
     it('accepts test files of a workspace package and nothing else outside src', () => {
-        const packageTest = 'packages/nostr-login-core/test/keys.test.ts';
-        mkdirSync(join(root, 'packages/nostr-login-core/test'), { recursive: true });
-        mkdirSync(join(root, 'packages/nostr-login-core/src'), { recursive: true });
+        const packageTest = 'packages/keytten-core/test/keys.test.ts';
+        mkdirSync(join(root, 'packages/keytten-core/test'), { recursive: true });
+        mkdirSync(join(root, 'packages/keytten-core/src'), { recursive: true });
         writeFileSync(join(root, packageTest), '');
-        writeFileSync(join(root, 'packages/nostr-login-core/src/keys.test.ts'), '');
+        writeFileSync(join(root, 'packages/keytten-core/src/keys.test.ts'), '');
         expect(canonicalTestPath(root, join(root, packageTest))).toBe(packageTest);
-        expect(() => canonicalTestPath(root, 'packages/nostr-login-core/src/keys.test.ts')).toThrow('Invalid Vitest shard data');
+        expect(() => canonicalTestPath(root, 'packages/keytten-core/src/keys.test.ts')).toThrow('Invalid Vitest shard data');
     });
 
     it('accepts test files of an example client and nothing else outside its test folder', () => {

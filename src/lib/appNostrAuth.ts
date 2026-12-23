@@ -1,11 +1,11 @@
 import { seckeySigner } from "@rx-nostr/crypto";
 import type { Authenticator } from "rx-nostr";
 import { keyManager } from "./appAuthSession";
-import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey";
+import { readSessionSecretKey } from "keytten-core/sessionSecretKey";
 import { nip46Service } from "./appNip46Service";
 import { nosskeySignerForSession } from "./nosskeyBridge.svelte";
-import { createNip42Authenticator, type Nip42AuthenticatorOptions } from "@ehagaki/nostr-login-core/nip42";
-import type { NostrAuthContext, NostrAuthOperation } from "@ehagaki/nostr-login-core/nostrAuthService";
+import { createNip42Authenticator, type Nip42AuthenticatorOptions } from "keytten-core/nip42";
+import type { NostrAuthContext, NostrAuthOperation } from "keytten-core/nostrAuthService";
 import { UploadAuthService } from "./upload/uploadAuthService";
 import { parentClientAuthService } from "./parentClientAuthService";
 import { authState } from "../stores/authStore.svelte";

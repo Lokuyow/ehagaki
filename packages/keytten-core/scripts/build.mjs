@@ -1,10 +1,10 @@
 // Builds the publishable form of the package: ESM JavaScript and type
 // declarations, with a package.json whose `exports` point at them.
 //
-//   node packages/nostr-login-core/scripts/build.mjs [outDir]
+//   node packages/keytten-core/scripts/build.mjs [outDir]
 //
 // The repository itself keeps reading `src/*.ts`; only the output is published
-// (`npm publish packages/nostr-login-core/dist`).
+// (`npm publish packages/keytten-core/dist`).
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,13 +82,14 @@ const emitted = program.emit(undefined, (fileName, text) => {
 if (emitted.emitSkipped || emitted.diagnostics.length > 0) fail(emitted.diagnostics);
 
 const manifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
-const { name, version, description, license, type, sideEffects, peerDependencies, peerDependenciesMeta } = manifest;
+const { name, version, description, keywords, license, type, sideEffects, peerDependencies, peerDependenciesMeta } = manifest;
 writeFileSync(join(outDir, "package.json"), `${JSON.stringify({
     name,
     version,
     description,
+    keywords,
     license,
-    repository: { type: "git", url: `git+${REPOSITORY_URL}.git`, directory: "packages/nostr-login-core" },
+    repository: { type: "git", url: `git+${REPOSITORY_URL}.git`, directory: "packages/keytten-core" },
     type,
     sideEffects,
     // The same subpaths as in the repository.

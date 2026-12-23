@@ -41,7 +41,7 @@ vi.mock('../../lib/appNip46Service', async () => {
     };
 });
 
-vi.mock('@ehagaki/nostr-login-core/nip46Service', () => ({
+vi.mock('keytten-core/nip46Service', () => ({
     Nip46Service: nip46Statics,
     BUNKER_REGEX: /^bunker:\/\/[0-9a-f]{64}\??[?\/\w:.=&%-]*$/,
 }));

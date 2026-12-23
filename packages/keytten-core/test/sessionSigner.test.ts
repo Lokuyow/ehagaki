@@ -3,8 +3,8 @@ import {
     resolveSessionSigner as resolveSessionSignerNow,
     type ResolveSessionSignerParams,
     type SessionSignerProviders,
-} from "@ehagaki/nostr-login-core/sessionSigner";
-import type { SessionAuthSnapshot } from "@ehagaki/nostr-login-core/session";
+} from "keytten-core/sessionSigner";
+import type { SessionAuthSnapshot } from "keytten-core/session";
 
 /** Wraps the sync-or-async result (and sync throws) in a promise for assertions. */
 const resolveSessionSigner = async (input: ResolveSessionSignerParams) => resolveSessionSignerNow(input);

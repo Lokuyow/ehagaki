@@ -1,4 +1,4 @@
-import { isDecommissionedRelayUrl, normalizeExternalRelayUrl } from '@ehagaki/nostr-login-core/relayUrl';
+import { isDecommissionedRelayUrl, normalizeExternalRelayUrl } from 'keytten-core/relayUrl';
 import type { RelayConfig } from "./types";
 
 // --- 純粋関数（依存性なし） ---

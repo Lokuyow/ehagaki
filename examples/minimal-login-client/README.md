@@ -1,6 +1,6 @@
-# nostr-login-core 最小クライアント
+# keytten-core 最小クライアント
 
-`@ehagaki/nostr-login-core` を「eHagaki 以外の Nostr クライアント」の立場で使ってみるための例です。eHagaki のアプリコード（`src/`）は import せず、パッケージとその peerDependencies だけで、ログイン、署名、投稿を組み立てます。ログインの流れはパッケージのセッション管理の層（`loginSession` の `createLoginSession`）に任せ、例は方式ごとの部品を渡すだけです。投稿の入力欄には Host-owned Composer Lite を使います。
+`keytten-core` を「eHagaki 以外の Nostr クライアント」の立場で使ってみるための例です。eHagaki のアプリコード（`src/`）は import せず、パッケージとその peerDependencies だけで、ログイン、署名、投稿を組み立てます。ログインの流れはパッケージのセッション管理の層（`loginSession` の `createLoginSession`）に任せ、例は方式ごとの部品を渡すだけです。投稿の入力欄には Host-owned Composer Lite を使います。
 
 検証の結果は [ログイン処理の構成と切り出し方針](../../docs/AUTH_ARCHITECTURE.md#最小クライアントでの検証) にまとめています。GitHub Pages には載せていません。
 

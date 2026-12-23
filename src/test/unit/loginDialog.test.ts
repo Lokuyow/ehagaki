@@ -7,7 +7,7 @@ vi.mock('../../lib/hooks/useDialogHistory.svelte', () => ({
     useDialogHistory: vi.fn(),
 }));
 
-vi.mock('@ehagaki/nostr-login-core/nip46Service', () => ({
+vi.mock('keytten-core/nip46Service', () => ({
     BUNKER_REGEX: /^bunker:\/\/.+$/,
 }));
 
@@ -356,7 +356,7 @@ describe('LoginDialog', () => {
     });
 
     it('パッケージの bunker URL のエラーは、翻訳した文で表示する', async () => {
-        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const { NIP46_ERROR_MESSAGES } = await import('keytten-core/nip46ErrorMessages');
         const onNip46Login = vi.fn<() => Promise<string | undefined>>()
             .mockResolvedValue(NIP46_ERROR_MESSAGES.invalidBunkerUrl);
 
@@ -384,7 +384,7 @@ describe('LoginDialog', () => {
     ] as const)('bunker の %s のエラーを %s の画面の文で表示する（英語の行は、英語の文が前と同じことだけを確かめる）', async (name, language, expected) => {
         locale.set(language);
         await waitLocale();
-        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const { NIP46_ERROR_MESSAGES } = await import('keytten-core/nip46ErrorMessages');
         const onNip46Login = vi.fn<() => Promise<string | undefined>>()
             .mockResolvedValue(NIP46_ERROR_MESSAGES[name]);
 
@@ -422,7 +422,7 @@ describe('LoginDialog', () => {
     });
 
     it('bunker のエラーは、言語を切り替えると入力欄の検証メッセージと一緒に切り替わる', async () => {
-        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const { NIP46_ERROR_MESSAGES } = await import('keytten-core/nip46ErrorMessages');
         const onNip46Login = vi.fn<() => Promise<string | undefined>>()
             .mockResolvedValue(NIP46_ERROR_MESSAGES.bunkerUrlNoRelays);
 

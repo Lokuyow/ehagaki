@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { FALLBACK_RELAYS } from '../../lib/relayLists';
-import { DECOMMISSIONED_RELAYS } from '@ehagaki/nostr-login-core/relayUrl';
+import { DECOMMISSIONED_RELAYS } from 'keytten-core/relayUrl';
 import { RelayConfigUtils } from '../../lib/relayConfigUtils';
 
 describe('relay lists', () => {

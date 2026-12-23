@@ -9,7 +9,7 @@
  *  - nip19.decode / nip19.npubEncode / nip19.nprofileEncode
  *
  * 鍵の導出（isValidNsec、derivePublicKeyFromNsec など）は
- * packages/nostr-login-core/test/keys.test.ts にある。
+ * packages/keytten-core/test/keys.test.ts にある。
  */
 
 import { describe, it, expect } from 'vitest';

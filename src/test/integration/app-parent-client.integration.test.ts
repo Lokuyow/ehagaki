@@ -387,7 +387,7 @@ vi.mock('../../lib/appNip46Service', () => ({
     },
 }));
 
-vi.mock('@ehagaki/nostr-login-core/nip46Service', () => ({
+vi.mock('keytten-core/nip46Service', () => ({
     BUNKER_REGEX: /^bunker:\/\/.+$/,
 }));
 

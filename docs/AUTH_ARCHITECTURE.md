@@ -20,10 +20,10 @@ eHagaki のログイン処理を、将来ほかの Nostr クライアントで�
 
 | 方式 | 主なモジュール | 備考 |
 | --- | --- | --- |
-| nsec（秘密鍵） | `src/lib/keyManager.svelte.ts`, `packages/nostr-login-core/src/keyStorage.ts`, `packages/nostr-login-core/src/nip49.ts`, `src/lib/appNip49Codec.ts`, `packages/nostr-login-core/src/passkeyUnlock.ts`, `src/lib/legacyNsecMigration.ts` | Web Component では使えない（`localNsecAuthEnabled`）。保存とロック解除は[秘密鍵の保存方式の設計](SECRET_KEY_STORAGE.md) |
-| NIP-07（拡張機能） | `packages/nostr-login-core/src/nip07AuthService.ts`, `src/lib/delayedNip07Recovery.ts`, `src/lib/bootstrap/nip07AutoLoginBootstrap.ts` | `nip07-awaiter` で注入を待つ。拡張機能の検出、公開鍵の読み取り、署名はパッケージ、起動時の自動ログインと遅れて注入されたときの復元は eHagaki |
-| NIP-46（bunker / nostrconnect） | `packages/nostr-login-core/src/nip46Service.ts`, `packages/nostr-login-core/src/nip46/`, `src/lib/appNip46Service.ts`, `src/lib/nip46AuthFlowCoordinator.ts` | 通信は nostr-tools の `BunkerSigner`。再接続、復元、権限の扱いはパッケージ側の処理。`nip46/` の内訳は[NIP-46 の構成](#nip-46-の構成) |
-| Nosskey（パスキー） | `packages/nostr-login-core/src/nosskey/nosskeyService.ts`, `packages/nostr-login-core/src/nosskey/nosskeyErrors.ts`, `src/lib/nosskeyBridge.svelte.ts`, `src/lib/appNosskeyService.svelte.ts` | 単体版と PWA のみ。アプリは `nosskeyBridge.svelte.ts` だけを読み込み、サービス（`appNosskeyService.svelte.ts` とパッケージの `nosskeyService.ts`、`nosskey-iframe`）と承認画面は最初の要求のときに読み込む。iframe とのやり取り、承認の待ち行列、取り消しはパッケージ、画面の状態、モーダルの扱い、使えるかの判定は eHagaki |
+| nsec（秘密鍵） | `src/lib/keyManager.svelte.ts`, `packages/keytten-core/src/keyStorage.ts`, `packages/keytten-core/src/nip49.ts`, `src/lib/appNip49Codec.ts`, `packages/keytten-core/src/passkeyUnlock.ts`, `src/lib/legacyNsecMigration.ts` | Web Component では使えない（`localNsecAuthEnabled`）。保存とロック解除は[秘密鍵の保存方式の設計](SECRET_KEY_STORAGE.md) |
+| NIP-07（拡張機能） | `packages/keytten-core/src/nip07AuthService.ts`, `src/lib/delayedNip07Recovery.ts`, `src/lib/bootstrap/nip07AutoLoginBootstrap.ts` | `nip07-awaiter` で注入を待つ。拡張機能の検出、公開鍵の読み取り、署名はパッケージ、起動時の自動ログインと遅れて注入されたときの復元は eHagaki |
+| NIP-46（bunker / nostrconnect） | `packages/keytten-core/src/nip46Service.ts`, `packages/keytten-core/src/nip46/`, `src/lib/appNip46Service.ts`, `src/lib/nip46AuthFlowCoordinator.ts` | 通信は nostr-tools の `BunkerSigner`。再接続、復元、権限の扱いはパッケージ側の処理。`nip46/` の内訳は[NIP-46 の構成](#nip-46-の構成) |
+| Nosskey（パスキー） | `packages/keytten-core/src/nosskey/nosskeyService.ts`, `packages/keytten-core/src/nosskey/nosskeyErrors.ts`, `src/lib/nosskeyBridge.svelte.ts`, `src/lib/appNosskeyService.svelte.ts` | 単体版と PWA のみ。アプリは `nosskeyBridge.svelte.ts` だけを読み込み、サービス（`appNosskeyService.svelte.ts` とパッケージの `nosskeyService.ts`、`nosskey-iframe`）と承認画面は最初の要求のときに読み込む。iframe とのやり取り、承認の待ち行列、取り消しはパッケージ、画面の状態、モーダルの扱い、使えるかの判定は eHagaki |
 | npub（読み取り専用） | `src/lib/authService.ts`, `src/lib/utils/nostrUtils.ts` の `parsePublicKeyLogin` | 署名者を持たない |
 | parentClient | `src/lib/parentClientAuthService.ts`, `src/lib/parentClientAuthCoordinator.ts` | iframe 埋め込み専用。[親クライアント連携ログイン](IFRAME_EMBEDDING.md#3-親クライアント連携ログイン) |
 
@@ -36,20 +36,20 @@ eHagaki のログイン処理を、将来ほかの Nostr クライアントで�
 
 ## 署名者を選ぶ境界
 
-ログイン方式ごとに署名者を選ぶ処理は `packages/nostr-login-core/src/sessionSigner.ts` の `resolveSessionSigner` に集めています。投稿、削除要求、リアクション、リポスト、アップロード認証（NIP-98 / Blossom）、NIP-42 AUTH、relay list の公開は、どれもこの関数を通して署名者を受け取ります。
+ログイン方式ごとに署名者を選ぶ処理は `packages/keytten-core/src/sessionSigner.ts` の `resolveSessionSigner` に集めています。投稿、削除要求、リアクション、リポスト、アップロード認証（NIP-98 / Blossom）、NIP-42 AUTH、relay list の公開は、どれもこの関数を通して署名者を受け取ります。
 
 - 返す署名者は `SessionSigner`（`getPublicKey` / `signEvent`）で、NIP-07 互換の最小形です。
 - store、シングルトン、`window` は import しません。方式ごとの取得処理は呼び出し側が `providers` として渡します。
 - NIP-46 だけはリモートの署名者を待つため、結果が Promise になります。取得後には、同じ NIP-46 セッションがまだ有効かを確かめます。それ以外の方式は同期で結果を返します。
 - provider の例外は加工せずに投げます。エラーの扱いは各呼び出し側が決めます。
-- セッションの生存確認（`packages/nostr-login-core/src/sessionLiveness.ts`）と、署名結果の検証（`packages/nostr-login-core/src/signedEventResult.ts`）は呼び出し側の責務です。
-- nsec の `getSecretKey` には、`packages/nostr-login-core/src/sessionSecretKey.ts` の `readSessionSecretKey` を使います。メモリ上の鍵がセッションのアカウントのものならそれを、違えば保存済みの鍵を返し、導出した公開鍵がセッションと一致しない鍵は返しません。すべての呼び出し側がこれを通ることは `src/test/unit/sessionSecretKeyProviders.test.ts` で確かめています。
+- セッションの生存確認（`packages/keytten-core/src/sessionLiveness.ts`）と、署名結果の検証（`packages/keytten-core/src/signedEventResult.ts`）は呼び出し側の責務です。
+- nsec の `getSecretKey` には、`packages/keytten-core/src/sessionSecretKey.ts` の `readSessionSecretKey` を使います。メモリ上の鍵がセッションのアカウントのものならそれを、違えば保存済みの鍵を返し、導出した公開鍵がセッションと一致しない鍵は返しません。すべての呼び出し側がこれを通ることは `src/test/unit/sessionSecretKeyProviders.test.ts` で確かめています。
 
 nip44（暗号化・復号）は今は署名者の型に含めていません。必要になった時点で、NIP-07 と同じ `nip44.encrypt` / `nip44.decrypt` の形で追加します。
 
 ## 認証状態を書き込む境界
 
-`AuthService`、`src/lib/authServiceRuntime.ts`、`KeyManager` は、ログインや復元で決まったセッションを `packages/nostr-login-core/src/authSessionSink.ts` の `AuthSessionSink` に書き込みます。アプリの store は import しません。
+`AuthService`、`src/lib/authServiceRuntime.ts`、`KeyManager` は、ログインや復元で決まったセッションを `packages/keytten-core/src/authSessionSink.ts` の `AuthSessionSink` に書き込みます。アプリの store は import しません。
 
 - `AuthSessionSink` は、方式ごとのセッションの記録（`setNsecAuth` など）、`clearAuthState`、起動時の復元が終わったことの記録（`markAuthInitialized`）、メモリ上の nsec を持つ `secretKey` からなります。
 - eHagaki では `src/lib/appAuthSession.ts` が `authStore` にこのインターフェースをつなぎ、アプリ全体で使う `keyManager` も作ります。`authService` のインスタンスは `src/lib/appAuthService.ts` で作り、NIP-46 と parentClient のサービスもここで渡します。
@@ -58,7 +58,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ## 認証状態を読み出す境界
 
-セッションでの署名と NIP-98 の認可を担う `packages/nostr-login-core/src/nostrAuthService.ts` の `NostrAuthService` と、NIP-42 AUTH に答える `packages/nostr-login-core/src/nip42.ts` の `createNip42Authenticator` は、`NostrAuthContext` を受け取って動きます。
+セッションでの署名と NIP-98 の認可を担う `packages/keytten-core/src/nostrAuthService.ts` の `NostrAuthService` と、NIP-42 AUTH に答える `packages/keytten-core/src/nip42.ts` の `createNip42Authenticator` は、`NostrAuthContext` を受け取って動きます。
 
 - `NostrAuthContext` は、今のセッション（`authState`）と、方式ごとの署名者の取得処理（`signerProviders`。`resolveSessionSigner` に渡すもの）からなります。
 - `NostrAuthService` が返す署名者は、await のたびにセッション、操作のアカウント（`expectedPubkey`）、中断（`signal`）を確かめ、署名結果を頼んだ内容とセッションの公開鍵に照らします。中断されたときは `AbortError` を投げます。
@@ -68,13 +68,13 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 - nsec の `getSecretKey` は、ほかの呼び出し側と同じく `readSessionSecretKey` を使います（[署名者を選ぶ境界](#署名者を選ぶ境界)）。
 - NIP-42 AUTH への答え方は、`src/lib/relayAuthDemand.ts` の `relayAuthModeForLogin` がログイン方式から決めます。npub は答えません（`off`）。Nosskey は署名のたびにパスキーの承認が要るので、challenge を受け取っても署名せず、そのリレーが `CLOSED` か `OK` で `auth-required:` を返したときに初めて署名します（`on-demand`）。投稿履歴の全件取得が EOSE の `auth` ヒントで認証を待つときは、`requestRelayAuth` で署名を求めます。ほかの方式は challenge を受け取ったときに署名します（`eager`）。
 
-`src/test/unit/authModuleBoundary.test.ts` で、`AuthService`、その runtime、`KeyManager` が stores、アプリのサービスのインスタンス、アプリの設定（`appRuntimeEnvironment`、`appStorage`、アプリ名）を import していないことを確かめています。パッケージに移した `NostrAuthService` と `nip42.ts` は、`packages/nostr-login-core/test/packageBoundary.test.ts` が確かめます。
+`src/test/unit/authModuleBoundary.test.ts` で、`AuthService`、その runtime、`KeyManager` が stores、アプリのサービスのインスタンス、アプリの設定（`appRuntimeEnvironment`、`appStorage`、アプリ名）を import していないことを確かめています。パッケージに移した `NostrAuthService` と `nip42.ts` は、`packages/keytten-core/test/packageBoundary.test.ts` が確かめます。
 
 ## NIP-46 の構成
 
-`packages/nostr-login-core/src/nip46Service.ts` の `Nip46Service` は、アプリが起動時から持つ入口です。接続、nostrconnect、セッションの復元のときに初めて `packages/nostr-login-core/src/nip46/nip46Runtime.ts` の `Nip46Runtime`（と nostr-tools の NIP-46・リレープール）を読み込みます。それまではセッションを持ちようがないので、状態を問い合わせるメソッドは読み込まずに「セッションなし」と答えます。読み込み中に切断されたら、その操作は取り消します。
+`packages/keytten-core/src/nip46Service.ts` の `Nip46Service` は、アプリが起動時から持つ入口です。接続、nostrconnect、セッションの復元のときに初めて `packages/keytten-core/src/nip46/nip46Runtime.ts` の `Nip46Runtime`（と nostr-tools の NIP-46・リレープール）を読み込みます。それまではセッションを持ちようがないので、状態を問い合わせるメソッドは読み込まずに「セッションなし」と答えます。読み込み中に切断されたら、その操作は取り消します。
 
-`Nip46Runtime` が、接続、再接続、復元、identity 不一致の通知、ランタイムの入れ替えを管理します。そのほかの処理は `packages/nostr-login-core/src/nip46/` に分けています。
+`Nip46Runtime` が、接続、再接続、復元、identity 不一致の通知、ランタイムの入れ替えを管理します。そのほかの処理は `packages/keytten-core/src/nip46/` に分けています。
 
 | ファイル | 内容 |
 | --- | --- |
@@ -88,11 +88,11 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 | `logging.ts` | タイムアウトと、フェーズごとの所要時間のログ（鍵や要求の本文は出さない） |
 | `constants.ts`, `types.ts` | 入口と `Nip46Runtime` が共有するタイムアウトの値、nostrconnect の既定のリレー（`NIP46_DEFAULT_NOSTRCONNECT_RELAYS`）と型（保存するセッションの型 `Nip46SessionData` を含む。起動時に読み込んでもプロトコルの処理を引き込まない） |
 
-`nip46Service.ts` は `Nip46Service` と `BUNKER_REGEX` だけを公開し、ほかのモジュールのものは再エクスポートしません。使う側は、型や値をそれを定義したサブパス（`nip46/types`、`nip46/constants`、`nip46/relayUrls` など）から import します。公開するサブパスはパッケージの README の表にあります。パッケージ自身の失敗は `nip46ErrorMessages.ts` の `Nip46Error`（`code` で見分ける。`message` は前と同じ英語の文）で投げ、リモートサイナーが返したエラーはそのまま渡します。`nip46Service.ts` と `nip46/` はパッケージにあり、パッケージの外を import しません（`packages/nostr-login-core/test/packageBoundary.test.ts`）。
+`nip46Service.ts` は `Nip46Service` と `BUNKER_REGEX` だけを公開し、ほかのモジュールのものは再エクスポートしません。使う側は、型や値をそれを定義したサブパス（`nip46/types`、`nip46/constants`、`nip46/relayUrls` など）から import します。公開するサブパスはパッケージの README の表にあります。パッケージ自身の失敗は `nip46ErrorMessages.ts` の `Nip46Error`（`code` で見分ける。`message` は前と同じ英語の文）で投げ、リモートサイナーが返したエラーはそのまま渡します。`nip46Service.ts` と `nip46/` はパッケージにあり、パッケージの外を import しません（`packages/keytten-core/test/packageBoundary.test.ts`）。
 
 リモートサイナーに名乗るアプリ名、URL、アイコン（`connect` 要求と nostrconnect:// URI に入るもの）は、`new Nip46Service({ clientMetadata })` で渡します。求める権限は `permissions` で渡し、省略すると公開鍵の読み取り（`get_public_key`）だけを求めます。eHagaki は署名する kind の一覧（`src/lib/appNip46Permissions.ts` の `EHAGAKI_NIP46_PERMISSIONS`。前と同じ並び）を渡します。eHagaki のインスタンス（`nip46Service`）と、そのときに渡す値（`EHAGAKI_NIP46_CLIENT_METADATA`）は `src/lib/appNip46Service.ts` にあります。保存するクライアント鍵の守り方も `new Nip46Service({ clientKeyProtection })` で渡し、eHagaki はこのファイルでブラウザの IndexedDB と WebCrypto を使うものを渡しています。
 
-リレー URL の検証は外から渡す形にしていません。差し替えられるようにすると、呼び出し側が検証を弱められるためです。検証（ws:// か wss:// で、ホストがあり、認証情報を含まないこと）と、サービス終了した relay の一覧（`DECOMMISSIONED_RELAYS`）は `packages/nostr-login-core/src/relayUrl.ts` にあります。eHagaki の `RelayConfigUtils.normalizeExternalRelayUrl` はこれを呼ぶので、アプリと NIP-46 で同じ検証を使います。一覧はどのクライアントにも当てはまる事実なので、アプリの設定にはしていません。
+リレー URL の検証は外から渡す形にしていません。差し替えられるようにすると、呼び出し側が検証を弱められるためです。検証（ws:// か wss:// で、ホストがあり、認証情報を含まないこと）と、サービス終了した relay の一覧（`DECOMMISSIONED_RELAYS`）は `packages/keytten-core/src/relayUrl.ts` にあります。eHagaki の `RelayConfigUtils.normalizeExternalRelayUrl` はこれを呼ぶので、アプリと NIP-46 で同じ検証を使います。一覧はどのクライアントにも当てはまる事実なので、アプリの設定にはしていません。
 
 ## 共通にするものと eHagaki に残すもの
 
@@ -121,12 +121,12 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ## 共通部品のパッケージ
 
-共通部品は npm workspaces のパッケージ `@ehagaki/nostr-login-core`（`packages/nostr-login-core/`）に置きます。eHagaki はこのパッケージを import し、同じコードを使います。
+共通部品は npm workspaces のパッケージ `keytten-core`（`packages/keytten-core/`）に置きます。eHagaki はこのパッケージを import し、同じコードを使います。2026-12-23 までの名前は `@ehagaki/nostr-login-core`（`packages/nostr-login-core/`）で、古い PR やコミットにはその名前で出てきます。画面つきのパッケージを後から作るときは `keytten` とし、`keytten-core` の上に重ねます。
 
-- リポジトリの中ではビルドしません。`exports` は `src/*.ts` を直接指し、eHagaki の Vite、Vitest、svelte-check がソースのまま読みます。npm に公開するときは `npm run build:login-core` が作る `dist/`（JavaScript と型定義。同じサブパス）を公開します。
-- import はモジュールごとのサブパスです（例：`@ehagaki/nostr-login-core/sessionSigner`）。入口を1つにまとめないので、遅延読み込みと Lite の依存の検査がモジュール単位で効きます。
-- パッケージのソースが import してよいのは、パッケージ内のファイルと `peerDependencies`（今は `nostr-tools`、`rx-nostr`、`nip07-awaiter`、`nosskey-iframe`）だけです。`nostr-tools` のほかは方式ごとの依存なので、`peerDependenciesMeta` で optional にし、それぞれ方式のモジュールだけが読みます（`rx-nostr` は `nip42.ts`、`nip07-awaiter` は `nip07AuthService.ts`、`nosskey-iframe` は `nosskey/nosskeyService.ts`）。eHagaki の `src/`、Svelte のルーン、`window` を使わないことは `packages/nostr-login-core/test/packageBoundary.test.ts` で確かめています。
-- テストは `packages/nostr-login-core/test/` に置き、ルートの `npm test` で一緒に走ります。
+- リポジトリの中ではビルドしません。`exports` は `src/*.ts` を直接指し、eHagaki の Vite、Vitest、svelte-check がソースのまま読みます。npm に公開するときは `npm run build:keytten-core` が作る `dist/`（JavaScript と型定義。同じサブパス）を公開します。
+- import はモジュールごとのサブパスです（例：`keytten-core/sessionSigner`）。入口を1つにまとめないので、遅延読み込みと Lite の依存の検査がモジュール単位で効きます。
+- パッケージのソースが import してよいのは、パッケージ内のファイルと `peerDependencies`（今は `nostr-tools`、`rx-nostr`、`nip07-awaiter`、`nosskey-iframe`）だけです。`nostr-tools` のほかは方式ごとの依存なので、`peerDependenciesMeta` で optional にし、それぞれ方式のモジュールだけが読みます（`rx-nostr` は `nip42.ts`、`nip07-awaiter` は `nip07AuthService.ts`、`nosskey-iframe` は `nosskey/nosskeyService.ts`）。eHagaki の `src/`、Svelte のルーン、`window` を使わないことは `packages/keytten-core/test/packageBoundary.test.ts` で確かめています。
+- テストは `packages/keytten-core/test/` に置き、ルートの `npm test` で一緒に走ります。
 - 認証状態の型は、パッケージが読む部分だけを `SessionAuthSnapshot`（`session.ts`）として持ちます。eHagaki の `AuthState` はこれを含むので、そのまま渡せます。
 - 16 進数の判定（`src/lib/utils/nostrHexUtils.ts`）や npub の表示（`toNpub`）のように、アプリ全体で使う小さな関数は eHagaki に残します。投稿や表示のコードがログインのパッケージに依存しないようにするためです。パッケージが使う判定（`isLowerHex64`、`isHex64`）は、同じものをパッケージの `hex.ts` に置いています。
 
@@ -142,7 +142,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ### 足す層：セッション管理
 
-最小クライアントの `createLoginClient` を元に、`packages/nostr-login-core/src/loginSession.ts` の `createLoginSession` を置きました。最小クライアントはこれを使う形に置き換えました。
+最小クライアントの `createLoginClient` を元に、`packages/keytten-core/src/loginSession.ts` の `createLoginSession` を置きました。最小クライアントはこれを使う形に置き換えました。
 
 - **受け取るもの**：保存先（`Storage`）、セッションの記録（`LoginSessionRecord`。`createStorageLoginSessionRecord` は `Storage` の 1 つのキーに置く）、方式ごとの部品（`nsec`：`KeyStorage` と NIP-49 の codec と `PasskeyUnlock` と nsec の署名者、`nip07`：`Nip07AuthService`、`nip46`：`Nip46Service`、`nosskey`：Nosskey のサービス）、ログの出力先。どれも省略でき、渡した方式だけを使える。渡していない方式のログインは `nsec_unsupported` などで断る。認証状態は層が持ち、変化は `session.subscribe` で知らせる。
 - **受け持つこと**
@@ -227,7 +227,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 20. ~~**機能ごとの peer を optional にする**~~：直した。`nip07-awaiter`（NIP-07 だけ）と `nosskey-iframe`（Nosskey だけ）を、`rx-nostr` と同じく `peerDependenciesMeta` で optional にした。どちらも方式のモジュールだけが読むことを `packageBoundary.test.ts` で確かめる。`ipaddr.js` は 22 で使わなくなったので、peer から外した。
 21. ~~**`nosskey-iframe` の版の固定**~~：直した。パッケージの peer は `^0.2.1`（0.2 系）にした。eHagaki 自身は今までどおり `0.2.1` に固定している。
 22. ~~**最初に読むバンドルの大きさ**~~：直した。`Nip46Service` を使うだけで最初に読むほうに入っていた `ipaddr.js`（約 14 KB）を使わないようにした。`nip46/relayUrls.ts` の loopback の判定（`localhost`、IPv4 の 127.0.0.0/8、IPv6 の `::1`、127.0.0.0/8 の IPv4-mapped）をパッケージの中で書き、IPv6 は URL のパーサーで正規化してから見る。URL が返すホスト名については `ipaddr.js` と同じ答えになることを `nip46LoopbackHost.test.ts` で比べている。URL を通さずに直接呼ぶと、IPv6 を URL のパーサーと同じに読むので、`ipaddr.js` と答えが違う書き方がいくつかある。`ipaddr.js` は `::a.b.c.d` を IPv4-mapped として読んだので、`::127.0.0.1` は loopback、`::0.0.0.1` は loopback でないとしていたが、ここではそれぞれ `::7f00:1`（loopback でない）と `::1`（loopback）になる。URL のパーサーが受け付けない埋め込みの IPv4（`::ffff:0x7f.0.0.1`、`::ffff:127.0.0.01`）は loopback としない。どれも URL を通したときの答えは前と同じで、このパッケージは URL から得たホスト名しか渡さないので、許すリレーは変わらない。最小クライアントの最初に読む JavaScript は、合計 186 KB（gzip で 63 KB）から 174 KB（gzip で 60 KB）になった（`nostr-tools` の暗号の部分が別のチャンクに分かれたが、どれも最初に読む）。大半は `nostr-tools` のまま。eHagaki はほかの URL の確認でも `ipaddr.js` を使うので、eHagaki の依存は変わらない。
-23. ~~**ソースのまま配っている**~~：直した。`npm run build:login-core` が、公開用の JavaScript と型定義、`package.json` を `packages/nostr-login-core/dist/` に作る（[共通部品のパッケージ](#共通部品のパッケージ)）。リポジトリの中では今までどおりソースを読む。npm への公開はまだしていない。
+23. ~~**ソースのまま配っている**~~：直した。`npm run build:keytten-core` が、公開用の JavaScript と型定義、`package.json` を `packages/keytten-core/dist/` に作る（[共通部品のパッケージ](#共通部品のパッケージ)）。リポジトリの中では今までどおりソースを読む。npm への公開はまだしていない。
 
 ### 保存のキー
 
@@ -243,14 +243,14 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - ~~ログイン関係のサービスから `authStore` の import をなくし、状態の変化はコールバックで知らせる。~~ `AuthService`、その runtime、`KeyManager`、`NostrAuthService` は対応済み（[書き込む境界](#認証状態を書き込む境界)、[読み出す境界](#認証状態を読み出す境界)）。
    - ~~`keyManager`、`nip46Service`、`authService` などのシングルトンをファクトリに変え、アプリの起動時に1つずつ作る。~~ ログイン系のモジュールはインスタンスを受け取る形になり、インスタンスは eHagaki 側のモジュール（`appAuthSession.ts`、`appAuthService.ts`、`appNip46Service.ts`）で作るようにした。作るタイミングは今もモジュールの読み込み時。`parentClientAuthService` は共通部品にしないので、インスタンスは元のモジュールに置いたまま。
    - ~~`RelayConfigUtils`、アプリ名、実行環境の設定を外から渡す形にする。~~ アプリ名（NIP-46 のクライアントのメタデータ）、保存先、方式ごとの許可は外から渡す形にした。`RelayConfigUtils` は検証なので渡さない（[NIP-46 の構成](#nip-46-の構成)）。
-   - ~~`nip46Service.ts` を、プロトコル、セッション保存、再接続、権限に分ける。~~ モジュールレベルの処理を `src/lib/nip46/`（今は `packages/nostr-login-core/src/nip46/`）に分けた（[NIP-46 の構成](#nip-46-の構成)）。接続と再接続を管理するクラスは `nip46/nip46Runtime.ts` の `Nip46Runtime` に移し、`nip46Service.ts` には遅延読み込みの入口を残した。
+   - ~~`nip46Service.ts` を、プロトコル、セッション保存、再接続、権限に分ける。~~ モジュールレベルの処理を `src/lib/nip46/`（今は `packages/keytten-core/src/nip46/`）に分けた（[NIP-46 の構成](#nip-46-の構成)）。接続と再接続を管理するクラスは `nip46/nip46Runtime.ts` の `Nip46Runtime` に移し、`nip46Service.ts` には遅延読み込みの入口を残した。
    - ~~`LoginDialog.svelte` を方式ごとのコンポーネントに分ける。~~ `src/components/login/` に分けた。親クライアント、NIP-07、Nosskey、リモート署名（nostrconnect / bunker）、鍵の入力がそれぞれ入力とエラーを持ち、`LoginDialog.svelte` はダイアログの開閉と並び順を受け持つ。
 2. **監査と改善**
    - 秘密鍵と NIP-46 のクライアント鍵の保存方式を見直す。秘密鍵は、ncryptsec の入力、この端末に保存しない選択、NIP-49 で暗号化した保存を加える設計を [秘密鍵の保存方式の設計](SECRET_KEY_STORAGE.md) にまとめた。NIP-46 のクライアント鍵は、この端末だけにある鍵で暗号化して保存するようにした（[NIP-46 のクライアント鍵](SECRET_KEY_STORAGE.md#nip-46-のクライアント鍵)）。
    - ~~nsec の秘密鍵の照合をそろえる。~~ 投稿、削除要求、リアクション、リポスト、アップロード認証、NIP-42 AUTH のすべてで `readSessionSecretKey` を使うようにした。
    - ~~NIP-46 と Nosskey の処理を、使うときに読み込むようにする。~~ NIP-46 は `Nip46Runtime`（[NIP-46 の構成](#nip-46-の構成)）、Nosskey はサービス（今は `appNosskeyService.svelte.ts` とパッケージの `nosskey/nosskeyService.ts`）と承認画面を、最初に使うときに読み込むようにした。
-3. **パッケージ化（済み）**：~~npm workspaces を導入し、同じリポジトリの `packages/` に共通部品を移す。~~ `authService.ts` より下の層を `@ehagaki/nostr-login-core` に移した。npm への公開は API が固まってから（[共通部品のパッケージ](#共通部品のパッケージ)）。
-   - 署名者の選択、セッションの生存確認、署名結果の検証、nsec の照合、鍵の導出、認証状態を書き込む型を `packages/nostr-login-core/` に移した。
+3. **パッケージ化（済み）**：~~npm workspaces を導入し、同じリポジトリの `packages/` に共通部品を移す。~~ `authService.ts` より下の層を `keytten-core` に移した。npm への公開は API が固まってから（[共通部品のパッケージ](#共通部品のパッケージ)）。
+   - 署名者の選択、セッションの生存確認、署名結果の検証、nsec の照合、鍵の導出、認証状態を書き込む型を `packages/keytten-core/` に移した。
    - NIP-49（`nip49.ts`）、パスキーでの鍵の保護（`passkeyUnlock.ts`）、秘密鍵の保存（`keyStorage.ts` の `KeyStorage`）と保存キー（`storageKeys.ts`）を移した。NIP-49 を Worker で動かす部分（`appNip49Codec.ts`、`nip49Worker.ts`）と、Svelte の状態を持つ `KeyManager` は eHagaki に残した。
    - NIP-46（`nip46Service.ts`、`nip46/`、`nip46ErrorMessages.ts`）と、NIP-46 の保存キー、外部の入力のリレー URL の検証（`relayUrl.ts`）を移した。インスタンスと eHagaki のメタデータ（`appNip46Service.ts`）、接続の画面の流れ（`nip46AuthFlowCoordinator.ts` など）は eHagaki に残した。
    - NIP-42 の署名（`nip42.ts`）と、セッションでの署名と NIP-98 の `NostrAuthService`（`nostrAuthService.ts`）を移した。Blossom の認可ヘッダー（`upload/uploadAuthService.ts`）と、依存をつなぐ所（`appNostrAuth.ts`）は eHagaki に残した。

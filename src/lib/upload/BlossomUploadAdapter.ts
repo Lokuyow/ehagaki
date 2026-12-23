@@ -11,7 +11,7 @@ import {
 import {
     prepareSignedEventTemplate,
     validateSignedEventResult,
-} from "@ehagaki/nostr-login-core/signedEventResult";
+} from "keytten-core/signedEventResult";
 import type {
     FileUploadResponse,
     UploadAdapterUploadParams,
@@ -20,7 +20,7 @@ import type {
     UploadDestinationCapabilities,
     UploadProtocolAdapter,
 } from "../types";
-import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
+import { AuthenticationRequiredError } from "keytten-core/sessionLiveness";
 import { throwIfUploadAborted } from "./uploadOperation";
 import { listBlossomMediaPage, deleteBlossomMedia } from "./blossomMediaManagement";
 

@@ -1,6 +1,6 @@
-import { NIP46_DEFAULT_NOSTRCONNECT_RELAYS } from "@ehagaki/nostr-login-core/nip46/constants";
-import { sanitizeNip46NostrConnectRelays } from "@ehagaki/nostr-login-core/nip46/relayUrls";
-import { normalizeExternalRelayUrl } from "@ehagaki/nostr-login-core/relayUrl";
+import { NIP46_DEFAULT_NOSTRCONNECT_RELAYS } from "keytten-core/nip46/constants";
+import { sanitizeNip46NostrConnectRelays } from "keytten-core/nip46/relayUrls";
+import { normalizeExternalRelayUrl } from "keytten-core/relayUrl";
 
 /**
  * Relays the example publishes to when the page URL names none. They must
@@ -16,7 +16,7 @@ export const DEFAULT_RELAYS = ["wss://nos.lol/", "wss://yabu.me/"];
 export const NIP46_PERMISSIONS = ["get_public_key", "sign_event:1"];
 
 /** What the example calls itself to the passkey manager and to remote signers. */
-export const CLIENT_NAME = "nostr-login-core minimal client";
+export const CLIENT_NAME = "keytten-core minimal client";
 
 /**
  * The relays to publish to: each `?relay=` of the page URL that passes the

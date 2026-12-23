@@ -4,15 +4,15 @@ import {
     createDeviceBoundClientKeyProtection,
     type ClientKeyProtectionNames,
     type Nip46ClientKeyProtection,
-} from "@ehagaki/nostr-login-core/nip46/clientKeyProtection";
+} from "keytten-core/nip46/clientKeyProtection";
 import {
     cancelPendingNip46SessionWrites,
     clearNip46Session,
     loadNip46Session,
     writeNip46Session,
-} from "@ehagaki/nostr-login-core/nip46/sessionStorage";
-import type { Nip46SessionData } from "@ehagaki/nostr-login-core/nip46/types";
-import { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
+} from "keytten-core/nip46/sessionStorage";
+import type { Nip46SessionData } from "keytten-core/nip46/types";
+import { Nip46Service } from "keytten-core/nip46Service";
 import { MockStorage, TEST_STORAGE_KEYS } from "./support";
 
 const PUBKEY = "ab".repeat(32);

@@ -1,7 +1,7 @@
 import { vi, describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
 
 // Fixtures here sign with placeholder keys that derive to no account.
-vi.mock('@ehagaki/nostr-login-core/sessionSecretKey', () => import('../sessionSecretKeyPlaceholder'));
+vi.mock('keytten-core/sessionSecretKey', () => import('../sessionSecretKeyPlaceholder'));
 import {
     PostManager,
     PostValidator,
@@ -19,7 +19,7 @@ import { hashtagDataStore } from '../../stores/tagsStore.svelte';
 import type { RxNostr } from 'rx-nostr';
 import { createMockConsole, createMockRxNostr, MockKeyManager } from '../helpers';
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19 } from 'nostr-tools';
-import { DECOMMISSIONED_RELAYS } from '@ehagaki/nostr-login-core/relayUrl';
+import { DECOMMISSIONED_RELAYS } from 'keytten-core/relayUrl';
 import { ReplyQuoteService } from '../../lib/replyQuoteService';
 import { activateHostRelayConfig, deactivateHostRelayConfig } from '../../lib/hostRelayRuntime';
 import { createPostStatusHandlers } from '../../lib/postComponentUtils';
@@ -33,8 +33,8 @@ vi.mock('../../lib/postHistoryRawEventVerification', () => ({
     }),
 }));
 
-vi.mock('@ehagaki/nostr-login-core/signedEventResult', async (importOriginal) => ({
-    ...await importOriginal<typeof import('@ehagaki/nostr-login-core/signedEventResult')>(),
+vi.mock('keytten-core/signedEventResult', async (importOriginal) => ({
+    ...await importOriginal<typeof import('keytten-core/signedEventResult')>(),
     validateSignedEventResult: (_template: unknown, signedEvent: unknown) => signedEvent,
 }));
 

@@ -22,12 +22,12 @@
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
     import { getAccountLoginMethodLabelKeys } from "../lib/accountLoginMethodLabel";
-    import { splitPasskeyErrorDetail } from "@ehagaki/nostr-login-core/passkeyErrorDetail";
+    import { splitPasskeyErrorDetail } from "keytten-core/passkeyErrorDetail";
     import { appendPasskeyErrorDetail } from "../lib/passkeyErrorMessage";
     import { useDialogHistory } from "../lib/hooks/useDialogHistory.svelte";
     import { useOnDialogOpen } from "../lib/hooks/useOnDialogOpen.svelte";
     import { formatShortNpub } from "../lib/utils/nostrUtils";
-    import { derivePublicKeyFromNsec, isValidNsec } from "@ehagaki/nostr-login-core/keys";
+    import { derivePublicKeyFromNsec, isValidNsec } from "keytten-core/keys";
 
     interface Props {
         show: boolean;

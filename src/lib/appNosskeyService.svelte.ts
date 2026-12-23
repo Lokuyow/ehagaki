@@ -1,7 +1,7 @@
 import {
     createNosskeyService,
     type NosskeyServiceState,
-} from "@ehagaki/nostr-login-core/nosskey/nosskeyService";
+} from "keytten-core/nosskey/nosskeyService";
 import { appModalBarrier } from "../stores/appModalBarrier.svelte";
 import { canUseNosskey, syncNosskeyUiState } from "./nosskeyBridge.svelte";
 

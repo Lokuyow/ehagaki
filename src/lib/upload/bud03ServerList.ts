@@ -4,7 +4,7 @@ import type { Signer } from "nostr-tools/signer";
 import {
     prepareSignedEventTemplate,
     validateSignedEventResult,
-} from "@ehagaki/nostr-login-core/signedEventResult";
+} from "keytten-core/signedEventResult";
 import type { PostResult } from "../types";
 import { PostEventSender } from "../postEventBuilder";
 import { RelayConfigUtils } from "../relayConfigUtils";

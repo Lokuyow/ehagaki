@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BunkerSigner } from 'nostr-tools/nip46';
-import { Nip46Service } from '@ehagaki/nostr-login-core/nip46Service';
-import { Nip46Error, NIP46_ERROR_MESSAGES } from '@ehagaki/nostr-login-core/nip46ErrorMessages';
-import { withTimeout } from '@ehagaki/nostr-login-core/nip46/logging';
-import { Nip46SignerAdapter } from '@ehagaki/nostr-login-core/nip46/signerAdapter';
+import { Nip46Service } from 'keytten-core/nip46Service';
+import { Nip46Error, NIP46_ERROR_MESSAGES } from 'keytten-core/nip46ErrorMessages';
+import { withTimeout } from 'keytten-core/nip46/logging';
+import { Nip46SignerAdapter } from 'keytten-core/nip46/signerAdapter';
 import { TEST_STORAGE_KEYS } from './support';
 
 describe('Nip46Error', () => {

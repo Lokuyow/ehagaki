@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 // Fixtures here sign with placeholder keys that derive to no account.
-vi.mock('@ehagaki/nostr-login-core/sessionSecretKey', () => import('../sessionSecretKeyPlaceholder'));
+vi.mock('keytten-core/sessionSecretKey', () => import('../sessionSecretKeyPlaceholder'));
 import { finalizeEvent, generateSecretKey, getPublicKey, type EventTemplate } from 'nostr-tools';
 import { PollPublishService } from '../../lib/pollPublishService';
 import { POLL_KIND, type PollDraft } from '../../lib/tags/pollTags';

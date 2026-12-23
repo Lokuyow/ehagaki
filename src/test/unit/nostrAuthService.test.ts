@@ -7,7 +7,7 @@
  * 特に nostr-tools/nip98 の getToken API が期待通りにインポートおよび
  * 呼び出せることを検証する（アップデート時の破壊的変更検出用）。
  * パッケージ単体の NostrAuthService と nip42 のテストは
- * packages/nostr-login-core/test/nostrAuthService.test.ts にある。
+ * packages/keytten-core/test/nostrAuthService.test.ts にある。
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -21,8 +21,8 @@ const TEST_SECRET_KEY = generateSecretKey();
 const TEST_NSEC = nip19.nsecEncode(TEST_SECRET_KEY);
 const TEST_PUBKEY = getPublicKey(TEST_SECRET_KEY);
 
-vi.mock('@ehagaki/nostr-login-core/signedEventResult', async (importOriginal) => ({
-    ...await importOriginal<typeof import('@ehagaki/nostr-login-core/signedEventResult')>(),
+vi.mock('keytten-core/signedEventResult', async (importOriginal) => ({
+    ...await importOriginal<typeof import('keytten-core/signedEventResult')>(),
     validateSignedEventResult: (_template: unknown, signedEvent: unknown) => signedEvent,
 }));
 

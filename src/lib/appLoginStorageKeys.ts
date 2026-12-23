@@ -1,4 +1,4 @@
-import { createLoginStorageKeys } from '@ehagaki/nostr-login-core/storageKeys';
+import { createLoginStorageKeys } from 'keytten-core/storageKeys';
 
 /**
  * The localStorage keys eHagaki saves secret keys, passkey records and NIP-46

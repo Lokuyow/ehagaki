@@ -15,8 +15,8 @@ vi.mock("../../lib/upload/resolveCurrentUploadDestination", () => ({
 vi.mock("../../lib/appNip46Service", () => ({ nip46Service: { getSignerForSession: vi.fn() } }));
 vi.mock("../../lib/parentClientAuthService", () => ({ parentClientAuthService: { getSigner: vi.fn() } }));
 vi.mock("nostr-tools/nip98", () => ({ getToken: authTokenMock.getToken }));
-vi.mock("@ehagaki/nostr-login-core/signedEventResult", async (importOriginal) => {
-    const actual = await importOriginal<typeof import("@ehagaki/nostr-login-core/signedEventResult")>();
+vi.mock("keytten-core/signedEventResult", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("keytten-core/signedEventResult")>();
     return {
         ...actual,
         validateSignedEventResult: (...args: Parameters<typeof actual.validateSignedEventResult>) => {

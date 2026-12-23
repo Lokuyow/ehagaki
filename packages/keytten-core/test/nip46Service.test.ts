@@ -1,18 +1,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { Nip46Service } from '@ehagaki/nostr-login-core/nip46Service';
-import { Nip46SignerAdapter } from '@ehagaki/nostr-login-core/nip46/signerAdapter';
+import { Nip46Service } from 'keytten-core/nip46Service';
+import { Nip46SignerAdapter } from 'keytten-core/nip46/signerAdapter';
 import {
     NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS,
     NIP46_INITIAL_RELAY_COLLECTION_WINDOW_MS,
     NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS,
     NIP46_INITIAL_READINESS_RETRY_WINDOW_MS,
-} from '@ehagaki/nostr-login-core/nip46/constants';
-import { normalizeSupportedNip46FinalRelay, sanitizeNip46NostrConnectRelays } from '@ehagaki/nostr-login-core/nip46/relayUrls';
-import { NIP46_DEFAULT_PERMISSIONS } from '@ehagaki/nostr-login-core/nip46/permissions';
-import { Nip46Error } from '@ehagaki/nostr-login-core/nip46ErrorMessages';
-import { createDeviceBoundClientKeyProtection } from '@ehagaki/nostr-login-core/nip46/clientKeyProtection';
-import { DECOMMISSIONED_RELAYS } from '@ehagaki/nostr-login-core/relayUrl';
-import type { Nip46SessionData } from '@ehagaki/nostr-login-core/nip46/types';
+} from 'keytten-core/nip46/constants';
+import { normalizeSupportedNip46FinalRelay, sanitizeNip46NostrConnectRelays } from 'keytten-core/nip46/relayUrls';
+import { NIP46_DEFAULT_PERMISSIONS } from 'keytten-core/nip46/permissions';
+import { Nip46Error } from 'keytten-core/nip46ErrorMessages';
+import { createDeviceBoundClientKeyProtection } from 'keytten-core/nip46/clientKeyProtection';
+import { DECOMMISSIONED_RELAYS } from 'keytten-core/relayUrl';
+import type { Nip46SessionData } from 'keytten-core/nip46/types';
 import { createDeferred, expectConsoleCallsNotToContain, MockStorage, TEST_STORAGE_KEYS } from './support';
 
 /** What a service made without `permissions` asks the remote signer for. */

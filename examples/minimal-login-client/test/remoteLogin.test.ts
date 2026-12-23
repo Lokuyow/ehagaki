@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { verifyEvent } from "nostr-tools";
-import { NosskeyError } from "@ehagaki/nostr-login-core/nosskey/nosskeyErrors";
+import { NosskeyError } from "keytten-core/nosskey/nosskeyErrors";
 import { LOGIN_STORAGE_KEYS, SESSION_STORAGE_KEY } from "../src/session";
 import { MemoryStorage, account, createClient, fakeNip46, fakeNosskey, signNote } from "./support";
 

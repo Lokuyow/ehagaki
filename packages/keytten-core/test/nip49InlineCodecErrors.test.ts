@@ -14,7 +14,7 @@ vi.mock('nostr-tools/nip49', async (importOriginal) => {
 });
 
 import { encrypt } from 'nostr-tools/nip49';
-import { createInlineNip49Codec } from '@ehagaki/nostr-login-core/nip49';
+import { createInlineNip49Codec } from 'keytten-core/nip49';
 
 describe('createInlineNip49Codec errors', () => {
     const ncryptsec = () => encrypt(generateSecretKey(), 'password', 4, 0x00);

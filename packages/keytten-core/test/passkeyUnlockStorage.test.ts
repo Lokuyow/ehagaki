@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import type { PasskeyUnlockRecord } from "@ehagaki/nostr-login-core/passkeyUnlock";
+import type { PasskeyUnlockRecord } from "keytten-core/passkeyUnlock";
 import {
     readPasskeyUnlockRecord,
     readSavedSecretKey,
     readSecretKeyStorageMode,
     removePasskeyUnlockRecord,
     writePasskeyUnlockRecord,
-} from "@ehagaki/nostr-login-core/passkeyUnlockStorage";
+} from "keytten-core/passkeyUnlockStorage";
 import { MockStorage, TEST_STORAGE_KEYS } from "./support";
 
 const PUBKEY = "c".repeat(64);

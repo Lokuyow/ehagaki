@@ -7,13 +7,13 @@ import {
     type Nip07Port,
     type Nip46Port,
     type NosskeyPort,
-} from "@ehagaki/nostr-login-core/loginSession";
-import type { Nip07AuthService } from "@ehagaki/nostr-login-core/nip07AuthService";
-import type { NosskeyService } from "@ehagaki/nostr-login-core/nosskey/nosskeyService";
-import { createInlineNip49Codec, type Nip49Codec } from "@ehagaki/nostr-login-core/nip49";
-import { createLoginStorageKeys, type LoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
+} from "keytten-core/loginSession";
+import type { Nip07AuthService } from "keytten-core/nip07AuthService";
+import type { NosskeyService } from "keytten-core/nosskey/nosskeyService";
+import { createInlineNip49Codec, type Nip49Codec } from "keytten-core/nip49";
+import { createLoginStorageKeys, type LoginStorageKeys } from "keytten-core/storageKeys";
 import { createDeferred, MockStorage, TEST_STORAGE_KEYS } from "./support";
-import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
+import { AuthenticationRequiredError } from "keytten-core/sessionLiveness";
 
 const RECORD_KEY = "test:session";
 const PASSWORD = "correct horse battery";

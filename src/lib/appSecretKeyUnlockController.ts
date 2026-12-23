@@ -1,4 +1,4 @@
-import type { SecretKeyStorageMode } from '@ehagaki/nostr-login-core/storedSecretKey';
+import type { SecretKeyStorageMode } from 'keytten-core/storedSecretKey';
 import type { AuthResult } from './types';
 
 /**

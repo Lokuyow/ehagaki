@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools/pure";
 import { hexToBytes } from "nostr-tools/utils";
-import { createNip42Authenticator, validateAuthEvent } from "@ehagaki/nostr-login-core/nip42";
-import { NostrAuthService, type NostrAuthContext } from "@ehagaki/nostr-login-core/nostrAuthService";
-import type { SessionAuthSnapshot } from "@ehagaki/nostr-login-core/session";
-import { AuthenticationRequiredError } from "@ehagaki/nostr-login-core/sessionLiveness";
+import { createNip42Authenticator, validateAuthEvent } from "keytten-core/nip42";
+import { NostrAuthService, type NostrAuthContext } from "keytten-core/nostrAuthService";
+import type { SessionAuthSnapshot } from "keytten-core/session";
+import { AuthenticationRequiredError } from "keytten-core/sessionLiveness";
 import { createDeferred } from "./support";
 
 /** A minimal signer for a hex secret key, as a client would pass it. */

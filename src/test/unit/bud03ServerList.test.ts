@@ -10,11 +10,11 @@ import {
     parseBud03ServerTags,
     publishBud03ServerList,
 } from "../../lib/upload/bud03ServerList";
-import { DECOMMISSIONED_RELAYS } from "@ehagaki/nostr-login-core/relayUrl";
+import { DECOMMISSIONED_RELAYS } from "keytten-core/relayUrl";
 import { fetchUploadRelayLists } from "../../lib/upload/relayUploadDestinationSync";
 
-vi.mock("@ehagaki/nostr-login-core/signedEventResult", async (importOriginal) => ({
-    ...await importOriginal<typeof import("@ehagaki/nostr-login-core/signedEventResult")>(),
+vi.mock("keytten-core/signedEventResult", async (importOriginal) => ({
+    ...await importOriginal<typeof import("keytten-core/signedEventResult")>(),
     validateSignedEventResult: (_template: unknown, signedEvent: unknown) => signedEvent,
 }));
 

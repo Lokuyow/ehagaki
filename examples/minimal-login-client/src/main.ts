@@ -1,11 +1,11 @@
 import { nip19 } from "nostr-tools";
 import { SimplePool } from "nostr-tools/pool";
-import type { LoginLogger } from "@ehagaki/nostr-login-core/logger";
-import { createBrowserClientKeyProtection } from "@ehagaki/nostr-login-core/nip46/clientKeyProtection";
-import { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
-import { createInlineNip49Codec } from "@ehagaki/nostr-login-core/nip49";
-import { createNosskeyService } from "@ehagaki/nostr-login-core/nosskey/nosskeyService";
-import { createPasskeyUnlock } from "@ehagaki/nostr-login-core/passkeyUnlock";
+import type { LoginLogger } from "keytten-core/logger";
+import { createBrowserClientKeyProtection } from "keytten-core/nip46/clientKeyProtection";
+import { Nip46Service } from "keytten-core/nip46Service";
+import { createInlineNip49Codec } from "keytten-core/nip49";
+import { createNosskeyService } from "keytten-core/nosskey/nosskeyService";
+import { createPasskeyUnlock } from "keytten-core/passkeyUnlock";
 import { CLIENT_NAME, NIP46_PERMISSIONS, readNostrConnectRelays, readRelays } from "./config";
 import { mountComposer, publishNote } from "./composer";
 import { createLoginClient, type LoginResult, type SecretKeyStorage } from "./loginClient";

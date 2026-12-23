@@ -2,7 +2,7 @@ import { nip19 } from "nostr-tools";
 import type { AuthService, UploadDestination, UploadProtocolAdapter } from "../types/upload";
 import { authState } from "../../stores/authStore.svelte";
 import { createAppNostrAuthService } from "../appNostrAuth";
-import { assertActiveSession, type AuthStateSource } from "@ehagaki/nostr-login-core/sessionLiveness";
+import { assertActiveSession, type AuthStateSource } from "keytten-core/sessionLiveness";
 import { getUploadAdapter } from "./uploadAdapterRegistry";
 import { resolveUploadDestinationForUse } from "./uploadDestinationResolver";
 import { normalizeMediaOperationError, UPLOAD_MEDIA_PAGE_SIZE } from "./mediaManagementUtils";

@@ -5,7 +5,7 @@
     import DialogWrapper from "./DialogWrapper.svelte";
     import RadioButton from "./RadioButton.svelte";
     import { useDialogHistory } from "../lib/hooks/useDialogHistory.svelte";
-    import { isNosskeyErrorMessage } from "@ehagaki/nostr-login-core/nosskey/nosskeyErrors";
+    import { isNosskeyErrorMessage } from "keytten-core/nosskey/nosskeyErrors";
     import {
         generatePollOptionId,
         isPollOptionsValid,

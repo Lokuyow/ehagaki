@@ -1,4 +1,4 @@
-import { createLoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
+import { createLoginStorageKeys } from "keytten-core/storageKeys";
 
 /**
  * The example's own key for the session record (`createStorageLoginSessionRecord`).

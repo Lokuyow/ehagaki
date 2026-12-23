@@ -1,6 +1,6 @@
-# @ehagaki/nostr-login-core
+# keytten-core
 
-eHagaki のログイン処理のうち、ほかの Nostr クライアントでも使える部品です。UI、Svelte、IndexedDB の掃除、iframe の親ページとの連携は含みません。
+keytten（きってん）は、key と、eHagaki のマスコット「きってん（kit-ten）」を合わせた名前の、Nostr のログインライブラリです。`keytten-core` はその UI なしの部分で、eHagaki のログイン処理のうち、ほかの Nostr クライアントでも使える部品を集めています。UI、Svelte、IndexedDB の掃除、iframe の親ページとの連携は含みません。
 
 構成と切り出しの方針は [ログイン処理の構成と切り出し方針](../../docs/AUTH_ARCHITECTURE.md) にあります。
 
@@ -11,8 +11,8 @@ eHagaki のログイン処理のうち、ほかの Nostr クライアントで�
 モジュールごとにサブパスで import します。入口を1つにまとめていないので、使わないモジュール（NIP-46 など）は読み込まれません。
 
 ```ts
-import { resolveSessionSigner } from "@ehagaki/nostr-login-core/sessionSigner";
-import { readSessionSecretKey } from "@ehagaki/nostr-login-core/sessionSecretKey";
+import { resolveSessionSigner } from "keytten-core/sessionSigner";
+import { readSessionSecretKey } from "keytten-core/sessionSecretKey";
 ```
 
 eHagaki 以外のクライアントとして部品を組み立てた例は [`examples/minimal-login-client/`](../../examples/minimal-login-client/README.md) にあります。
@@ -104,16 +104,16 @@ eHagaki は今までと同じ値を渡しています。保存のキーの接頭
 
 ## 公開用のビルド
 
-リポジトリのルートで実行すると、`packages/nostr-login-core/dist/` に公開する一式（ESM の JavaScript、型定義、ソースマップ、`package.json`、README、LICENSE）ができます。
+リポジトリのルートで実行すると、`packages/keytten-core/dist/` に公開する一式（ESM の JavaScript、型定義、ソースマップ、`package.json`、README、LICENSE）ができます。
 
 ```
-npm run build:login-core
+npm run build:keytten-core
 ```
 
-公開するのはこのフォルダです（`npm publish packages/nostr-login-core/dist`）。元の `package.json` は `private` のままなので、ソースのまま公開されることはありません。版は元の `package.json` の `version` が使われるので、公開の前に上げます。
+公開するのはこのフォルダです（`npm publish packages/keytten-core/dist`）。元の `package.json` は `private` のままなので、ソースのまま公開されることはありません。版は元の `package.json` の `version` が使われるので、公開の前に上げます。
 
 型定義は DOM の型を使います。`nip42` を使うときは、`rx-nostr` の型定義のために TypeScript の `lib` に `ESNext` が要ることがあります。
 
 ## テスト
 
-`packages/nostr-login-core/test/` にあり、リポジトリのルートで `npm test` を実行すると一緒に走ります。`packageBoundary.test.ts` は、ソースがパッケージ内のファイルと peerDependencies 以外を import しないことを確かめます。`packageBuild.test.ts` は、公開用のビルドができ、すべてのモジュールを Node がそのまま読み込めることを確かめます。
+`packages/keytten-core/test/` にあり、リポジトリのルートで `npm test` を実行すると一緒に走ります。`packageBoundary.test.ts` は、ソースがパッケージ内のファイルと peerDependencies 以外を import しないことを確かめます。`packageBuild.test.ts` は、公開用のビルドができ、すべてのモジュールを Node がそのまま読み込めることを確かめます。

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateSecretKey, getPublicKey } from "nostr-tools";
 import { authState, clearAuthState, setAuthInitialized, setNosskeyAuth, setNsecAuth } from "../../stores/authStore.svelte";
-import { isSameAuthSession } from "@ehagaki/nostr-login-core/sessionLiveness";
-import { NosskeyError } from "@ehagaki/nostr-login-core/nosskey/nosskeyErrors";
+import { isSameAuthSession } from "keytten-core/sessionLiveness";
+import { NosskeyError } from "keytten-core/nosskey/nosskeyErrors";
 import { canUseNosskey, nosskeySignerForSession } from "../../lib/nosskeyBridge.svelte";
 import { configureAppRuntimeEnvironment, getAppRuntimeEnvironment } from "../../lib/appRuntimeEnvironment";
 

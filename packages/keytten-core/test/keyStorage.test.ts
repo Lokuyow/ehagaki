@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { KeyStorage } from "@ehagaki/nostr-login-core/keyStorage";
+import { KeyStorage } from "keytten-core/keyStorage";
 import { createMockConsole, type MockConsole, MockStorage, TEST_STORAGE_KEYS } from "./support";
 
 describe('KeyStorage', () => {

@@ -3,7 +3,7 @@ import { createRxNostr, type RxNostr } from "rx-nostr";
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools";
 import { PostHistoryRelayFullScanService, type PostHistoryFullScanProgress } from "../../lib/postHistoryRelayFullScanService";
 import { PostHistoryRelayFetchService } from "../../lib/postHistoryRelayFetchService";
-import { NostrAuthService } from "@ehagaki/nostr-login-core/nostrAuthService";
+import { NostrAuthService } from "keytten-core/nostrAuthService";
 import { createAppNip42Authenticator } from "../../lib/appNostrAuth";
 import { createSessionEventVerifier } from "../../lib/postHistoryRawEventVerification";
 import { mockAuthStoreModule } from "../mocks/storeModules";

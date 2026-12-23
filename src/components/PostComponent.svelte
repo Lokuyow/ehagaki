@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { isSameAuthSession } from "@ehagaki/nostr-login-core/sessionLiveness";
-  import { isNosskeyErrorMessage } from "@ehagaki/nostr-login-core/nosskey/nosskeyErrors";
+  import { isSameAuthSession } from "keytten-core/sessionLiveness";
+  import { isNosskeyErrorMessage } from "keytten-core/nosskey/nosskeyErrors";
   import { _ } from "svelte-i18n";
   import { onDestroy, onMount } from "svelte";
   import { untrack } from "svelte";

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Fixtures here sign with placeholder keys that derive to no account.
-vi.mock("@ehagaki/nostr-login-core/sessionSecretKey", () => import("../sessionSecretKeyPlaceholder"));
+vi.mock("keytten-core/sessionSecretKey", () => import("../sessionSecretKeyPlaceholder"));
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
 
 const localRevision = vi.hoisted(() => ({ fail: false }));
@@ -19,8 +19,8 @@ vi.mock("../../lib/postHistoryRawEventVerification", () => ({
     RAW_EVENT_VERIFICATION_RULE_VERSION: 1,
     attestFullyVerifiedPostHistoryRawEvent: (event: unknown) => ({ event, attestation: {} }),
 }));
-vi.mock("@ehagaki/nostr-login-core/signedEventResult", async (importOriginal) => ({
-    ...await importOriginal<typeof import("@ehagaki/nostr-login-core/signedEventResult")>(),
+vi.mock("keytten-core/signedEventResult", async (importOriginal) => ({
+    ...await importOriginal<typeof import("keytten-core/signedEventResult")>(),
     validateSignedEventResult: (_template: unknown, signedEvent: unknown) => signedEvent,
 }));
 

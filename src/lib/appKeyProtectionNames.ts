@@ -1,4 +1,4 @@
-import type { ClientKeyProtectionNames } from '@ehagaki/nostr-login-core/nip46/clientKeyProtection';
+import type { ClientKeyProtectionNames } from 'keytten-core/nip46/clientKeyProtection';
 
 /**
  * The names eHagaki's saved keys are protected under. Saved NIP-46 sessions

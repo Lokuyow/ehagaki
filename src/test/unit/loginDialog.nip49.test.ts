@@ -7,7 +7,7 @@ vi.mock('../../lib/hooks/useDialogHistory.svelte', () => ({
     useDialogHistory: vi.fn(),
 }));
 
-vi.mock('@ehagaki/nostr-login-core/nip46Service', () => ({
+vi.mock('keytten-core/nip46Service', () => ({
     BUNKER_REGEX: /^bunker:\/\/.+$/,
 }));
 

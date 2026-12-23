@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import manifest from "../../../packages/nostr-login-core/package.json";
+import manifest from "../../../packages/keytten-core/package.json";
 
 /**
  * The example stands in for another Nostr client: its source may import only
@@ -11,7 +11,7 @@ import manifest from "../../../packages/nostr-login-core/package.json";
  */
 const CLIENT_ROOT = resolve(import.meta.dirname, "..");
 const SOURCE_ROOT = join(CLIENT_ROOT, "src");
-const PACKAGE = "@ehagaki/nostr-login-core";
+const PACKAGE = "keytten-core";
 const PEERS = Object.keys(manifest.peerDependencies ?? {});
 
 function listFiles(dir: string): string[] {
@@ -57,7 +57,7 @@ describe("minimal login client boundary", () => {
     it("rejects eHagaki's source, the package's internals by path and other packages", () => {
         const path = join(SOURCE_ROOT, "main.ts");
         expect(isAllowed(path, "../../../src/lib/authService")).toBe(false);
-        expect(isAllowed(path, "../../../packages/nostr-login-core/src/keys")).toBe(false);
+        expect(isAllowed(path, "../../../packages/keytten-core/src/keys")).toBe(false);
         expect(isAllowed(path, "svelte")).toBe(false);
         expect(isAllowed(path, "dexie")).toBe(false);
         expect(isAllowed(path, "./session")).toBe(true);

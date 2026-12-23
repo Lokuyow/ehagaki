@@ -1,11 +1,11 @@
 import type { EventTemplate } from "nostr-tools";
-import { isSameAuthSession, type AuthStateSource } from "@ehagaki/nostr-login-core/sessionLiveness";
+import { isSameAuthSession, type AuthStateSource } from "keytten-core/sessionLiveness";
 import {
     NosskeyError,
     type NosskeyErrorCode,
     nosskeyErrorMessage,
-} from "@ehagaki/nostr-login-core/nosskey/nosskeyErrors";
-import type { NosskeyMethod } from "@ehagaki/nostr-login-core/nosskey/nosskeyService";
+} from "keytten-core/nosskey/nosskeyErrors";
+import type { NosskeyMethod } from "keytten-core/nosskey/nosskeyService";
 import { getAppRuntimeEnvironment } from "./appRuntimeEnvironment";
 
 type NosskeyServiceModule = typeof import("./appNosskeyService.svelte");

@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { nip19, getPublicKey } from 'nostr-tools';
-import { isValidNsec, derivePublicKeyHex, createPublicKeyFormats, derivePublicKeyFromNsec } from '@ehagaki/nostr-login-core/keys';
+import { isValidNsec, derivePublicKeyHex, createPublicKeyFormats, derivePublicKeyFromNsec } from 'keytten-core/keys';
 
 // =============================================================================
 // テスト用既知値

@@ -7,8 +7,8 @@
     import {
         isNip49PasswordLongEnough,
         NIP49_MIN_PASSWORD_LENGTH,
-    } from "@ehagaki/nostr-login-core/nip49";
-    import { splitPasskeyErrorDetail } from "@ehagaki/nostr-login-core/passkeyErrorDetail";
+    } from "keytten-core/nip49";
+    import { splitPasskeyErrorDetail } from "keytten-core/passkeyErrorDetail";
     import { appendPasskeyErrorDetail } from "../../lib/passkeyErrorMessage";
     import { tryCopyToClipboard } from "../../lib/utils/clipboardUtils";
     import type {

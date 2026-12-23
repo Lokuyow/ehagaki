@@ -62,7 +62,7 @@ function hasJapaneseText(source: string): boolean {
 const ALL_FILES = listFiles(SOURCE_ROOT);
 const FILES = ALL_FILES.filter((path) => path.endsWith(".ts"));
 
-describe("nostr-login-core package boundary", () => {
+describe("keytten-core package boundary", () => {
     it("has only TypeScript source files", () => {
         expect(FILES.length).toBeGreaterThan(0);
         expect(ALL_FILES.filter((path) => !path.endsWith(".ts") || path.endsWith(".svelte.ts"))).toEqual([]);
@@ -171,7 +171,7 @@ describe("nostr-login-core package boundary", () => {
 const TEST_ROOT = join(PACKAGE_ROOT, "test");
 const TEST_FILES = listFiles(TEST_ROOT).filter((path) => path.endsWith(".ts"));
 
-describe("nostr-login-core package tests", () => {
+describe("keytten-core package tests", () => {
     it.each(TEST_FILES)("%s does not import files outside the package", (path) => {
         for (const specifier of importSpecifiers(readFileSync(path, "utf8"))) {
             if (!specifier.startsWith(".")) continue;
