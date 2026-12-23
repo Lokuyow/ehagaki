@@ -12,7 +12,6 @@
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
 
     const mascotId = $props.id();
-    const OFFICIAL_EHAGAKI_URL = "https://lokuyow.github.io/ehagaki/";
 
     interface Props {
         onResetPostContent: () => void;
@@ -47,16 +46,16 @@
     const isContainerLayout = runtimeEnvironment.layoutMode === "container";
     const isWebComponent = runtimeEnvironment.runtimeKind === "web-component";
     const isIframe = runtimeEnvironment.runtimeKind === "iframe";
-    const siteIconHref = isWebComponent || isIframe
-        ? OFFICIAL_EHAGAKI_URL
-        : runtimeEnvironment.appHomeHref;
+    const isEmbedded = isWebComponent || isIframe;
 
-    // Following the link inside an iframe would drop parentOrigin and with it the
-    // parent client session. Reloading starts over while keeping the embed URL.
-    function handleSiteIconClick(event: MouseEvent): void {
-        if (!isIframe || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        runtimeEnvironment.window?.location.reload();
+    // The mascot starts the composer over. Standalone follows its home link.
+    // An iframe reloads its embed URL, because navigating elsewhere would drop
+    // parentOrigin and the parent client session. A Web Component shares the
+    // host page, which must not be reloaded, so it clears the composer instead.
+    function handleSiteIconClick(): void {
+        if (postStatus.sending || isUploading) return;
+        if (isIframe) runtimeEnvironment.window?.location.reload();
+        else onResetPostContent();
     }
 
     let postStatus = $derived(editorState.postStatus);
@@ -109,13 +108,17 @@
 >
     <div class={["header-left", { "test-build-with-mascot": showTestLabel && showMascot }]}>
         {#if showMascot}
-            <a
-                href={siteIconHref}
+            <svelte:element
+                this={isEmbedded ? "button" : "a"}
+                href={isEmbedded ? undefined : runtimeEnvironment.appHomeHref}
+                type={isEmbedded ? "button" : undefined}
+                role={isEmbedded ? "button" : "link"}
                 class="site-icon-link"
-                aria-label="ehagaki"
-                onclick={handleSiteIconClick}
-                target={isWebComponent ? "_blank" : undefined}
-                rel={isWebComponent ? "noopener noreferrer" : undefined}
+                aria-label={$_("postComponent.clear_editor")}
+                title={$_("postComponent.clear_editor")}
+                onmousedown={isEmbedded ? preventKeyboardFocusChange : undefined}
+                ontouchstart={isEmbedded ? preventKeyboardFocusChange : undefined}
+                onclick={isEmbedded ? handleSiteIconClick : undefined}
             >
                 <svg
                     class="site-icon"
@@ -181,7 +184,7 @@
                         />
                     {/key}
                 {/if}
-            </a>
+            </svelte:element>
             {#if deliveryProgress}
                 <span class="mascot-progress-accessible" role="progressbar"
                     aria-label={$_(deliveryProgress.progress.discovering ? "relayDelivery.discovering" : "relayDelivery.progress", { values: { accepted: deliveryProgress.progress.accepted, total: deliveryProgress.progress.total } })}
@@ -212,38 +215,40 @@
     >
         <Tooltip.Provider>
             <div class="buttons-container">
-                <Tooltip.Root delayDuration={500}>
-                    <Tooltip.Trigger>
-                        {#snippet child({ props })}
-                            {@const { onclick: tooltipOnclick, ...restProps } =
-                                props}
-                            <Button
-                                variant="header"
-                                shape="square"
-                                contentLayout="icon"
-                                className="clear-button"
-                                disabled={!canResetCurrentPostContent ||
-                                    postStatus.sending ||
-                                    isUploading}
-                                onClick={(e) => {
-                                    onResetPostContent();
-                                    if (typeof tooltipOnclick === "function") {
-                                        tooltipOnclick(e);
-                                    }
-                                }}
-                                ariaLabel={$_("postComponent.clear_editor")}
-                                {...restProps}
-                            >
-                                <div class="trash-icon svg-icon"></div>
-                            </Button>
-                        {/snippet}
-                    </Tooltip.Trigger>
-                    <Tooltip.Portal to={overlayTarget}>
-                        <Tooltip.Content sideOffset={8} class="tooltip-content">
-                            {$_("postComponent.clear_editor")}
-                        </Tooltip.Content>
-                    </Tooltip.Portal>
-                </Tooltip.Root>
+                {#if !showMascot}
+                    <Tooltip.Root delayDuration={500}>
+                        <Tooltip.Trigger>
+                            {#snippet child({ props })}
+                                {@const { onclick: tooltipOnclick, ...restProps } =
+                                    props}
+                                <Button
+                                    variant="header"
+                                    shape="square"
+                                    contentLayout="icon"
+                                    className="clear-button"
+                                    disabled={!canResetCurrentPostContent ||
+                                        postStatus.sending ||
+                                        isUploading}
+                                    onClick={(e) => {
+                                        onResetPostContent();
+                                        if (typeof tooltipOnclick === "function") {
+                                            tooltipOnclick(e);
+                                        }
+                                    }}
+                                    ariaLabel={$_("postComponent.clear_editor")}
+                                    {...restProps}
+                                >
+                                    <div class="trash-icon svg-icon"></div>
+                                </Button>
+                            {/snippet}
+                        </Tooltip.Trigger>
+                        <Tooltip.Portal to={overlayTarget}>
+                            <Tooltip.Content sideOffset={8} class="tooltip-content">
+                                {$_("postComponent.clear_editor")}
+                            </Tooltip.Content>
+                        </Tooltip.Portal>
+                    </Tooltip.Root>
+                {/if}
                 <Tooltip.Root delayDuration={500}>
                     <Tooltip.Trigger>
                         {#snippet child({ props })}
@@ -380,10 +385,15 @@
         min-width: 0;
     }
 
-    a.site-icon-link {
+    .site-icon-link {
         position: relative;
         display: flex;
         height: 100%;
+    }
+
+    :global(.ehagaki-app-root button.site-icon-link),
+    :global(.ehagaki-app-root button.site-icon-link:hover:not(:disabled)) {
+        background-color: transparent;
     }
 
     .test-build-label {

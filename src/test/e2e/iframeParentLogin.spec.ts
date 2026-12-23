@@ -199,9 +199,11 @@ test('reloads in place from the site icon, clears the draft, and restores the pa
     expect(new URL(childUrl).searchParams.has('parentOrigin')).toBe(true);
     await child.evaluate(() => { (window as any).__beforeReload = true; });
 
-    await host.frame.locator('a.site-icon-link').click();
+    await host.frame.locator('button.site-icon-link').click();
     await expect.poll(() => child.evaluate(() => (window as any).__beforeReload ?? null).catch(() => true)).toBeNull();
 
+    // Rebooting from the dev server is separate from restoring the login.
+    await host.frame.locator('.tiptap-editor').waitFor({ state: 'visible' });
     await expect(host.frame.locator('.profile-display:not(.loading)')).toBeVisible();
     expect(child.url()).toBe(childUrl);
     await expect(host.frame.locator('.tiptap-editor')).toHaveText('');

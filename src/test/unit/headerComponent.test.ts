@@ -21,6 +21,7 @@ vi.mock('svelte-i18n', () => ({
 }));
 
 import HeaderComponent from '../../components/HeaderComponent.svelte';
+import { editorState } from '../../stores/editorStore.svelte';
 import { configureAppRuntimeEnvironment } from '../../lib/appRuntimeEnvironment';
 import { MockStorage } from '../helpers';
 
@@ -181,49 +182,69 @@ describe('HeaderComponent', () => {
         expect(link.getAttribute('href')).not.toBe('https://lokuyow.github.io/ehagaki/');
     });
 
-    it('iframe では遷移せず埋め込みURLのまま再読み込みし、修飾キー付きはブラウザに任せる', () => {
+    it('iframe のきってんは埋め込みURLのまま再読み込みする', async () => {
         const reload = vi.fn();
+        const onResetPostContent = vi.fn();
         configureAppRuntimeEnvironment({
             runtimeKind: 'iframe',
             window: { location: { reload } } as unknown as Window,
         });
 
         const { container } = render(HeaderComponent, {
-            props: {
-                onResetPostContent: vi.fn(),
-                onShowDraftList: vi.fn(),
-                showFlavorText: false,
-            },
+            props: { onResetPostContent, onShowDraftList: vi.fn(), showFlavorText: false },
         });
 
-        const link = container.querySelector<HTMLAnchorElement>('.site-icon-link')!;
-        expect(link.getAttribute('target')).toBeNull();
-        const modified = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
-        link.dispatchEvent(modified);
-        expect(modified.defaultPrevented).toBe(false);
-        expect(reload).not.toHaveBeenCalled();
-
-        const plain = new MouseEvent('click', { bubbles: true, cancelable: true });
-        link.dispatchEvent(plain);
-        expect(plain.defaultPrevented).toBe(true);
+        const mascot = screen.getByRole('button', { name: 'エディターをクリア' });
+        expect(mascot.classList.contains('site-icon-link')).toBe(true);
+        expect(container.querySelector('a.site-icon-link')).toBeNull();
+        await fireEvent.click(mascot);
         expect(reload).toHaveBeenCalledOnce();
+        expect(onResetPostContent).not.toHaveBeenCalled();
     });
 
-    it('Web Component では公式サイトを新しいタブで開く', () => {
-        configureAppRuntimeEnvironment({ runtimeKind: 'web-component' });
-
-        const { container } = render(HeaderComponent, {
-            props: {
-                onResetPostContent: vi.fn(),
-                onShowDraftList: vi.fn(),
-                showFlavorText: false,
-            },
+    it('Web Component のきってんはホストを再読み込みせずエディターをクリアする', async () => {
+        const reload = vi.fn();
+        const onResetPostContent = vi.fn();
+        configureAppRuntimeEnvironment({
+            runtimeKind: 'web-component',
+            window: { location: { reload } } as unknown as Window,
         });
 
-        const link = container.querySelector<HTMLAnchorElement>('.site-icon-link')!;
-        expect(link.getAttribute('href')).toBe('https://lokuyow.github.io/ehagaki/');
-        expect(link.getAttribute('target')).toBe('_blank');
-        expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+        render(HeaderComponent, {
+            props: { onResetPostContent, onShowDraftList: vi.fn(), showFlavorText: false },
+        });
+
+        await fireEvent.click(screen.getByRole('button', { name: 'エディターをクリア' }));
+        expect(onResetPostContent).toHaveBeenCalledOnce();
+        expect(reload).not.toHaveBeenCalled();
+    });
+
+    it.each(['iframe', 'web-component'] as const)('%s ではアップロード中にきってんを押しても何もしない', async (runtimeKind) => {
+        const reload = vi.fn();
+        const onResetPostContent = vi.fn();
+        configureAppRuntimeEnvironment({
+            runtimeKind,
+            window: { location: { reload } } as unknown as Window,
+        });
+        editorState.isUploading = true;
+        try {
+            render(HeaderComponent, {
+                props: { onResetPostContent, onShowDraftList: vi.fn(), showFlavorText: false },
+            });
+            await fireEvent.click(screen.getByRole('button', { name: 'エディターをクリア' }));
+        } finally {
+            editorState.isUploading = false;
+        }
+        expect(reload).not.toHaveBeenCalled();
+        expect(onResetPostContent).not.toHaveBeenCalled();
+    });
+
+    it('きってんを表示している間は右上のクリアボタンを出さない', () => {
+        const { container } = render(HeaderComponent, {
+            props: { onResetPostContent: vi.fn(), onShowDraftList: vi.fn(), showFlavorText: false },
+        });
+        expect(container.querySelector('.clear-button')).toBeNull();
+        expect(container.querySelectorAll('.buttons-container button')).toHaveLength(2);
     });
 
     it('showMascot=false ではサイトアイコンリンクを表示しない', () => {
