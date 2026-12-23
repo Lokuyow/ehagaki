@@ -1,0 +1,194 @@
+<svelte:options css="injected" />
+
+<script lang="ts">
+    import { onDestroy } from "svelte";
+    import type { LoginResult, LoginSession } from "keytten-core/loginSession";
+    import { isNip49PasswordLongEnough, NIP49_MIN_PASSWORD_LENGTH } from "keytten-core/nip49";
+    import type { SecretKeyStorageMode } from "keytten-core/storedSecretKey";
+    import { errorMessage, format, type Messages } from "../i18n";
+    import { afterPaint } from "./afterPaint";
+    import { focusFirst } from "./focusFirst";
+
+    interface Props {
+        core: LoginSession;
+        messages: Messages;
+        passkeySupported: boolean;
+        allowPlainStorage: boolean;
+        onFinish: (result: LoginResult) => void;
+    }
+
+    let { core, messages, passkeySupported, allowPlainStorage, onFinish }: Props = $props();
+
+    let nsec = $state("");
+    let password = $state("");
+    let passwordConfirm = $state("");
+    let showSecret = $state(false);
+    let chosen = $state<SecretKeyStorageMode | null>(null);
+    let error = $state<string | null>(null);
+    let busy = $state(false);
+    let left = false;
+    onDestroy(() => { left = true; });
+
+    let storage = $derived(chosen ?? (passkeySupported ? "passkey" : "encrypted"));
+    let choices = $derived([
+        ...(passkeySupported
+            ? [{ mode: "passkey" as const, label: messages.storagePasskey, hint: messages.storagePasskeyHint }]
+            : []),
+        { mode: "encrypted" as const, label: messages.storageEncrypted, hint: messages.storageEncryptedHint },
+        { mode: "none" as const, label: messages.storageNone, hint: messages.storageNoneHint },
+        ...(allowPlainStorage
+            ? [{ mode: "plain" as const, label: messages.storagePlain, hint: messages.storagePlainHint }]
+            : []),
+    ]);
+    let inputType = $derived(showSecret ? "text" : "password");
+    let nsecError = $derived(error === "nsec_required" || error === "invalid_nsec" || error === "ncryptsec_unsupported");
+
+    /** The first problem with what was typed, before anything is saved. */
+    function findProblem(): string | null {
+        const key = nsec.trim();
+        if (!key) return "nsec_required";
+        if (/^ncryptsec1/i.test(key)) return "ncryptsec_unsupported";
+        if (storage !== "encrypted") return null;
+        if (!password) return "password_required";
+        if (!isNip49PasswordLongEnough(password)) return "password_too_short";
+        return password === passwordConfirm ? null : "password_mismatch";
+    }
+
+    async function submit(event: SubmitEvent): Promise<void> {
+        event.preventDefault();
+        if (busy) return;
+        error = findProblem();
+        if (error) return;
+        busy = true;
+        try {
+            // Encrypting blocks the page for a moment; a passkey prompt must follow the click at once.
+            if (storage === "encrypted") await afterPaint();
+            // Closed or left in the meantime: nothing may start any more.
+            if (left) return;
+            const result = await core.loginWithNsec(nsec, storage, storage === "encrypted" ? password : "");
+            if (result.ok) {
+                nsec = password = passwordConfirm = "";
+                onFinish(result);
+            } else if (result.error !== "cancelled") {
+                error = result.error;
+            }
+        } catch {
+            error = "unknown";
+        } finally {
+            busy = false;
+        }
+    }
+</script>
+
+<form class="form" novalidate onsubmit={submit}>
+    <label class="field">
+        <span>{messages.nsecLabel}</span>
+        <input
+            name="nsec"
+            type={inputType}
+            bind:value={nsec}
+            autocomplete="off"
+            autocapitalize="none"
+            spellcheck="false"
+            aria-invalid={nsecError}
+            aria-describedby={error ? "error" : undefined}
+            readonly={busy}
+            {@attach focusFirst}
+        />
+    </label>
+
+    <fieldset disabled={busy}>
+        <legend>{messages.storageLabel}</legend>
+        {#each choices as choice (choice.mode)}
+            <label class="choice">
+                <input
+                    type="radio"
+                    name="storage"
+                    value={choice.mode}
+                    checked={storage === choice.mode}
+                    onchange={() => { chosen = choice.mode; }}
+                />
+                <span>
+                    {choice.label}
+                    {#if storage === choice.mode}
+                        <small>{choice.hint}</small>
+                    {/if}
+                </span>
+            </label>
+        {/each}
+    </fieldset>
+
+    {#if storage === "encrypted"}
+        <label class="field">
+            <span>{format(messages.passwordNew, { min: NIP49_MIN_PASSWORD_LENGTH })}</span>
+            <input name="new-password" type={inputType} bind:value={password} autocomplete="new-password" readonly={busy} />
+        </label>
+        <label class="field">
+            <span>{messages.passwordConfirm}</span>
+            <input name="confirm-password" type={inputType} bind:value={passwordConfirm} autocomplete="new-password" readonly={busy} />
+        </label>
+    {/if}
+
+    <label class="show">
+        <input type="checkbox" bind:checked={showSecret} />
+        <span>{messages.showSecret}</span>
+    </label>
+
+    <p class="error" id="error" role="alert">{error ? errorMessage(messages, error) : ""}</p>
+
+    <button class="primary" type="submit" disabled={busy} aria-busy={busy}>
+        {busy ? messages.working : messages.submit}
+    </button>
+</form>
+
+<style>
+    fieldset {
+        display: grid;
+        gap: 2px;
+        min-width: 0;
+        margin: 0;
+        padding: 8px 12px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+    }
+
+    legend {
+        padding: 0 4px;
+        font-size: 0.875rem;
+        font-weight: 600;
+    }
+
+    .choice,
+    .show {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 6px 0;
+        cursor: pointer;
+    }
+
+    .choice input,
+    .show input {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        margin: 3px 0 0;
+        accent-color: var(--accent);
+    }
+
+    .show {
+        justify-self: start;
+        padding: 0;
+        font-size: 0.875rem;
+    }
+
+    .show input {
+        margin-top: 1px;
+    }
+
+    small {
+        display: block;
+        color: var(--text-soft);
+        font-size: 0.8125rem;
+    }
+</style>

@@ -260,6 +260,7 @@ Web Componentの注意点:
 
 - ログイン処理の構成と切り出し方針: [docs/AUTH_ARCHITECTURE.md](docs/AUTH_ARCHITECTURE.md)
 - ログインの共通部品（パッケージ）: [packages/keytten-core/README.md](packages/keytten-core/README.md)
+- 画面つきのログイン（パッケージ）: [packages/keytten/README.md](packages/keytten/README.md)
 - 秘密鍵の保存方式の設計（NIP-49）: [docs/SECRET_KEY_STORAGE.md](docs/SECRET_KEY_STORAGE.md)
 - Sensitive Content Payload方式の設計メモ: [docs/SENSITIVE_CONTENT_PAYLOAD_DESIGN.md](docs/SENSITIVE_CONTENT_PAYLOAD_DESIGN.md)
 - リレー待機ポリシー: [docs/RELAY_OPERATIONS.md](docs/RELAY_OPERATIONS.md)

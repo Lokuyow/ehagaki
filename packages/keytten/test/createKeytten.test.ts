@@ -1,0 +1,295 @@
+import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type EventTemplate } from "nostr-tools";
+import { nsecEncode } from "nostr-tools/nip19";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createKeytten, type Keytten, type KeyttenOptions } from "../src";
+
+const PASSWORD = "correct horse battery";
+const NOTE: EventTemplate = { kind: 1, content: "hello", tags: [], created_at: 1_700_000_000 };
+const CANCELLED = { ok: false, error: "cancelled" };
+
+let created: Keytten[] = [];
+
+function create(options: Partial<KeyttenOptions> = {}): Keytten {
+    const keytten = createKeytten({ appName: "Test", locale: "en", methods: ["nsec"], ...options });
+    created.push(keytten);
+    return keytten;
+}
+
+function account() {
+    const key = generateSecretKey();
+    return { key, nsec: nsecEncode(key), pubkey: getPublicKey(key) };
+}
+
+const hosts = () => document.querySelectorAll<HTMLElement>("[data-keytten]");
+
+/** The open dialog's element for the selector, once it is there. */
+async function find<T extends HTMLElement = HTMLElement>(selector: string): Promise<T> {
+    return vi.waitFor(() => {
+        const found = hosts()[0]?.shadowRoot?.querySelector<T>(selector);
+        if (!found) throw new Error(`${selector} is not shown`);
+        return found;
+        // The first dialog also waits for its code to be compiled.
+    }, 10_000);
+}
+
+async function type(selector: string, value: string): Promise<void> {
+    const input = await find<HTMLInputElement>(selector);
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+beforeEach(() => {
+    localStorage.clear();
+    // jsdom has neither of these.
+    vi.stubGlobal("isSecureContext", true);
+    HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.open = true; };
+});
+
+afterEach(() => {
+    for (const keytten of created) keytten.destroy();
+    created = [];
+    delete (window as { nostr?: unknown }).nostr;
+    vi.unstubAllGlobals();
+    expect(hosts()).toHaveLength(0);
+});
+
+describe("createKeytten", () => {
+    it("refuses options it cannot work with", () => {
+        expect(() => create({ appName: " " })).toThrow(TypeError);
+        expect(() => create({ methods: [] })).toThrow(TypeError);
+        expect(() => create({ methods: ["other" as "nsec"] })).toThrow(TypeError);
+        expect(() => create({ storagePrefix: "" })).toThrow(TypeError);
+    });
+
+    it("restores without showing anything, and only once", async () => {
+        const keytten = create();
+        const first = keytten.restore();
+        expect(keytten.restore()).toBe(first);
+        await expect(first).resolves.toEqual({ status: "signed-out" });
+        expect(hosts()).toHaveLength(0);
+    });
+
+    it("gives the same dialog to calls made while it is open", async () => {
+        const keytten = create();
+        const first = keytten.open();
+        expect(keytten.open()).toBe(first);
+        await find("[data-method=nsec]");
+        expect(hosts()).toHaveLength(1);
+
+        keytten.close();
+        await expect(first).resolves.toEqual(CANCELLED);
+        expect(hosts()).toHaveLength(0);
+
+        const second = keytten.open();
+        expect(second).not.toBe(first);
+        (await find("header button")).click();
+        await expect(second).resolves.toEqual(CANCELLED);
+    });
+
+    it("shows nothing when closed before the dialog has loaded", async () => {
+        const keytten = create();
+        const opened = keytten.open();
+        keytten.close();
+        await expect(opened).resolves.toEqual(CANCELLED);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(hosts()).toHaveLength(0);
+    });
+
+    it("logs in with an nsec, signs, and forgets the key on logout", async () => {
+        const user = account();
+        const keytten = create();
+        await expect(keytten.signEvent(NOTE)).rejects.toThrow("not_logged_in");
+        await expect(keytten.getPublicKey()).rejects.toThrow("not_logged_in");
+
+        const opened = keytten.open();
+        (await find("[data-method=nsec]")).click();
+        await type("input[name=nsec]", user.nsec);
+        (await find("input[value=encrypted]")).click();
+        await type("input[name=new-password]", PASSWORD);
+        await type("input[name=confirm-password]", PASSWORD);
+        (await find("button.primary")).click();
+        await expect(opened).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+
+        expect(JSON.stringify({ ...localStorage })).not.toContain(user.nsec);
+        await expect(keytten.getPublicKey()).resolves.toBe(user.pubkey);
+        const event = await keytten.signEvent(NOTE);
+        expect(verifyEvent(event)).toBe(true);
+        expect(event.pubkey).toBe(user.pubkey);
+
+        keytten.logout();
+        expect(localStorage).toHaveLength(0);
+        await expect(keytten.signEvent(NOTE)).rejects.toThrow("not_logged_in");
+    });
+
+    it("checks what was typed before saving anything", async () => {
+        const keytten = create();
+        const opened = keytten.open();
+        (await find("[data-method=nsec]")).click();
+        const submit = async () => {
+            (await find("button.primary")).click();
+            return vi.waitFor(async () => {
+                const text = (await find(".error")).textContent;
+                if (!text) throw new Error("no message");
+                return text;
+            });
+        };
+        expect(await submit()).toBe("Enter your secret key");
+        await type("input[name=nsec]", "ncryptsec1abc");
+        await vi.waitFor(async () => expect(await submit()).toContain("not supported yet"));
+        await type("input[name=nsec]", account().nsec);
+        await vi.waitFor(async () => expect(await submit()).toBe("Enter your password"));
+        await type("input[name=new-password]", "short");
+        await vi.waitFor(async () => expect(await submit()).toContain("8 characters"));
+        await type("input[name=new-password]", PASSWORD);
+        await vi.waitFor(async () => expect(await submit()).toBe("The passwords do not match"));
+        expect(localStorage).toHaveLength(0);
+        keytten.close();
+        await expect(opened).resolves.toEqual(CANCELLED);
+    });
+
+    it("offers to save without encryption only when the client allows it", async () => {
+        for (const allowPlainStorage of [false, true]) {
+            const keytten = create({ allowPlainStorage });
+            void keytten.open();
+            (await find("[data-method=nsec]")).click();
+            await find("input[value=none]");
+            expect(hosts()[0].shadowRoot!.querySelector("input[value=plain]") !== null).toBe(allowPlainStorage);
+            keytten.close();
+        }
+    });
+
+    it("shows the unlock screen for a saved key, also after it was closed", async () => {
+        const user = account();
+        await create().core.loginWithNsec(user.nsec, "encrypted", PASSWORD);
+
+        const keytten = create();
+        const closed = keytten.open();
+        await find("input[name=password]");
+        keytten.close();
+        await expect(closed).resolves.toEqual(CANCELLED);
+
+        const opened = keytten.open();
+        await type("input[name=password]", PASSWORD);
+        (await find("button.primary")).click();
+        await expect(opened).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+    });
+
+    it("asks how to log in, not for the old password, after a logout of a locked key", async () => {
+        await create().core.loginWithNsec(account().nsec, "encrypted", PASSWORD);
+        const keytten = create();
+        await expect(keytten.restore()).resolves.toMatchObject({ status: "locked" });
+        keytten.logout();
+        void keytten.open();
+        await find("[data-method=nsec]");
+        expect(localStorage).toHaveLength(0);
+    });
+
+    it("lets a restore finish when the dialog that waited for it is closed", async () => {
+        const user = account();
+        await create({ allowPlainStorage: true }).core.loginWithNsec(user.nsec, "plain");
+        const keytten = create();
+        const opened = keytten.open();
+        keytten.close();
+        await expect(opened).resolves.toEqual(CANCELLED);
+        await expect(keytten.getPublicKey()).resolves.toBe(user.pubkey);
+    });
+
+    it("answers with the last login when it comes back while the dialog waits", async () => {
+        const user = account();
+        await create().core.loginWithNsec(user.nsec, "plain");
+        await expect(create().open()).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+    });
+
+    it("drops an extension's answer that comes after the dialog was closed", async () => {
+        const user = account();
+        let answer!: (pubkey: string) => void;
+        const getPublicKey = vi.fn(() => new Promise<string>((resolve) => { answer = resolve; }));
+        (window as { nostr?: unknown }).nostr = {
+            getPublicKey,
+            signEvent: async (event: EventTemplate) => finalizeEvent(event, user.key),
+        };
+        const keytten = create({ methods: ["nip07"] });
+        const opened = keytten.open();
+        (await find("[data-method=nip07]:not(:disabled)")).click();
+        await vi.waitFor(() => expect(getPublicKey).toHaveBeenCalled());
+        keytten.close();
+        answer(user.pubkey);
+        await expect(opened).resolves.toEqual(CANCELLED);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(keytten.session.value.isAuthenticated).toBe(false);
+    });
+
+    it("does not start a login or an unlock after the dialog was closed", async () => {
+        const user = account();
+        const keytten = create();
+        const login = keytten.open();
+        (await find("[data-method=nsec]")).click();
+        await type("input[name=nsec]", user.nsec);
+        (await find("input[value=encrypted]")).click();
+        await type("input[name=new-password]", PASSWORD);
+        await type("input[name=confirm-password]", PASSWORD);
+        // "Working" is painted before the encryption blocks the page; it is closed in between.
+        (await find("button.primary")).click();
+        keytten.close();
+        await expect(login).resolves.toEqual(CANCELLED);
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        expect(keytten.session.value.isAuthenticated).toBe(false);
+        expect(localStorage).toHaveLength(0);
+
+        await create().core.loginWithNsec(user.nsec, "encrypted", PASSWORD);
+        const reloaded = create();
+        const unlock = reloaded.open();
+        await type("input[name=password]", PASSWORD);
+        (await find("button.primary")).click();
+        reloaded.close();
+        await expect(unlock).resolves.toEqual(CANCELLED);
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        expect(reloaded.session.value.isAuthenticated).toBe(false);
+    });
+
+    it("keeps what is typed away from the page's shortcuts", async () => {
+        const onKey = vi.fn();
+        for (const name of ["keydown", "keypress", "keyup"]) document.addEventListener(name, onKey);
+        const keytten = create();
+        void keytten.open();
+        (await find("[data-method=nsec]")).click();
+        const input = await find("input[name=nsec]");
+        for (const name of ["keydown", "keypress", "keyup"]) {
+            input.dispatchEvent(new KeyboardEvent(name, { key: "n", bubbles: true, composed: true }));
+        }
+        for (const name of ["keydown", "keypress", "keyup"]) document.removeEventListener(name, onKey);
+        keytten.close();
+        expect(onKey).not.toHaveBeenCalled();
+    });
+
+    it("warns that another login removes the saved key", async () => {
+        const user = account();
+        const first = create();
+        void first.open();
+        await find("[data-method=nsec]");
+        expect(hosts()[0].shadowRoot!.querySelector(".notice")).toBeNull();
+        first.close();
+
+        await first.core.loginWithNsec(user.nsec, "encrypted", PASSWORD);
+        void first.open();
+        await find(".notice");
+        first.close();
+
+        const locked = create();
+        void locked.open();
+        (await find("button.secondary")).click();
+        await find(".notice");
+        locked.close();
+    });
+
+    it("stops after destroy and keeps the saved login", async () => {
+        const user = account();
+        const keytten = create();
+        await keytten.core.loginWithNsec(user.nsec, "plain");
+        keytten.destroy();
+        await expect(keytten.open()).rejects.toThrow("destroyed");
+        await expect(keytten.signEvent(NOTE)).rejects.toThrow("destroyed");
+        await expect(keytten.getPublicKey()).rejects.toThrow("destroyed");
+        await expect(create().restore()).resolves.toEqual({ status: "restored", pubkey: user.pubkey });
+    });
+});

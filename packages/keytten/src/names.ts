@@ -1,0 +1,25 @@
+import { createLoginStorageKeys, type LoginStorageKeys } from "keytten-core/storageKeys";
+
+export const DEFAULT_STORAGE_PREFIX = "keytten:";
+
+export interface KeyttenNames {
+    storageKeys: LoginStorageKeys;
+    /** The `localStorage` key of the session record (method and public key, no key). */
+    session: string;
+    /** The HKDF info that a passkey's wrapping key is derived with. */
+    passkeyHkdfInfo: string;
+}
+
+/**
+ * Every name that saved data depends on, made from the client's prefix.
+ *
+ * Do not change these once published: saved sessions would be lost, and keys
+ * wrapped by a passkey could no longer be unwrapped. `names.test.ts` pins them.
+ */
+export function createKeyttenNames(prefix: string = DEFAULT_STORAGE_PREFIX): KeyttenNames {
+    return {
+        storageKeys: createLoginStorageKeys(prefix),
+        session: `${prefix}session`,
+        passkeyHkdfInfo: `${prefix}passkey-unlock:v1`,
+    };
+}

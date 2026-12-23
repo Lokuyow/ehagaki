@@ -1,0 +1,240 @@
+import { test, expect, type Locator, type Page } from "@playwright/test";
+import { createServer, type Server } from "node:http";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { extname, join, normalize, resolve, sep } from "node:path";
+import { finalizeEvent, generateSecretKey, getPublicKey, nip19, type EventTemplate } from "nostr-tools";
+import { build } from "vite";
+
+// The demo page in examples/keytten-demo, built as a client would build it.
+// Generate disposable credentials per test and keep them out of traces and
+// screenshots.
+test.use({ trace: "off", screenshot: "off", video: "off" });
+
+const PASSWORD = "correct horse battery";
+const PREFIX = "keytten-demo:";
+const CONTENT_TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+
+let outputDirectory = "";
+let server: Server | undefined;
+let origin = "";
+
+test.beforeAll(async () => {
+    test.setTimeout(120_000);
+    outputDirectory = await mkdtemp(join(tmpdir(), "keytten-demo-"));
+    await build({
+        configFile: resolve("examples/keytten-demo/vite.config.ts"),
+        logLevel: "silent",
+        build: { outDir: outputDirectory, emptyOutDir: true },
+    });
+    server = createServer(async (request, response) => {
+        const { pathname } = new URL(request.url ?? "/", "http://localhost");
+        const filePath = normalize(join(outputDirectory, pathname === "/" ? "index.html" : pathname));
+        try {
+            if (!filePath.startsWith(outputDirectory + sep)) throw new Error("outside");
+            const body = await readFile(filePath);
+            response.writeHead(200, { "Content-Type": CONTENT_TYPES[extname(filePath)] ?? "application/octet-stream" }).end(body);
+        } catch {
+            response.writeHead(404).end();
+        }
+    });
+    await new Promise<void>((done) => server!.listen(0, done));
+    const address = server.address();
+    // WebAuthn needs a domain for the relying party id, not an IP address.
+    origin = `http://localhost:${typeof address === "object" && address ? address.port : 0}`;
+});
+
+test.afterAll(async () => {
+    const running = server;
+    if (running) {
+        running.closeAllConnections();
+        await new Promise<void>((done) => running.close(() => done()));
+    }
+    if (outputDirectory) await rm(outputDirectory, { recursive: true, force: true });
+});
+
+function createAccount() {
+    const key = generateSecretKey();
+    return { key, nsec: nip19.nsecEncode(key), pubkey: getPublicKey(key) };
+}
+
+async function openPage(page: Page, query = "") {
+    await page.goto(`${origin}/${query}`);
+    await expect(page.locator("body[data-ready]")).toBeAttached({ timeout: 15_000 });
+}
+
+const dialogOf = (page: Page) => page.locator("[data-keytten] dialog");
+
+async function openDialog(page: Page): Promise<Locator> {
+    await page.locator("#open").click();
+    const dialog = dialogOf(page);
+    await expect(dialog).toBeVisible();
+    return dialog;
+}
+
+/** Sets a field through evaluate so credentials stay out of action diagnostics. */
+async function setValue(input: Locator, value: string) {
+    await input.evaluate((element, next) => {
+        (element as HTMLInputElement).value = next;
+        element.dispatchEvent(new Event("input", { bubbles: true }));
+    }, value);
+}
+
+async function expectSignedIn(page: Page, pubkey: string, method: string) {
+    await expect(page.locator("#status")).toHaveAttribute("data-pubkey", pubkey, { timeout: 15_000 });
+    await expect(page.locator("#status")).toHaveAttribute("data-method", method);
+    await expect(dialogOf(page)).toHaveCount(0);
+    await page.locator("#event").evaluate((element) => { element.textContent = ""; });
+    await page.locator("#sign").click();
+    await expect(page.locator("#event")).toHaveText(/^[0-9a-f]{64}$/);
+}
+
+async function reload(page: Page, status: string) {
+    await page.reload();
+    await expect(page.locator(`body[data-ready="${status}"]`)).toBeAttached({ timeout: 15_000 });
+}
+
+/** The demo's saved names; a passkey record or ncryptsec shows as one too. */
+const savedKeys = (page: Page) => page.evaluate((prefix) => Object.keys(localStorage).filter((key) => key.startsWith(prefix)), PREFIX);
+
+async function logout(page: Page) {
+    await page.locator("#logout").click();
+    await expect(page.locator("#status")).toHaveAttribute("data-pubkey", "");
+    expect(await savedKeys(page)).toEqual([]);
+    await reload(page, "signed-out");
+}
+
+test("an nsec saved with a password unlocks after a reload @android-chrome", async ({ page }) => {
+    const user = createAccount();
+    await openPage(page);
+    let dialog = await openDialog(page);
+    await dialog.locator("[data-method=nsec]").click();
+    await expect(dialog.locator("input[name=nsec]")).toBeFocused();
+    await setValue(dialog.locator("input[name=nsec]"), user.nsec);
+    await dialog.locator("input[value=encrypted]").check();
+    await setValue(dialog.locator("input[name=new-password]"), PASSWORD);
+    await setValue(dialog.locator("input[name=confirm-password]"), PASSWORD);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, user.pubkey, "nsec");
+    expect(await page.evaluate((key) => localStorage.getItem(key), `${PREFIX}secret-key-${user.pubkey}`)).toMatch(/^ncryptsec1/);
+
+    await reload(page, "locked");
+    dialog = await openDialog(page);
+    await expect(dialog.locator("input[name=password]")).toBeFocused();
+    await setValue(dialog.locator("input[name=password]"), "wrong password");
+    await dialog.locator("input[name=password]").press("Enter");
+    await expect(dialog.getByRole("alert")).toHaveText("パスワードが違います", { timeout: 15_000 });
+    // The next try can be typed at once.
+    await expect(dialog.locator("input[name=password]")).toBeFocused();
+    await setValue(dialog.locator("input[name=password]"), PASSWORD);
+    await dialog.locator("input[name=password]").press("Enter");
+    await expectSignedIn(page, user.pubkey, "nsec");
+    await logout(page);
+});
+
+test("an nsec protected by a passkey unlocks with it after a reload", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "The virtual authenticator is a Chromium DevTools feature.");
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("WebAuthn.enable");
+    await cdp.send("WebAuthn.addVirtualAuthenticator", {
+        options: {
+            protocol: "ctap2",
+            transport: "internal",
+            hasResidentKey: true,
+            hasUserVerification: true,
+            isUserVerified: true,
+            hasPrf: true,
+            automaticPresenceSimulation: true,
+        },
+    });
+    const user = createAccount();
+    await openPage(page);
+    let dialog = await openDialog(page);
+    await dialog.locator("[data-method=nsec]").click();
+    // The passkey is the first choice where the browser has one.
+    await expect(dialog.locator("input[value=passkey]")).toBeChecked();
+    await setValue(dialog.locator("input[name=nsec]"), user.nsec);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, user.pubkey, "nsec");
+    expect(await savedKeys(page)).not.toContain(`${PREFIX}secret-key-${user.pubkey}`);
+
+    await reload(page, "locked");
+    dialog = await openDialog(page);
+    await expect(dialog.locator("input[name=password]")).toHaveCount(0);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, user.pubkey, "nsec");
+    await logout(page);
+});
+
+test("an nsec that is not saved ends with the page", async ({ page }) => {
+    const user = createAccount();
+    await openPage(page);
+    const dialog = await openDialog(page);
+    await dialog.locator("[data-method=nsec]").click();
+    await setValue(dialog.locator("input[name=nsec]"), user.nsec);
+    await dialog.locator("input[value=none]").check();
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, user.pubkey, "nsec");
+    await reload(page, "signed-out");
+});
+
+test("an extension that appears late logs in, signs and comes back after a reload @android-chrome", async ({ page }) => {
+    const user = createAccount();
+    await page.exposeFunction("__keyttenSign", (template: EventTemplate) => finalizeEvent(template, user.key));
+    await page.addInitScript((pubkey) => {
+        const sign = (window as unknown as { __keyttenSign(template: unknown): Promise<unknown> }).__keyttenSign;
+        setTimeout(() => {
+            (window as unknown as { nostr: unknown }).nostr = { getPublicKey: async () => pubkey, signEvent: sign };
+        }, 500);
+    }, user.pubkey);
+    await openPage(page);
+    const dialog = await openDialog(page);
+    await dialog.locator("[data-method=nip07]").click();
+    await expectSignedIn(page, user.pubkey, "nip07");
+    await reload(page, "restored");
+    await expectSignedIn(page, user.pubkey, "nip07");
+    await logout(page);
+});
+
+test("the keyboard can use and leave the dialog, which gives the focus back", async ({ page }) => {
+    await openPage(page);
+    await page.locator("#open").focus();
+    await page.keyboard.press("Enter");
+    const dialog = dialogOf(page);
+    const nsec = dialog.locator("[data-method=nsec]");
+    await expect(nsec).toBeVisible();
+    await nsec.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog.locator("input[name=nsec]")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator("#result")).toHaveText("ログインをやめました");
+    await expect(page.locator("#open")).toBeFocused();
+});
+
+for (const width of [280, 320, 360]) {
+    test(`the dialog fits a page ${width}px wide`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 560 });
+        await openPage(page, "?plain");
+        const dialog = await openDialog(page);
+        const expectFits = async () => {
+            const box = await dialog.evaluate((element) => {
+                const { left, right, top, bottom } = element.getBoundingClientRect();
+                return { left, right, top, bottom, overflow: element.scrollWidth - element.clientWidth };
+            });
+            expect(box.overflow).toBeLessThanOrEqual(0);
+            expect(box.left).toBeGreaterThanOrEqual(0);
+            expect(box.right).toBeLessThanOrEqual(width);
+            expect(box.top).toBeGreaterThanOrEqual(0);
+            expect(box.bottom).toBeLessThanOrEqual(560);
+        };
+        await expect(dialog.locator("[data-method=nsec]")).toBeVisible();
+        await expectFits();
+        await dialog.locator("[data-method=nsec]").click();
+        await dialog.locator("input[value=encrypted]").check();
+        await expectFits();
+        // The last control can still be reached by scrolling inside the dialog.
+        await dialog.locator("button.primary").scrollIntoViewIfNeeded();
+        await expect(dialog.locator("button.primary")).toBeInViewport();
+    });
+}

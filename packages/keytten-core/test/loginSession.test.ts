@@ -567,6 +567,37 @@ describe("createLoginSession", () => {
         expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toMatch(/^ncryptsec1/);
     });
 
+    it("gives up a running login without touching the session or what is saved", async () => {
+        const storage = new MockStorage();
+        const first = account();
+        const nip07 = fakeNip07(account().key);
+        const session = create(storage, { nip07: { service: nip07.port } });
+        await session.loginWithNsec(first.nsec, "plain");
+
+        const release = nip07.holdNext();
+        const login = session.loginWithNip07();
+        await vi.waitFor(() => expect(nip07.calls.authenticate).toHaveBeenCalled());
+        session.cancelLogin();
+        release();
+
+        await expect(login).resolves.toEqual({ ok: false, error: "cancelled" });
+        expect(session.session.value).toMatchObject({ type: "nsec", pubkey: first.pubkey });
+        expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(first.pubkey))).toBe(first.nsec);
+    });
+
+    it("keeps a locked key waiting after a cancelled unlock", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        await create(storage).loginWithNsec(user.nsec, "encrypted", PASSWORD);
+        const reloaded = create(storage);
+        await reloaded.restore();
+
+        const unlock = reloaded.unlockWithPassword(PASSWORD);
+        reloaded.cancelLogin();
+        await expect(unlock).resolves.toEqual({ ok: false, error: "cancelled" });
+        await expect(reloaded.unlockWithPassword(PASSWORD)).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+    });
+
     it("leaves other logins alone when no nostrconnect wait is running", async () => {
         const user = account();
         const nip07 = fakeNip07(user.key);

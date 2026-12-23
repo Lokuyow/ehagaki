@@ -30,6 +30,7 @@
     "src/**/*.ts",
     "src/**/*.svelte",
     "packages/*/src/**/*.ts",
+    "packages/*/src/**/*.svelte",
     "packages/*/test/**/*.ts",
     "examples/*/src/**/*.ts",
     "examples/*/test/**/*.ts",

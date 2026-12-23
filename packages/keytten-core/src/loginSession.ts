@@ -872,6 +872,15 @@ export function createLoginSession(options: LoginSessionOptions) {
         signOut();
     }
 
+    /**
+     * Gives up a login, restore or unlock still running, as when the user
+     * closes the login screen: its result becomes `"cancelled"`. The current
+     * session, what is saved and a key waiting to be unlocked stay as they are.
+     */
+    function cancelLogin(): void {
+        beginAttempt();
+    }
+
     /** A signer bound to the session's account; it refuses once the session changes. */
     function createAuthService(signal?: AbortSignal): NostrAuthService {
         return new NostrAuthService(authContext, { signal, expectedPubkey: current.pubkey });
@@ -891,6 +900,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         restore,
         unlockWithPassword,
         unlockWithPasskey,
+        cancelLogin,
         logout,
         createAuthService,
         /** The session record as last saved, without changing anything. */

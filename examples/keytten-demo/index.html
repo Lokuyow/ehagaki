@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>keytten デモ</title>
+  <style>
+    body { max-width: 40rem; margin: 0 auto; padding: 1rem; font-family: serif; line-height: 1.6; }
+    #status, #event { overflow-wrap: anywhere; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1>keytten デモ</h1>
+  <p id="status">確認しています…</p>
+  <p>
+    <button id="open" type="button">ログイン</button>
+    <button id="sign" type="button" hidden>テストの署名をする</button>
+    <button id="logout" type="button" hidden>ログアウト</button>
+  </p>
+  <p id="result" role="status"></p>
+  <p id="event"></p>
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

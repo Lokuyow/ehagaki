@@ -1,0 +1,226 @@
+import type { Event, EventTemplate } from "nostr-tools";
+import type { LoginLogger } from "keytten-core/logger";
+import {
+    createLoginSession,
+    createStorageLoginSessionRecord,
+    type LoginResult,
+    type LoginSession,
+    type LoginSessionState,
+    type RestoreResult,
+} from "keytten-core/loginSession";
+import { Nip07AuthService } from "keytten-core/nip07AuthService";
+import { createInlineNip49Codec } from "keytten-core/nip49";
+import { createPasskeyUnlock } from "keytten-core/passkeyUnlock";
+import { detectLocale, getMessages, type KeyttenLocale } from "./i18n";
+import { createKeyttenNames } from "./names";
+import type { DialogHandle, LockedAccount } from "./ui/dialogTypes";
+
+export type { KeyttenLocale } from "./i18n";
+
+/** The login methods the dialog can offer. */
+export type KeyttenMethod = "nip07" | "nsec";
+export type KeyttenTheme = "auto" | "light" | "dark";
+
+export interface KeyttenOptions {
+    /** The client's name, shown in the dialog and to the passkey manager. */
+    appName: string;
+    /** The methods to offer, in the order to show them. Default: every one. */
+    methods?: readonly KeyttenMethod[];
+    /**
+     * What every name of saved data starts with. Default: `"keytten:"`. Give
+     * each client its own when several share an origin. Changing it later
+     * loses the saved logins.
+     */
+    storagePrefix?: string;
+    /** Default: the browser's language. */
+    locale?: KeyttenLocale;
+    /** Default: `"auto"`, the system's setting. */
+    theme?: KeyttenTheme;
+    /** Also offers to save an nsec without encryption. Default: false. */
+    allowPlainStorage?: boolean;
+    /** Default: the browser's `console`. */
+    logger?: LoginLogger;
+}
+
+export interface Keytten {
+    /** The current session. */
+    readonly session: LoginSessionState;
+    /** Brings back the last login without showing anything. Later calls give the first call's result. */
+    restore(): Promise<RestoreResult>;
+    /**
+     * Shows the login dialog, or the unlock screen when a saved key waits for
+     * one. Closing it gives `{ ok: false, error: "cancelled" }`. While it is
+     * open, further calls give the same promise.
+     */
+    open(): Promise<LoginResult>;
+    /** Closes the dialog as if the user had. */
+    close(): void;
+    /** The session's public key; rejects when signed out. */
+    getPublicKey(): Promise<string>;
+    /** Signs with the session's account; rejects when signed out. */
+    signEvent(event: EventTemplate): Promise<Event>;
+    /** Signs out and removes what this device keeps for the account. */
+    logout(): void;
+    /** Closes the dialog and stops using the page. The saved login stays. */
+    destroy(): void;
+    /** The session layer of `keytten-core`, for what this object does not cover. */
+    readonly core: LoginSession;
+}
+
+const METHODS: readonly KeyttenMethod[] = ["nip07", "nsec"];
+
+/** Creates the login for a page. Call it in the browser, once per page. */
+export function createKeytten(options: KeyttenOptions): Keytten {
+    const appName = options.appName?.trim();
+    if (!appName) throw new TypeError("createKeytten needs an appName");
+    const methods = [...new Set(options.methods ?? METHODS)];
+    const unknown = methods.find((method) => !METHODS.includes(method));
+    if (unknown !== undefined) throw new TypeError(`createKeytten does not know the method "${unknown}"`);
+    if (methods.length === 0) throw new TypeError("createKeytten needs at least one method");
+
+    const logger = options.logger ?? globalThis.console;
+    const names = createKeyttenNames(options.storagePrefix);
+    const locale = options.locale ?? detectLocale(navigator.language);
+
+    const nip07 = methods.includes("nip07") ? new Nip07AuthService(window, logger) : null;
+    const passkeyUnlock = createPasskeyUnlock({
+        credentials: navigator.credentials,
+        crypto,
+        publicKeyCredential: typeof PublicKeyCredential === "undefined" ? undefined : PublicKeyCredential,
+        isSecureContext,
+        rpId: location.hostname,
+        rpName: appName,
+        hkdfInfo: names.passkeyHkdfInfo,
+    });
+    const core = createLoginSession({
+        storage: localStorage,
+        storageKeys: names.storageKeys,
+        record: createStorageLoginSessionRecord(localStorage, names.session),
+        logger,
+        ...(methods.includes("nsec") ? { nsec: { nip49Codec: createInlineNip49Codec(), passkeyUnlock } } : {}),
+        ...(nip07 ? { nip07: { service: nip07 } } : {}),
+        // The dialog has one account at a time.
+        forgetPreviousAccount: true,
+    });
+
+    let destroyed = false;
+    /** The saved key waiting for an unlock, until any login or logout. */
+    let locked: LockedAccount | null = null;
+    let restoring: Promise<RestoreResult> | null = null;
+    let restored = false;
+    let opened: { promise: Promise<LoginResult>; finish: (result: LoginResult) => void } | null = null;
+
+    const unsubscribe = core.session.subscribe(() => {
+        // Any login or logout, also one through `core`, ends the wait for an unlock.
+        locked = null;
+    });
+
+    function restore(): Promise<RestoreResult> {
+        restoring ??= core.restore().then((result) => {
+            if (result.status === "locked") locked = { pubkey: result.pubkey, unlock: result.unlock };
+            return result;
+        }).finally(() => {
+            restored = true;
+        });
+        return restoring;
+    }
+
+    function open(): Promise<LoginResult> {
+        if (destroyed) return Promise.reject(new Error("keytten was destroyed"));
+        if (opened) return opened.promise;
+
+        let handle: DialogHandle | null = null;
+        let settle!: (result: LoginResult) => void;
+        let fail!: (error: unknown) => void;
+        const promise = new Promise<LoginResult>((resolve, reject) => {
+            settle = resolve;
+            fail = reject;
+        });
+        const current = {
+            promise,
+            finish(result: LoginResult): void {
+                if (opened !== current) return;
+                opened = null;
+                // Closing the dialog gives up a login still running behind it,
+                // but not the restore, which others may be waiting for.
+                if (!result.ok && restored) core.cancelLogin();
+                handle?.destroy();
+                settle(result);
+            },
+        };
+        opened = current;
+
+        // A restore that ends signed in while the dialog waits for it answers the call.
+        const wasSignedIn = core.session.value.isAuthenticated;
+        const ready = restore().then((result) => {
+            if (!wasSignedIn && result.status === "restored" && core.session.value.isAuthenticated) {
+                current.finish({ ok: true, pubkey: core.session.value.pubkey });
+            }
+            return locked;
+        });
+        import("./ui/mountDialog").then(({ mountDialog }) => {
+            // Closed while the dialog's code was loading.
+            if (opened !== current) return;
+            handle = mountDialog({
+                appName,
+                methods,
+                messages: getMessages(locale),
+                locale,
+                theme: options.theme ?? "auto",
+                allowPlainStorage: options.allowPlainStorage ?? false,
+                ready,
+                core,
+                hasSavedKey,
+                nip07,
+                isPasskeySupported: () => passkeyUnlock.isSupported(),
+                onFinish: current.finish,
+            });
+        }).catch((error: unknown) => {
+            if (opened !== current) return;
+            opened = null;
+            fail(error);
+        });
+        return promise;
+    }
+
+    /** Whether a secret key is saved for the account that is signed in or locked. */
+    function hasSavedKey(): boolean {
+        const pubkey = locked?.pubkey ?? core.session.value.pubkey;
+        const { secretKey, passkeyUnlock: passkeyRecord } = names.storageKeys;
+        return pubkey !== "" && [secretKey(pubkey), passkeyRecord(pubkey)].some((key) => localStorage.getItem(key) !== null);
+    }
+
+    /** Waits for the last login to come back; throws when signed out. */
+    async function requireSession(): Promise<void> {
+        await restore();
+        if (destroyed) throw new Error("keytten was destroyed");
+        if (!core.session.value.isAuthenticated) throw new Error("not_logged_in");
+    }
+
+    return {
+        session: core.session,
+        restore,
+        open,
+        close: () => opened?.finish({ ok: false, error: "cancelled" }),
+        async getPublicKey() {
+            await requireSession();
+            return core.session.value.pubkey;
+        },
+        async signEvent(event) {
+            await requireSession();
+            const signer = await core.createAuthService().getEventSigner();
+            return signer.signEvent(event);
+        },
+        logout() {
+            locked = null;
+            core.logout();
+        },
+        destroy() {
+            if (destroyed) return;
+            opened?.finish({ ok: false, error: "cancelled" });
+            destroyed = true;
+            unsubscribe();
+        },
+        core,
+    };
+}

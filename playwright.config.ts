@@ -50,7 +50,7 @@ const playwrightProjects: Project[] = [
     },
     {
         name: 'android-chromium',
-        testMatch: ['**/webComponentLite.spec.ts', '**/loginLatency.spec.ts', '**/nosskeyLogin.spec.ts', '**/postEditorSending.spec.ts'],
+        testMatch: ['**/webComponentLite.spec.ts', '**/loginLatency.spec.ts', '**/nosskeyLogin.spec.ts', '**/postEditorSending.spec.ts', '**/keytten.spec.ts'],
         grep: /@android-chrome/,
         use: {
             ...devices['Pixel 7'],
@@ -90,7 +90,7 @@ const playwrightProjects: Project[] = [
     {
         name: 'desktop-firefox',
         ...slowEngineTimeouts,
-        testMatch: ['**/nosskeyLogin.spec.ts', '**/notifications.spec.ts', '**/postMediaCacheConcurrency.spec.ts', '**/webComponentEmbed.spec.ts', '**/uploadRelaySync.spec.ts', '**/iframeParentLogin.spec.ts', '**/loginLatency.spec.ts',
+        testMatch: ['**/nosskeyLogin.spec.ts', '**/notifications.spec.ts', '**/postMediaCacheConcurrency.spec.ts', '**/webComponentEmbed.spec.ts', '**/uploadRelaySync.spec.ts', '**/iframeParentLogin.spec.ts', '**/loginLatency.spec.ts', '**/keytten.spec.ts',
             '**/gifUpload.spec.ts', '**/webpUpload.spec.ts', '**/avifUpload.spec.ts', '**/relayDeliveryProgress.spec.ts'],
         use: {
             ...devices['Desktop Firefox'],

@@ -1,6 +1,6 @@
 # keytten-core
 
-keytten（きってん）は、key と、eHagaki のマスコット「きってん（kit-ten）」を合わせた名前の、Nostr のログインライブラリです。`keytten-core` はその UI なしの部分で、eHagaki のログイン処理のうち、ほかの Nostr クライアントでも使える部品を集めています。UI、Svelte、IndexedDB の掃除、iframe の親ページとの連携は含みません。
+keytten（きってん）は、key と、eHagaki のマスコット「きってん（kit-ten）」を合わせた名前の、Nostr のログインライブラリです。`keytten-core` はその UI なしの部分（画面つきは [`keytten`](../../packages/keytten/README.md)）で、eHagaki のログイン処理のうち、ほかの Nostr クライアントでも使える部品を集めています。UI、Svelte、IndexedDB の掃除、iframe の親ページとの連携は含みません。
 
 構成と切り出しの方針は [ログイン処理の構成と切り出し方針](../../docs/AUTH_ARCHITECTURE.md) にあります。
 
@@ -21,7 +21,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 
 | サブパス | 内容 |
 | --- | --- |
-| `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、NIP-07、bunker、nostrconnect、Nosskey）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
+| `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、NIP-07、bunker、nostrconnect、Nosskey）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、進行中のログインだけをやめる `cancelLogin`、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
 | `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す。使わない方式は省略できる。Nosskey の署名者には、今のセッションが始めたときと違うもの（ログアウト、別の方式やアカウント、別の `nosskeySessionGeneration`）になると false になる `isActive` を渡す |
 | `secretKeySigner` | nsec で署名する既定の署名者 `createSecretKeySigner`（nostr-tools の `finalizeEvent`） |
 | `sessionSecretKey` | セッションのアカウントのものだけを返す nsec の読み出し `readSessionSecretKey` |
