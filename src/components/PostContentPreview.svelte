@@ -3,6 +3,9 @@
     import { _ } from "svelte-i18n";
     import PostHistoryMediaList from "./PostHistoryMediaList.svelte";
     import PostHistoryPreviewContent from "./PostHistoryPreviewContent.svelte";
+    import EventMetadataCard from "./EventMetadataCard.svelte";
+    import { getProfileMentionPreview } from "../lib/profileMentionPreviewContext";
+    import { formatShortNpub } from "../lib/utils/nostrUtils";
     import PollSummary from "./PollSummary.svelte";
     import type {
         PostContentEmojiImageMeta,
@@ -72,6 +75,8 @@
         afterContentAndMedia = undefined,
         textOverlay = undefined,
     }: Props = $props();
+
+    const ProfileCard = getProfileMentionPreview()?.ProfileCard;
 
     const EMPTY_EMOJI_LOAD_STATE: Record<
         string,
@@ -254,7 +259,30 @@
     });
 </script>
 
-{#if displayModel.hasRenderableText || displayModel.hasRenderableMedia || displayModel.poll || displayModel.contentWarning || renderWhenEmpty || afterContentAndMedia}
+{#snippet textContent()}
+    {#if displayModel.hasRenderableText}
+        <div class="post-preview-content">
+            <PostHistoryPreviewContent
+                previewContent={displayModel.previewContent}
+                emojiLoadStateByUrl={effectiveEmojiLoadStateByUrl}
+                emojiImageMetaByUrl={effectiveEmojiImageMetaByUrl}
+                {previewCollapseAction}
+                {previewCollapseEventId}
+                {previewContentId}
+                {textOverlay}
+                {contentClass}
+                {collapsedContentClass}
+                isCollapsed={isTextCollapsed}
+                emojiSize={presentation.emojiSize}
+                fontSize={presentation.fontSize}
+                lineHeight={presentation.lineHeight}
+                kind={displayModel.kind}
+            />
+        </div>
+    {/if}
+{/snippet}
+
+{#if displayModel.hasRenderableText || displayModel.hasRenderableMedia || displayModel.poll || displayModel.metadata || displayModel.profileQuotes || displayModel.contentWarning || renderWhenEmpty || afterContentAndMedia}
     <div
         class={`post-content-preview post-content-preview-${density}`}
         style={`--post-content-block-gap: ${presentation.gap}px;`}
@@ -282,25 +310,13 @@
                 </button>
             </div>
         {:else}
-            {#if displayModel.hasRenderableText}
-                <div class="post-preview-content">
-                    <PostHistoryPreviewContent
-                        previewContent={displayModel.previewContent}
-                        emojiLoadStateByUrl={effectiveEmojiLoadStateByUrl}
-                        emojiImageMetaByUrl={effectiveEmojiImageMetaByUrl}
-                        {previewCollapseAction}
-                        {previewCollapseEventId}
-                        {previewContentId}
-                        {textOverlay}
-                        {contentClass}
-                        {collapsedContentClass}
-                        isCollapsed={isTextCollapsed}
-                        emojiSize={presentation.emojiSize}
-                        fontSize={presentation.fontSize}
-                        lineHeight={presentation.lineHeight}
-                        kind={displayModel.kind}
-                    />
-                </div>
+            {#if displayModel.metadata}
+                <EventMetadataCard metadata={displayModel.metadata} compact={density === "compact" || density === "reply"}>
+                    {@render textContent()}
+                    {@render betweenContentAndMedia?.()}
+                </EventMetadataCard>
+            {:else}
+                {@render textContent()}
             {/if}
 
             {#if displayModel.poll}
@@ -316,7 +332,7 @@
                 </div>
             {/if}
 
-            {@render betweenContentAndMedia?.()}
+            {#if !displayModel.metadata}{@render betweenContentAndMedia?.()}{/if}
 
             {#if displayModel.hasRenderableMedia}
                 <div class="post-preview-media">
@@ -328,6 +344,10 @@
                     />
                 </div>
             {/if}
+
+            {#each displayModel.profileQuotes ?? [] as profile (profile.pubkey)}
+                {#if ProfileCard}<ProfileCard {profile} />{:else}<span>@{formatShortNpub(profile.pubkey)}</span>{/if}
+            {/each}
 
             {@render afterContentAndMedia?.()}
         {/if}

@@ -631,6 +631,7 @@
     "deleteLocalHistoryFailed": "保存済み投稿履歴のクリアに失敗しました",
     "deletedBadge": "削除リクエスト済み",
     "copyNevent": "イベントIDをコピー",
+    "copyProfile": "公開鍵をコピー",
     "openInExternalClient": "{client}で開く",
     "openInExternalClientFallback": "外部クライアントで開く",
     "rawJson": "イベントJSONを表示",
@@ -1224,6 +1225,13 @@
       ]
     }
   },
+  "eventMetadata": {
+    "profile": "プロフィール",
+    "channel": "チャンネル",
+    "unnamedProfile": "名前のないプロフィール",
+    "unnamedChannel": "名前のないチャンネル",
+    "relays": "チャンネルのリレー"
+  },
   "composerTarget": {
     "genericRepost": "リポスト（汎用）",
     "reaction": "リアクション",
@@ -1246,6 +1254,7 @@
     "profileLoading": "プロフィールを確認しています",
     "fetchFailed": "イベントを取得できませんでした",
     "notFound": "イベントが見つかりませんでした",
+    "deleted": "このイベントは削除済みです",
     "timeout": "イベントの取得がタイムアウトしました",
     "reply": "返信する",
     "quote": "引用する",

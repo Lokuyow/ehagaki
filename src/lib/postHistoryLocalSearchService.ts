@@ -1,3 +1,4 @@
+import { getEventReadableText, isMetadataKind } from "./eventMetadataPreview";
 import {
     channelMetadataRepository,
     type ChannelMetadataCache,
@@ -234,7 +235,7 @@ function matchesTargetCoreToken(
 ): boolean {
     if (target.content.length > 0) {
         if (cache.contentLower === undefined) {
-            cache.contentLower = target.content.toLowerCase();
+            cache.contentLower = getEventReadableText(target).toLowerCase();
         }
         if (cache.contentLower.includes(token)) return true;
     }
@@ -250,7 +251,7 @@ function matchesTargetMediaToken(
     cache: TargetInlineMatchCache,
 ): boolean {
     if (cache.media === undefined) {
-        cache.media = (
+        cache.media = !isMetadataKind(target.kind) && (
             target.content.includes("://")
             || target.tags.some((tag) => tag[0] === "imeta")
         )
@@ -443,8 +444,8 @@ function buildSearchText(
 ): string {
     return [
         isRepostOuterKind(post.kind) ? "" : post.content,
-        ...(target ? [target.content, target.id, target.pubkey, target.tags.flat().join(" "),
-            ...extractPostHistoryMedia(target).flatMap((media) => [media.url, media.alt ?? ""])] : []),
+        ...(target ? [getEventReadableText(target), target.id, target.pubkey, target.tags.flat().join(" "),
+            ...(isMetadataKind(target.kind) ? [] : extractPostHistoryMedia(target)).flatMap((media) => [media.url, media.alt ?? ""])] : []),
         sensitiveBody,
         post.eventId,
         String(post.kind),

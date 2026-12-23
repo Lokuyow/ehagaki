@@ -68,6 +68,7 @@
     <PostHistoryRelatedEventCard
         event={preview.event}
         profile={preview.profile}
+        relayHints={preview.relayHints}
         {model}
         {loadSensitiveBody}
         {emojiLoadStateByUrl}

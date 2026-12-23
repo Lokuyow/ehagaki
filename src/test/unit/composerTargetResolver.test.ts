@@ -164,6 +164,18 @@ describe("createComposerTargetResolver", () => {
         }).promise).resolves.toEqual({ status: "error", reason: "mismatch" });
     });
 
+    it("端末に削除要求があるイベントは削除済みとして扱う", async () => {
+        const getDeletedTargets = vi.fn(async () => new Map([[author, new Set([eventId])]]));
+        const resolver = createComposerTargetResolver({
+            replyQuoteService: { fetchReferencedEventTask: () => foundTask(event()) },
+            verifyEventFn: () => true,
+            deletionRequestsRepository: { getDeletedTargets },
+        });
+        await expect(resolver.resolve({ pointer: pointer(), rxNostr: {} as never }).promise)
+            .resolves.toEqual({ status: "error", reason: "deleted" });
+        expect(getDeletedTargets).toHaveBeenCalledWith([{ targetAuthorPubkey: author, targetEventId: eventId }]);
+    });
+
     it("不正イベントを拒否する", async () => {
         const resolver = createComposerTargetResolver({
             replyQuoteService: {
@@ -294,7 +306,7 @@ describe("createComposerTargetResolver", () => {
         expect(release).toHaveBeenCalledOnce();
     });
 
-    it("kind 42のrootが安全に解決できない場合は操作不能エラーにする", async () => {
+    it("kind 42のrootが安全に解決できない場合はチャンネルなしのtargetを付けたエラーにする", async () => {
         const resolver = createComposerTargetResolver({
             replyQuoteService: {
                 fetchReferencedEventTask: () => foundTask(event({
@@ -311,6 +323,7 @@ describe("createComposerTargetResolver", () => {
             status: "error",
             reason: "channel-unavailable",
             event: { kind: 42 },
+            target: { event: { kind: 42 }, channelContext: null, channelQuery: null },
         });
     });
 

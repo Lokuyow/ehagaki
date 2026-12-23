@@ -22,6 +22,7 @@ import type {
     RelayConfig,
 } from "./types";
 import type { ComposerTargetPointer } from "./composerTargetUtils";
+import { isLocallyDeletedEvent } from "./composerTargetDeletionCheck";
 import type { PostHistoryDeletionRequestsRepository } from "./storage/postHistoryDeletionRequestsRepository";
 import {
     resolveEventDisplayAuthorPubkey,
@@ -55,10 +56,13 @@ export type ComposerTargetResolveResult =
             | "network"
             | "mismatch"
             | "invalid-event"
-            | "channel-unavailable";
+            | "channel-unavailable"
+            | "deleted";
         event?: NostrEvent;
         relayHints?: string[];
         authorProfile?: ProfileData | null;
+        /** A kind 40 or 42 whose channel could not be verified; it has no channel context. */
+        target?: ComposerResolvedTarget;
     }
     | { status: "cancelled" };
 
@@ -271,6 +275,9 @@ export function createComposerTargetResolver(
             ) {
                 return { status: "error", reason: "mismatch" };
             }
+            const locallyDeleted = await isLocallyDeletedEvent(event, deps.deletionRequestsRepository);
+            if (cancelled) return { status: "cancelled" };
+            if (locallyDeleted) return { status: "error", reason: "deleted" };
 
             const relayHints = RelayConfigUtils.sanitizeExternalRelayUrls(
                 [
@@ -286,6 +293,31 @@ export function createComposerTargetResolver(
                     additionalRelays: authorProfileRelayHints,
                 }).catch(() => null)
                 : Promise.resolve(null);
+
+            // Without its channel a kind 42 cannot be replied to or quoted, nor a kind 40
+            // posted to, but the event itself is verified, so its other actions stay available.
+            const channelUnavailable = (
+                profile: ProfileData | null,
+            ): ComposerTargetResolveResult => ({
+                status: "error",
+                reason: "channel-unavailable",
+                event,
+                relayHints,
+                authorProfile: profile,
+                ...(event.kind === 40 || event.kind === 42 ? {
+                    target: {
+                        event,
+                        relayHints,
+                        fetchedRelayUrl,
+                        authorProfile: profile,
+                        channelContext: null,
+                        channelCreatorPubkey: null,
+                        channelCreatorProfile: null,
+                        channelQuery: null,
+                        channelPictureCacheEligible: false,
+                    },
+                } : {}),
+            });
 
             let channelContext: ChannelContextState | null = null;
             let channelQuery: ChannelContextQueryTarget | null = null;
@@ -307,13 +339,7 @@ export function createComposerTargetResolver(
                     )
                 ) {
                     const authorProfile = await authorProfilePromise;
-                    return {
-                        status: "error",
-                        reason: "channel-unavailable",
-                        event,
-                        relayHints,
-                        authorProfile,
-                    };
+                    return channelUnavailable(authorProfile);
                 }
 
                 params.onPhase?.("channel-loading");
@@ -336,13 +362,7 @@ export function createComposerTargetResolver(
                 const snapshot = resolveFinalChannelSnapshot(cached, refreshed);
                 if (!hasVerifiedChannel(snapshot)) {
                     const authorProfile = await authorProfilePromise;
-                    return {
-                        status: "error",
-                        reason: "channel-unavailable",
-                        event,
-                        relayHints,
-                        authorProfile,
-                    };
+                    return channelUnavailable(authorProfile);
                 }
 
                 channelContext = snapshot.context;

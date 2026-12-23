@@ -4,8 +4,8 @@ import { RelayConfigUtils } from './relayConfigUtils';
 import { normalizeReactionValue, type ReactionValue } from './reactionValue';
 import type { NostrEvent } from './types';
 
-/** 1068: NIP-88 polls. 9735: NIP-57 zap receipts. */
-export const REACTION_TARGET_KINDS = [1, 6, 7, 16, 42, 1068, 1111, 9735] as const;
+/** 0: profile. 40: channel. 1068: NIP-88 polls. 9735: NIP-57 zap receipts. */
+export const REACTION_TARGET_KINDS = [0, 1, 6, 7, 16, 40, 42, 1068, 1111, 9735] as const;
 export function isReactionTargetKind(kind: number): boolean { return (REACTION_TARGET_KINDS as readonly number[]).includes(kind); }
 
 export function buildReactionEvent(target: NostrEvent, pubkey: string, value: ReactionValue,

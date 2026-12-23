@@ -137,6 +137,18 @@ describe("ZapService.createInvoice", () => {
         expect(zapRequest.tags.some((tag) => tag[0] === "a")).toBe(false);
     });
 
+    it("zaps a profile (kind 0) by its public key, without an e tag", async () => {
+        const context = setup();
+        const profile = finalizeEvent({ kind: 0, content: "{}", created_at: 1_700_000_000, tags: [] }, generateSecretKey()) as NostrEvent;
+        const preparation = await context.service.prepare({ target: profile, relayHints: [] });
+        const { zapRequest } = await context.service.createInvoice({
+            preparation, amountSats: 21, comment: "", isCurrent: () => true,
+        });
+
+        expect(verifyEvent(zapRequest)).toBe(true);
+        expect(zapRequest.tags).toEqual([["p", profile.pubkey], ["amount", "21000"], ["relays", ...preparation.relays]]);
+    });
+
     it("releases the busy lock when the dialog aborts while the signer never answers", async () => {
         const context = setup({ signer: () => new Promise<never>(() => undefined) });
         const preparation = await prepared(context);

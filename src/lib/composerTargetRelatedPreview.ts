@@ -4,8 +4,8 @@ import { isRepostOuterKind } from "./postRepostUtils";
 import type { NostrEvent } from "./types";
 import { ZAP_RECEIPT_KIND, parseZapReceipt } from "./zap/zapReceipt";
 
-// This only limits related presentation, never the generic main preview. 1068: NIP-88 poll.
-export const COMPOSER_RELATED_PREVIEW_KINDS = [1, 6, 7, 16, 42, 1068, 1111] as const;
+// This only limits related presentation, never the generic main preview. 0: profile. 40: channel. 1068: NIP-88 poll. 9735: zap receipt.
+export const COMPOSER_RELATED_PREVIEW_KINDS = [0, 1, 6, 7, 16, 40, 42, 1068, 1111, ZAP_RECEIPT_KIND] as const;
 
 /** Events that point at another event: reposts, reactions and zap receipts. */
 export const COMPOSER_INTERACTION_KINDS = [6, 7, 16, ZAP_RECEIPT_KIND] as const;

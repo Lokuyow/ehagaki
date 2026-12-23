@@ -243,7 +243,10 @@ for (const entry of ['history', 'Composer'] as const) {
             if (entry === 'Composer') {
                 await page.locator('.composer-target-dialog input').fill(await page.evaluate(() => (window as unknown as FixtureWindow).__REPOST__.targetInput));
                 await expect(page.locator('.composer-target-dialog')).toContainText('original searchable post');
+                // Showing a target starts its own deletion check; only the Repost must add none.
+                await expect.poll(async () => (await read(page)).deletionRequests).toBeGreaterThan(0);
             }
+            const requestsBeforeRepost = entry === 'Composer' ? (await read(page)).deletionRequests : 0;
             if (deleted) await page.evaluate(() => (window as unknown as FixtureWindow).__REPOST__.deleteOnRelay());
             const container = entry === 'Composer' ? page.locator('.composer-target-dialog') : page.locator('.post-history-item').first();
             await container.getByRole('button', { name: 'アクションを表示', exact: true }).click();
@@ -252,7 +255,7 @@ for (const entry of ['history', 'Composer'] as const) {
                 { timeout: 3_000 }).toEqual([true, 1, 1, 0]);
             // Saved reposts can start background preview discovery. Assert at
             // the publish boundary so those later lookups do not race this check.
-            expect((await read(page)).deletionRequestsAtPublish).toBe(0);
+            expect((await read(page)).deletionRequestsAtPublish).toBe(requestsBeforeRepost);
             expect((await read(page)).rows.filter(row => row.kind === outerKind)).toHaveLength(1);
             expect((await read(page)).rows.find(row => row.kind === outerKind)).toMatchObject({ content: '', targetKind });
         });
@@ -548,9 +551,9 @@ for (const [targetKind, label] of [[6, 'リポスト'], [16, 'リポスト（汎
     });
 }
 
-test('kind 40 Composer target keeps its existing menu without a Repost action', async ({ page }) => {
+test('kind 40 Composer target can be reposted', async ({ page }) => {
     await open(page, '&source=target&target-kind=40');
     await page.locator('.composer-target-dialog input').fill(await page.evaluate(() => (window as unknown as FixtureWindow).__REPOST__.targetInput));
     await page.locator('.composer-target-dialog').getByRole('button', { name: 'アクションを表示', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'リポスト', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'リポスト', exact: true })).toBeVisible();
 });

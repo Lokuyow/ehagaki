@@ -105,14 +105,19 @@ describe("composerTargetUtils", () => {
 
     it("kindごとの操作候補を返す", () => {
         expect(getComposerTargetActions(1, false)).toEqual(["reply", "quote", "reaction"]);
-        expect(getComposerTargetActions(40, true)).toEqual(["channel"]);
+        expect(getComposerTargetActions(40, true)).toEqual(["channel", "quote", "reaction"]);
+        expect(getComposerTargetActions(40, false)).toEqual(["quote", "reaction"]);
+        expect(getComposerTargetActions(0, false)).toEqual(["quote", "reaction"]);
         expect(getComposerTargetActions(42, true)).toEqual(["reply", "quote", "reaction"]);
         expect(getComposerTargetActions(42, false)).toEqual(["reaction"]);
         expect(getComposerTargetActions(7, false)).toEqual(["reply", "quote", "reaction"]);
         expect(getComposerTargetActions(6, false)).toEqual(["reply", "quote", "reaction"]);
         expect(getComposerTargetActions(16, false)).toEqual(["reply", "quote", "reaction"]);
         expect(getComposerTargetActions(1068, false)).toEqual(["reply", "quote", "reaction"]);
-        expect(getComposerTargetActions(1018, false)).toEqual([]);
+        expect(getComposerTargetActions(1018, false)).toEqual(["quote"]);
+        expect(getComposerTargetActions(30023, false)).toEqual(["quote"]);
+        // センシティブ投稿の payload は宛先にしない
+        expect(getComposerTargetActions(36, false)).toEqual([]);
     });
 
     it("Unicode文字単位でプレビューを省略する", () => {

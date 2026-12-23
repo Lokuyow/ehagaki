@@ -12,9 +12,15 @@
     import ImageFullscreen from "./ImageFullscreen.svelte";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
     import PostContentPreview from "./PostContentPreview.svelte";
+    import PostHistoryRecordActionItems from "./PostHistoryRecordActionItems.svelte";
     import PostHistoryRelatedEventCard from "./PostHistoryRelatedEventCard.svelte";
     import PostHistoryRepostPreview from "./PostHistoryRepostPreview.svelte";
+    import MetadataPrimaryActionButton from "./MetadataPrimaryActionButton.svelte";
+    import { buildChannelCardModel } from "../lib/channelCardModel";
+    import ProfileReferenceCard from "./ProfileReferenceCard.svelte";
+    import { parseProfileInteractionTarget } from "../lib/profileReference";
     import QuotePreviewList from "./QuotePreviewList.svelte";
+    import { useProfileCardMetadata } from "../lib/hooks/useProfileCardMetadata.svelte";
     import { useEventQuotePreviews } from "../lib/hooks/useEventQuotePreviews.svelte";
     import {
         buildQuoteSourceRenderModel,
@@ -24,10 +30,10 @@
     import { useComposerTargetRelatedPreview } from "../lib/hooks/useComposerTargetRelatedPreview.svelte";
     import { buildComposerInteractionRenderModel, isComposerInteractionKind } from "../lib/composerTargetRelatedPreview";
     import type { PostHistoryRelatedTargetResolver } from "../lib/postHistoryRelatedTargetResolver.svelte";
-    import PostRepostMenuItem from "./PostRepostMenuItem.svelte";
     import PostRepostFeedback from "./PostRepostFeedback.svelte";
     import type { RepostPostHandler } from "../lib/hooks/usePostRepostOperation.svelte";
     import type { PostRepostResult } from "../lib/postRepostService";
+    import { isMetadataKind } from "../lib/eventMetadataPreview";
     import { isRepostTargetKind, repostTargetToPost } from "../lib/postRepostUtils";
     import { createPostHistoryRelatedTargetResolver } from "../lib/postHistoryRelatedTargetResolver.svelte";
     import PostHistoryActionMenu from "./PostHistoryActionMenu.svelte";
@@ -78,6 +84,7 @@
     import {
         buildPostContentRenderModel,
         resolveEventContentBody,
+        type PostContentRenderModel,
     } from "../lib/postContentPreview";
     import {
         canRequestPostDeletion,
@@ -92,13 +99,25 @@
         formatPostedAtCompact,
         formatPostedAtExact,
     } from "../lib/postHistoryDialogUtils";
+    import { usePostHistoryCopyNevent } from "../lib/hooks/usePostHistoryCopyNevent.svelte";
+    import {
+        buildPostHistoryExternalClientUrl,
+        getExternalNostrClientDisplayName,
+    } from "../lib/postHistoryExternalClient";
+    import { settingsStore } from "../stores/settingsStore.svelte";
+    import { writeRelaysStore } from "../stores/relayStore.svelte";
     import { calculateContextMenuPosition } from "../lib/utils/appUtils";
     import { sanitizePlainText } from "../lib/utils/domSanitizer";
     import { shortenMiddle } from "../lib/utils/textDisplayUtils";
     import { formatShortNpub } from "../lib/utils/nostrUtils";
     import { profileMetadataCache } from "../lib/profileMetadataCache.svelte";
     import ZapReceiptSummary from "./ZapReceiptSummary.svelte";
-    import { profileMentionLabel, shortenProfileMentionLabel, type ProfileMention, type ProfileMentionCandidate } from "../lib/profileMention";
+    import { profileMentionLabel, type ProfileMention, type ProfileMentionCandidate } from "../lib/profileMention";
+    import {
+        createComposerTargetDeletionChecker,
+        type ComposerTargetDeletionChecker,
+        type ComposerTargetDeletionCheckTask,
+    } from "../lib/composerTargetDeletionCheck";
     import { createSensitivePayloadBodyLoader } from "../lib/sensitiveContentPayloadReader";
 
     type DialogPhase =
@@ -119,6 +138,7 @@
         | "mismatch"
         | "invalid-event"
         | "channel-unavailable"
+        | "deleted"
         | "nostr-not-ready";
 
     interface Props {
@@ -134,8 +154,10 @@
         inboundInteractionSave?: { revision: number; parentEventIds: string[] } | null;
         rxNostr?: RxNostr;
         relayConfig?: RelayConfig | null;
-        profileService?: Pick<RelayProfileService, "fetchProfileRealtime">;
+        profileService?: Pick<RelayProfileService, "fetchProfileRealtime">
+            & Partial<Pick<RelayProfileService, "fetchProfile">>;
         resolver?: ComposerTargetResolver;
+        deletionChecker?: ComposerTargetDeletionChecker;
         relatedResolver?: PostHistoryRelatedTargetResolver;
         quoteResolver?: PostHistoryRelatedTargetResolver;
         pubkeyHex?: string | null;
@@ -159,6 +181,7 @@
         relayConfig = null,
         profileService = undefined,
         resolver = createComposerTargetResolver(),
+        deletionChecker = createComposerTargetDeletionChecker(),
         relatedResolver = undefined,
         quoteResolver = undefined,
         pubkeyHex = null,
@@ -172,9 +195,11 @@
     const zapPost = $derived(readOnly ? undefined : onZapPost);
 
     let profileTarget = $state.raw<ProfileMention | null>(null);
-    const profileTargetLabel = $derived(profileTarget
-        ? profileMentionLabel(profileTarget.pubkey, profileMetadataCache.getReactiveEntry(profileTarget.pubkey)?.profile)
-        : "");
+    let profileEventLoading = $state(false);
+    const profileCard = useProfileCardMetadata({
+        getTarget: () => show ? profileTarget : null,
+        getProfileService: () => profileService,
+    });
 
     let repostResolver: ReturnType<typeof createPostHistoryRelatedTargetResolver> | undefined;
     function getRepostResolver() {
@@ -196,8 +221,7 @@
         const result = await onRepostPost(post, (event, relayHints) =>
             getRepostResolver().prepareRepostTarget({ relationKind: "repost", scopeKey: "composer-repost",
                 targetEventId: event.id, authorHint: event.pubkey, relayHints }, event));
-        if (show && generation === repostGeneration
-            && (target?.event.id === eventId || relatedPreview?.event?.id === eventId)) repostResult = result;
+        if (show && generation === repostGeneration && isShownEvent(eventId)) repostResult = result;
     }
     let inputValue = $state("");
     let inputElement: HTMLInputElement | null = $state(null);
@@ -210,14 +234,23 @@
         $state<ComposerResolvedTarget["authorProfile"]>(null);
     let retryRevision = $state(0);
     let generation = 0;
+    /** Versions of the shown profile that its latest one replaced; their operations still report here. */
+    const replacedProfileEventIds = new Set<string>();
     let debounceId: ReturnType<typeof setTimeout> | undefined;
     let activeTask: ComposerTargetResolveTask | null = null;
+    let deletionCheckTask: ComposerTargetDeletionCheckTask | null = null;
     let fullscreenMediaItems = $state<FullscreenMediaItem[]>([]);
     let fullscreenIndex = $state(-1);
     let showImageFullscreen = $state(false);
     let fullscreenFocusOrigin = $state<HTMLElement | null>(null);
     const postActionUi =
         usePostHistoryPostActionUiController<PostHistoryRecord>();
+    const copyNevent = usePostHistoryCopyNevent();
+    const externalClientPreference = $derived({
+        client: settingsStore.externalNostrClient,
+        customUrlTemplate: settingsStore.externalNostrClientCustomUrl,
+    });
+    const externalClientName = $derived(getExternalNostrClientDisplayName(externalClientPreference));
     let rawJsonDialogOpen = $state(false);
     let selectedRawEvent = $state<unknown>(null);
     let broadcastRequestState = $state<"sending" | undefined>(undefined);
@@ -249,6 +282,14 @@
             : [],
     );
     let previewEvent = $derived(target?.event ?? partialEvent);
+    // A profile can be mentioned however it was entered: as a public key or as its kind 0 event.
+    let mentionTarget = $derived<ProfileMention | null>(profileTarget
+        ?? (onApplyMention && target?.event.kind === 0
+            ? { pubkey: target.event.pubkey, relayHints: target.relayHints } : null));
+    let mentionLabel = $derived(mentionTarget
+        ? profileMentionLabel(mentionTarget.pubkey,
+            profileMetadataCache.getReactiveEntry(mentionTarget.pubkey)?.profile ?? target?.authorProfile)
+        : "");
     const relatedPreviewController = useComposerTargetRelatedPreview({
         getShow: () => show, getTarget: () => target, getRxNostr: () => rxNostr,
         getRelayConfig: () => relayConfig, getPubkey: () => pubkeyHex, resolver: untrack(() => relatedResolver),
@@ -265,6 +306,7 @@
     });
     let relatedChannelText = $derived(relatedChannelPosts[0]
         ? relatedChannelDisplay.getChannelText(relatedChannelPosts[0], $_) : null);
+    let relatedProfileTarget = $derived(target ? parseProfileInteractionTarget(target.event) : null);
     let relatedRenderModel = $derived(relatedPreview?.event
         ? isComposerInteractionKind(relatedPreview.event.kind)
             ? buildComposerInteractionRenderModel(relatedPreview.event)
@@ -273,7 +315,7 @@
     // The target, or the event a repost/reaction target points to, shows its quotes.
     let quoteSources = $derived.by(() => {
         if (!target) return [];
-        if (![6, 7, 16, 40, 9735].includes(target.event.kind)) {
+        if (![0, 6, 7, 16, 40, 9735].includes(target.event.kind)) {
             return [{ event: target.event, relayHints: target.relayHints }];
         }
         return relatedPreview?.status === "resolved" && relatedPreview.event
@@ -307,12 +349,6 @@
     let targetPost = $derived.by(() =>
         target ? buildTargetPostHistoryRecord(target) : null,
     );
-    let canBroadcastTargetPost = $derived(
-        !readOnly && targetPost !== null && resolveBroadcastEvent(targetPost) !== null,
-    );
-    let canDeleteTargetPost = $derived(
-        !readOnly && targetPost !== null && canRequestPostDeletion(targetPost, pubkeyHex),
-    );
     let authorProfile = $derived(target?.authorProfile ?? partialAuthorProfile);
     let authorDisplay = $derived.by(() => {
         const pubkey = previewEvent?.pubkey;
@@ -323,8 +359,25 @@
             formatShortNpub(pubkey)
         );
     });
+    // A profile or channel is shown as a card. A channel uses its latest metadata (kind 41) once resolved.
+    let metadataModel = $derived.by(() => {
+        if (profileTarget && !target) return profileCard.model;
+        if (!previewEvent || !isMetadataKind(previewEvent.kind)) return null;
+        const channel = previewEvent.kind === 40 ? target?.channelContext : null;
+        if (channel) return withMetadata(buildChannelCardModel(previewEvent, channel, target?.channelPictureCacheEligible ?? false));
+        return withMetadata(buildPostContentRenderModel({
+            kind: previewEvent.kind,
+            eventId: previewEvent.id,
+            sourceContent: previewEvent.content,
+            tags: previewEvent.tags,
+        }));
+    });
+    function withMetadata(model: PostContentRenderModel) {
+        return model.metadata ? { ...model, metadata: model.metadata } : null;
+    }
     let rawPreviewContent = $derived.by(() => {
-        if (!previewEvent || [6, 7, 16, 40, 9735].includes(previewEvent.kind)) return "";
+        if (metadataModel) return metadataModel.metadata.about;
+        if (!previewEvent || isComposerInteractionKind(previewEvent.kind)) return "";
         const content = resolveEventContentBody(previewEvent.content, previewEvent.tags);
         // A resolved target shows its quotes as cards, so their URIs leave the text.
         return previewEvent === target?.event
@@ -334,11 +387,13 @@
     let collapsedContent = $derived(
         limitComposerTargetCollapsedContent(rawPreviewContent),
     );
+    // A public key has no event, so its card is identified by the key.
+    let previewKey = $derived(previewEvent?.id ?? profileTarget?.pubkey ?? "");
     let previewCollapsePosts = $derived.by(() =>
-        previewEvent && rawPreviewContent
+        previewKey && rawPreviewContent
             ? [
                   {
-                      eventId: previewEvent.id,
+                      eventId: previewKey,
                       content: collapsedContent.content,
                       forceCollapsible:
                           collapsedContent.exceedsRenderLimit,
@@ -440,14 +495,8 @@
     let sourcePreviewRenderModel = $derived.by(() =>
         previewEvent && isComposerInteractionKind(previewEvent.kind)
             ? buildComposerInteractionRenderModel(previewEvent)
-            : previewEvent?.kind === 40
-            ? buildPostContentRenderModel({
-                  sourceContent: "",
-                  displayContent: "",
-                  tags: [],
-                  kind: previewEvent?.kind,
-                  media: [],
-              })
+            : metadataModel
+            ? metadataModel
             : buildPostContentRenderModel({
                   sourceContent: rawPreviewContent,
                   kind: previewEvent?.kind,
@@ -456,7 +505,7 @@
               }),
     );
     let previewRenderModel = $derived.by(() => {
-        if (displayedContent === rawPreviewContent) {
+        if (metadataModel || displayedContent === rawPreviewContent) {
             return sourcePreviewRenderModel;
         }
 
@@ -491,7 +540,7 @@
             previewCollapse.shouldCollapsePost(previewCollapsePost),
     );
     let previewContentId = $derived(
-        previewEvent ? `composer-target-preview-content-${previewEvent.id}` : "",
+        previewKey ? `composer-target-preview-content-${previewKey}` : "",
     );
     let channelAbout = $derived.by(() => {
         const about = target?.channelContext?.about;
@@ -545,6 +594,8 @@
         }
         activeTask?.cancel();
         activeTask = null;
+        deletionCheckTask?.cancel();
+        deletionCheckTask = null;
     }
 
     function hideBroadcastFloatingMessage(): void {
@@ -562,6 +613,7 @@
         repostGeneration++;
         repostResult = null;
         postActionUi.reset();
+        copyNevent.resetState();
         rawJsonDialogOpen = false;
         selectedRawEvent = null;
         broadcastRequestState = undefined;
@@ -610,6 +662,7 @@
         if (errorReason === "not-found") return $_("composerTarget.notFound");
         if (errorReason === "timeout") return $_("composerTarget.timeout");
         if (errorReason === "mismatch") return $_("composerTarget.mismatch");
+        if (errorReason === "deleted") return $_("composerTarget.deleted");
         if (errorReason === "channel-unavailable") {
             return $_("composerTarget.channelUnavailable");
         }
@@ -644,17 +697,49 @@
 
         if (result.status === "resolved") {
             target = result.target;
+            // The event may be an old version of the profile: also look for the latest one.
+            if (result.target.event.kind === 0) {
+                profileTarget = { pubkey: result.target.event.pubkey, relayHints: result.target.relayHints };
+            }
             partialEvent = null;
             partialAuthorProfile = null;
             phase = "ready";
             errorReason = null;
+            void watchDeletion(result.target, runGeneration);
             return;
         }
 
-        partialEvent = result.event ?? null;
-        partialAuthorProfile = result.authorProfile ?? null;
+        target = result.target ?? null;
+        partialEvent = target ? null : result.event ?? null;
+        partialAuthorProfile = target ? null : result.authorProfile ?? null;
         phase = "error";
         errorReason = result.reason;
+        if (result.target) void watchDeletion(result.target, runGeneration);
+    }
+
+    /** The target is shown at once; relays may still report that its author deleted it. */
+    async function watchDeletion(
+        resolvedTarget: ComposerResolvedTarget,
+        runGeneration: number,
+    ): Promise<void> {
+        if (!rxNostr) return;
+        const task = deletionChecker.check({
+            event: resolvedTarget.event,
+            relayHints: resolvedTarget.relayHints,
+            rxNostr,
+            relayConfig,
+        });
+        deletionCheckTask = task;
+        const deleted = await task.promise;
+        if (deletionCheckTask !== task || generation !== runGeneration) return;
+        deletionCheckTask = null;
+        if (!deleted) return;
+        resetTargetActionUiState();
+        target = null;
+        // The public key itself can still be mentioned.
+        if (profileTarget) return;
+        phase = "error";
+        errorReason = "deleted";
     }
 
     function handleRetry(): void {
@@ -662,7 +747,7 @@
     }
 
     function handleApplyMention(): void {
-        if (profileTarget && canApplyMention && onApplyMention?.({ ...profileTarget, label: profileTargetLabel })) {
+        if (mentionTarget && canApplyMention && onApplyMention?.({ ...mentionTarget, label: mentionLabel })) {
             handleClose();
         }
     }
@@ -740,6 +825,16 @@
         postActionUi.setPostMenuOpen(eventId, open);
     }
 
+    function openInExternalClient(post: PostHistoryRecord): void {
+        const url = buildPostHistoryExternalClientUrl(post, externalClientPreference, writeRelaysStore.value);
+        if (url) window.open(url, "_blank", "noopener,noreferrer");
+    }
+
+    /** The target or the event it points at; both have a menu. */
+    function isShownEvent(eventId: string): boolean {
+        return target?.event.id === eventId || replacedProfileEventIds.has(eventId) || relatedPreview?.event?.id === eventId;
+    }
+
     function openRawJson(rawEvent: unknown): void {
         postActionUi.closeAllPostItemMenus();
         selectedRawEvent = rawEvent;
@@ -806,14 +901,12 @@
         const messagePosition = getBroadcastFloatingMessagePosition(post, event);
         broadcastRequestState = "sending";
         const result = await postBroadcastService.broadcast({ post, rxNostr });
-        if (
-            generation !== startedGeneration ||
-            target?.event.id !== startedEventId
-        ) {
-            return;
-        }
+        if (generation !== startedGeneration) return;
 
+        // The target and the event it points at share this state, so it ends even
+        // when the related event was found deleted while sending.
         broadcastRequestState = undefined;
+        if (!isShownEvent(startedEventId)) return;
         showBroadcastResultMessage(messagePosition, result);
     }
 
@@ -839,17 +932,18 @@
                 rxNostr,
             })
             .catch(() => ({ success: false, error: "deletion_failed" }));
-        if (
-            generation !== startedGeneration ||
-            target?.event.id !== startedEventId
-        ) {
-            return;
-        }
+        if (generation !== startedGeneration) return;
 
         postActionUi.setDeleteConfirmOpen(false);
+        if (!isShownEvent(startedEventId)) {
+            deleteRequestState = undefined;
+            return;
+        }
         if (result.success) {
             deleteRequestState = undefined;
-            handleClose();
+            // Deleting the event a target points at leaves the target usable.
+            if (target?.event.id === startedEventId) handleClose();
+            else relatedPreviewController.retry();
             return;
         }
 
@@ -931,6 +1025,7 @@
         const rawInput = inputValue;
         retryRevision;
         const runGeneration = ++generation;
+        replacedProfileEventIds.clear();
         clearAsyncWork();
         resetTargetActionUiState();
         target = null;
@@ -958,7 +1053,6 @@
             }
             profileTarget = parsed.profile;
             phase = "ready";
-            untrack(() => { void profileMetadataCache.getCachedProfile(parsed.profile.pubkey).catch(() => undefined); });
             return;
         }
         if (parsed.status === "secret-key") {
@@ -987,10 +1081,43 @@
         };
     });
 
+    // A public key gets the actions of its kind 0 event once that event is found.
+    // Without it, the card and the mention stay available.
+    $effect(() => {
+        const eventId = profileCard.sourceEventId;
+        const runtime = rxNostr;
+        if (!show || !profileTarget || !eventId || !runtime) return;
+        if (untrack(() => target?.event.id === eventId)) return;
+        const { pubkey, relayHints } = profileTarget;
+        const runGeneration = generation;
+        const task = untrack(() => resolver.resolve({
+            pointer: {
+                format: "nevent", eventId, authorHint: pubkey, kindHint: 0,
+                relayHints: [...(profileCard.sourceRelay ? [profileCard.sourceRelay] : []), ...relayHints],
+            },
+            rxNostr: runtime, relayConfig, profileService,
+        }));
+        profileEventLoading = true;
+        void task.promise.catch(() => null).then((result) => {
+            if (generation !== runGeneration || result?.status === "cancelled") return;
+            profileEventLoading = false;
+            if (result?.status !== "resolved") return;
+            if (target && target.event.created_at >= result.target.event.created_at) return;
+            if (target) replacedProfileEventIds.add(target.event.id);
+            target = result.target;
+            void watchDeletion(result.target, runGeneration);
+        });
+        return () => {
+            task.cancel();
+            profileEventLoading = false;
+        };
+    });
+
     onDestroy(() => {
         generation += 1;
         clearAsyncWork();
         hideBroadcastFloatingMessage();
+        copyNevent.resetState();
         reactionProfileSyncCoordinator.dispose();
     });
 </script>
@@ -1014,65 +1141,30 @@
             )}
         >
             {#snippet items()}
-                {#if !readOnly && onRepostPost && isRepostTargetKind(post.kind)}
-                    <PostRepostMenuItem pending={repostPending} onSelect={() => void handleRepost(post)} />
-                {/if}
-                <DropdownMenu.Item
-                    class="menu-action-button"
-                    onSelect={() =>
-                        openRawJson(post.rawEvent)}
-                >
-                    <div
-                        class="raw-json-icon svg-icon"
-                        aria-hidden="true"
-                    ></div>
-                    <span>{$_("postHistory.rawJson")}</span>
-                </DropdownMenu.Item>
-                {#if isMainTarget && canBroadcastTargetPost}
-                    <DropdownMenu.Item
-                        class="menu-action-button"
-                        disabled={broadcastRequestState ===
-                            "sending"}
-                        onpointerdown={(event) =>
-                            captureBroadcastPointerPosition(
-                                post,
-                                event,
-                            )}
-                        onSelect={(event) =>
-                            void handleBroadcastPost(
-                                post,
-                                event,
-                            )}
-                    >
-                        <div
-                            class="broadcast-icon svg-icon"
-                            aria-hidden="true"
-                        ></div>
-                        <span>{$_("postHistory.broadcast")}</span>
-                    </DropdownMenu.Item>
-                {/if}
-                {#if isMainTarget && canDeleteTargetPost}
-                    <DropdownMenu.Separator
-                        class="post-history-menu-separator"
-                    />
-                    <DropdownMenu.Item
-                        class="menu-action-button menu-action-button-danger"
-                        disabled={deleteRequestState ===
-                            "sending"}
-                        onSelect={() =>
-                            openDeleteConfirm(post)}
-                    >
-                        <div
-                            class="trash-icon svg-icon"
-                            aria-hidden="true"
-                        ></div>
-                        <span>
-                            {deleteRequestState === "sending"
-                                ? $_("postHistory.deleteSending")
-                                : $_("postHistory.delete")}
-                        </span>
-                    </DropdownMenu.Item>
-                {/if}
+                <PostHistoryRecordActionItems
+                    order="standard"
+                    kind={post.kind}
+                    copyFailed={copyNevent.copyState[post.eventId] === "failed"}
+                    showBroadcast={!readOnly && resolveBroadcastEvent(post) !== null}
+                    broadcastSending={broadcastRequestState === "sending"}
+                    showDelete={!readOnly && canRequestPostDeletion(post, pubkeyHex)}
+                    showDeleteSeparator={true}
+                    deletionSending={deleteRequestState === "sending"}
+                    onCopyPointerDown={(event) => copyNevent.captureCopyPointerPosition(post, event)}
+                    onCopyNevent={(event) => void copyNevent.handleCopyNevent(post, event)}
+                    externalClientLabel={externalClientName
+                        ? $_("postHistory.openInExternalClient", { values: { client: externalClientName } })
+                        : $_("postHistory.openInExternalClientFallback")}
+                    onOpenExternalClient={() => openInExternalClient(post)}
+                    onShowRawJson={() => openRawJson(post.rawEvent)}
+                    onRepost={!readOnly && onRepostPost && isRepostTargetKind(post.kind)
+                        ? () => void handleRepost(post)
+                        : undefined}
+                    {repostPending}
+                    onBroadcastPointerDown={(event) => captureBroadcastPointerPosition(post, event)}
+                    onBroadcastPost={(event) => void handleBroadcastPost(post, event)}
+                    onOpenDeleteConfirm={() => openDeleteConfirm(post)}
+                />
             {/snippet}
         </PostHistoryActionMenu>
     {/if}
@@ -1106,6 +1198,25 @@
     {#if model && expandedZapEventId === post.eventId}
         <PostHistoryZapDetails readModel={model} {rxNostr} />
     {/if}
+{/snippet}
+{#snippet channelPostAction()}
+    <MetadataPrimaryActionButton type="channel" onClick={() => handleApply("channel")} />
+{/snippet}
+{#snippet mentionAction()}
+    <MetadataPrimaryActionButton type="mention" disabled={!canApplyMention} onClick={handleApplyMention} />
+{/snippet}
+<!-- The cells of PostHistoryPostActions with only the mention, so it stays in place when the other actions appear. -->
+{#snippet mentionOnlyActions()}
+    <div class="post-preview-action-buttons-group">
+        <div class="post-preview-action-cell post-preview-reply-action-cell">
+            <div class="post-preview-reply-button-slot">{@render mentionAction()}</div>
+        </div>
+        <div class="post-preview-action-cell post-preview-quote-action-cell"></div>
+        <div class="post-preview-action-cell post-preview-reaction-action-cell">
+            <span class="reaction-compose-button" hidden></span>
+        </div>
+        {#if zapPost}<div class="post-preview-action-cell post-preview-zap-action-cell"></div>{/if}
+    </div>
 {/snippet}
 {#snippet interactionFooter()}
     {#if targetPost}
@@ -1172,21 +1283,18 @@
             {/if}
         </div>
 
-        {#if profileTarget}
-            {@const label = shortenProfileMentionLabel(profileTargetLabel)}
-            <div class="composer-target-profile">
-                <span title={label === profileTargetLabel ? undefined : `@${profileTargetLabel}`}>@{label}</span>
-                <Button
-                    class="composer-target-mention-button"
-                    variant="primary"
-                    contentLayout="iconText"
-                    onClick={handleApplyMention}
-                    disabled={!canApplyMention}
-                >
-                    <span class="composer-target-mention-icon svg-icon" aria-hidden="true"></span>
-                    {$_("composerTarget.mention")}
-                </Button>
-            </div>
+        {#if profileTarget && !previewEvent}
+            <section bind:this={targetPreviewElement} class="target-preview" aria-label={$_("composerTarget.preview")}>
+                <div class="target-preview-body">
+                    {@render targetContentPreview()}
+                    {#if profileCard.loading || profileEventLoading}
+                        <p class="profile-loading" role="status">{$_("composerTarget.profileLoading")}</p>
+                    {/if}
+                </div>
+                {#if !readOnly}
+                    <PostHistoryPreviewFooter formattedDate="" actions={mentionOnlyActions} />
+                {/if}
+            </section>
         {/if}
 
         {#if statusText}
@@ -1265,6 +1373,55 @@
             {#if target}{@render quoteCards(target.event.id)}{/if}
         {/snippet}
 
+        {#snippet targetContentPreview()}
+                <PostContentPreview
+                model={previewRenderModel}
+                loadSensitiveBody={previewEvent ? createSensitivePayloadBodyLoader({
+                    ownerPubkey: pubkeyHex,
+                    structure: previewEvent,
+                    relayHints: target?.relayHints,
+                    rxNostr,
+                    relayConfig,
+                }) : undefined}
+                contentWarningEventId={previewKey}
+                density="dialog"
+                emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
+                emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
+                {previewContentId}
+                contentClass="event-content"
+                collapsedContentClass="event-content-collapsed"
+                renderWhenEmpty={shouldCollapsePreviewText}
+                isTextCollapsed={previewRenderModel.hasRenderableText &&
+                    !isPreviewExpanded &&
+                    shouldCollapsePreviewText}
+                {previewCollapseAction}
+                previewCollapseEventId={previewKey}
+                onImageOpen={handleImageOpen}
+                afterContentAndMedia={target && previewEvent === target.event
+                    && hasQuoteCards(target.event.id) ? targetQuoteCards : undefined}
+            >
+                {#snippet betweenContentAndMedia()}
+                    {#if previewCollapsePost && shouldCollapsePreviewText}
+                        {#if !previewRenderModel.hasRenderableText}
+                            <span
+                                id={previewContentId}
+                                hidden
+                                aria-hidden="true"
+                            ></span>
+                        {/if}
+                        <PostPreviewToggleButton
+                            expanded={isPreviewExpanded}
+                            controls={previewContentId}
+                            onToggle={() =>
+                                previewCollapse.togglePostExpanded(
+                                    previewCollapsePost.eventId,
+                                )}
+                        />
+                    {/if}
+                {/snippet}
+                </PostContentPreview>
+        {/snippet}
+
         {#snippet interactionAuthor()}
             <span class="interaction-author">
                 <ProfileAvatar
@@ -1334,7 +1491,7 @@
                 {:else if relatedPreview.status === "resolved" && relatedPreview.event && relatedRenderModel}
                     {@const relatedEvent = relatedPreview.event}
                     {@const relatedPost = repostTargetToPost(relatedEvent, relatedPreview.relayHints)}
-                    <PostHistoryRelatedEventCard event={relatedEvent} profile={relatedPreview.profile}
+                    <PostHistoryRelatedEventCard event={relatedEvent} profile={relatedPreview.profile} relayHints={relatedPreview.relayHints}
                         model={relatedRenderModel}
                         afterContent={hasQuoteCards(relatedEvent.id) ? relatedEventQuoteCards : undefined}
                         onImageOpen={(params) => handleImageOpen({ ...params,
@@ -1366,6 +1523,9 @@
                         {#snippet footerMenu()}{@render mainTargetMenu(relatedPost)}{/snippet}
                         {#snippet footerDetails()}{@render reactionDetails(relatedPost)}{@render zapDetails(relatedPost)}{/snippet}
                     </PostHistoryRelatedEventCard>
+                {:else if relatedProfileTarget
+                    && ["loading", "not-found", "error", "unsupported-reference"].includes(relatedPreview.status)}
+                    <ProfileReferenceCard profile={relatedProfileTarget} />
                 {:else}
                     <p role="status">{$_(relatedStatusKey)}</p>
                     {#if ["not-found", "error", "invalid-target"].includes(relatedPreview.status)}
@@ -1394,6 +1554,7 @@
                     {#if previewEvent.kind === 42 && target?.channelContext}
                         {@render channelPreview()}
                     {/if}
+                    {#if previewRenderModel.metadata?.type !== "profile"}
                     <div class="event-author">
                     <ProfileAvatar
                         pubkeyHex={previewEvent?.pubkey ?? ""} displayName={authorProfile?.displayName} name={authorProfile?.name}
@@ -1407,59 +1568,11 @@
                     <span>{authorDisplay}</span>
                     <span class="event-kind">kind {previewEvent.kind}</span>
                     </div>
+                    {/if}
                     {#if [6, 7, 16].includes(previewEvent.kind)}
                         <p class="interaction-label">{$_(interactionLabelKey(previewEvent.kind))}</p>
                     {/if}
-                    <PostContentPreview
-                    model={previewRenderModel}
-                    loadSensitiveBody={createSensitivePayloadBodyLoader({
-                        ownerPubkey: pubkeyHex,
-                        structure: previewEvent,
-                        relayHints: target?.relayHints,
-                        rxNostr,
-                        relayConfig,
-                    })}
-                    contentWarningEventId={previewEvent.id}
-                    density="dialog"
-                    emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
-                    emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
-                    {previewContentId}
-                    contentClass="event-content"
-                    collapsedContentClass="event-content-collapsed"
-                    renderWhenEmpty={shouldCollapsePreviewText}
-                    isTextCollapsed={previewRenderModel.hasRenderableText &&
-                        !isPreviewExpanded &&
-                        shouldCollapsePreviewText}
-                    {previewCollapseAction}
-                    previewCollapseEventId={previewEvent.id}
-                    onImageOpen={handleImageOpen}
-                    afterContentAndMedia={target && previewEvent === target.event
-                        && hasQuoteCards(target.event.id) ? targetQuoteCards : undefined}
-                >
-                    {#snippet betweenContentAndMedia()}
-                        {#if previewCollapsePost && shouldCollapsePreviewText}
-                            {#if !previewRenderModel.hasRenderableText}
-                                <span
-                                    id={previewContentId}
-                                    hidden
-                                    aria-hidden="true"
-                                ></span>
-                            {/if}
-                            <PostPreviewToggleButton
-                                expanded={isPreviewExpanded}
-                                controls={previewContentId}
-                                onToggle={() =>
-                                    previewCollapse.togglePostExpanded(
-                                        previewCollapsePost.eventId,
-                                    )}
-                            />
-                        {/if}
-                    {/snippet}
-                    </PostContentPreview>
-
-                    {#if previewEvent.kind !== 42 && target?.channelContext}
-                        {@render channelPreview()}
-                    {/if}
+                    {@render targetContentPreview()}
 
                     {#if deleteRequestState === "failed" && target}
                         <p class="delete-failed">
@@ -1479,6 +1592,7 @@
                                         post={targetPost}
                                         zapExtras={zapReadModels.getReadModel(targetPost.eventId) ? zapTotal : undefined}
                                         resolvedChannelEventId={target.channelContext?.eventId}
+                                        primaryAction={targetActions.includes("channel") ? channelPostAction : mentionTarget ? mentionAction : undefined}
                                         onReplyPost={targetActions.includes("reply")
                                             ? () => handleApply("reply")
                                             : undefined}
@@ -1503,23 +1617,6 @@
                                     zapExtras={zapReadModels.getReadModel(targetPost.eventId) ? zapTotal : undefined}>
                                     {#snippet reactionExtras()}{@render reactionCount(targetPost)}{/snippet}
                                 </PostHistoryPostActions>
-                            {:else if !readOnly && targetActions.includes("channel")}
-                                <div class="composer-target-channel-action">
-                                    <PostPreviewFooterActionButton
-                                        type="button"
-                                        className="post-preview-action-button post-history-action-button"
-                                        ariaLabel={$_("composerTarget.post")}
-                                        contentLayout="icon"
-                                        shape="circle"
-                                        onClick={() => handleApply("channel")}
-                                        tooltipContent={$_("composerTarget.post")}
-                                    >
-                                        <div
-                                            class="post-icon svg-icon"
-                                            aria-hidden="true"
-                                        ></div>
-                                    </PostPreviewFooterActionButton>
-                                </div>
                             {/if}
                         {/if}
                     {/snippet}
@@ -1619,37 +1716,17 @@
     <div>{$_(broadcastFloatingMessageKey)}</div>
 </FloatingMessage>
 
+<FloatingMessage
+    show={copyNevent.showCopyFloatingMessage}
+    x={copyNevent.copyFloatingMessageX}
+    y={copyNevent.copyFloatingMessageY}
+>
+    <div>{$_("postHistory.copied")}</div>
+</FloatingMessage>
+
 <style>
-    .composer-target-profile {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.5rem;
-        margin-block: 0.75rem;
-    }
+    .profile-loading { margin: 0; color: var(--text-muted); font-size: 0.85rem; }
 
-    .composer-target-profile > span {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .composer-target-profile :global(.composer-target-mention-button) {
-        --btn-bg: var(--theme);
-        color: white;
-        gap: 0.375rem;
-        padding: 0.5rem 0.75rem;
-        flex-shrink: 0;
-        white-space: nowrap;
-    }
-
-    .composer-target-mention-icon {
-        --svg: currentColor;
-        width: 20px;
-        height: 20px;
-        mask-image: url("/icons/alternate_email_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-    }
     .xmark-icon {
         mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
@@ -1693,6 +1770,7 @@
 
     .composer-target-content {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         gap: 10px;
         width: 100%;
     }
@@ -1811,12 +1889,6 @@
         min-width: 0;
         border: 1px solid var(--border-hr);
         background: var(--bg-input);
-    }
-
-    .composer-target-channel-action {
-        display: flex;
-        width: 100%;
-        justify-content: center;
     }
 
     :global(.target-preview .post-preview-footer) {
@@ -1985,22 +2057,5 @@
         font-size: 0.875rem;
     }
 
-    :global(.target-preview .post-icon) {
-        mask-image: url("/icons/forum_24dp_000000_FILL1_wght400_GRAD0_opsz24.svg");
-    }
 
-    :global(.post-history-menu-content .menu-action-button .raw-json-icon) {
-        mask-image: url("/icons/data_object_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-        background-color: currentColor;
-    }
-
-    :global(.post-history-menu-content .menu-action-button .broadcast-icon) {
-        mask-image: url("/icons/cell_tower_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-        background-color: currentColor;
-    }
-
-    :global(.post-history-menu-content .menu-action-button .trash-icon) {
-        mask-image: url("/icons/delete_forever_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-        background-color: currentColor;
-    }
 </style>

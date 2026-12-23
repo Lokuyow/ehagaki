@@ -4,6 +4,7 @@ import {
     resolveEventContentBody,
     type PostContentRenderModel,
 } from "./postContentPreview";
+import { parseProfileNaddr, parseProfileQuotes, profileAddress } from "./profileReference";
 import { RelayConfigUtils } from "./relayConfigUtils";
 import type { NostrEvent } from "./types";
 import { isHex64 } from "./utils/nostrHexUtils";
@@ -46,7 +47,8 @@ function splitInlineQuoteUriToken(rawToken: string): {
     };
 }
 
-function resolveInlineQuoteUriEventId(uri: string): string | null {
+/** The value the `q` tag of this URI has: an event ID, or the address of a profile. */
+function resolveInlineQuoteUriReference(uri: string): string | null {
     if (!uri.toLowerCase().startsWith("nostr:")) {
         return null;
     }
@@ -61,7 +63,8 @@ function resolveInlineQuoteUriEventId(uri: string): string | null {
             return decoded.data.id;
         }
 
-        return null;
+        const profile = parseProfileNaddr(uri.slice("nostr:".length));
+        return profile ? profileAddress(profile.pubkey) : null;
     } catch {
         return null;
     }
@@ -131,13 +134,15 @@ export function stripPostHistoryInlineQuoteUrisForDisplay(
     }
 
     const quoteReferences = parsePostHistoryQuoteReferences(event);
-    if (quoteReferences.length === 0) {
+    const profileQuotes = parseProfileQuotes(event);
+    if (quoteReferences.length === 0 && profileQuotes.length === 0) {
         return event.content;
     }
 
-    const quoteEventIds = new Set(
-        quoteReferences.map((reference) => reference.eventId),
-    );
+    const quoteTagValues = new Set([
+        ...quoteReferences.map((reference) => reference.eventId),
+        ...profileQuotes.map((profile) => profileAddress(profile.pubkey)),
+    ]);
     let changed = false;
 
     const strippedLines = event.content
@@ -159,8 +164,8 @@ export function stripPostHistoryInlineQuoteUrisForDisplay(
                 }
 
                 const { uri, trailingText } = splitInlineQuoteUriToken(rawToken);
-                const eventId = resolveInlineQuoteUriEventId(uri);
-                if (!eventId || !quoteEventIds.has(eventId)) {
+                const reference = resolveInlineQuoteUriReference(uri);
+                if (!reference || !quoteTagValues.has(reference)) {
                     continue;
                 }
 

@@ -179,7 +179,7 @@ describe("postHistoryDeletionUtils edge cases", () => {
         expect(isPostHistoryDeletionTargetVerified({ targetVerified: false })).toBe(false);
     });
 
-    it.each([[1, true], [5, false], [36, true], [1111, true], [30023, false]])(
+    it.each([[1, true], [5, false], [36, true], [1068, true], [1111, true], [30023, false]])(
         "kind %i の対応可否は %s",
         (kind, expected) => {
             expect(isSupportedPostHistoryDeletionTargetKind(kind)).toBe(expected);

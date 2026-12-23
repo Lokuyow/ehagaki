@@ -44,7 +44,15 @@
     const refTags = (event: NostrEvent) => [["e", event.id, "wss://related.example/", event.pubkey], ["p", event.pubkey], ["k", String(event.kind)]];
     const zapRequest = sign(9734, "Zap fixture comment", [["relays", "wss://related.example/"], ["p", relatedSource.pubkey],
         ["e", relatedSource.id], ["k", "1"], ["amount", "21000"]]);
+    const profileEvent = sign(0, JSON.stringify({ name: "hagaki", display_name: "はがきの人 📮", nip05: "hagaki@example.com",
+        website: "https://example.com/hagaki", picture: "https://example.com/avatar.svg", banner: "https://example.com/banner.svg",
+        about: "投稿専用クライアントを作っています。\n写真と散歩が好きです。 #nostr" }));
+    const channelEvent = sign(40, JSON.stringify({ name: "はがき開発室", about: "開発の相談と不具合報告のチャンネルです。\nどなたでもどうぞ。",
+        picture: "https://example.com/channel.svg", relays: ["wss://relay.example.com/", "wss://nos.example.net/"] }));
+    const metadataEvents = { profile: profileEvent, channelCard: channelEvent };
     const interactionEvents = {
+        profileRepost: sign(16, "", refTags(profileEvent)),
+        channelRepost: sign(16, "", refTags(channelEvent)),
         zapReceipt: sign(9735, "", [["p", relatedSource.pubkey], ["e", relatedSource.id, "wss://related.example/"],
             ["P", zapRequest.pubkey], ["bolt11", `lnbc210n1${"p".repeat(60)}`], ["description", JSON.stringify(zapRequest)]]),
         repost6: sign(6, JSON.stringify(relatedSource), [["e", relatedSource.id], ["p", relatedSource.pubkey]]),
@@ -60,7 +68,7 @@
         invalidReaction: sign(7, "👍", [["e", relatedSource.id, "", "reply"], ["e", "invalid"]]),
     };
     const interactionById = new Map(Object.values(interactionEvents).map(event => [event.id, event]));
-    const relatedById = new Map([relatedSource, nested6, nested16, relatedReaction, related42, missingSource, heldSource]
+    const relatedById = new Map([profileEvent, channelEvent, relatedSource, nested6, nested16, relatedReaction, related42, missingSource, heldSource]
         .map(event => [event.id, event]));
     let recoverMissing = false;
     let releaseHeld: (() => void) | null = null;
@@ -89,6 +97,7 @@
     });
     const fixtureRuntime = {} as never;
     const inputs: Record<string, string> = {
+        ...Object.fromEntries(Object.entries(metadataEvents).map(([key, event]) => [key, nip19.noteEncode(event.id)])),
         ...Object.fromEntries(Object.entries(interactionEvents).map(([key, event]) => [key,
             event.kind === 16 ? nip19.neventEncode({ id: event.id, author: event.pubkey, kind: event.kind, relays: ["wss://input.example/"] })
                 : nip19.noteEncode(event.id)])),
@@ -272,6 +281,14 @@
         if (eventId === ids.sensitivePayload) {
             return { status: "resolved", target: makeTarget(36, eventId, null, "Sensitive payload") };
         }
+        const metadataEvent = Object.values(metadataEvents).find(event => event.id === eventId);
+        if (metadataEvent) {
+            const base = makeTarget(metadataEvent.kind === 40 ? 40 : 1, eventId);
+            const channel = metadataEvent.kind === 40 ? JSON.parse(metadataEvent.content) : null;
+            return { status: "resolved", target: { ...base, event: metadataEvent,
+                channelContext: channel ? { ...base.channelContext!, eventId, name: channel.name, about: channel.about,
+                    picture: channel.picture, channelRelays: channel.relays } : null } };
+        }
         if (eventId === ids.kind40) {
             return { status: "resolved", target: makeTarget(40, eventId) };
         }
@@ -452,6 +469,7 @@
     onApply={apply}
     rxNostr={fixtureRuntime}
     {resolver}
+    deletionChecker={{ check: () => ({ promise: Promise.resolve(false), cancel: () => undefined }) }}
     {relatedResolver}
     {pubkeyHex}
     onRepostPost={async post => { reposts.push(post.eventId); return { success: true }; }}
