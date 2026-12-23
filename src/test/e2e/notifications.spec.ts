@@ -385,6 +385,22 @@ test('opening shows saved notifications and targets while the events store is lo
     await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').releaseEvents());
 });
 
+test('reopening keeps working without a load error while an app update waits for a reload', async ({ page }) => {
+    await page.goto('post-history-dialog-playwright.html?notifications=1');
+    const open = page.locator('.notification-btn'), dialog = page.getByRole('dialog');
+    const mention = dialog.getByText('A mention addressed to you', { exact: true });
+    await open.click();
+    await expect(mention).toBeVisible();
+    await open.click();
+    await expect(dialog).toHaveCount(0);
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').requireStaleReload());
+    await open.click();
+    await expect(mention).toBeVisible();
+    // Leaves time for a load result, which must not report a failure over the working list.
+    await page.waitForTimeout(300);
+    await expect(dialog.locator('.notification-viewport > p[role="status"]')).toHaveCount(0);
+});
+
 test('opening shows local notifications while background writes keep invalidating the read', async ({ page }) => {
     await page.goto('post-history-dialog-playwright.html?notifications=1&opening=busy');
     await page.locator('.notification-btn').click();

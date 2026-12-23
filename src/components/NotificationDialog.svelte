@@ -43,6 +43,8 @@
     $effect(() => {
         if (!show || invalidated) return;
         const current = epoch;
+        // Loading again would fail while an app update waits for a reload, though this one works.
+        if (untrack(() => Content)) return;
         void load().then(result => {
             if (destroyed || !show || invalidated || current !== epoch) return;
             if (result.status === 'loaded') Content = result.component;

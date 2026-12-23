@@ -50,6 +50,7 @@
     const listMethod = notificationRepository.list.bind(notificationRepository);
     const openingMode = new URLSearchParams(location.search).get('opening');
     let localListUnavailable = openingMode === 'fail';
+    let staleReload = false;
     let busyWrites = 0, firstReadFailed = false;
     if (openingMode) notificationRepository.list = async (...args) => {
         if (openingMode === 'delay') await listGate;
@@ -169,6 +170,7 @@
         }).then(() => notificationRepository.upsert(owner, incoming.map(event => ({ event, relayUrls: [relay] }))))
             .then(() => ready = true);
         Reflect.set(window, '__NOTIFICATIONS__', {
+            requireStaleReload: () => { staleReload = true; },
             releaseInitialList, holdEvents, releaseEvents: () => releaseEvents(),
             previewTargets: () => notificationInboxPreview.get(owner)?.targets.size ?? 0,
             releaseTargets: () => { holdTargets = false; heldTargets.forEach(deliver => deliver()); heldTargets.clear(); },
@@ -406,7 +408,7 @@
             notificationOpen={open}
             onToggleNotification={(next, element) => { if (!next) { dialogRef?.requestClose(); return; } trigger = element; open = true; }} />
         {#if open}
-            <NotificationDialog bind:this={dialogRef} show={true} pubkeyHex={owner} rxNostr={runtime} relayConfig={config} returnFocus={trigger}
+            <NotificationDialog bind:this={dialogRef} show={true} isStaleAssetReloadRequired={() => staleReload} pubkeyHex={owner} rxNostr={runtime} relayConfig={config} returnFocus={trigger}
                 readOnly={new URLSearchParams(location.search).has('read-only')}
                 onOpenTarget={post => { targetInput = buildPostHistoryNevent(post, []); targetOpen = true; }}
                 onClose={() => open = false} onReplyPost={async post => { applied = `reply:${post.content}`; return true; }}
