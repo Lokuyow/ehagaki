@@ -672,6 +672,7 @@
     let searchAutoLoadGeneration = $state(0);
     /** A stall applies only while the same results are listed; any new search replaces them and lifts it. */
     let stalledSearchAutoLoad = $state.raw<{ key: string; posts: readonly PostHistoryRecord[] } | null>(null);
+    let consideredSelfPostRevision = 0;
     let autoLoadOlderAwaitingExit = false;
     let autoLoadNewerAwaitingExit = false;
     let autoLoadOlderSentinelIsIntersecting = false;
@@ -1459,16 +1460,18 @@
 
     $effect(() => {
         const revision = authoredSelfPostSave?.revision ?? 0;
-        if (
-            !show ||
-            revision <= 0 ||
-            history.isSearchMode ||
-            history.canReturnToLatest
-        ) {
+        const eventIds = authoredSelfPostSave?.eventIds ?? [];
+        if (!show || revision <= 0 || history.isSearchMode) {
+            return;
+        }
+        // Away from the latest window, consider each save only once so later
+        // navigation is not pulled back by an old save.
+        if (history.canReturnToLatest && consideredSelfPostRevision === revision) {
             return;
         }
 
-        void untrack(() => history.returnToLatest());
+        consideredSelfPostRevision = revision;
+        void untrack(() => history.showSavedSelfPosts(eventIds)).catch(() => undefined);
     });
 
     $effect(() => {
@@ -1806,6 +1809,8 @@
         const clientHeight = historyContainer?.clientHeight ?? null;
         let didRestoreAnchor = false;
         let didPreserveScrollTop = false;
+        /** Where the last restore left the list; null until the rows are committed. */
+        let restoredScrollTop: number | null = null;
         const restoreScrollPosition = () => {
             if (!owned() || scrollTopToRestore === null || !show || !historyContainer) {
                 return;
@@ -1818,6 +1823,7 @@
                 historyContainer.scrollTop = scrollTopToRestore;
                 didPreserveScrollTop = true;
             }
+            restoredScrollTop = historyContainer.scrollTop;
         };
         const changed = await history.fetchOlderFromRelays({
             anchorEventId: scrollAnchor?.eventId,
@@ -1842,7 +1848,11 @@
         if (!owned()) return false;
 
         const didFollowBottom = false;
-        if (changed) {
+        // The rows were committed before the fetch settled. Leave the list alone
+        // if the user has scrolled since then.
+        const scrolledSinceCommit = restoredScrollTop !== null
+            && Math.abs((historyContainer?.scrollTop ?? restoredScrollTop) - restoredScrollTop) >= 0.5;
+        if (changed && !scrolledSinceCommit) {
             restoreScrollPosition();
         }
 

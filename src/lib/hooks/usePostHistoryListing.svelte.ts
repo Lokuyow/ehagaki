@@ -194,6 +194,8 @@ const POST_HISTORY_VISIBLE_KINDS_KEY = buildPostHistoryVisibleKindsKey([
     ...POST_HISTORY_FETCH_KINDS,
 ]);
 
+const MAX_SAVED_SELF_POST_RELOADS = 5;
+
 export function usePostHistoryListing({
     getShow,
     getSessionOpen = getShow,
@@ -3211,6 +3213,35 @@ export function usePostHistoryListing({
         return true;
     }
 
+    /**
+     * Show posts the user just saved unless they are browsing older history.
+     * Background work overlaps the save: an availability read can report the
+     * post as "newer" before its save signal arrives, and an automatic load can
+     * supersede the reload and discard its result. Neither means the user left
+     * the latest window, so check what is newer and reload until it is shown.
+     */
+    async function showSavedSelfPosts(eventIds: readonly string[]): Promise<void> {
+        const pubkeyHex = getPubkeyHex();
+        for (let attempt = 0; attempt < MAX_SAVED_SELF_POST_RELOADS; attempt += 1) {
+            if (attempt > 0 || canReturnToLatest) {
+                const shownPosts = state.loadedPosts;
+                const cursor = toTimelineCursor(shownPosts[0]);
+                if (!pubkeyHex || !cursor || state.listingMode !== "contiguous") return;
+                const newerPosts = await postHistoryRepository.getNewerVisibleChunk({
+                    pubkeyHex,
+                    visibleUntil: state.visibleUntil,
+                    cursor,
+                    limit: eventIds.length + 1,
+                });
+                if (isDestroyed || !getShow() || isSearchMode || getPubkeyHex() !== pubkeyHex) return;
+                if (state.loadedPosts !== shownPosts) continue;
+                if (attempt > 0 && newerPosts.length === 0) return;
+                if (newerPosts.some((post) => !eventIds.includes(post.eventId))) return;
+            }
+            await loadLatestVisiblePosts();
+        }
+    }
+
     async function showSavedOlderPosts(): Promise<boolean> {
         const pubkeyHex = getPubkeyHex();
         if (!pubkeyHex) {
@@ -4076,6 +4107,7 @@ export function usePostHistoryListing({
         loadOlder,
         loadNewer,
         returnToLatest,
+        showSavedSelfPosts,
         showSavedOlderPosts,
         jumpToOldest,
         jumpToCreatedAt,

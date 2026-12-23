@@ -284,7 +284,6 @@ test("full scan: keeps the current search page after saving", async ({ page }) =
     expect(await page.locator(".post-history-item").evaluateAll((items) => items.map((item) => item.getAttribute("data-post-history-event-id")))).toEqual(ids);
 });
 test("full scan: preserves 150 loaded rows and the scroll anchor", async ({ page }) => {
-    test.setTimeout(60_000);
     const { dialog } = await open(page, "completed", "&infinite-scroll=1");
     await dialog.getByRole("button", { name: "閉じる", exact: true }).click();
     await expect(dialog).not.toBeVisible();
@@ -315,7 +314,6 @@ test("full scan: preserves 150 loaded rows and the scroll anchor", async ({ page
     await expect.poll(async () => Math.abs(await container.evaluate((element) => element.scrollTop) - scrollTop)).toBeLessThanOrEqual(2);
 });
 test("full scan: 320px and 360px presentation contain essential actions", async ({ page }, testInfo) => {
-    test.setTimeout(60_000);
     for (const width of [320, 360]) {
         await page.setViewportSize({ width, height: 720 });
         const { dialog } = await open(page, "relay-width");

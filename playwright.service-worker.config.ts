@@ -11,6 +11,8 @@ export default defineConfig({
     use: { locale: 'ja-JP', viewport: { width: 360, height: 800 } },
     projects: serviceWorkerBrowsers.map((browserName) => ({
         name: `sw-${browserName}`,
+        // Firefox takes 3 to 4 seconds to install the production worker even when idle.
+        ...(browserName === 'firefox' ? { timeout: 90_000, expect: { timeout: 15_000 } } : {}),
         use: { browserName: browserName as 'chromium' | 'firefox' | 'webkit' },
     })),
 });

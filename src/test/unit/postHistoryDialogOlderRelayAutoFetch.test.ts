@@ -472,6 +472,83 @@ describe('PostHistoryDialog older relay auto fetch', () => {
         view.unmount();
     });
 
+    it('取得した投稿の表示後にスクロールしたら、取得の完了時に元の位置へ戻さない', async () => {
+        stubAutoLoadEnvironment();
+        const latest = setupLocalEndAtLatest();
+        const olderPost = createRecord({
+            eventId: 'auto-relay-scroll-kept',
+            content: '表示後にスクロールする古い投稿',
+            createdAt: 140,
+            postedAt: Date.UTC(2024, 0, 2, 0, 0, 0),
+        });
+        let allowOlderChunk = false;
+        // Holds the reads that follow the commit, so the fetch settles later.
+        const afterCommit = createDeferred<never[]>();
+        repositoryMock.getOlderVisibleChunk.mockImplementation(async (options: {
+            cursor?: { eventId: string };
+        }) => {
+            if (options.cursor?.eventId === olderPost.eventId) return afterCommit.promise;
+            return allowOlderChunk && options.cursor?.eventId === latest.eventId ? [olderPost] : [];
+        });
+        repositoryMock.upsertFetchedEvents.mockImplementation(async ({ events }: { events: unknown[] }) => {
+            if (events.length > 0) allowOlderChunk = true;
+            return { insertedCount: events.length, updatedCount: 0, unchangedCount: 0 };
+        });
+        relayFetchServiceMock.fetchLatest
+            .mockReturnValueOnce(emptyRelayFetch(1000))
+            .mockReturnValueOnce({
+                promise: Promise.resolve(createRelayFetchResult({
+                    fetchedAt: 2000,
+                    oldestCreatedAt: 140,
+                    newestCreatedAt: 140,
+                    events: [{
+                        event: {
+                            id: 'e'.repeat(64),
+                            pubkey: PUBKEY_HEX,
+                            kind: 1,
+                            content: olderPost.content,
+                            tags: [],
+                            created_at: 140,
+                            sig: 'd'.repeat(128),
+                        },
+                        relayUrls: ['wss://relay.example.com/'],
+                    }],
+                    relayUrls: ['wss://relay.example.com/'],
+                })),
+                cancel: vi.fn(),
+            })
+            .mockImplementation(() => emptyRelayFetch(3000));
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+            const container = this.closest<HTMLElement>('.post-history-container');
+            const items = [...(container?.querySelectorAll('[data-post-history-event-id]') ?? [])];
+            const index = items.indexOf(this);
+            const top = index < 0 ? 0 : index * 200 - container!.scrollTop;
+            return new DOMRect(0, top, 320, index < 0 ? 320 : 200);
+        });
+
+        const view = render(PostHistoryDialog, {
+            props: { show: true, onClose: vi.fn(), pubkeyHex: PUBKEY_HEX, rxNostr: {} as any },
+        });
+
+        await screen.findByText('現在の投稿');
+        await waitFor(() => expect(relayFetchServiceMock.fetchLatest).toHaveBeenCalledTimes(1));
+        await approachOlderEdge();
+        await screen.findByText(olderPost.content);
+        expect(document.querySelector('.post-history-auto-relay-fetch-status')).toBeTruthy();
+
+        const container = document.querySelector<HTMLElement>('.post-history-container')!;
+        container.scrollTop = 150;
+        afterCommit.resolve([]);
+
+        await waitFor(() => {
+            expect(document.querySelector('.post-history-auto-relay-fetch-status')).toBeNull();
+        });
+        await tick();
+        expect(container.scrollTop).toBe(150);
+
+        view.unmount();
+    });
+
     it('オフライン中は自動取得せずボタンを出し、オンライン復帰で自動取得に戻る', async () => {
         stubAutoLoadEnvironment();
         setupLocalEndAtLatest();

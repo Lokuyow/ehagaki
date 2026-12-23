@@ -4,7 +4,6 @@ import { finalizeEvent, generateSecretKey, getPublicKey, type EventTemplate } fr
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
 test("Nosskey approval supports keyboard and pointer and stays lazy on reload @android-chrome", async ({ page }) => {
-    test.setTimeout(60_000);
     const key = generateSecretKey();
     const owner = getPublicKey(key);
     const otherOwner = getPublicKey(generateSecretKey());
@@ -140,7 +139,6 @@ test("Nosskey approval supports keyboard and pointer and stays lazy on reload @a
 });
 
 test("Nosskey signs NIP-42 AUTH only when a relay requires it", async ({ page }) => {
-    test.setTimeout(60_000);
     const key = generateSecretKey();
     const owner = getPublicKey(key);
     // Only this relay refuses unauthenticated posts. The others announce a

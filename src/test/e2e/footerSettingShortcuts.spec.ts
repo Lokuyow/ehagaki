@@ -9,11 +9,9 @@ const emptySlots = { left: null, right: null };
 async function enterApp(page: import("@playwright/test").Page) {
     await page.goto("/");
     const start = page.getByRole("button", { name: "はじめる" });
-    await start.waitFor({ state: "visible", timeout: 5000 }).catch(() => undefined);
-    if (await start.isVisible()) {
-        await start.click();
-        await expect(start).toBeHidden();
-    }
+    // Every fresh context is a first visit, so the welcome dialog always opens.
+    await start.click();
+    await expect(start).toBeHidden();
 }
 
 async function expectQualityRadiosOnOneLine(
@@ -719,18 +717,20 @@ test("toggles quote, reply, and client-tag preferences with icon and aria-presse
         await expect(mainIcon).toHaveClass(new RegExp(candidate.onIcon));
         if (isPair) {
             await expect(button.locator(".paired-notification-icon")).toHaveClass(/notification-on/);
-            const onState = await button.evaluate((element) => {
+            // The released button springs back from its pressed scale.
+            await expect.poll(() => button.evaluate((element) => {
                 const rect = element.getBoundingClientRect();
+                return { width: rect.width, height: rect.height };
+            })).toEqual(previousButtonGeometry);
+            const onState = await button.evaluate((element) => {
                 const main = element.querySelector<HTMLElement>(".paired-main-icon")!;
                 const notification = element.querySelector<HTMLElement>(".paired-notification-icon")!;
                 return {
-                    button: { width: rect.width, height: rect.height },
                     mainClasses: main.className,
                     mainMask: getComputedStyle(main).maskImage,
                     notificationMask: getComputedStyle(notification).maskImage,
                 };
             });
-            expect(onState.button).toEqual(previousButtonGeometry);
             expect(onState.mainClasses).toBe(previousMainClasses);
             expect(onState.mainMask).toContain(candidate.id === "quote-notification" ? "format_quote" : "chat_bubble");
             expect(onState.notificationMask).toContain("notifications_active");

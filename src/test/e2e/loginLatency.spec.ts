@@ -584,6 +584,7 @@ test('refreshes the mention candidates from Settings after a follow is removed',
     app.releaseRelays();
     app.releaseProfiles();
     await expect.poll(() => hasStoredFollowList(page, app.owner)).toBe(true);
+    await expect.poll(() => app.counts().followedProfileRequests).toBeGreaterThan(0);
     const editor = page.locator('.tiptap-editor');
     const popup = page.locator('.profile-mention-suggestion-popover');
     await editor.fill('@');

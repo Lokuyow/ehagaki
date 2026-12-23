@@ -127,9 +127,10 @@ test("keeps the playground layout readable across desktop and mobile", async ({ 
         const tabs = page.getByRole("navigation", { name: "プレイグラウンドのページ" });
         await expect(tabs.getByRole("link", { name: "Full", exact: true })).toHaveAttribute("aria-current", "page");
         await expect(tabs.getByRole("link")).toHaveCount(4);
-        await page.evaluate(() => window.scrollTo(0, 0));
 
         const result = await page.evaluate(() => {
+            // Focusing the composer can scroll the page; reset and measure in one turn.
+            window.scrollTo(0, 0);
             const rect = (element: Element) => element.getBoundingClientRect().toJSON();
             const isRendered = (element: HTMLElement) => element.getClientRects().length > 0;
             const intro = document.querySelector<HTMLElement>(".pg-intro")!;
