@@ -35,6 +35,7 @@ export const en: Messages = {
     nosskeyTimedOut: "The request timed out. Close this and try again",
     nosskeyQueued: "More requests are waiting",
 
+    clearSecret: "Clear the secret key",
     showSecret: "Show what you typed",
     storageLabel: "Saving on this device",
     storagePasskey: "Protect with a passkey",

@@ -178,6 +178,13 @@ test("an nsec that is not saved ends with the page", async ({ page }) => {
     await expect(dialog.locator("input[name=nsec]")).toHaveAttribute("type", "text");
     await dialog.getByRole("button", { name: "入力した文字を表示" }).click();
     await expect(dialog.locator("input[name=nsec]")).toHaveAttribute("type", "password");
+    // A key is longer than the field; it must end before the buttons in it.
+    await expect(dialog.locator("input[name=nsec]")).toHaveCSS("padding-right", "88px");
+    await dialog.getByRole("button", { name: "入力した秘密鍵を消す" }).click();
+    await expect(dialog.locator("input[name=nsec]")).toHaveValue("");
+    await expect(dialog.locator("input[name=nsec]")).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "入力した秘密鍵を消す" })).toHaveCount(0);
+    await setValue(dialog.locator("input[name=nsec]"), user.nsec);
     await dialog.locator("input[value=none]").check();
     await dialog.locator("button.primary").click();
     await expectSignedIn(page, user.pubkey, "nsec");

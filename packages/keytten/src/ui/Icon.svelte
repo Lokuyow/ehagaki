@@ -1,7 +1,7 @@
 <svelte:options css="injected" />
 
 <script lang="ts" module>
-    export type IconName = "extension" | "key" | "remote" | "passkey" | "eye" | "eyeOff" | "back" | "close";
+    export type IconName = "extension" | "key" | "remote" | "passkey" | "clear" | "eye" | "eyeOff" | "back" | "close";
 
     /** Drawn for this package on a 24 x 24 grid, as strokes. */
     const PATHS: Record<IconName, string> = {
@@ -9,6 +9,7 @@
         key: "M12 3.5a4 4 0 1 1 0 8a4 4 0 1 1 0-8zM12 11.5V20.5M12 16h3.5M12 20h3.5",
         remote: "M4.5 3.5h9v17h-9zM8 17.5h2M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12",
         passkey: "M9.5 4a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7zM3 20v-1.5c0-2.5 2.5-4.5 6.5-4.5c1 0 1.8.1 2.5.3M18 10a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5zM18 15v5.5M18 18h2",
+        clear: "M12 3.5a8.5 8.5 0 1 1 0 17a8.5 8.5 0 1 1 0-17zM9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6",
         eye: "M2.5 12c2.5-4 5.7-6 9.5-6s7 2 9.5 6c-2.5 4-5.7 6-9.5 6s-7-2-9.5-6zM12 9a3 3 0 1 1 0 6a3 3 0 1 1 0-6z",
         eyeOff: "M2.5 12c2.5-4 5.7-6 9.5-6s7 2 9.5 6c-2.5 4-5.7 6-9.5 6s-7-2-9.5-6zM12 9a3 3 0 1 1 0 6a3 3 0 1 1 0-6zM4.5 4.5l15 15",
         back: "M14.5 6l-6 6 6 6",
