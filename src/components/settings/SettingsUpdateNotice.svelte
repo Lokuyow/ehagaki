@@ -54,7 +54,7 @@
     }
 </script>
 
-<!-- 設定を開いている間に届いた更新も読み上げられるよう、role="status" の要素は空のまま置いておく -->
+<!-- 設定のトップを開いている間に届いた更新も読み上げられるよう、role="status" の要素は空のまま置いておく -->
 <div class="update-notice" class:visible={isVisible}>
     {#if isVisible}
         <span class="update-mark" aria-hidden="true">
