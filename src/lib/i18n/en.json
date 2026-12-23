@@ -631,6 +631,7 @@
     "deleteLocalHistoryFailed": "Failed to clear saved post history",
     "deletedBadge": "Deletion requested",
     "copyNevent": "Copy event ID",
+    "copyProfile": "Copy public key",
     "openInExternalClient": "Open in {client}",
     "openInExternalClientFallback": "Open in external client",
     "rawJson": "View event JSON",

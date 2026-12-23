@@ -1,6 +1,7 @@
 import type { NostrEvent } from './types';
 import { parsePostHistoryThreadReferences } from './postHistoryNip10Utils';
 import { parsePostHistoryQuoteReferences } from './postHistoryQuoteUtils';
+import { parseProfileQuotes } from './profileReference';
 import { eventMentionsProfile } from './profileMention';
 import { ZAP_RECEIPT_KIND, parseZapReceipt } from './zap/zapReceipt';
 
@@ -22,13 +23,15 @@ export function notificationType(event: NostrEvent, owner?: string): Notificatio
     if (event.kind === 7) return 'reaction';
     if (event.kind === 6 || event.kind === 16) return 'repost';
     const quotes = parsePostHistoryQuoteReferences(event);
+    const profileQuotes = parseProfileQuotes(event);
     const thread = parsePostHistoryThreadReferences(event);
+    if (owner && profileQuotes.some(profile => profile.pubkey === owner)) return 'quote';
     if (owner && eventMentionsProfile(event, owner)) {
         const parentAuthor = thread.parentPubkey ?? (thread.replyId ? thread.replyAuthorHint : thread.rootAuthorHint);
         if (quotes.some(quote => quote.authorHint === owner)) return 'quote';
         if (thread.parentId && parentAuthor === owner) return 'reply';
         return 'mention';
     }
-    if (quotes.length) return 'quote';
+    if (quotes.length || profileQuotes.length) return 'quote';
     return thread.parentId ? 'reply' : 'mention';
 }

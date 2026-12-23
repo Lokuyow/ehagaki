@@ -51,7 +51,7 @@
 <PostHistoryActionMenu {open} {onOpenChange} lazy={true} restoreFocusOnClose={true} triggerAriaLabel={triggerLabel ?? $_('common.showActions')} timestamp={formatPostedAtExact(post.postedAt, $locale)}>
     {#snippet items()}
         {#if onRefresh}<DropdownMenu.Item class="menu-action-button" disabled={refreshing} onSelect={() => void refresh()}>{$_('postHistory.checkRelatedEvents')}</DropdownMenu.Item>{/if}
-        <PostHistoryRecordActionItems order="standard" copyFailed={copy.copyState[post.eventId] === 'failed'}
+        <PostHistoryRecordActionItems order="standard" kind={post.kind} copyFailed={copy.copyState[post.eventId] === 'failed'}
             showBroadcast={!readOnly && !!resolveBroadcastEvent(post)} broadcastSending={operations.isPending(`broadcast:${post.eventId}`)}
             showDelete={!readOnly && canRequestPostDeletion(post, owner)} showDeleteSeparator={true} deletionSending={deletePending}
             onCopyPointerDown={(event) => { copyMessageMounted = true; copy.captureCopyPointerPosition(post, event); }} onCopyNevent={(event) => { copyMessageMounted = true; void copy.handleCopyNevent(post, event); }}

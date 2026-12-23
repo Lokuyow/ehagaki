@@ -7,6 +7,8 @@ import {
 import { extractPostHistoryMedia } from "./postHistoryMediaUtils";
 import { parseEventMetadata, type EventMetadata } from "./eventMetadataPreview";
 import type { PostHistoryMediaRecord } from "./storage/ehagakiDb";
+import type { ProfileMention } from "./profileMention";
+import { parseProfileQuotes, scanProfileNaddrs } from "./profileReference";
 import { parsePollEvent, type PollSummaryData } from "./pollQuote";
 
 export interface PostContentRenderInput {
@@ -48,6 +50,8 @@ export interface PostContentRenderModel {
     poll: PostContentPoll | null;
     /** kind 0（プロフィール）・kind 40（チャンネル）の内容。本文には JSON の代わりに about を使う */
     metadata: EventMetadata | null;
+    /** Quoted profiles shown as cards. Those whose URI is still in the text are left out. */
+    profileQuotes?: ProfileMention[];
 }
 
 export function resolveEventContentBody(
@@ -102,6 +106,10 @@ export function buildPostContentRenderModel(
     const mediaSegments = resolvedDisplayContent === resolvedSourceContent
         ? previewContent.segments
         : buildPreviewContent({ content: resolvedSourceContent, tags: input.tags, media }).segments;
+    const quotedProfiles = parseProfileQuotes({ content: resolvedSourceContent, tags: input.tags });
+    const inlineProfiles = new Set(quotedProfiles.length > 0
+        ? scanProfileNaddrs(resolvedDisplayContent).map((profile) => profile.pubkey) : []);
+    const profileQuotes = quotedProfiles.filter((profile) => !inlineProfiles.has(profile.pubkey));
     const mediaLayout = buildPostHistoryMediaLayout([
         ...mediaSegments.flatMap((segment) =>
             segment.type === "media" ? [segment.media] : [],
@@ -129,6 +137,7 @@ export function buildPostContentRenderModel(
         kind: input.kind,
         poll: buildPostContentPoll(input, resolvedSourceContent),
         metadata: null,
+        ...(profileQuotes.length > 0 ? { profileQuotes } : {}),
     };
 }
 

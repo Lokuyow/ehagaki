@@ -4,6 +4,7 @@
     import PostHistoryMediaList from "./PostHistoryMediaList.svelte";
     import PostHistoryPreviewContent from "./PostHistoryPreviewContent.svelte";
     import EventMetadataCard from "./EventMetadataCard.svelte";
+    import ProfileReferenceCard from "./ProfileReferenceCard.svelte";
     import PollSummary from "./PollSummary.svelte";
     import type {
         PostContentEmojiImageMeta,
@@ -278,7 +279,7 @@
     {/if}
 {/snippet}
 
-{#if displayModel.hasRenderableText || displayModel.hasRenderableMedia || displayModel.poll || displayModel.metadata || displayModel.contentWarning || renderWhenEmpty || afterContentAndMedia}
+{#if displayModel.hasRenderableText || displayModel.hasRenderableMedia || displayModel.poll || displayModel.metadata || displayModel.profileQuotes || displayModel.contentWarning || renderWhenEmpty || afterContentAndMedia}
     <div
         class={`post-content-preview post-content-preview-${density}`}
         style={`--post-content-block-gap: ${presentation.gap}px;`}
@@ -340,6 +341,10 @@
                     />
                 </div>
             {/if}
+
+            {#each displayModel.profileQuotes ?? [] as profile (profile.pubkey)}
+                <ProfileReferenceCard {profile} />
+            {/each}
 
             {@render afterContentAndMedia?.()}
         {/if}

@@ -15,6 +15,8 @@
     import PostHistoryRecordActionItems from "./PostHistoryRecordActionItems.svelte";
     import PostHistoryRelatedEventCard from "./PostHistoryRelatedEventCard.svelte";
     import PostHistoryRepostPreview from "./PostHistoryRepostPreview.svelte";
+    import ProfileReferenceCard from "./ProfileReferenceCard.svelte";
+    import { parseProfileInteractionTarget } from "../lib/profileReference";
     import QuotePreviewList from "./QuotePreviewList.svelte";
     import { useProfileCardMetadata } from "../lib/hooks/useProfileCardMetadata.svelte";
     import { useEventQuotePreviews } from "../lib/hooks/useEventQuotePreviews.svelte";
@@ -300,8 +302,16 @@
     });
     let relatedChannelText = $derived(relatedChannelPosts[0]
         ? relatedChannelDisplay.getChannelText(relatedChannelPosts[0], $_) : null);
+    // A reposted or reacted-to profile is shown in its latest version.
+    let relatedProfileTarget = $derived(target ? parseProfileInteractionTarget(target.event) : null);
+    const relatedProfileCard = useProfileCardMetadata({
+        getTarget: () => show && relatedPreview?.event?.kind === 0 ? relatedProfileTarget : null,
+        getProfileService: () => profileService,
+    });
     let relatedRenderModel = $derived(relatedPreview?.event
-        ? isComposerInteractionKind(relatedPreview.event.kind)
+        ? relatedPreview.event.kind === 0 && relatedProfileCard.getNewerModel(relatedPreview.event.created_at)
+            ? relatedProfileCard.getNewerModel(relatedPreview.event.created_at)!
+        : isComposerInteractionKind(relatedPreview.event.kind)
             ? buildComposerInteractionRenderModel(relatedPreview.event)
             : buildQuoteSourceRenderModel(relatedPreview.event)
         : null);
@@ -691,6 +701,10 @@
 
         if (result.status === "resolved") {
             target = result.target;
+            // The event may be an old version of the profile: also look for the latest one.
+            if (result.target.event.kind === 0) {
+                profileTarget = { pubkey: result.target.event.pubkey, relayHints: result.target.relayHints };
+            }
             partialEvent = null;
             partialAuthorProfile = null;
             phase = "ready";
@@ -1076,6 +1090,7 @@
         const eventId = profileCard.sourceEventId;
         const runtime = rxNostr;
         if (!show || !profileTarget || !eventId || !runtime) return;
+        if (untrack(() => target?.event.id === eventId)) return;
         const { pubkey, relayHints } = profileTarget;
         const runGeneration = generation;
         const task = untrack(() => resolver.resolve({
@@ -1090,6 +1105,7 @@
             if (generation !== runGeneration || result?.status === "cancelled") return;
             profileEventLoading = false;
             if (result?.status !== "resolved") return;
+            if (target && target.event.created_at >= result.target.event.created_at) return;
             target = result.target;
             void watchDeletion(result.target, runGeneration);
         });
@@ -1129,6 +1145,7 @@
             {#snippet items()}
                 <PostHistoryRecordActionItems
                     order="standard"
+                    kind={post.kind}
                     copyFailed={copyNevent.copyState[post.eventId] === "failed"}
                     showBroadcast={!readOnly && resolveBroadcastEvent(post) !== null}
                     broadcastSending={broadcastRequestState === "sending"}
@@ -1532,6 +1549,9 @@
                         {#snippet footerMenu()}{@render mainTargetMenu(relatedPost)}{/snippet}
                         {#snippet footerDetails()}{@render reactionDetails(relatedPost)}{@render zapDetails(relatedPost)}{/snippet}
                     </PostHistoryRelatedEventCard>
+                {:else if relatedProfileTarget
+                    && ["loading", "not-found", "error", "unsupported-reference"].includes(relatedPreview.status)}
+                    <ProfileReferenceCard profile={relatedProfileTarget} />
                 {:else}
                     <p role="status">{$_(relatedStatusKey)}</p>
                     {#if ["not-found", "error", "invalid-target"].includes(relatedPreview.status)}

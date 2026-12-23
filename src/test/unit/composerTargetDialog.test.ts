@@ -1157,6 +1157,25 @@ describe("ComposerTargetDialog", () => {
         reactive.mockRestore(); cached.mockRestore();
     });
 
+    it("古いkind 0のnoteを入れても、最新のプロフィールに切り替える", async () => {
+        const old = signInteraction(0, JSON.stringify({ name: "old" }));
+        const latest = { ...old, id: "9".repeat(64), created_at: old.created_at + 10, content: JSON.stringify({ name: "new" }) };
+        const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockReturnValue({ metadataRaw: latest.content,
+            staleAtMs: Number.MAX_SAFE_INTEGER, sourceEventId: latest.id, sourceRelay: null,
+            profile: { name: "new", displayName: "", picture: "", nip05: null } } as never);
+        const cached = vi.spyOn(profileMetadataCache, "getCachedProfile").mockResolvedValue(null);
+        const resolver = { resolve: vi.fn(({ pointer }: { pointer: { eventId: string } }) => ({ cancel: vi.fn(), promise: Promise.resolve({
+            status: "resolved" as const, target: { ...resolvedTarget(0), event: pointer.eventId === latest.id ? latest : old } }) })) };
+        const { onApply } = renderRelatedTarget(old, null, { resolver, onApplyMention: vi.fn(() => true) });
+        await enterNoteFor(old.id);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(document.querySelector(".metadata-name")?.textContent).toBe("new");
+        await fireEvent.click(screen.getByRole("button", { name: "引用" }));
+        expect(onApply).toHaveBeenCalledWith("quote", expect.objectContaining({ eventId: latest.id }));
+        expect(resolver.resolve).toHaveBeenCalledTimes(2);
+        reactive.mockRestore(); cached.mockRestore();
+    });
+
     it("kind 0のイベントが取得できなくても、カードとメンションは残る", async () => {
         const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockReturnValue({ metadataRaw: "{}",
             staleAtMs: Number.MAX_SAFE_INTEGER, sourceEventId: "8".repeat(64), sourceRelay: null,

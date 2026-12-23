@@ -10,6 +10,8 @@
     interface Props {
         order: ActionOrder;
         copyFailed: boolean;
+        /** Kind of the event. A profile (0) is copied as its public key. */
+        kind?: number;
         showBroadcast: boolean;
         broadcastSending: boolean;
         showDelete: boolean;
@@ -31,6 +33,7 @@
     let {
         order,
         copyFailed,
+        kind = undefined,
         showBroadcast,
         broadcastSending,
         showDelete,
@@ -60,7 +63,7 @@
         <span>
             {copyFailed
                 ? $_("postHistory.copyFailed")
-                : $_("postHistory.copyNevent")}
+                : $_(kind === 0 ? "postHistory.copyProfile" : "postHistory.copyNevent")}
         </span>
     </DropdownMenu.Item>
 {/snippet}

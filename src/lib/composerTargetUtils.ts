@@ -1,6 +1,7 @@
 import { nip19 } from "nostr-tools";
 import { RelayConfigUtils } from "./relayConfigUtils";
 import { parseProfilePointer, type ProfileMention } from "./profileMention";
+import { parseProfileNaddr } from "./profileReference";
 import { SENSITIVE_CONTENT_PAYLOAD_KIND } from "./sensitiveContentPayload";
 import { POLL_KIND } from "./tags/pollTags";
 
@@ -49,7 +50,7 @@ export function parseComposerTargetInput(rawInput: string): ComposerTargetParseR
         return { status: "invalid", reason: "invalid-format" };
     }
 
-    const profile = parseProfilePointer(value);
+    const profile = parseProfilePointer(value) ?? parseProfileNaddr(value);
     if (profile) return { status: "profile", profile };
 
     try {
@@ -69,6 +70,10 @@ export function parseComposerTargetInput(rawInput: string): ComposerTargetParseR
 
         if (decoded.type === "nevent") {
             const pointer = decoded.data as nip19.EventPointer;
+            // A profile is replaced on every update, so the person is meant, not that version.
+            const profileOwner = pointer.kind === 0 && pointer.author
+                ? parseProfilePointer(nip19.nprofileEncode({ pubkey: pointer.author, relays: pointer.relays ?? [] })) : null;
+            if (profileOwner) return { status: "profile", profile: profileOwner };
             return {
                 status: "supported",
                 pointer: {

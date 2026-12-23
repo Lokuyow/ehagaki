@@ -633,7 +633,11 @@
   const mentionPreviewProfiles = createProfileMentionPreviewProfiles({
     getRxNostr: () => (appDisposed || !isAuthenticated ? undefined : rxNostr),
   });
-  provideProfileMentionPreview(mentionPreviewProfiles);
+  provideProfileMentionPreview({
+    read: mentionPreviewProfiles.read,
+    load: mentionPreviewProfiles.load,
+    getProfileService: () => relayProfileService,
+  });
   // アンケートの投票者の名前・アイコンも、プレビューのメンションと同じ取得を使う
   setPollVoterProfileSource(mentionPreviewProfiles);
   // 署名できるログイン中だけ、プレビューからアンケートに投票できるようにする

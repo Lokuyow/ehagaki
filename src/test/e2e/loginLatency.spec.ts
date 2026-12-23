@@ -908,3 +908,37 @@ for (const outcome of ['missing', 'image-error'] as const) {
         await expect(account(page)).toBeEnabled();
     });
 }
+
+test('quotes a profile by its address and shows it as a card in history', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    const app = await setup(page, { mentions: true });
+    await app.login();
+    app.releaseRelays();
+    app.releaseProfiles();
+    const address = nip19.naddrEncode({ kind: 0, pubkey: app.otherOwner, identifier: '' });
+
+    await page.getByRole('button', { name: '宛先を指定' }).click();
+    const dialog = page.getByRole('dialog', { name: '宛先を指定' });
+    await dialog.locator('input').fill(address);
+    await expect(dialog.locator('[data-metadata-type="profile"]')).toContainText('Alice introduces herself');
+    await dialog.getByRole('button', { name: '引用', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await page.locator('.tiptap-editor').fill('なんだろうね');
+    await post(page).click();
+    await expect.poll(() => app.posts.length).toBeGreaterThan(0);
+    const sent = app.posts[0]!.event;
+    expect(sent.tags.filter(tag => tag[0] === 'q').map(tag => tag[1])).toEqual([`0:${app.otherOwner}:`]);
+    const quoted = nip19.decode(/nostr:(naddr1[a-z0-9]+)$/.exec(sent.content)![1]!);
+    expect(quoted).toMatchObject({ type: 'naddr', data: { kind: 0, pubkey: app.otherOwner, identifier: '' } });
+    expect(sent.content).not.toContain('nevent1');
+
+    await page.locator('.post-history-btn').click();
+    const history = page.getByRole('dialog', { name: '履歴' });
+    const card = history.locator('.profile-reference-card');
+    await expect(card.locator('.metadata-name')).toHaveText('アリス Example');
+    await expect(card).toContainText('Alice introduces herself');
+    await expect(history.getByText('なんだろうね')).toBeVisible();
+    await expect(history.getByText('naddr1')).toHaveCount(0);
+    expect(await history.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: testInfo.outputPath('profile-quote.png') });
+});

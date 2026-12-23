@@ -63,7 +63,7 @@ eHagaki（えはがき）は、画像・動画の圧縮機能を備えた投稿�
 | [NIP-10](https://github.com/nostr-protocol/nips/blob/master/10.md) | Text Notes and Threads | テキスト投稿（kind 1）とリプライの `e` / `p` タグ（スレッド root 引き継ぎ） |
 | [NIP-11](https://github.com/nostr-protocol/nips/blob/master/11.md) | Relay Information Document | 投稿履歴取得時にリレーの `max_limit` を参照 |
 | [NIP-18](https://github.com/nostr-protocol/nips/blob/master/18.md) | Reposts | 引用（`q` タグ）、リポスト（kind 6 / kind 16） |
-| [NIP-19](https://github.com/nostr-protocol/nips/blob/master/19.md) | bech32-encoded entities | `npub` / `nsec` / `note` / `nevent` / `nprofile` の入出力 |
+| [NIP-19](https://github.com/nostr-protocol/nips/blob/master/19.md) | bech32-encoded entities | `npub` / `nsec` / `note` / `nevent` / `nprofile` と、プロフィールを指す `naddr` の入出力 |
 | [NIP-21](https://github.com/nostr-protocol/nips/blob/master/21.md) | `nostr:` URI scheme | 本文中の `nostr:` URI による引用・メンション |
 | [NIP-22](https://github.com/nostr-protocol/nips/blob/master/22.md) | Comment | コメント（kind 1111）への投稿・返信 |
 | [NIP-25](https://github.com/nostr-protocol/nips/blob/master/25.md) | Reactions | リアクション（kind 7）の送信・表示 |
@@ -120,7 +120,7 @@ eHagaki（えはがき）は、画像・動画の圧縮機能を備えた投稿�
 
 投稿欄で `@` または `＠` に続けて文字を入力すると、保存済みのフォロー相手を `name`、`display_name`、プロフィールに記載された NIP-05 で検索できます。フォローリストが未取得の場合は、バックグラウンドで取得します。フォローリストと候補のプロフィールは、設定の Nostr 項目から更新できます。
 
-「宛先を指定」からは、`npub`・`nprofile` のプロフィールを確認して、メンションを挿入できます。プロフィールのイベント（kind 0）が見つかれば、そのまま引用・リアクション・リポスト・Zapもできます。本文に貼り付けた有効な `nostr:npub…`・`nostr:nprofile…` も通知対象になります。これらは投稿履歴ではプロフィールへのリンクとして表示され、受け取ったメンションは通知ダイアログで確認できます。
+「宛先を指定」からは、`npub`・`nprofile` や、プロフィールを指す `naddr` を入れると、最新のプロフィールを確認して、メンションを挿入できます。プロフィールのイベント（kind 0）が見つかれば、そのまま引用・リアクション・リポスト・Zapもできます。プロフィールは更新のたびにイベントIDが変わるため、引用は `naddr`（`0:<公開鍵>:`）で行います。本文に貼り付けた有効な `nostr:npub…`・`nostr:nprofile…` も通知対象になります。これらは投稿履歴ではプロフィールへのリンクとして表示され、受け取ったメンションは通知ダイアログで確認できます。
 
 ### リプライ・引用
 
@@ -209,7 +209,7 @@ https://lokuyow.github.io/ehagaki/?quote=note1...
 
 ### 宛先の指定
 
-`?target=` にIDを付けてアクセスすると、そのIDを「宛先を指定」に入れた状態で起動します。プレビューの取得後、開いた人は、イベントIDなら返信・引用・リアクションなどを、プロフィールならメンションの挿入を選べます。`note1...` / `nevent1...` / `npub1...` / `nprofile1...` 形式に対応し、先頭に `nostr:` が付いていても受け付けます。
+`?target=` にIDを付けてアクセスすると、そのIDを「宛先を指定」に入れた状態で起動します。プレビューの取得後、開いた人は、イベントIDなら返信・引用・リアクションなどを、プロフィールならメンションの挿入を選べます。`note1...` / `nevent1...` / `npub1...` / `nprofile1...` と、プロフィールを指す `naddr1...` 形式に対応し、先頭に `nostr:` が付いていても受け付けます。
 
 ```
 https://lokuyow.github.io/ehagaki/?target=nevent1...

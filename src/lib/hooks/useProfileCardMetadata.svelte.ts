@@ -3,6 +3,7 @@ import { PROFILE_METADATA_KIND } from "../eventMetadataPreview";
 import { buildPostContentRenderModel } from "../postContentPreview";
 import { profileMetadataCache } from "../profileMetadataCache.svelte";
 import type { ProfileMention } from "../profileMention";
+import { getProfileMentionPreview } from "../profileMentionPreviewContext";
 import type { RelayProfileService } from "../relayProfileService";
 import { formatShortNpub } from "../utils/nostrUtils";
 
@@ -13,15 +14,19 @@ import { formatShortNpub } from "../utils/nostrUtils";
  */
 export function useProfileCardMetadata(params: {
     getTarget: () => ProfileMention | null;
-    getProfileService: () => Partial<Pick<RelayProfileService, "fetchProfile">> | undefined;
+    /** Defaults to the app's profile service. */
+    getProfileService?: () => Partial<Pick<RelayProfileService, "fetchProfile">> | undefined;
+    /** Holds the relay request back, e.g. until the card is near the viewport. */
+    getEnabled?: () => boolean;
 }) {
+    const context = params.getProfileService ? undefined : getProfileMentionPreview();
     let loading = $state(false);
     let settledPubkey = $state<string | null>(null);
 
     $effect(() => {
         const target = params.getTarget();
-        const service = params.getProfileService();
-        if (!target) return;
+        const service = params.getProfileService ? params.getProfileService() : context?.getProfileService?.();
+        if (!target || params.getEnabled?.() === false) return;
         const controller = new AbortController();
         const { signal } = controller;
         untrack(() => {
@@ -70,6 +75,12 @@ export function useProfileCardMetadata(params: {
         /** The kind 0 event behind the card, once it is known to be the latest one found. */
         get sourceEventId() { return sourceEventId; },
         get sourceRelay() { return sourceRelay; },
+        /** The card, when this profile is newer than the given version of it. */
+        getNewerModel(createdAt: number) {
+            const target = params.getTarget();
+            const entry = target ? profileMetadataCache.getReactiveEntry(target.pubkey) : null;
+            return entry?.metadataRaw && (entry.sourceEventCreatedAtSec ?? 0) > createdAt ? model : null;
+        },
         /** Loading with no description to show yet. */
         get loading() {
             const target = params.getTarget();

@@ -24,7 +24,7 @@ import { iframeMessageService } from "./iframeMessageService";
 import { saveHashtagsToHistory } from "./utils/hashtagHistory";
 import { mediaGalleryStore } from "../stores/mediaGalleryStore.svelte";
 import { trimTrailingNewlineAfterMedia, PostValidator, PostEventBuilder, PostEventSender, type PostEventTemplate } from "./postEventBuilder";
-import { ReplyQuoteService } from "./replyQuoteService";
+import { getProfileQuoteUri, getQuoteTagValue, ReplyQuoteService } from "./replyQuoteService";
 import { replyQuoteState, clearReplyQuote } from "../stores/replyQuoteStore.svelte";
 import { settingsStore } from "../stores/settingsStore.svelte";
 import { writeRelaysStore } from "../stores/relayStore.svelte";
@@ -1077,9 +1077,9 @@ export class PostManager {
         inlineQuoteTags.filter((tag) => tag[0] === 'q').map((tag) => tag[1]),
       );
       const quoteUris = rqStateForUri.quotes
-        .filter((quote) => !existingInlineQuoteEventIds.has(quote.eventId))
+        .filter((quote) => !existingInlineQuoteEventIds.has(getQuoteTagValue(quote)))
         .map((quote) =>
-          rqService.generateNostrUri(
+          getProfileQuoteUri(quote) ?? rqService.generateNostrUri(
             quote.eventId,
             quote.relayHints,
             quote.authorPubkey,

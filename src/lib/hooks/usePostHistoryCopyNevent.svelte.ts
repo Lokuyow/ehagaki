@@ -1,7 +1,7 @@
 import type { PostHistoryRecord } from "../storage/ehagakiDb";
 import { calculateContextMenuPosition } from "../utils/appUtils";
 import { tryCopyToClipboard } from "../utils/clipboardUtils";
-import { buildPostHistoryNevent } from "../postHistoryNevent";
+import { buildPostHistoryCopyPointer } from "../postHistoryNevent";
 import { writeRelaysStore } from "../../stores/relayStore.svelte";
 
 type CopyPointerPosition = {
@@ -23,7 +23,7 @@ export function usePostHistoryCopyNevent() {
     );
 
     function buildNevent(post: PostHistoryRecord): string {
-        return buildPostHistoryNevent(post, writeRelaysStore.value);
+        return buildPostHistoryCopyPointer(post, writeRelaysStore.value);
     }
 
     function hideCopyFloatingMessage(): void {

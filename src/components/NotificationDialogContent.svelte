@@ -13,6 +13,8 @@
     import PostRepostFeedback from './PostRepostFeedback.svelte';
     import Button from './Button.svelte';
     import NotificationPost from './NotificationPost.svelte';
+    import ProfileReferenceCard from './ProfileReferenceCard.svelte';
+    import { parseProfileInteractionTarget } from '../lib/profileReference';
     import NotificationQuoteList from './NotificationQuoteList.svelte';
     import PostHistoryThreadToggleButton from './PostHistoryThreadToggleButton.svelte';
     import ImageFullscreen from './ImageFullscreen.svelte';
@@ -479,12 +481,16 @@
                     {/if}
                     {@const target = groupDescriptor(group)}
                     {@const snapshot = targetSnapshot(record)}
+                    {@const profileTarget = parseProfileInteractionTarget(record.event)}
                     {#if !hasTarget(record) && type === 'zap'}
                         <!-- Profile zap: nothing to show below the zap. -->
                     {:else if snapshot?.event}
                         <NotificationPost plain={true} relayUrls={snapshot.relayHints} event={snapshot.event} profile={snapshot.profile} onImageOpen={openImage}
                             loadSensitiveBody={sensitiveBody(snapshot.event, snapshot.relayHints)} />
                         {@render quoteCards(snapshot.event.id)}
+                    {:else if snapshot?.status !== 'deleted' && profileTarget}
+                        <!-- The version reacted to or reposted is gone once the profile is updated. -->
+                        <ProfileReferenceCard profile={profileTarget} />
                     {:else}
                         {#if !snapshot || snapshot.status === 'loading'}
                             <div class="notification-target-placeholder" aria-hidden="true"></div>

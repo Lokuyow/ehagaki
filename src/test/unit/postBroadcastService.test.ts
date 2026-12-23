@@ -1,3 +1,5 @@
+import { finalizeEvent, generateSecretKey } from "nostr-tools";
+import { Observable, of } from "rxjs";
 import { describe, expect, it, vi } from "vitest";
 import type { PostHistoryRecord } from "../../lib/storage/ehagakiDb";
 import {
@@ -206,5 +208,39 @@ describe("PostBroadcastService", () => {
             error: "invalid_event",
         });
         expect(send).not.toHaveBeenCalled();
+    });
+});
+
+describe("broadcasting a profile (kind 0)", () => {
+    const key = generateSecretKey();
+    const profile = (created_at: number, secret = key) => finalizeEvent({ kind: 0, created_at, tags: [], content: "{}" }, secret);
+    const record = (event: ReturnType<typeof profile>) =>
+        createRecord({ rawEvent: event, eventId: event.id, pubkeyHex: event.pubkey, kind: 0 });
+    async function broadcast(event: ReturnType<typeof profile>, source: Observable<any>) {
+        const send = vi.fn((_event: any, _options?: unknown) => createObservable([{ from: "wss://write.example.com/", ok: true, done: true, eventId: event.id }]));
+        const use = vi.fn(() => source);
+        const result = await createService(["wss://write.example.com/"], { console: createMockConsole() })
+            .broadcast({ post: record(event), rxNostr: { send, use } as any });
+        return { result, sent: send.mock.calls[0]?.[0] };
+    }
+
+    it("リレーに新しい版があれば、そちらを送る", async () => {
+        const old = profile(100);
+        const latest = profile(200);
+        const stranger = profile(300, generateSecretKey());
+        const { sent } = await broadcast(old, of(...[old, latest, stranger].map((event) => ({ event, from: "wss://write.example.com/" }))));
+        expect(sent.id).toBe(latest.id);
+    });
+
+    it("手元の版が最新なら、そのまま送る", async () => {
+        const latest = profile(200);
+        const { sent } = await broadcast(latest, of({ event: profile(100), from: "wss://write.example.com/" }));
+        expect(sent.id).toBe(latest.id);
+    });
+
+    it("最新版か確認できなければ送らない", async () => {
+        const { result, sent } = await broadcast(profile(100), new Observable((observer) => observer.error(new Error("offline"))));
+        expect(result).toEqual({ success: false, error: "latest_profile_unconfirmed" });
+        expect(sent).toBeUndefined();
     });
 });

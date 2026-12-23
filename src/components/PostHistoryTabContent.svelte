@@ -315,6 +315,7 @@
         return {
             onRepost: canRepost(post) ? () => void handleRepost(post) : undefined,
             repostPending,
+            kind: post.kind,
             copyFailed: copyNeventUi.copyState[post.eventId] === "failed",
             showBroadcast: !readOnly && canBroadcastPost(post),
             broadcastSending: isBroadcastSending(post),

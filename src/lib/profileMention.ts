@@ -45,7 +45,7 @@ export function parseProfilePointer(value: string): ProfileMention | null {
     return null;
 }
 
-function sanitizeProfileRelayHints(hints: string[] | undefined): string[] {
+export function sanitizeProfileRelayHints(hints: string[] | undefined): string[] {
     return RelayConfigUtils.sanitizeExternalRelayUrls(hints, {
         limit: RelayConfigUtils.EXTERNAL_INPUT_RELAY_LIMIT,
     }).filter(hint => /^[\x21-\x7e]{1,255}$/.test(hint));

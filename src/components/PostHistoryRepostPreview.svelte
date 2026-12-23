@@ -11,6 +11,9 @@
     import PostHistoryPreviewFooter from './PostHistoryPreviewFooter.svelte';
     import { formatPostedAtCompact } from '../lib/postHistoryDialogUtils';
     import Button from "./Button.svelte";
+    import ProfileReferenceCard from "./ProfileReferenceCard.svelte";
+    import { parseProfileInteractionTarget } from "../lib/profileReference";
+    import { useProfileCardMetadata } from "../lib/hooks/useProfileCardMetadata.svelte";
     interface Props {
         post: PostHistoryRecord; preview: Omit<RepostPreviewState, "saveFailed"> & { saveFailed?: boolean };
         menu?: Snippet<[PostHistoryRecord, string]>;
@@ -37,6 +40,13 @@
     let { post, preview, menu, footerMenu, author, channelText = null, model, targetQuotes, targetLabel = null, onRetry, onReplyPost, onQuotePost, onReactionPost, onZapPost, reactionExtras: renderReactionExtras, reactionDetails: renderReactionDetails, loadSensitiveBody,
         scrollRoot = null, onImageOpen, emojiLoadStateByUrl = {}, emojiImageMetaByUrl = {} }: Props = $props();
     const target = $derived(preview.event ? repostTargetToPost(preview.event, preview.relayHints) : null);
+    // A profile is shown in its latest version, also when the reposted one is gone from the relays.
+    const profileTarget = $derived(post.deletedAt === undefined ? parseProfileInteractionTarget(post) : null);
+    const latestProfile = useProfileCardMetadata({ getTarget: () => preview.event?.kind === 0 ? profileTarget : null });
+    const targetModel = $derived(preview.event?.kind === 0
+        ? latestProfile.getNewerModel(preview.event.created_at) ?? model : model);
+    const showProfileCard = $derived(!!profileTarget
+        && ["loading", "not-found", "error", "unsupported-reference"].includes(preview.status));
     const message = $derived(preview.status === "deleted" ? "repost.targetDeleted"
         : preview.status === "unsupported-target-kind" ? "repost.targetUnsupported"
         : preview.status === "unsupported-reference" ? "repost.referenceUnsupported"
@@ -57,7 +67,7 @@
     {#if post.deletedAt !== undefined}
         <p>{$_("postHistory.deleted")}</p>
     {:else if preview.status === "resolved" && preview.event && target}
-        <PostHistoryRelatedEventCard event={preview.event} profile={preview.profile} {model} {loadSensitiveBody}
+        <PostHistoryRelatedEventCard event={preview.event} profile={preview.profile} model={targetModel} {loadSensitiveBody}
             {scrollRoot} {onImageOpen} {emojiLoadStateByUrl} {emojiImageMetaByUrl}>
             {#snippet topActions()}
                 {#if targetLabel}<div class="repost-target-label">{targetLabel}</div>{/if}
@@ -81,6 +91,8 @@
             <p role="status">{$_("repost.targetSaveFailed")}</p>
             <Button onClick={onRetry}>{$_("repost.retrySave")}</Button>
         {/if}
+    {:else if showProfileCard && profileTarget}
+        <ProfileReferenceCard profile={profileTarget} />
     {:else}
         <p role="status">{$_(message)}</p>
         {#if preview.status === "not-found" || preview.status === "error" || preview.status === "invalid-target"}

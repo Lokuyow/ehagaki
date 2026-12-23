@@ -631,6 +631,7 @@
     "deleteLocalHistoryFailed": "保存済み投稿履歴のクリアに失敗しました",
     "deletedBadge": "削除リクエスト済み",
     "copyNevent": "イベントIDをコピー",
+    "copyProfile": "公開鍵をコピー",
     "openInExternalClient": "{client}で開く",
     "openInExternalClientFallback": "外部クライアントで開く",
     "rawJson": "イベントJSONを表示",
