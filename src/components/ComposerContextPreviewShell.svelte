@@ -148,7 +148,7 @@
         height: 50px;
         min-width: fit-content;
         padding: 0 10px 0 10px;
-        border-radius: 0 6px 6px 0;
+        border-radius: 0 var(--radius) var(--radius) 0;
     }
 
     .preview-header :global(.cancel-button) {

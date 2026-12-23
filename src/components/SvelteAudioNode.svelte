@@ -97,7 +97,7 @@
         max-width: 100%;
         min-width: 0;
         padding: 8px;
-        border-radius: 6px;
+        border-radius: var(--radius);
         background-color: light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.08));
     }
 
@@ -109,7 +109,7 @@
         position: relative;
         width: 100%;
         height: 96px;
-        border-radius: 6px;
+        border-radius: var(--radius);
         overflow: hidden;
     }
 

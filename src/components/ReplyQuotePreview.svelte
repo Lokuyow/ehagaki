@@ -481,7 +481,7 @@
         min-width: 0;
         max-width: 100%;
         height: 36px;
-        border-radius: 6px;
+        border-radius: var(--radius);
         padding: 0 9px;
         background: color-mix(in srgb, var(--bg-input) 82%, var(--theme));
         color: var(--text-light);

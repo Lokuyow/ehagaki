@@ -908,6 +908,7 @@ test("aligns Footer shortcut slots with its icon heading without narrow dialog o
         await expect(left).toHaveAccessibleName("左");
         await expect(right).toHaveAccessibleName("右");
 
+        await dialog.evaluate(async node => { await Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished)); });
         const geometry = await dialog.evaluate((dialogElement) => {
             const getRect = (selector: string) => {
                 const rect = dialogElement.querySelector<HTMLElement>(selector)!.getBoundingClientRect();

@@ -5,6 +5,7 @@
     import type { Draft } from "../lib/types";
     import { editorState } from "../stores/editorStore.svelte";
     import Button from "./Button.svelte";
+    import EmptyStamp from "./EmptyStamp.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
     import FloatingMessage from "./FloatingMessage.svelte";
     import InfoPopoverButton from "./InfoPopoverButton.svelte";
@@ -342,9 +343,10 @@
                 {$_("loadingPlaceholder.loading") || "読み込み中..."}
             </div>
         {:else if listLoadState === "ready" && loadedPubkeyHex === pubkeyHex && drafts.length === 0}
-            <div class="empty-message">
+            <EmptyStamp>
+                {#snippet icon()}<span class="empty-draft-icon svg-icon"></span>{/snippet}
                 {$_("draft.no_drafts") || "下書きがありません"}
-            </div>
+            </EmptyStamp>
         {:else if listLoadState === "ready" && loadedPubkeyHex === pubkeyHex}
             <ul class="draft-list">
                 {#each visibleDrafts as draft (draft.id)}
@@ -710,6 +712,10 @@
 
     .trash-icon {
         mask-image: url("/icons/delete_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+    }
+
+    .empty-draft-icon {
+        mask-image: url("/icons/edit_note_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
     .thumbtack-icon {

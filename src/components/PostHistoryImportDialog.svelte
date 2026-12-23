@@ -366,7 +366,7 @@
         <Button
             className="post-history-import-file-button"
             variant="default"
-            shape="pill"
+            shape="rounded"
             disabled={running || !ownerPubkeyHex}
             ariaLabel={$_("postHistory.importChooseFile")}
             onClick={chooseFile}
@@ -514,7 +514,7 @@
         margin-top: 16px;
         padding: 0;
         border: 1px dashed transparent;
-        border-radius: 6px;
+        border-radius: var(--radius);
         text-align: center;
         transition: background-color 120ms ease, border-color 120ms ease;
     }
@@ -623,7 +623,7 @@
         min-width: 0;
         padding: 10px;
         border: 1px solid var(--border-hr);
-        border-radius: 6px;
+        border-radius: var(--radius);
     }
 
     .import-results h3 {

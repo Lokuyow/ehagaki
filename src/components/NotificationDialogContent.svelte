@@ -12,6 +12,8 @@
     import { useNotificationPostInteractions } from '../lib/hooks/useNotificationPostInteractions.svelte';
     import PostRepostFeedback from './PostRepostFeedback.svelte';
     import Button from './Button.svelte';
+    import EmptyStamp from './EmptyStamp.svelte';
+    import { resolveAppAssetUrl } from '../lib/appAssetUrl';
     import NotificationPost from './NotificationPost.svelte';
     import NotificationQuoteList from './NotificationQuoteList.svelte';
     import PostHistoryThreadToggleButton from './PostHistoryThreadToggleButton.svelte';
@@ -439,7 +441,12 @@
 {/snippet}
     <PostRepostFeedback result={null} saveFailure={repostSaveFailure} pending={repostPending} onRetrySave={onRetryRepostSave} />
     <div class="notification-list" bind:this={listElement} aria-busy={busy || !loaded}>
-        {#if loaded && !busy && !readingLocalPage && !failed && !localReadFailed && !records.length}<p>{$_('notifications.empty')}</p>{/if}
+        {#if loaded && !busy && !readingLocalPage && !failed && !localReadFailed && !records.length}
+            <EmptyStamp>
+                {#snippet icon()}<span class="svg-icon" style:mask-image={`url("${resolveAppAssetUrl('icons/notifications_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg')}")`}></span>{/snippet}
+                <p>{$_('notifications.empty')}</p>
+            </EmptyStamp>
+        {/if}
         {#each rendering.cards as card (card.key)}
             {@const group = card.group}
             {@const record = group.record}
@@ -503,7 +510,7 @@
                             <div class="notification-target-placeholder" aria-hidden="true"></div>
                         {:else}<p role="status">{$_('notifications.targetUnavailable')}</p>{/if}
                         {#if target && snapshot?.status !== 'loading'}
-                            <Button variant="default" shape="pill" onClick={() => resolver.retryTarget(target)}>{$_('notifications.retry')}</Button>
+                            <Button variant="default" shape="rounded" onClick={() => resolver.retryTarget(target)}>{$_('notifications.retry')}</Button>
                         {/if}
                     {/if}
                 {:else}
@@ -519,7 +526,7 @@
                                 <p role="status">{$_('postHistory.replyTargetDeleted')}</p>
                             {:else if snapshot?.status === 'not-found' || snapshot?.status === 'error'}
                                 <p role="status">{$_(snapshot.status === 'not-found' ? 'postHistory.contextNotFound' : 'postHistory.contextFetchFailed')}</p>
-                                {#if parent}<Button className="notification-reply-retry" variant="default" shape="pill" onClick={() => resolver.retryTarget(parent)}>{$_('postHistory.contextRetry')}</Button>{/if}
+                                {#if parent}<Button className="notification-reply-retry" variant="default" shape="rounded" onClick={() => resolver.retryTarget(parent)}>{$_('postHistory.contextRetry')}</Button>{/if}
                             {:else}
                                 <p role="status">{$_('postHistory.contextLoading')}</p>
                             {/if}
@@ -553,7 +560,7 @@
                 {/key}
             {/if}
             {#if failed || localReadFailed || localMore || !exhausted}
-                <Button className="notification-load-more" variant="default" shape="pill" disabled={busy || !loaded || readingLocalPage} onClick={loadMore}>{$_('notifications.more')}</Button>
+                <Button className="notification-load-more" variant="default" shape="rounded" disabled={busy || !loaded || readingLocalPage} onClick={loadMore}>{$_('notifications.more')}</Button>
             {/if}
         {/if}
     </div>
@@ -563,7 +570,7 @@
 {/if}
 
 <style>
-    .notification-target-placeholder { height: 100px; border-radius: 4px; background: var(--text); opacity: .05; }
+    .notification-target-placeholder { height: 100px; border-radius: var(--radius); background: var(--text); opacity: .05; }
     .notification-list { width: 100%; display: grid; min-width: 0; overflow-wrap: anywhere; }
     .notification-render-sentinel, .notification-local-sentinel { height: 1px; }
     .notification-list :global(.notification-load-more) { margin-top: 8px; }

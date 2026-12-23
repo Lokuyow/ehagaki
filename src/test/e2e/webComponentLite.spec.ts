@@ -2434,6 +2434,7 @@ test("Lite keeps the Host-owned public contract across context, submission, medi
     await composer.locator(".tiptap-editor").pressSequentially(" body #LiteTag ");
     await composer.locator(".button-group-right button").nth(0).click();
     await composer.locator("#content-warning-reason-input").fill("Lite CW");
+    await composer.locator(".reason-input-container").evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
     const warningGeometry = await composer.evaluate((element) => {
         const shadow = element.shadowRoot!;
         const reason = shadow.querySelector<HTMLElement>(".reason-input-container")!;

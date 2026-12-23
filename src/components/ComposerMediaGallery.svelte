@@ -236,7 +236,7 @@
                 opacity: 0.75;
                 pointer-events: none;
                 z-index: 9999;
-                border-radius: 6px;
+                border-radius: var(--radius);
             `;
             getAppRuntimeEnvironment().overlayTarget.appendChild(touchPreviewEl);
         }
@@ -446,7 +446,7 @@
         bottom: 0;
         width: 8px;
         background: var(--theme, #2196f3);
-        border-radius: 4px;
+        border-radius: var(--radius);
         z-index: 10;
         pointer-events: none;
     }

@@ -151,7 +151,7 @@
 
     :global(.post-preview-reaction-emoji-placeholder) {
         display: block;
-        border-radius: 4px;
+        border-radius: var(--radius);
         background: rgba(127, 127, 127, 0.18);
     }
 
@@ -159,7 +159,7 @@
         display: inline-grid;
         place-items: center;
         overflow: hidden;
-        border-radius: 4px;
+        border-radius: var(--radius);
         background: rgba(127, 127, 127, 0.18);
         font-size: 0.45em;
         line-height: 1;

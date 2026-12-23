@@ -251,8 +251,25 @@
         }
     }
 
+    /* はがきの郵便番号枠。押せないときも枠は薄くせず、中のアイコンだけを薄くする */
     .header {
-        border: 1px solid var(--accent-color-custom, var(--hagaki));
+        border: 2px solid var(--accent-color-custom, var(--hagaki));
+
+        &:disabled {
+            opacity: 1;
+        }
+
+        :global(.svg-icon) {
+            transition:
+                opacity var(--motion-fast) ease-out,
+                rotate var(--motion-base) var(--ease-spring),
+                translate var(--motion-base) var(--ease-spring);
+        }
+
+        &:disabled :global(.svg-icon) {
+            opacity: 0.3;
+        }
+
         @media (hover: hover) and (pointer: fine) {
             :global(:root.light) &,
             :global(:host(.light)) & {
@@ -367,7 +384,7 @@
         }
     }
     .rounded {
-        border-radius: 6px;
+        border-radius: var(--radius);
     }
     .pill {
         border-radius: 50px;

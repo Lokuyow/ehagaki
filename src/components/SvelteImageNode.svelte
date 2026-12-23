@@ -306,7 +306,7 @@
         object-fit: cover;
         width: auto;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         cursor: pointer;
         outline: none;
         transition: opacity 0.2s ease;
@@ -333,7 +333,7 @@
         min-height: 100px;
         max-width: 100%;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--bg-input);
         cursor: default;
     }
@@ -358,7 +358,7 @@
     :global(.drop-zone-indicator) {
         min-height: 0;
         margin: 0;
-        border-radius: 3px;
+        border-radius: var(--radius);
         opacity: 1;
         position: relative;
         z-index: 1000;
@@ -410,7 +410,7 @@
         transition:
             transform 120ms ease,
             opacity 120ms ease;
-        border-radius: 6px;
+        border-radius: var(--radius);
         box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
         background: white;
     }

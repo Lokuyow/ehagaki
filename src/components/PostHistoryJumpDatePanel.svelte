@@ -284,7 +284,7 @@
         z-index: 110;
         background-color: var(--dialog-bg2);
         border: 1px solid var(--border-soft);
-        border-radius: 6px;
+        border-radius: var(--radius);
         padding: 8px;
         box-shadow: 0 12px 28px rgb(0 0 0 / 0.16);
     }
@@ -317,7 +317,7 @@
         width: 30px;
         height: 30px;
         border: 1px solid var(--border-soft);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background-color: var(--btn-bg2);
         color: var(--text);
     }
@@ -365,7 +365,7 @@
         justify-content: center;
         width: 32px;
         height: 32px;
-        border-radius: 6px;
+        border-radius: var(--radius);
         font-size: 0.86rem;
     }
 

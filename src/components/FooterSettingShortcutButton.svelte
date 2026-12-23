@@ -213,7 +213,7 @@
                     {...props}
                     className="footer-setting-shortcut-button quality-shortcut"
                     variant="default"
-                    shape="circle"
+                    shape="rounded"
                     contentLayout="icon"
                     ariaLabel={accessibleName}
                     floatingMessage=""
@@ -255,7 +255,7 @@
 <Button
     className="footer-setting-shortcut-button {shortcutId === 'quote-notification' || shortcutId === 'reply-notification' ? 'pair-shortcut' : ''}"
     variant="default"
-    shape="circle"
+    shape="rounded"
     contentLayout="icon"
     ariaLabel={accessibleName}
     aria-pressed={isBooleanShortcut ? active : undefined}
@@ -284,7 +284,7 @@
         height: 50px;
         flex: 0 0 auto;
         padding: 0 7px;
-        border-radius: 25px;
+        border-radius: var(--radius);
         gap: 4px;
     }
 
@@ -295,7 +295,7 @@
         min-height: 44px;
         flex: 0 0 72px;
         padding: 0 10px;
-        border-radius: 25px;
+        border-radius: var(--radius);
     }
 
     .quality-shortcut-content {
@@ -317,7 +317,7 @@
         max-inline-size: min(var(--bits-popover-content-available-width, 100vw), calc(100vw - 16px));
         padding: 12px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
         box-shadow: 0 6px 20px rgb(0 0 0 / 18%);

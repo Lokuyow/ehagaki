@@ -122,7 +122,7 @@
 {#snippet notificationShortcut()}
     {#if isAuthenticated && onToggleNotification}
         <FooterPanelToggle pressed={notificationOpen} onToggle={onToggleNotification}
-            shape="circle" contentLayout="icon" className="notification-btn footer-setting-shortcut-button"
+            shape="rounded" contentLayout="icon" className="notification-btn footer-setting-shortcut-button"
             ariaLabel={$_(notificationStore.hasUnread ? "notifications.openUnread" : "notifications.open")}>
             <div class="notification-icon svg-icon" aria-hidden="true"
                 style:mask-image={`url("${resolveAppAssetUrl('icons/notifications_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg')}")`}></div>
@@ -214,7 +214,7 @@
             onToggle={onToggleLogin}
             className="login-btn"
             variant="primary"
-            shape="pill"
+            shape="rounded"
             contentLayout="iconText"
             ariaLabel={loginOpen ? $_("app.login") : undefined}
         >
@@ -238,7 +238,7 @@
                 {/if}
                 {#if isAuthenticated}
                     <FooterPanelToggle pressed={postHistoryOpen} onToggle={onTogglePostHistory}
-                        shape="pill" contentLayout="icon" className="post-history-btn"
+                        shape="rounded" contentLayout="icon" className="post-history-btn"
                         onmouseenter={handlePostHistoryIntent}
                         onfocus={handlePostHistoryIntent}
                         onpointerdown={handlePostHistoryIntent}
@@ -260,7 +260,7 @@
     <FooterPanelToggle
         pressed={settingsOpen}
         onToggle={onToggleSettings}
-        shape="circle"
+        shape="rounded"
         contentLayout="icon"
         className="settings-btn {swNeedRefresh ? 'has-update' : ''}"
         ariaLabel={settingsButtonAriaLabel}
@@ -343,6 +343,21 @@
         height: 3px;
         background: var(--theme);
         pointer-events: none;
+        animation: footer-panel-indicator-enter var(--motion-base) var(--ease-out);
+    }
+    @keyframes footer-panel-indicator-enter {
+        from { transform: scaleX(0); }
+    }
+    .settings-icon,
+    .post-history-icon,
+    .notification-icon {
+        transition:
+            rotate var(--motion-slow) var(--ease-spring);
+    }
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+        .footer-bar :global(button:hover .settings-icon) { rotate: 60deg; }
+        .footer-bar :global(button:hover .post-history-icon) { rotate: -40deg; }
+        .footer-bar :global(button:hover .notification-icon) { rotate: 14deg; }
     }
     .footer-setting-controls {
         display: flex;
@@ -395,9 +410,11 @@
     .compact :global(.footer-setting-controls .paired-icons .svg-icon) { width: 14px; height: 20px; }
     :global(.notification-btn.default) { position: relative; width: 50px; height: 50px; min-width: 50px; flex: 0 0 50px; padding: 0; }
     .compact :global(.footer-setting-controls button.notification-btn) { width: 44px; height: 44px; min-width: 44px; flex: 0 0 44px; }
-    .notification-icon { width: 24px; height: 24px; }
+    .notification-icon { width: 28px; height: 28px; }
     .notification-badge { position: absolute; inset: 8px 8px auto auto; width: 10px; height: 10px;
-        border-radius: 50%; background: var(--theme); pointer-events: none; }
+        border-radius: 50%; background: var(--theme); pointer-events: none;
+        animation: notification-badge-enter var(--motion-slow) var(--ease-spring); }
+    @keyframes notification-badge-enter { from { transform: scale(0); } }
     :global(.settings-btn.has-update) {
         position: relative;
     }

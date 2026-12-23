@@ -83,6 +83,14 @@
 <style>
     .footer-panel-close-icon {
         mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+        animation: footer-panel-close-icon-enter var(--motion-base) var(--ease-out);
+    }
+
+    @keyframes footer-panel-close-icon-enter {
+        from {
+            opacity: 0;
+            transform: rotate(-90deg);
+        }
     }
 
     .footer-panel-toggle-content {

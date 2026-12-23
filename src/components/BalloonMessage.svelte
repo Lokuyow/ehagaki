@@ -59,7 +59,7 @@
         position: relative;
         background: var(--balloon-bg);
         border: 2px solid var(--balloon-border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         max-width: 150px;
         height: fit-content;
         padding: 6px 8px;
@@ -67,6 +67,14 @@
         line-height: 1.2;
         color: var(--balloon-color);
         margin: auto 0 auto 8px;
+        transform-origin: left center;
+        animation: balloon-enter var(--motion-slow) var(--ease-spring);
+    }
+    @keyframes balloon-enter {
+        from {
+            opacity: 0;
+            transform: translateX(-6px) scale(0.7);
+        }
     }
     .balloon-message-wrapper.flavor .balloon-message {
         font-size: 0.875rem;

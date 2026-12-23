@@ -52,6 +52,29 @@ describe('HeaderComponent', () => {
         await view.rerender(props);
         expect(view.container.querySelector('.mascot-delivery-complete')).toBeNull();
     });
+    it('postmarks the stamp with the delivery date, then clears it, and never marks a failed delivery', async () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(2026, 0, 5, 12));
+        const props = { onResetPostContent: vi.fn(), onShowDraftList: vi.fn() };
+        const view = render(HeaderComponent, { props: { ...props, deliveryProgress: {
+            progress: { id: 1, total: 2, accepted: 0, discovering: false, state: 'incomplete' as const }, fading: true, fadeMs: 300,
+        } } });
+        expect(view.container.querySelector('.mascot-postmark')).toBeNull();
+        await view.rerender({ ...props, deliveryProgress: {
+            progress: { id: 2, total: 2, accepted: 2, discovering: false, state: 'complete' }, fading: false, fadeMs: 0,
+        } });
+        const postmark = view.container.querySelector('.mascot-postmark');
+        expect(postmark?.textContent).toBe('1.5');
+        expect(postmark?.getAttribute('aria-hidden')).toBe('true');
+        // It outlives the delivery row and the mascot's own celebration.
+        await view.rerender(props);
+        vi.advanceTimersByTime(700);
+        await tick();
+        expect(view.container.querySelector('.mascot-postmark')).toBeTruthy();
+        vi.advanceTimersByTime(3800);
+        await tick();
+        expect(view.container.querySelector('.mascot-postmark')).toBeNull();
+    });
     it('uses unique artwork IDs and clips the whole mascot from below, leaving discovery indeterminate', async () => {
         const props = { onResetPostContent: vi.fn(), onShowDraftList: vi.fn(), showFlavorText: false };
         const first = render(HeaderComponent, { props: { ...props, deliveryProgress: {

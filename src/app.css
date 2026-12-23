@@ -30,6 +30,16 @@
   --main-content-top-spacing: 6px;
   --composer-bottom-reserved-height: 116px;
 
+  /* 角の丸み: 角ばった見た目にそろえるため、UI の角はこの値だけを使う（円形のアバターとボタンは例外） */
+  --radius: 4px;
+
+  /* 動きの共通値。prefers-reduced-motion では下の @media で 0ms になる */
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
   /* Theme inputs. User and external layers are resolved only here. */
   --accent-color-default: hsl(152, 74%, 43%);
   --accent-color: var(
@@ -197,9 +207,27 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  :host {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+    --motion-slow: 0ms;
+  }
+}
+
 * {
   font-family: inherit;
   box-sizing: border-box;
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--theme) 32%, transparent);
+}
+
+:where(a, button, select, [role="button"], [role="radio"], [role="switch"], [role="tab"]):focus-visible {
+  outline: 2px solid var(--theme);
+  outline-offset: 2px;
 }
 
 html,
@@ -239,7 +267,7 @@ a {
   color: var(--link);
   -webkit-tap-highlight-color: transparent;
   text-decoration: none;
-  border-radius: 6px;
+  border-radius: var(--radius);
 
   &:active {
     opacity: 1;
@@ -273,6 +301,10 @@ select {
   text-decoration: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+  /* 色はここで動かさない。テーマや配色を変えたとき、周りの面より遅れて変わってしまう */
+  transition:
+    opacity var(--motion-fast) ease-out,
+    scale var(--motion-base) var(--ease-spring);
   --button-selected-bg: light-dark(color-mix(in srgb, var(--btn-bg), black 18%),
       color-mix(in srgb, var(--btn-bg), white 22%));
   --button-hover-bg: light-dark(color-mix(in srgb, var(--btn-bg), black 4%),
@@ -298,10 +330,11 @@ button>* {
   pointer-events: none;
 }
 
+/* 押すと素早く沈み、離すと上の --ease-spring で戻る */
 button:active:not(:disabled),
 [role="button"]:active {
-  scale: 0.98;
-  transition: scale 0.1s cubic-bezier(0, 1, 0.5, 1);
+  scale: 0.97;
+  transition: scale 60ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -317,7 +350,7 @@ span {
 }
 
 select {
-  border-radius: 6px;
+  border-radius: var(--radius);
 }
 
 .svg-icon {
@@ -344,7 +377,7 @@ select {
   background: var(--dialog-bg);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: var(--tooltip-padding);
   font-size: var(--tooltip-font-size);
   line-height: var(--tooltip-line-height);
@@ -365,6 +398,16 @@ select {
 @media (hover: hover) and (pointer: fine) {
   a:hover {
     text-decoration: underline;
+  }
+
+  button:hover,
+  [role="button"]:hover {
+    transition:
+      background-color var(--motion-fast) ease-out,
+      border-color var(--motion-fast) ease-out,
+      color var(--motion-fast) ease-out,
+      opacity var(--motion-fast) ease-out,
+      scale var(--motion-base) var(--ease-spring);
   }
 
   :root:is(.light, .dark) button:where(:hover:not(:disabled)),

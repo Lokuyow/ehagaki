@@ -286,6 +286,34 @@
         outline: none;
     }
 
+    :global(.confirm-dialog-overlay[data-state="open"]) {
+        animation: confirm-overlay-enter var(--motion-base) ease-out;
+    }
+
+    :global(.confirm-dialog-shell[data-state="open"]) {
+        animation: confirm-enter var(--motion-base) var(--ease-out);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :global(.confirm-dialog-overlay[data-state="open"]),
+        :global(.confirm-dialog-shell[data-state="open"]) {
+            animation: none;
+        }
+    }
+
+    @keyframes confirm-overlay-enter {
+        from {
+            opacity: 0;
+        }
+    }
+
+    @keyframes confirm-enter {
+        from {
+            opacity: 0;
+            transform: scale(0.96);
+        }
+    }
+
     .confirm-dialog-content {
         width: 100%;
         max-height: 85svh;

@@ -244,7 +244,7 @@
         padding: 8px 12px;
         background: var(--balloon-error-bg, #fef2f2);
         border: 1px solid var(--balloon-error-border, #fecaca);
-        border-radius: 6px;
+        border-radius: var(--radius);
         max-width: 100%;
     }
 

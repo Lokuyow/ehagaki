@@ -275,7 +275,7 @@
         display: inline-grid;
         place-items: center;
         overflow: hidden;
-        border-radius: 4px;
+        border-radius: var(--radius);
         background: rgba(127, 127, 127, 0.18);
         font-size: 0.45em;
         line-height: 1;
@@ -286,7 +286,7 @@
 
     .post-history-custom-emoji-placeholder {
         display: block;
-        border-radius: 4px;
+        border-radius: var(--radius);
         background: rgba(127, 127, 127, 0.18);
     }
 </style>

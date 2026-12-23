@@ -66,7 +66,7 @@
     .qr-code-placeholder {
         width: min(100%, 288px);
         aspect-ratio: 1;
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: color-mix(in srgb, var(--text) 6%, #ffffff);
     }
 </style>

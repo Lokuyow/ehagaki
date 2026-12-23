@@ -376,7 +376,7 @@
             heading
         />
     {/if}
-    <div class="modal-body">
+    <div class="modal-body" class:category-page={category !== null}>
         {#if category === null}
         <!-- SW更新セクション -->
         {#if $swNeedRefresh || isStaleAssetReloadRequired}
@@ -1185,7 +1185,7 @@
         }
 
         .zap-btn {
-            border-radius: 6px 0 0 6px;
+            border-radius: var(--radius) 0 0 var(--radius);
             border-right-color: transparent;
             padding: 0 10px 0 13px;
         }
@@ -1196,7 +1196,7 @@
         }
 
         .view-btn {
-            border-radius: 0 6px 6px 0;
+            border-radius: 0 var(--radius) var(--radius) 0;
             border-left-color: transparent;
             padding: 0 14px 0 12px;
         }
@@ -1240,6 +1240,7 @@
             ) {
             color: inherit;
             background-color: currentColor;
+            translate: 4px 0;
         }
     }
 
@@ -1254,6 +1255,7 @@
         height: 24px;
         flex: 0 0 24px;
         background-color: currentColor;
+        transition: translate var(--motion-base) var(--ease-out);
     }
 
     .settings-category-chevron {
@@ -1282,6 +1284,16 @@
         width: 100%;
         overflow-y: auto;
     }
+    /* 一覧から中へ進んだことが分かるよう、カテゴリの中身を右から出す */
+    .category-page > :global(*) {
+        animation: settings-category-enter var(--motion-base) var(--ease-out);
+    }
+    @keyframes settings-category-enter {
+        from {
+            opacity: 0;
+            transform: translateX(16px);
+        }
+    }
     .footer-shortcut-slots {
         display: flex;
         flex-direction: column;
@@ -1295,7 +1307,7 @@
         min-height: 44px;
         padding: 8px 32px 8px 10px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
     }
@@ -1361,7 +1373,7 @@
         min-height: 44px;
         padding: 8px 32px 8px 10px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
         font: inherit;
@@ -1379,7 +1391,7 @@
         min-height: 44px;
         padding: 8px 10px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
         font: inherit;
@@ -1424,7 +1436,7 @@
         --btn-bg: var(--toggle-bg);
         background-color: var(--btn-bg);
         opacity: 0.2;
-        border-radius: 50px;
+        border-radius: var(--radius);
         border: none;
         padding: 0;
         cursor: pointer;
@@ -1462,8 +1474,14 @@
         bottom: 3px;
         background-color: var(--toggle-circle);
         translate: 0 0;
-        transition: translate 0.2s cubic-bezier(0, 1, 0.5, 1);
-        border-radius: 50%;
+        transition:
+            translate var(--motion-base) var(--ease-spring),
+            scale var(--motion-fast) ease-out;
+        /* 外枠（--radius）との余白 3px に合わせて、角を 1 段小さくする */
+        border-radius: 2px;
+    }
+    :global(.bui-switch:active:not([data-disabled]) .bui-switch-thumb) {
+        scale: 0.88;
     }
     :global(.bui-switch[data-state="checked"] .bui-switch-thumb) {
         translate: 46px 0;
@@ -1474,8 +1492,10 @@
             transition: none;
         }
 
-        :global(.bui-switch-thumb) {
+        :global(.bui-switch-thumb),
+        :global(.bui-switch:active:not([data-disabled]) .bui-switch-thumb) {
             transition: none;
+            scale: 1;
         }
     }
 
@@ -1561,7 +1581,7 @@
         height: 44px;
         padding: 2px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--dialog-bg);
         cursor: pointer;
     }
@@ -1571,7 +1591,7 @@
         min-height: 44px;
         padding: 8px 10px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
         font: inherit;

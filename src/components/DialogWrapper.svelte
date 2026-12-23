@@ -212,7 +212,7 @@
                             <Button
                                 className="dialog-page-button dialog-page-icon-button dialog-page-first-button"
                                 variant="default"
-                                shape="pill"
+                                shape="rounded"
                                 contentLayout="icon"
                                 disabled={!canGoFirst}
                                 ariaLabel={firstPageLabel}
@@ -226,7 +226,7 @@
                         <Button
                             className="dialog-page-button dialog-page-icon-button dialog-page-previous-button"
                             variant="default"
-                            shape="pill"
+                            shape="rounded"
                             contentLayout="icon"
                             disabled={!canGoPrevious}
                             ariaLabel={previousPageLabel}
@@ -248,7 +248,7 @@
                         <Button
                             className={`dialog-page-button dialog-page-icon-button dialog-page-next-button ${nextPageLoading ? "loading" : ""}`}
                             variant="default"
-                            shape="pill"
+                            shape="rounded"
                             contentLayout="icon"
                             disabled={!canGoNext || nextPageLoading}
                             ariaLabel={nextPageLabel}
@@ -271,7 +271,7 @@
                             <Button
                                 className="dialog-page-button dialog-page-icon-button dialog-page-last-button"
                                 variant="default"
-                                shape="pill"
+                                shape="rounded"
                                 contentLayout="icon"
                                 disabled={!canGoLast || nextPageLoading}
                                 ariaLabel={lastPageLabel}
@@ -402,6 +402,51 @@
         outline: none;
     }
 
+    /*
+     * 開くときの動き。中央の置き方は translate が決めるので、ずらす動きには transform を使う。
+     * 画面を埋めるパネル（履歴・通知）は中身の位置を動かさず、それぞれのフェードだけにする
+     */
+    :global(.dialog-overlay[data-state="open"]) {
+        animation: dialog-overlay-enter var(--motion-base) ease-out;
+    }
+
+    :global(.dialog[data-state="open"]) {
+        animation: dialog-enter var(--motion-base) var(--ease-out);
+    }
+
+    /* フッターから紙を引き出すように、下から上へ出す */
+    :global(.dialog.dialog-fit-content[data-state="open"]) {
+        animation: dialog-sheet-enter var(--motion-slow) var(--ease-out);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        :global(.dialog-overlay[data-state="open"]),
+        :global(.dialog[data-state="open"]),
+        :global(.dialog.dialog-fit-content[data-state="open"]) {
+            animation: none;
+        }
+    }
+
+    @keyframes dialog-overlay-enter {
+        from {
+            opacity: 0;
+        }
+    }
+
+    @keyframes dialog-enter {
+        from {
+            opacity: 0;
+            transform: translateY(14px);
+        }
+    }
+
+    @keyframes dialog-sheet-enter {
+        from {
+            opacity: 0;
+            transform: translateY(32px);
+        }
+    }
+
     .dialog-content {
         display: flex;
         flex-direction: column;
@@ -527,7 +572,7 @@
         :global(.modal-close) {
             --icon-size: 20px;
             border: 1px solid var(--btn-border);
-            border-radius: 50px;
+            border-radius: var(--radius);
             width: 100%;
             min-width: 72px;
             min-height: 44px;

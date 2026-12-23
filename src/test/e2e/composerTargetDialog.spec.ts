@@ -1122,6 +1122,7 @@ test.describe("composer target dialog fixture", () => {
             height: 720,
         });
         await openDialog(page);
+        await page.getByRole("dialog").evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
 
         const centerRatio = await page.getByRole("dialog").evaluate((dialog) => {
             const rect = dialog.getBoundingClientRect();

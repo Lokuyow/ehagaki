@@ -80,7 +80,14 @@
         background-color: transparent;
     }
 
+    @media (hover: hover) and (pointer: fine) {
+        :global(button.panel-page-back-button:hover) .panel-page-back-icon {
+            translate: -3px 0;
+        }
+    }
+
     .panel-page-back-icon {
+        transition: translate var(--motion-base) var(--ease-out);
         width: 24px;
         height: 24px;
         mask-image: url("/icons/arrow_back_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");

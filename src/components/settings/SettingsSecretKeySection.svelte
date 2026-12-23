@@ -768,7 +768,7 @@
         padding: 0;
         list-style: none;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         overflow: hidden;
     }
 
@@ -873,7 +873,7 @@
         box-sizing: border-box;
         padding: 8px 10px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
         font: inherit;
@@ -892,7 +892,7 @@
         min-width: 0;
         padding: 10px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
     }
 
     .secret-key-exported-value {

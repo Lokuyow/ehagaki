@@ -421,7 +421,7 @@
     .nosskey-media-start .media-status { margin: 0; }
     :global(.uploaded-media-dialog button.nosskey-media-load-button) { min-width: 160px; min-height: 44px; }
     .nostr-build-help { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px;
-        border: 1px solid var(--border); border-radius: 6px; overflow-wrap: anywhere; }
+        border: 1px solid var(--border); border-radius: var(--radius); overflow-wrap: anywhere; }
     .nostr-build-help a { display: flex; align-items: center; align-self: flex-start; min-height: 44px; max-width: 100%; }
     .media-feedback { overflow-wrap: anywhere; }
     .media-server-select {
@@ -431,7 +431,7 @@
         max-width: 100%;
         padding: 8px 32px 8px 10px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
         font: inherit;

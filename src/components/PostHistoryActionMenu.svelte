@@ -275,7 +275,7 @@
         background: var(--dialog-bg, #fff);
         color: var(--text, #000);
         border: 1px solid var(--border, #ccc);
-        border-radius: 6px;
+        border-radius: var(--radius);
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
         padding: 8px;
         min-width: 180px;
@@ -343,7 +343,7 @@
         min-height: 44px;
         padding: 10px 12px;
         border: none;
-        border-radius: 6px;
+        border-radius: var(--radius);
         background-color: transparent;
         color: inherit;
         font: inherit;

@@ -849,7 +849,7 @@
 
     .destination-form {
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         padding: 10px;
         display: flex;
         flex-direction: column;
@@ -894,7 +894,7 @@
         min-width: 44px;
         min-height: 44px;
         padding: 0;
-        border-radius: 6px;
+        border-radius: var(--radius);
         color: var(--text);
         background: transparent;
     }
@@ -912,7 +912,7 @@
         overflow: auto;
         padding: 4px;
         border: 1px solid var(--border);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
         box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
@@ -925,7 +925,7 @@
         min-height: 44px;
         padding: 8px 12px;
         box-sizing: border-box;
-        border-radius: 4px;
+        border-radius: var(--radius);
         overflow-wrap: anywhere;
         cursor: pointer;
     }
@@ -1069,7 +1069,7 @@
         min-height: 46px;
         padding: 8px 47px 8px 10px;
         border: 1px solid var(--border);
-        border-radius: 4px;
+        border-radius: var(--radius);
         background: var(--bg-input);
         color: var(--text);
         font: inherit;
@@ -1155,7 +1155,7 @@
         min-height: 42px;
         padding: 8px 10px;
         border: 1px solid var(--border);
-        border-radius: 4px;
+        border-radius: var(--radius);
         background: var(--bg-input);
         color: var(--text);
         font: inherit;

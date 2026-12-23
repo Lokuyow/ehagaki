@@ -3288,7 +3288,7 @@
     width: min(480px, calc(100vw - 24px));
   }
   .nosskey-notice {
-    border-radius: 6px;
+    border-radius: var(--radius);
     box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
   }
   .nosskey-shared-upload {
@@ -3301,7 +3301,7 @@
     color: var(--text);
     background: var(--dialog-bg);
     border: 1px solid var(--btn-border);
-    border-radius: 6px;
+    border-radius: var(--radius);
     box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
   }
   .nosskey-shared-upload .upload-icon {
@@ -3370,6 +3370,20 @@
     );
     min-height: 0;
     overflow: hidden;
+    /* 切手・郵便番号枠・書き込み部分を 1 枚の紙に載せる。幅は .header-container などと同じ 800px */
+    background:
+      linear-gradient(var(--surface-editor), var(--surface-editor)) center / min(100%, 800px) 100% no-repeat;
+  }
+
+  .composer-reference-block {
+    animation: composer-reference-enter var(--motion-base) var(--ease-out);
+  }
+
+  @keyframes composer-reference-enter {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
   }
 
   .composer-scroll-region {
@@ -3421,5 +3435,13 @@
     min-height: 0;
     position: relative;
     z-index: 99;
+    animation: custom-emoji-picker-enter var(--motion-base) ease-out;
+  }
+
+  /* 高さをレイアウト計算に使うので、位置は動かさない */
+  @keyframes custom-emoji-picker-enter {
+    from {
+      opacity: 0;
+    }
   }
 </style>

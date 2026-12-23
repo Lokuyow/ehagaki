@@ -8,6 +8,7 @@
     import { usePostEventOperations } from '../lib/hooks/usePostEventOperations.svelte';
     import PostEventMenu from './PostEventMenu.svelte';
     import Button from "./Button.svelte";
+    import EmptyStamp from "./EmptyStamp.svelte";
     import ConfirmDialog from "./ConfirmDialog.svelte";
     import FloatingMessage from "./FloatingMessage.svelte";
     import ImageFullscreen from "./ImageFullscreen.svelte";
@@ -2896,11 +2897,14 @@
             </div>
         {:else if canShowEmptyHistoryState}
             <div class="empty-state">
-                <div class="empty-message">
-                    {history.isSearchMode
-                        ? $_("postHistory.searchNoResults")
-                        : $_("postHistory.empty")}
-                </div>
+                <EmptyStamp>
+                    {#snippet icon()}<span class="empty-history-icon svg-icon"></span>{/snippet}
+                    <div class="empty-message">
+                        {history.isSearchMode
+                            ? $_("postHistory.searchNoResults")
+                            : $_("postHistory.empty")}
+                    </div>
+                </EmptyStamp>
             </div>
         {:else}
             {#if history.isSearchMode
@@ -3791,12 +3795,11 @@
     }
 
     .empty-message {
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        height: 100px;
-        color: var(--text-muted);
         font-size: 1rem;
+    }
+
+    .empty-history-icon {
+        mask-image: url("/icons/history_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
     :global(.status-loading-placeholder) {
@@ -4029,7 +4032,7 @@
         margin: 16px 0;
         padding: 12px;
         border: 1px solid var(--border-hr);
-        border-radius: 6px;
+        border-radius: var(--radius);
         color: var(--text-muted);
         background: color-mix(in srgb, var(--bg-input) 72%, transparent);
     }

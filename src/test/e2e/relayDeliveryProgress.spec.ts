@@ -28,6 +28,8 @@ test("full and accepted partial mascot delivery celebrate, with reduced motion r
     await page.evaluate(() => { window.__deliveryHarness!.start(); for (let i = 0; i < 3; i++) window.__deliveryHarness!.ack(2, i); });
     await expect(page.locator('.site-icon')).toHaveClass(/mascot-delivery-complete/);
     expect(await page.locator('.site-icon').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
+    await expect(page.locator('.mascot-postmark')).toBeVisible();
+    expect(await page.locator('.mascot-postmark').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
     await expect(page.locator('.mascot-progress-accessible')).toHaveCount(0);
     await page.evaluate(() => { window.__deliveryHarness!.start(); window.__deliveryHarness!.ack(3, 0); });
     await page.waitForFunction(() => document.querySelector('.site-icon')?.classList.contains('mascot-delivery-complete'));

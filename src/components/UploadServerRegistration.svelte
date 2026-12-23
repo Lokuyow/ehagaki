@@ -83,11 +83,11 @@
 </section>
 
 <style>
-    .registration { margin: 8px 12px; padding: 12px; border: 1px solid var(--border); border-radius: 6px; min-width: 0; overflow-wrap: anywhere; }
+    .registration { margin: 8px 12px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; overflow-wrap: anywhere; }
     form, .registration { display: flex; flex-direction: column; gap: 8px; }
     p { margin: 0; }
     .target { font-weight: bold; }
     input { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px; min-height: 44px; font: inherit;
-        color: var(--text); background: var(--dialog-bg); border: 1px solid var(--border); border-radius: 4px; }
+        color: var(--text); background: var(--dialog-bg); border: 1px solid var(--border); border-radius: var(--radius); }
     .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 </style>

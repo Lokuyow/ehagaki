@@ -311,7 +311,7 @@
 
     .gallery-item-media {
         height: 100%;
-        border-radius: 6px;
+        border-radius: var(--radius);
         overflow: hidden;
         display: flex;
         align-items: center;
