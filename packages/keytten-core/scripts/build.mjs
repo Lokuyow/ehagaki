@@ -3,9 +3,11 @@
 //
 //   node packages/keytten-core/scripts/build.mjs [outDir]
 //
+// `outDir` must be empty or missing; only the default `dist` is cleared.
+//
 // The repository itself keeps reading `src/*.ts`; only the output is published
 // (`npm publish packages/keytten-core/dist`).
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -13,7 +15,8 @@ import ts from "typescript";
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryRoot = resolve(packageRoot, "../..");
 const sourceRoot = join(packageRoot, "src");
-const outDir = resolve(process.argv[2] ?? join(packageRoot, "dist"));
+const defaultOutDir = join(packageRoot, "dist");
+const outDir = resolve(process.argv[2] ?? defaultOutDir);
 const REPOSITORY_URL = "https://github.com/Lokuyow/ehagaki";
 
 function fail(diagnostics) {
@@ -50,6 +53,12 @@ function addExtensions(fileName, text) {
         .reduce((result, literal) => `${result.slice(0, literal.end - 1)}.js${result.slice(literal.end - 1)}`, text);
 }
 
+// Never delete a folder that was only named on the command line.
+if (outDir !== defaultOutDir && existsSync(outDir) && readdirSync(outDir).length > 0) {
+    console.error(`The output folder is not empty: ${outDir}`);
+    process.exit(1);
+}
+
 const rootNames = readdirSync(sourceRoot, { recursive: true })
     .filter((file) => file.endsWith(".ts"))
     .map((file) => join(sourceRoot, file));
@@ -72,7 +81,7 @@ const program = ts.createProgram(rootNames, {
     outDir,
 });
 
-rmSync(outDir, { recursive: true, force: true });
+if (outDir === defaultOutDir) rmSync(outDir, { recursive: true, force: true });
 const diagnostics = ts.getPreEmitDiagnostics(program);
 if (diagnostics.length > 0) fail(diagnostics);
 const emitted = program.emit(undefined, (fileName, text) => {
