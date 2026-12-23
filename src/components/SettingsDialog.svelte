@@ -1284,13 +1284,13 @@
         width: 100%;
         overflow-y: auto;
     }
-    /* 一覧から中へ進んだことが分かるよう、カテゴリの中身を右から出す */
+    /* 一覧から中へ進んだことが分かるよう、カテゴリの中身を右から出す。余白（16px）を超えると横スクロールバーが出る */
     .category-page > :global(*) {
         animation: settings-category-enter var(--motion-enter) var(--ease-enter);
     }
     @keyframes settings-category-enter {
         from {
-            transform: translateX(20px);
+            transform: translateX(16px);
         }
     }
     .footer-shortcut-slots {

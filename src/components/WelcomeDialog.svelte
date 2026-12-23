@@ -47,13 +47,13 @@
 
     let stepTitleElement: HTMLHeadingElement | null = $state(null);
 
-    /** 進む・戻るの向きに合わせて、次のステップの中身を出す位置 */
+    /** 進む・戻るの向きに合わせて、次のステップの中身を出す位置。ダイアログの余白（16px）を超えると横スクロールバーが出る */
     let stepEnterOffset = $state("0");
 
     async function goToStep(index: number) {
         const nextIndex = Math.min(Math.max(index, 0), STEPS.length - 1);
         if (nextIndex === stepIndex) return;
-        stepEnterOffset = nextIndex > stepIndex ? "24px" : "-24px";
+        stepEnterOffset = nextIndex > stepIndex ? "16px" : "-16px";
         stepIndex = nextIndex;
         await tick();
         // 押したボタンが最初・最後のステップで無効になるとフォーカスが失われるため、
