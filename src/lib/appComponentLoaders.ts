@@ -233,6 +233,7 @@ export function createAppComponentLoaders(
         async preloadNotificationDialog() {
             const result = await loadNotificationDialogModule.preload();
             if (result.status === "loaded") targets.setNotificationDialogComponent?.(result.component);
+            void notificationContent.preload();
         },
         async loadNotificationDialog() {
             void notificationContent.preload();

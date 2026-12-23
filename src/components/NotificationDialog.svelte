@@ -4,7 +4,7 @@
     import DialogWrapper from './DialogWrapper.svelte';
     import Button from './Button.svelte';
     import { createComponentLoader } from '../lib/appComponentLoader';
-    import { importNotificationContent } from '../lib/notificationDialogImports';
+    import { getLoadedNotificationContent, importNotificationContent } from '../lib/notificationDialogImports';
     import type { NotificationDialogProps } from '../lib/notificationDialogTypes';
     import type { AppComponentLoadFailure } from '../lib/appComponentLoaders';
     import { useDialogHistory } from '../lib/hooks/useDialogHistory.svelte';
@@ -14,7 +14,7 @@
     }
     let { show = $bindable(false), onClose, returnFocus = null, isStaleAssetReloadRequired = () => false, onLoadFailure, ...contentProps }: Props = $props();
     let restoreFocusOnClose = $state(true);
-    let Content = $state<typeof import('./NotificationDialogContent.svelte').default | null>(null);
+    let Content = $state<typeof import('./NotificationDialogContent.svelte').default | null>(getLoadedNotificationContent());
     let contentRef = $state<{ invalidateSession(): void; isFullscreen(): boolean } | null>(null);
     let ready = $state(false), failed = $state(false), invalidated = $state(false);
     let epoch = $state(0), destroyed = false;

@@ -6,6 +6,7 @@ import type { RxNostr } from 'rx-nostr';
 import type { RelayConfig } from '../types';
 import { notificationRepository } from '../storage/notificationRepository';
 import { notificationStore } from '../../stores/notificationStore.svelte';
+import { notificationInboxPreview } from '../notificationInboxPreview';
 import { syncNotifications } from '../notificationSyncService';
 import { getPostHistoryAuthoredRelayScopeKey } from '../postHistoryRelayResolver';
 import type { PostHistoryInboundInteractionsSyncRequest } from '../postHistoryInboundInteractionsSyncService';
@@ -33,7 +34,8 @@ export function useNotifications(params: {
             next: value => notificationStore.update(owner, value),
             error: () => { /* The dialog offers retry; keep previously displayed data. */ },
         });
-        return () => subscription.unsubscribe();
+        const unwatchPreview = notificationInboxPreview.watch(owner);
+        return () => { subscription.unsubscribe(); unwatchPreview(); };
     });
     $effect(() => {
         const owner = params.getOwner(), runtime = params.getRxNostr(), config = params.getRelayConfig();

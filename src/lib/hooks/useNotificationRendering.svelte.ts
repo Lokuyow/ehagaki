@@ -1,19 +1,22 @@
 import { untrack } from 'svelte';
+import { NOTIFICATION_INITIAL_CARDS } from '../notificationInboxPreview';
 import { notificationGroupSourceIds, type NotificationGroup } from '../notificationGrouping';
 
 export { notificationGroupSourceIds };
+/** Enough cards to fill a phone screen; the rest follow once these are on screen. */
+const FIRST_PAINT_CARDS = 5;
 type Card = { group: NotificationGroup; key: string };
 
 /** Retain mounted cards when arrivals move them beyond the current page. */
-export function useNotificationRendering(getGroups: () => NotificationGroup[]) {
+export function useNotificationRendering(getGroups: () => NotificationGroup[], isPainted = () => true) {
     const staged = typeof IntersectionObserver !== 'undefined';
-    let count = $state(10);
+    let count = $state(NOTIFICATION_INITIAL_CARDS);
     let mountedSources = new Map<string, string>();
     let nextKey = 0;
     let previousCards: Card[] = [];
     const cards = $derived.by(() => {
         const groups = getGroups();
-        let end = staged ? count : groups.length;
+        let end = staged ? (isPainted() ? count : FIRST_PAINT_CARDS) : groups.length;
         groups.forEach((group, index) => { if (notificationGroupSourceIds(group).some(id => mountedSources.has(id))) end = Math.max(end, index + 1); });
         const used = new Set<string>();
         const previousByKey = new Map(previousCards.map(card => [card.key, card]));
@@ -47,6 +50,6 @@ export function useNotificationRendering(getGroups: () => NotificationGroup[]) {
         count = Math.max(count, cards.length) + 10;
         return true;
     }
-    function reset() { count = 10; mountedSources.clear(); previousCards = []; }
+    function reset() { count = NOTIFICATION_INITIAL_CARDS; mountedSources.clear(); previousCards = []; }
     return { get cards() { return cards; }, get hasMore() { return hasMore; }, renderMore, reset };
 }

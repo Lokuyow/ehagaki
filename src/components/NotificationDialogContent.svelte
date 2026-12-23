@@ -27,6 +27,7 @@
     import { postHistoryReplyParentTargetDiscoveryAdapter } from '../lib/postHistoryRelatedTargetDiscoveryAdapter';
     import { buildThreadGraphNode } from '../lib/postHistoryThreadGraphUtils';
     import { groupNotifications, notificationGroupSourceIds, notificationTargetReference, reuseNotificationRecords, shareNotificationGroups, type NotificationGroup } from '../lib/notificationGrouping';
+    import { NOTIFICATION_PAGE_SIZE, notificationInboxPreview } from '../lib/notificationInboxPreview';
     import { syncNotifications } from '../lib/notificationSyncService';
     import { createPostHistoryProfileSyncCoordinator } from '../lib/postHistoryProfileSync';
     import { createPostHistoryRelatedTargetResolver, type RelatedTargetDescriptor } from '../lib/postHistoryRelatedTargetResolver.svelte';
@@ -54,10 +55,13 @@
     const replyTargetPrefix = $props.id();
     let expandedReplyTargets = $state<Record<string, boolean>>({});
     const viewport = useNotificationViewport(() => listElement, () => show && visible && !invalidated);
-    let records = $state.raw<NotificationRecord[]>([]);
-    let limit = $state(100), localMore = $state(false), exhausted = $state(false);
-    let appliedLimit = $state(0);
-    let loaded = $state(false), busy = $state(false), failed = $state(false), visible = $state(false);
+    // The first page is already in memory, so opening does not wait for IndexedDB.
+    const preview = untrack(() => show ? notificationInboxPreview.get(pubkeyHex) : null);
+    let records = $state.raw<NotificationRecord[]>(preview?.records.slice(0, NOTIFICATION_PAGE_SIZE) ?? []);
+    let limit = $state(NOTIFICATION_PAGE_SIZE), localMore = $state((preview?.records.length ?? 0) > NOTIFICATION_PAGE_SIZE), exhausted = $state(false);
+    let appliedLimit = $state(preview ? NOTIFICATION_PAGE_SIZE : 0);
+    let readApplied = false;
+    let loaded = $state(!!preview), busy = $state(false), failed = $state(false), visible = $state(document.visibilityState === 'visible');
     let retryOlder = $state(false);
     let invalidated = $state(false);
     // Keyed reactivity: a profile arriving re-renders only the cards showing that author.
@@ -99,6 +103,7 @@
     const resolver = createNotificationTargetQueue(createPostHistoryRelatedTargetResolver({ getShow: () => show && visible && !invalidated,
         getOwner: () => pubkeyHex,
         getRxNostr: () => rxNostr, getRelayConfig: () => relayConfig, profileSyncCoordinator: profileSync, notificationPreviews: true }), () => show && visible && !invalidated);
+    if (preview) untrack(() => resolver.seedVerifiedTargets(preview.targets.values()));
     // Receipts signed by anyone other than the owner's own LNURL service are left out (NIP-57 Appendix F).
     $effect(() => {
         if (show && visible && !invalidated && pubkeyHex) untrack(() => zapSignerDirectory.ensure(pubkeyHex!, { rxNostr }));
@@ -116,14 +121,21 @@
     function hasTarget(record: NotificationRecord): boolean {
         return !!notificationTargetReference(record);
     }
-    const rendering = useNotificationRendering(() => notificationGroups);
+    let painted = $state(false);
+    $effect(() => {
+        if (!presentationReady || painted) return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const frame = requestAnimationFrame(() => { timer = setTimeout(() => { painted = true; }); });
+        return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
+    });
+    const rendering = useNotificationRendering(() => notificationGroups, () => painted);
     const scrollRoot = $derived(listElement?.closest<HTMLElement>('.dialog-content') ?? null);
-    const canAutoLoad = $derived(show && visible && presentationReady && !invalidated && mediaIndex < 0);
+    const canAutoLoad = $derived(show && visible && presentationReady && painted && !invalidated && mediaIndex < 0);
     const readingLocalPage = $derived(loaded && appliedLimit !== limit && !localReadFailed);
 
     function loadLocalPage() {
         if (!localMore || localReadFailed || appliedLimit !== limit) return false;
-        limit += 100;
+        limit += NOTIFICATION_PAGE_SIZE;
         return true;
     }
 
@@ -234,7 +246,7 @@
                 records = reuseNotificationRecords(records, page);
                 localMore = value.length > pageSize;
                 appliedLimit = pageSize;
-                loaded = true;
+                loaded = readApplied = true;
             };
             const anchors = value.length > pageSize ? viewport.visibleSourceIds() : [];
             const pageIds = anchors.length ? new Set(page.map(item => item.eventId)) : null;
@@ -252,8 +264,9 @@
             // liveQuery drops a result when a write lands during the read, so steady background
             // writes would keep a page from ever showing. Show it now; the requery updates it.
             // The timer leaves Dexie's observation zone before touching component state.
-            if (untrack(() => appliedLimit) !== pageSize) setTimeout(() => {
-                if (ownsPage() && appliedLimit !== pageSize) receive(value);
+            const pending = () => !readApplied || appliedLimit !== pageSize;
+            if (untrack(pending)) setTimeout(() => {
+                if (ownsPage() && pending()) receive(value);
             });
             return value;
         }).subscribe({
@@ -393,7 +406,7 @@
             // Successful saturated pages continue through "more", using the saved pending interval.
             failed = !!result && result.status !== 'success';
             if (result?.maybeIncomplete) exhausted = false;
-            if (older) { exhausted = !result || result.notificationsExhausted === true; limit += 100; }
+            if (older) { exhausted = !result || result.notificationsExhausted === true; limit += NOTIFICATION_PAGE_SIZE; }
         } catch { if (owned()) failed = true; }
         finally { if (task === current) { task = null; busy = false; } }
     }
