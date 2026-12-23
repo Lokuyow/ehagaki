@@ -251,7 +251,6 @@
 
 <style>
     :global(.post-history-dialog.dialog) { --btn-post-preview-action-hover: var(--svg); }
-    :global(.post-history-dialog.dialog[data-state="open"]) { animation: history-open 250ms ease-out; }
     :global(.post-history-dialog .dialog-content) { position: relative; display: flex; flex: 1; min-height: 0; max-height: none; overflow: hidden; padding: 0; }
     .single-tab :global(.history-tab-list) { grid-template-columns: 1fr; }
     :global(.history-tabs) { display: flex; flex-direction: column; width: 100%; min-width: 0; min-height: 0; flex: 1; }
@@ -352,7 +351,6 @@
     .history-opening-media-meta { position: absolute; bottom: 14px; left: 8px; right: 52px; display: grid; gap: 6px; }
     .history-opening-media-meta .history-opening-line { height: 8px; }
     .history-opening-media-action { position: absolute; right: 14px; bottom: 16px; width: 20px; height: 20px; }
-    @keyframes history-open { from { opacity: 0; } to { opacity: 1; } }
     @media (prefers-reduced-motion: reduce) {
         .history-tab-indicator { transition: none; }
         :global(.post-history-dialog.dialog[data-state="open"]) { animation: none; }

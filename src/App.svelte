@@ -527,6 +527,7 @@
     loadNotificationDialog,
     preloadNotificationDialog,
     preloadPostHistoryDialog,
+    preloadDialogCode,
     loadComposerTargetDialog,
     loadZapDialog,
     loadCustomEmojiPicker,
@@ -2737,6 +2738,7 @@
           deliveryProgress={deliveryFeedback.mascot}
           onResetPostContent={handleResetPostContent}
           onShowDraftList={draftListDialog.open}
+          onPreloadDialog={preloadDialogCode}
           onChooseTarget={() => { urlComposerTargetLaunch.cancel(); composerTargetDialog.open(); }}
           canResetPostContent={hasDraftComposerContext || undefined}
           balloonMessage={showHeaderBalloonMessage
@@ -2991,6 +2993,7 @@
         loginOpen={showLoginDialogStore.value || showUnlockDialogStore.value}
         onToggleLogin={toggleLoginPanel}
         onPreloadPostHistoryDialog={handlePreloadPostHistoryDialog}
+        onPreloadDialog={preloadDialogCode}
         postHistoryOpen={showPostHistoryDialogStore.value}
         notificationOpen={showNotificationDialogStore.value}
         onToggleNotification={toggleNotificationPanel}
@@ -3024,7 +3027,7 @@
         description={$_("staleAsset.temporary_error_description")}
         confirmLabel={$_("staleAsset.reload")}
         cancelLabel={$_("common.cancel")}
-        confirmVariant="secondary"
+        confirmVariant="primary"
         closeOnConfirm={false}
         onConfirm={handleReloadConfirmation}
         onCancel={() => (transientComponentLoadFailure = null)}
@@ -3256,9 +3259,9 @@
       {#if showDraftLimitConfirmStore.value}
         <ConfirmDialog
           open={showDraftLimitConfirmStore.value}
-          title={$_("common.confirm")}
+          title={$_("draft.limit_title")}
           description={$_("draft.limit_reached", { values: { maxDrafts: MAX_DRAFTS } })}
-          confirmLabel={$_("common.ok")}
+          confirmLabel={$_("draft.limit_confirm")}
           cancelLabel={$_("common.cancel")}
           confirmVariant="danger"
           closeOnConfirm={false}
@@ -3407,12 +3410,11 @@
   }
 
   .composer-reference-block {
-    animation: composer-reference-enter var(--motion-base) var(--ease-out);
+    animation: composer-reference-enter var(--motion-enter) var(--ease-enter);
   }
 
   @keyframes composer-reference-enter {
     from {
-      opacity: 0;
       transform: translateY(-8px);
     }
   }
@@ -3466,13 +3468,16 @@
     min-height: 0;
     position: relative;
     z-index: 99;
-    animation: custom-emoji-picker-enter var(--motion-base) ease-out;
+    animation: custom-emoji-picker-enter var(--motion-enter) var(--ease-enter);
   }
 
-  /* 高さをレイアウト計算に使うので、位置は動かさない */
+  /* 高さをレイアウト計算に使うので位置は動かさず、見せる範囲だけを上へ広げる */
   @keyframes custom-emoji-picker-enter {
     from {
-      opacity: 0;
+      clip-path: inset(28px 0 0);
+    }
+    to {
+      clip-path: inset(0);
     }
   }
 </style>

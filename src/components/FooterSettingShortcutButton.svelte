@@ -320,7 +320,6 @@
         border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
-        box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
         z-index: 100001;
     }
 

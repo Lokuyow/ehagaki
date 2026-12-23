@@ -1729,7 +1729,8 @@ test("layers Web Component user, default, and forced colors across updates and r
     expect(result.updatedDefaultUi.buttonPixel).toEqual([251, 243, 236, 255]);
     expect(result.standardColors.accent).not.toBe("#fedcba");
     expect(result.standardColors.base).toBe("");
-    expect(result.standardUi.headerBorder).toBe("rgb(229, 56, 56)");
+    // The standard vermilion frame is mixed 55% into the paper color; a chosen Accent above is used as is.
+    expect(result.standardUi.headerBorder).toMatch(/^color\(srgb 0\.944\d* 0\.571\d* 0\.571\d*\)$/);
     expect(result.standardUi.mascotPixels).toEqual([
         [63, 181, 126, 255], [237, 252, 245, 255],
         [77, 82, 79, 255], [77, 82, 79, 255], [77, 82, 79, 255],

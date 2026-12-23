@@ -85,9 +85,6 @@
 </DialogWrapper>
 <style>
     :global(.notification-dialog .dialog-content) { overflow-anchor: none; }
-    :global(.notification-dialog.dialog[data-state="open"]) { animation: notification-open 250ms ease-out; }
-    @keyframes notification-open { from { opacity: 0; } to { opacity: 1; } }
-    @media (prefers-reduced-motion: reduce) { :global(.notification-dialog.dialog[data-state="open"]) { animation: none; } }
     .notification-viewport { position: relative; width: 100%; min-width: 0; }
     .hidden { visibility: hidden; }
     .notification-opening-placeholder { position: absolute; inset: 0; min-height: 420px; overflow: hidden; pointer-events: none; }

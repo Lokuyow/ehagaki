@@ -68,12 +68,11 @@
         color: var(--balloon-color);
         margin: auto 0 auto 8px;
         transform-origin: left center;
-        animation: balloon-enter var(--motion-slow) var(--ease-spring);
+        animation: balloon-enter var(--motion-base) var(--ease-spring);
     }
     @keyframes balloon-enter {
         from {
-            opacity: 0;
-            transform: translateX(-6px) scale(0.7);
+            transform: translateX(-6px) scale(0.8);
         }
     }
     .balloon-message-wrapper.flavor .balloon-message {

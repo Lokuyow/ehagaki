@@ -286,7 +286,6 @@
         border: 1px solid var(--border-soft);
         border-radius: var(--radius);
         padding: 8px;
-        box-shadow: 0 12px 28px rgb(0 0 0 / 0.16);
     }
 
     :global(.post-history-date-picker-calendar) {

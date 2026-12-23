@@ -251,9 +251,13 @@
         }
     }
 
-    /* はがきの郵便番号枠。押せないときも枠は薄くせず、中のアイコンだけを薄くする */
+    /*
+     * はがきの郵便番号枠。書き込み部分より目立たないよう、既定の朱色は印刷された罫線くらいの薄さにし、
+     * 触れたときだけ本来の色にする。利用者や埋め込み元が選んだ Accent は、そのままの色で出す。
+     * 押せないときも枠は変えず、中のアイコンだけを薄くする
+     */
     .header {
-        border: 2px solid var(--accent-color-custom, var(--hagaki));
+        border: 1px solid var(--accent-color-custom, color-mix(in srgb, var(--hagaki) 55%, var(--surface-editor)));
 
         &:disabled {
             opacity: 1;
@@ -271,15 +275,8 @@
         }
 
         @media (hover: hover) and (pointer: fine) {
-            :global(:root.light) &,
-            :global(:host(.light)) & {
-                &:hover:not(:disabled) {
-                    border-color: color-mix(
-                        in srgb,
-                        var(--accent-color-custom, var(--hagaki)),
-                        black 3%
-                    );
-                }
+            &:hover:not(:disabled) {
+                border-color: var(--accent-color-custom, var(--hagaki));
             }
         }
 

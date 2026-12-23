@@ -74,8 +74,8 @@
                 </p>
                 {#if error}<p id={`${inputId}-error`} role="alert">{$_(`uploadedMedia.registration.errors.${error}`)}</p>{/if}
                 <div class="actions">
-                    <Button type="submit" disabled={!valid || busy}>{$_(busy ? "uploadedMedia.registration.submitting" : "uploadedMedia.registration.submit")}</Button>
                     <Button onClick={cancel}>{$_("common.cancel")}</Button>
+                    <Button type="submit" variant="primary" disabled={!valid || busy}>{$_(busy ? "uploadedMedia.registration.submitting" : "uploadedMedia.registration.submit")}</Button>
                 </div>
             </form>
         {/if}
@@ -89,5 +89,5 @@
     .target { font-weight: bold; }
     input { box-sizing: border-box; width: 100%; min-width: 0; padding: 8px; min-height: 44px; font: inherit;
         color: var(--text); background: var(--dialog-bg); border: 1px solid var(--border); border-radius: var(--radius); }
-    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 </style>

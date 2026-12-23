@@ -1286,12 +1286,11 @@
     }
     /* 一覧から中へ進んだことが分かるよう、カテゴリの中身を右から出す */
     .category-page > :global(*) {
-        animation: settings-category-enter var(--motion-base) var(--ease-out);
+        animation: settings-category-enter var(--motion-enter) var(--ease-enter);
     }
     @keyframes settings-category-enter {
         from {
-            opacity: 0;
-            transform: translateX(16px);
+            transform: translateX(20px);
         }
     }
     .footer-shortcut-slots {

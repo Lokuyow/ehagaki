@@ -403,47 +403,67 @@
     }
 
     /*
-     * 開くときの動き。中央の置き方は translate が決めるので、ずらす動きには transform を使う。
-     * 画面を埋めるパネル（履歴・通知）は中身の位置を動かさず、それぞれのフェードだけにする
+     * 開くときの動き。待たされたように見えないよう、面は 1 コマ目から不透明で出し、位置だけを動かす。
+     * 中央の置き方は translate が決めるので、ずらす動きには transform を使う。
+     * 閉じるときは動きを付けず、すぐに消す
      */
     :global(.dialog-overlay[data-state="open"]) {
-        animation: dialog-overlay-enter var(--motion-base) ease-out;
+        animation: dialog-overlay-enter var(--motion-enter) ease-out;
     }
 
     :global(.dialog[data-state="open"]) {
-        animation: dialog-enter var(--motion-base) var(--ease-out);
+        animation: dialog-enter var(--motion-enter) var(--ease-enter);
     }
 
-    /* フッターから紙を引き出すように、下から上へ出す */
+    /* フッターの上端から紙を引き出すように出す。フッターに重なる分は切り取る */
     :global(.dialog.dialog-fit-content[data-state="open"]) {
-        animation: dialog-sheet-enter var(--motion-slow) var(--ease-out);
+        animation: dialog-sheet-enter var(--motion-enter) var(--ease-enter);
+    }
+
+    /* 画面を埋めるパネルは、開く途中に中身の位置を測るので動かさず、見せる範囲だけを上へ広げる */
+    :global(.dialog.post-history-dialog[data-state="open"]),
+    :global(.dialog.notification-dialog[data-state="open"]) {
+        animation: dialog-panel-enter var(--motion-enter) var(--ease-enter);
     }
 
     @media (prefers-reduced-motion: reduce) {
         :global(.dialog-overlay[data-state="open"]),
         :global(.dialog[data-state="open"]),
-        :global(.dialog.dialog-fit-content[data-state="open"]) {
+        :global(.dialog.dialog-fit-content[data-state="open"]),
+        :global(.dialog.post-history-dialog[data-state="open"]),
+        :global(.dialog.notification-dialog[data-state="open"]) {
             animation: none;
         }
     }
 
     @keyframes dialog-overlay-enter {
         from {
-            opacity: 0;
+            opacity: 0.5;
         }
     }
 
     @keyframes dialog-enter {
         from {
-            opacity: 0;
-            transform: translateY(14px);
+            transform: translateY(16px);
         }
     }
 
     @keyframes dialog-sheet-enter {
         from {
-            opacity: 0;
-            transform: translateY(32px);
+            transform: translateY(28px);
+            clip-path: inset(0 0 28px);
+        }
+        to {
+            clip-path: inset(0);
+        }
+    }
+
+    @keyframes dialog-panel-enter {
+        from {
+            clip-path: inset(48px 0 0);
+        }
+        to {
+            clip-path: inset(0);
         }
     }
 

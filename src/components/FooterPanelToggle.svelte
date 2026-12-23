@@ -46,6 +46,11 @@
     }: Props = $props();
 
     let ref = $state<HTMLElement | null>(null);
+    // 一度開いてから閉じたときだけ、元のアイコンを逆回転で戻す（最初の表示では動かさない）
+    let hasOpened = $state(false);
+    $effect(() => {
+        if (pressed) hasOpened = true;
+    });
 </script>
 
 <Toggle.Root
@@ -62,7 +67,7 @@
             {shape}
             contentLayout={pressed ? "icon" : contentLayout}
             {ariaLabel}
-            className={`${className} footer-panel-toggle`.trim()}
+            className={`${className} footer-panel-toggle ${hasOpened && !pressed ? "panel-closed" : ""}`.trim()}
         >
             {#if keepContentMounted}
                 <span class="footer-panel-toggle-content" hidden={pressed}>
@@ -88,8 +93,18 @@
 
     @keyframes footer-panel-close-icon-enter {
         from {
-            opacity: 0;
             transform: rotate(-90deg);
+        }
+    }
+
+    /* 開くときの × と逆向きに回して、閉じたことを返す。アバターは絵が傾くので動かさない */
+    :global(.footer-panel-toggle.panel-closed > .svg-icon) {
+        animation: footer-panel-icon-return var(--motion-base) var(--ease-out);
+    }
+
+    @keyframes footer-panel-icon-return {
+        from {
+            transform: rotate(90deg);
         }
     }
 

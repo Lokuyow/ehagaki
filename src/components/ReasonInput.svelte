@@ -66,7 +66,7 @@
         transition: translate var(--keyboard-follow-duration)
             var(--keyboard-follow-easing);
         /* 手前のボタンバー（z-index: 98）の後ろからせり出す */
-        animation: reason-input-enter var(--motion-base) var(--ease-out);
+        animation: reason-input-enter var(--motion-enter) var(--ease-enter);
     }
 
     @keyframes reason-input-enter {

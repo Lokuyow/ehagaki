@@ -18,6 +18,8 @@
         onResetPostContent: () => void;
         onShowDraftList: () => void;
         onChooseTarget?: () => void;
+        /** ボタンに触れた時点で、開く画面の読み込みを始める */
+        onPreloadDialog?: (dialog: "draft-list" | "composer-target") => void;
         canResetPostContent?: boolean;
         balloonMessage?: BalloonMessageType | null;
         compactMessage?: BalloonMessageType | null;
@@ -31,6 +33,7 @@
         onResetPostContent,
         onShowDraftList,
         onChooseTarget = () => undefined,
+        onPreloadDialog = undefined,
         canResetPostContent = undefined,
         balloonMessage = null,
         compactMessage = null,
@@ -242,6 +245,8 @@
                                 shape="square"
                                 contentLayout="icon"
                                 className="draft-list-button"
+                                onmouseenter={() => onPreloadDialog?.("draft-list")}
+                                onpointerdowncapture={() => onPreloadDialog?.("draft-list")}
                                 onClick={(e) => {
                                     onShowDraftList();
                                     if (typeof tooltipOnclick === "function") {
@@ -272,6 +277,8 @@
                                 shape="square"
                                 contentLayout="icon"
                                 className="choose-target-button"
+                                onmouseenter={() => onPreloadDialog?.("composer-target")}
+                                onpointerdowncapture={() => onPreloadDialog?.("composer-target")}
                                 disabled={postStatus.sending || isUploading}
                                 onClick={(e) => {
                                     onChooseTarget();
@@ -430,12 +437,11 @@
         font-size: 1rem;
         line-height: 1.2;
         border: 1px solid var(--compact-message-border);
-        animation: compact-message-enter var(--motion-base) var(--ease-out);
+        animation: compact-message-enter var(--motion-enter) var(--ease-enter);
     }
 
     @keyframes compact-message-enter {
         from {
-            opacity: 0;
             transform: translateX(-8px);
         }
     }

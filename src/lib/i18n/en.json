@@ -65,7 +65,8 @@
     "retry": "Retry",
     "delete": "Delete from this server",
     "deleting": "Deleting…",
-    "confirmDescription": "Delete this media from this server? Posts and copies on other servers will remain.",
+    "confirmDescription": "Posts and copies on other servers will remain.",
+    "confirmTitle": "Delete media from this server",
     "deleted": "Deleted from this server.",
     "cacheCleanupFailed": "Deleted from this server, but local image cache cleanup failed.",
     "skipped": "Unsupported or unknown media types: {excluded} records. Records with invalid data: {invalid}.",
@@ -225,6 +226,7 @@
     "back": "Back"
   },
   "common": {
+    "confirm": "Confirm",
     "ok": "OK",
     "cancel": "Cancel",
     "copySuccess": "Copied",
@@ -422,7 +424,7 @@
   },
   "logoutDialog": {
     "last_account_reset_confirmation": "Log out of all accounts",
-    "last_account_reset_warning": "Logging out of all accounts deletes authentication data, account data, profiles, relays, emojis, drafts, shared media, and related image caches saved by eHagaki.",
+    "last_account_reset_warning": "This deletes authentication data, account data, profiles, relays, emojis, drafts, shared media, and related image caches saved by eHagaki.",
     "last_account_reset_error": "Failed to delete saved data. Please try again later.",
     "logout": "Logout",
     "cancel": "Cancel"
@@ -952,8 +954,9 @@
     "nip96MediaAvailabilityUnverified": "The media could not be verified as available",
     "content_warning_reason_label": "Content Warning reason",
     "content_warning_reason_placeholder": "Sensitive content: Enter reason...",
-    "warning": "Warning",
-    "secret_key_detected": "Your post contains a private key. Are you sure you want to post it?"
+    "secret_key_detected": "If you post it, anyone who sees this private key can take full control of the account.",
+    "secret_key_title": "Your post contains a private key",
+    "secret_key_post": "Post anyway"
   },
   "imageContextMenu": {
     "delete": "Delete",
@@ -1050,7 +1053,9 @@
     "unpin": "Unpin draft",
     "save": "Save draft",
     "saved": "Draft saved",
-    "limit_reached": "You have reached the draft limit ({maxDrafts}). Delete the oldest draft and save?",
+    "limit_reached": "You have reached the draft limit ({maxDrafts}). A deleted draft cannot be restored.",
+    "limit_title": "Delete the oldest draft and save",
+    "limit_confirm": "Delete and save",
     "replace_save_failed": "Could not save the draft. Please try again.",
     "load_failed": "Could not load drafts.",
     "retry_load": "Try again",

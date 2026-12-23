@@ -366,7 +366,7 @@ describe('ConfirmDialog', () => {
         expect(screen.queryByText('テストメッセージ')).toBeFalsy();
     });
 
-    it('titleがスクリーンリーダー用に設定される', () => {
+    it('titleは本文より前に見出しとして表示される', () => {
         render(ConfirmDialog, {
             props: {
                 open: true,
@@ -376,10 +376,19 @@ describe('ConfirmDialog', () => {
             }
         });
 
-        // titleはvisually-hiddenクラスで隠されているがDOMには存在
-        const title = screen.getByText('カスタムタイトル');
-        expect(title).toBeTruthy();
-        expect(title.classList.contains('visually-hidden')).toBe(true);
+        const title = screen.getByRole('heading', { name: 'カスタムタイトル' });
+        expect(title.classList.contains('visually-hidden')).toBe(false);
+        const message = document.querySelector('.confirm-dialog-message')!;
+        expect(title.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('決定ボタンはキャンセルの後（右側）に置かれる', () => {
+        render(ConfirmDialog, {
+            props: { open: true, description: 'テストメッセージ', confirmLabel: '削除', onConfirm: mockOnConfirm }
+        });
+
+        expect(screen.getAllByRole('button').map((button) => button.textContent?.trim()))
+            .toEqual(['キャンセル', '削除']);
     });
 
     it('titleが指定されない場合、デフォルトで"common.confirm"が使用される', () => {
@@ -393,7 +402,7 @@ describe('ConfirmDialog', () => {
 
         // デフォルトのタイトル"確認"が使用される
         const title = screen.getByText('確認');
-        expect(title).toBeTruthy();
+        expect(title.classList.contains('visually-hidden')).toBe(true);
     });
 
     it('キーボードで開いて閉じると、開いたボタンへ一度だけ戻る', async () => {

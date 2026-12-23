@@ -297,14 +297,13 @@
     .site-icon {
         width: 38px;
         height: 38px;
-        animation: welcome-stamp-enter 420ms var(--ease-spring);
+        animation: welcome-stamp-enter 240ms var(--ease-spring);
     }
 
     /* 見出しの切手を、はがきに貼るように置く */
     @keyframes welcome-stamp-enter {
         from {
-            opacity: 0;
-            transform: scale(1.7) rotate(-16deg);
+            transform: scale(1.5) rotate(-16deg);
         }
     }
 
@@ -366,12 +365,11 @@
     }
 
     .step-panel > :global(*) {
-        animation: welcome-step-enter var(--motion-slow) var(--ease-out);
+        animation: welcome-step-enter var(--motion-enter) var(--ease-enter);
     }
 
     @keyframes welcome-step-enter {
         from {
-            opacity: 0;
             transform: translateX(var(--welcome-step-from, 0));
         }
     }

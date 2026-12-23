@@ -465,6 +465,9 @@
             </label>
         </div>
         <div class="form-actions">
+            <Button variant="default" shape="rounded" onClick={cancelEdit}>
+                {$_("postComponent.cancel") || "キャンセル"}
+            </Button>
             <Button
                 variant="primary"
                 shape="rounded"
@@ -472,9 +475,6 @@
                 disabled={!form.serverUrl.trim()}
             >
                 {$_("settingsDialog.uploadDestinationSave") || "保存"}
-            </Button>
-            <Button variant="default" shape="rounded" onClick={cancelEdit}>
-                {$_("postComponent.cancel") || "キャンセル"}
             </Button>
         </div>
     </div>
@@ -915,7 +915,6 @@
         border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
-        box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
         z-index: 100002;
     }
 
@@ -992,6 +991,10 @@
         align-items: center;
         flex-wrap: wrap;
         gap: 6px;
+    }
+
+    .form-actions {
+        justify-content: flex-end;
     }
 
     .destination-actions {

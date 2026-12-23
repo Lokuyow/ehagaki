@@ -376,10 +376,11 @@
 
 {#key uiEpoch}
 <ConfirmDialog open={!!pending} onOpenChange={(open) => { if (!open) cancelConfirm(); }}
-    title={$_("uploadedMedia.delete")} description={$_("uploadedMedia.confirmDescription")}
+    title={$_("uploadedMedia.confirmTitle")} description={$_("uploadedMedia.confirmDescription")}
     confirmLabel={$_("uploadedMedia.delete")} onConfirm={confirmDelete} onCancel={cancelConfirm}
     preventCloseWhileConfirming showConfirmSpinner closeOnConfirm={false}>
     {#if pending}
+        <p>{$_("uploadedMedia.confirmDescription")}</p>
         <p>{$_(`uploadedMedia.${pending.kind}`)}</p>
         <p class="server-url">{pendingEndpoint ?? pending.serverUrl}</p>
         {#if pending.deleteId}<p class="server-url">{pending.deleteId.sha256}</p>{/if}

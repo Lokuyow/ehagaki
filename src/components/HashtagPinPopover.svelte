@@ -177,9 +177,8 @@
         gap: 2px;
         padding: 2px;
         border: 1px solid var(--border);
-        border-radius: 20px;
+        border-radius: var(--radius);
         background: var(--bg-input);
-        box-shadow: 0 2px 6px rgb(0 0 0 / 0.2);
     }
 
     .hashtag-action-button {
@@ -190,7 +189,7 @@
         height: 36px;
         padding: 0;
         border: none;
-        border-radius: 50%;
+        border-radius: var(--radius);
         background: transparent;
         cursor: pointer;
         touch-action: manipulation;

@@ -30,13 +30,19 @@
   --main-content-top-spacing: 6px;
   --composer-bottom-reserved-height: 116px;
 
-  /* 角の丸み: 角ばった見た目にそろえるため、UI の角はこの値だけを使う（円形のアバターとボタンは例外） */
+  /* 角の丸み: 角ばった見た目にそろえるため、UI の角はこの値だけを使う（投稿や通知に出る人のアバターなど、円形のものは例外） */
   --radius: 4px;
 
-  /* 動きの共通値。prefers-reduced-motion では下の @media で 0ms になる */
+  /*
+   * 動きの共通値。prefers-reduced-motion では下の @media で 0ms になる。
+   * --motion-enter は画面や面を出すときの値。1 コマ目から不透明で読める状態にし、位置だけを短く動かす。
+   * 押した手応え（ボタンやアイコンの動き）は --motion-base で、画面の表示を待たせずに同時に進める
+   */
+  --motion-enter: 100ms;
   --motion-fast: 120ms;
   --motion-base: 200ms;
   --motion-slow: 320ms;
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
@@ -210,6 +216,7 @@
 @media (prefers-reduced-motion: reduce) {
   :root,
   :host {
+    --motion-enter: 0ms;
     --motion-fast: 0ms;
     --motion-base: 0ms;
     --motion-slow: 0ms;

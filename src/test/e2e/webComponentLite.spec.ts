@@ -1964,7 +1964,7 @@ test("Lite asks for confirmation before handing content with a secret key to the
     await editor.click();
     await editor.press("Control+Enter");
     await expect(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: "Post", exact: true }).or(dialog.getByRole("button", { name: "投稿", exact: true })).click();
+    await dialog.getByRole("button", { name: "Post anyway", exact: true }).or(dialog.getByRole("button", { name: "このまま投稿", exact: true })).click();
     await expect(dialog).not.toBeVisible();
     await expect.poll(submitted).toEqual([secretText]);
 });

@@ -24,6 +24,8 @@
         profilePending?: boolean;
         swNeedRefresh: boolean;
         onPreloadPostHistoryDialog?: () => void;
+        /** ボタンに触れた時点で、開く画面の読み込みを始める */
+        onPreloadDialog?: (dialog: "login" | "settings") => void;
         /*
          * フッター上パネルの開閉状態（フッターのトグル表示に使う）と、各ボタンの押下。
          * onToggle の open は押下後に望む状態、trigger はボタン要素。
@@ -47,6 +49,7 @@
         profilePending = false,
         swNeedRefresh,
         onPreloadPostHistoryDialog = undefined,
+        onPreloadDialog = undefined,
         loginOpen = false,
         profileOpen = false,
         postHistoryOpen = false,
@@ -143,7 +146,7 @@
     {#if isSwitchingAccount}
         <Button
             variant="default"
-            shape="circle"
+            shape="rounded"
             className="profile-display loading"
             disabled={true}
             aria-busy="true"
@@ -159,7 +162,7 @@
         <FooterPanelToggle
             pressed={profileOpen}
             onToggle={onToggleProfile}
-            shape="circle"
+            shape="rounded"
             className="profile-display loading"
             ariaLabel={$_("profileDialog.title")}
         >
@@ -173,7 +176,7 @@
         <FooterPanelToggle
             pressed={profileOpen}
             onToggle={onToggleProfile}
-            shape="circle"
+            shape="rounded"
             className="profile-display loading"
             ariaLabel={profileLabel}
         >
@@ -188,7 +191,7 @@
         <FooterPanelToggle
             pressed={profileOpen}
             onToggle={onToggleProfile}
-            shape="circle"
+            shape="rounded"
             className="profile-display"
             ariaLabel={profileLabel}
             keepContentMounted={true}
@@ -212,6 +215,8 @@
         <FooterPanelToggle
             pressed={loginOpen}
             onToggle={onToggleLogin}
+            onmouseenter={() => onPreloadDialog?.("login")}
+            onpointerdown={() => onPreloadDialog?.("login")}
             className="login-btn"
             variant="primary"
             shape="rounded"
@@ -260,6 +265,8 @@
     <FooterPanelToggle
         pressed={settingsOpen}
         onToggle={onToggleSettings}
+        onmouseenter={() => onPreloadDialog?.("settings")}
+        onpointerdown={() => onPreloadDialog?.("settings")}
         shape="rounded"
         contentLayout="icon"
         className="settings-btn {swNeedRefresh ? 'has-update' : ''}"
@@ -346,7 +353,7 @@
         animation: footer-panel-indicator-enter var(--motion-base) var(--ease-out);
     }
     @keyframes footer-panel-indicator-enter {
-        from { transform: scaleX(0); }
+        from { transform: scaleX(0.3); }
     }
     .settings-icon,
     .post-history-icon,
@@ -461,6 +468,7 @@
     :global(button.profile-display.default) {
         position: relative;
         flex: 0 0 auto;
+        padding: 0;
         z-index: 10;
 
         @media (hover: hover) and (pointer: fine) {
@@ -480,7 +488,7 @@
         width: 16px;
         height: 16px;
         border: 1px solid var(--dialog-bg);
-        border-radius: 50%;
+        border-radius: var(--radius);
         background: var(--dialog-bg);
         color: var(--text);
         pointer-events: none;
@@ -499,9 +507,10 @@
         height: 100%;
     }
 
+    /* 隣のボタンと同じ形にそろえる */
     :global(.profile-picture),
     :global(.profile-picture-image) {
-        border-radius: 50%;
+        border-radius: var(--radius);
     }
 
     :global(.profile-picture) {

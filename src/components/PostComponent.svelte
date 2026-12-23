@@ -1838,9 +1838,9 @@
      posting path stays out of the Host-owned module graph. -->
 <ConfirmDialog
   open={isHostOwnedLiteBuild ? pendingHostOwnedSecretKeySubmit !== null : showSecretKeyDialog}
-  title={$_("postComponent.warning")}
+  title={$_("postComponent.secret_key_title")}
   description={$_("postComponent.secret_key_detected")}
-  confirmLabel={$_("postComponent.post")}
+  confirmLabel={$_("postComponent.secret_key_post")}
   cancelLabel={$_("postComponent.cancel")}
   confirmVariant="danger"
   onConfirm={isHostOwnedLiteBuild ? confirmHostOwnedSecretKeySubmit : confirmSendWithSecretKey}
@@ -2150,7 +2150,7 @@
       height: 0;
       pointer-events: none;
       opacity: 0.6;
-      animation: editor-placeholder-enter var(--motion-slow) var(--ease-out);
+      animation: editor-placeholder-enter var(--motion-enter) ease-out;
     }
 
     :global(.toolbar-caret) {

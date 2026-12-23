@@ -834,7 +834,6 @@
         color: var(--text, #000);
         border: 1px solid var(--border, #ccc);
         border-radius: var(--radius);
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
         padding: 6px;
         min-width: 172px;
         max-inline-size: min(
@@ -918,11 +917,11 @@
     }
 
     :global(.keyboard-more-menu-content[data-state="open"]) {
-        animation: keyboard-more-menu-in 150ms ease-out;
+        animation: keyboard-more-menu-in var(--motion-enter) var(--ease-enter);
     }
 
     :global(.keyboard-more-menu-content[data-state="closed"]) {
-        animation: keyboard-more-menu-out 100ms ease-in;
+        animation: keyboard-more-menu-out 60ms ease-in;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -934,11 +933,9 @@
 
     @keyframes keyboard-more-menu-in {
         from {
-            opacity: 0;
-            translate: 0 4px;
+            translate: 0 8px;
         }
         to {
-            opacity: 1;
             translate: 0 0;
         }
     }

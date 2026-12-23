@@ -28,7 +28,6 @@
         padding: 32px 16px;
         color: var(--text-light);
         text-align: center;
-        animation: empty-stamp-enter var(--motion-slow) var(--ease-out);
     }
 
     .empty-stamp-frame {
@@ -39,12 +38,12 @@
         width: 64px;
         height: 72px;
         border: 2px dashed var(--border);
+        animation: empty-stamp-enter var(--motion-base) var(--ease-spring);
     }
 
     @keyframes empty-stamp-enter {
         from {
-            opacity: 0;
-            transform: translateY(6px);
+            transform: scale(1.12) rotate(-4deg);
         }
     }
 </style>
