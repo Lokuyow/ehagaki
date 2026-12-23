@@ -1,0 +1,1 @@
+import{t as e}from"./purify.es-bridge-CYDWsfyk.js";function t(t){return e.sanitize(t,{ALLOWED_TAGS:[],ALLOWED_ATTR:[]})}export{t};

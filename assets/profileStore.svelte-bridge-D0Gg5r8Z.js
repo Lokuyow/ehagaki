@@ -1,0 +1,1 @@
+import{bt as e,ot as t,vt as n,yt as r}from"./vendor-svelte-bridge-DCirXi5w.js";var i=e(n({name:``,displayName:``,picture:``,npub:``,nprofile:``})),a=e(!1),o=e(!1),s={get value(){return t(i)},set:e=>{r(i,e,!0)}},c={get value(){return t(a)},set:e=>{r(a,e,!0)}},l={get value(){return t(o)},set:e=>{r(o,e,!0)}};export{s as n,c as r,l as t};

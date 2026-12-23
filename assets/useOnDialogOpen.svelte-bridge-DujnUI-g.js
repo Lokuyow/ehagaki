@@ -1,0 +1,1 @@
+import{J as e,Nt as t,R as n,X as r,ct as i,dt as a,mt as o}from"./vendor-svelte-bridge-DCirXi5w.js";var s=r(`<span class="icon-tile svelte-lnxowv" aria-hidden="true"><!></span>`);function c(r,i){var a=s(),c=o(a);n(c,()=>i.children),t(a),e(r,a)}function l(e,t){let n=!1;a(()=>{let r=e();r&&!n&&i(t),n=r})}export{c as n,l as t};

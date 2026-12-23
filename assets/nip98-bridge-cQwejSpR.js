@@ -1,1 +1,0 @@
-export{W as getToken}from"./vendor-nostr-bridge-Bmi2TLYN.js";

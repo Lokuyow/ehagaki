@@ -1,0 +1,1 @@
+function e(e){let t=null;return{rememberPressedTarget(e){t=e.composedPath()[0]??null},ignoreTriggerPress(n){t instanceof Node&&e()?.contains(t)&&n.preventDefault()}}}export{e as t};
