@@ -60,13 +60,34 @@ describe("footerSettingShortcutsStore", () => {
         vi.resetModules();
     });
 
+    it("leaves defaults unsaved until the user changes a slot", async () => {
+        const { footerSettingShortcutsStore: store } = await import("../../stores/footerSettingShortcutsStore.svelte");
+        const defaults = { left: "image-quality", right: "notifications" };
+
+        expect(store.value).toEqual(defaults);
+        expect(localStorage.getItem("footerSettingShortcuts")).toBeNull();
+        store.reload();
+        expect(store.value).toEqual(defaults);
+        expect(localStorage.getItem("footerSettingShortcuts")).toBeNull();
+
+        store.set({ ...store.value, left: null });
+        expect(localStorage.getItem("footerSettingShortcuts")).toBe('{"version":1,"left":null,"right":"notifications"}');
+        store.reload();
+        expect(store.value).toEqual({ left: null, right: "notifications" });
+    });
+
+    it("repairs a stored legacy value on startup", async () => {
+        localStorage.setItem("footerSettingShortcuts", '{"left":"language","right":null}');
+        await import("../../stores/footerSettingShortcutsStore.svelte");
+        expect(localStorage.getItem("footerSettingShortcuts")).toBe('{"version":1,"left":"language","right":"notifications"}');
+    });
+
     it("persists user changes, reloads canonical values, and does not delegate during reload repair", async () => {
         const { embedStorageService } = await import("../../lib/embedStorageService");
         const persist = vi.spyOn(embedStorageService, "persistLocalStorageKeys");
         const { footerSettingShortcutsStore } = await import("../../stores/footerSettingShortcutsStore.svelte");
 
         expect(footerSettingShortcutsStore.value).toEqual({ left: "image-quality", right: "notifications" });
-        expect(localStorage.getItem("footerSettingShortcuts")).toBe('{"version":1,"left":"image-quality","right":"notifications"}');
         footerSettingShortcutsStore.set({ left: "reply-notification", right: "language" });
         expect(localStorage.getItem("footerSettingShortcuts")).toBe('{"version":1,"left":"reply-notification","right":"language"}');
         expect(persist).toHaveBeenCalledWith(["footerSettingShortcuts"]);

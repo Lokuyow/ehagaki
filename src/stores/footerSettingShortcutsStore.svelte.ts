@@ -15,8 +15,9 @@ let notificationsSelected = $derived(selected.left === 'notifications' || select
 
 function repairStoredValue(): void {
     const raw = appStorage.getItem(storageKey);
-    const normalized = parseFooterSettingShortcuts(raw);
-    const canonical = serializeFooterSettingShortcuts(normalized);
+    // 未設定のまま残し、初期値と本人が選んだ値を区別できるようにする。
+    if (raw === null) return;
+    const canonical = serializeFooterSettingShortcuts(parseFooterSettingShortcuts(raw));
     if (raw !== canonical) appStorage.setItem(storageKey, canonical);
 }
 
@@ -36,10 +37,8 @@ export const footerSettingShortcutsStore = {
         embedStorageService.persistLocalStorageKeys([storageKey]);
     },
     reload(): void {
-        const raw = appStorage.getItem(storageKey);
-        selected = parseFooterSettingShortcuts(raw);
-        const canonical = serializeFooterSettingShortcuts(selected);
-        if (raw !== canonical) appStorage.setItem(storageKey, canonical);
+        selected = parseFooterSettingShortcuts(appStorage.getItem(storageKey));
+        repairStoredValue();
     },
 };
 
