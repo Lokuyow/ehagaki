@@ -733,6 +733,8 @@ test.describe("composer target dialog fixture", () => {
                 actions: toRect(actions),
                 button: toRect(button),
                 quote: toRect(actions.querySelector("button[aria-label='引用']")!),
+                iconWidth: button.querySelector(".svg-icon")!.getBoundingClientRect().width,
+                reactionIconWidth: actions.querySelector(".reaction-compose-icon")!.getBoundingClientRect().width,
                 background: getComputedStyle(button).backgroundColor,
                 cardBackground: getComputedStyle(card).backgroundColor,
             };
@@ -740,6 +742,8 @@ test.describe("composer target dialog fixture", () => {
         // It takes the reply button's place, before the quote button.
         expect(channelGeometry.button.left).toBeGreaterThanOrEqual(channelGeometry.actions.left);
         expect(channelGeometry.button.right).toBeLessThanOrEqual(channelGeometry.quote.left);
+        await expect(channelButton.locator('.post-icon')).toHaveCSS('mask-image', /forum_24dp.*FILL0.*\.svg/);
+        expect(channelGeometry.iconWidth).toBe(channelGeometry.reactionIconWidth);
         expect(channelGeometry.background).toBe(channelGeometry.cardBackground);
 
         if (testInfo.project.name === "desktop-chromium") {

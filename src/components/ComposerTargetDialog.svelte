@@ -1753,9 +1753,12 @@
 <style>
     .profile-loading { margin: 0; color: var(--text-muted); font-size: 0.85rem; }
 
-    :global(.post-preview-footer .composer-target-mention-icon.svg-icon) {
+    :global(.post-preview-footer :is(.composer-target-mention-icon, .post-icon).svg-icon) {
         width: var(--post-history-preview-action-icon-size);
         height: var(--post-history-preview-action-icon-size);
+    }
+
+    :global(.post-preview-footer .composer-target-mention-icon.svg-icon) {
         mask-image: url("/icons/alternate_email_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
     .xmark-icon {
@@ -2089,7 +2092,6 @@
     }
 
     :global(.target-preview .post-icon) {
-        --icon-size: 20px;
         mask-image: url("/icons/forum_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
