@@ -202,20 +202,24 @@ describe('HeaderComponent', () => {
         expect(onResetPostContent).not.toHaveBeenCalled();
     });
 
-    it('iframe ではアップロード中にきってんを押しても何もしない', async () => {
+    it.each([
+        ['送信準備中', (busy: boolean) => { editorState.isSubmitPending = busy; }],
+        ['送信中', (busy: boolean) => { editorState.postStatus.sending = busy; }],
+        ['アップロード中', (busy: boolean) => { editorState.isUploading = busy; }],
+    ])('iframe では%sにきってんを押しても何もしない', async (_label, setBusy) => {
         const reload = vi.fn();
         configureAppRuntimeEnvironment({
             runtimeKind: 'iframe',
             window: { location: { reload } } as unknown as Window,
         });
-        editorState.isUploading = true;
+        setBusy(true);
         try {
             render(HeaderComponent, {
                 props: { onResetPostContent: vi.fn(), onShowDraftList: vi.fn(), showFlavorText: false },
             });
             await fireEvent.click(screen.getByRole('button', { name: 'ehagaki' }));
         } finally {
-            editorState.isUploading = false;
+            setBusy(false);
         }
         expect(reload).not.toHaveBeenCalled();
     });

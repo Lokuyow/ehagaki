@@ -54,7 +54,7 @@
     // Navigating the iframe elsewhere would drop parentOrigin and with it the
     // parent client session, so start over by reloading the embed URL instead.
     function handleIframeMascotClick(): void {
-        if (postStatus.sending || isUploading) return;
+        if (editorState.isSubmitPending || postStatus.sending || isUploading) return;
         runtimeEnvironment.window?.location.reload();
     }
 
