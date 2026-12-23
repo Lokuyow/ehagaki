@@ -1,11 +1,13 @@
 <svelte:options css="injected" />
 
 <script lang="ts">
+    import { onDestroy } from "svelte";
     import { npubEncode } from "nostr-tools/nip19";
     import type { LoginResult, LoginSession } from "keytten-core/loginSession";
     import { errorMessage, type Messages } from "../i18n";
     import { afterPaint } from "./afterPaint";
     import type { LockedAccount } from "./dialogTypes";
+    import { focusFirst } from "./focusFirst";
     import Icon from "./Icon.svelte";
 
     interface Props {
@@ -21,6 +23,8 @@
     let password = $state("");
     let error = $state<string | null>(null);
     let busy = $state(false);
+    let left = false;
+    onDestroy(() => { left = true; });
 
     let npub = $derived(npubEncode(locked.pubkey));
     let shortNpub = $derived(`${npub.slice(0, 12)}…${npub.slice(-6)}`);
@@ -35,6 +39,8 @@
         try {
             // Decrypting blocks the page for a moment; a passkey prompt must follow the click at once.
             if (withPassword) await afterPaint();
+            // Closed or left in the meantime: nothing may start any more.
+            if (left) return;
             const result = withPassword ? await core.unlockWithPassword(password) : await core.unlockWithPasskey();
             if (result.ok) {
                 password = "";
@@ -62,7 +68,6 @@
         <input class="username" type="text" name="username" autocomplete="username" value={npub} readonly tabindex="-1" aria-hidden="true" />
         <label class="field">
             <span>{messages.password}</span>
-            <!-- svelte-ignore a11y_autofocus -->
             <input
                 name="password"
                 type="password"
@@ -70,8 +75,8 @@
                 autocomplete="current-password"
                 aria-invalid={error !== null}
                 aria-describedby={error ? "error" : undefined}
-                disabled={busy}
-                autofocus
+                readonly={busy}
+                {@attach focusFirst}
             />
         </label>
     {/if}

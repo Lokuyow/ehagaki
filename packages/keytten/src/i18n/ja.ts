@@ -2,6 +2,7 @@ export const ja = {
     title: "ログイン",
     /** `{app}` is the client's name. */
     intro: "{app} で使うログイン方法を選んでください",
+    savedKeyNotice: "ほかの方法やアカウントでログインすると、この端末に保存した秘密鍵は消えます。先に nsec の控えがあるか確認してください",
     close: "閉じる",
     back: "戻る",
     restoring: "前回のログインを確認しています…",

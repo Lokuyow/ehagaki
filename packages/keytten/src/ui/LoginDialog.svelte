@@ -12,13 +12,14 @@
 
     let {
         appName, methods, messages, locale, theme, allowPlainStorage,
-        ready, core, nip07, isPasskeySupported, onFinish,
+        ready, core, hasSavedKey, nip07, isPasskeySupported, onFinish,
     }: DialogProps = $props();
 
     let view = $state<"restoring" | "methods" | "nsec" | "unlock">("restoring");
     let locked = $state.raw<LockedAccount | null>(null);
     let nip07Available = $state(false);
     let passkeySupported = $state(false);
+    let savedKeyAtRisk = $state(false);
     let running = $state<KeyttenMethod | null>(null);
     let error = $state<string | null>(null);
 
@@ -36,6 +37,7 @@
             if (!mounted) return;
             passkeySupported = supported;
             locked = waiting;
+            savedKeyAtRisk = hasSavedKey();
             view = waiting ? "unlock" : "methods";
         });
         return () => { mounted = false; };
@@ -107,6 +109,9 @@
             <p role="status">{messages.restoring}</p>
         {:else if view === "methods"}
             <p>{format(messages.intro, { app: appName })}</p>
+            {#if savedKeyAtRisk}
+                <p class="notice">{messages.savedKeyNotice}</p>
+            {/if}
             <MethodList {methods} {messages} {nip07Available} {running} onSelect={select} />
             <p class="error" role="alert">{error ? errorMessage(messages, error) : ""}</p>
         {:else if view === "nsec"}
@@ -204,6 +209,13 @@
 
     p {
         margin: 0;
+    }
+
+    .notice {
+        padding: 8px 12px;
+        font-size: 0.875rem;
+        background: var(--surface-raised);
+        border-inline-start: 3px solid var(--danger);
     }
 
     .icon-button {

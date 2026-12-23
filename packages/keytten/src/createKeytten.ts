@@ -170,6 +170,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 allowPlainStorage: options.allowPlainStorage ?? false,
                 ready,
                 core,
+                hasSavedKey,
                 nip07,
                 isPasskeySupported: () => passkeyUnlock.isSupported(),
                 onFinish: current.finish,
@@ -182,12 +183,18 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         return promise;
     }
 
-    /** The session once the last login is back; throws when signed out. */
-    async function requireSigner() {
+    /** Whether a secret key is saved for the account that is signed in or locked. */
+    function hasSavedKey(): boolean {
+        const pubkey = locked?.pubkey ?? core.session.value.pubkey;
+        const { secretKey, passkeyUnlock: passkeyRecord } = names.storageKeys;
+        return pubkey !== "" && [secretKey(pubkey), passkeyRecord(pubkey)].some((key) => localStorage.getItem(key) !== null);
+    }
+
+    /** Waits for the last login to come back; throws when signed out. */
+    async function requireSession(): Promise<void> {
         await restore();
         if (destroyed) throw new Error("keytten was destroyed");
         if (!core.session.value.isAuthenticated) throw new Error("not_logged_in");
-        return core.createAuthService().getEventSigner();
     }
 
     return {
@@ -196,12 +203,12 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         open,
         close: () => opened?.finish({ ok: false, error: "cancelled" }),
         async getPublicKey() {
-            await restore();
-            if (!core.session.value.isAuthenticated) throw new Error("not_logged_in");
+            await requireSession();
             return core.session.value.pubkey;
         },
         async signEvent(event) {
-            const signer = await requireSigner();
+            await requireSession();
+            const signer = await core.createAuthService().getEventSigner();
             return signer.signEvent(event);
         },
         logout() {

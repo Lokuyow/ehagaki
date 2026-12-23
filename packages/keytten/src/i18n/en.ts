@@ -3,6 +3,7 @@ import type { Messages } from "./ja";
 export const en: Messages = {
     title: "Log in",
     intro: "Choose how to log in to {app}",
+    savedKeyNotice: "Logging in another way or with another account removes the secret key saved on this device. Make sure you have a copy of your nsec first",
     close: "Close",
     back: "Back",
     restoring: "Checking your last login…",

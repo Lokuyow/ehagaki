@@ -1,11 +1,13 @@
 <svelte:options css="injected" />
 
 <script lang="ts">
+    import { onDestroy } from "svelte";
     import type { LoginResult, LoginSession } from "keytten-core/loginSession";
     import { isNip49PasswordLongEnough, NIP49_MIN_PASSWORD_LENGTH } from "keytten-core/nip49";
     import type { SecretKeyStorageMode } from "keytten-core/storedSecretKey";
     import { errorMessage, format, type Messages } from "../i18n";
     import { afterPaint } from "./afterPaint";
+    import { focusFirst } from "./focusFirst";
 
     interface Props {
         core: LoginSession;
@@ -24,6 +26,8 @@
     let chosen = $state<SecretKeyStorageMode | null>(null);
     let error = $state<string | null>(null);
     let busy = $state(false);
+    let left = false;
+    onDestroy(() => { left = true; });
 
     let storage = $derived(chosen ?? (passkeySupported ? "passkey" : "encrypted"));
     let choices = $derived([
@@ -59,6 +63,8 @@
         try {
             // Encrypting blocks the page for a moment; a passkey prompt must follow the click at once.
             if (storage === "encrypted") await afterPaint();
+            // Closed or left in the meantime: nothing may start any more.
+            if (left) return;
             const result = await core.loginWithNsec(nsec, storage, storage === "encrypted" ? password : "");
             if (result.ok) {
                 nsec = password = passwordConfirm = "";
@@ -77,7 +83,6 @@
 <form class="form" novalidate onsubmit={submit}>
     <label class="field">
         <span>{messages.nsecLabel}</span>
-        <!-- svelte-ignore a11y_autofocus -->
         <input
             name="nsec"
             type={inputType}
@@ -87,8 +92,8 @@
             spellcheck="false"
             aria-invalid={nsecError}
             aria-describedby={error ? "error" : undefined}
-            disabled={busy}
-            autofocus
+            readonly={busy}
+            {@attach focusFirst}
         />
     </label>
 
@@ -116,11 +121,11 @@
     {#if storage === "encrypted"}
         <label class="field">
             <span>{format(messages.passwordNew, { min: NIP49_MIN_PASSWORD_LENGTH })}</span>
-            <input name="new-password" type={inputType} bind:value={password} autocomplete="new-password" disabled={busy} />
+            <input name="new-password" type={inputType} bind:value={password} autocomplete="new-password" readonly={busy} />
         </label>
         <label class="field">
             <span>{messages.passwordConfirm}</span>
-            <input name="confirm-password" type={inputType} bind:value={passwordConfirm} autocomplete="new-password" disabled={busy} />
+            <input name="confirm-password" type={inputType} bind:value={passwordConfirm} autocomplete="new-password" readonly={busy} />
         </label>
     {/if}
 

@@ -120,9 +120,12 @@ test("an nsec saved with a password unlocks after a reload @android-chrome", asy
 
     await reload(page, "locked");
     dialog = await openDialog(page);
+    await expect(dialog.locator("input[name=password]")).toBeFocused();
     await setValue(dialog.locator("input[name=password]"), "wrong password");
-    await dialog.locator("button.primary").click();
+    await dialog.locator("input[name=password]").press("Enter");
     await expect(dialog.getByRole("alert")).toHaveText("パスワードが違います", { timeout: 15_000 });
+    // The next try can be typed at once.
+    await expect(dialog.locator("input[name=password]")).toBeFocused();
     await setValue(dialog.locator("input[name=password]"), PASSWORD);
     await dialog.locator("input[name=password]").press("Enter");
     await expectSignedIn(page, user.pubkey, "nsec");

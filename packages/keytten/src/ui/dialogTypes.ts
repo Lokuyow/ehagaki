@@ -19,6 +19,8 @@ export interface DialogProps {
     /** Resolves once the last login was checked, with the saved key to unlock, if any. */
     ready: Promise<LockedAccount | null>;
     core: LoginSession;
+    /** Whether this device keeps a secret key that another login would remove. */
+    hasSavedKey: () => boolean;
     nip07: Pick<Nip07AuthService, "isAvailable" | "waitForExtension"> | null;
     isPasskeySupported: () => Promise<boolean>;
     /** Called once, with the login's result or `cancelled` when the user closes the dialog. */

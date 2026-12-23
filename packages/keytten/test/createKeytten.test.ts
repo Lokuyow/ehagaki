@@ -219,6 +219,69 @@ describe("createKeytten", () => {
         expect(keytten.session.value.isAuthenticated).toBe(false);
     });
 
+    it("does not start a login or an unlock after the dialog was closed", async () => {
+        const user = account();
+        const keytten = create();
+        const login = keytten.open();
+        (await find("[data-method=nsec]")).click();
+        await type("input[name=nsec]", user.nsec);
+        (await find("input[value=encrypted]")).click();
+        await type("input[name=new-password]", PASSWORD);
+        await type("input[name=confirm-password]", PASSWORD);
+        // "Working" is painted before the encryption blocks the page; it is closed in between.
+        (await find("button.primary")).click();
+        keytten.close();
+        await expect(login).resolves.toEqual(CANCELLED);
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        expect(keytten.session.value.isAuthenticated).toBe(false);
+        expect(localStorage).toHaveLength(0);
+
+        await create().core.loginWithNsec(user.nsec, "encrypted", PASSWORD);
+        const reloaded = create();
+        const unlock = reloaded.open();
+        await type("input[name=password]", PASSWORD);
+        (await find("button.primary")).click();
+        reloaded.close();
+        await expect(unlock).resolves.toEqual(CANCELLED);
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        expect(reloaded.session.value.isAuthenticated).toBe(false);
+    });
+
+    it("keeps what is typed away from the page's shortcuts", async () => {
+        const onKey = vi.fn();
+        for (const name of ["keydown", "keypress", "keyup"]) document.addEventListener(name, onKey);
+        const keytten = create();
+        void keytten.open();
+        (await find("[data-method=nsec]")).click();
+        const input = await find("input[name=nsec]");
+        for (const name of ["keydown", "keypress", "keyup"]) {
+            input.dispatchEvent(new KeyboardEvent(name, { key: "n", bubbles: true, composed: true }));
+        }
+        for (const name of ["keydown", "keypress", "keyup"]) document.removeEventListener(name, onKey);
+        keytten.close();
+        expect(onKey).not.toHaveBeenCalled();
+    });
+
+    it("warns that another login removes the saved key", async () => {
+        const user = account();
+        const first = create();
+        void first.open();
+        await find("[data-method=nsec]");
+        expect(hosts()[0].shadowRoot!.querySelector(".notice")).toBeNull();
+        first.close();
+
+        await first.core.loginWithNsec(user.nsec, "encrypted", PASSWORD);
+        void first.open();
+        await find(".notice");
+        first.close();
+
+        const locked = create();
+        void locked.open();
+        (await find("button.secondary")).click();
+        await find(".notice");
+        locked.close();
+    });
+
     it("stops after destroy and keeps the saved login", async () => {
         const user = account();
         const keytten = create();
@@ -226,6 +289,7 @@ describe("createKeytten", () => {
         keytten.destroy();
         await expect(keytten.open()).rejects.toThrow("destroyed");
         await expect(keytten.signEvent(NOTE)).rejects.toThrow("destroyed");
+        await expect(keytten.getPublicKey()).rejects.toThrow("destroyed");
         await expect(create().restore()).resolves.toEqual({ status: "restored", pubkey: user.pubkey });
     });
 });
