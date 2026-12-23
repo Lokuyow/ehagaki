@@ -1,7 +1,8 @@
 import { getContext, setContext, type Component } from "svelte";
+import type { ChannelContextCoordinatorHandle } from "./channelContextCoordinator";
 import type { ProfileMention } from "./profileMention";
 import type { RelayProfileService } from "./relayProfileService";
-import type { ProfileData } from "./types";
+import type { ChannelContextQueryTarget, ProfileData } from "./types";
 
 interface ProfileMentionPreviewContext {
     read(pubkey: string): ProfileData | null | undefined;
@@ -13,6 +14,10 @@ interface ProfileMentionPreviewContext {
     ProfileCard?: Component<{ profile: ProfileMention }>;
     /** Fetches a whole profile for its card. */
     getProfileService?(): Pick<RelayProfileService, "fetchProfile"> | undefined;
+    /** Looks up the latest metadata of a channel for its card. */
+    resolveChannel?(query: ChannelContextQueryTarget): ChannelContextCoordinatorHandle;
+    /** False while the composer cannot take a mention, e.g. when it is writing a reaction. */
+    canMention?(): boolean;
 }
 
 const contextKey = Symbol("profileMentionPreview");

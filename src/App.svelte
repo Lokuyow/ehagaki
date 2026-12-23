@@ -30,7 +30,7 @@
   import { AccountManager } from "./lib/accountManager";
   import { createFollowListSession } from "./lib/followListService.svelte";
   import { startOwnReplaceableSync } from "./lib/bootstrap/ownReplaceableSyncBootstrap";
-  import type { ProfileMentionCandidate, ProfileMentionSource } from "./lib/profileMention";
+  import { profileMentionLabel, sanitizeProfileRelayHints, type ProfileMentionCandidate, type ProfileMentionSource } from "./lib/profileMention";
   import type { ResolvePollQuote } from "./lib/editor/pollQuoteExtension";
   import { fetchPollQuoteAttrs } from "./lib/pollQuoteFetchService";
   import { fetchPollVotesBatch } from "./lib/pollResultsFetchService";
@@ -39,6 +39,8 @@
   import { mergeHostReadDefaultsWithHints } from "./lib/hostRelayRuntime";
   import { RelayConfigUtils } from "./lib/relayConfigUtils";
   import { profileMetadataCache } from "./lib/profileMetadataCache.svelte";
+  import { channelContextCoordinator } from "./lib/channelContextCoordinator";
+  import { isMetadataKind, PROFILE_METADATA_KIND } from "./lib/eventMetadataPreview";
   import { provideProfileMentionPreview } from "./lib/profileMentionPreviewContext";
   import { createProfileMentionPreviewProfiles } from "./lib/profileMentionPreviewProfiles.svelte";
   import { nip46Service } from "./lib/appNip46Service";
@@ -639,6 +641,9 @@
     load: mentionPreviewProfiles.load,
     ProfileCard: ProfileReferenceCard,
     getProfileService: () => relayProfileService,
+    resolveChannel: (query) => channelContextCoordinator.resolveInternal(
+      query, appDisposed || !isAuthenticated ? undefined : rxNostr, relayConfigStore.value),
+    canMention: () => canApplyMention,
   });
   // アンケートの投票者の名前・アイコンも、プレビューのメンションと同じ取得を使う
   setPollVoterProfileSource(mentionPreviewProfiles);
@@ -657,6 +662,7 @@
     && readyAuthSession?.pubkeyHex === authState.value.pubkey
     && readyAuthSession.authType === authState.value.type
     && readyAuthSession.runtime === rxNostr);
+  const canApplyMention = $derived(hasPostingCapability && !reactionComposerState.value && !editorState.postStatus.sending);
   let startupAuthResult: AuthInitializationResult | null = null;
   let latestInboundInteractionSave = $state<{
     revision: number;
@@ -2518,7 +2524,25 @@
     draftComposerController.applyDraftToComposer(draft);
   }
 
-  function handlePostHistoryReply(post: PostHistoryRecord): Promise<boolean> {
+  /** A profile or channel has no replies: mention the person, or post to the channel. */
+  function applyMetadataTarget(target: ComposerEventTarget): boolean {
+    if (target.kind === PROFILE_METADATA_KIND) {
+      const pubkey = target.authorPubkey;
+      return canApplyMention && !!pubkey && applyProfileMention({
+        pubkey,
+        relayHints: sanitizeProfileRelayHints(target.relayHints).slice(0, 3),
+        label: profileMentionLabel(pubkey, profileMetadataCache.getReactiveEntry(pubkey)?.profile),
+      });
+    }
+    return composerTargetApplyController.applyChannel({ ...target,
+      channelQuery: { eventId: target.eventId, relayHints: target.relayHints } });
+  }
+
+  async function handlePostHistoryReply(post: PostHistoryRecord): Promise<boolean> {
+    if (isMetadataKind(post.kind)) {
+      return post.deletedAt === undefined && applyMetadataTarget({ ...buildPostHistoryComposerEventTarget(post),
+        relayHints: [...(post.fetchedRelays ?? []), ...post.acceptedRelays, ...post.relayHints] });
+    }
     return postHistoryDialogApplyController.applyReply(post);
   }
 
@@ -2578,6 +2602,7 @@
       return applied;
     });
     if (action === "reply") {
+      if (isMetadataKind(target.kind)) return applyMetadataTarget(target);
       return composerTargetApplyController.applyReply(target);
     }
     if (action === "quote") {
@@ -3208,7 +3233,7 @@
           onClose={composerTargetDialog.close}
           onApply={handleComposerTargetApply}
           onApplyMention={applyProfileMention}
-          canApplyMention={hasPostingCapability && !reactionComposerState.value && !editorState.postStatus.sending}
+          {canApplyMention}
           inboundInteractionSave={latestInboundInteractionSave}
           {rxNostr}
           relayConfig={relayConfigStore.value}

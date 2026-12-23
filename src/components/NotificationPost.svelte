@@ -59,7 +59,7 @@
 </script>
 
 <div class="notification-post" use:inViewportAction={{ enabled: true, once: true, rootMargin: '160px', onEnterView: () => { entered = true; } }} class:plain>
-<PostHistoryRelatedEventCard {event} {profile} {model} {onImageOpen} {loadSensitiveBody}
+<PostHistoryRelatedEventCard {event} {profile} relayHints={relayUrls} {model} {onImageOpen} {loadSensitiveBody}
     previewCollapseAction={preview.previewRef} previewCollapseEventId={previewId} previewContentId={previewId}
     isTextCollapsed={!preview.isPostExpanded(collapsePost)}
     emojiLoadStateByUrl={preview.emojiLoadStateByUrl} emojiImageMetaByUrl={preview.emojiImageMetaByUrl} {afterContent}>

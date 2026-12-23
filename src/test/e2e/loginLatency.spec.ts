@@ -76,6 +76,13 @@ async function setup(page: Page, options: {
         }, { pubkey: owner, reject: options.rejectExtension === true });
     }
     const sentProfiles = new Map<string, NostrEvent>();
+    // Superseded versions: a profile and a channel renamed since.
+    const oldProfile = finalizeEvent({ kind: 0, created_at: 100, tags: [], content: JSON.stringify({ name: 'Old Alice', about: 'Old text' }) }, otherKey);
+    const channel = finalizeEvent({ kind: 40, created_at: 100, tags: [], content: JSON.stringify({ name: 'Old channel', about: 'Old text' }) }, otherKey);
+    const channelUpdate = finalizeEvent({ kind: 41, created_at: 200, tags: [['e', channel.id]],
+        content: JSON.stringify({ name: 'はがき開発室', about: '開発の相談' }) }, otherKey);
+    sentProfiles.set(oldProfile.id, oldProfile);
+    sentProfiles.set(channel.id, channel);
     await page.routeWebSocket(/^wss?:\/\//, socket => {
         const respond = (subscription: string, event?: NostrEvent) => {
             try {
@@ -103,6 +110,10 @@ async function setup(page: Page, options: {
             const requested = message[2]?.ids && sentProfiles.get(message[2].ids[0]);
             if (requested) {
                 respond(subscription, requested);
+                return;
+            }
+            if (kind === 41 && message[2]?.['#e']?.includes(channel.id)) {
+                respond(subscription, channelUpdate);
                 return;
             }
             const eventKey = message[2]?.authors?.[0] === otherOwner ? otherKey : key;
@@ -176,7 +187,7 @@ async function setup(page: Page, options: {
         return started;
     };
     return {
-        owner, otherOwner, login, posts, recipientRelay, hintedKinds,
+        owner, otherOwner, login, posts, oldProfile, channel, recipientRelay, hintedKinds,
         signingAttempts: () => ({ signAttempts, relayAuthAttempts }),
         addAccount: async () => {
             await account(page).click();
@@ -941,4 +952,41 @@ test('quotes a profile by its address and shows it as a card in history', async 
     await expect(history.getByText('naddr1')).toHaveCount(0);
     expect(await history.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: testInfo.outputPath('profile-quote.png') });
+});
+
+test('shows quoted profiles and channels in history as they are now, with the same actions as the target dialog', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    const app = await setup(page, { mentions: true });
+    await app.login();
+    app.releaseRelays();
+    app.releaseProfiles();
+    const uris = [app.oldProfile, app.channel].map(event => `nostr:${nip19.neventEncode({ id: event.id, author: event.pubkey, kind: event.kind })}`);
+    const editor = page.locator('.tiptap-editor');
+    await editor.click();
+    await page.keyboard.insertText(`更新後の表示 ${uris.join(' ')} `);
+    await post(page).click();
+    await expect.poll(() => app.posts.length).toBeGreaterThan(0);
+
+    const history = page.getByRole('dialog', { name: '履歴' });
+    const openHistory = async () => {
+        await page.locator('.post-history-btn').click();
+        await expect(history.locator('[data-metadata-type="profile"] .metadata-name')).toHaveText('アリス Example', { timeout: 15_000 });
+        await expect(history.locator('[data-metadata-type="channel"] .metadata-name')).toHaveText('はがき開発室', { timeout: 15_000 });
+    };
+    await openHistory();
+    await expect(history).toContainText('開発の相談');
+    await expect(history).not.toContainText('Old');
+    expect(await history.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: testInfo.outputPath('history-metadata.png') });
+
+    await history.getByRole('button', { name: 'メンション', exact: true }).click();
+    await expect(history).toBeHidden();
+    await expect(editor.locator('[data-nostr-mention]')).toHaveCount(1);
+
+    await openHistory();
+    await history.getByRole('button', { name: '投稿する', exact: true }).click();
+    await expect(history).toBeHidden();
+    await expect(page.getByText('はがき開発室').first()).toBeVisible();
+    await expect(editor.locator('[data-nostr-mention]')).toHaveCount(1);
+    await page.screenshot({ path: testInfo.outputPath('history-channel.png') });
 });

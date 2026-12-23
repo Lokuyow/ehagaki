@@ -15,6 +15,8 @@
     import PostHistoryRecordActionItems from "./PostHistoryRecordActionItems.svelte";
     import PostHistoryRelatedEventCard from "./PostHistoryRelatedEventCard.svelte";
     import PostHistoryRepostPreview from "./PostHistoryRepostPreview.svelte";
+    import MetadataPrimaryActionButton from "./MetadataPrimaryActionButton.svelte";
+    import { buildChannelCardModel } from "../lib/channelCardModel";
     import ProfileReferenceCard from "./ProfileReferenceCard.svelte";
     import { parseProfileInteractionTarget } from "../lib/profileReference";
     import QuotePreviewList from "./QuotePreviewList.svelte";
@@ -82,6 +84,7 @@
     import {
         buildPostContentRenderModel,
         resolveEventContentBody,
+        type PostContentRenderModel,
     } from "../lib/postContentPreview";
     import {
         canRequestPostDeletion,
@@ -302,16 +305,9 @@
     });
     let relatedChannelText = $derived(relatedChannelPosts[0]
         ? relatedChannelDisplay.getChannelText(relatedChannelPosts[0], $_) : null);
-    // A reposted or reacted-to profile is shown in its latest version.
     let relatedProfileTarget = $derived(target ? parseProfileInteractionTarget(target.event) : null);
-    const relatedProfileCard = useProfileCardMetadata({
-        getTarget: () => show && relatedPreview?.event?.kind === 0 ? relatedProfileTarget : null,
-        getProfileService: () => profileService,
-    });
     let relatedRenderModel = $derived(relatedPreview?.event
-        ? relatedPreview.event.kind === 0 && relatedProfileCard.getNewerModel(relatedPreview.event.created_at)
-            ? relatedProfileCard.getNewerModel(relatedPreview.event.created_at)!
-        : isComposerInteractionKind(relatedPreview.event.kind)
+        ? isComposerInteractionKind(relatedPreview.event.kind)
             ? buildComposerInteractionRenderModel(relatedPreview.event)
             : buildQuoteSourceRenderModel(relatedPreview.event)
         : null);
@@ -367,18 +363,17 @@
         if (profileTarget && !target) return profileCard.model;
         if (!previewEvent || !isMetadataKind(previewEvent.kind)) return null;
         const channel = previewEvent.kind === 40 ? target?.channelContext : null;
-        const model = buildPostContentRenderModel({
+        if (channel) return withMetadata(buildChannelCardModel(previewEvent, channel, target?.channelPictureCacheEligible ?? false));
+        return withMetadata(buildPostContentRenderModel({
             kind: previewEvent.kind,
             eventId: previewEvent.id,
-            sourceContent: channel
-                ? JSON.stringify({ name: channel.name, about: channel.about, picture: channel.picture, relays: channel.channelRelays })
-                : previewEvent.content,
+            sourceContent: previewEvent.content,
             tags: previewEvent.tags,
-        });
-        if (!model.metadata) return null;
-        return { ...model, metadata: { ...model.metadata, eventId: channel?.eventId ?? previewEvent.id,
-            pictureCacheEligible: target?.channelPictureCacheEligible ?? false } };
+        }));
     });
+    function withMetadata(model: PostContentRenderModel) {
+        return model.metadata ? { ...model, metadata: model.metadata } : null;
+    }
     let rawPreviewContent = $derived.by(() => {
         if (metadataModel) return metadataModel.metadata.about;
         if (!previewEvent || isComposerInteractionKind(previewEvent.kind)) return "";
@@ -1202,34 +1197,10 @@
     {/if}
 {/snippet}
 {#snippet channelPostAction()}
-    <PostPreviewFooterActionButton
-        type="button"
-        className="post-preview-action-button post-history-action-button"
-        ariaLabel={$_("composerTarget.post")}
-        contentLayout="icon"
-        shape="circle"
-        onClick={() => handleApply("channel")}
-        tooltipContent={$_("composerTarget.post")}
-    >
-        <div
-            class="post-icon svg-icon"
-            aria-hidden="true"
-        ></div>
-    </PostPreviewFooterActionButton>
+    <MetadataPrimaryActionButton type="channel" onClick={() => handleApply("channel")} />
 {/snippet}
 {#snippet mentionAction()}
-    <PostPreviewFooterActionButton
-        type="button"
-        className="post-preview-action-button post-history-action-button composer-target-mention-button"
-        ariaLabel={$_("composerTarget.mention")}
-        contentLayout="icon"
-        shape="circle"
-        disabled={!canApplyMention}
-        onClick={handleApplyMention}
-        tooltipContent={$_("composerTarget.mention")}
-    >
-        <div class="composer-target-mention-icon svg-icon" aria-hidden="true"></div>
-    </PostPreviewFooterActionButton>
+    <MetadataPrimaryActionButton type="mention" disabled={!canApplyMention} onClick={handleApplyMention} />
 {/snippet}
 <!-- The cells of PostHistoryPostActions with only the mention, so it stays in place when the other actions appear. -->
 {#snippet mentionOnlyActions()}
@@ -1517,7 +1488,7 @@
                 {:else if relatedPreview.status === "resolved" && relatedPreview.event && relatedRenderModel}
                     {@const relatedEvent = relatedPreview.event}
                     {@const relatedPost = repostTargetToPost(relatedEvent, relatedPreview.relayHints)}
-                    <PostHistoryRelatedEventCard event={relatedEvent} profile={relatedPreview.profile}
+                    <PostHistoryRelatedEventCard event={relatedEvent} profile={relatedPreview.profile} relayHints={relatedPreview.relayHints}
                         model={relatedRenderModel}
                         afterContent={hasQuoteCards(relatedEvent.id) ? relatedEventQuoteCards : undefined}
                         onImageOpen={(params) => handleImageOpen({ ...params,
@@ -1753,14 +1724,6 @@
 <style>
     .profile-loading { margin: 0; color: var(--text-muted); font-size: 0.85rem; }
 
-    :global(.post-preview-footer :is(.composer-target-mention-icon, .post-icon).svg-icon) {
-        width: var(--post-history-preview-action-icon-size);
-        height: var(--post-history-preview-action-icon-size);
-    }
-
-    :global(.post-preview-footer .composer-target-mention-icon.svg-icon) {
-        mask-image: url("/icons/alternate_email_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-    }
     .xmark-icon {
         mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
@@ -2091,8 +2054,5 @@
         font-size: 0.875rem;
     }
 
-    :global(.target-preview .post-icon) {
-        mask-image: url("/icons/forum_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-    }
 
 </style>

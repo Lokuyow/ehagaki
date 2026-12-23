@@ -167,4 +167,17 @@ describe("PostHistoryPostActions", () => {
             zapMocks.metadataRawByPubkey.clear();
         });
     });
+
+    it.each([[0, "composerTarget.mention"], [40, "composerTarget.post"]])("kind %sではリプライの代わりの操作を出す", async (kind, name) => {
+        const post = { ...createPost("1".repeat(64)), kind };
+        const onReplyPost = vi.fn();
+        const { rerender } = render(PostHistoryPostActions, { props: { post, onReplyPost } });
+        expect(screen.queryByRole("button", { name: "replyQuote.reply_label" })).toBeNull();
+        await fireEvent.click(screen.getByRole("button", { name }));
+        expect(onReplyPost).toHaveBeenCalledWith(post);
+        await rerender({ post: { ...post, deletedAt: 1 }, onReplyPost });
+        expect(screen.queryByRole("button", { name })).toBeNull();
+        await rerender({ post, onReplyPost: undefined });
+        expect(screen.queryByRole("button", { name })).toBeNull();
+    });
 });

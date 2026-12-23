@@ -5,17 +5,20 @@
     import type { Snippet } from "svelte";
     import type { PostHistoryRecord } from "../lib/storage/ehagakiDb";
     import PostPreviewFooterActionButton from "./PostPreviewFooterActionButton.svelte";
+    import MetadataPrimaryActionButton from "./MetadataPrimaryActionButton.svelte";
     import PostReactionActionButton from './PostReactionActionButton.svelte';
     import PostZapActionButton from './PostZapActionButton.svelte';
     import { isZapTargetKind } from '../lib/zap/zapCapability';
     import { isReactionTargetKind } from '../lib/postReactionUtils';
-    import { isMetadataKind } from '../lib/eventMetadataPreview';
+    import { isMetadataKind, PROFILE_METADATA_KIND } from '../lib/eventMetadataPreview';
+    import { getProfileMentionPreview } from '../lib/profileMentionPreviewContext';
     import { extractPostHistoryChannelReference } from '../lib/postHistoryEventUtils';
 
     interface Props {
         post: PostHistoryRecord;
         resolvedChannelEventId?: string;
         onReactionPost?: (post: PostHistoryRecord) => boolean | Promise<boolean>;
+        /** On a profile this mentions the person, and on a channel it posts to the channel. */
         onReplyPost?: (
             post: PostHistoryRecord,
         ) => boolean | void | Promise<boolean | void>;
@@ -43,6 +46,7 @@
         zapExtras = undefined,
     }: Props = $props();
 
+    const mentionContext = getProfileMentionPreview();
     const isPublicKeyLogin = $derived(authState.value.type === "npub");
     const replyIcon = resolveAppAssetUrl("icons/chat_bubble_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     const reactionIcon = resolveAppAssetUrl("icons/favorite_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
@@ -66,7 +70,13 @@
         <div class="post-preview-reply-button-slot">
             {#if primaryAction}
                 {@render primaryAction()}
-            {:else if onReplyPost && canReplyOrQuote && !isMetadataKind(post.kind)}
+            {:else if onReplyPost && canReplyOrQuote && isMetadataKind(post.kind)}
+                <MetadataPrimaryActionButton
+                    type={post.kind === PROFILE_METADATA_KIND ? "mention" : "channel"}
+                    disabled={post.kind === PROFILE_METADATA_KIND && mentionContext?.canMention?.() === false}
+                    onClick={() => onReplyPost?.(post)}
+                />
+            {:else if onReplyPost && canReplyOrQuote}
                 <PostPreviewFooterActionButton
                     type="button"
                     className="post-preview-action-button post-history-action-button"
