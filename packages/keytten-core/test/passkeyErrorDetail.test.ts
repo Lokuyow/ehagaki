@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     splitPasskeyErrorDetail,
     withPasskeyErrorDetail,
-} from '@ehagaki/nostr-login-core/passkeyErrorDetail';
+} from 'keytten-core/passkeyErrorDetail';
 
 describe('passkey error detail', () => {
     it('carries a detail after the code and splits it back', () => {

@@ -6,14 +6,14 @@ vi.unmock('../../stores/authStore.svelte');
 vi.unmock('../../lib/keyManager.svelte.ts');
 
 import { AccountManager } from '../../lib/accountManager';
-import { createInlineNip49Codec } from '@ehagaki/nostr-login-core/nip49';
+import { createInlineNip49Codec } from 'keytten-core/nip49';
 import { AuthService } from '../../lib/authService';
 import { configureAppRuntimeEnvironment } from '../../lib/appRuntimeEnvironment';
 import { runAppInitializationBootstrap } from '../../lib/bootstrap/appInitializationBootstrap';
 import { syncAccountStores } from '../../lib/bootstrap/authBootstrap';
 import { STORAGE_KEYS } from '../../lib/constants';
 import { KeyManager, PublicKeyState } from '../../lib/keyManager.svelte';
-import { BUNKER_REGEX, Nip46Service } from '@ehagaki/nostr-login-core/nip46Service';
+import { BUNKER_REGEX, Nip46Service } from 'keytten-core/nip46Service';
 import {
     canUseNosskey,
     nosskeySignerForSession,
@@ -23,7 +23,7 @@ import {
     clearNosskeyNotice,
     registerNosskeyApprovalHost,
 } from '../../lib/nosskeyBridge.svelte';
-import { NosskeyError } from '@ehagaki/nostr-login-core/nosskey/nosskeyErrors';
+import { NosskeyError } from 'keytten-core/nosskey/nosskeyErrors';
 import { profilesRepository } from '../../lib/storage/profilesRepository';
 import {
     accountListStore,
@@ -88,13 +88,13 @@ describe('auth performance optimizations (Step 2)', () => {
 
         vi.resetModules();
         const runtimeLoader = vi.fn();
-        vi.doMock('@ehagaki/nostr-login-core/nip46/nip46Runtime', () => {
+        vi.doMock('keytten-core/nip46/nip46Runtime', () => {
             runtimeLoader();
             return { Nip46Runtime: class {} };
         });
 
         try {
-            const { Nip46Service: IsolatedNip46Service } = await import('@ehagaki/nostr-login-core/nip46Service');
+            const { Nip46Service: IsolatedNip46Service } = await import('keytten-core/nip46Service');
             const service = new IsolatedNip46Service({ storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS, clientMetadata: { name: 'test' } });
             service.setIdentityMismatchHandler(vi.fn());
             service.bindSessionPersistence(new MockStorage(), 'a'.repeat(64));
@@ -110,7 +110,7 @@ describe('auth performance optimizations (Step 2)', () => {
 
             expect(runtimeLoader).not.toHaveBeenCalled();
         } finally {
-            vi.doUnmock('@ehagaki/nostr-login-core/nip46/nip46Runtime');
+            vi.doUnmock('keytten-core/nip46/nip46Runtime');
             vi.resetModules();
         }
     });
@@ -122,7 +122,7 @@ describe('auth performance optimizations (Step 2)', () => {
             releaseImport = resolve;
         });
         const mockConnect = vi.fn();
-        vi.doMock('@ehagaki/nostr-login-core/nip46/nip46Runtime', async () => {
+        vi.doMock('keytten-core/nip46/nip46Runtime', async () => {
             await gate;
             return {
                 Nip46Runtime: class {
@@ -135,7 +135,7 @@ describe('auth performance optimizations (Step 2)', () => {
         });
 
         try {
-            const { Nip46Service: IsolatedNip46Service } = await import('@ehagaki/nostr-login-core/nip46Service');
+            const { Nip46Service: IsolatedNip46Service } = await import('keytten-core/nip46Service');
             const service = new IsolatedNip46Service({ storageKeys: EHAGAKI_LOGIN_STORAGE_KEYS, clientMetadata: { name: 'test' } });
             const connecting = service.connect(`bunker://${'a'.repeat(64)}?relay=wss://relay.example.com`);
             await service.disconnect();
@@ -144,7 +144,7 @@ describe('auth performance optimizations (Step 2)', () => {
             await expect(connecting).rejects.toThrow();
             expect(mockConnect).not.toHaveBeenCalled();
         } finally {
-            vi.doUnmock('@ehagaki/nostr-login-core/nip46/nip46Runtime');
+            vi.doUnmock('keytten-core/nip46/nip46Runtime');
             vi.resetModules();
         }
     });
@@ -200,7 +200,7 @@ describe('auth performance optimizations (Step 2)', () => {
         });
 
         try {
-            const { createInlineNip49Codec } = await import('@ehagaki/nostr-login-core/nip49');
+            const { createInlineNip49Codec } = await import('keytten-core/nip49');
             const codec = createInlineNip49Codec();
             await expect(codec.decrypt('not-an-ncryptsec', 'pass')).rejects.toMatchObject({
                 code: 'invalid-ncryptsec',

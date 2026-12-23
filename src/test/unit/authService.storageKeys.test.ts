@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import './authServiceModuleMocks';
-import { createLoginStorageKeys } from '@ehagaki/nostr-login-core/storageKeys';
+import { createLoginStorageKeys } from 'keytten-core/storageKeys';
 import { AuthService } from '../../lib/authService';
 import { AccountManager } from '../../lib/accountManager';
 import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';

@@ -1,4 +1,4 @@
-import type { Nip49DecryptOptions, Nip49EncryptOptions, Nip49ErrorCode } from '@ehagaki/nostr-login-core/nip49';
+import type { Nip49DecryptOptions, Nip49EncryptOptions, Nip49ErrorCode } from 'keytten-core/nip49';
 
 export type Nip49WorkerRequest =
     | { type: 'encrypt'; secretKey: Uint8Array; password: string; options: Nip49EncryptOptions }

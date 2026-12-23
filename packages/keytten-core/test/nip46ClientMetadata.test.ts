@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { BunkerSigner } from 'nostr-tools/nip46';
-import { createLiveIdentityAuthChallenge, sendSessionConnectRequest } from '@ehagaki/nostr-login-core/nip46/identity';
+import { createLiveIdentityAuthChallenge, sendSessionConnectRequest } from 'keytten-core/nip46/identity';
 
 describe('NIP-46 client metadata', () => {
     it('sends the metadata the caller passes in the connect request', async () => {

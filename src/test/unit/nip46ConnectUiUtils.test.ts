@@ -126,7 +126,7 @@ describe('resolveNip46NostrConnectErrorDisplay', () => {
 
     it('maps every Nostr Connect message nip46Service throws to a key present in both locales', async () => {
         const { resolveNip46NostrConnectErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
-        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const { NIP46_ERROR_MESSAGES } = await import('keytten-core/nip46ErrorMessages');
         const ja = new Set(flatten((await import('../../lib/i18n/ja.json')).default));
         const en = new Set(flatten((await import('../../lib/i18n/en.json')).default));
 
@@ -161,7 +161,7 @@ describe('resolveNip46NostrConnectErrorDisplay', () => {
 
     it('shows the shared NIP-46 errors with the same English text as the package message', async () => {
         const { resolveNip46NostrConnectErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
-        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const { NIP46_ERROR_MESSAGES } = await import('keytten-core/nip46ErrorMessages');
         const en = (await import('../../lib/i18n/en.json')).default as { loginDialog: Record<string, string> };
 
         for (const message of [
@@ -178,7 +178,7 @@ describe('resolveNip46NostrConnectErrorDisplay', () => {
 
     it('treats any relay connection failure detail as a connection failure', async () => {
         const { resolveNip46NostrConnectErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
-        const { formatNip46RelayConnectionFailure } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const { formatNip46RelayConnectionFailure } = await import('keytten-core/nip46ErrorMessages');
 
         expect(resolveNip46NostrConnectErrorDisplay(formatNip46RelayConnectionFailure('no reachable relays')))
             .toEqual({ kind: 'key', key: 'loginDialog.nostrconnect_connection_failed' });
@@ -197,7 +197,7 @@ describe('resolveNip46NostrConnectErrorDisplay', () => {
 describe('resolveNip46BunkerErrorDisplay', () => {
     it('maps the package bunker messages to keys in both locales, with the English text unchanged', async () => {
         const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
-        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const { NIP46_ERROR_MESSAGES } = await import('keytten-core/nip46ErrorMessages');
         const ja = (await import('../../lib/i18n/ja.json')).default as { loginDialog: Record<string, string> };
         const en = (await import('../../lib/i18n/en.json')).default as { loginDialog: Record<string, string> };
 
@@ -225,7 +225,7 @@ describe('resolveNip46BunkerErrorDisplay', () => {
 
     it('asks for a new bunker URL after a public key timeout, since connect may have used up the secret', async () => {
         const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
-        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const { NIP46_ERROR_MESSAGES } = await import('keytten-core/nip46ErrorMessages');
 
         expect(resolveNip46BunkerErrorDisplay(NIP46_ERROR_MESSAGES.publicKeyTimeout))
             .toEqual({ kind: 'key', key: 'loginDialog.bunker_public_key_timeout' });
@@ -233,7 +233,7 @@ describe('resolveNip46BunkerErrorDisplay', () => {
 
     it('keeps the details of a relay connection failure', async () => {
         const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
-        const { formatNip46RelayConnectionFailure } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const { formatNip46RelayConnectionFailure } = await import('keytten-core/nip46ErrorMessages');
 
         expect(resolveNip46BunkerErrorDisplay(formatNip46RelayConnectionFailure('wss://a.example/: refused')))
             .toEqual({
@@ -256,7 +256,7 @@ describe('resolveNip46BunkerErrorDisplay', () => {
 describe('NIP-46 の内部の値と取り消し・リレーの失敗の表示', () => {
     it('bunker の接続の取り消しは表示しない', async () => {
         const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
-        const { NIP46_ERROR_MESSAGES } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const { NIP46_ERROR_MESSAGES } = await import('keytten-core/nip46ErrorMessages');
 
         expect(resolveNip46BunkerErrorDisplay(NIP46_ERROR_MESSAGES.nostrConnectCancelled))
             .toEqual({ kind: 'hidden' });
@@ -271,7 +271,7 @@ describe('NIP-46 の内部の値と取り消し・リレーの失敗の表示', 
 
     it('bunker URL に使えるリレーがないときは、接続の失敗と分ける', async () => {
         const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
-        const { formatNip46RelayConnectionFailure } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
+        const { formatNip46RelayConnectionFailure } = await import('keytten-core/nip46ErrorMessages');
 
         expect(resolveNip46BunkerErrorDisplay(formatNip46RelayConnectionFailure('no reachable relays')))
             .toEqual({ kind: 'key', key: 'loginDialog.bunker_no_usable_relays' });
@@ -279,8 +279,8 @@ describe('NIP-46 の内部の値と取り消し・リレーの失敗の表示', 
 
     it.each([false, true])('この端末のリレーの失敗は、英語の案内文を詳細に入れない（iframe: %s）', async (inIframe) => {
         const { resolveNip46BunkerErrorDisplay } = await import('../../lib/nip46ConnectUiUtils');
-        const { formatNip46RelayConnectionFailure } = await import('@ehagaki/nostr-login-core/nip46ErrorMessages');
-        const { getRelayConnectionFailureHint } = await import('@ehagaki/nostr-login-core/nip46/relayUrls');
+        const { formatNip46RelayConnectionFailure } = await import('keytten-core/nip46ErrorMessages');
+        const { getRelayConnectionFailureHint } = await import('keytten-core/nip46/relayUrls');
         if (inIframe) vi.stubGlobal('window', { self: {}, top: {} });
         try {
             const hint = getRelayConnectionFailureHint(['ws://127.0.0.1:4869/']);

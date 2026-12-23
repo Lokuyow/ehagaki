@@ -4,7 +4,7 @@ import {
     isDecommissionedRelayUrl,
     normalizeExternalRelayUrl,
     normalizeExternalRelayUrlCandidate,
-} from "@ehagaki/nostr-login-core/relayUrl";
+} from "keytten-core/relayUrl";
 
 describe("external relay URLs", () => {
     it("normalizes ws and wss relay URLs", () => {

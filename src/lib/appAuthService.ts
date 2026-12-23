@@ -1,7 +1,7 @@
 import { AuthService } from './authService';
 import { authStoreSessionSink, keyManager } from './appAuthSession';
 import { createAppNip49Codec } from './appNip49Codec';
-import { createPasskeyUnlock, type PasskeyUnlock } from '@ehagaki/nostr-login-core/passkeyUnlock';
+import { createPasskeyUnlock, type PasskeyUnlock } from 'keytten-core/passkeyUnlock';
 import { EHAGAKI_PASSKEY_UNLOCK_HKDF_INFO } from './appKeyProtectionNames';
 import { EHAGAKI_LOGIN_STORAGE_KEYS } from './appLoginStorageKeys';
 import { getAppRuntimeEnvironment } from './appRuntimeEnvironment';

@@ -1,5 +1,5 @@
 import { expect, vi } from "vitest";
-import { createLoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
+import { createLoginStorageKeys } from "keytten-core/storageKeys";
 
 export type MockConsole = Console & {
     log: ReturnType<typeof vi.fn>;

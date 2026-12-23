@@ -13,4 +13,4 @@ export const FALLBACK_RELAYS = [
 ];
 
 // サービス終了を確認した relay の一覧（DECOMMISSIONED_RELAYS）は、外部の入力の検証と一緒に
-// @ehagaki/nostr-login-core/relayUrl にある。
+// keytten-core/relayUrl にある。

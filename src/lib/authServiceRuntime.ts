@@ -1,13 +1,13 @@
 import { KeyManager, PublicKeyState } from './keyManager.svelte';
-import type { AuthSessionSetter } from '@ehagaki/nostr-login-core/authSessionSink';
+import type { AuthSessionSetter } from 'keytten-core/authSessionSink';
 import type { AuthServiceDependencies, PublicKeyData } from './types';
-import { Nip07AuthService } from '@ehagaki/nostr-login-core/nip07AuthService';
-import type { Nip46Service } from '@ehagaki/nostr-login-core/nip46Service';
+import { Nip07AuthService } from 'keytten-core/nip07AuthService';
+import type { Nip46Service } from 'keytten-core/nip46Service';
 import type { ParentClientAuthService } from './parentClientAuthService';
-import type { Nip49Codec } from '@ehagaki/nostr-login-core/nip49';
-import type { PasskeyUnlock } from '@ehagaki/nostr-login-core/passkeyUnlock';
-import type { StoredSecretKeyReadResult } from '@ehagaki/nostr-login-core/storedSecretKey';
-import { assertLoginStorageKeys, isSameLoginStorageKeys, type LoginStorageKeys } from '@ehagaki/nostr-login-core/storageKeys';
+import type { Nip49Codec } from 'keytten-core/nip49';
+import type { PasskeyUnlock } from 'keytten-core/passkeyUnlock';
+import type { StoredSecretKeyReadResult } from 'keytten-core/storedSecretKey';
+import { assertLoginStorageKeys, isSameLoginStorageKeys, type LoginStorageKeys } from 'keytten-core/storageKeys';
 
 interface AuthServiceKeyManager {
     isValidNsec(secretKey: string): boolean;

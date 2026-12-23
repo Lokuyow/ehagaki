@@ -4,7 +4,7 @@ import {
     parseHostRelayConfig,
     toHostRelayConfig,
 } from "../../lib/hostRelayConfig";
-import { DECOMMISSIONED_RELAYS } from "@ehagaki/nostr-login-core/relayUrl";
+import { DECOMMISSIONED_RELAYS } from "keytten-core/relayUrl";
 
 describe("Host Relay Config", () => {
     it("normalizes a strict public entry array without applying a hint limit", () => {

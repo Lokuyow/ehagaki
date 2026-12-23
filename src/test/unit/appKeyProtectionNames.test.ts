@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateSecretKey, getPublicKey } from "nostr-tools";
-import { createDeviceBoundClientKeyProtection } from "@ehagaki/nostr-login-core/nip46/clientKeyProtection";
-import { createPasskeyUnlock, type PasskeyUnlockRecord } from "@ehagaki/nostr-login-core/passkeyUnlock";
+import { createDeviceBoundClientKeyProtection } from "keytten-core/nip46/clientKeyProtection";
+import { createPasskeyUnlock, type PasskeyUnlockRecord } from "keytten-core/passkeyUnlock";
 import {
     EHAGAKI_NIP46_CLIENT_KEY_PROTECTION_NAMES,
     EHAGAKI_PASSKEY_UNLOCK_HKDF_INFO,

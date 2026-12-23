@@ -6,7 +6,7 @@ import {
 
 const createBrowserClientKeyProtection = vi.hoisted(() => vi.fn(() => undefined));
 
-vi.mock("@ehagaki/nostr-login-core/nip46/clientKeyProtection", () => ({ createBrowserClientKeyProtection }));
+vi.mock("keytten-core/nip46/clientKeyProtection", () => ({ createBrowserClientKeyProtection }));
 
 describe("eHagaki's NIP-46 service", () => {
     it("seals saved client keys under eHagaki's names", async () => {
@@ -18,7 +18,7 @@ describe("eHagaki's NIP-46 service", () => {
 
 const createPasskeyUnlock = vi.hoisted(() => vi.fn(() => ({})));
 
-vi.mock("@ehagaki/nostr-login-core/passkeyUnlock", () => ({ createPasskeyUnlock }));
+vi.mock("keytten-core/passkeyUnlock", () => ({ createPasskeyUnlock }));
 vi.mock("../../lib/appRuntimeEnvironment", () => ({
     getAppRuntimeEnvironment: () => ({
         serviceWorkerEnabled: false,

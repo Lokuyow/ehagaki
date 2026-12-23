@@ -3,7 +3,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
 import {
     prepareSignedEventTemplate,
     validateSignedEventResult,
-} from "@ehagaki/nostr-login-core/signedEventResult";
+} from "keytten-core/signedEventResult";
 
 const secretKey = generateSecretKey();
 const pubkey = getPublicKey(secretKey);

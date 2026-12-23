@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { KeyStorage } from "@ehagaki/nostr-login-core/keyStorage";
-import { createLoginSession, createStorageLoginSessionRecord } from "@ehagaki/nostr-login-core/loginSession";
-import { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
+import { KeyStorage } from "keytten-core/keyStorage";
+import { createLoginSession, createStorageLoginSessionRecord } from "keytten-core/loginSession";
+import { Nip46Service } from "keytten-core/nip46Service";
 import {
     assertLoginStorageKeys,
     createLoginStorageKeys,
     isSameLoginStorageKeys,
-} from "@ehagaki/nostr-login-core/storageKeys";
+} from "keytten-core/storageKeys";
 import {
     readPasskeyUnlockRecord,
     readSavedSecretKey,
     removePasskeyUnlockRecord,
     writePasskeyUnlockRecord,
-} from "@ehagaki/nostr-login-core/passkeyUnlockStorage";
+} from "keytten-core/passkeyUnlockStorage";
 import { MockStorage, TEST_STORAGE_KEYS } from "./support";
 
 const PUBKEY = "a".repeat(64);

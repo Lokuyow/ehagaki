@@ -15,11 +15,11 @@
         isNip49PasswordLongEnough,
         NIP49_MIN_PASSWORD_LENGTH,
         readNcryptsecParams,
-    } from "@ehagaki/nostr-login-core/nip49";
-    import type { SecretKeyStorageMode } from "@ehagaki/nostr-login-core/storedSecretKey";
+    } from "keytten-core/nip49";
+    import type { SecretKeyStorageMode } from "keytten-core/storedSecretKey";
     import type { SecretKeyLoginOptions } from "../../lib/appAuthLoginController";
     import { preventKeyboardFocusChange } from "../../lib/utils/keyboardFocusUtils";
-    import { splitPasskeyErrorDetail } from "@ehagaki/nostr-login-core/passkeyErrorDetail";
+    import { splitPasskeyErrorDetail } from "keytten-core/passkeyErrorDetail";
     import { appendPasskeyErrorDetail } from "../../lib/passkeyErrorMessage";
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
     import Button from "../Button.svelte";

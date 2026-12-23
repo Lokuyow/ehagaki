@@ -1,5 +1,5 @@
 import type { Signer } from "nostr-tools/signer";
-import { NostrAuthService } from "@ehagaki/nostr-login-core/nostrAuthService";
+import { NostrAuthService } from "keytten-core/nostrAuthService";
 import type { AuthService } from "../types";
 import { encodeBlossomAuthorizationHeader } from "./blossomAuthorization";
 import { normalizeBlossomManagementServer, normalizeMediaHash } from "./mediaManagementUtils";

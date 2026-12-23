@@ -1,4 +1,4 @@
-import { createInlineNip49Codec, isNip49ErrorCode, Nip49Error, resolveNip49MaxLogN, type Nip49Codec } from '@ehagaki/nostr-login-core/nip49';
+import { createInlineNip49Codec, isNip49ErrorCode, Nip49Error, resolveNip49MaxLogN, type Nip49Codec } from 'keytten-core/nip49';
 import type { Nip49WorkerRequest, Nip49WorkerResponse } from './nip49WorkerProtocol';
 
 /** The subset of Worker this module drives; kept structural so tests can supply a fake. */

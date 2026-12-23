@@ -15,8 +15,8 @@ const postMediaCacheServiceMock = vi.hoisted(() => ({
     persistUploadedMedia: vi.fn(),
 }));
 
-vi.mock('@ehagaki/nostr-login-core/signedEventResult', async (importOriginal) => ({
-    ...await importOriginal<typeof import('@ehagaki/nostr-login-core/signedEventResult')>(),
+vi.mock('keytten-core/signedEventResult', async (importOriginal) => ({
+    ...await importOriginal<typeof import('keytten-core/signedEventResult')>(),
     validateSignedEventResult: (_template: unknown, signedEvent: unknown) => signedEvent,
 }));
 

@@ -1,7 +1,7 @@
 import { isPublicKeyLoginInput } from './utils/nostrUtils';
-import { isNcryptsec } from '@ehagaki/nostr-login-core/nip49';
-import type { SecretKeyStorageMode } from '@ehagaki/nostr-login-core/storedSecretKey';
-import { NosskeyError } from '@ehagaki/nostr-login-core/nosskey/nosskeyErrors';
+import { isNcryptsec } from 'keytten-core/nip49';
+import type { SecretKeyStorageMode } from 'keytten-core/storedSecretKey';
+import { NosskeyError } from 'keytten-core/nosskey/nosskeyErrors';
 import type { AccountAuthType, AuthResult } from './types';
 
 export type NosskeyLoginStatus = 'idle' | 'confirming' | 'committing';

@@ -2,7 +2,7 @@ import type { StoredAccount } from './types';
 import { STORAGE_KEYS } from './constants';
 import { getParentClientSessionStorageKey } from './authStorageKeys';
 import { EHAGAKI_LOGIN_STORAGE_KEYS } from './appLoginStorageKeys';
-import { clearNip46Session } from '@ehagaki/nostr-login-core/nip46/sessionStorage';
+import { clearNip46Session } from 'keytten-core/nip46/sessionStorage';
 import { profilesRepository } from './storage/profilesRepository';
 import { relayConfigsRepository } from './storage/relayConfigsRepository';
 import { ehagakiDb } from './storage/ehagakiDb';

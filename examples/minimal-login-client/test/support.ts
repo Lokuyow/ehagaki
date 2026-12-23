@@ -1,8 +1,8 @@
 import { vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19, type EventTemplate } from "nostr-tools";
-import { createInlineNip49Codec } from "@ehagaki/nostr-login-core/nip49";
-import type { PasskeyUnlock, PasskeyUnlockRecord } from "@ehagaki/nostr-login-core/passkeyUnlock";
-import { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
+import { createInlineNip49Codec } from "keytten-core/nip49";
+import type { PasskeyUnlock, PasskeyUnlockRecord } from "keytten-core/passkeyUnlock";
+import { Nip46Service } from "keytten-core/nip46Service";
 import { createLoginClient, type LoginClientOptions } from "../src/loginClient";
 import { LOGIN_STORAGE_KEYS } from "../src/session";
 

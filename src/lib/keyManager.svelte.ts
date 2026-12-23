@@ -1,9 +1,9 @@
 import type { PublicKeyData, KeyManagerDeps, KeyManagerError } from "./types";
 import { toNpub } from './utils/nostrUtils';
-import { isValidNsec, derivePublicKeyFromNsec } from '@ehagaki/nostr-login-core/keys';
-import { KeyStorage } from '@ehagaki/nostr-login-core/keyStorage';
-import type { LoginStorageKeys } from '@ehagaki/nostr-login-core/storageKeys';
-import type { StoredSecretKeyReadResult } from '@ehagaki/nostr-login-core/storedSecretKey';
+import { isValidNsec, derivePublicKeyFromNsec } from 'keytten-core/keys';
+import { KeyStorage } from 'keytten-core/keyStorage';
+import type { LoginStorageKeys } from 'keytten-core/storageKeys';
+import type { StoredSecretKeyReadResult } from 'keytten-core/storedSecretKey';
 
 // --- 純粋関数（テストしやすい） ---
 export class KeyValidator {

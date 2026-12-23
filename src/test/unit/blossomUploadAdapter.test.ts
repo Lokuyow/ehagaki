@@ -8,8 +8,8 @@ vi.mock("../../lib/utils/fileUtils", () => ({
     calculateSHA256Hex: vi.fn(async () => "a".repeat(64)),
 }));
 
-vi.mock("@ehagaki/nostr-login-core/signedEventResult", async (importOriginal) => ({
-    ...await importOriginal<typeof import("@ehagaki/nostr-login-core/signedEventResult")>(),
+vi.mock("keytten-core/signedEventResult", async (importOriginal) => ({
+    ...await importOriginal<typeof import("keytten-core/signedEventResult")>(),
     validateSignedEventResult: (_template: unknown, signedEvent: unknown) => signedEvent,
 }));
 

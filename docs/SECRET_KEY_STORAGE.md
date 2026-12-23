@@ -22,8 +22,8 @@ nsec でログインしたときの秘密鍵の保存方式を見直す設計メ
 | NIP-46 のクライアント鍵 | localStorage の `nostr-nip46-session-<pubkey>` | この端末だけにある鍵で AES-GCM をかけたもの（[NIP-46 のクライアント鍵](#nip-46-のクライアント鍵)）。古い版が保存した平文の hex も読む |
 | Nosskey | 保存しない（パスキーから毎回作る） | — |
 
-- 読み書きは `KeyStorage`（`packages/nostr-login-core/src/keyStorage.ts`）が受け持つ。保存キーは `packages/nostr-login-core/src/storageKeys.ts` の `createLoginStorageKeys` が接頭辞から作る。eHagaki は接頭辞 `nostr-` を渡し（`src/lib/appLoginStorageKeys.ts`）、`STORAGE_KEYS` も同じ値を使う。`loadFromStorage(pubkey)` は読んだ値を `secretKeyStore` にも入れる。
-- 署名のときは [`readSessionSecretKey`](../packages/nostr-login-core/src/sessionSecretKey.ts) が、メモリの鍵、保存した鍵の順に読み、セッションの pubkey と一致する鍵だけを返す。
+- 読み書きは `KeyStorage`（`packages/keytten-core/src/keyStorage.ts`）が受け持つ。保存キーは `packages/keytten-core/src/storageKeys.ts` の `createLoginStorageKeys` が接頭辞から作る。eHagaki は接頭辞 `nostr-` を渡し（`src/lib/appLoginStorageKeys.ts`）、`STORAGE_KEYS` も同じ値を使う。`loadFromStorage(pubkey)` は読んだ値を `secretKeyStore` にも入れる。
+- 署名のときは [`readSessionSecretKey`](../packages/keytten-core/src/sessionSecretKey.ts) が、メモリの鍵、保存した鍵の順に読み、セッションの pubkey と一致する鍵だけを返す。
 - 起動時の復元（`restoreManagedNsecAccount`、`src/lib/authRestoreUtils.ts`）は、鍵がないと `credential-missing`、`nsec1` として読めないと `credential-invalid` を返す。どちらの場合も鍵は消さない。
 - アクティブなアカウントが選ばれているときは、そのアカウントだけを復元する。失敗しても選択は消さず、`activeSelectionPreserved` を付けて未ログインになる。NIP-07 の自動ログイン（`nip07AutoLoginBootstrap.ts`、`delayedNip07Recovery.ts`）は、この印があると別のアカウントに切り替えない。
 - アカウントの削除、データのリセット、`cleanupLocalNsecAuthData` は `nostr-secret-key-` の接頭辞で探して消す。
@@ -72,7 +72,7 @@ nsec でログインしたときの秘密鍵の保存方式を見直す設計メ
 
 - `secretKeyStore` と、署名のときに読む鍵は、常に平文の `nsec1…` にする。ncryptsec をメモリの鍵として扱わない。
 - `KeyStorage.loadFromStorage` は、値が ncryptsec のとき `null` を返し、`secretKeyStore` にも入れない。これで、ロック中は `readSessionSecretKey` が `null` を返す。
-- `readStoredKey` の戻り値に `{ status: 'encrypted'; ncryptsec: string }` を足す。平文は今の `found` のまま（共通の型は `packages/nostr-login-core/src/storedSecretKey.ts` の `StoredSecretKeyReadResult`）。
+- `readStoredKey` の戻り値に `{ status: 'encrypted'; ncryptsec: string }` を足す。平文は今の `found` のまま（共通の型は `packages/keytten-core/src/storedSecretKey.ts` の `StoredSecretKeyReadResult`）。
 - ロックを解除した鍵は、タブのメモリにアカウントごとに持つ（`KeyManager` の `rememberUnlockedKey` / `getUnlockedKey` / `forgetUnlockedKey`）。同じタブでアカウントを切り替えて戻るときは、パスワードを聞き直さない。ログアウト、アカウントの削除、保存方式の変更のときに、そのアカウントの分を消す。再読み込みしたらパスワードが必要になる。
 
 ### 暗号化のパラメータ
@@ -94,7 +94,7 @@ NIP-49 の値を次のように使います。
 
 nostr-tools の `nip49.encrypt` / `decrypt` は同期の scrypt を使うので、`LOG_N` 16 では UI が止まります。Worker で nostr-tools の `nip49` を呼ぶ形にします。
 
-- 共通部品（`packages/nostr-login-core/src/nip49.ts`）は `Nip49Codec` の型と、呼び出し元のスレッドで動かす `createInlineNip49Codec` を持つ。`AuthService` は実装を外から受け取る。Worker を作る処理は Vite に依存するので、eHagaki 側のモジュール（`src/lib/appNip49Codec.ts`、`src/lib/nip49Worker.ts`）に置く。
+- 共通部品（`packages/keytten-core/src/nip49.ts`）は `Nip49Codec` の型と、呼び出し元のスレッドで動かす `createInlineNip49Codec` を持つ。`AuthService` は実装を外から受け取る。Worker を作る処理は Vite に依存するので、eHagaki 側のモジュール（`src/lib/appNip49Codec.ts`、`src/lib/nip49Worker.ts`）に置く。
 - Worker が作れない、または読み込めない環境では、同じ nostr-tools の処理を呼び出し元のスレッドで実行する。UI は1秒前後止まるが、`@noble/hashes` は直接の依存ではないので、`scryptAsync` で暗号の処理を書き直すことはしない。
 - 呼び出し元のスレッドに切り替えるのは、Worker が依頼を受け取ったこと（`started`）を返す前に失敗したとき（作れない、読み込めない、10秒以内に応答しない）だけにする。受け取った後の失敗は scrypt 自体の失敗（メモリ不足など）なので、UI のスレッドでやり直してタブを止めないよう `codec-failed` として返す。scrypt のメモリ確保の失敗（`RangeError`）も、パスワードの誤りではなく `codec-failed` にする。
 - Worker のファイルが Service Worker のプリキャッシュに入り、オフラインでもロックを解除できることを確かめる。
@@ -102,7 +102,7 @@ nostr-tools の `nip49.encrypt` / `decrypt` は同期の scrypt を使うので�
 
 ### NIP-46 のクライアント鍵
 
-NIP-46 のクライアント鍵は、リモート署名者が許可した範囲でしか使えず、署名者の側で取り消せます。パスワードやパスキーで守ると再読み込みのたびに入力が要り、NIP-46 を使う利点が薄れます。そこで、利用者の操作は変えずに、この端末から持ち出せない鍵で暗号化して保存します（`packages/nostr-login-core/src/nip46/clientKeyProtection.ts`）。
+NIP-46 のクライアント鍵は、リモート署名者が許可した範囲でしか使えず、署名者の側で取り消せます。パスワードやパスキーで守ると再読み込みのたびに入力が要り、NIP-46 を使う利点が薄れます。そこで、利用者の操作は変えずに、この端末から持ち出せない鍵で暗号化して保存します（`packages/keytten-core/src/nip46/clientKeyProtection.ts`）。
 
 - **鍵**：WebCrypto で、取り出せない（`extractable: false`）AES-GCM 256 ビットの鍵を作り、専用の IndexedDB データベース `ehagaki-device-keys` に置く（データベースの名前はパッケージに既定がなく、eHagaki が `src/lib/appKeyProtectionNames.ts` で渡す）。eHagakiDB とは別にしたので、アプリのスキーマのバージョンとは関係しない。鍵は端末で1つで、アカウントごとには作らない。複数のタブが同時に作ったときは、先に保存されたものを使う。
 - **保存形式**：セッションの JSON の `clientSecretKeyHex` の代わりに `sealedClientSecretKey`（`version`、`iv`、`ciphertext`）を入れる。AES-GCM の追加データに用途を表す固定の文字列（eHagaki は `ehagaki:nip46-client-key:v1`）を入れ、ほかの値として使い回せないようにする。
@@ -124,7 +124,7 @@ NIP-46 のクライアント鍵は、リモート署名者が許可した範囲�
 - **パスワードとパスキー**：暗号化した鍵を、パスワードの代わりにパスキーでも解除できるようにする。設定の「秘密鍵の保存」から登録する。
 - **パスキーだけ**：パスワードを使わず、パスキーだけで鍵を守る。ログインダイアログの「パスキーで保護して保存」か、設定から選ぶ（[パスキーだけで保護](#パスキーだけで保護)）。
 
-### 仕組み（`packages/nostr-login-core/src/passkeyUnlock.ts`）
+### 仕組み（`packages/keytten-core/src/passkeyUnlock.ts`）
 
 1. この端末でパスキーを作る。RP ID はページのホスト名、ユーザー名は npub、`userVerification` は `required` にする。ユーザー ID は乱数で、pubkey は入れない。
 2. 乱数の32バイトを PRF の入力にして、パスキーから PRF の出力を得る。作成のときに返さない環境が多いので、そのときは続けて `get` で求める。作成のときに返したら `get` は求めない（Android の Google パスワードマネージャーでは、作った直後のパスキーが `get` で見つからず「利用可能なサインインなし」になることがある）。
@@ -171,7 +171,7 @@ PRF に対応するかは、ブラウザ、OS、パスキーの保存先の組�
 
 - `PublicKeyCredential.getClientCapabilities()` が PRF に非対応と答える環境では、選択肢を出さない。
 - 答えない環境では、登録を試す。PRF の出力が得られなかったら、作ったパスキーを手放し、別の保存先を選ぶよう表示する。登録の失敗は、解除の失敗とは別のメッセージにする（`passkey_create_*`）。
-- パスキーマネージャーごとの違いを調べられるよう、失敗したメッセージの末尾に、どの段階で何が起きたかを付ける（`create:NotReadableError`、`get:prf-missing`、`unwrap:prf-changed` など。`packages/nostr-login-core/src/passkeyErrorDetail.ts`）。WebAuthn の段階、エラー名、決まった語だけで、鍵、資格情報の ID、PRF の値は入れない。
+- パスキーマネージャーごとの違いを調べられるよう、失敗したメッセージの末尾に、どの段階で何が起きたかを付ける（`create:NotReadableError`、`get:prf-missing`、`unwrap:prf-changed` など。`packages/keytten-core/src/passkeyErrorDetail.ts`）。WebAuthn の段階、エラー名、決まった語だけで、鍵、資格情報の ID、PRF の値は入れない。
 
 参考：[Corbado: Passkeys & WebAuthn PRF](https://www.corbado.com/blog/passkeys-prf-webauthn)、[Yubico: Developer's Guide to PRF](https://developers.yubico.com/WebAuthn/Concepts/PRF_Extension/Developers_Guide_to_PRF.html)
 
@@ -285,7 +285,7 @@ nsec のアカウントの表示の横に、暗号化したアカウントには
 
 ## 共通部品の API
 
-共通部品（`packages/nostr-login-core/`）には、Worker や画面に依存しない部分だけを置きます。
+共通部品（`packages/keytten-core/`）には、Worker や画面に依存しない部分だけを置きます。
 
 ```ts
 interface Nip49Codec {

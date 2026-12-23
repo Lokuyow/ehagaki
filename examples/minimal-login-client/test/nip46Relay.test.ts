@@ -128,14 +128,14 @@ class FakeRelaySocket extends EventTarget {
     }
 }
 
-let Nip46Service: typeof import("@ehagaki/nostr-login-core/nip46Service").Nip46Service;
+let Nip46Service: typeof import("keytten-core/nip46Service").Nip46Service;
 const originalWebSocket = globalThis.WebSocket;
 
 beforeAll(async () => {
     // The package's WebSocket wrapper extends the global WebSocket when it loads.
     vi.stubGlobal("WebSocket", FakeRelaySocket);
     useWebSocketImplementation(FakeRelaySocket);
-    ({ Nip46Service } = await import("@ehagaki/nostr-login-core/nip46Service"));
+    ({ Nip46Service } = await import("keytten-core/nip46Service"));
 });
 
 afterAll(() => {

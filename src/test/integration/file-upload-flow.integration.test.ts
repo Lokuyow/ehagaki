@@ -3,7 +3,7 @@ import { createStaticWebpFixture } from '../webpFixture';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Fixtures here sign with placeholder keys that derive to no account.
-vi.mock('@ehagaki/nostr-login-core/sessionSecretKey', () => import('../sessionSecretKeyPlaceholder'));
+vi.mock('keytten-core/sessionSecretKey', () => import('../sessionSecretKeyPlaceholder'));
 import { ImageCompressionService } from '../../lib/imageCompressionService';
 import { MimeTypeSupport } from '../../lib/mimeTypeSupport';
 import { createAppNostrAuthService } from '../../lib/appNostrAuth';
@@ -21,8 +21,8 @@ const nip46RuntimeMocks = vi.hoisted(() => ({
     getSignerForSession: vi.fn(),
 }));
 
-vi.mock('@ehagaki/nostr-login-core/signedEventResult', async (importOriginal) => ({
-    ...await importOriginal<typeof import('@ehagaki/nostr-login-core/signedEventResult')>(),
+vi.mock('keytten-core/signedEventResult', async (importOriginal) => ({
+    ...await importOriginal<typeof import('keytten-core/signedEventResult')>(),
     validateSignedEventResult: (_template: unknown, signedEvent: unknown) => signedEvent,
 }));
 

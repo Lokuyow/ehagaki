@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { generateSecretKey, getPublicKey, nip19 } from 'nostr-tools';
-import { readSessionSecretKey } from '@ehagaki/nostr-login-core/sessionSecretKey';
+import { readSessionSecretKey } from 'keytten-core/sessionSecretKey';
 
 function createAccount() {
     const secretKey = generateSecretKey();

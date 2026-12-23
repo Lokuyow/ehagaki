@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generateSecretKey, getPublicKey, nip19, verifyEvent } from "nostr-tools";
-import { createSecretKeySigner } from "@ehagaki/nostr-login-core/secretKeySigner";
+import { createSecretKeySigner } from "keytten-core/secretKeySigner";
 
 describe("createSecretKeySigner", () => {
     it("signs for the nsec's account", async () => {

@@ -16,23 +16,23 @@ import {
 } from './authRestoreUtils';
 import { createAuthServiceRuntime, type AuthServiceRuntime } from './authServiceRuntime';
 import { parsePublicKeyLogin } from './utils/nostrUtils';
-import { createPublicKeyFormats } from '@ehagaki/nostr-login-core/keys';
+import { createPublicKeyFormats } from 'keytten-core/keys';
 import { RelayConfigUtils } from './relayConfigUtils';
 import { ParentClientAuthService, type ParentClientConnectOptions } from './parentClientAuthService';
 import { resetManagedAccountData } from './accountDataReset';
-import type { Nip46PendingNostrConnectSession } from '@ehagaki/nostr-login-core/nip46/types';
+import type { Nip46PendingNostrConnectSession } from 'keytten-core/nip46/types';
 import {
     captureLegacyNsecMigrationSnapshot,
     migrateLegacyNsec,
 } from './legacyNsecMigration';
-import type { PasskeyUnlockErrorCode, PasskeyUnlockRecord } from '@ehagaki/nostr-login-core/passkeyUnlock';
+import type { PasskeyUnlockErrorCode, PasskeyUnlockRecord } from 'keytten-core/passkeyUnlock';
 import {
     readPasskeyUnlockRecord,
     readSecretKeyStorageMode,
     removePasskeyUnlockRecord,
     writePasskeyUnlockRecord,
-} from '@ehagaki/nostr-login-core/passkeyUnlockStorage';
-import { withPasskeyErrorDetail } from '@ehagaki/nostr-login-core/passkeyErrorDetail';
+} from 'keytten-core/passkeyUnlockStorage';
+import { withPasskeyErrorDetail } from 'keytten-core/passkeyErrorDetail';
 import { AUTH_SUPERSEDED_ERROR } from './constants';
 import type { PublicKeyData, StoredAccount } from './types';
 import { nip19 } from 'nostr-tools';
@@ -44,9 +44,9 @@ import {
     readNcryptsecParams,
     type Nip49ErrorCode,
     type Nip49KeySecurityByte,
-} from '@ehagaki/nostr-login-core/nip49';
-import type { SecretKeyStorageMode } from '@ehagaki/nostr-login-core/storedSecretKey';
-import { isSameLoginStorageKeys, type LoginStorageKeys } from '@ehagaki/nostr-login-core/storageKeys';
+} from 'keytten-core/nip49';
+import type { SecretKeyStorageMode } from 'keytten-core/storedSecretKey';
+import { isSameLoginStorageKeys, type LoginStorageKeys } from 'keytten-core/storageKeys';
 
 import { canUseNosskey } from './nosskeyBridge.svelte';
 

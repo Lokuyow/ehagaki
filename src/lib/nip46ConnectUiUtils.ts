@@ -1,12 +1,12 @@
 import { EHAGAKI_LOGIN_STORAGE_KEYS } from './appLoginStorageKeys';
-import { NIP46_DEFAULT_NOSTRCONNECT_RELAYS } from '@ehagaki/nostr-login-core/nip46/constants';
-import { sanitizeNip46NostrConnectRelays } from '@ehagaki/nostr-login-core/nip46/relayUrls';
+import { NIP46_DEFAULT_NOSTRCONNECT_RELAYS } from 'keytten-core/nip46/constants';
+import { sanitizeNip46NostrConnectRelays } from 'keytten-core/nip46/relayUrls';
 import {
     NIP46_ERROR_MESSAGES,
     NIP46_LOCAL_RELAY_HINT_OPENINGS,
     NIP46_NO_REACHABLE_RELAYS_DETAILS,
     NIP46_RELAY_CONNECTION_FAILED_PREFIX,
-} from '@ehagaki/nostr-login-core/nip46ErrorMessages';
+} from 'keytten-core/nip46ErrorMessages';
 
 // Default relay candidates for the initial NIP-46 connection attempt: the
 // package's defaults. The published nostrconnect URI is rebuilt from the ready

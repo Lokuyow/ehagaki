@@ -23,7 +23,7 @@
     "prebuild": "npx rimraf dist",
     "build": "vite build && node scripts/verifyPrecacheBuild.mjs && node scripts/verifyLegacyBridgeBuild.mjs && npm run build:web-component && npm run assemble:web-component-site",
     "build:web-component": "node scripts/runWebComponentBuild.mjs",
-    "build:login-core": "node packages/nostr-login-core/scripts/build.mjs",
+    "build:keytten-core": "node packages/keytten-core/scripts/build.mjs",
     "assemble:web-component-site": "node scripts/assembleWebComponentSite.mjs",
     "verify:legacy-bridge-remote": "node scripts/verifyLegacyBridgeRemote.mjs",
     "preview": "vite preview --host",
@@ -65,7 +65,6 @@
     "ws": "^8.22.0"
   },
   "dependencies": {
-    "@ehagaki/nostr-login-core": "*",
     "@jsquash/webp": "^1.5.0",
     "@mediabunny/aac-encoder": "1.62.1",
     "@rx-nostr/crypto": "^3.1.6",
@@ -81,6 +80,7 @@
     "dexie": "^4.4.6",
     "dompurify": "^3.4.17",
     "ipaddr.js": "^2.5.0",
+    "keytten-core": "*",
     "mediabunny": "1.62.1",
     "nip07-awaiter": "^1.1.0",
     "nosskey-iframe": "0.2.1",

@@ -1,6 +1,6 @@
 import { STORAGE_KEYS } from './constants';
 import type { PublicKeyData, StoredAccount } from './types';
-import type { StoredSecretKeyReadResult } from '@ehagaki/nostr-login-core/storedSecretKey';
+import type { StoredSecretKeyReadResult } from 'keytten-core/storedSecretKey';
 
 type StoredKeyReadResult = StoredSecretKeyReadResult;
 type StoredKeyWriteResult = { status: 'saved' } | { status: 'error' };

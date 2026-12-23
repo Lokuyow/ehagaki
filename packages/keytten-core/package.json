@@ -1,8 +1,9 @@
 {
-  "name": "@ehagaki/nostr-login-core",
+  "name": "keytten-core",
   "version": "0.0.0",
   "private": true,
-  "description": "Nostr login building blocks shared by eHagaki: signer selection, session liveness and key helpers.",
+  "description": "Headless login for Nostr clients: signers (nsec, NIP-07, NIP-46, Nosskey), key storage (NIP-49, passkeys) and session management.",
+  "keywords": ["nostr", "login", "signer", "nip-07", "nip-46", "nip-49", "passkey"],
   "license": "MIT",
   "type": "module",
   "sideEffects": false,

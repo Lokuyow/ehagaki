@@ -7,14 +7,14 @@ import type { WindowNostr } from "nostr-tools/nip07";
 import type { ImetaField, ImageImetaMetadataMap } from "./media";
 import type { AppPostNotificationPort } from "../appNotificationPort";
 import type { PostHistoryRawEventAttestation } from "../postHistoryRawEventVerification";
-import type { AuthSessionSink } from "@ehagaki/nostr-login-core/authSessionSink";
-import type { LoginStorageKeys } from "@ehagaki/nostr-login-core/storageKeys";
-import type { PublicKeyData } from "@ehagaki/nostr-login-core/keys";
-import type { KeyManagerError } from "@ehagaki/nostr-login-core/keyStorage";
-import type { LoginMethod } from "@ehagaki/nostr-login-core/session";
-import type { Nip49Codec } from "@ehagaki/nostr-login-core/nip49";
-import type { Nip46Service } from "@ehagaki/nostr-login-core/nip46Service";
-import type { Nip46RelayResolution, Nip46SessionData } from "@ehagaki/nostr-login-core/nip46/types";
+import type { AuthSessionSink } from "keytten-core/authSessionSink";
+import type { LoginStorageKeys } from "keytten-core/storageKeys";
+import type { PublicKeyData } from "keytten-core/keys";
+import type { KeyManagerError } from "keytten-core/keyStorage";
+import type { LoginMethod } from "keytten-core/session";
+import type { Nip49Codec } from "keytten-core/nip49";
+import type { Nip46Service } from "keytten-core/nip46Service";
+import type { Nip46RelayResolution, Nip46SessionData } from "keytten-core/nip46/types";
 import type { ParentClientAuthService } from "../parentClientAuthService";
 
 // App Store types
@@ -86,7 +86,7 @@ export interface AuthServiceDependencies {
      * Wraps the key of an encrypted account with a passkey (WebAuthn PRF).
      * Without it, passkey unlock is not offered.
      */
-    passkeyUnlock?: import('@ehagaki/nostr-login-core/passkeyUnlock').PasskeyUnlock;
+    passkeyUnlock?: import('keytten-core/passkeyUnlock').PasskeyUnlock;
     /** Where accounts, saved keys and NIP-46 sessions are kept. */
     localStorage: Storage;
     /** The keys saved secret keys and passkey records are kept under (eHagaki: `EHAGAKI_LOGIN_STORAGE_KEYS`). */

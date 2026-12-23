@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { NosskeyServiceOptions } from '@ehagaki/nostr-login-core/nosskey/nosskeyService';
+import type { NosskeyServiceOptions } from 'keytten-core/nosskey/nosskeyService';
 
 const captured = vi.hoisted(() => ({ options: undefined as NosskeyServiceOptions | undefined }));
 
-vi.mock('@ehagaki/nostr-login-core/nosskey/nosskeyService', () => ({
+vi.mock('keytten-core/nosskey/nosskeyService', () => ({
     createNosskeyService: (options: NosskeyServiceOptions) => {
         captured.options = options;
         return {};
