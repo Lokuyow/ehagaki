@@ -60,6 +60,7 @@
   import type PostComponentType from "./components/PostComponent.svelte";
   import ReplyQuotePreview from "./components/ReplyQuotePreview.svelte";
   import PollDialog from "./components/PollDialog.svelte";
+  import ProfileReferenceCard from "./components/ProfileReferenceCard.svelte";
   import QuotePreviewList from "./components/QuotePreviewList.svelte";
   import { useEventQuotePreviews } from "./lib/hooks/useEventQuotePreviews.svelte";
   import { stripPostHistoryInlineQuoteUrisForDisplay } from "./lib/postHistoryQuoteUtils";
@@ -636,6 +637,7 @@
   provideProfileMentionPreview({
     read: mentionPreviewProfiles.read,
     load: mentionPreviewProfiles.load,
+    ProfileCard: ProfileReferenceCard,
     getProfileService: () => relayProfileService,
   });
   // アンケートの投票者の名前・アイコンも、プレビューのメンションと同じ取得を使う

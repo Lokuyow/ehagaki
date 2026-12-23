@@ -4,7 +4,8 @@
     import PostHistoryMediaList from "./PostHistoryMediaList.svelte";
     import PostHistoryPreviewContent from "./PostHistoryPreviewContent.svelte";
     import EventMetadataCard from "./EventMetadataCard.svelte";
-    import ProfileReferenceCard from "./ProfileReferenceCard.svelte";
+    import { getProfileMentionPreview } from "../lib/profileMentionPreviewContext";
+    import { formatShortNpub } from "../lib/utils/nostrUtils";
     import PollSummary from "./PollSummary.svelte";
     import type {
         PostContentEmojiImageMeta,
@@ -74,6 +75,8 @@
         afterContentAndMedia = undefined,
         textOverlay = undefined,
     }: Props = $props();
+
+    const ProfileCard = getProfileMentionPreview()?.ProfileCard;
 
     const EMPTY_EMOJI_LOAD_STATE: Record<
         string,
@@ -343,7 +346,7 @@
             {/if}
 
             {#each displayModel.profileQuotes ?? [] as profile (profile.pubkey)}
-                <ProfileReferenceCard {profile} />
+                {#if ProfileCard}<ProfileCard {profile} />{:else}<span>@{formatShortNpub(profile.pubkey)}</span>{/if}
             {/each}
 
             {@render afterContentAndMedia?.()}
