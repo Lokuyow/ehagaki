@@ -781,11 +781,19 @@ describe('SettingsDialog accessibility', () => {
             props: { show: true, onClose: () => {} },
         });
         await tick();
-        expect(document.querySelector('.update-notice')).toBeNull();
+        const status = screen.getByRole('status');
+        const expectNoNotice = () => {
+            // 読み上げのための要素だけを、空で残す
+            expect(screen.getByRole('status')).toBe(status);
+            expect(status.textContent).toBe('');
+            expect(screen.queryByRole('button', { name: 'アプリを更新' })).toBeNull();
+        };
+        expectNoNotice();
 
         const expectNotice = (message: string, disabled: boolean) => {
             const notice = document.querySelector('.settings-header .update-notice');
-            expect(screen.getByRole('status').textContent).toBe(message);
+            expect(screen.getByRole('status')).toBe(status);
+            expect(status.textContent).toBe(message);
             const button = screen.getByRole('button', { name: 'アプリを更新' });
             expect(button.hasAttribute('disabled')).toBe(disabled);
             expect(notice?.contains(button)).toBe(true);
@@ -800,7 +808,8 @@ describe('SettingsDialog accessibility', () => {
         swUpdateStatus.set('ready');
         dbUpgradeBlocked.set(true);
         await tick();
-        expectNotice('更新するには、ほかのタブの eHagaki を閉じてください', true);
+        expect(status.textContent).toBe('ほかのタブの eHagaki を閉じると、更新を進められます');
+        expect(screen.queryByRole('button', { name: 'アプリを更新' })).toBeNull();
 
         dbUpgradeBlocked.set(false);
         await tick();
@@ -813,7 +822,7 @@ describe('SettingsDialog accessibility', () => {
         swUpdateStatus.set('idle');
         swNeedRefresh.set(false);
         await tick();
-        expect(document.querySelector('.update-notice')).toBeNull();
+        expectNoNotice();
     });
 
     it('更新の適用を待つ間は、更新中と示してボタンを押せなくする', async () => {

@@ -1140,6 +1140,7 @@
     }
 
     :global(.top-setting-row .theme-mode-group) {
+        flex-wrap: wrap;
         margin-inline-start: auto;
     }
 

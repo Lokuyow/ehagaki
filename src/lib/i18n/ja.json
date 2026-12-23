@@ -935,7 +935,7 @@
     "refresh": "更新",
     "sw_update_available": "新しいバージョンがあります",
     "sw_update_preparing": "新しいバージョンを準備中…",
-    "sw_update_blocked": "更新するには、ほかのタブの eHagaki を閉じてください",
+    "sw_update_blocked": "ほかのタブの eHagaki を閉じると、更新を進められます",
     "update_app": "アプリを更新",
     "update_app_short": "更新",
     "updating": "更新中…",

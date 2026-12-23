@@ -26,6 +26,11 @@
         $swUpdateStatus === "installing" && !isReloadRequired,
     );
     let isBusy = $derived(isUpdating || isPreparing);
+    let isVisible = $derived($swNeedRefresh || isReloadRequired);
+    // データベースの更新がほかのタブを待っている間は、ここで押せることがない
+    let isWaitingForOtherTabs = $derived(
+        $dbUpgradeBlocked && !isBusy && !isReloadRequired,
+    );
     let canApply = $derived(
         isReloadRequired ||
             ($swUpdateStatus === "ready" && !$dbUpgradeBlocked),
@@ -34,7 +39,7 @@
         if (isUpdating) return "settingsDialog.updating";
         if (isReloadRequired) return "staleAsset.reload_required_title";
         if (isPreparing) return "settingsDialog.sw_update_preparing";
-        if ($dbUpgradeBlocked) return "settingsDialog.sw_update_blocked";
+        if (isWaitingForOtherTabs) return "settingsDialog.sw_update_blocked";
         return "settingsDialog.sw_update_available";
     });
 
@@ -49,8 +54,9 @@
     }
 </script>
 
-{#if $swNeedRefresh || isReloadRequired}
-    <div class="update-notice">
+<!-- 設定を開いている間に届いた更新も読み上げられるよう、role="status" の要素は空のまま置いておく -->
+<div class="update-notice" class:visible={isVisible}>
+    {#if isVisible}
         <span class="update-mark" aria-hidden="true">
             {#if isBusy}
                 <LoadingPlaceholder
@@ -63,7 +69,9 @@
                 <span class="update-dot"></span>
             {/if}
         </span>
-        <span class="update-message" role="status">{$_(messageKey)}</span>
+    {/if}
+    <span class="update-message" role="status">{isVisible ? $_(messageKey) : ""}</span>
+    {#if isVisible && !isWaitingForOtherTabs}
         <Button
             variant="outline"
             shape="rounded"
@@ -78,15 +86,21 @@
                 ? $_("staleAsset.reload")
                 : $_("settingsDialog.update_app_short")}
         </Button>
-    </div>
-{/if}
+    {/if}
+</div>
 
 <style>
-    .update-notice {
+    /* 案内がないときは、見出しの余白に影響させない */
+    .update-notice:not(.visible) {
+        position: absolute;
+    }
+
+    .update-notice.visible {
         display: flex;
         align-items: center;
         gap: 8px;
         width: 100%;
+        min-height: 44px;
         margin-block-start: 6px;
         font-size: 1rem;
         font-weight: normal;

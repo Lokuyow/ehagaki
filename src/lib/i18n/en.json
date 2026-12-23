@@ -935,7 +935,7 @@
     "refresh": "Refresh",
     "sw_update_available": "A new version is available",
     "sw_update_preparing": "Preparing the new version…",
-    "sw_update_blocked": "To update, close eHagaki in your other tabs",
+    "sw_update_blocked": "Close eHagaki in your other tabs to continue the update",
     "update_app": "Update app",
     "update_app_short": "Update",
     "updating": "Updating…",
