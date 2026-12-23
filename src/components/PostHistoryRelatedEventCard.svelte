@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { Snippet } from "svelte";
+    import { untrack, type Snippet } from "svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
     import ZapReceiptMeta from "./ZapReceiptMeta.svelte";
     import ZapReceiptNotice from "./ZapReceiptNotice.svelte";
@@ -32,6 +32,8 @@
         profile?: ProfileData | null;
         /** Where to look for a newer version of a profile or channel. */
         relayHints?: string[];
+        /** Told what the card shows: the latest version of a profile or channel replaces the event's own. */
+        onModelChange?: (model: PostContentRenderModel) => void;
         media?: PostHistoryMediaRecord[];
         model?: PostContentRenderModel;
         loadSensitiveBody?: () => Promise<string | null>;
@@ -77,6 +79,7 @@
         previewCollapseEventId = undefined,
         previewContentId = undefined,
         textOverlay = undefined,
+        onModelChange = undefined,
         afterContent = undefined,
         onImageOpen = undefined,
         topActions = undefined,
@@ -118,6 +121,10 @@
         getEvent: () => event, getModel: () => eventModel, getRelayHints: () => relayHints, getEnabled: () => entered,
     });
     let previewModel = $derived(latestMetadata.model);
+    $effect(() => {
+        const shown = previewModel;
+        untrack(() => onModelChange?.(shown));
+    });
     let postedAt = $derived(formatPostedAtCompact(event.created_at * 1000));
 </script>
 

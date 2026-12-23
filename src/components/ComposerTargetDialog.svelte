@@ -221,8 +221,7 @@
         const result = await onRepostPost(post, (event, relayHints) =>
             getRepostResolver().prepareRepostTarget({ relationKind: "repost", scopeKey: "composer-repost",
                 targetEventId: event.id, authorHint: event.pubkey, relayHints }, event));
-        if (show && generation === repostGeneration
-            && (target?.event.id === eventId || relatedPreview?.event?.id === eventId)) repostResult = result;
+        if (show && generation === repostGeneration && isShownEvent(eventId)) repostResult = result;
     }
     let inputValue = $state("");
     let inputElement: HTMLInputElement | null = $state(null);
@@ -235,6 +234,8 @@
         $state<ComposerResolvedTarget["authorProfile"]>(null);
     let retryRevision = $state(0);
     let generation = 0;
+    /** Versions of the shown profile that its latest one replaced; their operations still report here. */
+    const replacedProfileEventIds = new Set<string>();
     let debounceId: ReturnType<typeof setTimeout> | undefined;
     let activeTask: ComposerTargetResolveTask | null = null;
     let deletionCheckTask: ComposerTargetDeletionCheckTask | null = null;
@@ -831,7 +832,7 @@
 
     /** The target or the event it points at; both have a menu. */
     function isShownEvent(eventId: string): boolean {
-        return target?.event.id === eventId || relatedPreview?.event?.id === eventId;
+        return target?.event.id === eventId || replacedProfileEventIds.has(eventId) || relatedPreview?.event?.id === eventId;
     }
 
     function openRawJson(rawEvent: unknown): void {
@@ -1024,6 +1025,7 @@
         const rawInput = inputValue;
         retryRevision;
         const runGeneration = ++generation;
+        replacedProfileEventIds.clear();
         clearAsyncWork();
         resetTargetActionUiState();
         target = null;
@@ -1101,6 +1103,7 @@
             profileEventLoading = false;
             if (result?.status !== "resolved") return;
             if (target && target.event.created_at >= result.target.event.created_at) return;
+            if (target) replacedProfileEventIds.add(target.event.id);
             target = result.target;
             void watchDeletion(result.target, runGeneration);
         });

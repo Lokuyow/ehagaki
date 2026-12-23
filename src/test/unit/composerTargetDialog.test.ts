@@ -1176,6 +1176,39 @@ describe("ComposerTargetDialog", () => {
         reactive.mockRestore(); cached.mockRestore();
     });
 
+    it.each(["repost", "broadcast"])("操作の途中で最新のプロフィールに切り替わっても、%sの結果を表示する", async (action) => {
+        const old = signInteraction(0, JSON.stringify({ name: "old" }));
+        const latest = { ...old, id: "9".repeat(64), created_at: old.created_at + 10, content: JSON.stringify({ name: "new" }) };
+        const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockReturnValue({ metadataRaw: latest.content,
+            staleAtMs: Number.MAX_SAFE_INTEGER, sourceEventId: latest.id, sourceRelay: null,
+            profile: { name: "new", displayName: "", picture: "", nip05: null } } as never);
+        const cached = vi.spyOn(profileMetadataCache, "getCachedProfile").mockResolvedValue(null);
+        const resolved = (event: NostrEvent) => ({ status: "resolved" as const, target: { ...resolvedTarget(0), event } });
+        let finishLatest!: (result: ReturnType<typeof resolved>) => void;
+        const resolver = { resolve: vi.fn(({ pointer }: { pointer: { eventId: string } }) => ({ cancel: vi.fn(),
+            promise: pointer.eventId === latest.id
+                ? new Promise<ReturnType<typeof resolved>>(resolve => { finishLatest = resolve; })
+                : Promise.resolve(resolved(old)) })) };
+        let finishAction!: (result: { success: boolean }) => void;
+        const pending = new Promise<{ success: boolean }>(resolve => { finishAction = resolve; });
+        const onRepostPost = vi.fn(() => pending);
+        if (action === "broadcast") postActionMocks.broadcast.mockReturnValueOnce(pending);
+        renderRelatedTarget(old, null, { resolver, onRepostPost });
+        await enterNoteFor(old.id);
+        await openActionMenu();
+        await fireEvent.click(screen.getByRole("menuitem", { name: action === "repost" ? "repost.action" : "ブロードキャスト" }));
+        const started = action === "repost" ? onRepostPost.mock.calls.length : postActionMocks.broadcast.mock.calls.length;
+        expect(started).toBe(1);
+        finishLatest(resolved(latest));
+        await vi.advanceTimersByTimeAsync(0);
+        // The menu now belongs to the latest version.
+        expect(resolver.resolve).toHaveBeenCalledTimes(2);
+        finishAction({ success: true });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(screen.getByText(action === "repost" ? "repost.sent" : "ブロードキャストしました")).toBeTruthy();
+        reactive.mockRestore(); cached.mockRestore();
+    });
+
     it("kind 0のイベントが取得できなくても、カードとメンションは残る", async () => {
         const reactive = vi.spyOn(profileMetadataCache, "getReactiveEntry").mockReturnValue({ metadataRaw: "{}",
             staleAtMs: Number.MAX_SAFE_INTEGER, sourceEventId: "8".repeat(64), sourceRelay: null,
