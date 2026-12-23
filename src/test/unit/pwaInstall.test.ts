@@ -230,6 +230,8 @@ describe('iPhone・iPad の「ホーム画面に追加」の案内', () => {
         expect(guide.hidden).toBe(false);
         expect(guide.querySelectorAll('li')).toHaveLength(3);
         expect(guide.textContent).toContain('「ホーム画面に追加」を選択');
+        // iOS 26 以降の Safari では、共有の一覧を「その他」で開かないと出てこない
+        expect(guide.textContent).toContain('「その他」をタップ');
 
         await fireEvent.click(button);
         expect(guide.hidden).toBe(true);
