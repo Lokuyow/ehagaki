@@ -707,12 +707,18 @@
                 translate: 3px -3px;
             }
 
-            .footer-button-bar :global(button.image-button:hover:not(:disabled) .image-icon) {
+            .footer-button-bar :global(button.post-button:hover:not(:disabled) .favorite-icon),
+            .footer-button-bar :global(button.image-button:hover:not(:disabled) .image-icon),
+            .footer-button-bar :global(button.more-menu-button:hover:not(:disabled) .more-menu-icon) {
                 translate: 0 -2px;
             }
 
             .footer-button-bar :global(button.custom-emoji-button:hover:not(:disabled) .custom-emoji-icon) {
                 rotate: 14deg;
+            }
+
+            .footer-button-bar :global(button:hover:not(:disabled) .content-warning-icon) {
+                rotate: -10deg;
             }
         }
     }

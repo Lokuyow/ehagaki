@@ -361,10 +361,12 @@
         transition:
             rotate var(--motion-slow) var(--ease-spring);
     }
+    .login-icon { transition: translate var(--motion-base) var(--ease-spring); }
     @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
         .footer-bar :global(button:hover .settings-icon) { rotate: 60deg; }
         .footer-bar :global(button:hover .post-history-icon) { rotate: -40deg; }
         .footer-bar :global(button:hover .notification-icon) { rotate: 14deg; }
+        .footer-bar :global(button:hover .login-icon) { translate: 3px 0; }
     }
     .footer-setting-controls {
         display: flex;

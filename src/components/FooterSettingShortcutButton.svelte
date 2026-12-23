@@ -298,6 +298,17 @@
         border-radius: var(--radius);
     }
 
+    /* 通知ボタンも同じクラスを使うが、ベルの動きは FooterComponent 側で決める */
+    :global(button.footer-setting-shortcut-button:not(.notification-btn) .shortcut-icon) {
+        transition: translate var(--motion-base) var(--ease-spring);
+    }
+
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+        :global(button.footer-setting-shortcut-button:not(.notification-btn):hover:not(:disabled) .shortcut-icon) {
+            translate: 0 -2px;
+        }
+    }
+
     .quality-shortcut-content {
         display: inline-flex;
         align-items: center;
