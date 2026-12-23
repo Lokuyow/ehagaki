@@ -6,7 +6,7 @@ eHagaki のログイン処理のうち、ほかの Nostr クライアントで�
 
 ## 使い方
 
-まだ npm に公開していません。同じリポジトリの npm workspaces から使います。ビルドはせず、`.ts` のソースをそのまま import します。使う側のバンドラー（Vite など）が TypeScript を変換する前提です。
+まだ npm に公開していません。同じリポジトリの中では npm workspaces から使い、ビルドせずに `.ts` のソースをそのまま import します。npm で配るのは、ビルドした JavaScript と型定義です（[公開用のビルド](#公開用のビルド)）。どちらもサブパスは同じです。
 
 モジュールごとにサブパスで import します。入口を1つにまとめていないので、使わないモジュール（NIP-46 など）は読み込まれません。
 
@@ -102,6 +102,18 @@ eHagaki は今までと同じ値を渡しています。保存のキーの接頭
 
 どの peer をどのモジュールだけが読むかは、`packageBoundary.test.ts` で確かめています。型だけの import と `import()` もたどり、方式のモジュールどうしも、自分の方式のほかの optional の peer に届かないことを確かめます。そのため、`loginSession` などほかのモジュールは、使わない方式の依存がなくても型チェックまで通ります（NIP-07 の型は `nip07Types` に、`createLoginSession` が受け取る `Nip07Port` と `NosskeyPort` は形だけで書いています）。NIP-46 のリレーが自分の端末（loopback）かの判定は、以前は `ipaddr.js` を使っていましたが、今はパッケージの中で書いています（`nip46/relayUrls.ts`。URL が返すホスト名については、`ipaddr.js` と同じ答えになることを `nip46LoopbackHost.test.ts` で比べています。そのため `ipaddr.js` は、このテストのためだけの devDependencies に残しています）。
 
+## 公開用のビルド
+
+リポジトリのルートで実行すると、`packages/nostr-login-core/dist/` に公開する一式（ESM の JavaScript、型定義、ソースマップ、`package.json`、README、LICENSE）ができます。
+
+```
+npm run build:login-core
+```
+
+公開するのはこのフォルダです（`npm publish packages/nostr-login-core/dist`）。元の `package.json` は `private` のままなので、ソースのまま公開されることはありません。版は元の `package.json` の `version` が使われるので、公開の前に上げます。
+
+型定義は DOM の型を使います。`nip42` を使うときは、`rx-nostr` の型定義のために TypeScript の `lib` に `ESNext` が要ることがあります。
+
 ## テスト
 
-`packages/nostr-login-core/test/` にあり、リポジトリのルートで `npm test` を実行すると一緒に走ります。`packageBoundary.test.ts` は、ソースがパッケージ内のファイルと peerDependencies 以外を import しないことを確かめます。
+`packages/nostr-login-core/test/` にあり、リポジトリのルートで `npm test` を実行すると一緒に走ります。`packageBoundary.test.ts` は、ソースがパッケージ内のファイルと peerDependencies 以外を import しないことを確かめます。`packageBuild.test.ts` は、公開用のビルドができ、すべてのモジュールを Node がそのまま読み込めることを確かめます。

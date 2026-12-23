@@ -23,6 +23,7 @@
     "prebuild": "npx rimraf dist",
     "build": "vite build && node scripts/verifyPrecacheBuild.mjs && node scripts/verifyLegacyBridgeBuild.mjs && npm run build:web-component && npm run assemble:web-component-site",
     "build:web-component": "node scripts/runWebComponentBuild.mjs",
+    "build:login-core": "node packages/nostr-login-core/scripts/build.mjs",
     "assemble:web-component-site": "node scripts/assembleWebComponentSite.mjs",
     "verify:legacy-bridge-remote": "node scripts/verifyLegacyBridgeRemote.mjs",
     "preview": "vite preview --host",
