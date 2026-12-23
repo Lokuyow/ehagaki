@@ -194,7 +194,7 @@ describe('HeaderComponent', () => {
             props: { onResetPostContent, onShowDraftList: vi.fn(), showFlavorText: false },
         });
 
-        const mascot = screen.getByRole('button', { name: 'エディターをクリア' });
+        const mascot = screen.getByRole('button', { name: 'ehagaki' });
         expect(mascot.classList.contains('site-icon-link')).toBe(true);
         expect(container.querySelector('a.site-icon-link')).toBeNull();
         await fireEvent.click(mascot);
@@ -213,7 +213,7 @@ describe('HeaderComponent', () => {
             render(HeaderComponent, {
                 props: { onResetPostContent: vi.fn(), onShowDraftList: vi.fn(), showFlavorText: false },
             });
-            await fireEvent.click(screen.getByRole('button', { name: 'エディターをクリア' }));
+            await fireEvent.click(screen.getByRole('button', { name: 'ehagaki' }));
         } finally {
             editorState.isUploading = false;
         }
@@ -233,17 +233,12 @@ describe('HeaderComponent', () => {
         expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     });
 
-    it.each([
-        ['iframe', true, false],
-        ['iframe', false, true],
-        ['web-component', true, true],
-        ['standalone', true, true],
-    ] as const)('%s（きってん表示: %s）の右上クリアボタン表示は %s', (runtimeKind, showMascot, expected) => {
+    it.each(['iframe', 'web-component', 'standalone'] as const)('%s でもきってんとは別に右上のクリアボタンを表示する', (runtimeKind) => {
         configureAppRuntimeEnvironment({ runtimeKind });
-        const { container } = render(HeaderComponent, {
-            props: { onResetPostContent: vi.fn(), onShowDraftList: vi.fn(), showMascot, showFlavorText: false },
+        render(HeaderComponent, {
+            props: { onResetPostContent: vi.fn(), onShowDraftList: vi.fn(), showFlavorText: false },
         });
-        expect(container.querySelector('.clear-button') !== null).toBe(expected);
+        expect(screen.getByRole('button', { name: 'エディターをクリア' }).classList.contains('clear-button')).toBe(true);
     });
 
     it('showMascot=false ではサイトアイコンリンクを表示しない', () => {

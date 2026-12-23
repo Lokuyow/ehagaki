@@ -50,8 +50,6 @@
     const siteIconHref = isWebComponent
         ? OFFICIAL_EHAGAKI_URL
         : runtimeEnvironment.appHomeHref;
-    // In an iframe the mascot replaces the clear button while it is shown.
-    let showClearButton = $derived(!isIframe || !showMascot);
 
     // Navigating the iframe elsewhere would drop parentOrigin and with it the
     // parent client session, so start over by reloading the embed URL instead.
@@ -116,8 +114,7 @@
                 type={isIframe ? "button" : undefined}
                 role={isIframe ? "button" : undefined}
                 class="site-icon-link"
-                aria-label={isIframe ? $_("postComponent.clear_editor") : "ehagaki"}
-                title={isIframe ? $_("postComponent.clear_editor") : undefined}
+                aria-label="ehagaki"
                 target={isWebComponent ? "_blank" : undefined}
                 rel={isWebComponent ? "noopener noreferrer" : undefined}
                 onmousedown={isIframe ? preventKeyboardFocusChange : undefined}
@@ -219,40 +216,38 @@
     >
         <Tooltip.Provider>
             <div class="buttons-container">
-                {#if showClearButton}
-                    <Tooltip.Root delayDuration={500}>
-                        <Tooltip.Trigger>
-                            {#snippet child({ props })}
-                                {@const { onclick: tooltipOnclick, ...restProps } =
-                                    props}
-                                <Button
-                                    variant="header"
-                                    shape="square"
-                                    contentLayout="icon"
-                                    className="clear-button"
-                                    disabled={!canResetCurrentPostContent ||
-                                        postStatus.sending ||
-                                        isUploading}
-                                    onClick={(e) => {
-                                        onResetPostContent();
-                                        if (typeof tooltipOnclick === "function") {
-                                            tooltipOnclick(e);
-                                        }
-                                    }}
-                                    ariaLabel={$_("postComponent.clear_editor")}
-                                    {...restProps}
-                                >
-                                    <div class="trash-icon svg-icon"></div>
-                                </Button>
-                            {/snippet}
-                        </Tooltip.Trigger>
-                        <Tooltip.Portal to={overlayTarget}>
-                            <Tooltip.Content sideOffset={8} class="tooltip-content">
-                                {$_("postComponent.clear_editor")}
-                            </Tooltip.Content>
-                        </Tooltip.Portal>
-                    </Tooltip.Root>
-                {/if}
+                <Tooltip.Root delayDuration={500}>
+                    <Tooltip.Trigger>
+                        {#snippet child({ props })}
+                            {@const { onclick: tooltipOnclick, ...restProps } =
+                                props}
+                            <Button
+                                variant="header"
+                                shape="square"
+                                contentLayout="icon"
+                                className="clear-button"
+                                disabled={!canResetCurrentPostContent ||
+                                    postStatus.sending ||
+                                    isUploading}
+                                onClick={(e) => {
+                                    onResetPostContent();
+                                    if (typeof tooltipOnclick === "function") {
+                                        tooltipOnclick(e);
+                                    }
+                                }}
+                                ariaLabel={$_("postComponent.clear_editor")}
+                                {...restProps}
+                            >
+                                <div class="trash-icon svg-icon"></div>
+                            </Button>
+                        {/snippet}
+                    </Tooltip.Trigger>
+                    <Tooltip.Portal to={overlayTarget}>
+                        <Tooltip.Content sideOffset={8} class="tooltip-content">
+                            {$_("postComponent.clear_editor")}
+                        </Tooltip.Content>
+                    </Tooltip.Portal>
+                </Tooltip.Root>
                 <Tooltip.Root delayDuration={500}>
                     <Tooltip.Trigger>
                         {#snippet child({ props })}
