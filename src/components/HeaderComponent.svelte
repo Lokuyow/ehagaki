@@ -51,6 +51,14 @@
         ? OFFICIAL_EHAGAKI_URL
         : runtimeEnvironment.appHomeHref;
 
+    // Following the link inside an iframe would drop parentOrigin and with it the
+    // parent client session. Reloading starts over while keeping the embed URL.
+    function handleSiteIconClick(event: MouseEvent): void {
+        if (!isIframe || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        runtimeEnvironment.window?.location.reload();
+    }
+
     let postStatus = $derived(editorState.postStatus);
     let isUploading = $derived(editorState.isUploading);
     let canPost = $derived(editorState.canPost);
@@ -105,6 +113,7 @@
                 href={siteIconHref}
                 class="site-icon-link"
                 aria-label="ehagaki"
+                onclick={handleSiteIconClick}
                 target={isWebComponent ? "_blank" : undefined}
                 rel={isWebComponent ? "noopener noreferrer" : undefined}
             >

@@ -181,6 +181,34 @@ describe('HeaderComponent', () => {
         expect(link.getAttribute('href')).not.toBe('https://lokuyow.github.io/ehagaki/');
     });
 
+    it('iframe では遷移せず埋め込みURLのまま再読み込みし、修飾キー付きはブラウザに任せる', () => {
+        const reload = vi.fn();
+        configureAppRuntimeEnvironment({
+            runtimeKind: 'iframe',
+            window: { location: { reload } } as unknown as Window,
+        });
+
+        const { container } = render(HeaderComponent, {
+            props: {
+                onResetPostContent: vi.fn(),
+                onShowDraftList: vi.fn(),
+                showFlavorText: false,
+            },
+        });
+
+        const link = container.querySelector<HTMLAnchorElement>('.site-icon-link')!;
+        expect(link.getAttribute('target')).toBeNull();
+        const modified = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+        link.dispatchEvent(modified);
+        expect(modified.defaultPrevented).toBe(false);
+        expect(reload).not.toHaveBeenCalled();
+
+        const plain = new MouseEvent('click', { bubbles: true, cancelable: true });
+        link.dispatchEvent(plain);
+        expect(plain.defaultPrevented).toBe(true);
+        expect(reload).toHaveBeenCalledOnce();
+    });
+
     it('Web Component では公式サイトを新しいタブで開く', () => {
         configureAppRuntimeEnvironment({ runtimeKind: 'web-component' });
 
