@@ -158,6 +158,7 @@ describe('Playwright config connection values', () => {
                 '**/loginLatency.spec.ts',
                 '**/nosskeyLogin.spec.ts',
                 '**/postEditorSending.spec.ts',
+                '**/keytten.spec.ts',
             ]);
             expect(config.projects?.[2]?.grep).toEqual(/@android-chrome/);
             expect(config.projects?.[2]?.use).toMatchObject({
@@ -173,6 +174,7 @@ describe('Playwright config connection values', () => {
                 '**/webComponentEmbed.spec.ts',
                 '**/uploadRelaySync.spec.ts',
                 '**/iframeParentLogin.spec.ts', '**/loginLatency.spec.ts',
+                '**/keytten.spec.ts',
                 '**/gifUpload.spec.ts', '**/webpUpload.spec.ts', '**/avifUpload.spec.ts',
                 '**/relayDeliveryProgress.spec.ts',
             ]);

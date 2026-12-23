@@ -121,7 +121,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ## 共通部品のパッケージ
 
-共通部品は npm workspaces のパッケージ `keytten-core`（`packages/keytten-core/`）に置きます。eHagaki はこのパッケージを import し、同じコードを使います。2026-12-23 までの名前は `@ehagaki/nostr-login-core`（`packages/nostr-login-core/`）で、古い PR やコミットにはその名前で出てきます。画面つきのパッケージを後から作るときは `keytten` とし、`keytten-core` の上に重ねます。
+共通部品は npm workspaces のパッケージ `keytten-core`（`packages/keytten-core/`）に置きます。eHagaki はこのパッケージを import し、同じコードを使います。2026-12-23 までの名前は `@ehagaki/nostr-login-core`（`packages/nostr-login-core/`）で、古い PR やコミットにはその名前で出てきます。画面つきのパッケージは `keytten`（`packages/keytten/`）で、`keytten-core` の上に重ねています（[画面つきのパッケージ](#画面つきのパッケージ)）。
 
 - リポジトリの中ではビルドしません。`exports` は `src/*.ts` を直接指し、eHagaki の Vite、Vitest、svelte-check がソースのまま読みます。npm に公開するときは `npm run build:keytten-core` が作る `dist/`（JavaScript と型定義。同じサブパス）を公開します。
 - import はモジュールごとのサブパスです（例：`keytten-core/sessionSigner`）。入口を1つにまとめないので、遅延読み込みと Lite の依存の検査がモジュール単位で効きます。
@@ -129,6 +129,16 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 - テストは `packages/keytten-core/test/` に置き、ルートの `npm test` で一緒に走ります。
 - 認証状態の型は、パッケージが読む部分だけを `SessionAuthSnapshot`（`session.ts`）として持ちます。eHagaki の `AuthState` はこれを含むので、そのまま渡せます。
 - 16 進数の判定（`src/lib/utils/nostrHexUtils.ts`）や npub の表示（`toNpub`）のように、アプリ全体で使う小さな関数は eHagaki に残します。投稿や表示のコードがログインのパッケージに依存しないようにするためです。パッケージが使う判定（`isLowerHex64`、`isHex64`）は、同じものをパッケージの `hex.ts` に置いています。
+
+## 画面つきのパッケージ
+
+`keytten`（`packages/keytten/`）は、組み込むだけでログイン画面を使えるパッケージです。使い方は [README](../packages/keytten/README.md) にあります。eHagaki 本体のログイン画面（`src/components/LoginDialog.svelte`）は、複数アカウントや親クライアント連携など固有の機能が多いので置き換えません。画面が要らないクライアントは `keytten-core` だけを使えます。
+
+- **役割の分け方**：セッションの判断は core の `createLoginSession` が持ち、`keytten` は組み立て（`createKeytten.ts`）と画面（`ui/`）だけを持つ。画面を閉じたときに進行中のログインをやめるため、core に `cancelLogin` を足した。今のセッション、保存したもの、解除を待っている鍵は変えない。
+- **画面**：Svelte 5 で書き、Shadow DOM の中の `<dialog>` に出す。スタイルは、どのコンポーネントも `<svelte:options css="injected" />` で Shadow DOM の中に入れる（ページの `<head>` に置くと届かない）。画面のコードは最初の `open()` で読み込む。
+- **保存の名前**：`names.ts` で、使う側の接頭辞（既定は `keytten:`）から作る。公開したあとで変えると、保存したログインが失われ、パスキーで守った鍵は解除できなくなる。値は `names.test.ts` で固定している。
+- **依存の境界**：`src/`（eHagaki）と `svelte-i18n`、`bits-ui` は import しない（`packageBoundary.test.ts`）。
+- **今ある方式**：NIP-07 と nsec（パスキー、NIP-49、保存しない。平文は許したときだけ）。残りは、NIP-46 と Nosskey、`window.nostr` の提供（既定ではオフ）、公開用のビルドの順に足す。
 
 ## 結論：`authService.ts` を移すか
 
@@ -259,4 +269,5 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - `authService.ts`（ログインの指揮役）は移さず、セッション管理だけを足すと決めた（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
 4. **検証（済み）**：~~eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。~~ [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) で、nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、NIP-46（bunker、nostrconnect）、Nosskey、Lite での投稿まで通した（[最小クライアントでの検証](#最小クライアントでの検証)）。nosskey.app は `http://localhost` からのログインは受け付けたが、署名はできなかった。
 5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。保存データに関わる 11、16、24 も、名前を引数で受け取る形にして済んだ。依存を減らす 20〜22、ログとテーマの 17〜19（#753）、署名者と方式ごとの部品の 7〜10（#754）、NIP-46 の 12〜15 も済んだ。23 は公開用のビルドを足して済んだ。[API の問題](#api-の問題)の残り（25）は別の PR で直す。
-6. **必要になったら**：NIP-55（Amber）などの方式の追加や、ログイン用の Web Component を作る。
+6. **画面つきのパッケージ**：`keytten` を作っている（[画面つきのパッケージ](#画面つきのパッケージ)）。
+7. **必要になったら**：NIP-55（Amber）などの方式を追加する。

@@ -1,0 +1,89 @@
+# keytten
+
+Nostr クライアントに組み込むログイン画面です。名前は「きってん」と読みます。ログインの処理は [`keytten-core`](../keytten-core/README.md) が受け持ち、このパッケージは画面と組み立てを足します。自分で画面を作るときは `keytten-core` だけを使えます。
+
+まだ npm に公開していません。公開用のビルドもまだなので、今は同じリポジトリの中から、Svelte のソースをそのまま使います。
+
+## 使い方
+
+```ts
+import { createKeytten } from "keytten";
+
+const keytten = createKeytten({ appName: "My Client" });
+
+// 前回のログインを戻す。画面は出さない
+await keytten.restore();
+
+keytten.session.subscribe((session) => {
+  // session.isAuthenticated と session.pubkey で表示を変える
+});
+
+loginButton.onclick = async () => {
+  const result = await keytten.open();
+  if (result.ok) console.log(result.pubkey);
+};
+
+const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], created_at });
+```
+
+ページごとに 1 つ、ブラウザーで作ります。サーバー側の描画では呼べません。
+
+| メソッド | 動き |
+| --- | --- |
+| `restore()` | 前回のログインを戻す。2 回目からは最初の結果を返す。`{ status: "locked" }` は、保存した鍵の解除を待っている状態で、`open()` で解除の画面が出る |
+| `open()` | ログインか解除の画面を出し、結果を返す。閉じられたら `{ ok: false, error: "cancelled" }`。開いている間に呼ぶと、同じ Promise を返す |
+| `close()` | 画面を閉じる。進行中のログインもやめる |
+| `getPublicKey()`、`signEvent(event)` | 前回のログインが戻るのを待ってから答える。ログインしていなければ `not_logged_in` で失敗する |
+| `logout()` | ログアウトし、この端末に保存した鍵も消す |
+| `destroy()` | 画面を閉じ、使うのをやめる。保存したログインは残る |
+| `session`、`core` | 今のセッションと、`keytten-core` のセッション管理 |
+
+ログイン中の表示とログアウトのボタンは、使う側が作ります。
+
+## オプション
+
+| 名前 | 既定 | 内容 |
+| --- | --- | --- |
+| `appName` | （必須） | 画面とパスキーの管理画面に出す名前 |
+| `methods` | `["nip07", "nsec"]` | 出す方式と順番 |
+| `storagePrefix` | `"keytten:"` | 保存する名前の接頭辞。同じオリジンに複数のクライアントを置くときは、それぞれ別にする。**あとで変えると、保存したログインが失われる** |
+| `locale` | ブラウザーの言語 | `"ja"` か `"en"` |
+| `theme` | `"auto"` | `"light"`、`"dark"`、OS に合わせる `"auto"` |
+| `allowPlainStorage` | `false` | nsec を暗号化せずに保存する選択肢も出す |
+| `logger` | `console` | ログの出し先 |
+
+## 秘密鍵の扱い
+
+- 保存のしかたは使う人が選びます。最初に選ばれているのは、パスキーが使えるならパスキー、使えなければパスワード（NIP-49）です。
+- パスキーかパスワードをなくすと、保存した鍵は取り戻せません。画面でも、nsec を別に控えるよう案内します。
+- 暗号化した nsec（ncryptsec）の入力には対応していません。
+- nsec でログインしている間は、鍵がページのメモリにあります。同じページで動くほかのスクリプトから守るものではありません。
+
+## 見た目を変える
+
+ページの CSS は画面に届きません（Shadow DOM の中にあるため）。次の CSS 変数だけが届きます。
+
+```css
+:root {
+  --keytten-accent: #7a3fb5;
+  --keytten-on-accent: #fff;
+  --keytten-radius: 12px;
+}
+```
+
+使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（アイコンと枠の強調）、`-accent-soft`（アイコンの背景）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。
+
+CSP でスタイルを制限しているページでは、`style-src` に `'unsafe-inline'` が要ります（画面のスタイルを `<style>` で入れるため）。
+
+## 確かめていないこと
+
+- パスワードマネージャーの自動入力。Shadow DOM の中の入力欄に対応していないものがあります。
+- iOS Safari と、実際の拡張機能での動作。
+
+## 開発
+
+```
+npm run dev:keytten-demo
+```
+
+`http://localhost:5181/` で [デモ](../../examples/keytten-demo/) が開きます。`?theme=dark`、`?locale=en`、`?plain` を付けると設定を試せます。テストは `packages/keytten/test/` と `src/test/e2e/keytten.spec.ts` です。

@@ -1,0 +1,56 @@
+import { npubEncode } from "nostr-tools/nip19";
+import { createKeytten, type KeyttenLocale, type KeyttenTheme } from "keytten";
+
+function element(id: string): HTMLElement {
+    const found = document.getElementById(id);
+    if (!found) throw new Error(`#${id} is missing`);
+    return found;
+}
+
+// The page's address chooses what to try, such as `?theme=dark&locale=en&plain`.
+const query = new URLSearchParams(location.search);
+
+const keytten = createKeytten({
+    appName: "keytten デモ",
+    storagePrefix: "keytten-demo:",
+    locale: (query.get("locale") as KeyttenLocale | null) ?? undefined,
+    theme: (query.get("theme") as KeyttenTheme | null) ?? undefined,
+    allowPlainStorage: query.has("plain"),
+});
+
+const status = element("status");
+const result = element("result");
+
+function report(error: unknown): void {
+    result.textContent = `失敗しました：${error instanceof Error ? error.message : String(error)}`;
+}
+
+element("open").addEventListener("click", () => {
+    keytten.open().then((outcome) => {
+        result.textContent = outcome.ok ? "ログインしました" : "ログインをやめました";
+    }, report);
+});
+
+element("sign").addEventListener("click", () => {
+    // Signed only; the demo sends nothing to a relay.
+    keytten.signEvent({ kind: 1, content: "keytten demo", tags: [], created_at: Math.floor(Date.now() / 1000) })
+        .then((event) => { element("event").textContent = event.id; }, report);
+});
+
+element("logout").addEventListener("click", () => {
+    keytten.logout();
+    result.textContent = "";
+    element("event").textContent = "";
+});
+
+const restored = await keytten.restore();
+keytten.session.subscribe((session) => {
+    status.textContent = session.isAuthenticated
+        ? `ログイン中：${npubEncode(session.pubkey)}（${session.type}）`
+        : "ログインしていません";
+    status.dataset.pubkey = session.pubkey;
+    status.dataset.method = session.type;
+    element("sign").hidden = element("logout").hidden = !session.isAuthenticated;
+});
+if (restored.status === "locked") status.textContent = "保存した秘密鍵はロック中です";
+document.body.dataset.ready = restored.status;
