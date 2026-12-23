@@ -25,6 +25,12 @@ export const EMPTY_FOOTER_SETTING_SHORTCUTS: FooterSettingShortcutSlots = {
     right: null,
 };
 
+/** 保存値がまだない（新規ユーザーの）場合だけに使う初期値。 */
+export const DEFAULT_FOOTER_SETTING_SHORTCUTS: FooterSettingShortcutSlots = {
+    left: "image-quality",
+    right: "notifications",
+};
+
 const knownShortcutIds = new Set<string>(
     FOOTER_SETTING_SHORTCUTS.map(({ id }) => id),
 );
@@ -48,9 +54,10 @@ export function normalizeFooterSettingShortcuts(value: unknown): FooterSettingSh
 }
 
 export function parseFooterSettingShortcuts(raw: string | null): FooterSettingShortcutSlots {
+    if (raw === null) return { ...DEFAULT_FOOTER_SETTING_SHORTCUTS };
     let value: unknown;
     try {
-        value = raw === null ? null : JSON.parse(raw);
+        value = JSON.parse(raw);
     } catch { value = null; }
     const slots = normalizeFooterSettingShortcuts(value);
     if (typeof value !== 'object' || value === null || !('version' in value) || value.version !== 1) {

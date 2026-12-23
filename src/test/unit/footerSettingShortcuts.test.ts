@@ -8,11 +8,13 @@ describe("footer setting shortcut normalization", () => {
             .toEqual({ left: 'language', right: 'notifications' });
         expect(parseFooterSettingShortcuts('{"version":1,"left":null,"right":null}'))
             .toEqual({ left: null, right: null });
+        expect(parseFooterSettingShortcuts('{"version":1,"left":null,"right":"notifications"}'))
+            .toEqual({ left: null, right: 'notifications' });
         expect(parseFooterSettingShortcuts('{"version":1,"left":"notifications","right":"language"}'))
             .toEqual({ left: 'notifications', right: 'language' });
     });
-    it("defaults to notifications and handles malformed storage", () => {
-        expect(parseFooterSettingShortcuts(null)).toEqual({ left: null, right: "notifications" });
+    it("defaults to image quality and notifications only when nothing is stored", () => {
+        expect(parseFooterSettingShortcuts(null)).toEqual({ left: "image-quality", right: "notifications" });
         expect(parseFooterSettingShortcuts("{")).toEqual({ left: null, right: "notifications" });
         expect(parseFooterSettingShortcuts(JSON.stringify(["language"]))).toEqual({ left: null, right: "notifications" });
         expect(parseFooterSettingShortcuts(JSON.stringify({ id: "language" }))).toEqual({ left: null, right: "notifications" });
@@ -63,7 +65,8 @@ describe("footerSettingShortcutsStore", () => {
         const persist = vi.spyOn(embedStorageService, "persistLocalStorageKeys");
         const { footerSettingShortcutsStore } = await import("../../stores/footerSettingShortcutsStore.svelte");
 
-        expect(footerSettingShortcutsStore.value).toEqual({ left: null, right: "notifications" });
+        expect(footerSettingShortcutsStore.value).toEqual({ left: "image-quality", right: "notifications" });
+        expect(localStorage.getItem("footerSettingShortcuts")).toBe('{"version":1,"left":"image-quality","right":"notifications"}');
         footerSettingShortcutsStore.set({ left: "reply-notification", right: "language" });
         expect(localStorage.getItem("footerSettingShortcuts")).toBe('{"version":1,"left":"reply-notification","right":"language"}');
         expect(persist).toHaveBeenCalledWith(["footerSettingShortcuts"]);
