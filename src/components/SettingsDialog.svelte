@@ -379,7 +379,7 @@
     {/if}
     <div class="modal-body" class:category-page={category !== null}>
         {#if category === null}
-        <!-- PWA のインストール。入れられないとき・インストール済みのときは何も出さない -->
+        <!-- PWA のインストール。案内できる方法がないときは何も出さない -->
         <SettingsInstallSection />
 
         <!-- SW更新セクション -->

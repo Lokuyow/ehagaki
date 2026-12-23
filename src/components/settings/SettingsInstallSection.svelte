@@ -12,20 +12,15 @@
 
     let sectionElement = $state<HTMLElement | null>(null);
     let guideOpen = $state(false);
-    let requesting = $state(false);
 
     async function handleInstall() {
-        if (requesting) return;
         const dialog = sectionElement?.closest<HTMLElement>('[role="dialog"]');
-        requesting = true;
-        try {
-            await requestPwaInstall();
-        } finally {
-            requesting = false;
-        }
+        await requestPwaInstall();
         await tick();
-        // 押したボタンごと消えたときに、フォーカスが設定の外へ落ちないようにする
-        if (!pwaInstallStore.mode && dialog?.isConnected) {
+        // 押したボタンごと消えてフォーカスが失われたときは、設定の中へ戻す
+        const focusLost =
+            !document.activeElement || document.activeElement === document.body;
+        if (focusLost && dialog?.isConnected) {
             dialog.focus({ preventScroll: true });
         }
     }
@@ -55,7 +50,6 @@
                     shape="rounded"
                     contentLayout="iconText"
                     className="install-btn"
-                    aria-busy={requesting}
                     onClick={handleInstall}
                 >
                     <span class="install-icon svg-icon" aria-hidden="true"></span>
@@ -83,7 +77,8 @@
 
         {#if pwaInstallStore.mode === "ios-guide"}
             <div id="pwa-install-guide" class="install-guide" hidden={!guideOpen}>
-                <ol class="install-steps">
+                <!-- list-style: none でも VoiceOver がリストとして読むように role を付ける -->
+                <ol class="install-steps" role="list">
                     <li>
                         <span class="step-main">
                             {$_("settingsDialog.install_ios_step_share")}

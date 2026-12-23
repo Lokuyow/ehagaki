@@ -16,9 +16,15 @@ export type PwaInstallMode = "prompt" | "ios-guide";
 
 let installPrompt = $state.raw<BeforeInstallPromptEvent | null>(null);
 let installed = $state(false);
+/** すでにインストール画面を開いたイベント。設定を閉じて開き直しても忘れないよう、部品ではなくここで持つ */
+let usedPrompt: BeforeInstallPromptEvent | null = null;
 
 export const pwaInstallStore = {
-    /** 案内できるインストール方法。インストール済み・埋め込み・未対応ブラウザでは null */
+    /**
+     * 案内できるインストール方法。インストール済み・埋め込み・未対応ブラウザでは null。
+     * iPhone・iPad のブラウザはホーム画面に追加済みかをページに知らせないので、
+     * ホーム画面から開いたときだけ null になる
+     */
     get mode(): PwaInstallMode | null {
         if (getAppRuntimeEnvironment().runtimeKind !== "standalone") return null;
         if (installed || isStandaloneDisplayMode()) return null;
@@ -41,7 +47,9 @@ export function markPwaInstalled(): void {
 /** ブラウザのインストール画面を開く。クリックの処理の中から呼ぶ */
 export async function requestPwaInstall(): Promise<void> {
     const event = installPrompt;
-    if (!event) return;
+    // 1 つのイベントで開けるのは 1 回だけ
+    if (!event || event === usedPrompt) return;
+    usedPrompt = event;
     try {
         await event.prompt();
         const { outcome } = await event.userChoice;
@@ -49,7 +57,7 @@ export async function requestPwaInstall(): Promise<void> {
     } catch (error) {
         console.warn("Failed to open the PWA install prompt:", error);
     } finally {
-        // 1 つのイベントで開けるのは 1 回だけ。待つ間に新しいイベントが届いていれば残す
+        // 待つ間に新しいイベントが届いていれば残す
         if (installPrompt === event) installPrompt = null;
     }
 }

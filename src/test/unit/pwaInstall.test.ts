@@ -112,6 +112,33 @@ describe('PWA のインストールボタン', () => {
         );
     });
 
+    it('インストール画面を開いたまま設定を開き直しても、同じイベントを使い回さない', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const { event, choose } = dispatchInstallPrompt();
+        await openSettings();
+        await fireEvent.click(installButton()!);
+        cleanup();
+        await openSettings();
+        await fireEvent.click(installButton()!);
+        expect(event.prompt).toHaveBeenCalledOnce();
+        expect(installButton()).toBeTruthy();
+        choose('accepted');
+        await vi.waitFor(() => expect(installButton()).toBeNull());
+        expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('待つ間にほかの操作へ移っていたら、フォーカスを奪わない', async () => {
+        const { choose } = dispatchInstallPrompt();
+        await openSettings();
+        await fireEvent.click(installButton()!);
+        const help = screen.getByRole('button', { name: 'Help' });
+        help.focus();
+        choose('accepted');
+        await vi.waitFor(() => expect(installButton()).toBeNull());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(document.activeElement).toBe(help);
+    });
+
     it('取り消したイベントは使い回さず、新しいイベントが届いたらボタンを出し直す', async () => {
         const first = dispatchInstallPrompt();
         await openSettings();
