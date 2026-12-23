@@ -38,10 +38,12 @@
                 <h3 id="pwa-install-title" class="install-title">
                     {$_("settingsDialog.install_title")}
                 </h3>
-                <p class="install-description">
-                    {pwaInstallStore.mode === "prompt"
-                        ? $_("settingsDialog.install_description")
-                        : $_("settingsDialog.install_ios_description")}
+                <p id="pwa-install-description" class="install-description">
+                    {pwaInstallStore.mode === "ios-guide"
+                        ? $_("settingsDialog.install_ios_description")
+                        : pwaInstallStore.promptState === "unavailable"
+                          ? $_("settingsDialog.install_unavailable")
+                          : $_("settingsDialog.install_description")}
                 </p>
             </div>
             {#if pwaInstallStore.mode === "prompt"}
@@ -50,6 +52,8 @@
                     shape="rounded"
                     contentLayout="iconText"
                     className="install-btn"
+                    aria-disabled={pwaInstallStore.promptState !== "ready"}
+                    aria-describedby="pwa-install-description"
                     onClick={handleInstall}
                 >
                     <span class="install-icon svg-icon" aria-hidden="true"></span>
@@ -149,6 +153,12 @@
         flex: 0 1 auto;
         min-height: 48px;
         margin-inline-start: auto;
+    }
+
+    /* 押したあとにフォーカスを失わないよう、disabled ではなく aria-disabled にしている */
+    :global(.settings-dialog button.install-btn[aria-disabled="true"]) {
+        opacity: 0.5;
+        cursor: default;
     }
 
     /* スマートフォンの幅では、文を細く折り返さずにボタンを次の行いっぱいに置く */

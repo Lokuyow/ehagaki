@@ -8,9 +8,8 @@ import SettingsDialog from '../../components/SettingsDialog.svelte';
 import { configureAppRuntimeEnvironment } from '../../lib/appRuntimeEnvironment';
 import { startPwaInstallDetection } from '../../lib/bootstrap/pwaInstallBootstrap';
 import {
-    markPwaInstalled,
     pwaInstallStore,
-    requestPwaInstall,
+    resetPwaInstallStateForTests,
 } from '../../stores/pwaInstallStore.svelte';
 import { settingsStore } from '../../stores/settingsStore.svelte';
 
@@ -53,14 +52,8 @@ async function openSettings() {
     await tick();
 }
 
-/** 前のテストが残した「インストール済み」を消し、イベントもない状態にする */
-async function clearInstallState() {
-    const { choose } = dispatchInstallPrompt();
-    choose('dismissed');
-    await requestPwaInstall();
-}
-
 const installButton = () => screen.queryByRole('button', { name: 'インストール' });
+const isUsable = () => installButton()?.getAttribute('aria-disabled') === 'false';
 const stepsButton = () => screen.queryByRole('button', { name: '手順を見る' });
 
 beforeEach(async () => {
@@ -81,7 +74,7 @@ afterEach(() => {
     }
     configureAppRuntimeEnvironment({ runtimeKind: 'standalone' });
     settingsStore.locale = 'en';
-    markPwaInstalled();
+    resetPwaInstallStateForTests();
 });
 
 describe('PWA のインストールボタン', () => {
@@ -139,15 +132,22 @@ describe('PWA のインストールボタン', () => {
         expect(document.activeElement).toBe(help);
     });
 
-    it('取り消したイベントは使い回さず、新しいイベントが届いたらボタンを出し直す', async () => {
+    it('取り消してもボタンは残り、新しいイベントが届くまでブラウザのメニューを案内する', async () => {
         const first = dispatchInstallPrompt();
         await openSettings();
         await fireEvent.click(installButton()!);
+        expect(isUsable()).toBe(false);
         first.choose('dismissed');
-        await vi.waitFor(() => expect(installButton()).toBeNull());
+        await vi.waitFor(() =>
+            expect(screen.getByText('ブラウザのメニューからもインストールできます')).toBeTruthy(),
+        );
+        expect(isUsable()).toBe(false);
+        await fireEvent.click(installButton()!);
 
         const second = dispatchInstallPrompt();
         await tick();
+        expect(isUsable()).toBe(true);
+        expect(screen.queryByText('ブラウザのメニューからもインストールできます')).toBeNull();
         await fireEvent.click(installButton()!);
         expect(first.event.prompt).toHaveBeenCalledOnce();
         expect(second.event.prompt).toHaveBeenCalledOnce();
@@ -160,7 +160,7 @@ describe('PWA のインストールボタン', () => {
         dispatchInstallPrompt();
         first.choose('dismissed');
         await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(installButton()).toBeTruthy();
+        expect(isUsable()).toBe(true);
     });
 
     it('インストール画面を開けなくても、エラーを外へ出さない', async () => {
@@ -169,8 +169,26 @@ describe('PWA のインストールボタン', () => {
         event.prompt.mockRejectedValueOnce(new Error('not allowed'));
         await openSettings();
         await fireEvent.click(installButton()!);
+        await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce());
+        expect(await screen.findByText('ブラウザのメニューからもインストールできます')).toBeTruthy();
+    });
+
+    it('ほかのタブでインストールしたら、このタブのボタンも消える', async () => {
+        dispatchInstallPrompt();
+        await openSettings();
+        const otherTab = new BroadcastChannel('ehagaki-pwa-install');
+        otherTab.postMessage('installed');
         await vi.waitFor(() => expect(installButton()).toBeNull());
-        expect(warn).toHaveBeenCalledOnce();
+        otherTab.close();
+    });
+
+    it('このタブでインストールしたら、ほかのタブへ知らせる', async () => {
+        const otherTab = new BroadcastChannel('ehagaki-pwa-install');
+        const received = vi.fn();
+        otherTab.onmessage = received;
+        window.dispatchEvent(new Event('appinstalled'));
+        await vi.waitFor(() => expect(received).toHaveBeenCalledOnce());
+        otherTab.close();
     });
 
     it('ブラウザのメニューからインストールしたときも消え、アンインストール後は出し直す', async () => {
@@ -193,7 +211,6 @@ describe('PWA のインストールボタン', () => {
     });
 
     it('インストールの方法がないブラウザでは出さない', async () => {
-        await clearInstallState();
         await openSettings();
         expect(installButton()).toBeNull();
         expect(pwaInstallStore.mode).toBeNull();
@@ -215,7 +232,6 @@ describe('PWA のインストールボタン', () => {
 
 describe('iPhone・iPad の「ホーム画面に追加」の案内', () => {
     it('ボタンを押すと手順を開き、もう一度押すと閉じる', async () => {
-        await clearInstallState();
         overrideNavigator('userAgent', IPHONE_USER_AGENT);
         await openSettings();
 
@@ -238,7 +254,6 @@ describe('iPhone・iPad の「ホーム画面に追加」の案内', () => {
     });
 
     it('Mac を名乗る iPad でも案内を出し、タッチのない Mac では出さない', async () => {
-        await clearInstallState();
         overrideNavigator('userAgent', IPAD_DESKTOP_USER_AGENT);
         overrideNavigator('platform', 'MacIntel');
         overrideNavigator('maxTouchPoints', 0);
@@ -248,7 +263,6 @@ describe('iPhone・iPad の「ホーム画面に追加」の案内', () => {
     });
 
     it('ホーム画面から開いているときは出さない', async () => {
-        await clearInstallState();
         overrideNavigator('userAgent', IPHONE_USER_AGENT);
         overrideNavigator('standalone', true);
         await openSettings();

@@ -14,10 +14,17 @@ export interface BeforeInstallPromptEvent extends Event {
  */
 export type PwaInstallMode = "prompt" | "ios-guide";
 
-let installPrompt = $state.raw<BeforeInstallPromptEvent | null>(null);
+/**
+ * - "ready": 押すとインストール画面が開く
+ * - "open": インストール画面を開いていて、選ぶのを待っている
+ * - "unavailable": 取り消したか開けなかった。ブラウザが次のイベントを出すまで開けない
+ */
+export type PwaInstallPromptState = "ready" | "open" | "unavailable";
+
+// 1 つのイベントで開けるのは 1 回だけなので、開いたら手放す
+let installPrompt: BeforeInstallPromptEvent | null = null;
+let promptState = $state<PwaInstallPromptState | null>(null);
 let installed = $state(false);
-/** すでにインストール画面を開いたイベント。設定を閉じて開き直しても忘れないよう、部品ではなくここで持つ */
-let usedPrompt: BeforeInstallPromptEvent | null = null;
 
 export const pwaInstallStore = {
     /**
@@ -28,36 +35,50 @@ export const pwaInstallStore = {
     get mode(): PwaInstallMode | null {
         if (getAppRuntimeEnvironment().runtimeKind !== "standalone") return null;
         if (installed || isStandaloneDisplayMode()) return null;
-        if (installPrompt) return "prompt";
+        if (promptState) return "prompt";
         return isIosTouchDevice() ? "ios-guide" : null;
+    },
+    /** mode が "prompt" のときの状態。設定を閉じて開き直しても続く */
+    get promptState(): PwaInstallPromptState | null {
+        return promptState;
     },
 };
 
-/** ブラウザがインストールできると知らせたとき。アンインストール後にも届く */
+/** ブラウザがインストールできると知らせたとき。取り消しやアンインストールのあとにも届く */
 export function setPwaInstallPrompt(event: BeforeInstallPromptEvent): void {
     installPrompt = event;
+    promptState = "ready";
     installed = false;
 }
 
 export function markPwaInstalled(): void {
     installPrompt = null;
+    promptState = null;
     installed = true;
+}
+
+export function resetPwaInstallStateForTests(): void {
+    installPrompt = null;
+    promptState = null;
+    installed = false;
 }
 
 /** ブラウザのインストール画面を開く。クリックの処理の中から呼ぶ */
 export async function requestPwaInstall(): Promise<void> {
     const event = installPrompt;
-    // 1 つのイベントで開けるのは 1 回だけ
-    if (!event || event === usedPrompt) return;
-    usedPrompt = event;
+    if (!event) return;
+    installPrompt = null;
+    promptState = "open";
     try {
         await event.prompt();
         const { outcome } = await event.userChoice;
-        if (outcome === "accepted") markPwaInstalled();
+        if (outcome === "accepted") {
+            markPwaInstalled();
+            return;
+        }
     } catch (error) {
         console.warn("Failed to open the PWA install prompt:", error);
-    } finally {
-        // 待つ間に新しいイベントが届いていれば残す
-        if (installPrompt === event) installPrompt = null;
     }
+    // 待つ間に新しいイベントかインストール完了が届いていれば、そちらに従う
+    if (promptState === "open") promptState = "unavailable";
 }

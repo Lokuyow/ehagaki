@@ -808,7 +808,7 @@ describe('SettingsDialog accessibility', () => {
         swUpdateStatus.set('ready');
         dbUpgradeBlocked.set(true);
         await tick();
-        expect(status.textContent).toBe('ほかのタブの eHagaki を閉じると、更新を進められます');
+        expect(status.textContent).toBe('ほかのタブやウィンドウの eHagaki を閉じると、更新を進められます');
         expect(screen.queryByRole('button', { name: 'アプリを更新' })).toBeNull();
 
         dbUpgradeBlocked.set(false);

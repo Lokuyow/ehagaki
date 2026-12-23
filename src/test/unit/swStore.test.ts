@@ -29,6 +29,9 @@ vi.mock("virtual:pwa-register/svelte", () => ({
 }));
 
 vi.mock("../../lib/storage/ehagakiDbUpgradeState", () => ({
+    reportWorkerEHagakiDbUpgradeBlocked(blocked: boolean) {
+        testState.dbUpgradeStateListener?.(blocked);
+    },
     subscribeEHagakiDbUpgradeState(listener: (blocked: boolean) => void) {
         testState.dbUpgradeStateListener = listener;
         listener(false);

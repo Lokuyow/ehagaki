@@ -283,7 +283,7 @@
       "write_title": "書いて送信",
       "write_text": "画像や動画は貼り付け・ドラッグ＆ドロップ・ボタンから追加できます。圧縮の強さは設定で変更できます。",
       "install_title": "ホーム画面に追加",
-      "install_text": "ブラウザのメニューからホーム画面に追加すると、アプリのように起動できます。Android では共有ボタンからも使えます。",
+      "install_text": "設定の一番上の「アプリとして使う」から追加すると、アプリのように起動できます。出ていないときは、ブラウザのメニューから追加します。Android では共有ボタンからも使えます。",
       "safety": "秘密鍵（nsec）は誰にも教えないでください。eHagaki は入力された秘密鍵をこの端末の中で署名に使い、保存するときもこの端末にだけ保存します。",
       "login_action": "ログイン方法を選ぶ"
     }
@@ -700,6 +700,7 @@
     "install_description": "アイコンから直接開けます",
     "install_ios_description": "ホーム画面のアイコンから開けます",
     "install": "インストール",
+    "install_unavailable": "ブラウザのメニューからもインストールできます",
     "install_ios_show_steps": "手順を見る",
     "install_ios_step_share": "ブラウザの共有ボタンをタップ",
     "install_ios_step_share_note": "見当たらないときは、アドレスバーの横の「…」や「≡」から「共有」を選びます。",
@@ -935,7 +936,7 @@
     "refresh": "更新",
     "sw_update_available": "新しいバージョンがあります",
     "sw_update_preparing": "新しいバージョンを準備中…",
-    "sw_update_blocked": "ほかのタブの eHagaki を閉じると、更新を進められます",
+    "sw_update_blocked": "ほかのタブやウィンドウの eHagaki を閉じると、更新を進められます",
     "update_app": "アプリを更新",
     "update_app_short": "更新",
     "updating": "更新中…",

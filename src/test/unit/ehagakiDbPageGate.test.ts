@@ -7,12 +7,18 @@ import { EHAGAKI_DB_NATIVE_VERSION, NEXT_EHAGAKI_DB_NATIVE_VERSION } from "../..
 import { installAppOriginEhagakiDatabaseGate } from "../../lib/storage/ehagakiDbPageGate";
 import { EHAGAKI_DB_UPGRADE_COMPLETE } from "../../lib/storage/ehagakiDbUpgradeController";
 import { resetEhagakiDbOpenGateForTests } from "../../lib/storage/ehagakiDbOpenGate";
+import {
+    reportWorkerEHagakiDbUpgradeBlocked,
+    resetEHagakiDbUpgradeStateForTests,
+    subscribeEHagakiDbUpgradeState,
+} from "../../lib/storage/ehagakiDbUpgradeState";
 import { LEGACY_DRAFTS_IMPORT_ID } from "../../lib/storage/legacyImportMarkers";
 
 const names = new Set<string>();
 
 afterEach(async () => {
     resetEhagakiDbOpenGateForTests();
+    resetEHagakiDbUpgradeStateForTests();
     document.getElementById("ehagaki-db-gate-notice")?.remove();
     for (const name of names) await Dexie.delete(name);
     names.clear();
@@ -113,6 +119,21 @@ describe("eHagaki database open gate", () => {
         await expect(db.drafts.get("draft")).resolves.toMatchObject({ id: "draft" });
         db.close();
     });
+    it("clears the worker's blocked report once this page finishes the upgrade", async () => {
+        const name = databaseName();
+        await seedVersion160(name);
+        const states: boolean[] = [];
+        subscribeEHagakiDbUpgradeState((blocked) => states.push(blocked));
+        installAppOriginEhagakiDatabaseGate(host(), { databaseName: name, indexedDb: indexedDB });
+        reportWorkerEHagakiDbUpgradeBlocked(true);
+
+        const db = new EHagakiDB(name);
+        await db.open();
+        db.close();
+        reportWorkerEHagakiDbUpgradeBlocked(true);
+        expect(states).toEqual([false, true, false]);
+    });
+
     it("runs the shared migration without a Service Worker before Dexie opens", async () => {
         const name = databaseName();
         await seedVersion160(name);
