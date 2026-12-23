@@ -689,7 +689,7 @@ for (const basePath of ['/ehagaki/', '/'] as const) {
             expect(fixture.held.size).toBeLessThanOrEqual(4);
             const updateButton = page.getByRole('button', { name: 'アプリを更新' });
             await expect(updateButton).toBeDisabled();
-            await expect(updateButton).toContainText('インストール中');
+            await expect(page.locator('.settings-dialog').getByRole('status')).toHaveText('新しいバージョンを準備中…');
             expect(await page.evaluate(() => navigator.serviceWorker.controller === Reflect.get(window, '__previousController'))).toBe(true);
             fixture.release();
             await waitForWaiting(page);

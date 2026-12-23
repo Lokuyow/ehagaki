@@ -164,7 +164,7 @@
     }
 
     .install-icon {
-        mask-image: url("/icons/download_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+        mask-image: url("/icons/install_desktop_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
     .install-chevron {

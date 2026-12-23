@@ -133,11 +133,11 @@ describe('FooterComponent', () => {
         });
 
         const button = screen.getByRole('button', {
-            name: '設定, アプリの更新があります',
+            name: '設定, 新しいバージョンがあります',
         });
         expect(button).toBeTruthy();
         expect(button.getAttribute('aria-label')).toBe(
-            '設定, アプリの更新があります',
+            '設定, 新しいバージョンがあります',
         );
         expect(container.querySelector('.update-indicator')).toBeTruthy();
 
@@ -226,7 +226,7 @@ describe('FooterComponent', () => {
 
         await view.rerender({ profileOpen: true });
 
-        const settings = screen.getByRole('button', { name: '設定, アプリの更新があります' });
+        const settings = screen.getByRole('button', { name: '設定, 新しいバージョンがあります' });
         expect(profile.getAttribute('aria-pressed')).toBe('true');
         expect(settings.getAttribute('aria-pressed')).toBe('true');
         expect(profile.querySelector('.footer-panel-close-icon.svg-icon')).toBeTruthy();
