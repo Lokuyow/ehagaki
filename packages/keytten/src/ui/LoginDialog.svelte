@@ -35,10 +35,11 @@
 
     onMount(() => {
         let mounted = true;
+        const closed = new AbortController();
         nip07Available = nip07?.isAvailable() ?? false;
         // Some extensions appear only after the page has loaded.
         if (nip07 && !nip07Available) {
-            void nip07.waitForExtension().then((found) => { if (mounted) nip07Available = found; });
+            void nip07.waitForExtension(undefined, { signal: closed.signal }).then((found) => { if (mounted) nip07Available = found; });
         }
         const passkey = isPasskeySupported().catch(() => false);
         void Promise.all([ready.catch(() => null), passkey]).then(([waiting, supported]) => {
@@ -48,7 +49,10 @@
             savedKeyAtRisk = hasSavedKey();
             view = waiting ? "unlock" : "methods";
         });
-        return () => { mounted = false; };
+        return () => {
+            mounted = false;
+            closed.abort();
+        };
     });
 
     function cancel(): void {

@@ -19,6 +19,7 @@ import { detectLocale, getMessages, type KeyttenLocale } from "./i18n";
 import { createKeyttenNames } from "./names";
 import { createKeyttenNosskey, isNosskeySupported } from "./nosskey";
 import type { DialogHandle, LockedAccount } from "./ui/dialogTypes";
+import { installWindowNostr } from "./windowNostr";
 
 export type { KeyttenLocale } from "./i18n";
 
@@ -44,6 +45,13 @@ export interface KeyttenOptions {
     permissions?: readonly string[];
     /** The relays to meet a remote signer on: `wss://`, or `ws://` on this device. Default: a few public ones. */
     relays?: readonly string[];
+    /**
+     * Also answers at `window.nostr` (NIP-07), for code that expects an
+     * extension there: the public key and signatures, not encryption. A call
+     * while signed out shows the dialog. With an nsec login, any script in
+     * the page can then sign without asking. Default: false.
+     */
+    windowNostr?: boolean;
     /** Default: the browser's language. */
     locale?: KeyttenLocale;
     /** Default: `"auto"`, the system's setting. */
@@ -99,7 +107,6 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     const messages = getMessages(locale);
     const theme = options.theme ?? "auto";
 
-    const nip07 = methods.includes("nip07") ? new Nip07AuthService(window, logger) : null;
     const nosskey = methods.includes("nosskey") ? createKeyttenNosskey({ messages, locale, theme, logger }) : null;
     const nip46 = methods.includes("nip46")
         ? new Nip46Service({
@@ -111,6 +118,24 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             storageKeys: names.storageKeys,
             logger,
         })
+        : null;
+    // After the options were checked, so a refused one leaves the page as it was.
+    const windowNostr = options.windowNostr
+        ? installWindowNostr(window, {
+            async getPublicKey() {
+                await connect();
+                return getPublicKey();
+            },
+            async signEvent(event) {
+                await connect();
+                return signEvent(event);
+            },
+        })
+        : null;
+    const nip07 = methods.includes("nip07")
+        ? windowNostr
+            ? new Nip07AuthService(windowNostr.extensionHost, logger, windowNostr.waitForExtension)
+            : new Nip07AuthService(window, logger)
         : null;
     const passkeyUnlock = createPasskeyUnlock({
         credentials: navigator.credentials,
@@ -147,13 +172,19 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     });
 
     function restore(): Promise<RestoreResult> {
-        restoring ??= core.restore().then((result) => {
-            if (result.status === "locked") locked = { pubkey: result.pubkey, unlock: result.unlock };
-            return result;
-        }).finally(() => {
+        restoring ??= restoreOnce().finally(() => {
             restored = true;
         });
         return restoring;
+    }
+
+    async function restoreOnce(): Promise<RestoreResult> {
+        // The client logged in through `core` already; restoring would replace that session.
+        const { isAuthenticated, pubkey } = core.session.value;
+        if (isAuthenticated) return { status: "restored", pubkey };
+        const result = await core.restore();
+        if (result.status === "locked") locked = { pubkey: result.pubkey, unlock: result.unlock };
+        return result;
     }
 
     function open(): Promise<LoginResult> {
@@ -230,20 +261,31 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         if (!core.session.value.isAuthenticated) throw new Error("not_logged_in");
     }
 
+    async function getPublicKey(): Promise<string> {
+        await requireSession();
+        return core.session.value.pubkey;
+    }
+
+    async function signEvent(event: EventTemplate): Promise<Event> {
+        await requireSession();
+        const signer = await core.createAuthService().getEventSigner();
+        return signer.signEvent(event);
+    }
+
+    /** For a call at `window.nostr`: logs in first when signed out. Calls made together share one dialog. */
+    async function connect(): Promise<void> {
+        await restore();
+        // When the user closes it, the call that follows rejects as signed out.
+        if (!core.session.value.isAuthenticated) await open();
+    }
+
     return {
         session: core.session,
         restore,
         open,
         close: () => opened?.finish({ ok: false, error: "cancelled" }),
-        async getPublicKey() {
-            await requireSession();
-            return core.session.value.pubkey;
-        },
-        async signEvent(event) {
-            await requireSession();
-            const signer = await core.createAuthService().getEventSigner();
-            return signer.signEvent(event);
-        },
+        getPublicKey,
+        signEvent,
         logout() {
             locked = null;
             core.logout();
@@ -253,6 +295,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             opened?.finish({ ok: false, error: "cancelled" });
             destroyed = true;
             unsubscribe();
+            windowNostr?.uninstall();
             nosskey?.destroy();
             // Closes the connection to the signer; the saved session stays.
             void nip46?.disconnect();

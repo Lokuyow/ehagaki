@@ -49,6 +49,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 | `permissions` | なし | リモートサイナーに先に求める許可。例：`["sign_event:1"]`。公開鍵の読み取りはいつも求める。求めなかった署名は、そのつど署名アプリが確認する |
 | `relays` | 公開リレー数件 | リモートサイナーと待ち合わせるリレー（`wss://`） |
 | `storagePrefix` | `"keytten:"` | 保存する名前の接頭辞。同じオリジンに複数のクライアントを置くときは、それぞれ別にする。**あとで変えると、保存したログインが失われる** |
+| `windowNostr` | `false` | `window.nostr` としても使えるようにする（[下の説明](#windownostr-として使う)） |
 | `locale` | ブラウザーの言語 | `"ja"` か `"en"` |
 | `theme` | `"auto"` | `"light"`、`"dark"`、OS に合わせる `"auto"` |
 | `allowPlainStorage` | `false` | nsec を暗号化せずに保存する選択肢も出す |
@@ -67,6 +68,21 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 - リモートサイナーは、QR コードか、同じ端末の署名アプリを開くリンクでつなぎます。`bunker://` の URL も使えます。つないだあとの秘密は、このブラウザーだけにある鍵で暗号化して保存します。
 - Nosskey は、ログインのときだけでなく、署名のたびに nosskey.app の確認画面を出します。画面は keytten がページに置くので、使う側の準備は要りません。
 - Nosskey は、パスキー対応のブラウザーと https が要ります。使えないときは、方式の一覧に理由を出します。`http://localhost` では、ログインできても署名はできません（ブラウザーが iframe の中のパスキーを止めるため）。
+
+## `window.nostr` として使う
+
+`windowNostr: true` にすると、拡張機能（NIP-07）を前提に書いたコードが、そのまま keytten のログインを使えます。
+
+```ts
+createKeytten({ appName: "My Client", windowNostr: true });
+
+const pubkey = await window.nostr.getPublicKey(); // ログインしていなければ画面を出す
+```
+
+- 使えるのは `getPublicKey()` と `signEvent()` だけです。`nip04` と `nip44` は付けないので、あるかどうかで機能を分けられます。
+- ログインしていないときに呼ばれると、画面を出します。閉じられたら `not_logged_in` で失敗します。同時に何度呼ばれても、画面は 1 つです。ページを開いてすぐ呼ぶコードがあると、すぐ画面が出ます。
+- 本物の拡張機能は別に取っておき、「ブラウザー拡張機能」のログインで使います。あとから入る拡張機能も見つけます。ただし、`window.nostr` を定義し直す拡張機能からは奪い返さないので、そのときは拡張機能が直接答えます。すでに `window.nostr` があると入らない作りの拡張機能は、見つけられません。
+- **秘密鍵でログインしている間は、同じページのどのスクリプトも、確認なしで署名を頼めます。** 信頼できないスクリプトを読み込むページでは使わないでください。
 
 ## 見た目を変える
 
@@ -99,4 +115,4 @@ CSP を使うページでは、次の指定が要ります。
 npm run dev:keytten-demo
 ```
 
-`http://localhost:5181/` で [デモ](../../examples/keytten-demo/) が開きます。`?theme=dark`、`?locale=en`、`?plain`、`?relay=wss://…` を付けると設定を試せます。テストは `packages/keytten/test/` と `src/test/e2e/keytten.spec.ts` です。
+`http://localhost:5181/` で [デモ](../../examples/keytten-demo/) が開きます。`?theme=dark`、`?locale=en`、`?plain`、`?window-nostr`、`?relay=wss://…` を付けると設定を試せます。テストは `packages/keytten/test/` と `src/test/e2e/keytten.spec.ts` です。
