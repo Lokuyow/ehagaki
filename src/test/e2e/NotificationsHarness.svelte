@@ -14,6 +14,8 @@
     import { EventRepository } from '../../lib/storage/eventRepository';
     import { profilesRepository } from '../../lib/storage/profilesRepository';
     import { ehagakiDb } from '../../lib/storage/ehagakiDb';
+    import { profileMetadataCacheInternals } from '../../lib/profileMetadataCache.svelte';
+    import { notificationInboxPreview } from '../../lib/notificationInboxPreview';
     import { useNotifications } from '../../lib/hooks/useNotifications.svelte';
     import { usePostHistoryInboundInteractionsRealtime } from '../../lib/hooks/usePostHistoryInboundInteractionsRealtime.svelte';
     import { profileLoadedStore } from '../../stores/profileStore.svelte';
@@ -28,11 +30,27 @@
     relatedRepair.repairVisibleRangeChildInteractions = (...args) => { relatedActivity.repairs++; return repairChildren(...args); };
     const repairReactions = relatedRepair.repairRelatedCardReactions.bind(relatedRepair);
     relatedRepair.repairRelatedCardReactions = (...args) => { relatedActivity.repairs++; return repairReactions(...args); };
+    // These modes cover the dialog's own read, so the page kept in memory is turned off.
+    if (new URLSearchParams(location.search).has('opening')) notificationInboxPreview.watch = () => () => {};
+    // Holds the shared events store as post history does, so that every later read has to wait.
+    let releaseEvents = () => {};
+    async function holdEvents() {
+        let held = true;
+        releaseEvents = () => { held = false; };
+        await new Promise<void>((resolve, reject) => {
+            void ehagakiDb.transaction('rw', ehagakiDb.events, async () => {
+                await ehagakiDb.events.count();
+                resolve();
+                while (held) await ehagakiDb.events.count();
+            }).catch(reject);
+        });
+    }
     let releaseInitialList = () => {};
     const listGate = new Promise<void>(resolve => releaseInitialList = resolve);
     const listMethod = notificationRepository.list.bind(notificationRepository);
     const openingMode = new URLSearchParams(location.search).get('opening');
     let localListUnavailable = openingMode === 'fail';
+    let staleReload = false;
     let busyWrites = 0, firstReadFailed = false;
     if (openingMode) notificationRepository.list = async (...args) => {
         if (openingMode === 'delay') await listGate;
@@ -152,7 +170,9 @@
         }).then(() => notificationRepository.upsert(owner, incoming.map(event => ({ event, relayUrls: [relay] }))))
             .then(() => ready = true);
         Reflect.set(window, '__NOTIFICATIONS__', {
-            releaseInitialList,
+            requireStaleReload: () => { staleReload = true; },
+            releaseInitialList, holdEvents, releaseEvents: () => releaseEvents(),
+            previewTargets: () => notificationInboxPreview.get(owner)?.targets.size ?? 0,
             releaseTargets: () => { holdTargets = false; heldTargets.forEach(deliver => deliver()); heldTargets.clear(); },
             heldDeletionCount: () => heldDeletions.size,
             releaseDeletion: () => {
@@ -205,9 +225,11 @@
                 await committed;
                 return events.map(event => event.id);
             },
-            setActorName: async (name: string) => profilesRepository.put(incoming[0]!.pubkey, {
+            setActorName: async (name: string) => { await profilesRepository.put(incoming[0]!.pubkey, {
                 name, displayName: name, picture: 'https://profiles.example/large-avatar.png', npub: '', nprofile: '',
-            }),
+            });
+                // Written behind the in-memory profiles, which are already warm by now.
+                profileMetadataCacheInternals.resetForTests(); },
             seedInteractions: async () => {
                 const child = finalizeEvent({ kind: 1, content: 'Shared footer child reply', tags: [['p', original.pubkey], ['e', original.id, relay, 'reply']], created_at: now + 9 }, authorKey);
                 const reaction = finalizeEvent({ kind: 7, content: ':fixture:', tags: [['p', original.pubkey], ['e', original.id], ['k', '1'], ['emoji', 'fixture', 'https://profiles.example/large-avatar.png']], created_at: now + 10 }, authorKey);
@@ -386,7 +408,7 @@
             notificationOpen={open}
             onToggleNotification={(next, element) => { if (!next) { dialogRef?.requestClose(); return; } trigger = element; open = true; }} />
         {#if open}
-            <NotificationDialog bind:this={dialogRef} show={true} pubkeyHex={owner} rxNostr={runtime} relayConfig={config} returnFocus={trigger}
+            <NotificationDialog bind:this={dialogRef} show={true} isStaleAssetReloadRequired={() => staleReload} pubkeyHex={owner} rxNostr={runtime} relayConfig={config} returnFocus={trigger}
                 readOnly={new URLSearchParams(location.search).has('read-only')}
                 onOpenTarget={post => { targetInput = buildPostHistoryNevent(post, []); targetOpen = true; }}
                 onClose={() => open = false} onReplyPost={async post => { applied = `reply:${post.content}`; return true; }}

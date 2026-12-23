@@ -418,6 +418,17 @@ export function createPostHistoryRelatedTargetResolver({
         };
     }
 
+    /** Show already verified local targets at once. `ensureTarget` still checks each for deletion. */
+    function seedVerifiedTargets(targets: Iterable<{ event: NostrEvent; relayUrls: string[] }>): void {
+        for (const { event, relayUrls } of targets) {
+            if (snapshotsByTargetId.has(event.id) || !getVerifiedEventBaseline(event, event.id)) continue;
+            preparedTargetEvents.add(event);
+            applySnapshotUpdate(event.id, { status: "resolved", event, authorPubkey: event.pubkey,
+                relayHints: relayUrls, errorCode: null, updatedAt: Date.now() });
+            ensureProfileForEvent(event, relayUrls);
+        }
+    }
+
     function mergeProfileForPubkey(pubkey: string, profile: ProfileData | null): void {
         if (!pubkey || !profile) {
             return;
@@ -1196,6 +1207,7 @@ export function createPostHistoryRelatedTargetResolver({
     return {
         ensureTarget,
         prepareLocalTargets,
+        seedVerifiedTargets,
         prepareRepostTarget,
         ensureTargets,
         retryTarget,
