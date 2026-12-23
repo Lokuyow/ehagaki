@@ -2023,8 +2023,8 @@ test("loads app-owned icons from the component asset base instead of the host", 
         await new Promise<void>((resolve) => {
             const selectors = [
                 "svg.site-icon",
-                "button.site-icon-link",
-                ".list-icon",
+                "a.site-icon-link",
+                ".trash-icon",
                 ".login-icon",
                 ".settings-icon",
             ];
@@ -2041,18 +2041,28 @@ test("loads app-owned icons from the component asset base instead of the host", 
             }
         });
         const mascot = shadow.querySelector<SVGElement>("svg.site-icon");
+        const siteIconLink = shadow.querySelector<HTMLAnchorElement>("a.site-icon-link")!;
         const masks = [
-            shadow.querySelector<HTMLElement>(".list-icon")!,
+            shadow.querySelector<HTMLElement>(".trash-icon")!,
             shadow.querySelector<HTMLElement>(".login-icon")!,
             shadow.querySelector<HTMLElement>(".settings-icon")!,
         ].map((icon) => getComputedStyle(icon).maskImage);
         return {
             hasInlineMascot: mascot !== null,
             masks,
+            siteIconHrefAttribute: siteIconLink.getAttribute("href"),
+            siteIconHref: siteIconLink.href,
+            siteIconTarget: siteIconLink.getAttribute("target"),
+            siteIconRel: siteIconLink.getAttribute("rel"),
         };
     });
 
     expect(result.hasInlineMascot).toBe(true);
+    expect(result.siteIconHrefAttribute).toBe("https://lokuyow.github.io/ehagaki/");
+    expect(result.siteIconHref).toBe("https://lokuyow.github.io/ehagaki/");
+    expect(result.siteIconTarget).toBe("_blank");
+    expect(result.siteIconRel).toBe("noopener noreferrer");
+    expect(result.siteIconHref).not.toContain(hostOrigin);
     for (const mask of result.masks) {
         expect(mask).not.toBe("none");
         expect(mask).toContain(componentOrigin);
@@ -2063,29 +2073,6 @@ test("loads app-owned icons from the component asset base instead of the host", 
         () => [...componentRequests].some((path) => path.startsWith("/icons/")),
         { message: "component server should receive a request for an app-owned mask icon" },
     ).toBe(true);
-});
-
-test("clears the composer from the mascot without navigating the host page", async ({ page }) => {
-    await page.goto(hostOrigin);
-    await page.evaluate(async () => {
-        await import(`${window.__componentOrigin}/ehagaki-composer.js`);
-        const composer = document.createElement("ehagaki-composer") as HTMLElement & { whenReady(): Promise<void> };
-        composer.setAttribute("asset-base", `${window.__componentOrigin}/`);
-        document.body.append(composer);
-        await composer.whenReady();
-        (window as any).__hostMarker = true;
-    });
-    const composer = page.locator("ehagaki-composer");
-    const editor = composer.locator(".tiptap-editor");
-    const mascot = composer.locator("button.site-icon-link");
-    await editor.fill("cleared by the mascot");
-    await expect(composer.locator(".clear-button")).toHaveCount(0);
-    await mascot.hover();
-    await expect(mascot).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await mascot.click();
-    await expect(editor).toHaveText("");
-    expect(await page.evaluate(() => (window as any).__hostMarker)).toBe(true);
-    expect(page.context().pages()).toHaveLength(1);
 });
 
 test("rejects a second connected component and releases the slot after disconnect", async ({ page }) => {

@@ -202,49 +202,48 @@ describe('HeaderComponent', () => {
         expect(onResetPostContent).not.toHaveBeenCalled();
     });
 
-    it('Web Component のきってんはホストを再読み込みせずエディターをクリアする', async () => {
+    it('iframe ではアップロード中にきってんを押しても何もしない', async () => {
         const reload = vi.fn();
-        const onResetPostContent = vi.fn();
         configureAppRuntimeEnvironment({
-            runtimeKind: 'web-component',
-            window: { location: { reload } } as unknown as Window,
-        });
-
-        render(HeaderComponent, {
-            props: { onResetPostContent, onShowDraftList: vi.fn(), showFlavorText: false },
-        });
-
-        await fireEvent.click(screen.getByRole('button', { name: 'エディターをクリア' }));
-        expect(onResetPostContent).toHaveBeenCalledOnce();
-        expect(reload).not.toHaveBeenCalled();
-    });
-
-    it.each(['iframe', 'web-component'] as const)('%s ではアップロード中にきってんを押しても何もしない', async (runtimeKind) => {
-        const reload = vi.fn();
-        const onResetPostContent = vi.fn();
-        configureAppRuntimeEnvironment({
-            runtimeKind,
+            runtimeKind: 'iframe',
             window: { location: { reload } } as unknown as Window,
         });
         editorState.isUploading = true;
         try {
             render(HeaderComponent, {
-                props: { onResetPostContent, onShowDraftList: vi.fn(), showFlavorText: false },
+                props: { onResetPostContent: vi.fn(), onShowDraftList: vi.fn(), showFlavorText: false },
             });
             await fireEvent.click(screen.getByRole('button', { name: 'エディターをクリア' }));
         } finally {
             editorState.isUploading = false;
         }
         expect(reload).not.toHaveBeenCalled();
-        expect(onResetPostContent).not.toHaveBeenCalled();
     });
 
-    it('きってんを表示している間は右上のクリアボタンを出さない', () => {
+    it('Web Component では公式サイトを新しいタブで開く', () => {
+        configureAppRuntimeEnvironment({ runtimeKind: 'web-component' });
+
         const { container } = render(HeaderComponent, {
             props: { onResetPostContent: vi.fn(), onShowDraftList: vi.fn(), showFlavorText: false },
         });
-        expect(container.querySelector('.clear-button')).toBeNull();
-        expect(container.querySelectorAll('.buttons-container button')).toHaveLength(2);
+
+        const link = container.querySelector<HTMLAnchorElement>('a.site-icon-link')!;
+        expect(link.getAttribute('href')).toBe('https://lokuyow.github.io/ehagaki/');
+        expect(link.getAttribute('target')).toBe('_blank');
+        expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    });
+
+    it.each([
+        ['iframe', true, false],
+        ['iframe', false, true],
+        ['web-component', true, true],
+        ['standalone', true, true],
+    ] as const)('%s（きってん表示: %s）の右上クリアボタン表示は %s', (runtimeKind, showMascot, expected) => {
+        configureAppRuntimeEnvironment({ runtimeKind });
+        const { container } = render(HeaderComponent, {
+            props: { onResetPostContent: vi.fn(), onShowDraftList: vi.fn(), showMascot, showFlavorText: false },
+        });
+        expect(container.querySelector('.clear-button') !== null).toBe(expected);
     });
 
     it('showMascot=false ではサイトアイコンリンクを表示しない', () => {

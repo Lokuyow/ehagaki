@@ -12,6 +12,7 @@
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
 
     const mascotId = $props.id();
+    const OFFICIAL_EHAGAKI_URL = "https://lokuyow.github.io/ehagaki/";
 
     interface Props {
         onResetPostContent: () => void;
@@ -46,16 +47,17 @@
     const isContainerLayout = runtimeEnvironment.layoutMode === "container";
     const isWebComponent = runtimeEnvironment.runtimeKind === "web-component";
     const isIframe = runtimeEnvironment.runtimeKind === "iframe";
-    const isEmbedded = isWebComponent || isIframe;
+    const siteIconHref = isWebComponent
+        ? OFFICIAL_EHAGAKI_URL
+        : runtimeEnvironment.appHomeHref;
+    // In an iframe the mascot replaces the clear button while it is shown.
+    let showClearButton = $derived(!isIframe || !showMascot);
 
-    // The mascot starts the composer over. Standalone follows its home link.
-    // An iframe reloads its embed URL, because navigating elsewhere would drop
-    // parentOrigin and the parent client session. A Web Component shares the
-    // host page, which must not be reloaded, so it clears the composer instead.
-    function handleSiteIconClick(): void {
+    // Navigating the iframe elsewhere would drop parentOrigin and with it the
+    // parent client session, so start over by reloading the embed URL instead.
+    function handleIframeMascotClick(): void {
         if (postStatus.sending || isUploading) return;
-        if (isIframe) runtimeEnvironment.window?.location.reload();
-        else onResetPostContent();
+        runtimeEnvironment.window?.location.reload();
     }
 
     let postStatus = $derived(editorState.postStatus);
@@ -109,16 +111,18 @@
     <div class={["header-left", { "test-build-with-mascot": showTestLabel && showMascot }]}>
         {#if showMascot}
             <svelte:element
-                this={isEmbedded ? "button" : "a"}
-                href={isEmbedded ? undefined : runtimeEnvironment.appHomeHref}
-                type={isEmbedded ? "button" : undefined}
-                role={isEmbedded ? "button" : "link"}
+                this={isIframe ? "button" : "a"}
+                href={isIframe ? undefined : siteIconHref}
+                type={isIframe ? "button" : undefined}
+                role={isIframe ? "button" : undefined}
                 class="site-icon-link"
-                aria-label={$_("postComponent.clear_editor")}
-                title={$_("postComponent.clear_editor")}
-                onmousedown={isEmbedded ? preventKeyboardFocusChange : undefined}
-                ontouchstart={isEmbedded ? preventKeyboardFocusChange : undefined}
-                onclick={isEmbedded ? handleSiteIconClick : undefined}
+                aria-label={isIframe ? $_("postComponent.clear_editor") : "ehagaki"}
+                title={isIframe ? $_("postComponent.clear_editor") : undefined}
+                target={isWebComponent ? "_blank" : undefined}
+                rel={isWebComponent ? "noopener noreferrer" : undefined}
+                onmousedown={isIframe ? preventKeyboardFocusChange : undefined}
+                ontouchstart={isIframe ? preventKeyboardFocusChange : undefined}
+                onclick={isIframe ? handleIframeMascotClick : undefined}
             >
                 <svg
                     class="site-icon"
@@ -215,7 +219,7 @@
     >
         <Tooltip.Provider>
             <div class="buttons-container">
-                {#if !showMascot}
+                {#if showClearButton}
                     <Tooltip.Root delayDuration={500}>
                         <Tooltip.Trigger>
                             {#snippet child({ props })}
