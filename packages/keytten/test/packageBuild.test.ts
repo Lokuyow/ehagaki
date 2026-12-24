@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Keytten } from "../src";
@@ -50,7 +50,31 @@ describe("publishable build", () => {
         for (const file of [built.exports["."].types, built.exports["."].default, built.unpkg, "LICENSE", "THIRD_PARTY_LICENSES.md"]) {
             expect(existsSync(join(outDir, file)), file).toBe(true);
         }
-        expect(readFileSync(join(outDir, "README.md"), "utf8")).not.toContain("](../");
+        expect(built.homepage).toMatch(/\/packages\/keytten#readme$/);
+        // Every link leaves the package, so none may be relative.
+        expect(readFileSync(join(outDir, "README.md"), "utf8")).not.toMatch(/\]\((?!https:|#)/);
+    });
+
+    it("has one version everywhere", () => {
+        const { version } = manifest();
+        expect(version).not.toBe("0.0.0");
+        expect(JSON.parse(readFileSync(join(CORE_ROOT, "package.json"), "utf8")).version).toBe(version);
+        const { packages } = JSON.parse(readFileSync(resolve(PACKAGE_ROOT, "../../package-lock.json"), "utf8"));
+        expect(packages["packages/keytten"].version).toBe(version);
+        expect(packages["packages/keytten-core"].version).toBe(version);
+        for (const readme of ["README.md", "README.ja.md"]) {
+            const named = [...readFileSync(join(PACKAGE_ROOT, readme), "utf8").matchAll(/keytten@(\d[^/]*)\//g)].map(([, found]) => found);
+            expect(named, readme).toEqual([version]);
+        }
+    });
+
+    it("publishes only the built files", () => {
+        // npm takes everything in the folder, as there is no `files` list.
+        const published = readdirSync(outDir, { recursive: true, withFileTypes: true })
+            .filter((entry) => entry.isFile())
+            .map((entry) => relative(outDir, join(entry.parentPath, entry.name)).replaceAll("\\", "/"));
+        const unexpected = published.filter((file) => !/^(?:package\.json|README\.md|LICENSE|THIRD_PARTY_LICENSES\.md|index\.js|keytten\.min\.js|chunks\/[^/]+\.js|(?:[\w-]+\/)?[\w-]+\.d\.ts)$/.test(file));
+        expect(unexpected).toEqual([]);
     });
 
     it("imports only its own files and the declared dependencies", () => {
@@ -77,7 +101,16 @@ describe("publishable build", () => {
     it.each([
         ["bundler", ts.ModuleKind.ESNext, ts.ModuleResolutionKind.Bundler],
         ["nodenext", ts.ModuleKind.NodeNext, ts.ModuleResolutionKind.NodeNext],
-    ])("has types that a consumer can use (%s)", (_name, module, moduleResolution) => {
+    ])("has types that a consumer can use, as in the READMEs (%s)", (_name, module, moduleResolution) => {
+        const readmes = [outDir, join(project, "node_modules/keytten-core")].map((packageDir, index) => {
+            const text = readFileSync(join(packageDir, "README.md"), "utf8");
+            // The first example that creates something; the others are parts of it.
+            const example = [...text.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code).find((code) => /create\w+\(\{/.test(code));
+            expect(example, packageDir).toBeDefined();
+            const readme = join(project, `readme-${index}.ts`);
+            writeFileSync(readme, `declare const loginButton: HTMLElement;\n${example}`);
+            return readme;
+        });
         const file = join(project, "consumer.ts");
         writeFileSync(file, `
             import { createKeytten, type KeyttenOptions, type LoginResult } from "keytten";
@@ -90,7 +123,7 @@ describe("publishable build", () => {
             // @ts-expect-error the types are the real ones, not any
             createKeytten({ appName: 1, methods: [id] });
         `);
-        const program = ts.createProgram([file], {
+        const program = ts.createProgram([file, ...readmes], {
             module, moduleResolution, target: ts.ScriptTarget.ES2022, strict: true, noEmit: true, types: [],
             lib: ["lib.es2022.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"], skipLibCheck: true,
         });

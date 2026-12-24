@@ -6,7 +6,7 @@
 // `outDir` must be empty or missing; only the default `dist` is cleared.
 //
 // The repository itself keeps reading `src/*.ts`; only the output is published
-// (`npm publish packages/keytten-core/dist`).
+// (docs/PACKAGE_RELEASE.md).
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {

@@ -142,13 +142,16 @@ export function reachableDeclarations(files, entry) {
 export function writePackageFiles(packageRoot, outDir, createFields) {
     const manifest = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
     const { name, version, description, keywords, license, type } = manifest;
+    const directory = `packages/${basename(packageRoot)}`;
     writeFileSync(join(outDir, "package.json"), `${JSON.stringify({
         name,
         version,
         description,
         keywords,
         license,
-        repository: { type: "git", url: `git+${REPOSITORY_URL}.git`, directory: `packages/${basename(packageRoot)}` },
+        // Without it, npm links to the README of the whole repository.
+        homepage: `${REPOSITORY_URL}/tree/main/${directory}#readme`,
+        repository: { type: "git", url: `git+${REPOSITORY_URL}.git`, directory },
         type,
         ...createFields(manifest),
     }, null, 2)}\n`);
@@ -156,7 +159,9 @@ export function writePackageFiles(packageRoot, outDir, createFields) {
     // Links that leave the package do not work on npm, so they point at GitHub.
     const readme = readFileSync(join(packageRoot, "README.md"), "utf8")
         .replaceAll("](../../", `](${REPOSITORY_URL}/blob/main/`)
-        .replaceAll("](../", `](${REPOSITORY_URL}/blob/main/packages/`);
+        .replaceAll("](../", `](${REPOSITORY_URL}/blob/main/packages/`)
+        // The Japanese one is not in the package.
+        .replaceAll("](README.ja.md", `](${REPOSITORY_URL}/blob/main/${directory}/README.ja.md`);
     writeFileSync(join(outDir, "README.md"), readme);
     copyFileSync(join(repositoryRoot, "LICENSE"), join(outDir, "LICENSE"));
 }

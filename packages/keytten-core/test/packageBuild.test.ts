@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -44,7 +44,16 @@ describe("publishable build", () => {
         expect(manifest.private).toBeUndefined();
         expect(manifest.devDependencies).toBeUndefined();
         expect(existsSync(join(outDir, "LICENSE"))).toBe(true);
-        expect(readFileSync(join(outDir, "README.md"), "utf8")).not.toContain("](../");
+        expect(manifest.homepage).toMatch(/\/packages\/keytten-core#readme$/);
+        // Every link leaves the package, so none may be relative.
+        expect(readFileSync(join(outDir, "README.md"), "utf8")).not.toMatch(/\]\((?!https:|#)/);
+    });
+
+    it("publishes only the built files", () => {
+        // npm takes everything in the folder, as there is no `files` list.
+        const expected = modules().flatMap((name) => [`${name}.js`, `${name}.js.map`, `${name}.d.ts`]);
+        const published = files(outDir, "").filter((file) => statSync(join(outDir, file)).isFile());
+        expect(published.sort()).toEqual([...expected, "LICENSE", "README.md", "package.json"].sort());
     });
 
     it("writes relative imports that resolve to a built file", () => {

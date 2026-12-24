@@ -10,7 +10,7 @@
 // `outDir` must be empty or missing; only the default `dist` is cleared.
 //
 // The repository itself keeps reading `src/`; only the output is published
-// (`npm publish packages/keytten/dist`, after `keytten-core`).
+// (docs/PACKAGE_RELEASE.md).
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

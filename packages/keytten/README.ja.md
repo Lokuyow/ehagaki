@@ -1,0 +1,194 @@
+# keytten
+
+[English](README.md)
+
+Nostr クライアントに組み込むログイン画面です。名前は「きってん」と読みます。ログインの処理は [`keytten-core`](../keytten-core/README.ja.md) が受け持ち、このパッケージは画面と組み立てを足します。自分で画面を作るときは `keytten-core` だけを使えます。
+
+Svelte で書いていますが、npm で配る形では、使う側に Svelte は要りません。
+
+まだ初期の版（0.x）で、マイナーの版が上がるときに API が変わることがあります。使う前に[確かめていないこと](#確かめていないこと)も見てください。
+
+## 使い方
+
+```
+npm install keytten
+```
+
+```ts
+import { createKeytten } from "keytten";
+
+const keytten = createKeytten({ appName: "My Client" });
+
+// 前回のログインを戻す。画面は出さない
+await keytten.restore();
+
+keytten.session.subscribe((session) => {
+  // session.isAuthenticated と session.pubkey で表示を変える
+});
+
+loginButton.onclick = async () => {
+  const result = await keytten.open();
+  if (result.ok) console.log(result.pubkey);
+};
+
+const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], created_at: Math.floor(Date.now() / 1000) });
+```
+
+ページごとに 1 つ、ブラウザーで作ります。サーバー側の描画では呼べません（import するだけなら動きます）。
+
+### `<script>` 1 本で使う
+
+バンドラーを使わないページでは、npm のパッケージに入っている `keytten.min.js` を読み込みます。オプションは `data-*` 属性で渡し、できたものは `window.keytten` に入ります。前回のログインは自動で戻します。
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.1.0/keytten.min.js"
+  data-app-name="My Client" data-methods="nip07,nip46"></script>
+<script>
+  loginButton.onclick = () => window.keytten.open();
+</script>
+```
+
+秘密鍵を扱うスクリプトなので、版はいつも最後の桁まで書きます。npm のパッケージからファイルを取り出し、自分のサーバーに置いてもかまいません。
+
+`data-account-button` を足すと、ログイン中に[隅のボタン](#隅にボタンを出す)も出ます。
+
+- 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。関数の `getProfile` と、`logger` は渡せません。
+- `methods`、`permissions`、`relays` は、カンマか空白で区切ります。`windowNostr` と `allowPlainStorage` は、属性を書けば有効です。`accountButton` は、属性だけか、`data-account-button="top-left"` のように場所を書きます。
+- `data-app-name` を省くと、ページのタイトルを使います。
+- `window.keytten` や `window.nostr` を使うスクリプトより前に置きます。`async` と `type="module"` は付けません。
+- すべての方式が 1 つのファイルに入るので、gzip で約 118 KB あります。バンドラーがあるなら、`import` のほうが最初の読み込みは軽くなります（画面や方式ごとの部品を、使うときに読むため）。
+
+| メソッド | 動き |
+| --- | --- |
+| `restore()` | 前回のログインを戻す。2 回目からは最初の結果を返す。`{ status: "locked" }` は、保存した鍵の解除を待っている状態で、`open()` で解除の画面が出る |
+| `open()` | ログインか解除の画面を出し、結果を返す。閉じられたら `{ ok: false, error: "cancelled" }`。開いている間に呼ぶと、同じ Promise を返す |
+| `openAccount()` | アカウントの画面を出す。今のアカウントの確認、ログアウト、別のアカウントでのログインができる。ログインしていないときとロック中は、`open()` と同じ画面を出す。画面が閉じたら終わる |
+| `close()` | 画面を閉じる。進行中のログインもやめる |
+| `getPublicKey()`、`signEvent(event)` | 前回のログインが戻るのを待ってから答える。ログインしていなければ `not_logged_in` で失敗する |
+| `logout()` | ログアウトし、この端末に保存した鍵も消す |
+| `destroy()` | 画面を閉じ、使うのをやめる。保存したログインは残る |
+| `session`、`core` | 今のセッションと、`keytten-core` のセッション管理 |
+
+ログイン中の表示と、`open()` や `openAccount()` を呼ぶボタンは、使う側が作ります。アカウントの画面を開くボタンは、keytten に出させることもできます。
+
+### 隅にボタンを出す
+
+`accountButton: true` にすると、ログイン中とロック中に、ページの右下へ丸いボタンを出します。押すと `openAccount()` と同じ画面が開きます。サイトに手を入れなくても、ログアウトとアカウントの切り替えができます。
+
+- 場所は `"bottom-right"`、`"bottom-left"`、`"top-right"`、`"top-left"` から選べます。端からの距離は、CSS 変数の `--keytten-button-offset`（既定は `16px`）で変えます。端に付けるときも、`0` ではなく `0px` と単位を付けます（単位がないと、位置の指定がすべて無効になります）。
+- 前回のログインは、`restore()` を呼ばなくても自動で戻します。
+- ログアウト中は出しません。ログインの入口は、使う側が `open()` を呼ぶか、[`window.nostr`](#windownostr-として使う) の呼び出しで作ります。
+- ボタンを出すときに、画面の部品を先に読み込みます（gzip で約 18 KB）。読み込めなかったときは、間を空けて 3 回まで読み直します。一度失敗した `import` を読み直さないブラウザーでは、ページの読み込み直しが要ります。
+
+### 名前と画像を出す
+
+アカウントの画面と隅のボタンは、公開鍵を短い npub で表します（ボタンでは読み上げ用の名前）。プロフィールの名前と画像も出すには、`getProfile` で渡します。keytten が自分でリレーへ取りに行くことはありません。
+
+```ts
+createKeytten({
+  appName: "My Client",
+  getProfile: async (pubkey) => {
+    const profile = await myProfiles.get(pubkey);
+    return profile && { name: profile.name, picture: profile.picture };
+  },
+});
+```
+
+画面を開くたびと、隅のボタンのアカウントが変わったときに呼びます。待っている間と、失敗したときや見つからないとき（`null`）は npub を出します。画面を開いたときに見つかった名前と画像は、隅のボタンにも出します。プロフィールをまだ取りに行っている途中なら、`null` ではなく、届くまで待つ Promise を返してください。届きしだいボタンに出ます。画像は `https:`、`data:image/`、`blob:` だけを使います。
+
+## オプション
+
+| 名前 | 既定 | 内容 |
+| --- | --- | --- |
+| `appName` | （必須） | 画面とパスキーの管理画面に出す名前 |
+| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | 出す方式と順番。ブラウザー拡張機能、Nosskey、リモートサイナー、秘密鍵 |
+| `permissions` | なし | リモートサイナーに先に求める許可。例：`["sign_event:1"]`。公開鍵の読み取りはいつも求める。求めなかった署名は、そのつど署名アプリが確認する |
+| `relays` | 公開リレー数件 | リモートサイナーと待ち合わせるリレー（`wss://`） |
+| `storagePrefix` | `"keytten:"` | 保存する名前の接頭辞。同じオリジンに複数のクライアントを置くときは、それぞれ別にする。**あとで変えると、保存したログインが失われる** |
+| `windowNostr` | `false` | `window.nostr` としても使えるようにする（[下の説明](#windownostr-として使う)） |
+| `locale` | ブラウザーの言語 | `"ja"` か `"en"` |
+| `theme` | `"auto"` | `"light"`、`"dark"`、OS に合わせる `"auto"` |
+| `allowPlainStorage` | `false` | nsec を暗号化せずに保存する選択肢も出す |
+| `accountButton` | `false` | アカウントの画面を開くボタンを、ページの隅に出す。`true` か場所の名前（[上の説明](#隅にボタンを出す)） |
+| `getProfile` | なし | アカウントの画面とボタンに出す名前と画像を返す関数（[上の説明](#名前と画像を出す)） |
+| `logger` | `console` | ログの出し先 |
+
+## 秘密鍵の扱い
+
+- 保存のしかたは使う人が選びます。最初に選ばれているのは、パスキーが使えるならパスキー、使えなければパスワード（NIP-49）です。
+- パスキーかパスワードをなくすと、保存した鍵は取り戻せません。画面でも、nsec を別に控えるよう案内します。
+- 保存できるアカウントは 1 つです。ほかの方法やアカウントでログインすると、前に保存した鍵は消えます。該当するときは、方式の一覧で先に知らせます。
+- ログアウトすると、保存した鍵も消えます。アカウントの画面とロック解除の画面では、消す前に確認します。`logout()` は確認しません。
+- 暗号化した nsec（ncryptsec）の入力には対応していません。
+- nsec でログインしている間は、鍵がページのメモリにあります。同じページで動くほかのスクリプトから守るものではありません。
+
+## リモートサイナーと Nosskey
+
+- リモートサイナーは、QR コードか、同じ端末の署名アプリを開くリンクでつなぎます。`bunker://` の URL も使えます。つないだあとの秘密は、このブラウザーだけにある鍵で暗号化して保存します。
+- Nosskey は、ログインのときだけでなく、署名のたびに nosskey.app の確認画面を出します。画面は keytten がページに置くので、使う側の準備は要りません。
+- Nosskey は、パスキー対応のブラウザーと https が要ります。使えないときは、方式の一覧に理由を出します。`http://localhost` では、ログインできても署名はできません（ブラウザーが iframe の中のパスキーを止めるため）。
+
+## `window.nostr` として使う
+
+`windowNostr: true` にすると、拡張機能（NIP-07）を前提に書いたコードが、そのまま keytten のログインを使えます。
+
+```ts
+createKeytten({ appName: "My Client", windowNostr: true });
+
+const pubkey = await window.nostr.getPublicKey(); // ログインしていなければ画面を出す
+```
+
+- 使えるのは `getPublicKey()` と `signEvent()` だけです。`nip04` と `nip44` は付けないので、あるかどうかで機能を分けられます。
+- ログインしていないときに呼ばれると、画面を出します。閉じられたら `not_logged_in` で失敗します。同時に何度呼ばれても、画面は 1 つです。ページを開いてすぐ呼ぶコードがあると、すぐ画面が出ます。
+- 本物の拡張機能は別に取っておき、「ブラウザー拡張機能」のログインで使います。あとから入る拡張機能も見つけます。ただし、`window.nostr` を定義し直す拡張機能からは奪い返さないので、そのときは拡張機能が直接答えます。すでに `window.nostr` があると入らない作りの拡張機能は、見つけられません。
+- **アカウントが変わっても、`window.nostr` を使うコードには伝わりません**（NIP-07 に通知がないため）。前の公開鍵を持ったまま、新しいアカウントで署名することがあります。`session.subscribe` で変化を受け取り、表示を直すか、ページを読み込み直してください。読み込み直すなら、次のように書けます。書きかけの内容は消え、パスワードやパスキーで守った鍵は、もう一度解除が要ります。保存しない秘密鍵のログインは終わります。
+
+  ```js
+  let last = "";
+  keytten.session.subscribe(({ pubkey }) => {
+    if (last && last !== pubkey) location.reload();
+    last = pubkey;
+  });
+  ```
+- **秘密鍵でログインしている間は、同じページのどのスクリプトも、確認なしで署名を頼めます。** 信頼できないスクリプトを読み込むページでは使わないでください。
+
+## 見た目を変える
+
+ページの CSS は画面に届きません（Shadow DOM の中にあるため）。次の CSS 変数だけが届きます。
+
+```css
+:root {
+  --keytten-accent: #7a3fb5;
+  --keytten-on-accent: #fff;
+  --keytten-radius: 12px;
+}
+```
+
+色と形に使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（文字リンクと枠の強調）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。隅のボタンの位置は `--keytten-button-offset` で変えます。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。
+
+CSP を使うページでは、次の指定が要ります。
+
+- `style-src` に `'unsafe-inline'`（画面のスタイルを `<style>` で入れるため）
+- リモートサイナーを使うなら、`connect-src` に `wss:`（リレーは署名アプリの側が決めることもあるため）
+- `getProfile` で画像を返すなら、`img-src` にその画像の配信元
+- Nosskey を使うなら、`frame-src` に `https://nosskey.app`
+- `keytten.min.js` を jsDelivr から読むなら、`script-src` に `https://cdn.jsdelivr.net`
+
+## インストールで気をつけること
+
+`keytten` のほかに `keytten-core` もサイトの依存に直接書くと、サイトの `nip07-awaiter` が 1.1 より古い場合に npm が止まります。`keytten` だけを入れるか、`nip07-awaiter` を上げてください。
+
+## 確かめていないこと
+
+- パスワードマネージャーの自動入力。Shadow DOM の中の入力欄に対応していないものがあります。
+- iOS Safari と、実際の拡張機能、署名アプリ、nosskey.app での動作（テストでは偽物を使っています）。
+
+## 開発
+
+```
+npm run dev:keytten-demo
+```
+
+`http://localhost:5181/` で [デモ](../../examples/keytten-demo/) が開きます。`?theme=dark`、`?locale=en`、`?plain`、`?window-nostr`、`?button`、`?name=…&picture=…`、`?relay=wss://…` を付けると設定を試せます。テストは `packages/keytten/test/` と `src/test/e2e/keytten.spec.ts` です。
+
+公開用の形は `npm run build:keytten` が `packages/keytten/dist/` に作ります。npm への公開の手順は [パッケージを npm に公開する手順](../../docs/PACKAGE_RELEASE.md) にあります。

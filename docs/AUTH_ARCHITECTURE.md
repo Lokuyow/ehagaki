@@ -123,7 +123,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 共通部品は npm workspaces のパッケージ `keytten-core`（`packages/keytten-core/`）に置きます。eHagaki はこのパッケージを import し、同じコードを使います。2026-12-23 までの名前は `@ehagaki/nostr-login-core`（`packages/nostr-login-core/`）で、古い PR やコミットにはその名前で出てきます。画面つきのパッケージは `keytten`（`packages/keytten/`）で、`keytten-core` の上に重ねています（[画面つきのパッケージ](#画面つきのパッケージ)）。
 
-- リポジトリの中ではビルドしません。`exports` は `src/*.ts` を直接指し、eHagaki の Vite、Vitest、svelte-check がソースのまま読みます。npm に公開するときは `npm run build:keytten-core` が作る `dist/`（JavaScript と型定義。同じサブパス）を公開します。
+- リポジトリの中ではビルドしません。`exports` は `src/*.ts` を直接指し、eHagaki の Vite、Vitest、svelte-check がソースのまま読みます。npm に公開するときは `npm run build:keytten-core` が作る `dist/`（JavaScript と型定義。同じサブパス）を公開します。手順は [パッケージを npm に公開する手順](PACKAGE_RELEASE.md) にあります。
 - import はモジュールごとのサブパスです（例：`keytten-core/sessionSigner`）。入口を1つにまとめないので、遅延読み込みと Lite の依存の検査がモジュール単位で効きます。
 - パッケージのソースが import してよいのは、パッケージ内のファイルと `peerDependencies`（今は `nostr-tools`、`rx-nostr`、`nip07-awaiter`、`nosskey-iframe`）だけです。`nostr-tools` のほかは方式ごとの依存なので、`peerDependenciesMeta` で optional にし、それぞれ方式のモジュールだけが読みます（`rx-nostr` は `nip42.ts`、`nip07-awaiter` は `nip07AuthService.ts`、`nosskey-iframe` は `nosskey/nosskeyService.ts`）。eHagaki の `src/`、Svelte のルーン、`window` を使わないことは `packages/keytten-core/test/packageBoundary.test.ts` で確かめています。
 - テストは `packages/keytten-core/test/` に置き、ルートの `npm test` で一緒に走ります。
@@ -132,7 +132,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 
 ## 画面つきのパッケージ
 
-`keytten`（`packages/keytten/`）は、組み込むだけでログイン画面を使えるパッケージです。使い方は [README](../packages/keytten/README.md) にあります。eHagaki 本体のログイン画面（`src/components/LoginDialog.svelte`）は、複数アカウントや親クライアント連携など固有の機能が多いので置き換えません。画面が要らないクライアントは `keytten-core` だけを使えます。
+`keytten`（`packages/keytten/`）は、組み込むだけでログイン画面を使えるパッケージです。使い方は [README](../packages/keytten/README.ja.md) にあります。eHagaki 本体のログイン画面（`src/components/LoginDialog.svelte`）は、複数アカウントや親クライアント連携など固有の機能が多いので置き換えません。画面が要らないクライアントは `keytten-core` だけを使えます。
 
 - **役割の分け方**：セッションの判断は core の `createLoginSession` が持ち、`keytten` は組み立て（`createKeytten.ts`）と画面（`ui/`）だけを持つ。画面を閉じたときに進行中のログインをやめるため、core に `cancelLogin` を足した。今のセッション、保存したもの、解除を待っている鍵は変えない。
 - **画面**：Svelte 5 で書き、Shadow DOM の中の `<dialog>` に出す。スタイルは、どのコンポーネントも `<svelte:options css="injected" />` で Shadow DOM の中に入れる（ページの `<head>` に置くと届かない）。画面のコードは最初の `open()` で読み込む。
@@ -145,7 +145,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 - **`window.nostr` の提供**（`windowNostr.ts`。既定ではオフ）：公開鍵と署名だけに答え、ログインしていなければ画面を出す。`Nip07AuthService` は既定でブラウザーの `window.nostr` を待つので、そのままでは keytten が自分を拡張機能だと思って呼び続ける。本物の拡張機能を別に取っておき、`Nip07Host` と `waitNostrFn` で渡す。拡張機能が定義し直した `window.nostr` は奪い返さない。
 - **エラーの文言**：core は NIP-46 の失敗を英語の文で、Nosskey の失敗をコードで返し、コードは方式の間で重なる（`storage`、`identity_mismatch`）。そのため `i18n/index.ts` は方式ごとの対応表を持つ。リモートサイナーが返した文は、そのまま画面に出さない。
 - **今ある方式**：NIP-07、Nosskey、NIP-46（nostrconnect と bunker）、nsec（パスキー、NIP-49、保存しない。平文は許したときだけ）。
-- **公開用のビルド**：`npm run build:keytten`（`packages/keytten/scripts/build.mjs`）が `dist/` に作る。バンドラー向けの ESM は Svelte と画面を含め、npm の依存は import のまま残す。`<script>` 向けの `keytten.min.js`（入口は `script.ts`）はすべてを 1 つに含めるので、含めた依存のライセンスを `THIRD_PARTY_LICENSES.md` に書き出す。型検査、出力先の扱い、`package.json` と README の書き出しは、`keytten-core` のビルドと共通（`scripts/packageBuild.mjs`）。公開は `keytten-core` が先。
+- **公開用のビルド**：`npm run build:keytten`（`packages/keytten/scripts/build.mjs`）が `dist/` に作る。バンドラー向けの ESM は Svelte と画面を含め、npm の依存は import のまま残す。`<script>` 向けの `keytten.min.js`（入口は `script.ts`）はすべてを 1 つに含めるので、含めた依存のライセンスを `THIRD_PARTY_LICENSES.md` に書き出す。型検査、出力先の扱い、`package.json` と README の書き出しは、`keytten-core` のビルドと共通（`scripts/packageBuild.mjs`）。公開は `keytten-core` が先。npm に出る README は英語の `README.md` で、日本語の `README.ja.md` へは GitHub へのリンクにする。
 
 ### 実際のサイトでの試用
 
@@ -255,7 +255,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 20. ~~**機能ごとの peer を optional にする**~~：直した。`nip07-awaiter`（NIP-07 だけ）と `nosskey-iframe`（Nosskey だけ）を、`rx-nostr` と同じく `peerDependenciesMeta` で optional にした。どちらも方式のモジュールだけが読むことを `packageBoundary.test.ts` で確かめる。`ipaddr.js` は 22 で使わなくなったので、peer から外した。
 21. ~~**`nosskey-iframe` の版の固定**~~：直した。パッケージの peer は `^0.2.1`（0.2 系）にした。eHagaki 自身は今までどおり `0.2.1` に固定している。
 22. ~~**最初に読むバンドルの大きさ**~~：直した。`Nip46Service` を使うだけで最初に読むほうに入っていた `ipaddr.js`（約 14 KB）を使わないようにした。`nip46/relayUrls.ts` の loopback の判定（`localhost`、IPv4 の 127.0.0.0/8、IPv6 の `::1`、127.0.0.0/8 の IPv4-mapped）をパッケージの中で書き、IPv6 は URL のパーサーで正規化してから見る。URL が返すホスト名については `ipaddr.js` と同じ答えになることを `nip46LoopbackHost.test.ts` で比べている。URL を通さずに直接呼ぶと、IPv6 を URL のパーサーと同じに読むので、`ipaddr.js` と答えが違う書き方がいくつかある。`ipaddr.js` は `::a.b.c.d` を IPv4-mapped として読んだので、`::127.0.0.1` は loopback、`::0.0.0.1` は loopback でないとしていたが、ここではそれぞれ `::7f00:1`（loopback でない）と `::1`（loopback）になる。URL のパーサーが受け付けない埋め込みの IPv4（`::ffff:0x7f.0.0.1`、`::ffff:127.0.0.01`）は loopback としない。どれも URL を通したときの答えは前と同じで、このパッケージは URL から得たホスト名しか渡さないので、許すリレーは変わらない。最小クライアントの最初に読む JavaScript は、合計 186 KB（gzip で 63 KB）から 174 KB（gzip で 60 KB）になった（`nostr-tools` の暗号の部分が別のチャンクに分かれたが、どれも最初に読む）。大半は `nostr-tools` のまま。eHagaki はほかの URL の確認でも `ipaddr.js` を使うので、eHagaki の依存は変わらない。
-23. ~~**ソースのまま配っている**~~：直した。`npm run build:keytten-core` が、公開用の JavaScript と型定義、`package.json` を `packages/keytten-core/dist/` に作る（[共通部品のパッケージ](#共通部品のパッケージ)）。リポジトリの中では今までどおりソースを読む。npm への公開はまだしていない。
+23. ~~**ソースのまま配っている**~~：直した。`npm run build:keytten-core` が、公開用の JavaScript と型定義、`package.json` を `packages/keytten-core/dist/` に作る（[共通部品のパッケージ](#共通部品のパッケージ)）。リポジトリの中では今までどおりソースを読む。npm に公開する準備（0.1.0）も済んだ（[手順](PACKAGE_RELEASE.md)）。
 
 ### 保存のキー
 
@@ -277,7 +277,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - 秘密鍵と NIP-46 のクライアント鍵の保存方式を見直す。秘密鍵は、ncryptsec の入力、この端末に保存しない選択、NIP-49 で暗号化した保存を加える設計を [秘密鍵の保存方式の設計](SECRET_KEY_STORAGE.md) にまとめた。NIP-46 のクライアント鍵は、この端末だけにある鍵で暗号化して保存するようにした（[NIP-46 のクライアント鍵](SECRET_KEY_STORAGE.md#nip-46-のクライアント鍵)）。
    - ~~nsec の秘密鍵の照合をそろえる。~~ 投稿、削除要求、リアクション、リポスト、アップロード認証、NIP-42 AUTH のすべてで `readSessionSecretKey` を使うようにした。
    - ~~NIP-46 と Nosskey の処理を、使うときに読み込むようにする。~~ NIP-46 は `Nip46Runtime`（[NIP-46 の構成](#nip-46-の構成)）、Nosskey はサービス（今は `appNosskeyService.svelte.ts` とパッケージの `nosskey/nosskeyService.ts`）と承認画面を、最初に使うときに読み込むようにした。
-3. **パッケージ化（済み）**：~~npm workspaces を導入し、同じリポジトリの `packages/` に共通部品を移す。~~ `authService.ts` より下の層を `keytten-core` に移した。npm への公開は API が固まってから（[共通部品のパッケージ](#共通部品のパッケージ)）。
+3. **パッケージ化（済み）**：~~npm workspaces を導入し、同じリポジトリの `packages/` に共通部品を移す。~~ `authService.ts` より下の層を `keytten-core` に移した。npm には 0.x の版として公開する（手順は [パッケージを npm に公開する手順](PACKAGE_RELEASE.md)）。
    - 署名者の選択、セッションの生存確認、署名結果の検証、nsec の照合、鍵の導出、認証状態を書き込む型を `packages/keytten-core/` に移した。
    - NIP-49（`nip49.ts`）、パスキーでの鍵の保護（`passkeyUnlock.ts`）、秘密鍵の保存（`keyStorage.ts` の `KeyStorage`）と保存キー（`storageKeys.ts`）を移した。NIP-49 を Worker で動かす部分（`appNip49Codec.ts`、`nip49Worker.ts`）と、Svelte の状態を持つ `KeyManager` は eHagaki に残した。
    - NIP-46（`nip46Service.ts`、`nip46/`、`nip46ErrorMessages.ts`）と、NIP-46 の保存キー、外部の入力のリレー URL の検証（`relayUrl.ts`）を移した。インスタンスと eHagaki のメタデータ（`appNip46Service.ts`）、接続の画面の流れ（`nip46AuthFlowCoordinator.ts` など）は eHagaki に残した。
@@ -287,5 +287,5 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - `authService.ts`（ログインの指揮役）は移さず、セッション管理だけを足すと決めた（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
 4. **検証（済み）**：~~eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。~~ [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) で、nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、NIP-46（bunker、nostrconnect）、Nosskey、Lite での投稿まで通した（[最小クライアントでの検証](#最小クライアントでの検証)）。nosskey.app は `http://localhost` からのログインは受け付けたが、署名はできなかった。
 5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。保存データに関わる 11、16、24 も、名前を引数で受け取る形にして済んだ。依存を減らす 20〜22、ログとテーマの 17〜19（#753）、署名者と方式ごとの部品の 7〜10（#754）、NIP-46 の 12〜15 も済んだ。23 は公開用のビルドを足して済んだ。[API の問題](#api-の問題)の残り（25）は別の PR で直す。
-6. **画面つきのパッケージ（最初の版は済み）**：`keytten` を作り、公開用のビルドと[実際のサイトでの試用](#実際のサイトでの試用)まで済んだ（[画面つきのパッケージ](#画面つきのパッケージ)）。残りは、`window.nostr` の暗号化、鍵の新規作成、npm への公開。
+6. **画面つきのパッケージ（最初の版は済み）**：`keytten` を作り、公開用のビルドと[実際のサイトでの試用](#実際のサイトでの試用)まで済んだ（[画面つきのパッケージ](#画面つきのパッケージ)）。npm に公開する準備（0.1.0）も済み、公開の操作は[手順](PACKAGE_RELEASE.md)のとおりに行う。残りは、`window.nostr` の暗号化と鍵の新規作成。どちらも、今の API を変えずに足せる見込み。
 7. **必要になったら**：NIP-55（Amber）などの方式を追加する。

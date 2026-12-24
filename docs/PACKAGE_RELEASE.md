@@ -1,0 +1,114 @@
+---
+title: パッケージを npm に公開する手順
+description: keytten-core と keytten を npm に公開するときの、版の決め方、公開の前の確認、公開、公開のあとの確認、間違えたときの対応。
+---
+
+# パッケージを npm に公開する手順
+
+`keytten-core` と `keytten` を npm に公開する手順です。eHagaki 本体の公開（GitHub Pages）とは別の作業で、互いに影響しません。コマンドはどれもリポジトリのルートで実行します。
+
+公開した版は取り替えられません。同じ番号は、取り下げても二度と使えないので、[公開の前の確認](#公開の前の確認)を済ませてから公開します。
+
+## 版の決め方
+
+- 2 つのパッケージは同じ番号にそろえます。
+- 0.x の間は、使う側の書き換えが要る変更で 2 つ目の数字を上げ（0.1.0 から 0.2.0）、それ以外は 3 つ目を上げます（0.1.0 から 0.1.1）。`^0.1.0` は 0.2.0 を含まないので、使う側に勝手に入りません。
+- **保存の名前（`packages/keytten/src/names.ts`）は、番号を上げても変えません。** 変えると、使っている人の保存したログインが失われ、パスキーで守った鍵は解除できなくなります。
+
+番号は次の 4 か所にあります。そろっていないと `packageBuild.test.ts` が失敗します。
+
+- `packages/keytten-core/package.json` と `packages/keytten/package.json` の `version`
+- `package-lock.json` の、同じ 2 つのパッケージの `version`
+- `packages/keytten/README.md` と `README.ja.md` の `<script>` の URL（`keytten@0.1.0`）
+
+## 公開の前の確認
+
+1. 版を上げる PR を `main` にマージし、そのコミットの Test reliability が成功していることを確かめます。
+2. 手元を、そのコミットに合わせます。`git status` に変更が残っていない状態にします（ビルドは手元のファイルを読むため）。
+
+   ```
+   git switch main
+   git pull
+   npm ci
+   git status
+   ```
+
+3. E2E を実行します。
+
+   ```
+   npx playwright test keytten minimalLoginClient --reporter=dot
+   ```
+
+4. [実機で試すこと](#実機で試すこと)を試します。
+5. 公開するものを作り、中身の一覧を見ます。`--dry-run` は何も送りません。
+
+   ```
+   npm run build:keytten-core
+   npm run build:keytten
+   npm publish --dry-run ./packages/keytten-core/dist
+   npm publish --dry-run ./packages/keytten/dist
+   ```
+
+   `keytten-core` には `src/` と同じ構成の `.js`、`.d.ts`、`.js.map`、`keytten` には `index.js`、`chunks/`、型定義、`keytten.min.js`、`THIRD_PARTY_LICENSES.md` が入ります。どちらにも `package.json`、`README.md`、`LICENSE` が入り、`src/` の `.ts` とテストは入りません。
+
+## 公開
+
+npm のアカウントには 2 段階認証が要ります。`npm login` の有効時間は 2 時間で、公開のたびに 2 段階認証の確認が出ます。
+
+`keytten` は `keytten-core` に依存するので、`keytten-core` を先に公開します。
+
+```
+npm login
+npm publish ./packages/keytten-core/dist
+npm publish ./packages/keytten/dist
+```
+
+渡すのは `dist` です。元のフォルダ（`./packages/keytten`）を渡しても、`private` なので npm が公開を断ります（`--dry-run` では断られません）。
+
+## 公開のあとの確認
+
+1. 空のフォルダで、公開したものを入れて読み込めることを確かめます。
+
+   ```
+   npm init -y
+   npm install keytten
+   node --input-type=module -e "console.log(typeof (await import('keytten')).createKeytten)"
+   ```
+
+   `function` と出れば読み込めています。
+
+2. `https://cdn.jsdelivr.net/npm/keytten@<版>/keytten.min.js` が開けることを確かめます。
+3. 初めて公開したときだけ、npmjs.com の 2 つのパッケージの設定（Settings の Publishing access）で、2 段階認証を必須にし、トークンでの公開を禁じる項目を選びます。トークンが漏れても公開されなくなります。
+4. 公開したコミットにタグを付けます。eHagaki 本体のタグ（`v1.37.0` など）と分けるため、`keytten-v0.1.0` の形にします。
+
+   ```
+   git tag keytten-v0.1.0
+   git push origin keytten-v0.1.0
+   ```
+
+## 間違えたとき
+
+- **直せるもの**：直して、次の番号で公開します。古い版には `npm deprecate keytten@0.1.0 "Use 0.1.1"` のように、入れた人への知らせを付けられます。
+- **取り下げ**：公開から 72 時間以内で、npm のほかのパッケージが依存していなければ、`npm unpublish keytten@0.1.0` で取り下げられます。`keytten-core` は `keytten` が依存しているので、`keytten` を先に取り下げます。番号は二度と使えず、すべての版を取り下げると、同じ名前では 24 時間公開できません（[npm の決まり](https://docs.npmjs.com/policies/unpublish/)）。
+
+## 実機で試すこと
+
+自動テストでは、拡張機能、署名アプリ、nosskey.app を偽物に置き換えています。次のことは、デモを実機で開いて試します。使う鍵は、試すためだけに作ったものにします。
+
+デモはこう作ります。パスキーと Nosskey の署名には https が要るので、できた `examples/keytten-demo/dist/` を、https で開ける場所に置きます。PC の拡張機能だけなら、`npm run dev:keytten-demo` の `http://localhost:5181/` でも試せます。
+
+```
+npx vite build --config examples/keytten-demo/vite.config.ts
+```
+
+どの方式でも、ログイン、「テストの署名をする」、ページの再読み込み（ログインが戻るか、ロックの解除を求められる）、もう一度署名、ログアウトまでを通します。
+
+| 端末 | 試すこと |
+| --- | --- |
+| PC の Chrome か Firefox | 本物の拡張機能（Alby、nos2x など）でのログインと署名。`?window-nostr` を付けても同じように動くこと |
+| Android の Chrome | 署名アプリ（Amber など）を「この端末の署名アプリを開く」リンクから開いて戻ること。パスキーで守った nsec の保存と解除。Nosskey の署名 |
+| iPhone の Safari | 画面の表示と、入力中にキーボードで隠れないこと。パスキーで守った nsec の保存と解除。Nosskey の署名。アプリを切り替えて戻ったあとも、リモートサイナーのログインが続くこと |
+| PC とスマートフォン | PC に出した QR コードを、スマートフォンの署名アプリで読み取ってログインすること |
+| パスワードマネージャーを使う端末 | パスワードで守った nsec の保存と解除で、自動入力が妨げにならないこと |
+
+試して問題がなかったものは、`packages/keytten/README.md` と `README.ja.md` の「確かめていないこと」から外します。
