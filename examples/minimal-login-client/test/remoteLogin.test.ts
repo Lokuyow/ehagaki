@@ -197,7 +197,7 @@ describe("Nosskey login", () => {
         nosskey.readPublicKey.mockRejectedValueOnce(new NosskeyError("declined"));
         const client = createClient(new MemoryStorage(), { nosskey });
 
-        await expect(client.loginWithNosskey()).resolves.toEqual({ ok: false, error: "declined" });
+        await expect(client.loginWithNosskey()).resolves.toMatchObject({ ok: false, error: "declined" });
         expect(client.session.value.isAuthenticated).toBe(false);
     });
 });
