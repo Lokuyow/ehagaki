@@ -79,7 +79,7 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 | ファイル | 内容 |
 | --- | --- |
 | `permissions.ts` | 権限を渡さないときに求める権限（`NIP46_DEFAULT_PERMISSIONS`）、渡された権限の確認（`readNip46Permissions`）、権限がないという応答の判定 |
-| `identity.ts` | `get_public_key` によるユーザー公開鍵の確認、保存済みセッションの `connect` による再確認、クライアントのメタデータの型（`Nip46ClientMetadata`） |
+| `identity.ts` | `get_public_key` によるユーザー公開鍵の確認、保存済みセッションの `connect` による再確認、クライアントのメタデータの型（`Nip46ClientMetadata`）。`BunkerSigner` は、どの接続でもここの `createBunkerSigner` で作る。nostr-tools は 2.25.3 から、既定では 30 秒で要求をあきらめる。署名の承認には短いので、この上限を外す |
 | `relayUrls.ts` | セッションで使えるリレー URL の判定と正規化、ローカル（loopback）リレーに届かないときのヒント |
 | `relayTransport.ts` | リレープールへの接続と、`switch_relays` による最終リレーの取り決め |
 | `sessionStorage.ts` | アカウントごとのセッションの保存、読み込み、削除。`clientKeyProtection` があればクライアント鍵を封をして保存する |

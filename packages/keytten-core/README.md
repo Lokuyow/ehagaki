@@ -14,7 +14,7 @@ This is an early version (0.x): a minor release may change the API. The Japanese
 npm install keytten-core nostr-tools
 ```
 
-Add the packages for the methods you offer. They are optional peer dependencies, so npm does not install them for you.
+It needs `nostr-tools` 2.25.2 or newer; npm stops if your site has an older one. Add the packages for the methods you offer. They are optional peer dependencies, so npm does not install them for you.
 
 | Package | Needed for |
 | --- | --- |

@@ -104,8 +104,8 @@ describe("publishable build", () => {
     ])("has types that a consumer can use, as in the READMEs (%s)", (_name, module, moduleResolution) => {
         const readmes = [outDir, join(project, "node_modules/keytten-core")].map((packageDir, index) => {
             const text = readFileSync(join(packageDir, "README.md"), "utf8");
-            // The first example that creates something; the others are parts of it.
-            const example = [...text.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code).find((code) => /create\w+\(\{/.test(code));
+            // The first example that creates something; the others are parts of it. A Windows checkout has CRLF.
+            const example = [...text.matchAll(/```ts\r?\n([\s\S]*?)```/g)].map(([, code]) => code).find((code) => /create\w+\(\{/.test(code));
             expect(example, packageDir).toBeDefined();
             const readme = join(project, `readme-${index}.ts`);
             writeFileSync(readme, `declare const loginButton: HTMLElement;\n${example}`);

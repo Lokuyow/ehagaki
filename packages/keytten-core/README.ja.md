@@ -8,7 +8,7 @@ keytten（きってん）は、key と、eHagaki のマスコット「きって�
 
 ## 使い方
 
-`nostr-tools` と、使う方式の依存（[依存](#依存)）を一緒に入れます。
+`nostr-tools`（2.25.2 以上。サイトの版が古いと npm が止まります）と、使う方式の依存（[依存](#依存)）を一緒に入れます。
 
 ```
 npm install keytten-core nostr-tools

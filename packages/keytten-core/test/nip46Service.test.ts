@@ -273,9 +273,15 @@ describe('Nip46Service', () => {
         };
     }
 
-    afterEach(() => {
+    afterEach(async () => {
         vi.useRealTimers();
         vi.unstubAllGlobals();
+        // Whatever the way in, nostr-tools must not give up on its own: from 2.25.3 it does so after
+        // 30 seconds, which is too soon to approve a signature, unless it is told otherwise.
+        const { BunkerSigner } = await import('nostr-tools/nip46');
+        for (const [, , params] of vi.mocked(BunkerSigner.fromBunker).mock.calls) {
+            expect(params).toMatchObject({ timeout: 0 });
+        }
     });
 
     beforeEach(async () => {

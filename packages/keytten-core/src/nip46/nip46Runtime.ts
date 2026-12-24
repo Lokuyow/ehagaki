@@ -1,7 +1,7 @@
 import type { LoginLogger } from '../logger';
 import { createNip46RelayConnectionFailure, Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import { kinds, nip44 } from 'nostr-tools';
-import { BunkerSigner, createNostrConnectURI, parseBunkerInput } from 'nostr-tools/nip46';
+import { type BunkerSigner, createNostrConnectURI, parseBunkerInput } from 'nostr-tools/nip46';
 import { SimplePool } from 'nostr-tools/pool';
 import { bytesToHex, hexToBytes } from 'nostr-tools/utils';
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure';
@@ -26,7 +26,7 @@ import {
     NIP46_LIVE_IDENTITY_INVALID_MESSAGE,
     NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE,
     type Nip46ClientMetadata,
-    createLiveIdentityAuthChallenge,
+    createBunkerSigner,
     isValidNip46UserPubkey,
     readLiveNip46UserPubkey,
     readSessionLiveNip46UserPubkey,
@@ -237,7 +237,7 @@ export class Nip46Runtime {
     private async closeRuntimeSnapshot(
         snapshot: Nip46RuntimeSnapshot,
     ): Promise<void> {
-        // BunkerSigner.close() does not reject its outstanding RPC promises.
+        // Before nostr-tools 2.25.3, BunkerSigner.close() does not reject its outstanding RPC promises.
         snapshot.signerAdapter?.cancelPendingRequests();
         if (snapshot.bunkerSigner) {
             try {
@@ -364,15 +364,12 @@ export class Nip46Runtime {
                 supportedRelays,
             );
             candidatePool = pool;
-            const authChallenge = createLiveIdentityAuthChallenge();
-            candidateBunkerSigner = BunkerSigner.fromBunker(clientSecretKey, {
+            const { signer: bunkerSigner, authChallenge } = createBunkerSigner(clientSecretKey, {
                 pubkey: session.remoteSignerPubkey,
                 relays: supportedRelays,
                 secret: null,
-            }, {
-                pool,
-                onauth: authChallenge.reject,
-            });
+            }, pool);
+            candidateBunkerSigner = bunkerSigner;
             const candidateSignerAdapter = new Nip46SignerAdapter(
                 candidateBunkerSigner,
                 session.userPubkey,
@@ -554,11 +551,8 @@ export class Nip46Runtime {
             };
             const clientSecretKey = generateSecretKey();
             const clientSecretKeyHex = bytesToHex(clientSecretKey);
-            const authChallenge = createLiveIdentityAuthChallenge();
-            candidateBunkerSigner = BunkerSigner.fromBunker(clientSecretKey, bunkerPointer, {
-                pool,
-                onauth: authChallenge.reject,
-            });
+            const { signer: bunkerSigner, authChallenge } = createBunkerSigner(clientSecretKey, bunkerPointer, pool);
+            candidateBunkerSigner = bunkerSigner;
 
             const originalSecret = bunkerPointer.secret || '';
             const normalizedSecret = originalSecret.includes(' ')
@@ -1387,11 +1381,8 @@ export class Nip46Runtime {
                 relays: supportedRelays,
                 secret: null,
             };
-            const authChallenge = createLiveIdentityAuthChallenge();
-            candidateBunkerSigner = BunkerSigner.fromBunker(clientSecretKey, bunkerPointer, {
-                pool,
-                onauth: authChallenge.reject,
-            });
+            const { signer: bunkerSigner, authChallenge } = createBunkerSigner(clientSecretKey, bunkerPointer, pool);
+            candidateBunkerSigner = bunkerSigner;
 
             const liveUserPubkey = await readSessionLiveNip46UserPubkey(
                 this.logger,

@@ -181,7 +181,7 @@ A page with a Content Security Policy needs:
 
 ## Installing next to `keytten-core`
 
-If your site also lists `keytten-core` as a direct dependency, npm stops when the site's own `nip07-awaiter` is older than 1.1. Install only `keytten`, or update `nip07-awaiter`.
+If your site also lists `keytten-core` as a direct dependency, npm stops when the site's own `nostr-tools` is older than 2.25.2 or its `nip07-awaiter` is older than 1.1. Install only `keytten`, or update the older package. With `keytten` alone, npm adds its own copy of the newer version, which makes your bundle larger.
 
 ## Not tested yet
 
