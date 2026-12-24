@@ -362,6 +362,31 @@ describe('FooterComponent', () => {
         expect(next.container.querySelector('.post-history-btn')).toBeNull();
     });
 
+    it.each([
+        { left: 'image-quality', right: 'language' },
+        { left: 'language', right: 'image-quality' },
+    ] as const)('画像品質のshortcutは認証確認中と未ログインでは出さず、ログインすると選んだ位置に出す: $left/$right', async (slots) => {
+        footerSettingShortcutsStore.set(slots);
+        const view = renderFooter({ isAuthenticated: false, isAuthInitialized: false });
+        const labels = () => Array.from(
+            view.container.querySelectorAll('.footer-setting-controls button'),
+            (button) => button.getAttribute('aria-label'),
+        );
+        expect(labels()).toEqual(['言語: 日本語']);
+
+        await view.rerender({ isAuthInitialized: true });
+        expect(labels()).toEqual(['言語: 日本語']);
+        expect(footerSettingShortcutsStore.value).toEqual(slots);
+
+        await view.rerender({ isAuthenticated: true });
+        expect(labels()).toEqual(slots.left === 'image-quality'
+            ? ['画像品質: 中', '履歴', '言語: 日本語']
+            : ['言語: 日本語', '履歴', '画像品質: 中']);
+
+        await view.rerender({ isAuthenticated: false });
+        expect(labels()).toEqual(['言語: 日本語']);
+    });
+
     it('投稿履歴ボタンの hover focus pointerdown で module preload callback を呼ぶ', async () => {
         const onPreloadPostHistoryDialog = vi.fn();
 

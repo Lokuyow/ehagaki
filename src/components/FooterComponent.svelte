@@ -13,6 +13,7 @@
         profileLoadedStore,
     } from "../stores/profileStore.svelte";
     import { isSameOriginProfilePictureUrl } from "../lib/profilePictureUrlUtils";
+    import type { FooterSettingShortcutId } from "../lib/footerSettingShortcuts";
     import { footerSettingShortcutsStore } from "../stores/footerSettingShortcutsStore.svelte";
 
     import { notificationStore } from "../stores/notificationStore.svelte";
@@ -61,6 +62,13 @@
         onToggleNotification,
         onToggleSettings,
     }: Props = $props();
+
+    // 画質は投稿するときの設定なので、未ログインの間は出さない（起動時の認証確認中も含む）。
+    // 保存した選択は変えないので、ログインすると選んだ位置に戻る。
+    const visibleShortcut = (id: FooterSettingShortcutId | null) =>
+        id === "image-quality" && !isAuthenticated ? null : id;
+    const leftShortcut = $derived(visibleShortcut(footerSettingShortcutsStore.value.left));
+    const rightShortcut = $derived(visibleShortcut(footerSettingShortcutsStore.value.right));
 
     let compact = $state(false);
     function observeFooter(node: HTMLElement) {
@@ -231,14 +239,14 @@
     <FooterInfoDisplay>
         {#snippet fallback()}
             <div class="footer-setting-controls"
-                class:single-shortcut={isAuthenticated && !!footerSettingShortcutsStore.value.left !== !!footerSettingShortcutsStore.value.right}
-                class:left-shortcut={!!footerSettingShortcutsStore.value.left}
-                class:right-shortcut={!!footerSettingShortcutsStore.value.right}>
-                {#if footerSettingShortcutsStore.value.left}
-                    {#if footerSettingShortcutsStore.value.left === 'notifications'}
+                class:single-shortcut={isAuthenticated && !!leftShortcut !== !!rightShortcut}
+                class:left-shortcut={!!leftShortcut}
+                class:right-shortcut={!!rightShortcut}>
+                {#if leftShortcut}
+                    {#if leftShortcut === 'notifications'}
                         {@render notificationShortcut()}
                     {:else}
-                        <FooterSettingShortcutButton shortcutId={footerSettingShortcutsStore.value.left} />
+                        <FooterSettingShortcutButton shortcutId={leftShortcut} />
                     {/if}
                 {/if}
                 {#if isAuthenticated}
@@ -251,11 +259,11 @@
                         <div class="post-history-icon svg-icon" aria-hidden="true"></div>
                     </FooterPanelToggle>
                 {/if}
-                {#if footerSettingShortcutsStore.value.right}
-                    {#if footerSettingShortcutsStore.value.right === 'notifications'}
+                {#if rightShortcut}
+                    {#if rightShortcut === 'notifications'}
                         {@render notificationShortcut()}
                     {:else}
-                        <FooterSettingShortcutButton shortcutId={footerSettingShortcutsStore.value.right} />
+                        <FooterSettingShortcutButton shortcutId={rightShortcut} />
                     {/if}
                 {/if}
             </div>

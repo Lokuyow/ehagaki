@@ -3087,7 +3087,17 @@ test("Full self-publish does not expose Host-owned methods", async ({ page }) =>
 
 test("Full Web Component restores left and right footer shortcuts in its storage namespace at 320px", async ({ page }) => {
     await page.goto(hostOrigin);
-    await page.evaluate(async ({ componentOrigin, componentStoragePrefix }) => {
+    await page.evaluate(async ({ componentOrigin, componentStoragePrefix, testPubkeyHex }) => {
+        // The image quality shortcut is only shown while signed in.
+        window.nostr = {
+            getPublicKey: async () => testPubkeyHex,
+            signEvent: async (event: any) => ({ ...event, id: "22".repeat(32), sig: "33".repeat(64) }),
+        };
+        localStorage.setItem(
+            `${componentStoragePrefix}nostr-accounts`,
+            JSON.stringify([{ pubkeyHex: testPubkeyHex, type: "nip07", addedAt: 1 }]),
+        );
+        localStorage.setItem(`${componentStoragePrefix}nostr-active-account`, testPubkeyHex);
         localStorage.setItem(`${componentStoragePrefix}footerSettingShortcuts`, '{"version":1,"left":"image-quality","right":"video-quality"}');
         localStorage.setItem(`${componentStoragePrefix}imageQualityLevel`, "none");
         localStorage.setItem(`${componentStoragePrefix}videoQualityLevel`, "none");
@@ -3097,7 +3107,7 @@ test("Full Web Component restores left and right footer shortcuts in its storage
         composer.style.cssText = "display:block;width:320px;height:640px";
         document.body.append(composer);
         await composer.whenReady();
-    }, { componentOrigin, componentStoragePrefix });
+    }, { componentOrigin, componentStoragePrefix, testPubkeyHex });
 
     const composer = page.locator("ehagaki-composer");
     const shortcutButtons = composer.locator(".footer-setting-shortcut-button");
@@ -3204,8 +3214,9 @@ test("Full Web Component restores left and right footer shortcuts in its storage
                 };
             }),
             shortcutGaps: (() => {
+                const history = shadow.querySelector<HTMLElement>(".post-history-btn")!.getBoundingClientRect();
                 const rects = shortcuts.map((shortcut) => shortcut.getBoundingClientRect());
-                return rects[1]!.left - rects[0]!.right;
+                return [history.left - rects[0]!.right, rects[1]!.left - history.right];
             })(),
             postHistoryCount: shadow.querySelectorAll(".post-history-btn").length,
             popoverCount: document.querySelectorAll(".footer-setting-shortcut-popover").length,
@@ -3215,11 +3226,11 @@ test("Full Web Component restores left and right footer shortcuts in its storage
     expect(result.componentScrollWidth).toBeLessThanOrEqual(result.componentWidth);
     expect(result.footerScrollWidth).toBeLessThanOrEqual(320);
     expect(result.footerHeight).toBe(66);
-    expect(result.postHistoryCount).toBe(0);
+    expect(result.postHistoryCount).toBe(1);
     expect(result.popoverCount).toBe(0);
     expect(result.shortcutRects).toHaveLength(2);
     // The compact footer (<= 320px) uses a 4px gap.
-    expect(result.shortcutGaps).toBeGreaterThanOrEqual(3.5);
+    for (const gap of result.shortcutGaps) expect(gap).toBeGreaterThanOrEqual(3.5);
     for (const rect of result.shortcutRects) {
         expect(rect.left).toBeGreaterThanOrEqual(result.footerLeft - 0.5);
         expect(rect.right).toBeLessThanOrEqual(result.footerRight + 0.5);
@@ -3231,7 +3242,7 @@ test("Full Web Component restores left and right footer shortcuts in its storage
 test("closes an open Popover by pressing its trigger again inside the Shadow DOM", async ({ page }) => {
     await page.goto(hostOrigin);
     await page.evaluate(async ({ componentOrigin, componentStoragePrefix }) => {
-        localStorage.setItem(`${componentStoragePrefix}footerSettingShortcuts`, '{"version":1,"left":"image-quality","right":"video-quality"}');
+        localStorage.setItem(`${componentStoragePrefix}footerSettingShortcuts`, '{"version":1,"left":"video-quality","right":null}');
         await import(`${componentOrigin}/ehagaki-composer.js`);
         const composer = document.createElement("ehagaki-composer") as HTMLElement & { whenReady(): Promise<void> };
         composer.style.cssText = "display:block;width:360px;height:640px";
