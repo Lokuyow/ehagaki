@@ -44,6 +44,7 @@ Nosskey は、この開発サーバー（`http://localhost:5180/`）ではログ
 | `src/loginClient.ts` | パッケージの `createLoginSession` に、この例が使う部品（nsec、NIP-07、NIP-46、Nosskey）を渡す。アカウントは 1 つだけなので、別のアカウントに切り替えると前のアカウントの保存したものも消す（`forgetPreviousAccount`） |
 | `src/session.ts` | 再読み込みをまたいで残すセッションの記録のキー（`createStorageLoginSessionRecord` に渡す。鍵は含まない）、パッケージの保存のキーの接頭辞（`createLoginStorageKeys`）、NIP-46 のクライアント鍵の封とパスキーの鍵の導出に使う、この例だけの名前 |
 | `src/composer.ts` | Lite の読み込みと、kind 1 の署名と送信 |
+| `src/nsecField.ts` | nsec の欄。パスワードマネージャーがパスワードを書き込んでも、入れた nsec を残す |
 | `src/config.ts` | 投稿先と nostrconnect のリレー（パッケージの `relayUrl` と `sanitizeNip46NostrConnectRelays` で確かめる）、リモート署名役に求める権限 |
 | `src/main.ts` | 画面のつなぎ込み。NIP-46 と Nosskey のサービスの作成、Nosskey の承認の覆い |
 | `vite.config.ts` | 開発サーバー。`/lite/` で `dist-web-component/host-owned/` を配る |
@@ -60,6 +61,7 @@ Nosskey は、この開発サーバー（`http://localhost:5180/`）ではログ
 
 - `test/boundary.test.ts`：`src/` が import するのは、パッケージ、パッケージの peer、例の中のファイルだけであることを確かめます（`ts.preProcessFile` を使います）。
 - `test/loginClient.test.ts`、`test/remoteLogin.test.ts`：方式ごとのログイン、復元、ログアウト、署名、送信を、ブラウザなしで確かめます（パスキー、NIP-07、NIP-46、Nosskey は偽物。共通の偽物は `test/support.ts`）。
+- `test/nsecField.test.ts`：パスワードの自動入力で nsec が消えないことと、消した nsec が戻らないことを確かめます。
 - `test/nip46Relay.test.ts`：パッケージの本物の `Nip46Service` を、リモート署名役のいるメモリ上のリレーにつないで、bunker と nostrconnect のログイン、署名、復元を確かめます。
 - `src/test/e2e/minimalLoginClient.spec.ts`（リポジトリの E2E）：例をビルドして配り、偽のリレー（NIP-46 では NIP-44 で答えるリモート署名役つき）、仮想認証器、偽の `window.nostr`、nosskey.app の代わりの偽のページで、方式ごとにログイン、投稿、届いた EVENT の検証、再読み込みのあとの復元、ログアウトまでを通します。desktop-chromium だけで動きます。
 
