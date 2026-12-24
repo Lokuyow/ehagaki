@@ -10,18 +10,9 @@
     import {
         swVersionStore,
         fetchSwVersion,
-        swNeedRefresh,
-        swUpdateStatus,
-        dbUpgradeBlocked,
-        handleSwUpdate,
     } from "../stores/swStore.svelte";
     import {
-        requestStaleReloadPrompt,
-        staleAssetReloadState,
-    } from "../stores/staleAssetReloadStore.svelte";
-    import {
         relayConfigStore,
-        isSwUpdatingStore,
         loadRelayConfigFromStorage,
     } from "../stores/relayStore.svelte";
     import { themeModeStore } from "../stores/themeStore.svelte";
@@ -30,21 +21,19 @@
     import { themeColorStore } from "../stores/themeColorStore.svelte";
     import { settingsStore } from "../stores/settingsStore.svelte";
     import { getCompressionLevels } from "../lib/constants";
-    import {
-        handleServiceWorkerRefresh,
-        generateSimpleUUID,
-    } from "../lib/utils/appUtils";
+    import { generateSimpleUUID } from "../lib/utils/appUtils";
     import { chunkArray } from "../lib/utils/arrayUtils";
     import type { SettingsDialogProps } from "../lib/types";
     import { resolveAppAssetUrl } from "../lib/appAssetUrl";
     import { nostrZapView } from "nostr-zap-view";
     import "nostr-zap";
-    import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
     import {
         isDialogHistoryHandoffClosing,
         orphanDialogHistoryEntry,
         useDialogHistory,
     } from "../lib/hooks/useDialogHistory.svelte";
+    import SettingsInstallSection from "./settings/SettingsInstallSection.svelte";
+    import SettingsUpdateNotice from "./settings/SettingsUpdateNotice.svelte";
     import SettingsRelaySection from "./settings/SettingsRelaySection.svelte";
     import SettingsLocalRelaySection from "./settings/SettingsLocalRelaySection.svelte";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
@@ -187,27 +176,6 @@
     // Store派生値
     let swVersion = $derived(swVersionStore.value);
     let relayConfig = $derived(relayConfigStore.value);
-    let isUpdating = $derived(isSwUpdatingStore.value);
-    let isSwInstalling = $derived($swUpdateStatus === "installing");
-    let isDbUpgradeBlocked = $derived($dbUpgradeBlocked);
-    let isStaleAssetReloadRequired = $derived(
-        staleAssetReloadState.required,
-    );
-    let canApplySwUpdate = $derived(
-        isStaleAssetReloadRequired ||
-            ($swUpdateStatus === "ready" && !isDbUpgradeBlocked),
-    );
-
-    function handleSwRefresh() {
-        if (isStaleAssetReloadRequired) {
-            requestStaleReloadPrompt();
-            return;
-        }
-        handleServiceWorkerRefresh(
-            handleSwUpdate,
-            (value) => isSwUpdatingStore.set(value),
-        );
-    }
 
     onMount(() => {
         settingsStore.reload();
@@ -365,6 +333,7 @@
                     <div class="help-icon svg-icon" aria-hidden="true"></div>
                 </Button>
             </div>
+            <SettingsUpdateNotice />
         </div>
     {/if}
 
@@ -378,78 +347,78 @@
     {/if}
     <div class="modal-body" class:category-page={category !== null}>
         {#if category === null}
-        <!-- SW更新セクション -->
-        {#if $swNeedRefresh || isStaleAssetReloadRequired}
+        <!-- PWA のインストール。案内できる方法がないときは何も出さない -->
+        <SettingsInstallSection />
+
+        <!-- カテゴリに入らずに変えられる設定 -->
+        <div class="top-settings">
+            <!-- テーマ設定セクション -->
             <div class="setting-section">
-                <div class="setting-row sw-update-row">
-                    <div class="setting-control">
-                        <Button
-                            variant="primary"
-                            shape="rounded"
-                            contentLayout="iconText"
-                            className="sw-update-btn {isUpdating ||
-                            (isSwInstalling && !isStaleAssetReloadRequired)
-                                ? 'loading'
-                                : ''}"
-                            onClick={handleSwRefresh}
-                            disabled={isUpdating || !canApplySwUpdate}
-                            ariaLabel={isStaleAssetReloadRequired
-                                ? $_("staleAsset.reload")
-                                : $_("settingsDialog.update_app") ||
-                                  "アプリを更新"}
+                <div class="setting-row top-setting-row">
+                    <div class="setting-label-with-icon">
+                        <span id="theme-mode-label" class="setting-label"
+                            >{$_("settingsDialog.theme_mode") || "カラーテーマ"}</span
                         >
-                            {#if isUpdating ||
-                            (isSwInstalling && !isStaleAssetReloadRequired)}
-                                <LoadingPlaceholder
-                                    showLoader={true}
-                                    loaderSize={32}
-                                    text={isSwInstalling
-                                        ? $_(
-                                              "settingsDialog.sw_update_installing_short",
-                                          ) || "インストール中..."
-                                        : $_("settingsDialog.updating") ||
-                                          "更新中..."}
-                                />
-                            {:else}
-                                <div
-                                    class="rotate-right-icon svg-icon"
-                                    aria-hidden="true"
-                                ></div>
-                                <span class="btn-text">
-                                    {isStaleAssetReloadRequired
-                                        ? $_("staleAsset.reload")
-                                        : $_("settingsDialog.update_app") ||
-                                          "更新"}
-                                </span>
-                            {/if}
-                        </Button>
                     </div>
+                    <RadioGroup.Root
+                        class="setting-control theme-mode-group"
+                        name="themeMode"
+                        orientation="horizontal"
+                        value={themeModeStore.value}
+                        aria-labelledby="theme-mode-label"
+                        onValueChange={(value) => themeModeStore.set(value as "system" | "light" | "dark")}
+                    >
+                        <RadioButton
+                            value="system"
+                            variant="default"
+                            shape="rounded"
+                            ariaLabel={$_("settingsDialog.theme_system") ||
+                                "システム"}
+                        >
+                            {$_("settingsDialog.theme_system") || "システム"}
+                        </RadioButton>
+                        <RadioButton
+                            value="light"
+                            variant="default"
+                            shape="rounded"
+                            ariaLabel={$_("settingsDialog.theme_light") || "ライト"}
+                        >
+                            {$_("settingsDialog.theme_light") || "ライト"}
+                        </RadioButton>
+                        <RadioButton
+                            value="dark"
+                            variant="default"
+                            shape="rounded"
+                            ariaLabel={$_("settingsDialog.theme_dark") || "ダーク"}
+                        >
+                            {$_("settingsDialog.theme_dark") || "ダーク"}
+                        </RadioButton>
+                    </RadioGroup.Root>
                 </div>
             </div>
-        {/if}
-
-        <!-- 言語設定セクション -->
-        <div class="setting-section">
-            <div class="setting-row language-setting-row">
-                <div class="setting-label-with-icon">
-                    <span class="setting-label">{$_("settingsDialog.language_setting_label")}</span>
-                </div>
-                <div class="setting-control">
-                    <Button
-                        variant="default"
-                        shape="rounded"
-                        contentLayout="iconText"
-                        className="lang-btn"
-                        onClick={toggleLanguage}
-                    >
-                        <div
-                            class="language-setting-icon setting-menu-icon setting-menu-mask-icon svg-icon"
-                            aria-hidden="true"
-                        ></div>
-                        <span class="btn-text"
-                            >{$_("settingsDialog.change") || "変更"}</span
+            <!-- 言語設定セクション -->
+            <div class="setting-section">
+                <div class="setting-row top-setting-row">
+                    <div class="setting-label-with-icon">
+                        <span class="setting-label">{$_("settingsDialog.language_setting_label")}</span>
+                    </div>
+                    <div class="setting-control">
+                        <Button
+                            variant="default"
+                            shape="rounded"
+                            contentLayout="iconText"
+                            className="lang-btn"
+                            onClick={toggleLanguage}
                         >
-                    </Button>
+                            <div
+                                class="language-setting-icon setting-menu-icon setting-menu-mask-icon svg-icon"
+                                aria-hidden="true"
+                            ></div>
+                            <span class="btn-text"
+                                >{$_("settingsDialog.change") || "変更"}</span
+                            >
+                        </Button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -486,55 +455,6 @@
         {/if}
 
         {#if category === "display"}
-        <!-- テーマ設定セクション -->
-        <div class="setting-section">
-            <div class="setting-row">
-                <div class="setting-label-with-icon">
-                    <span
-                        class="setting-menu-icon setting-menu-mask-icon theme-setting-icon"
-                        aria-hidden="true"
-                    ></span>
-                    <span id="theme-mode-label" class="setting-label"
-                        >{$_("settingsDialog.theme_mode") || "カラーテーマ"}</span
-                    >
-                </div>
-                <RadioGroup.Root
-                    class="setting-control theme-mode-group"
-                    name="themeMode"
-                    orientation="horizontal"
-                    value={themeModeStore.value}
-                    aria-labelledby="theme-mode-label"
-                    onValueChange={(value) => themeModeStore.set(value as "system" | "light" | "dark")}
-                >
-                    <RadioButton
-                        value="system"
-                        variant="default"
-                        shape="rounded"
-                        ariaLabel={$_("settingsDialog.theme_system") ||
-                            "システム"}
-                    >
-                        {$_("settingsDialog.theme_system") || "システム"}
-                    </RadioButton>
-                    <RadioButton
-                        value="light"
-                        variant="default"
-                        shape="rounded"
-                        ariaLabel={$_("settingsDialog.theme_light") || "ライト"}
-                    >
-                        {$_("settingsDialog.theme_light") || "ライト"}
-                    </RadioButton>
-                    <RadioButton
-                        value="dark"
-                        variant="default"
-                        shape="rounded"
-                        ariaLabel={$_("settingsDialog.theme_dark") || "ダーク"}
-                    >
-                        {$_("settingsDialog.theme_dark") || "ダーク"}
-                    </RadioButton>
-                </RadioGroup.Root>
-            </div>
-        </div>
-
         {#if themeColorStore.isAvailable}
             <div class="setting-section color-settings-section">
                 <span
@@ -1202,8 +1122,26 @@
         }
     }
 
-    .language-setting-row .setting-label-with-icon {
+    .top-settings {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    /* 狭い埋め込みでは、はみ出す前に操作部を次の行へ送る */
+    .top-setting-row {
+        flex-wrap: wrap;
+        gap: 4px 8px;
         padding-inline-start: 12px;
+    }
+
+    .top-setting-row .setting-control {
+        margin-inline-start: auto;
+    }
+
+    :global(.top-setting-row .theme-mode-group) {
+        flex-wrap: wrap;
+        margin-inline-start: auto;
     }
 
     .settings-category-list {
@@ -1316,9 +1254,6 @@
     .language-setting-icon {
         mask-image: url("/icons/translate_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
-    .theme-setting-icon {
-        mask-image: url("/icons/contrast_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
-    }
     .media-placement-setting-icon {
         mask-image: url("/icons/open_with_24dp_E3E3E3_FILL0_wght400_GRAD0_opsz24.svg");
     }
@@ -1423,10 +1358,6 @@
         max-width: calc(100% - 50px);
     }
 
-    .rotate-right-icon {
-        mask-image: url("/icons/refresh_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-    }
-
     :global(.bui-switch) {
         position: relative;
         display: inline-block;
@@ -1496,21 +1427,6 @@
             transition: none;
             scale: 1;
         }
-    }
-
-    :global(.sw-update-btn.primary) {
-        height: 54px;
-        width: auto;
-        padding: 12px 10px 12px 8px;
-        flex-shrink: 0;
-    }
-
-    .sw-update-row {
-        justify-content: flex-end;
-    }
-
-    :global(.sw-update-btn:disabled) {
-        opacity: 0.6;
     }
 
     :global(.theme-mode-group) {

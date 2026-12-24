@@ -59,9 +59,11 @@ import SettingsCompressionSection from '../../components/settings/SettingsCompre
 import SettingsRelaySection from '../../components/settings/SettingsRelaySection.svelte';
 import {
     dbUpgradeBlocked,
+    handleSwUpdate,
     swNeedRefresh,
     swUpdateStatus,
 } from '../../stores/swStore.svelte';
+import { isSwUpdatingStore } from '../../stores/relayStore.svelte';
 import { settingsStore } from '../../stores/settingsStore.svelte';
 import { footerSettingShortcutsStore } from '../../stores/footerSettingShortcutsStore.svelte';
 import { themeModeStore } from '../../stores/themeStore.svelte';
@@ -123,6 +125,9 @@ describe('SettingsDialog accessibility', () => {
         staleAssetState.required = false;
         staleAssetState.promptRevision = 0;
         staleAssetState.requestPrompt.mockReset();
+        swUpdateStatus.set('idle');
+        swNeedRefresh.set(false);
+        dbUpgradeBlocked.set(false);
         locale.set('ja');
         await waitLocale('ja');
     });
@@ -219,7 +224,6 @@ describe('SettingsDialog accessibility', () => {
 
         await openSettingsCategory('Display');
         for (const className of [
-            'theme-setting-icon',
             'mascot-setting-icon',
             'flavor-setting-icon',
             'color-settings-icon',
@@ -564,6 +568,15 @@ describe('SettingsDialog accessibility', () => {
             document.body.querySelector('.help-icon')?.getAttribute('aria-hidden'),
         ).toBe('true');
 
+        const themeModeLabel = document.body.querySelector('#theme-mode-label')
+            ?.textContent?.trim();
+        expect(themeModeLabel).toBeTruthy();
+        expect(
+            screen.getByRole('radiogroup', {
+                name: themeModeLabel,
+            }),
+        ).toBeTruthy();
+
         await openSettingsCategory('Media');
         const mediaFreePlacementLabel = document.body.querySelector(
             '#media-free-placement-label',
@@ -582,16 +595,8 @@ describe('SettingsDialog accessibility', () => {
         const hideFlavorTextLabel = document.body.querySelector(
             '#hide-flavor-text-label',
         )?.textContent?.trim();
-        const themeModeLabel = document.body.querySelector('#theme-mode-label')
-            ?.textContent?.trim();
         expect(hideMascotLabel).toBeTruthy();
         expect(hideFlavorTextLabel).toBeTruthy();
-        expect(themeModeLabel).toBeTruthy();
-        expect(
-            screen.getByRole('radiogroup', {
-                name: themeModeLabel,
-            }),
-        ).toBeTruthy();
         expect(
             screen.getByRole('switch', {
                 name: hideMascotLabel,
@@ -634,12 +639,6 @@ describe('SettingsDialog accessibility', () => {
         expect(
             document.body.querySelector('.github-icon')?.getAttribute('aria-hidden'),
         ).toBe('true');
-        const rotateRightIcon = document.body.querySelector(
-            '.sw-update-btn .rotate-right-icon',
-        );
-        if (rotateRightIcon) {
-            expect(rotateRightIcon.getAttribute('aria-hidden')).toBe('true');
-        }
         expect(document.body.querySelector('.lang-icon-btn')).toBeNull();
         // 設定はフッターの設定ボタンで閉じるパネルなので、下部の閉じるボタンはない
         expect(document.body.querySelector('.modal-close')).toBeNull();
@@ -657,13 +656,25 @@ describe('SettingsDialog accessibility', () => {
         });
 
         await tick();
-        await openSettingsCategory('Display');
 
         expect(
             screen.getByRole('radiogroup', {
                 name: 'Mode',
             }),
         ).toBeTruthy();
+    });
+
+    it('モードは設定トップで切り替え、表示カテゴリには重ねて置かない', async () => {
+        render(SettingsDialog, {
+            props: { show: true, onClose: () => {} },
+        });
+        await tick();
+
+        await fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+        expect(themeModeStore.set).toHaveBeenLastCalledWith('dark');
+
+        await openSettingsCategory('Display');
+        expect(screen.queryByRole('radiogroup', { name: 'Mode' })).toBeNull();
     });
 
     it('カラー入力は有効なHEXだけを即時反映し、標準へ戻せる', async () => {
@@ -762,34 +773,72 @@ describe('SettingsDialog accessibility', () => {
         );
     });
 
-    it('DB blocked解除後は更新ボタンを復元し、状態ラベルを表示しない', async () => {
-        swUpdateStatus.set('ready');
-        dbUpgradeBlocked.set(true);
-        swNeedRefresh.set(true);
+    it('更新の状態ごとに文言とボタンを出し分け、「インストール」とは書かない', async () => {
+        locale.set('ja');
+        await waitLocale('ja');
+        settingsStore.locale = 'ja';
         render(SettingsDialog, {
-            props: {
-                show: true,
-                onClose: () => {},
-            },
+            props: { show: true, onClose: () => {} },
         });
         await tick();
+        const status = screen.getByRole('status');
+        const expectNoNotice = () => {
+            // 読み上げのための要素だけを、空で残す
+            expect(screen.getByRole('status')).toBe(status);
+            expect(status.textContent).toBe('');
+            expect(screen.queryByRole('button', { name: 'アプリを更新' })).toBeNull();
+        };
+        expectNoNotice();
 
-        const updateButton = document.body.querySelector('.sw-update-btn');
-        expect(updateButton?.hasAttribute('disabled')).toBe(true);
-        expect(document.body.querySelector('.sw-update-label')).toBeNull();
-        expect(document.body.textContent).not.toContain('アプリの更新があります');
-        expect(document.body.textContent).not.toContain('アプリの更新をインストール中です');
+        const expectNotice = (message: string, disabled: boolean) => {
+            const notice = document.querySelector('.settings-header .update-notice');
+            expect(screen.getByRole('status')).toBe(status);
+            expect(status.textContent).toBe(message);
+            const button = screen.getByRole('button', { name: 'アプリを更新' });
+            expect(button.hasAttribute('disabled')).toBe(disabled);
+            expect(notice?.contains(button)).toBe(true);
+            expect(notice?.textContent).not.toContain('インストール');
+        };
+
+        swUpdateStatus.set('installing');
+        swNeedRefresh.set(true);
+        await tick();
+        expectNotice('新しいバージョンを準備中…', true);
+
+        swUpdateStatus.set('ready');
+        dbUpgradeBlocked.set(true);
+        await tick();
+        expect(status.textContent).toBe('ほかのタブやウィンドウの eHagaki を閉じると、更新を進められます');
+        expect(screen.queryByRole('button', { name: 'アプリを更新' })).toBeNull();
 
         dbUpgradeBlocked.set(false);
         await tick();
+        expectNotice('新しいバージョンがあります', false);
 
-        expect(updateButton?.hasAttribute('disabled')).toBe(false);
-        expect(document.body.textContent).not.toContain('A new update is available');
+        await fireEvent.click(screen.getByRole('button', { name: 'アプリを更新' }));
+        expect(handleSwUpdate).toHaveBeenCalledOnce();
+        expect(isSwUpdatingStore.set).toHaveBeenLastCalledWith(true);
 
         swUpdateStatus.set('idle');
         swNeedRefresh.set(false);
         await tick();
-        expect(screen.queryByText('A new update is available')).toBeNull();
+        expectNoNotice();
+    });
+
+    it('更新の適用を待つ間は、更新中と示してボタンを押せなくする', async () => {
+        const updating = vi.spyOn(isSwUpdatingStore, 'value', 'get').mockReturnValue(true);
+        swUpdateStatus.set('ready');
+        swNeedRefresh.set(true);
+        render(SettingsDialog, {
+            props: { show: true, onClose: () => {} },
+        });
+        await tick();
+
+        expect(screen.getByRole('status').textContent).toBe('Updating…');
+        expect(
+            screen.getByRole('button', { name: 'Update app' }).hasAttribute('disabled'),
+        ).toBe(true);
+        updating.mockRestore();
     });
 
     it('stale中の更新ボタンは通常更新を呼ばずreload promptを要求する', async () => {
@@ -805,7 +854,7 @@ describe('SettingsDialog accessibility', () => {
         await tick();
 
         const reloadButton = screen.getByRole('button', { name: 'Reload' });
-        expect(document.body.querySelector('.sw-update-label')).toBeNull();
+        expect(screen.getByRole('status').textContent).toBe('Reload required');
         await fireEvent.click(reloadButton);
 
         expect(staleAssetState.requestPrompt).toHaveBeenCalledOnce();

@@ -574,7 +574,6 @@ test("keeps direct Footer theme changes and SettingsDialog changes on the same c
     await theme.click();
     await expect.poll(() => page.evaluate(() => localStorage.getItem("themeMode"))).toBe("light");
     await page.locator(".settings-btn").click();
-    await openSettingsCategoryId(page, "display");
     const group = page.getByRole("radiogroup", { name: "モード" });
     await expect(group.getByRole("radio", { name: "ライト" })).toHaveAttribute("aria-checked", "true");
     await group.getByRole("radio", { name: "ダーク" }).click();
@@ -940,7 +939,7 @@ test("aligns Footer shortcut slots with its icon heading without narrow dialog o
                 return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height };
             };
             const headingIcon = dialogElement.querySelector<HTMLElement>(".footer-shortcuts-setting-icon")!;
-            const referenceIcon = dialogElement.querySelector<HTMLElement>(".theme-setting-icon")!;
+            const referenceIcon = dialogElement.querySelector<HTMLElement>(".color-settings-icon")!;
             const leftSlot = dialogElement.querySelector<HTMLElement>("#footer-shortcut-left")!.closest<HTMLElement>(".footer-shortcut-slot")!;
             const rightSlot = dialogElement.querySelector<HTMLElement>("#footer-shortcut-right")!.closest<HTMLElement>(".footer-shortcut-slot")!;
             const leftLabel = leftSlot.querySelector<HTMLElement>("span")!;

@@ -2,7 +2,10 @@
 // @ts-expect-error: virtual module provided by Vite plugin
 import { useRegisterSW } from "virtual:pwa-register/svelte";
 import { getAppRuntimeEnvironment } from "../appRuntimeEnvironment";
-import { subscribeEHagakiDbUpgradeState } from "../storage/ehagakiDbUpgradeState";
+import {
+    reportWorkerEHagakiDbUpgradeBlocked,
+    subscribeEHagakiDbUpgradeState,
+} from "../storage/ehagakiDbUpgradeState";
 import { installServiceWorkerDeferredMaintenance } from "../swDeferredCacheMaintenance";
 import {
     watchServiceWorkerUpdateChecks,
@@ -65,9 +68,9 @@ export function startServiceWorkerRegistration(): void {
         };
         const handleServiceWorkerMessage = (event: MessageEvent) => {
             if (event.data?.type === "EHAGAKI_DB_UPGRADE_BLOCKED") {
-                setDbUpgradeBlocked(true);
+                reportWorkerEHagakiDbUpgradeBlocked(true);
             } else if (event.data?.type === "EHAGAKI_DB_UPGRADE_UNBLOCKED") {
-                setDbUpgradeBlocked(false);
+                reportWorkerEHagakiDbUpgradeBlocked(false);
             }
         };
         navigator.serviceWorker.addEventListener("controllerchange", handleControllerChange);
