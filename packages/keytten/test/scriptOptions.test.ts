@@ -25,6 +25,12 @@ describe("readScriptOptions", () => {
             .toMatchObject({ windowNostr: expected, allowPlainStorage: expected });
     });
 
+    it.each([
+        [undefined, false], ["", true], ["true", true], ["false", false], ["top-left", "top-left"],
+    ])("reads data-account-button=%j as %j", (value, expected) => {
+        expect(readScriptOptions({ accountButton: value }, "x").accountButton).toBe(expected);
+    });
+
     it("refuses a choice it does not know", () => {
         expect(() => readScriptOptions({ locale: "fr" }, "x")).toThrow("data-locale must be one of ja, en");
         expect(() => readScriptOptions({ theme: "blue" }, "x")).toThrow("data-theme must be one of");

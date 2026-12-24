@@ -10,6 +10,7 @@
     import { focusFirst } from "./focusFirst";
     import Icon from "./Icon.svelte";
     import LogoutConfirm from "./LogoutConfirm.svelte";
+    import Picture from "./Picture.svelte";
     import { shortNpub } from "./shortNpub";
 
     interface Props {
@@ -32,7 +33,6 @@
     let asked = $state(false);
     let copied = $state(false);
     let copyFailed = $state(false);
-    let pictureFailed = $state(false);
     let npub = $derived(npubEncode(pubkey));
 
     async function copy(): Promise<void> {
@@ -54,11 +54,7 @@
 {#snippet account({ name, picture }: KeyttenProfile)}
     <div class="account">
         <span class="picture">
-            {#if picture && !pictureFailed}
-                <img src={picture} alt="" referrerpolicy="no-referrer" onerror={() => { pictureFailed = true; }} />
-            {:else}
-                <Icon name="user" />
-            {/if}
+            <Picture {picture} />
         </span>
         <div class="names">
             {#if name}
@@ -133,12 +129,6 @@
         color: var(--text-soft);
         background: var(--surface-raised);
         border-radius: 50%;
-    }
-
-    img {
-        width: 100%;
-        height: 100%;
-        object-fit: cover;
     }
 
     .names {

@@ -9,6 +9,13 @@ export interface LockedAccount {
     unlock: "password" | "passkey";
 }
 
+/** Whom the account button stands for. */
+export interface ButtonAccount {
+    pubkey: string;
+    /** The saved key waits for an unlock. */
+    locked: boolean;
+}
+
 export interface DialogProps {
     methods: readonly KeyttenMethod[];
     messages: Messages;

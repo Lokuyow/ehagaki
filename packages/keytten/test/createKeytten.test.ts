@@ -60,6 +60,7 @@ describe("createKeytten", () => {
         expect(() => create({ methods: [] })).toThrow(TypeError);
         expect(() => create({ methods: ["other" as "nsec"] })).toThrow(TypeError);
         expect(() => create({ storagePrefix: "" })).toThrow(TypeError);
+        expect(() => create({ accountButton: "middle" as "top-left" })).toThrow(TypeError);
         expect(() => create({ getProfile: "x" as unknown as KeyttenOptions["getProfile"] })).toThrow(TypeError);
         expect(() => create({ relays: ["ws://relay.example.com"] })).toThrow(TypeError);
         expect(() => create({ methods: ["nip46"], permissions: ["sign_event:1,sign_event:3"] })).toThrow(TypeError);
@@ -511,6 +512,103 @@ describe("createKeytten", () => {
         keytten.destroy();
         await opened;
         expect(keytten.session.value.isAuthenticated).toBe(false);
+        expect(hosts()).toHaveLength(0);
+    });
+
+    const accountButton = () => [...hosts()]
+        .map((host) => host.shadowRoot?.querySelector<HTMLElement>("button[data-position]"))
+        .find((found) => !!found);
+
+    it("shows no button and restores nothing unless asked", async () => {
+        await create().core.loginWithNsec(account().nsec, "plain");
+        const keytten = create();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(keytten.session.value.isAuthenticated).toBe(false);
+        await keytten.restore();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(hosts()).toHaveLength(0);
+    });
+
+    it("shows the button while signed in, also after a reload, and opens the account", async () => {
+        const [first, second] = [account(), account()];
+        await create().core.loginWithNsec(first.nsec, "plain");
+        const getProfile = vi.fn(async (pubkey: string) => ({ name: pubkey === first.pubkey ? "Kitten" : "Stamp", picture: "https://example.com/a.png" }));
+        const keytten = create({ accountButton: true, getProfile });
+        const button = await vi.waitFor(() => {
+            const found = accountButton();
+            expect(found?.getAttribute("aria-label")).toBe("Account: Kitten");
+            return found!;
+        }, 10_000);
+        expect(button.dataset.position).toBe("bottom-right");
+        expect(button.querySelector("img")?.getAttribute("referrerpolicy")).toBe("no-referrer");
+        // A picture that does not load leaves the icon.
+        button.querySelector("img")!.dispatchEvent(new Event("error"));
+        await vi.waitFor(() => expect(button.querySelector("svg")).not.toBeNull());
+
+        button.focus();
+        button.click();
+        const opened = keytten.openAccount();
+        await vi.waitFor(() => expect(document.querySelectorAll("[data-keytten]")).toHaveLength(2), 10_000);
+        keytten.close();
+        await opened;
+        // The focus is back inside the button's shadow root.
+        expect((button.getRootNode() as ShadowRoot).activeElement).toBe(button);
+
+        // The same element for the next account.
+        await keytten.core.loginWithNsec(second.nsec, "none");
+        await vi.waitFor(() => expect(button.getAttribute("aria-label")).toBe("Account: Stamp"));
+        expect(accountButton()).toBe(button);
+        keytten.logout();
+        await vi.waitFor(() => expect(accountButton()).toBeUndefined());
+        keytten.destroy();
+        expect(hosts()).toHaveLength(0);
+    });
+
+    it("drops a late profile of an account that has left", async () => {
+        const [first, second] = [account(), account()];
+        let answer!: (profile: { name: string }) => void;
+        const getProfile = vi.fn((pubkey: string) => pubkey === first.pubkey
+            ? new Promise<{ name: string }>((resolve) => { answer = resolve; })
+            : null);
+        const keytten = create({ accountButton: "top-left", getProfile });
+        await keytten.core.loginWithNsec(first.nsec, "none");
+        await vi.waitFor(() => expect(getProfile).toHaveBeenCalledOnce(), 10_000);
+        await keytten.core.loginWithNsec(second.nsec, "none");
+        answer({ name: "Late" });
+        await vi.waitFor(() => expect(getProfile).toHaveBeenCalledTimes(2));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(accountButton()?.getAttribute("aria-label")).toMatch(/^Account: npub1/);
+    });
+
+    it("shows a locked key on the button, until it is unlocked", async () => {
+        const user = account();
+        await create().core.loginWithNsec(user.nsec, "encrypted", PASSWORD);
+        const getProfile = vi.fn(() => ({ name: "Kitten" }));
+        const keytten = create({ accountButton: true, getProfile });
+        await vi.waitFor(() => expect(accountButton()?.getAttribute("aria-label")).toBe("Unlock: Kitten"), 10_000);
+        await keytten.core.unlockWithPassword(PASSWORD);
+        await vi.waitFor(() => expect(accountButton()?.getAttribute("aria-label")).toBe("Account: Kitten"));
+        // Still the same account: not asked again.
+        expect(getProfile).toHaveBeenCalledOnce();
+    });
+
+    it("waits for the page's body before it adds the button", async () => {
+        const keytten = create({ accountButton: true });
+        // As for a script in the head.
+        const body = vi.spyOn(document, "body", "get").mockReturnValue(null as unknown as HTMLElement);
+        await keytten.core.loginWithNsec(account().nsec, "none");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        body.mockRestore();
+        expect(hosts()).toHaveLength(0);
+        document.dispatchEvent(new Event("DOMContentLoaded"));
+        await vi.waitFor(() => expect(accountButton()).toBeDefined());
+    });
+
+    it("adds no button after a destroy while its code loads", async () => {
+        const keytten = create({ accountButton: true });
+        await keytten.core.loginWithNsec(account().nsec, "none");
+        keytten.destroy();
+        await new Promise((resolve) => setTimeout(resolve, 50));
         expect(hosts()).toHaveLength(0);
     });
 

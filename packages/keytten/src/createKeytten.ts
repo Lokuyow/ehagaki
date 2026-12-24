@@ -19,7 +19,8 @@ import { detectLocale, getMessages, type KeyttenLocale } from "./i18n";
 import { createKeyttenNames } from "./names";
 import { createKeyttenNosskey, isNosskeySupported } from "./nosskey";
 import { loadProfile, type GetKeyttenProfile } from "./profile";
-import type { DialogHandle, LockedAccount } from "./ui/dialogTypes";
+import type { ButtonAccount, DialogHandle, LockedAccount } from "./ui/dialogTypes";
+import type { AccountButtonHandle } from "./ui/mountAccountButton";
 import { installWindowNostr } from "./windowNostr";
 
 export type { KeyttenLocale } from "./i18n";
@@ -27,6 +28,7 @@ export type { KeyttenLocale } from "./i18n";
 /** The login methods the dialog can offer. */
 export type KeyttenMethod = "nip07" | "nosskey" | "nip46" | "nsec";
 export type KeyttenTheme = "auto" | "light" | "dark";
+export type KeyttenButtonPosition = "bottom-right" | "bottom-left" | "top-right" | "top-left";
 
 export interface KeyttenOptions {
     /** The client's name, shown in the dialog and to the passkey manager. */
@@ -60,7 +62,13 @@ export interface KeyttenOptions {
     /** Also offers to save an nsec without encryption. Default: false. */
     allowPlainStorage?: boolean;
     /**
-     * The name and picture for the account screen, from wherever the page
+     * Shows a button in a corner of the page while signed in or locked, which
+     * opens the account screen, and brings back the last login by itself.
+     * `true` is `"bottom-right"`. Default: false.
+     */
+    accountButton?: boolean | KeyttenButtonPosition;
+    /**
+     * The name and picture for the account screen and button, from wherever the page
      * keeps them. Default: none, which shows the npub; keytten itself asks no relay.
      */
     getProfile?: GetKeyttenProfile;
@@ -100,6 +108,7 @@ export interface Keytten {
 }
 
 const METHODS: readonly KeyttenMethod[] = ["nip07", "nosskey", "nip46", "nsec"];
+const BUTTON_POSITIONS: readonly KeyttenButtonPosition[] = ["bottom-right", "bottom-left", "top-right", "top-left"];
 
 /** An `openAccount` that has not ended yet. */
 interface AccountCall {
@@ -118,6 +127,10 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     if (unknown !== undefined) throw new TypeError(`createKeytten does not know the method "${unknown}"`);
     if (options.getProfile !== undefined && typeof options.getProfile !== "function") {
         throw new TypeError("createKeytten needs a function in getProfile");
+    }
+    const buttonPosition = options.accountButton === true ? "bottom-right" : options.accountButton || null;
+    if (buttonPosition && !BUTTON_POSITIONS.includes(buttonPosition)) {
+        throw new TypeError(`accountButton must be true or one of ${BUTTON_POSITIONS.join(", ")}`);
     }
     if (methods.length === 0) throw new TypeError("createKeytten needs at least one method");
 
@@ -189,12 +202,15 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     let restored = false;
     let opened: { promise: Promise<LoginResult>; finish: (result: LoginResult) => void } | null = null;
     let account: AccountCall | null = null;
+    let button: AccountButtonHandle | null = null;
+    let buttonRequested = false;
 
     const unsubscribe = core.session.subscribe(() => {
         // Any login or logout, also one through `core`, ends the wait for an unlock.
         locked = null;
         // The account shown is no longer the session's, also after its own logout.
         if (account?.hide) closeAccount();
+        updateButton();
     });
 
     function restore(): Promise<RestoreResult> {
@@ -209,7 +225,10 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         const { isAuthenticated, pubkey } = core.session.value;
         if (isAuthenticated) return { status: "restored", pubkey };
         const result = await core.restore();
-        if (result.status === "locked") locked = { pubkey: result.pubkey, unlock: result.unlock };
+        if (result.status === "locked") {
+            locked = { pubkey: result.pubkey, unlock: result.unlock };
+            updateButton();
+        }
         return result;
     }
 
@@ -333,6 +352,45 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         current.hide?.();
     }
 
+    /** Whom the account button stands for now, if anyone. */
+    function buttonAccount(): ButtonAccount | null {
+        const { isAuthenticated, pubkey } = core.session.value;
+        if (destroyed) return null;
+        if (isAuthenticated) return { pubkey, locked: false };
+        return locked && { pubkey: locked.pubkey, locked: true };
+    }
+
+    /** Brings the account button up to date. Its code is loaded for the first account. */
+    function updateButton(): void {
+        const shown = buttonAccount();
+        button?.show(shown);
+        if (!buttonPosition || !shown || buttonRequested) return;
+        buttonRequested = true;
+        mountButton(buttonPosition).catch((error: unknown) => {
+            logger.error("the account button could not be shown", error);
+        });
+    }
+
+    async function mountButton(position: KeyttenButtonPosition): Promise<void> {
+        const { mountAccountButton } = await import("./ui/mountAccountButton");
+        // A script in the page's head gets here before there is a body.
+        if (!document.body) {
+            await new Promise((resolve) => { document.addEventListener("DOMContentLoaded", resolve, { once: true }); });
+        }
+        if (destroyed) return;
+        button = mountAccountButton(theme, {
+            messages,
+            locale,
+            position,
+            loadProfile: (pubkey: string) => loadProfile(options.getProfile, pubkey, logger),
+            onOpen: () => {
+                openAccount().catch((error: unknown) => { logger.error("the account could not be shown", error); });
+            },
+        });
+        // Whoever it is by now.
+        button.show(buttonAccount());
+    }
+
     function logout(): void {
         locked = null;
         core.logout();
@@ -376,6 +434,11 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         if (!core.session.value.isAuthenticated) await open();
     }
 
+    if (buttonPosition) {
+        // A page that only creates this object would never get its button back after a reload.
+        restore().catch((error: unknown) => { logger.error("the last login could not be restored", error); });
+    }
+
     return {
         session: core.session,
         restore,
@@ -390,6 +453,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             close();
             destroyed = true;
             unsubscribe();
+            button?.destroy();
             windowNostr?.uninstall();
             nosskey?.destroy();
             // Closes the connection to the signer; the saved session stays.
