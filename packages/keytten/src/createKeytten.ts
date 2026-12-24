@@ -101,6 +101,14 @@ export interface Keytten {
 
 const METHODS: readonly KeyttenMethod[] = ["nip07", "nosskey", "nip46", "nsec"];
 
+/** An `openAccount` that has not ended yet. */
+interface AccountCall {
+    promise: Promise<void>;
+    closed: boolean;
+    /** Takes the account screen away, while it is shown. */
+    hide: (() => void) | null;
+}
+
 /** Creates the login for a page. Call it in the browser, once per page. */
 export function createKeytten(options: KeyttenOptions): Keytten {
     const appName = options.appName?.trim();
@@ -180,11 +188,13 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     let restoring: Promise<RestoreResult> | null = null;
     let restored = false;
     let opened: { promise: Promise<LoginResult>; finish: (result: LoginResult) => void } | null = null;
-    let account: { promise: Promise<void>; closing: AbortController } | null = null;
+    let account: AccountCall | null = null;
 
     const unsubscribe = core.session.subscribe(() => {
         // Any login or logout, also one through `core`, ends the wait for an unlock.
         locked = null;
+        // The account shown is no longer the session's, also after its own logout.
+        if (account?.hide) closeAccount();
     });
 
     function restore(): Promise<RestoreResult> {
@@ -207,7 +217,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         if (destroyed) return Promise.reject(new Error("keytten was destroyed"));
         if (opened) return opened.promise;
         // One dialog at a time.
-        account?.closing.abort();
+        closeAccount();
 
         let handle: DialogHandle | null = null;
         let settle!: (result: LoginResult) => void;
@@ -267,10 +277,10 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     function openAccount(): Promise<void> {
         if (destroyed) return Promise.reject(new Error("keytten was destroyed"));
         if (account) return account.promise;
-        const closing = new AbortController();
-        const current = {
-            closing,
-            promise: runAccount(closing.signal).finally(() => {
+        const current: AccountCall = {
+            closed: false,
+            hide: null,
+            promise: Promise.resolve().then(() => runAccount(current)).finally(() => {
                 if (account === current) account = null;
             }),
         };
@@ -278,18 +288,20 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         return current.promise;
     }
 
-    async function runAccount(closed: AbortSignal): Promise<void> {
+    async function runAccount(current: AccountCall): Promise<void> {
+        // Also closed by a `destroy` right after the call: nothing may start any more.
+        if (current.closed) return;
         await restore();
-        if (closed.aborted) return;
-        if (!opened && core.session.value.isAuthenticated && !await showAccount(closed)) return;
+        if (current.closed) return;
+        if (!opened && core.session.value.isAuthenticated && !await showAccount(current)) return;
         await open();
     }
 
     /** Shows the account that is signed in. True when the user wants to log in with another one. */
-    async function showAccount(closed: AbortSignal): Promise<boolean> {
+    async function showAccount(current: AccountCall): Promise<boolean> {
         const { mountAccount } = await import("./ui/mountAccount");
         const session = core.session.value;
-        if (closed.aborted || !session.isAuthenticated) return false;
+        if (current.closed || !session.isAuthenticated) return false;
         return new Promise((resolve) => {
             const handle = mountAccount(theme, {
                 messages,
@@ -300,20 +312,25 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 losesKey: session.type === "nsec",
                 onLogout: logout,
                 onUseAnotherAccount: () => finish(true),
-                onClose: () => finish(false),
+                onClose: closeAccount,
             });
-            const close = () => finish(false);
-            closed.addEventListener("abort", close);
-            // Also after its own logout: the account shown is no longer the session's.
-            const stopWatching = core.session.subscribe((now) => { if (now !== session) finish(false); });
+            current.hide = () => finish(false);
 
             function finish(useAnotherAccount: boolean): void {
-                stopWatching();
-                closed.removeEventListener("abort", close);
+                current.hide = null;
                 handle.destroy();
                 resolve(useAnotherAccount);
             }
         });
+    }
+
+    /** Forgets the call at once, so that the next `openAccount` shows the screen again. */
+    function closeAccount(): void {
+        const current = account;
+        if (!current) return;
+        account = null;
+        current.closed = true;
+        current.hide?.();
     }
 
     function logout(): void {
@@ -323,7 +340,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
 
     /** Closes whatever is on the page, as if the user had. */
     function close(): void {
-        account?.closing.abort();
+        closeAccount();
         opened?.finish({ ok: false, error: "cancelled" });
     }
 

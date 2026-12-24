@@ -7,6 +7,7 @@
     import type { KeyttenProfile } from "../profile";
     import { copyText } from "./copyText";
     import DialogShell from "./DialogShell.svelte";
+    import { focusFirst } from "./focusFirst";
     import Icon from "./Icon.svelte";
     import LogoutConfirm from "./LogoutConfirm.svelte";
     import { shortNpub } from "./shortNpub";
@@ -27,6 +28,8 @@
     let { messages, locale, method, pubkey, profile, losesKey, onLogout, onUseAnotherAccount, onClose }: Props = $props();
 
     let confirming = $state(false);
+    /** Came back from the question about the key: its button gets the focus again. */
+    let asked = $state(false);
     let copied = $state(false);
     let copyFailed = $state(false);
     let pictureFailed = $state(false);
@@ -40,6 +43,11 @@
     function logout(): void {
         if (losesKey) confirming = true;
         else onLogout();
+    }
+
+    function goBack(): void {
+        asked = true;
+        confirming = false;
     }
 </script>
 
@@ -72,7 +80,7 @@
     </header>
 
     {#if confirming}
-        <LogoutConfirm {messages} {onLogout} onBack={() => { confirming = false; }} />
+        <LogoutConfirm {messages} {onLogout} onBack={goBack} />
     {:else}
         {#await profile}
             {@render account({})}
@@ -99,7 +107,7 @@
                 </button>
             </li>
             <li>
-                <button type="button" data-logout onclick={logout}>
+                <button type="button" data-logout onclick={logout} {@attach asked && focusFirst}>
                     <Icon name="logout" />
                     <span>{messages.logout}</span>
                 </button>

@@ -409,6 +409,12 @@ test("the keyboard can use the account screen, which gives the focus back", asyn
     await page.locator("#account").focus();
     await page.keyboard.press("Enter");
     dialog = dialogOf(page);
+    // Leaving the logout's question goes back to where it was asked.
+    await dialog.locator("[data-logout]").focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog.locator(".link")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog.locator("[data-logout]")).toBeFocused();
     await dialog.locator("[data-switch]").focus();
     await page.keyboard.press("Enter");
     await expect(dialog.locator("[data-method=nsec]")).toBeVisible();

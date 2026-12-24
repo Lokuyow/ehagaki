@@ -472,6 +472,48 @@ describe("createKeytten", () => {
         expect(hosts()).toHaveLength(0);
     });
 
+    it("shows the account again right after it was closed", async () => {
+        const user = account();
+        await create().core.loginWithNsec(user.nsec, "plain");
+        const keytten = create();
+        // Before the account screen's own look at the session.
+        let next: Promise<void> | undefined;
+        let askAgain = false;
+        keytten.session.subscribe(() => { if (askAgain) next = keytten.openAccount(); });
+        // Closed while the last login was still coming back.
+        const early = keytten.openAccount();
+        keytten.close();
+        let opened = keytten.openAccount();
+        await early;
+        await find("[data-switch]");
+
+        keytten.close();
+        opened = keytten.openAccount();
+        await find("[data-switch]");
+        expect(hosts()).toHaveLength(1);
+
+        // Asked for by a listener of the change that closes it: the login dialog, now signed out.
+        askAgain = true;
+        keytten.logout();
+        askAgain = false;
+        await opened;
+        await find("[data-method=nsec]");
+        expect(hosts()).toHaveLength(1);
+        keytten.close();
+        await next;
+        expect(hosts()).toHaveLength(0);
+    });
+
+    it("starts nothing when destroyed right after the call", async () => {
+        await create().core.loginWithNsec(account().nsec, "plain");
+        const keytten = create();
+        const opened = keytten.openAccount();
+        keytten.destroy();
+        await opened;
+        expect(keytten.session.value.isAuthenticated).toBe(false);
+        expect(hosts()).toHaveLength(0);
+    });
+
     it("removes a locked key from the unlock screen", async () => {
         await create().core.loginWithNsec(account().nsec, "encrypted", PASSWORD);
         const keytten = create();
