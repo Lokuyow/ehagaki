@@ -25,6 +25,7 @@
     "build:web-component": "node scripts/runWebComponentBuild.mjs",
     "dev:keytten-demo": "vite --config examples/keytten-demo/vite.config.ts",
     "build:keytten-core": "node packages/keytten-core/scripts/build.mjs",
+    "build:keytten": "node packages/keytten/scripts/build.mjs",
     "assemble:web-component-site": "node scripts/assembleWebComponentSite.mjs",
     "verify:legacy-bridge-remote": "node scripts/verifyLegacyBridgeRemote.mjs",
     "preview": "vite preview --host",
