@@ -6,5 +6,6 @@ export type {
     KeyttenOptions,
     KeyttenTheme,
 } from "./createKeytten";
+export type { GetKeyttenProfile, KeyttenProfile } from "./profile";
 export type { LoginFailure, LoginResult, LoginSession, RestoreResult } from "keytten-core/loginSession";
 export type { SessionAuthSnapshot } from "keytten-core/session";

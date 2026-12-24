@@ -1,6 +1,6 @@
 import type { LoginResult, LoginSession } from "keytten-core/loginSession";
 import type { Nip07AuthService } from "keytten-core/nip07AuthService";
-import type { KeyttenMethod, KeyttenTheme } from "../createKeytten";
+import type { KeyttenMethod } from "../createKeytten";
 import type { KeyttenLocale, Messages } from "../i18n";
 
 /** A saved key that waits for its password or passkey. */
@@ -13,7 +13,6 @@ export interface DialogProps {
     methods: readonly KeyttenMethod[];
     messages: Messages;
     locale: KeyttenLocale;
-    theme: KeyttenTheme;
     allowPlainStorage: boolean;
     /** Resolves once the last login was checked, with the saved key to unlock, if any. */
     ready: Promise<LockedAccount | null>;
@@ -25,6 +24,8 @@ export interface DialogProps {
     /** The relays offered in a nostrconnect:// URI. */
     nostrConnectRelays: readonly string[];
     isPasskeySupported: () => Promise<boolean>;
+    /** Signs out and removes the saved key that waits for an unlock. */
+    onLogout: () => void;
     /** Called once, with the login's result or `cancelled` when the user closes the dialog. */
     onFinish: (result: LoginResult) => void;
 }

@@ -8,16 +8,18 @@
     import { afterPaint } from "./afterPaint";
     import type { LockedAccount } from "./dialogTypes";
     import { focusFirst } from "./focusFirst";
+    import { shortNpub } from "./shortNpub";
 
     interface Props {
         core: LoginSession;
         messages: Messages;
         locked: LockedAccount;
         onUseAnotherMethod: () => void;
+        onLogout: () => void;
         onFinish: (result: LoginResult) => void;
     }
 
-    let { core, messages, locked, onUseAnotherMethod, onFinish }: Props = $props();
+    let { core, messages, locked, onUseAnotherMethod, onLogout, onFinish }: Props = $props();
 
     let password = $state("");
     let error = $state<string | null>(null);
@@ -26,7 +28,6 @@
     onDestroy(() => { left = true; });
 
     let npub = $derived(npubEncode(locked.pubkey));
-    let shortNpub = $derived(`${npub.slice(0, 12)}…${npub.slice(-6)}`);
     let withPassword = $derived(locked.unlock === "password");
 
     async function submit(event: SubmitEvent): Promise<void> {
@@ -56,7 +57,7 @@
 </script>
 
 <form class="form" novalidate onsubmit={submit}>
-    <p class="account" title={npub}>{shortNpub}</p>
+    <p class="account" title={npub}>{shortNpub(npub)}</p>
 
     {#if withPassword}
         <!-- Tells a password manager which account the password belongs to. -->
@@ -83,6 +84,7 @@
     </button>
     <div class="links">
         <button class="link" type="button" disabled={busy} onclick={onUseAnotherMethod}>{messages.useAnotherMethod}</button>
+        <button class="link" type="button" data-logout disabled={busy} onclick={onLogout}>{messages.logout}</button>
     </div>
 </form>
 

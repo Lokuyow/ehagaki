@@ -328,6 +328,100 @@ for (const when of ["before the page", "after the page"]) {
     });
 }
 
+async function loginWithPassword(page: Page, dialog: Locator, nsec: string) {
+    await dialog.locator("[data-method=nsec]").click();
+    await setValue(dialog.locator("input[name=nsec]"), nsec);
+    await dialog.locator("input[value=encrypted]").check();
+    await setValue(dialog.locator("input[name=new-password]"), PASSWORD);
+    await setValue(dialog.locator("input[name=confirm-password]"), PASSWORD);
+    await dialog.locator("button.primary").click();
+}
+
+test("the account screen switches the account and logs out @android-chrome", async ({ page }) => {
+    const [first, second] = [createAccount(), createAccount()];
+    await openPage(page, "?name=Kitten&picture=https://picture.keytten.test/missing.png");
+    // Signed out, it is the login dialog.
+    await page.locator("#account").click();
+    const dialog = dialogOf(page);
+    await loginWithPassword(page, dialog, first.nsec);
+    await expectSignedIn(page, first.pubkey, "nsec");
+
+    // Leaving the login with another account keeps this one.
+    await page.locator("#account").click();
+    await expect(dialog).toContainText("Kitten");
+    // The picture could not be loaded.
+    await expect(dialog.locator("img")).toHaveCount(0);
+    await dialog.locator("[data-switch]").click();
+    await expect(dialog.locator("[data-method=nsec]")).toBeVisible();
+    await expect(dialog).toContainText("この端末に保存した秘密鍵は消えます");
+    await dialog.locator("header button").last().click();
+    await expectSignedIn(page, first.pubkey, "nsec");
+
+    await page.locator("#account").click();
+    await dialog.locator("[data-switch]").click();
+    await loginWithPassword(page, dialog, second.nsec);
+    await expectSignedIn(page, second.pubkey, "nsec");
+    expect((await savedKeys(page)).filter((key) => key.includes(first.pubkey))).toEqual([]);
+
+    // A logout asks first, because the key goes with it.
+    await page.locator("#account").click();
+    await dialog.locator("[data-logout]").click();
+    await expect(dialog.locator(".link")).toBeFocused();
+    await dialog.locator(".link").click();
+    await expect(dialog.locator("[data-switch]")).toBeVisible();
+    await dialog.locator("[data-logout]").click();
+    await dialog.locator("[data-logout]").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator("#status")).toHaveAttribute("data-pubkey", "");
+    expect(await savedKeys(page)).toEqual([]);
+    await reload(page, "signed-out");
+});
+
+test("a locked key can be removed without its password", async ({ page }) => {
+    const user = createAccount();
+    await openPage(page);
+    await loginWithPassword(page, await openDialog(page), user.nsec);
+    await expectSignedIn(page, user.pubkey, "nsec");
+    await reload(page, "locked");
+
+    await page.locator("#account").click();
+    const dialog = dialogOf(page);
+    await dialog.locator("[data-logout]").click();
+    await dialog.locator(".link").click();
+    await expect(dialog.locator("input[name=password]")).toBeFocused();
+    await dialog.locator("[data-logout]").click();
+    await dialog.locator("[data-logout]").click();
+    await expect(dialog).toHaveCount(0);
+    expect(await savedKeys(page)).toEqual([]);
+    await reload(page, "signed-out");
+});
+
+test("the keyboard can use the account screen, which gives the focus back", async ({ page }) => {
+    const user = createAccount();
+    await openPage(page);
+    let dialog = await openDialog(page);
+    await dialog.locator("[data-method=nsec]").click();
+    await setValue(dialog.locator("input[name=nsec]"), user.nsec);
+    await dialog.locator("input[value=none]").check();
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, user.pubkey, "nsec");
+
+    await page.locator("#account").focus();
+    await page.keyboard.press("Enter");
+    dialog = dialogOf(page);
+    await dialog.locator("[data-switch]").focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog.locator("[data-method=nsec]")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator("#account")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(dialog.locator("[data-switch]")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator("#account")).toBeFocused();
+});
+
 test("the keyboard can use and leave the dialog, which gives the focus back", async ({ page }) => {
     await openPage(page);
     await page.locator("#open").focus();
@@ -347,7 +441,7 @@ test("the keyboard can use and leave the dialog, which gives the focus back", as
 for (const width of [280, 320, 360]) {
     test(`the dialog fits a page ${width}px wide`, async ({ page }) => {
         await page.setViewportSize({ width, height: 560 });
-        await openPage(page, "?plain");
+        await openPage(page, `?plain&name=${"A long name ".repeat(10)}`);
         const dialog = await openDialog(page);
         const expectFits = async () => {
             const box = await dialog.evaluate((element) => {
@@ -376,5 +470,15 @@ for (const width of [280, 320, 360]) {
         // The last control can still be reached by scrolling inside the dialog.
         await dialog.locator("button.primary").scrollIntoViewIfNeeded();
         await expect(dialog.locator("button.primary")).toBeInViewport();
+
+        await setValue(dialog.locator("input[name=nsec]"), createAccount().nsec);
+        await dialog.locator("input[value=none]").check();
+        await dialog.locator("button.primary").click();
+        await expect(dialog).toHaveCount(0);
+        await page.locator("#account").click();
+        await expect(dialog).toContainText("A long name");
+        await expectFits();
+        await dialog.locator("[data-logout]").click();
+        await expectFits();
     });
 }

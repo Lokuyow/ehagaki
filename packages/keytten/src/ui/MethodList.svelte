@@ -69,7 +69,7 @@
     }));
 </script>
 
-<ul>
+<ul class="options">
     {#each items as item (item.method)}
         <li>
             <button
@@ -92,35 +92,6 @@
 </ul>
 
 <style>
-    ul {
-        display: grid;
-        gap: 8px;
-        margin: 0;
-        padding: 0;
-        list-style: none;
-    }
-
-    button {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        width: 100%;
-        min-height: 48px;
-        padding: 8px 12px;
-        color: var(--text);
-        font: inherit;
-        text-align: start;
-        background: none;
-        border: 1px solid var(--line);
-        border-radius: var(--radius);
-        cursor: pointer;
-    }
-
-    button:disabled {
-        color: var(--text-soft);
-        cursor: default;
-    }
-
     .text {
         flex: 1;
         min-width: 0;
@@ -131,11 +102,5 @@
         display: block;
         color: var(--text-soft);
         font-size: 0.8125rem;
-    }
-
-    @media (hover: hover) {
-        button:hover:not(:disabled) {
-            background: var(--surface-raised);
-        }
     }
 </style>

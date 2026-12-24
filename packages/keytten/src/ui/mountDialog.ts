@@ -1,12 +1,14 @@
 import { flushSync, mount, unmount } from "svelte";
+import type { KeyttenTheme } from "../createKeytten";
 import { createHost } from "./createHost";
 import type { DialogHandle, DialogProps } from "./dialogTypes";
+import { keepFocus } from "./keepFocus";
 import LoginDialog from "./LoginDialog.svelte";
 
 /** Shows the login dialog. */
-export function mountDialog(props: DialogProps): DialogHandle {
-    const previousFocus = document.activeElement;
-    const { host, root } = createHost();
+export function mountDialog(theme: KeyttenTheme, props: DialogProps): DialogHandle {
+    const giveFocusBack = keepFocus();
+    const { host, root } = createHost(theme);
     const dialog = mount(LoginDialog, { target: root, props });
     flushSync();
 
@@ -14,8 +16,7 @@ export function mountDialog(props: DialogProps): DialogHandle {
         destroy() {
             void unmount(dialog);
             host.remove();
-            // Removing an open dialog does not give the focus back by itself.
-            if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
+            giveFocusBack();
         },
     };
 }
