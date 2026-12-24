@@ -129,7 +129,7 @@ It is called each time the account screen opens and when the button's account ch
 
 ## Remote signers and Nosskey
 
-- A remote signer connects with a QR code, or with a link that opens a signer app on the same device. A `bunker://` URL works too. The secret of the connection is saved encrypted, with a key that stays in this browser.
+- A remote signer connects with a QR code, or with a link that opens a signer app on the same device. A `bunker://` URL works too. The secret of the connection is saved encrypted, with a key that stays in this browser. Where the browser cannot do that, as on a plain `http` site, it is saved unencrypted.
 - Nosskey shows its confirmation from nosskey.app for the login and for each signature. keytten puts it in the page, so there is nothing for you to prepare.
 - Nosskey needs https and a browser with passkeys. Where it cannot be used, the list of methods says why. On `http://localhost` a login works but signing does not, because the browser refuses passkeys inside the iframe.
 
