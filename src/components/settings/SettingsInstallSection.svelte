@@ -47,7 +47,7 @@
             </div>
             {#if pwaInstallStore.mode === "prompt"}
                 <Button
-                    variant="primary"
+                    variant="outline"
                     shape="rounded"
                     contentLayout="iconText"
                     className="install-btn"
@@ -59,7 +59,7 @@
                 </Button>
             {:else}
                 <Button
-                    variant="primary"
+                    variant="outline"
                     shape="rounded"
                     contentLayout="iconText"
                     className="install-btn"

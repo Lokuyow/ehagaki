@@ -73,7 +73,7 @@
     <span class="update-message" role="status">{isVisible ? $_(messageKey) : ""}</span>
     {#if isVisible && !isWaitingForOtherTabs}
         <Button
-            variant="outline"
+            variant="primary"
             shape="rounded"
             className="sw-update-btn"
             onClick={handleApply}
