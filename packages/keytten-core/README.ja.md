@@ -73,7 +73,7 @@ eHagaki のログインの指揮役（複数のアカウント、アカウント
 
 パッケージは使う側の store を読まず、保存先の `Storage` も自分では選びません。必要なものは使う側が渡します。例外は、iframe の中かどうかと、ローカルネットワークへの接続の許可の判定（`nip46/relayUrls`）と、ブラウザの IndexedDB と WebCrypto を使う既定の `createBrowserClientKeyProtection` と、`Nip07AuthService` の既定の `Nip07Host` と、`createNosskeyService` の既定の `environment` と、ログを出す部品の既定のログの出力先（`console`）で、これらは `globalThis` から読みます。
 
-ログの出し先は、ログを出す部品のどれにも `logger`（`LoginLogger`。部品が使うメソッドだけでもよい）として渡せます。ログの文は英語か決まったコード（`nip46_session_write_failed` など）で、付けるのは段階、結果、件数、捕まえたエラーだけです。鍵、トークン、要求の本文は入れません。画面に出す文言はパッケージに持たず、エラーコード（`NosskeyError` の `nosskey.<コード>`、`Nip46Error` の `code` など）を使う側が翻訳します。
+ログの出し先は、ログを出す部品のどれにも `logger`（`LoginLogger`。部品が使うメソッドだけでもよい）として渡せます。ログの文は英語か決まったコード（`nip46_session_write_failed` など）で、付けるのは段階、結果、件数、捕まえたエラーだけです。鍵、トークン、要求の本文は入れません。画面に出す文言はパッケージに持たず、エラーコード（`NosskeyError` の `nosskey.<コード>`、`Nip46Error` の `code` など）を使う側が翻訳します。`createLoginSession` の NIP-46 のログインに失敗したときだけ、結果の `error` はコードではなく文です（`NIP46_ERROR_MESSAGES` のどれか、`NIP46_RELAY_CONNECTION_FAILED_PREFIX` で始まる文、またはリモートサイナーが返した文。最後のものは、そのまま画面に出さないでください）。
 
 | モジュール | 渡すもの | eHagaki で渡している所 |
 | --- | --- | --- |

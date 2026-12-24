@@ -125,6 +125,7 @@ Two clients on the same origin need different names.
 ## Good to know
 
 - The package has no text for the screen. Failures carry a code (`NosskeyError.code`, `Nip46Error.code`, or `error` in a login result), and your client words them.
+- After a failed NIP-46 login, `error` in the result is a message, not a code: one of `NIP46_ERROR_MESSAGES`, one that starts with `NIP46_RELAY_CONNECTION_FAILED_PREFIX`, or the remote signer's own text, which you should not show as it is.
 - Logs hold phases, outcomes, counts and caught errors, never keys, tokens or the contents of requests. Pass `logger` to send them elsewhere.
 - The client key of a saved NIP-46 session is encrypted if you pass `clientKeyProtection` and the browser has IndexedDB and WebCrypto (https). Otherwise it is saved unencrypted.
 - Relay URLs are always checked, and the check cannot be replaced.
