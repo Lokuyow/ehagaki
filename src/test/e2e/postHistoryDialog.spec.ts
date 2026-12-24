@@ -1704,6 +1704,7 @@ test.describe('PostHistoryDialog Playwright', () => {
         await expect(refetch).toBeDisabled();
         await expect(refetch).toHaveCSS('opacity', '1');
         await expect(refetchSpinner).toBeVisible();
+        await openingSettled(page);
         const refetchBounds = await refetch.boundingBox();
         const headingBounds = await heading.boundingBox();
         expect(headingBounds).not.toBeNull();
