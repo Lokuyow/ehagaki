@@ -39,7 +39,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 </script>
 ```
 
-- 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。`logger` は渡せません。
+- 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。関数の `getProfile` と、`logger` は渡せません。
 - `methods`、`permissions`、`relays` は、カンマか空白で区切ります。`windowNostr` と `allowPlainStorage` は、属性を書けば有効です。
 - `data-app-name` を省くと、ページのタイトルを使います。
 - `window.keytten` や `window.nostr` を使うスクリプトより前に置きます。`async` と `type="module"` は付けません。
@@ -49,13 +49,30 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 | --- | --- |
 | `restore()` | 前回のログインを戻す。2 回目からは最初の結果を返す。`{ status: "locked" }` は、保存した鍵の解除を待っている状態で、`open()` で解除の画面が出る |
 | `open()` | ログインか解除の画面を出し、結果を返す。閉じられたら `{ ok: false, error: "cancelled" }`。開いている間に呼ぶと、同じ Promise を返す |
+| `openAccount()` | アカウントの画面を出す。今のアカウントの確認、ログアウト、別のアカウントでのログインができる。ログインしていないときとロック中は、`open()` と同じ画面を出す。画面が閉じたら終わる |
 | `close()` | 画面を閉じる。進行中のログインもやめる |
 | `getPublicKey()`、`signEvent(event)` | 前回のログインが戻るのを待ってから答える。ログインしていなければ `not_logged_in` で失敗する |
 | `logout()` | ログアウトし、この端末に保存した鍵も消す |
 | `destroy()` | 画面を閉じ、使うのをやめる。保存したログインは残る |
 | `session`、`core` | 今のセッションと、`keytten-core` のセッション管理 |
 
-ログイン中の表示とログアウトのボタンは、使う側が作ります。
+ログイン中の表示と、`open()` や `openAccount()` を呼ぶボタンは、使う側が作ります。
+
+### 名前と画像を出す
+
+アカウントの画面は、公開鍵を短い npub で出します。プロフィールの名前と画像も出すには、`getProfile` で渡します。keytten が自分でリレーへ取りに行くことはありません。
+
+```ts
+createKeytten({
+  appName: "My Client",
+  getProfile: async (pubkey) => {
+    const profile = await myProfiles.get(pubkey);
+    return profile && { name: profile.name, picture: profile.picture };
+  },
+});
+```
+
+画面を開くたびに呼びます。待っている間と、失敗したときや見つからないとき（`null`）は npub を出します。画像は `https:`、`data:image/`、`blob:` だけを使います。
 
 ## オプション
 
@@ -70,6 +87,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 | `locale` | ブラウザーの言語 | `"ja"` か `"en"` |
 | `theme` | `"auto"` | `"light"`、`"dark"`、OS に合わせる `"auto"` |
 | `allowPlainStorage` | `false` | nsec を暗号化せずに保存する選択肢も出す |
+| `getProfile` | なし | アカウントの画面に出す名前と画像を返す関数（[上の説明](#名前と画像を出す)） |
 | `logger` | `console` | ログの出し先 |
 
 ## 秘密鍵の扱い
@@ -77,6 +95,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 - 保存のしかたは使う人が選びます。最初に選ばれているのは、パスキーが使えるならパスキー、使えなければパスワード（NIP-49）です。
 - パスキーかパスワードをなくすと、保存した鍵は取り戻せません。画面でも、nsec を別に控えるよう案内します。
 - 保存できるアカウントは 1 つです。ほかの方法やアカウントでログインすると、前に保存した鍵は消えます。該当するときは、方式の一覧で先に知らせます。
+- ログアウトすると、保存した鍵も消えます。アカウントの画面とロック解除の画面では、消す前に確認します。`logout()` は確認しません。
 - 暗号化した nsec（ncryptsec）の入力には対応していません。
 - nsec でログインしている間は、鍵がページのメモリにあります。同じページで動くほかのスクリプトから守るものではありません。
 
@@ -99,6 +118,7 @@ const pubkey = await window.nostr.getPublicKey(); // ログインしていなけ
 - 使えるのは `getPublicKey()` と `signEvent()` だけです。`nip04` と `nip44` は付けないので、あるかどうかで機能を分けられます。
 - ログインしていないときに呼ばれると、画面を出します。閉じられたら `not_logged_in` で失敗します。同時に何度呼ばれても、画面は 1 つです。ページを開いてすぐ呼ぶコードがあると、すぐ画面が出ます。
 - 本物の拡張機能は別に取っておき、「ブラウザー拡張機能」のログインで使います。あとから入る拡張機能も見つけます。ただし、`window.nostr` を定義し直す拡張機能からは奪い返さないので、そのときは拡張機能が直接答えます。すでに `window.nostr` があると入らない作りの拡張機能は、見つけられません。
+- **アカウントが変わっても、`window.nostr` を使うコードには伝わりません**（NIP-07 に通知がないため）。前の公開鍵を持ったまま、新しいアカウントで署名することがあります。`session.subscribe` で変化を受け取り、表示を直すか、ページを読み込み直してください。
 - **秘密鍵でログインしている間は、同じページのどのスクリプトも、確認なしで署名を頼めます。** 信頼できないスクリプトを読み込むページでは使わないでください。
 
 ## 見た目を変える
@@ -119,6 +139,7 @@ CSP を使うページでは、次の指定が要ります。
 
 - `style-src` に `'unsafe-inline'`（画面のスタイルを `<style>` で入れるため）
 - リモートサイナーを使うなら、`connect-src` に `wss:`（リレーは署名アプリの側が決めることもあるため）
+- `getProfile` で画像を返すなら、`img-src` にその画像の配信元
 - Nosskey を使うなら、`frame-src` に `https://nosskey.app`
 
 ## インストールで気をつけること
@@ -136,4 +157,4 @@ CSP を使うページでは、次の指定が要ります。
 npm run dev:keytten-demo
 ```
 
-`http://localhost:5181/` で [デモ](../../examples/keytten-demo/) が開きます。`?theme=dark`、`?locale=en`、`?plain`、`?window-nostr`、`?relay=wss://…` を付けると設定を試せます。テストは `packages/keytten/test/` と `src/test/e2e/keytten.spec.ts` です。
+`http://localhost:5181/` で [デモ](../../examples/keytten-demo/) が開きます。`?theme=dark`、`?locale=en`、`?plain`、`?window-nostr`、`?name=…&picture=…`、`?relay=wss://…` を付けると設定を試せます。テストは `packages/keytten/test/` と `src/test/e2e/keytten.spec.ts` です。

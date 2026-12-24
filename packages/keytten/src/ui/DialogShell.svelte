@@ -2,12 +2,10 @@
 
 <script lang="ts">
     import type { Snippet } from "svelte";
-    import type { KeyttenTheme } from "../createKeytten";
     import type { KeyttenLocale } from "../i18n";
 
     interface Props {
         open: boolean;
-        theme: KeyttenTheme;
         locale: KeyttenLocale;
         /** The user closed it, with Escape or the browser's own way. */
         onCancel: () => void;
@@ -15,7 +13,7 @@
         children: Snippet;
     }
 
-    let { open, theme, locale, onCancel, onBackdropClick, children }: Props = $props();
+    let { open, locale, onCancel, onBackdropClick, children }: Props = $props();
 
     function sync(dialog: HTMLDialogElement): void {
         if (open && !dialog.open) dialog.showModal();
@@ -32,11 +30,10 @@
     }
 </script>
 
-<!-- The modal dialog of this package: its colors, and the parts its contents share. The contents name it with `id="title"`. -->
+<!-- The modal dialog of this package: the parts its contents share, in the colors of `theme.ts`. The contents name it with `id="title"`. -->
 <!-- The keyboard closes it with Escape, which fires `cancel` below. -->
 <dialog
     {@attach sync}
-    class="theme-{theme}"
     lang={locale}
     aria-labelledby="title"
     onclick={onClick}
@@ -50,18 +47,6 @@
 
 <style>
     dialog {
-        --accent: var(--keytten-accent, #1f7a55);
-        --on-accent: var(--keytten-on-accent, #fff);
-        --accent-text: var(--keytten-accent-text, #1f7a55);
-        --surface: var(--keytten-surface, #fff);
-        --surface-raised: var(--keytten-surface-raised, #f5f7f6);
-        --text: var(--keytten-text, #26302c);
-        --text-soft: var(--keytten-text-soft, #5b6862);
-        --line: var(--keytten-line, #ccd5d0);
-        --danger: var(--keytten-danger, #b3261e);
-        --radius: var(--keytten-radius, 4px);
-
-        color-scheme: light;
         box-sizing: border-box;
         width: min(380px, calc(100vw - 24px));
         max-width: none;
@@ -72,38 +57,10 @@
         overflow: auto;
         overscroll-behavior: contain;
         color: var(--text);
-        font: 16px/1.5 var(--keytten-font, system-ui, sans-serif);
+        font: 16px/1.5 var(--font);
         background: var(--surface);
         border: 1px solid var(--line);
         border-radius: var(--radius);
-    }
-
-    dialog.theme-dark {
-        --accent: var(--keytten-accent, #5cc998);
-        --on-accent: var(--keytten-on-accent, #0e2219);
-        --accent-text: var(--keytten-accent-text, #7ad9ae);
-        --surface: var(--keytten-surface, #1d2220);
-        --surface-raised: var(--keytten-surface-raised, #272e2b);
-        --text: var(--keytten-text, #e8eeeb);
-        --text-soft: var(--keytten-text-soft, #a7b4ae);
-        --line: var(--keytten-line, #46514c);
-        --danger: var(--keytten-danger, #ffb4ab);
-        color-scheme: dark;
-    }
-
-    @media (prefers-color-scheme: dark) {
-        dialog.theme-auto {
-            --accent: var(--keytten-accent, #5cc998);
-            --on-accent: var(--keytten-on-accent, #0e2219);
-            --accent-text: var(--keytten-accent-text, #7ad9ae);
-            --surface: var(--keytten-surface, #1d2220);
-            --surface-raised: var(--keytten-surface-raised, #272e2b);
-            --text: var(--keytten-text, #e8eeeb);
-            --text-soft: var(--keytten-text-soft, #a7b4ae);
-            --line: var(--keytten-line, #46514c);
-            --danger: var(--keytten-danger, #ffb4ab);
-            color-scheme: dark;
-        }
     }
 
     dialog::backdrop {
@@ -112,6 +69,8 @@
 
     .panel {
         display: grid;
+        /* No wider than the dialog, whatever is in it. */
+        grid-template-columns: minmax(0, 1fr);
         gap: 16px;
         padding: 12px 20px 20px;
     }
@@ -199,6 +158,36 @@
         position: absolute;
     }
 
+    /* What to choose from: a list of wide buttons, each with an icon. */
+    dialog :global(.options) {
+        display: grid;
+        gap: 8px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    dialog :global(.options button) {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        min-height: 48px;
+        padding: 8px 12px;
+        color: var(--text);
+        font: inherit;
+        text-align: start;
+        background: none;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        cursor: pointer;
+    }
+
+    dialog :global(.options button:disabled) {
+        color: var(--text-soft);
+        cursor: default;
+    }
+
     dialog :global(.primary) {
         box-sizing: border-box;
         min-height: 44px;
@@ -243,7 +232,7 @@
     }
 
     @media (hover: hover) {
-        dialog :global(.icon-button:hover) {
+        dialog :global(:is(.icon-button, .options button:not(:disabled)):hover) {
             background: var(--surface-raised);
         }
 

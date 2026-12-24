@@ -2,7 +2,6 @@
 
 <script lang="ts">
     import type { NosskeyServiceState } from "keytten-core/nosskey/nosskeyService";
-    import type { KeyttenTheme } from "../createKeytten";
     import type { KeyttenLocale, Messages } from "../i18n";
     import DialogShell from "./DialogShell.svelte";
     import Icon from "./Icon.svelte";
@@ -10,13 +9,12 @@
     interface Props {
         messages: Messages;
         locale: KeyttenLocale;
-        theme: KeyttenTheme;
         /** Gives the service the element its iframe goes in; returns what takes it back. */
         attachFrame: (container: HTMLElement) => () => void;
         onDismiss: () => void;
     }
 
-    let { messages, locale, theme, attachFrame, onDismiss }: Props = $props();
+    let { messages, locale, attachFrame, onDismiss }: Props = $props();
 
     let request = $state.raw<NosskeyServiceState | null>(null);
     let visible = $derived(request?.visible ?? false);
@@ -31,7 +29,7 @@
     }
 </script>
 
-<DialogShell open={visible} {theme} {locale} onCancel={onDismiss}>
+<DialogShell open={visible} {locale} onCancel={onDismiss}>
     <header>
         <h1 id="title">{messages.nosskeyApprovalTitle}</h1>
         <button class="icon-button" type="button" aria-label={messages.nosskeyDismiss} onclick={onDismiss}>

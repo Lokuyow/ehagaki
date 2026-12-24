@@ -1,7 +1,7 @@
 <svelte:options css="injected" />
 
 <script lang="ts" module>
-    export type IconName = "extension" | "key" | "remote" | "passkey" | "clear" | "eye" | "eyeOff" | "back" | "close";
+    export type IconName = "extension" | "key" | "remote" | "passkey" | "clear" | "eye" | "eyeOff" | "back" | "close" | "user" | "copy" | "switch" | "logout";
 
     /** Drawn for this package on a 24 x 24 grid, as strokes. */
     const PATHS: Record<IconName, string> = {
@@ -13,6 +13,10 @@
         eye: "M2.5 12c2.5-4 5.7-6 9.5-6s7 2 9.5 6c-2.5 4-5.7 6-9.5 6s-7-2-9.5-6zM12 9a3 3 0 1 1 0 6a3 3 0 1 1 0-6z",
         eyeOff: "M2.5 12c2.5-4 5.7-6 9.5-6s7 2 9.5 6c-2.5 4-5.7 6-9.5 6s-7-2-9.5-6zM12 9a3 3 0 1 1 0 6a3 3 0 1 1 0-6zM4.5 4.5l15 15",
         back: "M14.5 6l-6 6 6 6",
+        user: "M12 4a4 4 0 1 1 0 8a4 4 0 1 1 0-8zM4.5 20.5c0-3.5 3-5.5 7.5-5.5s7.5 2 7.5 5.5",
+        copy: "M8.5 8.5h11v11h-11zM15.5 8.5v-4h-11v11h4",
+        switch: "M4 8.5h15M15 4.5l4 4-4 4M20 15.5H5M9 11.5l-4 4 4 4",
+        logout: "M13.5 4h-8v16h8M10 12h10M16.5 8l4 4-4 4",
         close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
     };
 </script>

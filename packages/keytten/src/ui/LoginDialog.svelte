@@ -7,17 +7,18 @@
     import type { DialogProps, LockedAccount } from "./dialogTypes";
     import DialogShell from "./DialogShell.svelte";
     import Icon from "./Icon.svelte";
+    import LogoutConfirm from "./LogoutConfirm.svelte";
     import MethodList from "./MethodList.svelte";
     import NsecForm from "./NsecForm.svelte";
     import RemoteSigner from "./RemoteSigner.svelte";
     import UnlockForm from "./UnlockForm.svelte";
 
     let {
-        methods, messages, locale, theme, allowPlainStorage,
-        ready, core, hasSavedKey, nip07, nosskeySupported, nostrConnectRelays, isPasskeySupported, onFinish,
+        methods, messages, locale, allowPlainStorage,
+        ready, core, hasSavedKey, nip07, nosskeySupported, nostrConnectRelays, isPasskeySupported, onLogout, onFinish,
     }: DialogProps = $props();
 
-    let view = $state<"restoring" | "methods" | "nsec" | "nip46" | "unlock">("restoring");
+    let view = $state<"restoring" | "methods" | "nsec" | "nip46" | "unlock" | "logout">("restoring");
     let locked = $state.raw<LockedAccount | null>(null);
     let nip07Available = $state(false);
     let passkeySupported = $state(false);
@@ -31,6 +32,7 @@
         nsec: messages.nsecTitle,
         nip46: messages.nip46Title,
         unlock: messages.unlockTitle,
+        logout: messages.logout,
     }[view]);
 
     onMount(() => {
@@ -57,6 +59,11 @@
 
     function cancel(): void {
         onFinish({ ok: false, error: "cancelled" });
+    }
+
+    function logout(): void {
+        onLogout();
+        cancel();
     }
 
     function goBack(): void {
@@ -90,7 +97,7 @@
     }
 </script>
 
-<DialogShell open {theme} {locale} onCancel={cancel} {onBackdropClick}>
+<DialogShell open {locale} onCancel={cancel} {onBackdropClick}>
     <header>
         {#if view === "nsec" || view === "nip46"}
             <button class="icon-button" type="button" aria-label={messages.back} onclick={goBack}>
@@ -115,8 +122,17 @@
         <NsecForm {core} {messages} {passkeySupported} {allowPlainStorage} {onFinish} />
     {:else if view === "nip46"}
         <RemoteSigner {core} {messages} relays={nostrConnectRelays} {onFinish} />
+    {:else if view === "logout"}
+        <LogoutConfirm {messages} onLogout={logout} onBack={() => { view = "unlock"; }} />
     {:else if locked}
-        <UnlockForm {core} {messages} {locked} onUseAnotherMethod={goBack} {onFinish} />
+        <UnlockForm
+            {core}
+            {messages}
+            {locked}
+            onUseAnotherMethod={goBack}
+            onLogout={() => { core.cancelLogin(); view = "logout"; }}
+            {onFinish}
+        />
     {/if}
 </DialogShell>
 

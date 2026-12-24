@@ -60,6 +60,7 @@ describe("createKeytten", () => {
         expect(() => create({ methods: [] })).toThrow(TypeError);
         expect(() => create({ methods: ["other" as "nsec"] })).toThrow(TypeError);
         expect(() => create({ storagePrefix: "" })).toThrow(TypeError);
+        expect(() => create({ getProfile: "x" as unknown as KeyttenOptions["getProfile"] })).toThrow(TypeError);
         expect(() => create({ relays: ["ws://relay.example.com"] })).toThrow(TypeError);
         expect(() => create({ methods: ["nip46"], permissions: ["sign_event:1,sign_event:3"] })).toThrow(TypeError);
     });
@@ -372,6 +373,156 @@ describe("createKeytten", () => {
         await type("input[name=bunker]", "https://example.com");
         await errorAfterSubmit("not a valid bunker URL");
         keytten.close();
+    });
+
+    it("shows the account with what the page knows about it", async () => {
+        const user = account();
+        const getProfile = vi.fn(async () => ({ name: " Kitten ", picture: "javascript:alert(1)" }));
+        const keytten = create({ getProfile });
+        await keytten.core.loginWithNsec(user.nsec, "none");
+        const opened = keytten.openAccount();
+        expect(keytten.openAccount()).toBe(opened);
+        await vi.waitFor(async () => expect((await find(".account")).textContent).toContain("Kitten"), 10_000);
+        expect(getProfile.mock.calls).toEqual([[user.pubkey]]);
+        expect((await find(".account")).querySelector("img")).toBeNull();
+        expect(hosts()).toHaveLength(1);
+
+        keytten.close();
+        await opened;
+        expect(hosts()).toHaveLength(0);
+        await expect(keytten.getPublicKey()).resolves.toBe(user.pubkey);
+    });
+
+    it("shows the npub when the page's lookup fails", async () => {
+        const logger = { debug: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as NonNullable<KeyttenOptions["logger"]>;
+        const keytten = create({ logger, getProfile: () => { throw new Error("offline"); } });
+        await keytten.core.loginWithNsec(account().nsec, "none");
+        const opened = keytten.openAccount();
+        expect((await find(".account")).textContent).toContain("npub1");
+        await vi.waitFor(() => expect(logger.error).toHaveBeenCalledWith("getProfile failed", expect.any(Error)));
+        expect((await find(".account")).textContent).toContain("npub1");
+        keytten.close();
+        await opened;
+    });
+
+    it("asks before a logout that removes a key, and closes when the session ends", async () => {
+        const keytten = create();
+        await keytten.core.loginWithNsec(account().nsec, "encrypted", PASSWORD);
+        let opened = keytten.openAccount();
+        (await find("[data-logout]")).click();
+        await find(".danger[data-logout]");
+        expect(keytten.session.value.isAuthenticated).toBe(true);
+        (await find(".danger[data-logout]")).click();
+        await opened;
+        expect(localStorage).toHaveLength(0);
+
+        await keytten.core.loginWithNsec(account().nsec, "none");
+        opened = keytten.openAccount();
+        await find("[data-logout]");
+        keytten.core.logout();
+        await opened;
+        expect(hosts()).toHaveLength(0);
+    });
+
+    it("logs out at once when no key is lost", async () => {
+        const user = account();
+        (window as { nostr?: unknown }).nostr = {
+            getPublicKey: async () => user.pubkey,
+            signEvent: async (event: EventTemplate) => finalizeEvent(event, user.key),
+        };
+        const keytten = create({ methods: ["nip07"] });
+        await keytten.core.loginWithNip07();
+        const opened = keytten.openAccount();
+        (await find("[data-logout]")).click();
+        await opened;
+        expect(keytten.session.value.isAuthenticated).toBe(false);
+    });
+
+    it("goes from the account to a login with another one, one dialog at a time", async () => {
+        const [first, second] = [account(), account()];
+        const keytten = create();
+        await keytten.core.loginWithNsec(first.nsec, "none");
+        const opened = keytten.openAccount();
+        (await find("[data-switch]")).click();
+        await find("[data-method=nsec]");
+        expect(hosts()).toHaveLength(1);
+        await keytten.core.loginWithNsec(second.nsec, "none");
+        keytten.close();
+        await opened;
+        await expect(keytten.getPublicKey()).resolves.toBe(second.pubkey);
+
+        // A login asked for elsewhere takes the account's place.
+        const shown = keytten.openAccount();
+        await find("[data-switch]");
+        const login = keytten.open();
+        await shown;
+        await find("[data-method=nsec]");
+        expect(hosts()).toHaveLength(1);
+        keytten.close();
+        await expect(login).resolves.toEqual(CANCELLED);
+    });
+
+    it("shows nothing when the account is closed before it has loaded", async () => {
+        const keytten = create();
+        await keytten.core.loginWithNsec(account().nsec, "none");
+        const opened = keytten.openAccount();
+        keytten.close();
+        await opened;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(hosts()).toHaveLength(0);
+    });
+
+    it("shows the account again right after it was closed", async () => {
+        const user = account();
+        await create().core.loginWithNsec(user.nsec, "plain");
+        const keytten = create();
+        // Before the account screen's own look at the session.
+        let next: Promise<void> | undefined;
+        let askAgain = false;
+        keytten.session.subscribe(() => { if (askAgain) next = keytten.openAccount(); });
+        // Closed while the last login was still coming back.
+        const early = keytten.openAccount();
+        keytten.close();
+        let opened = keytten.openAccount();
+        await early;
+        await find("[data-switch]");
+
+        keytten.close();
+        opened = keytten.openAccount();
+        await find("[data-switch]");
+        expect(hosts()).toHaveLength(1);
+
+        // Asked for by a listener of the change that closes it: the login dialog, now signed out.
+        askAgain = true;
+        keytten.logout();
+        askAgain = false;
+        await opened;
+        await find("[data-method=nsec]");
+        expect(hosts()).toHaveLength(1);
+        keytten.close();
+        await next;
+        expect(hosts()).toHaveLength(0);
+    });
+
+    it("starts nothing when destroyed right after the call", async () => {
+        await create().core.loginWithNsec(account().nsec, "plain");
+        const keytten = create();
+        const opened = keytten.openAccount();
+        keytten.destroy();
+        await opened;
+        expect(keytten.session.value.isAuthenticated).toBe(false);
+        expect(hosts()).toHaveLength(0);
+    });
+
+    it("removes a locked key from the unlock screen", async () => {
+        await create().core.loginWithNsec(account().nsec, "encrypted", PASSWORD);
+        const keytten = create();
+        const opened = keytten.openAccount();
+        (await find(".link[data-logout]")).click();
+        (await find(".danger[data-logout]")).click();
+        await opened;
+        expect(localStorage).toHaveLength(0);
+        expect(hosts()).toHaveLength(0);
     });
 
     it("stops after destroy and keeps the saved login", async () => {

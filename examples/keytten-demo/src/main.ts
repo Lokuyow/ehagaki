@@ -18,6 +18,10 @@ const keytten = createKeytten({
     allowPlainStorage: query.has("plain"),
     windowNostr: query.has("window-nostr"),
     permissions: ["sign_event:1"],
+    // `?name=…&picture=…` stands for what a client knows about the account.
+    getProfile: query.has("name")
+        ? () => ({ name: query.get("name") ?? undefined, picture: query.get("picture") ?? undefined })
+        : undefined,
     // `?relay=wss://…` meets a remote signer on that relay instead of the default ones.
     relays: query.has("relay") ? query.getAll("relay") : undefined,
 });
@@ -33,6 +37,10 @@ element("open").addEventListener("click", () => {
     keytten.open().then((outcome) => {
         result.textContent = outcome.ok ? "ログインしました" : "ログインをやめました";
     }, report);
+});
+
+element("account").addEventListener("click", () => {
+    keytten.openAccount().catch(report);
 });
 
 element("sign").addEventListener("click", () => {

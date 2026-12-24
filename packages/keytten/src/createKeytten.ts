@@ -18,6 +18,7 @@ import { createPasskeyUnlock } from "keytten-core/passkeyUnlock";
 import { detectLocale, getMessages, type KeyttenLocale } from "./i18n";
 import { createKeyttenNames } from "./names";
 import { createKeyttenNosskey, isNosskeySupported } from "./nosskey";
+import { loadProfile, type GetKeyttenProfile } from "./profile";
 import type { DialogHandle, LockedAccount } from "./ui/dialogTypes";
 import { installWindowNostr } from "./windowNostr";
 
@@ -58,6 +59,11 @@ export interface KeyttenOptions {
     theme?: KeyttenTheme;
     /** Also offers to save an nsec without encryption. Default: false. */
     allowPlainStorage?: boolean;
+    /**
+     * The name and picture for the account screen, from wherever the page
+     * keeps them. Default: none, which shows the npub; keytten itself asks no relay.
+     */
+    getProfile?: GetKeyttenProfile;
     /** Default: the browser's `console`. */
     logger?: LoginLogger;
 }
@@ -73,6 +79,12 @@ export interface Keytten {
      * open, further calls give the same promise.
      */
     open(): Promise<LoginResult>;
+    /**
+     * Shows the account: who is signed in, a logout and a login with another
+     * account. When signed out or locked it shows what `open` does. Resolves
+     * when the user is done; `session` tells what changed.
+     */
+    openAccount(): Promise<void>;
     /** Closes the dialog as if the user had. */
     close(): void;
     /** The session's public key; rejects when signed out. */
@@ -89,6 +101,14 @@ export interface Keytten {
 
 const METHODS: readonly KeyttenMethod[] = ["nip07", "nosskey", "nip46", "nsec"];
 
+/** An `openAccount` that has not ended yet. */
+interface AccountCall {
+    promise: Promise<void>;
+    closed: boolean;
+    /** Takes the account screen away, while it is shown. */
+    hide: (() => void) | null;
+}
+
 /** Creates the login for a page. Call it in the browser, once per page. */
 export function createKeytten(options: KeyttenOptions): Keytten {
     const appName = options.appName?.trim();
@@ -96,6 +116,9 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     const methods = [...new Set(options.methods ?? METHODS)];
     const unknown = methods.find((method) => !METHODS.includes(method));
     if (unknown !== undefined) throw new TypeError(`createKeytten does not know the method "${unknown}"`);
+    if (options.getProfile !== undefined && typeof options.getProfile !== "function") {
+        throw new TypeError("createKeytten needs a function in getProfile");
+    }
     if (methods.length === 0) throw new TypeError("createKeytten needs at least one method");
 
     const nostrConnectRelays = sanitizeNip46NostrConnectRelays([...options.relays ?? NIP46_DEFAULT_NOSTRCONNECT_RELAYS]);
@@ -165,10 +188,13 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     let restoring: Promise<RestoreResult> | null = null;
     let restored = false;
     let opened: { promise: Promise<LoginResult>; finish: (result: LoginResult) => void } | null = null;
+    let account: AccountCall | null = null;
 
     const unsubscribe = core.session.subscribe(() => {
         // Any login or logout, also one through `core`, ends the wait for an unlock.
         locked = null;
+        // The account shown is no longer the session's, also after its own logout.
+        if (account?.hide) closeAccount();
     });
 
     function restore(): Promise<RestoreResult> {
@@ -190,6 +216,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     function open(): Promise<LoginResult> {
         if (destroyed) return Promise.reject(new Error("keytten was destroyed"));
         if (opened) return opened.promise;
+        // One dialog at a time.
+        closeAccount();
 
         let handle: DialogHandle | null = null;
         let settle!: (result: LoginResult) => void;
@@ -223,11 +251,10 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         import("./ui/mountDialog").then(({ mountDialog }) => {
             // Closed while the dialog's code was loading.
             if (opened !== current) return;
-            handle = mountDialog({
+            handle = mountDialog(theme, {
                 methods,
                 messages,
                 locale,
-                theme,
                 allowPlainStorage: options.allowPlainStorage ?? false,
                 ready,
                 core,
@@ -236,6 +263,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 nosskeySupported: isNosskeySupported(),
                 nostrConnectRelays,
                 isPasskeySupported: () => passkeyUnlock.isSupported(),
+                onLogout: logout,
                 onFinish: current.finish,
             });
         }).catch((error: unknown) => {
@@ -244,6 +272,76 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             fail(error);
         });
         return promise;
+    }
+
+    function openAccount(): Promise<void> {
+        if (destroyed) return Promise.reject(new Error("keytten was destroyed"));
+        if (account) return account.promise;
+        const current: AccountCall = {
+            closed: false,
+            hide: null,
+            promise: Promise.resolve().then(() => runAccount(current)).finally(() => {
+                if (account === current) account = null;
+            }),
+        };
+        account = current;
+        return current.promise;
+    }
+
+    async function runAccount(current: AccountCall): Promise<void> {
+        // Also closed by a `destroy` right after the call: nothing may start any more.
+        if (current.closed) return;
+        await restore();
+        if (current.closed) return;
+        if (!opened && core.session.value.isAuthenticated && !await showAccount(current)) return;
+        await open();
+    }
+
+    /** Shows the account that is signed in. True when the user wants to log in with another one. */
+    async function showAccount(current: AccountCall): Promise<boolean> {
+        const { mountAccount } = await import("./ui/mountAccount");
+        const session = core.session.value;
+        if (current.closed || !session.isAuthenticated) return false;
+        return new Promise((resolve) => {
+            const handle = mountAccount(theme, {
+                messages,
+                locale,
+                method: session.type as KeyttenMethod,
+                pubkey: session.pubkey,
+                profile: loadProfile(options.getProfile, session.pubkey, logger),
+                losesKey: session.type === "nsec",
+                onLogout: logout,
+                onUseAnotherAccount: () => finish(true),
+                onClose: closeAccount,
+            });
+            current.hide = () => finish(false);
+
+            function finish(useAnotherAccount: boolean): void {
+                current.hide = null;
+                handle.destroy();
+                resolve(useAnotherAccount);
+            }
+        });
+    }
+
+    /** Forgets the call at once, so that the next `openAccount` shows the screen again. */
+    function closeAccount(): void {
+        const current = account;
+        if (!current) return;
+        account = null;
+        current.closed = true;
+        current.hide?.();
+    }
+
+    function logout(): void {
+        locked = null;
+        core.logout();
+    }
+
+    /** Closes whatever is on the page, as if the user had. */
+    function close(): void {
+        closeAccount();
+        opened?.finish({ ok: false, error: "cancelled" });
     }
 
     /** Whether a secret key is saved for the account that is signed in or locked. */
@@ -282,16 +380,14 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         session: core.session,
         restore,
         open,
-        close: () => opened?.finish({ ok: false, error: "cancelled" }),
+        openAccount,
+        close,
         getPublicKey,
         signEvent,
-        logout() {
-            locked = null;
-            core.logout();
-        },
+        logout,
         destroy() {
             if (destroyed) return;
-            opened?.finish({ ok: false, error: "cancelled" });
+            close();
             destroyed = true;
             unsubscribe();
             windowNostr?.uninstall();

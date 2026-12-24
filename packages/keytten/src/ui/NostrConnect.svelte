@@ -4,6 +4,7 @@
     import { onMount } from "svelte";
     import type { LoginResult, LoginSession } from "keytten-core/loginSession";
     import { errorMessage, type Messages } from "../i18n";
+    import { copyText } from "./copyText";
     import { createQrPath, type QrPath } from "./qrPath";
 
     interface Props {
@@ -64,13 +65,8 @@
 
     async function copy(): Promise<void> {
         if (!uri) return;
-        try {
-            await navigator.clipboard.writeText(uri);
-            copied = true;
-        } catch {
-            // No permission, or a page without https: the text is shown to copy by hand.
-            copyFailed = true;
-        }
+        copied = await copyText(uri);
+        copyFailed = !copied;
     }
 </script>
 
@@ -91,7 +87,7 @@
         <a class="primary" href={uri}>{messages.nostrConnectOpen}</a>
         {#if copyFailed}
             <label class="field">
-                <span>{messages.nostrConnectCopyByHand}</span>
+                <span>{messages.copyByHand}</span>
                 <input name="nostrconnect" type="text" value={uri} readonly onfocus={(event) => event.currentTarget.select()} />
             </label>
         {/if}
@@ -100,7 +96,7 @@
 <div class="links">
     {#if uri}
         <button class="link" type="button" data-copy onclick={copy}>
-            {copied ? messages.nostrConnectCopied : messages.nostrConnectCopy}
+            {copied ? messages.copied : messages.nostrConnectCopy}
         </button>
     {/if}
     <button bind:this={bunkerLink} class="link" type="button" data-way="bunker" onclick={onUseBunker}>{messages.bunkerWay}</button>

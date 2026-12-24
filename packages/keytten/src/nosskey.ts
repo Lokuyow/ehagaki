@@ -44,10 +44,9 @@ export function createKeyttenNosskey({ messages, locale, theme, logger }: Keytte
     function showable(): Promise<void> {
         mounting ??= import("./ui/mountApproval").then(({ mountApproval }) => {
             if (destroyed) throw new Error("keytten was destroyed");
-            approval = mountApproval({
+            approval = mountApproval(theme, {
                 messages,
                 locale,
-                theme,
                 attachFrame: service.attach,
                 onDismiss: service.dismissApproval,
             });
