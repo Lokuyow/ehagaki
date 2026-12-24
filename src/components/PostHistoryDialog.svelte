@@ -353,7 +353,6 @@
     .history-opening-media-action { position: absolute; right: 14px; bottom: 16px; width: 20px; height: 20px; }
     @media (prefers-reduced-motion: reduce) {
         .history-tab-indicator { transition: none; }
-        :global(.post-history-dialog.dialog[data-state="open"]) { animation: none; }
     }
     :global(.history-tab-panel:not([hidden])) { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 </style>

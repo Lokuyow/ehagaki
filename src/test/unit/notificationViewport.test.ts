@@ -10,14 +10,16 @@ function fixture(active = () => true) {
     let api!: ReturnType<typeof useNotificationViewport>, root!: HTMLElement, list!: HTMLElement;
     render(Harness, { active, ready: (value, container, element) => { api = value; root = container; list = element; } });
     root.scrollTop = 100;
-    root.getBoundingClientRect = () => ({ top: 0, bottom: 300 } as DOMRect);
+    // The panel slides while it opens, which moves the list and its cards alike.
+    const panel = { slide: 0 };
+    root.getBoundingClientRect = () => ({ top: panel.slide, bottom: panel.slide + 300 } as DOMRect);
     const positions = { a: 150, b: 250 };
     const nodes = Object.entries(positions).map(([id]) => {
         const node = document.createElement('article'); node.className = 'notification-entry'; node.dataset.notificationEvents = JSON.stringify([id]);
-        node.getBoundingClientRect = () => ({ top: positions[id as 'a' | 'b'] - root.scrollTop, bottom: positions[id as 'a' | 'b'] - root.scrollTop + 60 } as DOMRect);
+        node.getBoundingClientRect = () => ({ top: panel.slide + positions[id as 'a' | 'b'] - root.scrollTop, bottom: panel.slide + positions[id as 'a' | 'b'] - root.scrollTop + 60 } as DOMRect);
         list.append(node); return node;
     });
-    return { api, root, positions, nodes };
+    return { api, root, panel, positions, nodes };
 }
 it('holds the source identity through grouped-card replacement and delayed layout growth', async () => {
     const { api, root, positions, nodes } = fixture();
@@ -25,6 +27,12 @@ it('holds the source identity through grouped-card replacement and delayed layou
     api.preserve(); positions.a += 80; positions.b += 80; nodes[0].dataset.notificationEvents = '["newest", "a"]';
     await tick(); expect(root.scrollTop).toBe(180);
     positions.a += 20; positions.b += 20; resize(); expect(root.scrollTop).toBe(200);
+});
+it('compensates only for the cards while the opening slide moves the panel', async () => {
+    const { api, root, panel, positions } = fixture();
+    panel.slide = 28; api.preserve(); panel.slide = 9; positions.a += 80; positions.b += 80;
+    await tick(); expect(root.scrollTop).toBe(180);
+    panel.slide = 0; resize(); expect(root.scrollTop).toBe(180);
 });
 it('uses the next visible source if the first anchor disappears', async () => {
     const { api, root, positions, nodes } = fixture();

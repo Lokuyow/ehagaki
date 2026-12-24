@@ -2366,7 +2366,7 @@
         const requestId = ++surroundingPostsNavigationRequestId;
         isExplicitNavigation = true;
         // Measure before the jump: the search results are still on screen now.
-        const viewportTop = historyViewport.captureHistoryEventViewportTop(post.eventId);
+        const panelTop = historyViewport.captureHistoryEventPanelTop(post.eventId);
         const changed = await history.jumpToEventId(post.eventId);
         if (requestId !== surroundingPostsNavigationRequestId || !show) {
             return;
@@ -2380,7 +2380,7 @@
         activeUtilityPanel = "none";
         history.resetSearchState();
         surroundingPostsFocusEventId = post.eventId;
-        historyViewport.scrollHistoryEventToViewportTopSoon(post.eventId, viewportTop);
+        historyViewport.scrollHistoryEventToPanelTopSoon(post.eventId, panelTop);
     }
 
     function toggleJumpDate(): void {

@@ -40,6 +40,10 @@ async function settledTop(locator: Locator) {
     }, { intervals: [100] }).toBeGreaterThanOrEqual(3);
     return last;
 }
+/** The panel slides up while it opens, so measure its place on the screen only after that. */
+async function openingSettled(dialog: Locator) {
+    await dialog.evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
+}
 test('notifications show quotes of quotes, including inside repost targets, and stop there at 360px', async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto('post-history-dialog-playwright.html?notifications=1');
@@ -299,6 +303,7 @@ test('a delayed content module leaves the 280px shell closable and reopens safel
     await frame.locator('.notification-btn').click();
     const dialog = frame.getByRole('dialog');
     await expect(dialog.locator('.notification-opening-placeholder')).toBeVisible();
+    await openingSettled(dialog);
     const bounds = (await dialog.boundingBox())!;
     const hostBounds = (await page.locator('iframe').boundingBox())!;
     const footerBounds = (await frame.locator('.footer-bar').boundingBox())!;
@@ -345,6 +350,7 @@ test('opening shows a noninteractive skeleton until local data renders without w
     await page.goto('post-history-dialog-playwright.html?notifications=1&opening=delay');
     await page.locator('.notification-btn').click();
     const dialog = page.getByRole('dialog');
+    await openingSettled(dialog);
     const bounds = (await dialog.boundingBox())!;
     expect(bounds.y).toBeCloseTo(0, 0);
     // The panel ends at the top of the footer, which stays visible below it.
@@ -566,6 +572,7 @@ test('notification headers omit labels and times and identify reposts and replie
     await expect(replyCard).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await page.screenshot({ path: info.outputPath('notification-headers-360.png') });
     await expect(dialog.getByRole('button', { name: '閉じる', exact: true })).toHaveCount(0);
+    await openingSettled(dialog);
     const panelBounds = (await dialog.boundingBox())!;
     const footerBounds = (await page.locator('.footer-bar').boundingBox())!;
     expect(panelBounds.y + panelBounds.height).toBeCloseTo(footerBounds.y, 0);
@@ -941,6 +948,36 @@ for (const width of [360, 280]) test(`live notifications preserve reading positi
     const afterRequests = await content.locator('body').evaluate(node => Reflect.get(node.ownerDocument.defaultView!, '__NOTIFICATIONS__').requests());
     expect(afterRequests.length, JSON.stringify(afterRequests.map((filters: any[]) => filters.map(filter => ({ kinds: filter.kinds, ids: filter.ids?.length }))))).toBe(requests);
     await page.screenshot({ path: info.outputPath(`live-scroll-${width}.png`) });
+});
+
+test('arriving notifications keep the reading position while the panel is still sliding', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 650 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1');
+    await page.locator('.notification-btn').waitFor({ state: 'attached' });
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').liveSubscriptions())).toBe(1);
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addOlder(30));
+    // Hold the opening slide so that the list is measured while the panel is offset.
+    await page.evaluate(() => document.documentElement.style.setProperty('--motion-enter', '600s'));
+    await page.locator('.notification-btn').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('.notification-entry')).toHaveCount(10);
+    await expect(dialog.locator('.notification-target-placeholder')).toHaveCount(0);
+    expect(await dialog.evaluate(node => getComputedStyle(node).animationName)).toMatch(/dialog-sheet-enter$/);
+    const id = await dialog.locator('.notification-entry').nth(4).evaluate(node => {
+        const root = node.closest('.dialog-content')!;
+        root.scrollTop += node.getBoundingClientRect().top - root.getBoundingClientRect().top + 4;
+        return node.getAttribute('data-notification-id')!;
+    });
+    const card = dialog.locator(`.notification-entry[data-notification-id="${id}"]`);
+    const offset = () => card.evaluate(node => node.getBoundingClientRect().top - node.closest('.dialog-content')!.getBoundingClientRect().top);
+    const before = await offset();
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addLive(1));
+    await dialog.getByText('Live notification 1', { exact: true }).waitFor({ state: 'attached' });
+    await expect.poll(async () => Math.abs(await offset() - before)).toBeLessThanOrEqual(1);
+    expect(await dialog.evaluate(node => node.getBoundingClientRect().top)).toBeGreaterThan(5);
+    await dialog.evaluate(node => node.getAnimations().forEach(animation => animation.finish()));
+    expect(await dialog.evaluate(node => node.getBoundingClientRect().top)).toBeCloseTo(0, 0);
+    expect(Math.abs(await offset() - before)).toBeLessThanOrEqual(1);
 });
 
 test('new reactions retain a visible grouped card even when its newest notification ID changes', async ({ page }) => {

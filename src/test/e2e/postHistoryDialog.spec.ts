@@ -5,7 +5,7 @@ test.describe.configure({ mode: 'parallel' });
 test.describe('history opening presentation', () => {
     async function startFrameSampling(page: Page) {
         await page.evaluate(() => {
-            const samples: Array<{ pending: boolean; placeholder: boolean; loading: boolean; top: number; left: number; contentOpacity: number }> = [];
+            const samples: Array<{ pending: boolean; placeholder: boolean; loading: boolean; top: number; contentTop: number; left: number; contentOpacity: number }> = [];
             Reflect.set(window, '__HISTORY_OPENING_FRAMES__', samples);
             function sample() {
                 const dialog = document.querySelector('.post-history-dialog');
@@ -13,6 +13,7 @@ test.describe('history opening presentation', () => {
                     const rect = dialog.getBoundingClientRect();
                     samples.push({ pending: !!dialog.querySelector('[data-opening-pending="true"]'),
                         placeholder: !!dialog.querySelector('.history-opening-placeholder'), top: rect.top, left: rect.left,
+                        contentTop: dialog.querySelector('.history-tab-viewport')!.getBoundingClientRect().top - rect.top,
                         contentOpacity: Number(getComputedStyle(dialog.querySelector('.history-tab-panels')!).opacity),
                         loading: [...dialog.querySelectorAll('.placeholder-text')].some(node =>
                             node.textContent === '読み込み中…' && getComputedStyle(node).visibility !== 'hidden') });
@@ -76,11 +77,15 @@ test.describe('history opening presentation', () => {
             await expect.poll(() => page.evaluate(() => Reflect.get(window, '__HISTORY_OPENING_FRAMES__').length)).toBeGreaterThan(2);
             await expect.poll(() => page.evaluate(() => Reflect.get(window, '__HISTORY_OPENING_FRAMES__')
                 .some((frame: { pending: boolean }) => !frame.pending))).toBe(true);
-            const frames = await page.evaluate(() => Reflect.get(window, '__HISTORY_OPENING_FRAMES__') as Array<{ pending: boolean; placeholder: boolean; loading: boolean; top: number; left: number; contentOpacity: number }>);
+            const frames = await page.evaluate(() => Reflect.get(window, '__HISTORY_OPENING_FRAMES__') as Array<{ pending: boolean; placeholder: boolean; loading: boolean; top: number; contentTop: number; left: number; contentOpacity: number }>);
             expect(frames.some(frame => frame.pending && !frame.placeholder)).toBe(false);
             expect(frames.some(frame => frame.loading)).toBe(false);
             expect(frames.filter(frame => !frame.pending).every(frame => frame.contentOpacity === 1)).toBe(true);
-            expect(Math.max(...frames.map(frame => frame.top)) - Math.min(...frames.map(frame => frame.top))).toBeLessThanOrEqual(1);
+            // The whole panel slides up once, like the other panels above the footer. Nothing moves inside it.
+            expect(Math.max(...frames.map(frame => frame.top))).toBeLessThanOrEqual(28);
+            expect(frames.every((frame, index) => index === 0 || frame.top <= frames[index - 1].top)).toBe(true);
+            expect(Math.abs(frames.at(-1)!.top)).toBeLessThanOrEqual(1);
+            expect(Math.max(...frames.map(frame => frame.contentTop)) - Math.min(...frames.map(frame => frame.contentTop))).toBeLessThanOrEqual(1);
             expect(Math.max(...frames.map(frame => frame.left)) - Math.min(...frames.map(frame => frame.left))).toBeLessThanOrEqual(1);
             await page.screenshot({ path: testInfo.outputPath(`opening-${tab}-ready.png`) });
         });
@@ -4269,6 +4274,48 @@ test.describe('PostHistoryDialog Playwright', () => {
         await expect(page.getByRole('menuitem', { name: '削除' })).toHaveCount(0);
     });
 
+});
+
+test('reopening restores the scroll position and loads older posts while the panel is still sliding', async ({ page }) => {
+    await gotoInfiniteScrollHarness(page, { fixContainerHeight: false });
+    const dialog = page.locator('.post-history-dialog');
+    await page.locator('.post-history-container').evaluate((element) => {
+        element.scrollTop = Math.min(300, element.scrollHeight - element.clientHeight);
+    });
+    await waitForIntersectionObserverSettle(page);
+    const before = (await getFirstVisiblePostSnapshot(page))!;
+    const toggle = page.getByTestId('post-history-toggle');
+    await toggle.click();
+    await expect(dialog).toHaveCount(0);
+
+    // Hold the opening slide so that every measurement below runs while the panel is offset.
+    await page.evaluate(() => document.documentElement.style.setProperty('--motion-enter', '600s'));
+    await toggle.click();
+    await expect(dialog.locator('.history-tab-viewport')).toHaveAttribute('aria-busy', 'false');
+    const panelTop = () => dialog.evaluate((node) => node.getBoundingClientRect().top);
+    const drift = async () => Math.abs(((await getPostSnapshotByEventId(page, before.eventId))?.offsetTop ?? Infinity) - before.offsetTop);
+    expect(await dialog.evaluate((node) => getComputedStyle(node).animationName)).toMatch(/dialog-sheet-enter$/);
+    await expect.poll(drift).toBeLessThanOrEqual(1);
+    expect(await panelTop()).toBeGreaterThan(5);
+    // The part that slides below the panel's place must not cover the footer.
+    expect(await page.locator('[data-app-footer]').evaluate((footer) => {
+        const { left, width, top } = footer.getBoundingClientRect();
+        const hit = document.elementFromPoint(left + width / 2, top + 2);
+        return !!hit && footer.contains(hit);
+    })).toBe(true);
+
+    await waitForAutoLoadIdle(page, 'older');
+    const oldestLoaded = (await historyEventIds(page)).at(-1);
+    await scrollHistoryToBottom(page);
+    await expect.poll(async () => (await historyEventIds(page)).at(-1)).not.toBe(oldestLoaded);
+    await waitForAutoLoadIdle(page, 'older');
+    expect(await panelTop()).toBeGreaterThan(5);
+
+    const settled = (await getFirstVisiblePostSnapshot(page))!;
+    await dialog.evaluate((node) => node.getAnimations().forEach((animation) => animation.finish()));
+    expect(await panelTop()).toBeCloseTo(0, 0);
+    const after = (await getPostSnapshotByEventId(page, settled.eventId))!;
+    expect(Math.abs(after.offsetTop - settled.offsetTop)).toBeLessThanOrEqual(1);
 });
 
 test('shared reply and quote actions use the event on each card', async ({ page }) => {
