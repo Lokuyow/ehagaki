@@ -23,8 +23,9 @@ description: keytten-core と keytten を npm に公開するときの、版の�
 
 ## 公開の前の確認
 
-1. 版を上げる PR を `main` にマージし、そのコミットの Test reliability が成功していることを確かめます。
-2. 手元を、そのコミットに合わせます。`git status` に変更が残っていない状態にします（ビルドは手元のファイルを読むため）。
+1. 版を上げる PR のブランチで、[実機で試すこと](#実機で試すこと)を試します。
+2. 問題がなければ、PR を `main` にマージし、そのコミットの Test reliability が成功していることを確かめます。README は新しい版を案内しているので、マージしたら間を空けずに次へ進みます。
+3. 手元を、そのコミットに合わせます。`git status` に変更が残っていない状態にします（ビルドは手元のファイルを読むため）。
 
    ```
    git switch main
@@ -33,13 +34,12 @@ description: keytten-core と keytten を npm に公開するときの、版の�
    git status
    ```
 
-3. E2E を実行します。
+4. E2E を実行します。
 
    ```
    npx playwright test keytten minimalLoginClient --reporter=dot
    ```
 
-4. [実機で試すこと](#実機で試すこと)を試します。
 5. 公開するものを作り、中身の一覧を見ます。`--dry-run` は何も送りません。
 
    ```
