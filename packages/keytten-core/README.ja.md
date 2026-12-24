@@ -73,6 +73,8 @@ eHagaki のログインの指揮役（複数のアカウント、アカウント
 
 スマートフォンは、ほかのアプリを開いている間にページの接続を切ります。ページが表示に戻ったとき（`visibilitychange`）に `createLoginSession` の `renewConnection()`（`Nip46Service` だけを使うなら、その `renewConnection()`）を呼ぶと、リレーにつなぎ直し、切れていた間に届いた返事を受け取ります。NIP-46 のイベントを数分残すリレーなら届き、残さないリレーでは失われるので、もう一度承認してもらいます。
 
+リモートサイナーや `bunker://` の URL は、使う人の端末の中のリレー（`ws://127.0.0.1:4869` など）を指定することがあります。このとき Chrome（147 以降）は「このデバイス上の他のアプリやサービスへのアクセスを要求しています」と確認します。ブロックされたら、リモートサイナーが指定したほかのリレーを使います。ほかになければ、ログインは `final_local_relay_unreachable`（`bunker://` の URL なら `relay_connection_failed`）で失敗します。
+
 | モジュール | 渡すもの | eHagaki で渡している所 |
 | --- | --- | --- |
 | `loginSession` | `createLoginSession(options)`：保存先の `Storage`、保存のキー（`storageKeys`。必須。NIP-46 のセッションは `Nip46Service` に渡したキーを使うので、同じものを渡す）、セッションの記録（`LoginSessionRecord`）、ログの出力先（`logger`）、方式ごとの部品（`nsec`：`KeyStorage`、NIP-49 の codec、`PasskeyUnlock`、nsec の署名者。`nip07`：`Nip07AuthService`。`nip46`：`Nip46Service`。`nosskey`：Nosskey のサービス）。どれも省略でき、渡した方式だけを使える。別のアカウントへの切り替えで前のアカウントの保存したものも消すかは `forgetPreviousAccount` で決める。状態の変化は `session.subscribe` で受け取る | 使っていない。`AuthService` は同じ判断をする部品（`passkeyUnlockStorage`、`Nip46Service` の `loadSavedSession` / `clearSavedSession`）を使う（[eHagaki の `AuthService` との関係](../../docs/AUTH_ARCHITECTURE.md#ehagaki-の-authservice-との関係)）。使う例は `examples/minimal-login-client/src/loginClient.ts` |
