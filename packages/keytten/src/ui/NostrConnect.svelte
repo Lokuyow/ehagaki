@@ -10,10 +10,11 @@
         core: LoginSession;
         messages: Messages;
         relays: readonly string[];
+        onUseBunker: () => void;
         onFinish: (result: LoginResult) => void;
     }
 
-    let { core, messages, relays, onFinish }: Props = $props();
+    let { core, messages, relays, onUseBunker, onFinish }: Props = $props();
 
     /** The nostrconnect:// URI; it carries a one-time secret, so it is never logged. */
     let uri = $state<string | null>(null);
@@ -22,6 +23,12 @@
     let copied = $state(false);
     let copyFailed = $state(false);
     let left = false;
+    let bunkerLink: HTMLButtonElement;
+
+    /** Back from the bunker form, to the button that led there. */
+    export function focus(): void {
+        bunkerLink.focus();
+    }
 
     onMount(() => {
         void start();
@@ -71,7 +78,7 @@
     <p class="error" role="alert">{errorMessage(messages, error, "nip46")}</p>
     <button class="primary" type="button" onclick={start}>{messages.nostrConnectRetry}</button>
 {:else}
-    <p>{messages.nostrConnectIntro}</p>
+    <p role="status">{uri ? messages.nostrConnectScan : messages.nostrConnectPreparing}</p>
     <div class="code">
         {#if qr}
             <!-- Four units of white around the code, as readers need. -->
@@ -80,12 +87,8 @@
             </svg>
         {/if}
     </div>
-    <p class="status" role="status">{uri ? messages.nostrConnectWaiting : messages.nostrConnectPreparing}</p>
     {#if uri}
         <a class="primary" href={uri}>{messages.nostrConnectOpen}</a>
-        <button class="secondary" type="button" onclick={copy}>
-            {copied ? messages.nostrConnectCopied : messages.nostrConnectCopy}
-        </button>
         {#if copyFailed}
             <label class="field">
                 <span>{messages.nostrConnectCopyByHand}</span>
@@ -94,6 +97,14 @@
         {/if}
     {/if}
 {/if}
+<div class="links">
+    {#if uri}
+        <button class="link" type="button" data-copy onclick={copy}>
+            {copied ? messages.nostrConnectCopied : messages.nostrConnectCopy}
+        </button>
+    {/if}
+    <button bind:this={bunkerLink} class="link" type="button" data-way="bunker" onclick={onUseBunker}>{messages.bunkerWay}</button>
+</div>
 
 <style>
     .code {
@@ -101,7 +112,6 @@
         width: min(240px, 100%);
         aspect-ratio: 1;
         background: #fff;
-        border: 1px solid var(--line);
         border-radius: var(--radius);
         overflow: hidden;
     }
@@ -114,11 +124,5 @@
 
     path {
         fill: #111;
-    }
-
-    .status {
-        color: var(--text-soft);
-        font-size: 0.875rem;
-        text-align: center;
     }
 </style>

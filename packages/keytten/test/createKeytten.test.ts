@@ -301,7 +301,7 @@ describe("createKeytten", () => {
 
         const locked = create();
         void locked.open();
-        (await find("button.secondary")).click();
+        (await find("button.link")).click();
         await find(".notice");
         locked.close();
     });
@@ -354,6 +354,12 @@ describe("createKeytten", () => {
 
     it("explains a bunker URL that cannot be used", async () => {
         const keytten = create({ methods: ["nip46"] });
+        // The QR code comes first; without this it would connect to the public relays.
+        vi.spyOn(keytten.core, "startNostrConnect").mockResolvedValue({
+            uri: "nostrconnect://test?secret=once",
+            completion: new Promise<LoginResult>(() => {}),
+            cancel: async () => {},
+        });
         void keytten.open();
         (await find("[data-method=nip46]")).click();
         (await find("[data-way=bunker]")).click();

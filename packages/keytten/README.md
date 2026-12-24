@@ -96,7 +96,7 @@ const pubkey = await window.nostr.getPublicKey(); // ログインしていなけ
 }
 ```
 
-使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（アイコンと枠の強調）、`-accent-soft`（アイコンの背景）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。
+使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（文字リンクと枠の強調）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。
 
 CSP を使うページでは、次の指定が要ります。
 

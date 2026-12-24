@@ -174,6 +174,17 @@ test("an nsec that is not saved ends with the page", async ({ page }) => {
     const dialog = await openDialog(page);
     await dialog.locator("[data-method=nsec]").click();
     await setValue(dialog.locator("input[name=nsec]"), user.nsec);
+    await dialog.getByRole("button", { name: "入力した文字を表示" }).click();
+    await expect(dialog.locator("input[name=nsec]")).toHaveAttribute("type", "text");
+    await dialog.getByRole("button", { name: "入力した文字を表示" }).click();
+    await expect(dialog.locator("input[name=nsec]")).toHaveAttribute("type", "password");
+    // A key is longer than the field; it must end before the buttons in it.
+    await expect(dialog.locator("input[name=nsec]")).toHaveCSS("padding-right", "88px");
+    await dialog.getByRole("button", { name: "入力した秘密鍵を消す" }).click();
+    await expect(dialog.locator("input[name=nsec]")).toHaveValue("");
+    await expect(dialog.locator("input[name=nsec]")).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "入力した秘密鍵を消す" })).toHaveCount(0);
+    await setValue(dialog.locator("input[name=nsec]"), user.nsec);
     await dialog.locator("input[value=none]").check();
     await dialog.locator("button.primary").click();
     await expectSignedIn(page, user.pubkey, "nsec");
@@ -231,6 +242,11 @@ test("a bunker URL logs in, after the QR code was left", async ({ page }) => {
     await expect(dialog.locator("a.primary")).toBeVisible({ timeout: 15_000 });
     await dialog.locator("[data-way=bunker]").click();
     await expect(dialog.locator("input[name=bunker]")).toBeFocused();
+    // To the QR code and back; the focus stays on what switches them.
+    await dialog.locator("[data-way=code]").click();
+    await expect(dialog.locator("[data-way=bunker]")).toBeFocused();
+    await expect(dialog.getByRole("img")).toBeVisible({ timeout: 15_000 });
+    await dialog.locator("[data-way=bunker]").click();
     await setValue(dialog.locator("input[name=bunker]"), signer.bunkerUrl);
     await dialog.locator("button.primary").click();
     await expectSignedIn(page, user.pubkey, "nip46");

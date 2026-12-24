@@ -224,7 +224,6 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             // Closed while the dialog's code was loading.
             if (opened !== current) return;
             handle = mountDialog({
-                appName,
                 methods,
                 messages,
                 locale,

@@ -8,7 +8,6 @@
     import { afterPaint } from "./afterPaint";
     import type { LockedAccount } from "./dialogTypes";
     import { focusFirst } from "./focusFirst";
-    import Icon from "./Icon.svelte";
 
     interface Props {
         core: LoginSession;
@@ -57,11 +56,7 @@
 </script>
 
 <form class="form" novalidate onsubmit={submit}>
-    <div class="account">
-        <span class="tile"><Icon name={withPassword ? "lock" : "passkey"} /></span>
-        <span title={npub}>{shortNpub}</span>
-    </div>
-    <p>{withPassword ? messages.unlockPassword : messages.unlockPasskey}</p>
+    <p class="account" title={npub}>{shortNpub}</p>
 
     {#if withPassword}
         <!-- Tells a password manager which account the password belongs to. -->
@@ -86,33 +81,15 @@
     <button class="primary" type="submit" disabled={busy} aria-busy={busy}>
         {busy ? messages.working : withPassword ? messages.unlock : messages.unlockWithPasskey}
     </button>
-    <button class="secondary" type="button" disabled={busy} onclick={onUseAnotherMethod}>
-        {messages.useAnotherMethod}
-    </button>
+    <div class="links">
+        <button class="link" type="button" disabled={busy} onclick={onUseAnotherMethod}>{messages.useAnotherMethod}</button>
+    </div>
 </form>
 
 <style>
     .account {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        font-weight: 600;
+        color: var(--text-soft);
         overflow-wrap: anywhere;
-    }
-
-    .tile {
-        flex: none;
-        display: grid;
-        place-items: center;
-        width: 44px;
-        height: 44px;
-        color: var(--accent-text);
-        background: var(--accent-soft);
-        border-radius: var(--radius);
-    }
-
-    p {
-        margin: 0;
     }
 
     .username {

@@ -8,6 +8,7 @@
     import { errorMessage, format, type Messages } from "../i18n";
     import { afterPaint } from "./afterPaint";
     import { focusFirst } from "./focusFirst";
+    import Icon from "./Icon.svelte";
 
     interface Props {
         core: LoginSession;
@@ -27,6 +28,7 @@
     let error = $state<string | null>(null);
     let busy = $state(false);
     let left = false;
+    let nsecField: HTMLInputElement;
     onDestroy(() => { left = true; });
 
     let storage = $derived(chosen ?? (passkeySupported ? "passkey" : "encrypted"));
@@ -52,6 +54,13 @@
         if (!password) return "password_required";
         if (!isNip49PasswordLongEnough(password)) return "password_too_short";
         return password === passwordConfirm ? null : "password_mismatch";
+    }
+
+    function clear(): void {
+        nsec = "";
+        if (nsecError) error = null;
+        // The button goes away with the text.
+        nsecField.focus();
     }
 
     async function submit(event: SubmitEvent): Promise<void> {
@@ -81,21 +90,32 @@
 </script>
 
 <form class="form" novalidate onsubmit={submit}>
-    <label class="field">
-        <span>{messages.nsecLabel}</span>
+    <div class="field secret">
+        <!-- The dialog's title says what goes in here. -->
         <input
+            bind:this={nsecField}
             name="nsec"
             type={inputType}
+            placeholder="nsec1…"
             bind:value={nsec}
             autocomplete="off"
             autocapitalize="none"
             spellcheck="false"
+            aria-labelledby="title"
             aria-invalid={nsecError}
             aria-describedby={error ? "error" : undefined}
             readonly={busy}
             {@attach focusFirst}
         />
-    </label>
+        {#if nsec && !busy}
+            <button class="icon-button clear" type="button" aria-label={messages.clearSecret} onclick={clear}>
+                <Icon name="clear" />
+            </button>
+        {/if}
+        <button class="icon-button" type="button" aria-label={messages.showSecret} aria-pressed={showSecret} onclick={() => { showSecret = !showSecret; }}>
+            <Icon name={showSecret ? "eyeOff" : "eye"} />
+        </button>
+    </div>
 
     <fieldset disabled={busy}>
         <legend>{messages.storageLabel}</legend>
@@ -129,11 +149,6 @@
         </label>
     {/if}
 
-    <label class="show">
-        <input type="checkbox" bind:checked={showSecret} />
-        <span>{messages.showSecret}</span>
-    </label>
-
     <p class="error" id="error" role="alert">{error ? errorMessage(messages, error) : ""}</p>
 
     <button class="primary" type="submit" disabled={busy} aria-busy={busy}>
@@ -142,24 +157,56 @@
 </form>
 
 <style>
+    .secret {
+        position: relative;
+    }
+
+    /* `.field` too, to win over the shared field and button styles. */
+    .field.secret input {
+        padding-inline-end: 88px;
+    }
+
+    /* Edge adds its own button to show a password. */
+    .field.secret input::-ms-reveal {
+        display: none;
+    }
+
+    .field.secret button {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: 0;
+        /* Keeps the focus ring inside the field, off its border. */
+        outline-offset: -5px;
+    }
+
+    .field.secret .clear {
+        inset-inline-end: 40px;
+        --icon-size: 20px;
+    }
+
+    @media (hover: hover) {
+        /* A background would cover the field's border. */
+        .field.secret button:hover {
+            color: var(--text);
+            background: none;
+        }
+    }
+
     fieldset {
         display: grid;
-        gap: 2px;
         min-width: 0;
         margin: 0;
-        padding: 8px 12px;
-        border: 1px solid var(--line);
-        border-radius: var(--radius);
+        padding: 0;
+        border: 0;
     }
 
     legend {
-        padding: 0 4px;
+        padding: 0 0 4px;
         font-size: 0.875rem;
         font-weight: 600;
     }
 
-    .choice,
-    .show {
+    .choice {
         display: flex;
         align-items: flex-start;
         gap: 8px;
@@ -167,23 +214,12 @@
         cursor: pointer;
     }
 
-    .choice input,
-    .show input {
+    .choice input {
         flex: none;
         width: 18px;
         height: 18px;
         margin: 3px 0 0;
         accent-color: var(--accent);
-    }
-
-    .show {
-        justify-self: start;
-        padding: 0;
-        font-size: 0.875rem;
-    }
-
-    .show input {
-        margin-top: 1px;
     }
 
     small {
