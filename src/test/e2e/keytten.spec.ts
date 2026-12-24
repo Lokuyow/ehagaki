@@ -200,6 +200,17 @@ test("an nsec that is not saved ends with the page", async ({ page }) => {
     await expect(dialog.locator("input[name=nsec]")).toHaveAttribute("type", "password");
     // A key is longer than the field; it must end before the buttons in it.
     await expect(dialog.locator("input[name=nsec]")).toHaveCSS("padding-right", "88px");
+    // A background as tall as the field would cover its border; the header's buttons have one.
+    for (const name of ["入力した秘密鍵を消す", "入力した文字を表示"]) {
+        const button = dialog.getByRole("button", { name });
+        await button.hover();
+        await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    }
+    if (await page.evaluate(() => matchMedia("(hover: hover)").matches)) {
+        const close = dialog.locator("header .icon-button").last();
+        await close.hover();
+        await expect(close).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    }
     await dialog.getByRole("button", { name: "入力した秘密鍵を消す" }).click();
     await expect(dialog.locator("input[name=nsec]")).toHaveValue("");
     await expect(dialog.locator("input[name=nsec]")).toBeFocused();

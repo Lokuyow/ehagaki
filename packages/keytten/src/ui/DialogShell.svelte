@@ -232,7 +232,9 @@
     }
 
     @media (hover: hover) {
-        dialog :global(:is(.icon-button, .options button:not(:disabled)):hover) {
+        /* Not in one `:is()`: a form could not override the icon button, which would weigh as much as the list. */
+        dialog :global(.icon-button:hover),
+        dialog :global(.options button:not(:disabled):hover) {
             background: var(--surface-raised);
         }
 
