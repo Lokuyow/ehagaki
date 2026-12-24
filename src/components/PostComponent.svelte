@@ -2083,7 +2083,6 @@
     font-family: inherit;
     font-size: 1.25rem;
     line-height: var(--post-editor-line-height);
-    caret-color: var(--theme);
     outline: none;
     overflow-y: auto;
     overflow-x: hidden;
