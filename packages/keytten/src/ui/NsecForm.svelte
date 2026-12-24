@@ -9,6 +9,7 @@
     import { afterPaint } from "./afterPaint";
     import { focusFirst } from "./focusFirst";
     import Icon from "./Icon.svelte";
+    import { isNsecInput } from "./nsecInput";
 
     interface Props {
         core: LoginSession;
@@ -56,6 +57,10 @@
         return password === passwordConfirm ? null : "password_mismatch";
     }
 
+    function keepNsec(event: Event): void {
+        if (nsecField.value !== nsec && !isNsecInput(nsecField.value, event)) nsecField.value = nsec;
+    }
+
     function clear(): void {
         nsec = "";
         if (nsecError) error = null;
@@ -91,13 +96,15 @@
 
 <form class="form" novalidate onsubmit={submit}>
     <div class="field secret">
-        <!-- The dialog's title says what goes in here. -->
+        <!-- The dialog's title says what goes in here. `capture` puts the check ahead of `bind:value`. -->
         <input
             bind:this={nsecField}
             name="nsec"
             type={inputType}
             placeholder="nsec1…"
             bind:value={nsec}
+            oninputcapture={keepNsec}
+            onchange={keepNsec}
             autocomplete="off"
             autocapitalize="none"
             spellcheck="false"

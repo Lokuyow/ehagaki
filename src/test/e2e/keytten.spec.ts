@@ -168,6 +168,26 @@ test("an nsec protected by a passkey unlocks with it after a reload", async ({ p
     await logout(page);
 });
 
+test("a password filled into the nsec field does not replace the key, typing does", async ({ page }) => {
+    const user = createAccount();
+    await openPage(page);
+    const dialog = await openDialog(page);
+    await dialog.locator("[data-method=nsec]").click();
+    const nsec = dialog.locator("input[name=nsec]");
+    await nsec.pressSequentially("nse");
+    await expect(nsec).toHaveValue("nse");
+    await nsec.press("Backspace");
+    await expect(nsec).toHaveValue("ns");
+    await setValue(nsec, PASSWORD);
+    await expect(nsec).toHaveValue("ns");
+    await setValue(nsec, user.nsec);
+    await setValue(nsec, PASSWORD);
+    await expect(nsec).toHaveValue(user.nsec);
+    await nsec.press("ControlOrMeta+a");
+    await nsec.pressSequentially("abc");
+    await expect(nsec).toHaveValue("abc");
+});
+
 test("an nsec that is not saved ends with the page", async ({ page }) => {
     const user = createAccount();
     await openPage(page);
