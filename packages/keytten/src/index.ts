@@ -1,6 +1,7 @@
 export { createKeytten } from "./createKeytten";
 export type {
     Keytten,
+    KeyttenButtonPosition,
     KeyttenLocale,
     KeyttenMethod,
     KeyttenOptions,

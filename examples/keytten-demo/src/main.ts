@@ -1,5 +1,5 @@
 import { npubEncode } from "nostr-tools/nip19";
-import { createKeytten, type KeyttenLocale, type KeyttenTheme } from "keytten";
+import { createKeytten, type KeyttenButtonPosition, type KeyttenLocale, type KeyttenTheme } from "keytten";
 
 function element(id: string): HTMLElement {
     const found = document.getElementById(id);
@@ -18,6 +18,8 @@ const keytten = createKeytten({
     allowPlainStorage: query.has("plain"),
     windowNostr: query.has("window-nostr"),
     permissions: ["sign_event:1"],
+    // `?button` or `?button=top-left`
+    accountButton: query.has("button") && ((query.get("button") as KeyttenButtonPosition | "") || true),
     // `?name=…&picture=…` stands for what a client knows about the account.
     getProfile: query.has("name")
         ? () => ({ name: query.get("name") ?? undefined, picture: query.get("picture") ?? undefined })

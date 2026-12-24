@@ -377,6 +377,62 @@ test("the account screen switches the account and logs out @android-chrome", asy
     await reload(page, "signed-out");
 });
 
+test("the corner button opens the account, survives a reload and leaves with the logout @android-chrome", async ({ page }) => {
+    const user = createAccount();
+    await openPage(page, "?button&name=Kitten");
+    const button = page.locator("[data-keytten] button[data-position]");
+    await expect(button).toHaveCount(0);
+    const dialog = await openDialog(page);
+    await loginWithPassword(page, dialog, user.nsec);
+    await expectSignedIn(page, user.pubkey, "nsec");
+    await expect(button).toHaveAccessibleName("アカウント: Kitten");
+    const { width, height } = page.viewportSize()!;
+    const box = (await button.boundingBox())!;
+    expect(box).toMatchObject({ width: 44, height: 44 });
+    expect(height - box.y - box.height).toBeCloseTo(16, 0);
+    // A scrollbar may take some of the width.
+    expect(width - box.x - box.width).toBeGreaterThanOrEqual(15);
+
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog.locator("[data-switch]")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(button).toBeFocused();
+
+    await reload(page, "locked");
+    await expect(button).toHaveAccessibleName("ロック解除: Kitten");
+    await button.click();
+    await setValue(dialog.locator("input[name=password]"), PASSWORD);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, user.pubkey, "nsec");
+    await expect(button).toHaveAccessibleName("アカウント: Kitten");
+
+    await button.click();
+    await dialog.locator("[data-logout]").click();
+    await dialog.locator(".danger[data-logout]").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(button).toHaveCount(0);
+    expect(await savedKeys(page)).toEqual([]);
+    await reload(page, "signed-out");
+    await expect(button).toHaveCount(0);
+});
+
+test("the corner button goes where the page puts it", async ({ page }) => {
+    const user = createAccount();
+    await openPage(page, "?button=top-left");
+    await page.addStyleTag({ content: ":root { --keytten-button-offset: 40px } button { display: none !important }" });
+    await page.locator("#open").evaluate((element) => (element as HTMLElement).click());
+    const dialog = dialogOf(page);
+    await dialog.locator("[data-method=nsec]").click();
+    await setValue(dialog.locator("input[name=nsec]"), user.nsec);
+    await dialog.locator("input[value=none]").check();
+    await dialog.locator("button.primary").click();
+    const button = page.locator("[data-keytten] button[data-position]");
+    await expect(button).toBeVisible();
+    expect(await button.boundingBox()).toMatchObject({ x: 40, y: 40 });
+});
+
 test("a locked key can be removed without its password", async ({ page }) => {
     const user = createAccount();
     await openPage(page);

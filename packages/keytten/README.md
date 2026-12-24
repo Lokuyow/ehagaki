@@ -39,11 +39,13 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 </script>
 ```
 
+`data-account-button` を足すと、ログイン中に[隅のボタン](#隅にボタンを出す)も出ます。
+
 - 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。関数の `getProfile` と、`logger` は渡せません。
-- `methods`、`permissions`、`relays` は、カンマか空白で区切ります。`windowNostr` と `allowPlainStorage` は、属性を書けば有効です。
+- `methods`、`permissions`、`relays` は、カンマか空白で区切ります。`windowNostr` と `allowPlainStorage` は、属性を書けば有効です。`accountButton` は、属性だけか、`data-account-button="top-left"` のように場所を書きます。
 - `data-app-name` を省くと、ページのタイトルを使います。
 - `window.keytten` や `window.nostr` を使うスクリプトより前に置きます。`async` と `type="module"` は付けません。
-- すべての方式が 1 つのファイルに入るので、gzip で約 114 KB あります。バンドラーがあるなら、`import` のほうが最初の読み込みは軽くなります（画面や方式ごとの部品を、使うときに読むため）。
+- すべての方式が 1 つのファイルに入るので、gzip で約 115 KB あります。バンドラーがあるなら、`import` のほうが最初の読み込みは軽くなります（画面や方式ごとの部品を、使うときに読むため）。
 
 | メソッド | 動き |
 | --- | --- |
@@ -56,11 +58,20 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 | `destroy()` | 画面を閉じ、使うのをやめる。保存したログインは残る |
 | `session`、`core` | 今のセッションと、`keytten-core` のセッション管理 |
 
-ログイン中の表示と、`open()` や `openAccount()` を呼ぶボタンは、使う側が作ります。
+ログイン中の表示と、`open()` や `openAccount()` を呼ぶボタンは、使う側が作ります。アカウントの画面を開くボタンは、keytten に出させることもできます。
+
+### 隅にボタンを出す
+
+`accountButton: true` にすると、ログイン中とロック中に、ページの右下へ丸いボタンを出します。押すと `openAccount()` と同じ画面が開きます。サイトに手を入れなくても、ログアウトとアカウントの切り替えができます。
+
+- 場所は `"bottom-right"`、`"bottom-left"`、`"top-right"`、`"top-left"` から選べます。端からの距離は、CSS 変数の `--keytten-button-offset`（既定は `16px`）で変えます。端に付けるときも、`0` ではなく `0px` と単位を付けます（単位がないと、位置の指定がすべて無効になります）。
+- 前回のログインは、`restore()` を呼ばなくても自動で戻します。
+- ログアウト中は出しません。ログインの入口は、使う側が `open()` を呼ぶか、[`window.nostr`](#windownostr-として使う) の呼び出しで作ります。
+- ボタンを出すときに、画面の部品を先に読み込みます（gzip で約 18 KB）。読み込めなかったときは、間を空けて 3 回まで読み直します。一度失敗した `import` を読み直さないブラウザーでは、ページの読み込み直しが要ります。
 
 ### 名前と画像を出す
 
-アカウントの画面は、公開鍵を短い npub で出します。プロフィールの名前と画像も出すには、`getProfile` で渡します。keytten が自分でリレーへ取りに行くことはありません。
+アカウントの画面と隅のボタンは、公開鍵を短い npub で表します（ボタンでは読み上げ用の名前）。プロフィールの名前と画像も出すには、`getProfile` で渡します。keytten が自分でリレーへ取りに行くことはありません。
 
 ```ts
 createKeytten({
@@ -72,7 +83,7 @@ createKeytten({
 });
 ```
 
-画面を開くたびに呼びます。待っている間と、失敗したときや見つからないとき（`null`）は npub を出します。画像は `https:`、`data:image/`、`blob:` だけを使います。
+画面を開くたびと、隅のボタンのアカウントが変わったときに呼びます。待っている間と、失敗したときや見つからないとき（`null`）は npub を出します。画面を開いたときに見つかった名前と画像は、隅のボタンにも出します。プロフィールをまだ取りに行っている途中なら、`null` ではなく、届くまで待つ Promise を返してください。届きしだいボタンに出ます。画像は `https:`、`data:image/`、`blob:` だけを使います。
 
 ## オプション
 
@@ -87,7 +98,8 @@ createKeytten({
 | `locale` | ブラウザーの言語 | `"ja"` か `"en"` |
 | `theme` | `"auto"` | `"light"`、`"dark"`、OS に合わせる `"auto"` |
 | `allowPlainStorage` | `false` | nsec を暗号化せずに保存する選択肢も出す |
-| `getProfile` | なし | アカウントの画面に出す名前と画像を返す関数（[上の説明](#名前と画像を出す)） |
+| `accountButton` | `false` | アカウントの画面を開くボタンを、ページの隅に出す。`true` か場所の名前（[上の説明](#隅にボタンを出す)） |
+| `getProfile` | なし | アカウントの画面とボタンに出す名前と画像を返す関数（[上の説明](#名前と画像を出す)） |
 | `logger` | `console` | ログの出し先 |
 
 ## 秘密鍵の扱い
@@ -118,7 +130,15 @@ const pubkey = await window.nostr.getPublicKey(); // ログインしていなけ
 - 使えるのは `getPublicKey()` と `signEvent()` だけです。`nip04` と `nip44` は付けないので、あるかどうかで機能を分けられます。
 - ログインしていないときに呼ばれると、画面を出します。閉じられたら `not_logged_in` で失敗します。同時に何度呼ばれても、画面は 1 つです。ページを開いてすぐ呼ぶコードがあると、すぐ画面が出ます。
 - 本物の拡張機能は別に取っておき、「ブラウザー拡張機能」のログインで使います。あとから入る拡張機能も見つけます。ただし、`window.nostr` を定義し直す拡張機能からは奪い返さないので、そのときは拡張機能が直接答えます。すでに `window.nostr` があると入らない作りの拡張機能は、見つけられません。
-- **アカウントが変わっても、`window.nostr` を使うコードには伝わりません**（NIP-07 に通知がないため）。前の公開鍵を持ったまま、新しいアカウントで署名することがあります。`session.subscribe` で変化を受け取り、表示を直すか、ページを読み込み直してください。
+- **アカウントが変わっても、`window.nostr` を使うコードには伝わりません**（NIP-07 に通知がないため）。前の公開鍵を持ったまま、新しいアカウントで署名することがあります。`session.subscribe` で変化を受け取り、表示を直すか、ページを読み込み直してください。読み込み直すなら、次のように書けます。書きかけの内容は消え、パスワードやパスキーで守った鍵は、もう一度解除が要ります。保存しない秘密鍵のログインは終わります。
+
+  ```js
+  let last = "";
+  keytten.session.subscribe(({ pubkey }) => {
+    if (last && last !== pubkey) location.reload();
+    last = pubkey;
+  });
+  ```
 - **秘密鍵でログインしている間は、同じページのどのスクリプトも、確認なしで署名を頼めます。** 信頼できないスクリプトを読み込むページでは使わないでください。
 
 ## 見た目を変える
@@ -133,7 +153,7 @@ const pubkey = await window.nostr.getPublicKey(); // ログインしていなけ
 }
 ```
 
-使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（文字リンクと枠の強調）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。
+色と形に使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（文字リンクと枠の強調）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。隅のボタンの位置は `--keytten-button-offset` で変えます。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。
 
 CSP を使うページでは、次の指定が要ります。
 
@@ -157,4 +177,4 @@ CSP を使うページでは、次の指定が要ります。
 npm run dev:keytten-demo
 ```
 
-`http://localhost:5181/` で [デモ](../../examples/keytten-demo/) が開きます。`?theme=dark`、`?locale=en`、`?plain`、`?window-nostr`、`?name=…&picture=…`、`?relay=wss://…` を付けると設定を試せます。テストは `packages/keytten/test/` と `src/test/e2e/keytten.spec.ts` です。
+`http://localhost:5181/` で [デモ](../../examples/keytten-demo/) が開きます。`?theme=dark`、`?locale=en`、`?plain`、`?window-nostr`、`?button`、`?name=…&picture=…`、`?relay=wss://…` を付けると設定を試せます。テストは `packages/keytten/test/` と `src/test/e2e/keytten.spec.ts` です。
