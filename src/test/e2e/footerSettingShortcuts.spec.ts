@@ -14,6 +14,18 @@ async function enterApp(page: import("@playwright/test").Page) {
     await expect(start).toBeHidden();
 }
 
+/** 画像品質のショートカットはログイン中だけ出るので、それを操作するテストで使う。 */
+async function signInWithNip07(page: import("@playwright/test").Page) {
+    await page.addInitScript((pubkey) => {
+        localStorage.setItem("nostr-accounts", JSON.stringify([{ pubkeyHex: pubkey, type: "nip07", addedAt: 1 }]));
+        localStorage.setItem("nostr-active-account", pubkey);
+        (window as any).nostr = {
+            getPublicKey: async () => pubkey,
+            signEvent: async (event: any) => ({ ...event, id: "22".repeat(32), sig: "33".repeat(64) }),
+        };
+    }, "22".repeat(32));
+}
+
 async function expectQualityRadiosOnOneLine(
     group: import("@playwright/test").Locator,
     expectedLabels: string[],
@@ -82,7 +94,7 @@ for (const slots of [
     emptySlots,
     { left: "language", right: null },
     { left: null, right: "language" },
-    { left: "language", right: "image-quality" },
+    { left: "language", right: "video-quality" },
     { left: "quote-notification", right: "reply-notification" },
 ]) {
     test(`keeps explicit footer slots usable at the 360px standalone minimum: ${slots.left ?? "empty"}/${slots.right ?? "empty"}`, async ({ page }) => {
@@ -141,6 +153,24 @@ for (const slots of [
         }
     });
 }
+
+test("shows only login and settings by default while signed out at 360px", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 844 });
+    await enterApp(page);
+    const footer = page.locator(".footer-bar");
+    await expect(footer.locator(".login-btn")).toBeVisible();
+    await expect(footer.locator(".settings-btn")).toBeVisible();
+    await expect(footer.getByRole("button")).toHaveCount(2);
+    const geometry = await footer.evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        const login = element.querySelector(".login-btn")!.getBoundingClientRect();
+        const settings = element.querySelector(".settings-btn")!.getBoundingClientRect();
+        return { left: login.left - bounds.left, right: bounds.right - settings.right, height: bounds.height };
+    });
+    expect(geometry.height).toBe(66);
+    expect(geometry.left).toBeCloseTo(8, 0);
+    expect(geometry.right).toBeCloseTo(8, 0);
+});
 
 test("shows image quality, history, and notifications by default for a new user at 360px", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 844 });
@@ -401,6 +431,7 @@ test("keeps both quality pills and their popovers contained around history at 36
 
 test("keeps language direct and lets image quality be selected from its popover", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 844 });
+    await signInWithNip07(page);
     await page.addInitScript(() => {
         localStorage.setItem("footerSettingShortcuts", JSON.stringify({ version: 1, left: "language", right: "image-quality" }));
         localStorage.setItem("locale", "ja");
@@ -514,6 +545,7 @@ test("selects video quality directly and follows the canonical setting", async (
 });
 
 test("opens the quality popover from the keyboard and supports radio arrow navigation", async ({ page }) => {
+    await signInWithNip07(page);
     await page.addInitScript(() => {
         localStorage.setItem("footerSettingShortcuts", JSON.stringify({ version: 1, left: "image-quality", right: null }));
         localStorage.setItem("imageQualityLevel", "none");
@@ -799,6 +831,7 @@ test("shows natural localized FloatingMessages for both states of every boolean 
 
 test("updates boolean, theme, and quality presentation icons and compact labels", async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 844 });
+    await signInWithNip07(page);
     await page.addInitScript(() => {
         localStorage.setItem("footerSettingShortcuts", JSON.stringify({ version: 1, left: "media-free-placement", right: "theme-mode" }));
         localStorage.setItem("themeMode", "system");
@@ -905,9 +938,9 @@ test("SettingsDialog edits both slots, disables only a duplicate in the opposite
     const right = page.getByRole("combobox", { name: "右" });
     await left.selectOption("language");
     await expect(right.locator('option[value="language"]')).toHaveAttribute("disabled", "");
-    await right.selectOption("image-quality");
+    await right.selectOption("video-quality");
     await expect.poll(() => page.evaluate(() => localStorage.getItem("footerSettingShortcuts")))
-        .toBe('{"version":1,"left":"language","right":"image-quality"}');
+        .toBe('{"version":1,"left":"language","right":"video-quality"}');
     await page.locator(".settings-btn").click();
     await expect(page.locator(".footer-setting-shortcut-button")).toHaveCount(2);
     await expect(page.locator(".footer-setting-shortcut-button").first()).toHaveAttribute("aria-label", "言語: 日本語");
