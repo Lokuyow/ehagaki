@@ -70,6 +70,11 @@ login.session.subscribe((session) => {
   // Update the page from session.isAuthenticated and session.pubkey.
 });
 
+// For a signer app on the same phone, which cuts the page's connections while it is open.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") login.renewConnection();
+});
+
 const result = await login.loginWithNip07();
 if (result.ok) {
   const signer = await login.createAuthService().getEventSigner();
@@ -103,13 +108,13 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 | `passkeyUnlock`, `passkeyUnlockStorage`, `passkeyErrorDetail` | Protect a saved key with a passkey (WebAuthn PRF) |
 | `nip07AuthService`, `nip07Types` | `Nip07AuthService`, which waits for an extension, reads its public key and signs |
 | `nip46Service` | `Nip46Service` for `bunker://` and `nostrconnect://` |
-| `nip46/types`, `nip46/identity`, `nip46/permissions`, `nip46/constants`, `nip46/relayUrls`, `nip46/signerAdapter`, `nip46/clientKeyProtection` | Options, defaults and helpers for NIP-46 |
+| `nip46/types`, `nip46/constants`, `nip46/relayUrls`, `nip46/clientKeyProtection`, `nip46/sessionStorage` | Types, defaults and helpers for NIP-46, and the saved session |
 | `nip46ErrorMessages` | `Nip46Error`, whose `code` tells failures apart |
 | `nosskey/nosskeyService`, `nosskey/nosskeyErrors` | `createNosskeyService` and `NosskeyError` |
-| `relayUrl`, `loopbackHost`, `hex`, `keys` | Checks for relay URLs, hosts, hex values and keys |
+| `relayUrl`, `keys` | Checks for relay URLs and keys |
 | `logger` | `LoginLogger`, the type of a log destination. `console` fits |
 
-Every file of the package can be imported, but paths that are not in this table are internal and may change in any release.
+Only these modules can be imported. The other files in the package are internal.
 
 ## Names of saved data
 
@@ -125,9 +130,10 @@ Two clients on the same origin need different names.
 ## Good to know
 
 - The package has no text for the screen. Failures carry a code (`NosskeyError.code`, `Nip46Error.code`, or `error` in a login result), and your client words them.
-- After a failed NIP-46 login, `error` in the result is a message, not a code: one of `NIP46_ERROR_MESSAGES`, one that starts with `NIP46_RELAY_CONNECTION_FAILED_PREFIX`, or the remote signer's own text, which you should not show as it is.
+- When something was thrown, a failed login result also has it as `cause`. Use it for logs only: it can hold a remote signer's own text.
 - Logs hold phases, outcomes, counts and caught errors, never keys, tokens or the contents of requests. Pass `logger` to send them elsewhere.
 - The client key of a saved NIP-46 session is encrypted if you pass `clientKeyProtection` and the browser has IndexedDB and WebCrypto (https). Otherwise it is saved unencrypted.
+- A phone cuts a page's connections while another app is open. `renewConnection()` connects to the relays again and asks for the answer that came meanwhile. A relay that keeps NIP-46 events for a few minutes still has it; from any other relay it is lost, and the user has to approve again.
 - Relay URLs are always checked, and the check cannot be replaced.
 - `NostrAuthService` stops when the session changes while it waits for a signature.
 - The page's memory holds the key during an nsec login. It is not protected from other scripts in the same page.

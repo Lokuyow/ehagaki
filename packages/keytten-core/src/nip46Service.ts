@@ -150,6 +150,15 @@ export class Nip46Service {
         return await this.runtime.ensureConnection();
     }
 
+    /**
+     * Call it when the page comes back from the background, where a phone cuts
+     * its connections without a sign. It returns at once, asks the remote
+     * signer nothing and does nothing without a connection.
+     */
+    renewConnection(): void {
+        this.runtime?.renewConnection();
+    }
+
     async getSignerForSession(
         expectedPubkey: string,
     ): Promise<Nip46SignerAdapter | null> {

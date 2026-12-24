@@ -6,8 +6,9 @@ import { isLowerHex64 } from '../hex';
 import { Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import type { LoginLogger } from '../logger';
 import { BunkerSigner } from 'nostr-tools/nip46';
-import { SimplePool } from 'nostr-tools/pool';
+import type { SimplePool } from 'nostr-tools/pool';
 import { withTimeout, logNip46PhaseDuration } from './logging';
+import type { Nip46RelayPool } from './relayPool';
 
 export const NIP46_GET_PUBLIC_KEY_TIMEOUT_MS = 5000;
 export const NIP46_LIVE_IDENTITY_TIMEOUT_MS = 5000;
@@ -190,11 +191,12 @@ const NO_REQUEST_TIMEOUT = { timeout: 0 };
 export function createBunkerSigner(
     clientSecretKey: Uint8Array,
     pointer: { pubkey: string; relays: string[]; secret: string | null },
-    pool: SimplePool,
+    pool: Nip46RelayPool,
 ): { signer: BunkerSigner; authChallenge: LiveIdentityAuthChallenge } {
     const authChallenge = createLiveIdentityAuthChallenge();
     const signer = BunkerSigner.fromBunker(clientSecretKey, pointer, {
-        pool,
+        // BunkerSigner only subscribes and publishes.
+        pool: pool as unknown as SimplePool,
         onauth: authChallenge.reject,
         ...NO_REQUEST_TIMEOUT,
     });
@@ -206,7 +208,7 @@ export function createNostrConnectBunkerSigner(
     remoteSignerPubkey: string,
     relays: string[],
     sharedSecret: string,
-    pool: SimplePool,
+    pool: Nip46RelayPool,
 ): { signer: BunkerSigner; authChallenge: LiveIdentityAuthChallenge } {
     return createBunkerSigner(clientSecretKey, { pubkey: remoteSignerPubkey, relays, secret: sharedSecret }, pool);
 }

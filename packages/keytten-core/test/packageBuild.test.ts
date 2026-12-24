@@ -38,7 +38,13 @@ describe("publishable build", () => {
     it("points the same subpaths at the built files", () => {
         const manifest = JSON.parse(readFileSync(join(outDir, "package.json"), "utf8"));
         const source = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8"));
-        expect(manifest.exports).toEqual({ "./*": { types: "./*.d.ts", default: "./*.js" } });
+        expect(Object.keys(manifest.exports)).toEqual(Object.keys(source.exports));
+        expect(manifest.exports["./loginSession"]).toEqual({ types: "./loginSession.d.ts", default: "./loginSession.js" });
+        for (const target of Object.values<string | Record<string, string>>(manifest.exports)) {
+            for (const file of typeof target === "string" ? [target] : Object.values(target)) {
+                expect(existsSync(join(outDir, file)), file).toBe(true);
+            }
+        }
         expect(manifest.peerDependencies).toEqual(source.peerDependencies);
         expect(manifest.peerDependenciesMeta).toEqual(source.peerDependenciesMeta);
         expect(manifest.private).toBeUndefined();
@@ -47,6 +53,19 @@ describe("publishable build", () => {
         expect(manifest.homepage).toMatch(/\/packages\/keytten-core#readme$/);
         // Every link leaves the package, so none may be relative.
         expect(readFileSync(join(outDir, "README.md"), "utf8")).not.toMatch(/\]\((?!https:|#)/);
+    });
+
+    it("exports the modules that the READMEs list, and nothing else", () => {
+        const source = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8"));
+        const exported = Object.keys(source.exports).filter((subpath) => subpath !== "./package.json").sort();
+        for (const readme of ["README.md", "README.ja.md"]) {
+            // The table's rows that start with a module; one row can name several.
+            const listed = readFileSync(join(PACKAGE_ROOT, readme), "utf8").split(/\r?\n/)
+                .map((line) => /^\| ((?:`[\w/]+`(?:, |、)?)+) \|/.exec(line)?.[1] ?? "")
+                .flatMap((cell) => [...cell.matchAll(/`([\w/]+)`/g)].map(([, name]) => `./${name}`))
+                .filter((subpath) => existsSync(join(PACKAGE_ROOT, "src", `${subpath}.ts`)));
+            expect([...new Set(listed)].sort(), readme).toEqual(exported);
+        }
     });
 
     it("publishes only the built files", () => {

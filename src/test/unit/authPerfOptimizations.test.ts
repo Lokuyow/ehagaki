@@ -88,7 +88,7 @@ describe('auth performance optimizations (Step 2)', () => {
 
         vi.resetModules();
         const runtimeLoader = vi.fn();
-        vi.doMock('keytten-core/nip46/nip46Runtime', () => {
+        vi.doMock('../../../packages/keytten-core/src/nip46/nip46Runtime', () => {
             runtimeLoader();
             return { Nip46Runtime: class {} };
         });
@@ -110,7 +110,7 @@ describe('auth performance optimizations (Step 2)', () => {
 
             expect(runtimeLoader).not.toHaveBeenCalled();
         } finally {
-            vi.doUnmock('keytten-core/nip46/nip46Runtime');
+            vi.doUnmock('../../../packages/keytten-core/src/nip46/nip46Runtime');
             vi.resetModules();
         }
     });
@@ -122,7 +122,7 @@ describe('auth performance optimizations (Step 2)', () => {
             releaseImport = resolve;
         });
         const mockConnect = vi.fn();
-        vi.doMock('keytten-core/nip46/nip46Runtime', async () => {
+        vi.doMock('../../../packages/keytten-core/src/nip46/nip46Runtime', async () => {
             await gate;
             return {
                 Nip46Runtime: class {
@@ -144,7 +144,7 @@ describe('auth performance optimizations (Step 2)', () => {
             await expect(connecting).rejects.toThrow();
             expect(mockConnect).not.toHaveBeenCalled();
         } finally {
-            vi.doUnmock('keytten-core/nip46/nip46Runtime');
+            vi.doUnmock('../../../packages/keytten-core/src/nip46/nip46Runtime');
             vi.resetModules();
         }
     });

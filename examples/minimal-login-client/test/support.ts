@@ -2,6 +2,7 @@ import { vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19, type EventTemplate } from "nostr-tools";
 import { createInlineNip49Codec } from "keytten-core/nip49";
 import type { PasskeyUnlock, PasskeyUnlockRecord } from "keytten-core/passkeyUnlock";
+import { Nip46Error, NIP46_ERROR_MESSAGES } from "keytten-core/nip46ErrorMessages";
 import { Nip46Service } from "keytten-core/nip46Service";
 import { createLoginClient, type LoginClientOptions } from "../src/loginClient";
 import { LOGIN_STORAGE_KEYS } from "../src/session";
@@ -106,7 +107,7 @@ export function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
     const service = {
         storageKeys: LOGIN_STORAGE_KEYS,
         connect: vi.fn(async (url: string) => {
-            if (!url.startsWith("bunker://")) throw new Error("Invalid bunker URL");
+            if (!url.startsWith("bunker://")) throw new Nip46Error("invalid_bunker_url", NIP46_ERROR_MESSAGES.invalidBunkerUrl);
             if (holdBunker) await new Promise<void>((resolve) => { connectBunker = resolve; });
             live = true;
             return user.pubkey;
@@ -147,6 +148,7 @@ export function fakeNip46(user: { key: Uint8Array; pubkey: string }) {
             return session.userPubkey;
         }),
         bindSessionPersistence: vi.fn(),
+        renewConnection: vi.fn(),
         disconnect: vi.fn(async () => { live = false; }),
         getSignerForSession: vi.fn(async (pubkey: string) => (live && pubkey === user.pubkey ? signer : null)),
         setIdentityMismatchHandler: vi.fn((handler: typeof mismatch) => { mismatch = handler; }),

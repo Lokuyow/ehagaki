@@ -9,6 +9,7 @@ import {
     type NosskeyPort,
 } from "keytten-core/loginSession";
 import type { Nip07AuthService } from "keytten-core/nip07AuthService";
+import { Nip46Error } from "keytten-core/nip46ErrorMessages";
 import type { NosskeyService } from "keytten-core/nosskey/nosskeyService";
 import { createInlineNip49Codec, type Nip49Codec } from "keytten-core/nip49";
 import { createLoginStorageKeys, type LoginStorageKeys } from "keytten-core/storageKeys";
@@ -87,6 +88,7 @@ function fakeNip46(user: { key: Uint8Array; pubkey: string }, storageKeys: Login
         getSignerForSession: vi.fn(async (pubkey: string) => (live && pubkey === user.pubkey
             ? { signEvent: async (template: EventTemplate) => finalizeEvent(template, user.key) }
             : null)),
+        renewConnection: vi.fn(),
         setIdentityMismatchHandler: vi.fn(),
     };
     return { port: service as unknown as Nip46Port, calls: service };
@@ -476,6 +478,42 @@ describe("createLoginSession", () => {
         expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toMatch(/^ncryptsec1/);
     }, 30_000);
 
+    it("reports what a remote signer login fails with as a code, never as text", async () => {
+        const nip46 = fakeNip46(account());
+        const session = create(new MockStorage(), { nip46: nip46.port });
+
+        const known = new Nip46Error("relay_connection_failed", "Relay connection failed: wss://a.test: refused");
+        nip46.calls.connect.mockRejectedValueOnce(known);
+        const failed = await session.loginWithBunker("bunker://user");
+        expect(failed).toEqual({ ok: false, error: "relay_connection_failed", cause: known });
+
+        // nostr-tools throws a remote signer's refusal as its text, or as an Error with it.
+        for (const refusal of ["no, <b>thanks</b>", new Error("no, <b>thanks</b>")]) {
+            nip46.calls.connect.mockRejectedValueOnce(refusal);
+            await expect(session.loginWithBunker("bunker://user"))
+                .resolves.toEqual({ ok: false, error: "nip46_connection_failed", cause: refusal });
+        }
+
+        nip46.calls.startNostrConnect.mockRejectedValueOnce(new Nip46Error("nostrconnect_relay_required", "text"));
+        await expect(session.startNostrConnect([])).resolves.toMatchObject({ ok: false, error: "nostrconnect_relay_required" });
+        nip46.calls.startNostrConnect.mockResolvedValueOnce({
+            connectionUri: "nostrconnect://x",
+            ready: Promise.resolve(),
+            completion: Promise.reject(new Nip46Error("nostrconnect_timeout", "text")),
+            cancel: vi.fn(async () => {}),
+        });
+        const started = await session.startNostrConnect(["wss://relay.example/"]);
+        if ("ok" in started) throw new Error("nostrconnect did not start");
+        await expect(started.completion).resolves.toMatchObject({ ok: false, error: "nostrconnect_timeout" });
+    });
+
+    it("renews the connection of a remote signer, and does nothing without one", () => {
+        const nip46 = fakeNip46(account());
+        create(new MockStorage(), { nip46: nip46.port }).renewConnection();
+        expect(nip46.calls.renewConnection).toHaveBeenCalledOnce();
+        expect(() => create(new MockStorage()).renewConnection()).not.toThrow();
+    });
+
     it("fails a NIP-46 restore whose storage cannot be read, and keeps the record", async () => {
         const storage = new MockStorage();
         const user = account();
@@ -484,7 +522,7 @@ describe("createLoginSession", () => {
         nip46.calls.loadSavedSession.mockRejectedValueOnce(new Error("blocked"));
 
         const reloaded = create(storage, { nip46: nip46.port });
-        await expect(reloaded.restore()).resolves.toEqual({ status: "failed", error: "blocked" });
+        await expect(reloaded.restore()).resolves.toEqual({ status: "failed", error: "storage", cause: new Error("blocked") });
         expect(reloaded.readSaved()).toEqual({ method: "nip46", pubkey: user.pubkey });
     });
 

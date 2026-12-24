@@ -29,14 +29,13 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 
 | サブパス | 内容 |
 | --- | --- |
-| `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、NIP-07、bunker、nostrconnect、Nosskey）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、進行中のログインだけをやめる `cancelLogin`、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
+| `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、NIP-07、bunker、nostrconnect、Nosskey）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、進行中のログインだけをやめる `cancelLogin`、画面に戻ったときにリモートサイナーへつなぎ直す `renewConnection`、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
 | `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す。使わない方式は省略できる。Nosskey の署名者には、今のセッションが始めたときと違うもの（ログアウト、別の方式やアカウント、別の `nosskeySessionGeneration`）になると false になる `isActive` を渡す |
 | `secretKeySigner` | nsec で署名する既定の署名者 `createSecretKeySigner`（nostr-tools の `finalizeEvent`） |
 | `sessionSecretKey` | セッションのアカウントのものだけを返す nsec の読み出し `readSessionSecretKey` |
 | `sessionLiveness` | 処理の途中でセッションが変わっていないかの確認 |
 | `signedEventResult` | 署名者が返したイベントが、頼んだ内容とセッションの公開鍵に合っているかの検証 |
 | `keys` | nsec の形式の確認と、公開鍵（hex / npub / nprofile）の導出 |
-| `hex` | 64 文字の 16 進数の判定。小文字だけ（NIP-01 の id と公開鍵の形）の `isLowerHex64` と、大文字も許す `isHex64` |
 | `session` | パッケージが読む認証状態の型 `SessionAuthSnapshot` |
 | `authSessionSink` | ログインで決まったセッションを書き込む先の型 |
 | `storedSecretKey` | 保存した秘密鍵の読み出し結果と保存方式の型 |
@@ -52,20 +51,17 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `nosskey/nosskeyService` | Nosskey（nosskey.app のパスキー署名）の `createNosskeyService`。承認の iframe（`nosskey-iframe`。最初の要求のときに読み込む）を開き、公開鍵の読み取りと署名を1件ずつ順に頼む。承認の取り消し（`dismissApproval`）、署名結果の検証、エラーの分類をする。画面はもたず、表示の状態は `onStateChange` などのコールバックで知らせる |
 | `nosskey/nosskeyErrors` | Nosskey のエラー `NosskeyError` とエラーコード。`message` は `nosskey.<コード>` で、画面側の翻訳のキーに使える |
 | `relayUrl` | 外部の入力のリレー URL の検証と正規化、サービス終了した relay の一覧 |
-| `loopbackHost` | ホストがこの端末（`localhost` とそのサブドメイン、127.0.0.0/8、`::1`、127.0.0.0/8 の IPv4-mapped）かの判定 `isLoopbackHostname`。NIP-46 のリレーの決まりと、Nosskey の承認ページの確認が使う |
 | `nip46Service` | NIP-46（bunker:// と nostrconnect://）の入口 `Nip46Service` と、bunker:// の形の `BUNKER_REGEX`。プロトコルの処理（`nip46/nip46Runtime`）は最初の接続のときに読み込む。アプリ名などは `clientMetadata`、リモートサイナーに求める権限は `permissions`、保存するクライアント鍵の守り方は `clientKeyProtection` で渡す。ほかのモジュールのものは再エクスポートしないので、下の `nip46/` のサブパスから import する |
-| `nip46/types` | `Nip46ServiceOptions`、保存するセッションの `Nip46SessionData`、nostrconnect の途中の `Nip46PendingNostrConnectSession` などの型 |
-| `nip46/identity` | リモートサイナーに名乗る `Nip46ClientMetadata` の型 |
-| `nip46/permissions` | 権限を渡さないときに求める `NIP46_DEFAULT_PERMISSIONS`（公開鍵の読み取り `get_public_key` だけ）と、権限の一覧の確認 `readNip46Permissions` |
+| `nip46/types` | `Nip46ServiceOptions`、リモートサイナーに名乗る `Nip46ClientMetadata`、保存するセッションの `Nip46SessionData`、nostrconnect の途中の `Nip46PendingNostrConnectSession` などの型 |
 | `nip46/constants` | 待ち時間の値と、nostrconnect:// の URI に載せられる既定のリレー `NIP46_DEFAULT_NOSTRCONNECT_RELAYS`（`startNostrConnect` には、これか自分のリレーを渡す） |
 | `nip46/relayUrls` | nostrconnect のリレーの絞り込み `sanitizeNip46NostrConnectRelays` と、リモートサイナーが選んだリレーの確認 `normalizeSupportedNip46FinalRelay` |
-| `nip46/signerAdapter` | rx-nostr の署名者として使う `Nip46SignerAdapter`（`Nip46Service.getSigner()` が返す） |
 | `nip46/clientKeyProtection` | 保存するクライアント鍵の守り方 `createBrowserClientKeyProtection`（ブラウザの IndexedDB と WebCrypto）と `createDeviceBoundClientKeyProtection` |
+| `nip46/sessionStorage` | 保存したセッションの読み書きと削除。`Nip46Service` を作らずに消すときに使う（`clearNip46Session`、書き込み待ちを取り消す `cancelPendingNip46SessionWrites`） |
 | `nip46ErrorMessages` | NIP-46 の失敗 `Nip46Error`。`code`（`Nip46ErrorCode`。`invalid_bunker_url`、`nostrconnect_timeout`、`cancelled`、`relay_connection_failed` など）で見分ける。`message` は前と同じ英語の文で、多くは `NIP46_ERROR_MESSAGES` の定数（`timeout` は待っていた要求ごとの文）。翻訳するときは `code` で見分けられる（エラーを文字列でしか渡せない画面は、`NIP46_ERROR_MESSAGES` の文で見分けてもよい。eHagaki のログイン画面はそうしている）。リモートサイナー自身が返したエラーは、そのまま渡す |
 | `nostrAuthService` | セッションでの署名と NIP-98 の認可ヘッダー `NostrAuthService`。今のセッションと方式ごとの署名者の取得処理を `NostrAuthContext` として渡す。`signal` で中断でき、`expectedPubkey` で操作をアカウントに結び付ける |
 | `nip42` | NIP-42 AUTH に答える rx-nostr の `Authenticator` を作る `createNip42Authenticator` と、AUTH イベントが relay・challenge・公開鍵に結び付いているかの確認 `validateAuthEvent`（暗号署名の `id` / `sig` は確かめないので、別に検証する）。`waitForDemand` で、リレーが認証を求めるまで署名を待てる |
 
-`package.json` の `exports` は `./*` を `./src/*.ts` に対応させているので、`src/` のどのファイルも import できます。上の表にないもの（`nip46/nip46Runtime`、`nip46/relayTransport`、`nip46/sessionStorage` など）は、パッケージ内で使うための部品です。NIP-46 の構成は [NIP-46 の構成](../../docs/AUTH_ARCHITECTURE.md#nip-46-の構成) にあります。
+import できるのは、上の表のモジュールだけです（`package.json` の `exports` に並べたもの。`test/packageBuild.test.ts` が表と合っているかを確かめます）。ほかのファイル（`nip46/nip46Runtime`、`nip46/relayTransport` など）は、パッケージ内で使うための部品です。あとから足すのは簡単ですが、公開したあとに外すと使う側が壊れるので、要るものだけを並べます。NIP-46 の構成は [NIP-46 の構成](../../docs/AUTH_ARCHITECTURE.md#nip-46-の構成) にあります。
 
 eHagaki のログインの指揮役（複数のアカウント、アカウントのデータの削除、旧形式の移行、parentClient、npub を含む）は `src/lib/authService.ts` にあり、このパッケージには入っていません。どのクライアントでも要るセッション管理（方式の記録、復元、切り替えの後始末、ログアウト）は `loginSession` にあります（[足す層：セッション管理](../../docs/AUTH_ARCHITECTURE.md#足す層セッション管理)）。
 
@@ -73,7 +69,9 @@ eHagaki のログインの指揮役（複数のアカウント、アカウント
 
 パッケージは使う側の store を読まず、保存先の `Storage` も自分では選びません。必要なものは使う側が渡します。例外は、iframe の中かどうかと、ローカルネットワークへの接続の許可の判定（`nip46/relayUrls`）と、ブラウザの IndexedDB と WebCrypto を使う既定の `createBrowserClientKeyProtection` と、`Nip07AuthService` の既定の `Nip07Host` と、`createNosskeyService` の既定の `environment` と、ログを出す部品の既定のログの出力先（`console`）で、これらは `globalThis` から読みます。
 
-ログの出し先は、ログを出す部品のどれにも `logger`（`LoginLogger`。部品が使うメソッドだけでもよい）として渡せます。ログの文は英語か決まったコード（`nip46_session_write_failed` など）で、付けるのは段階、結果、件数、捕まえたエラーだけです。鍵、トークン、要求の本文は入れません。画面に出す文言はパッケージに持たず、エラーコード（`NosskeyError` の `nosskey.<コード>`、`Nip46Error` の `code` など）を使う側が翻訳します。`createLoginSession` の NIP-46 のログインに失敗したときだけ、結果の `error` はコードではなく文です（`NIP46_ERROR_MESSAGES` のどれか、`NIP46_RELAY_CONNECTION_FAILED_PREFIX` で始まる文、またはリモートサイナーが返した文。最後のものは、そのまま画面に出さないでください）。
+ログの出し先は、ログを出す部品のどれにも `logger`（`LoginLogger`。部品が使うメソッドだけでもよい）として渡せます。ログの文は英語か決まったコード（`nip46_session_write_failed` など）で、付けるのは段階、結果、件数、捕まえたエラーだけです。鍵、トークン、要求の本文は入れません。画面に出す文言はパッケージに持たず、エラーコード（`NosskeyError` の `nosskey.<コード>`、`Nip46Error` の `code` など）を使う側が翻訳します。`createLoginSession` の失敗の `error` は、どの方式でもコードです（NIP-46 では `Nip46Error` の `code` か、リモートサイナーが断ったときなどの `nip46_connection_failed`）。投げられたものがあれば `cause` に入ります。`cause` はログ用で、リモートサイナーが返した文を含むことがあるので、画面には出さないでください。
+
+スマートフォンは、ほかのアプリを開いている間にページの接続を切ります。ページが表示に戻ったとき（`visibilitychange`）に `createLoginSession` の `renewConnection()`（`Nip46Service` だけを使うなら、その `renewConnection()`）を呼ぶと、リレーにつなぎ直し、切れていた間に届いた返事を受け取ります。NIP-46 のイベントを数分残すリレーなら届き、残さないリレーでは失われるので、もう一度承認してもらいます。
 
 | モジュール | 渡すもの | eHagaki で渡している所 |
 | --- | --- | --- |
@@ -86,7 +84,7 @@ eHagaki のログインの指揮役（複数のアカウント、アカウント
 | `nosskey/nosskeyService` | `createNosskeyService(options)`：使えるかの判定（`isAvailable`。省略すると常に使える。既定のクライアントが iframe を作るときにだけ確かめるので、`createClient` を渡すならそちらで確かめる）、WebAuthn の環境（`environment`：安全なコンテキストか、`PublicKeyCredential`、`navigator.credentials`）、承認ページの URL（`iframeUrl`。省略すると `NOSSKEY_IFRAME_URL`。iframe はページのパスキーを使えるので、信頼できる Nosskey のオリジン（`https:`、開発中は localhost）だけを渡し、ユーザーが入力した URL は渡さない。既定のクライアントを使うとき、`https:` でないもの（localhost の `http:` を除く）と、ユーザー名やパスワードを含むものは `TypeError` で拒む）、表示とお知らせと状態の変化を受け取るコールバック（`onVisibilityChange`、`onNoticeChange`、`onStateChange`）、iframe のテーマ（`theme`。`"neutral-light"` か `"neutral-dark"`、または iframe を開くたびに呼ぶ関数。省略すると `"neutral-light"`）、ログの出力先（`logger`）。iframe を置く要素は `attach(element)` で渡す | `src/lib/appNosskeyService.svelte.ts`（テーマは `<html>` に `dark` クラスがあるかを関数で渡す。承認画面は `src/components/NosskeyApprovalLayer.svelte`） |
 | `passkeyUnlock` | `createPasskeyUnlock(env)` の `PasskeyUnlockEnvironment`：`navigator.credentials`、`crypto`、`PublicKeyCredential`、安全なコンテキストか、`rpId`（ページのホスト名）と `rpName`、鍵の導出に使う HKDF の `info`（`hkdfInfo`。必須。クライアントごとに決めて変えない） | `src/lib/appAuthService.ts`（`hkdfInfo` は `src/lib/appKeyProtectionNames.ts`） |
 | `nip49` | 暗号化と復号の `Nip49Codec`。`createInlineNip49Codec` は呼び出し元のスレッドで scrypt を動かす。Worker で動かす実装は使う側が用意する | `src/lib/appNip49Codec.ts`（Worker は `src/lib/nip49Worker.ts`） |
-| `nip46Service` | `new Nip46Service({ clientMetadata, permissions, clientKeyProtection, storageKeys, logger })`：リモートサイナーに名乗るアプリ名、URL、アイコンと、`connect` と nostrconnect:// の URI で求める権限（`get_public_key`、`sign_event:<kind>` など。省略すると `NIP46_DEFAULT_PERMISSIONS`。空の配列と、空白かカンマを含むものは `TypeError`。`get_public_key` を断られたときに kind 1 の署名で公開鍵を確かめるのは、`sign_event:1`（または kind を限らない `sign_event`）を求めたときだけ。求めた権限を承認の設定に使うリモートサイナーもあれば、見ないものもある）と、保存するクライアント鍵の守り方と、セッションを保存するキー（`createLoginStorageKeys`。必須）と、接続のログの出力先（省略すると `console`）。`bindSessionPersistence(storage, pubkey)` でセッションの保存先。保存したセッションの読み出しと削除は `loadSavedSession` / `clearSavedSession` でする（封をしたクライアント鍵は、このサービスの `clientKeyProtection` で開く） | `src/lib/appNip46Service.ts`（権限は、eHagaki が署名する kind の一覧 `src/lib/appNip46Permissions.ts`。`clientKeyProtection` は `nip46/clientKeyProtection` の `createBrowserClientKeyProtection` に、封の鍵を置く IndexedDB の名前と追加データ（`ClientKeyProtectionNames`。必須）を渡して作る。名前は `src/lib/appKeyProtectionNames.ts`。保存のキーは `src/lib/appLoginStorageKeys.ts`）。保存先は `src/lib/authRestoreUtils.ts` が渡す |
+| `nip46Service` | `new Nip46Service({ clientMetadata, permissions, clientKeyProtection, storageKeys, logger })`：リモートサイナーに名乗るアプリ名、URL、アイコンと、`connect` と nostrconnect:// の URI で求める権限（`get_public_key`、`sign_event:<kind>` など。省略すると `get_public_key` だけ。空の配列と、空白かカンマを含むものは `TypeError`。`get_public_key` を断られたときに kind 1 の署名で公開鍵を確かめるのは、`sign_event:1`（または kind を限らない `sign_event`）を求めたときだけ。求めた権限を承認の設定に使うリモートサイナーもあれば、見ないものもある）と、保存するクライアント鍵の守り方と、セッションを保存するキー（`createLoginStorageKeys`。必須）と、接続のログの出力先（省略すると `console`）。`bindSessionPersistence(storage, pubkey)` でセッションの保存先。保存したセッションの読み出しと削除は `loadSavedSession` / `clearSavedSession` でする（封をしたクライアント鍵は、このサービスの `clientKeyProtection` で開く） | `src/lib/appNip46Service.ts`（権限は、eHagaki が署名する kind の一覧 `src/lib/appNip46Permissions.ts`。`clientKeyProtection` は `nip46/clientKeyProtection` の `createBrowserClientKeyProtection` に、封の鍵を置く IndexedDB の名前と追加データ（`ClientKeyProtectionNames`。必須）を渡して作る。名前は `src/lib/appKeyProtectionNames.ts`。保存のキーは `src/lib/appLoginStorageKeys.ts`）。保存先は `src/lib/authRestoreUtils.ts` が渡す |
 
 リレー URL の検証（`relayUrl`）は差し替えられません。差し替えられると、使う側が検証を弱められるためです。
 

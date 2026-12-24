@@ -78,6 +78,11 @@ const client = createLoginClient({
     nosskey,
 });
 
+// The signer app may be on the same phone, which cuts this page's connections while it is open.
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") client.renewConnection();
+});
+
 function show(section: "login" | "unlock" | "account"): void {
     loginSection.hidden = section !== "login";
     unlockSection.hidden = section !== "unlock";

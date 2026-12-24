@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Nip46Service } from 'keytten-core/nip46Service';
-import { Nip46SignerAdapter } from 'keytten-core/nip46/signerAdapter';
+import { Nip46SignerAdapter } from '../src/nip46/signerAdapter';
 import {
     NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS,
     NIP46_INITIAL_RELAY_COLLECTION_WINDOW_MS,
@@ -8,7 +8,8 @@ import {
     NIP46_INITIAL_READINESS_RETRY_WINDOW_MS,
 } from 'keytten-core/nip46/constants';
 import { normalizeSupportedNip46FinalRelay, sanitizeNip46NostrConnectRelays } from 'keytten-core/nip46/relayUrls';
-import { NIP46_DEFAULT_PERMISSIONS } from 'keytten-core/nip46/permissions';
+import { NIP46_DEFAULT_PERMISSIONS } from '../src/nip46/permissions';
+import { Nip46RelayPool, NIP46_RELAY_RETRY_MS } from '../src/nip46/relayPool';
 import { Nip46Error } from 'keytten-core/nip46ErrorMessages';
 import { createDeviceBoundClientKeyProtection } from 'keytten-core/nip46/clientKeyProtection';
 import { DECOMMISSIONED_RELAYS } from 'keytten-core/relayUrl';
@@ -169,6 +170,35 @@ describe('Nip46SignerAdapter', () => {
         const call = mockBunkerSigner.signEvent.mock.calls[0][0];
         expect(call.tags).toEqual([]);
         expect(typeof call.created_at).toBe('number');
+    });
+
+    it('limitPendingRequests: その時点の要求だけを期限で終わらせ、呼び直すと数え直す', async () => {
+        vi.useFakeTimers();
+        const quiet = { debug: vi.fn(), error: vi.fn() };
+        adapter = new Nip46SignerAdapter(mockBunkerSigner, null, quiet);
+        const sign = () => {
+            mockBunkerSigner.signEvent.mockReturnValueOnce(new Promise(() => { }));
+            const settled = vi.fn();
+            adapter.signEvent({ kind: 1, content: '' }).then(settled, settled);
+            return settled;
+        };
+        const first = sign();
+        adapter.limitPendingRequests(1000);
+        await vi.advanceTimersByTimeAsync(900);
+        adapter.limitPendingRequests(1000);
+        const later = sign();
+        await vi.advanceTimersByTimeAsync(900);
+        expect(first).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(100);
+        expect(first).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'signer_closed' }));
+        expect(later).not.toHaveBeenCalled();
+
+        adapter.limitPendingRequests(1000);
+        adapter.cancelPendingRequests();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(later).toHaveBeenCalledOnce();
+        expect(vi.getTimerCount()).toBe(0);
+        vi.useRealTimers();
     });
 
     it('getPublicKey: BunkerSignerに委譲', async () => {
@@ -857,7 +887,7 @@ describe('Nip46Service', () => {
                     secret: null,
                 },
                 expect.objectContaining({
-                    pool: mockPool,
+                    pool: expect.any(Nip46RelayPool),
                 }),
             );
             expect(mockPool.destroy).not.toHaveBeenCalled();
@@ -2590,8 +2620,14 @@ describe('Nip46Service', () => {
                 'wss://relay.example.com',
             ]);
 
-            const handlers = await getPendingNostrConnectHandlers();
-            await handlers.onclose();
+            // Each new attempt loses its relays too.
+            vi.useFakeTimers();
+            await getPendingNostrConnectHandlers();
+            for (const wait of [...NIP46_RELAY_RETRY_MS, 0]) {
+                mockPool.subscribe.mock.lastCall![2].onclose([]);
+                await vi.advanceTimersByTimeAsync(wait);
+            }
+            expect(mockPool.subscribe).toHaveBeenCalledTimes(NIP46_RELAY_RETRY_MS.length + 1);
 
             await expect(pending.completion).rejects.toMatchObject({
                 code: 'nostrconnect_timeout',

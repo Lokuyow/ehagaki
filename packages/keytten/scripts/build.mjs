@@ -87,6 +87,7 @@ writePackageFiles(packageRoot, outDir, () => ({
     exports: {
         ".": { types: "./index.d.ts", default: "./index.js" },
         "./keytten.min.js": "./keytten.min.js",
+        "./package.json": "./package.json",
     },
     unpkg: "./keytten.min.js",
     jsdelivr: "./keytten.min.js",

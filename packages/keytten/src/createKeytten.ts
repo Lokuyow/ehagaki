@@ -452,6 +452,12 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         if (!core.session.value.isAuthenticated) await open();
     }
 
+    // A phone cuts the page's connections in the background, as when the user approves in a signer app on it.
+    const onVisibilityChange = (): void => {
+        if (document.visibilityState === "visible") core.renewConnection();
+    };
+    if (nip46) document.addEventListener("visibilitychange", onVisibilityChange);
+
     if (buttonPosition) {
         // A page that only creates this object would never get its button back after a reload.
         restore().catch((error: unknown) => { logger.error("the last login could not be restored", error); });
@@ -471,6 +477,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             close();
             destroyed = true;
             unsubscribe();
+            document.removeEventListener("visibilitychange", onVisibilityChange);
             clearTimeout(buttonRetry);
             button?.destroy();
             windowNostr?.uninstall();

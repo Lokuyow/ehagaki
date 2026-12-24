@@ -3,6 +3,8 @@ import type { Nip46ClientMetadata } from './identity';
 import type { LoginLogger } from '../logger';
 import type { LoginStorageKeys } from '../storageKeys';
 
+export type { Nip46ClientMetadata } from './identity';
+
 export interface Nip46PendingNostrConnectSession {
     connectionUri: string;
     ready: Promise<void>;
@@ -27,7 +29,7 @@ export interface Nip46ServiceOptions {
     /**
      * What to ask the remote signer for (`get_public_key`, `sign_event:<kind>`,
      * ...), in `connect` and the nostrconnect:// URI. Default:
-     * `NIP46_DEFAULT_PERMISSIONS` (the public key only). Signers that honour
+     * `get_public_key` only. Signers that honour
      * it use it for their approval settings; some ignore it. A bunker that
      * refuses `get_public_key` can still be used when `sign_event:1` (or a
      * bare `sign_event`) is asked for: the key is read from a kind 1

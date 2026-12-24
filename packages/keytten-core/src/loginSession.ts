@@ -5,6 +5,7 @@ import { derivePublicKeyFromNsec, derivePublicKeyHex, isValidNsec } from "./keys
 import { KeyStorage } from "./keyStorage";
 import type { LoginLogger } from "./logger";
 import type { Nip07AuthResult } from "./nip07Types";
+import { Nip46Error } from "./nip46ErrorMessages";
 import type { Nip46Service } from "./nip46Service";
 import {
     NIP49_ENCRYPT_LOG_N,
@@ -90,7 +91,12 @@ export function createStorageLoginSessionRecord(storage: Storage, key: string): 
     };
 }
 
-export type LoginFailure = { ok: false; error: string };
+/**
+ * `error` is a code for the client to word. `cause` is what was thrown, if
+ * anything was; it is for logs, not for the screen, since it can hold a remote
+ * signer's own text.
+ */
+export type LoginFailure = { ok: false; error: string; cause?: unknown };
 export type LoginResult = { ok: true; pubkey: string } | LoginFailure;
 
 /** What the last reload left: nothing, a session, or a saved key that waits to be unlocked. */
@@ -98,7 +104,8 @@ export type RestoreResult =
     | { status: "signed-out" }
     | { status: "restored"; pubkey: string }
     | { status: "locked"; pubkey: string; unlock: "password" | "passkey" }
-    | { status: "failed"; error: string }
+    /** `error` and `cause` as in `LoginFailure`. */
+    | { status: "failed"; error: string; cause?: unknown }
     /** A login or logout started before the restore finished; that one decides. */
     | { status: "cancelled" };
 
@@ -194,6 +201,7 @@ export type Nip46Port = Pick<
     | "bindSessionPersistence"
     | "disconnect"
     | "getSignerForSession"
+    | "renewConnection"
     | "setIdentityMismatchHandler"
     | "storageKeys"
 >;
@@ -263,9 +271,10 @@ export interface LoginSessionState {
 
 const SIGNED_OUT: SessionAuthSnapshot = { type: "none", isAuthenticated: false, pubkey: "" };
 
-function errorCode(error: unknown, fallback: string): string {
-    if (error instanceof NosskeyError) return error.code;
-    return error instanceof Error && error.message ? error.message : fallback;
+/** What a part threw, as a failure: the package's own errors have a code, and any other gets `fallback`. */
+function failure(thrown: unknown, fallback: string): { error: string; cause: unknown } {
+    const known = thrown instanceof NosskeyError || thrown instanceof Nip46Error;
+    return { error: known ? thrown.code : fallback, cause: thrown };
 }
 
 /** The nsec's key bytes, or null for a malformed nsec or a bad checksum. */
@@ -619,7 +628,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         try {
             pubkey = await nip46.connect(input.trim());
         } catch (error) {
-            return attemptId === attempt ? { ok: false, error: errorCode(error, "nip46_connection_failed") } : CANCELLED;
+            return attemptId === attempt ? { ok: false, ...failure(error, "nip46_connection_failed") } : CANCELLED;
         }
         if (attemptId !== attempt) return dropLateNip46Connection(pubkey);
         return finishNip46Login(pubkey);
@@ -638,7 +647,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         try {
             started = await nip46.startNostrConnect(relays);
         } catch (error) {
-            return attemptId === attempt ? { ok: false, error: errorCode(error, "nip46_connection_failed") } : CANCELLED;
+            return attemptId === attempt ? { ok: false, ...failure(error, "nip46_connection_failed") } : CANCELLED;
         }
         if (attemptId !== attempt) {
             await started.cancel();
@@ -656,7 +665,7 @@ export function createLoginSession(options: LoginSessionOptions) {
             },
             (error: unknown): LoginResult => {
                 stopWaiting();
-                return attemptId === attempt ? { ok: false, error: errorCode(error, "nip46_connection_failed") } : CANCELLED;
+                return attemptId === attempt ? { ok: false, ...failure(error, "nip46_connection_failed") } : CANCELLED;
             },
         );
         try {
@@ -665,7 +674,7 @@ export function createLoginSession(options: LoginSessionOptions) {
             stopWaiting();
             if (attemptId !== attempt) return CANCELLED;
             await waiting.cancel();
-            return { ok: false, error: errorCode(error, "nip46_connection_failed") };
+            return { ok: false, ...failure(error, "nip46_connection_failed") };
         }
         if (attemptId !== attempt) return CANCELLED;
         // A handle from a wait that another attempt already replaced cancels nothing.
@@ -697,7 +706,7 @@ export function createLoginSession(options: LoginSessionOptions) {
             // Opens the Nosskey approval in the iframe the page attached.
             pubkey = await nosskey.readPublicKey(() => attemptId === attempt);
         } catch (error) {
-            return attemptId === attempt ? { ok: false, error: errorCode(error, "nosskey_failed") } : CANCELLED;
+            return attemptId === attempt ? { ok: false, ...failure(error, "nosskey_failed") } : CANCELLED;
         } finally {
             if (nosskeyAttempt === attemptId) nosskeyAttempt = null;
         }
@@ -734,7 +743,7 @@ export function createLoginSession(options: LoginSessionOptions) {
             saved = await nip46.loadSavedSession(storage, pubkey);
         } catch (error) {
             // A blocked storage keeps the record, so a later reload can try again.
-            return isCurrent() ? { status: "failed", error: errorCode(error, "storage") } : { status: "cancelled" };
+            return isCurrent() ? { status: "failed", ...failure(error, "storage") } : { status: "cancelled" };
         }
         if (!isCurrent()) return { status: "cancelled" };
         if (!saved || saved.userPubkey !== pubkey) {
@@ -746,7 +755,7 @@ export function createLoginSession(options: LoginSessionOptions) {
             // identity in the background and withholds the signer until then.
             await nip46.restoreSessionInBackground(saved, { storage, pubkeyHex: pubkey });
         } catch (error) {
-            return isCurrent() ? { status: "failed", error: errorCode(error, "nip46_restore_failed") } : { status: "cancelled" };
+            return isCurrent() ? { status: "failed", ...failure(error, "nip46_restore_failed") } : { status: "cancelled" };
         }
         if (!isCurrent()) {
             dropLateNip46Connection(pubkey);
@@ -881,6 +890,17 @@ export function createLoginSession(options: LoginSessionOptions) {
         beginAttempt();
     }
 
+    /**
+     * Call it when the page comes back from the background (`visibilitychange`
+     * to visible). A phone cuts the page's connections there, as when the user
+     * approves in a signer app on the same device; this connects to the relays
+     * again and picks up an answer that came meanwhile, if a relay kept it.
+     * Only NIP-46 has connections; for any other login it does nothing.
+     */
+    function renewConnection(): void {
+        nip46?.renewConnection();
+    }
+
     /** A signer bound to the session's account; it refuses once the session changes. */
     function createAuthService(signal?: AbortSignal): NostrAuthService {
         return new NostrAuthService(authContext, { signal, expectedPubkey: current.pubkey });
@@ -902,6 +922,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         unlockWithPasskey,
         cancelLogin,
         logout,
+        renewConnection,
         createAuthService,
         /** The session record as last saved, without changing anything. */
         readSaved: readRecord,

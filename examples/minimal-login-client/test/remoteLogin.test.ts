@@ -31,7 +31,7 @@ describe("NIP-46 login", () => {
     it("reports a bunker URL the service refuses", async () => {
         const user = account();
         const client = createClient(new MemoryStorage(), { nip46: fakeNip46(user).service });
-        await expect(client.loginWithBunker("nsec1notabunker")).resolves.toEqual({ ok: false, error: "Invalid bunker URL" });
+        await expect(client.loginWithBunker("nsec1notabunker")).resolves.toMatchObject({ ok: false, error: "invalid_bunker_url" });
         expect(client.session.value.isAuthenticated).toBe(false);
     });
 

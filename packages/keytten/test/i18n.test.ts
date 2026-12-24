@@ -1,5 +1,5 @@
 import type { Nip07AuthError } from "keytten-core/nip07Types";
-import { NIP46_ERROR_MESSAGES } from "keytten-core/nip46ErrorMessages";
+import type { Nip46ErrorCode } from "keytten-core/nip46ErrorMessages";
 import type { Nip49ErrorCode } from "keytten-core/nip49";
 import type { PasskeyUnlockErrorCode } from "keytten-core/passkeyUnlock";
 import { describe, expect, it } from "vitest";
@@ -22,6 +22,28 @@ const CORE_CODES = Object.keys({
     passkey_prf_unavailable: true,
     passkey_failed: true,
 } satisfies Record<Nip07AuthError | Nip49ErrorCode | PasskeyUnlockErrorCode, true>);
+const NIP46_CODES = Object.keys({
+    invalid_bunker_url: true,
+    bunker_url_no_relays: true,
+    user_pubkey_unresolved: true,
+    nostrconnect_relay_required: true,
+    nostrconnect_timeout: true,
+    cancelled: true,
+    handshake_pool_unavailable: true,
+    relay_connection_failed: true,
+    final_relay_list_missing: true,
+    final_relay_list_invalid: true,
+    final_relay_no_usable: true,
+    final_local_relay_unreachable: true,
+    final_relay_verification_failed: true,
+    identity_invalid: true,
+    identity_mismatch: true,
+    auth_challenge: true,
+    client_key_invalid: true,
+    client_key_protection_unavailable: true,
+    signer_closed: true,
+    timeout: true,
+} satisfies Record<Nip46ErrorCode, true>);
 const SESSION_CODES = ["invalid_nsec", "password_too_short", "identity_mismatch", "nothing_to_unlock", "storage"];
 const DIALOG_CODES = ["nsec_required", "ncryptsec_unsupported", "password_required", "password_mismatch"];
 
@@ -34,18 +56,19 @@ describe.each(["ja", "en"] as const)("%s messages", (locale) => {
         expect(message).not.toMatch(/[{}]/);
     });
 
-    it.each(Object.entries(NIP46_ERROR_MESSAGES))("explain the NIP-46 failure %s", (_name, error) => {
-        const message = errorMessage(messages, error, "nip46");
+    it.each([...NIP46_CODES, "bunker_required", "nip46_connection_failed"])("explain the NIP-46 failure %s", (code) => {
+        const message = errorMessage(messages, code, "nip46");
         expect(message).not.toBe(messages.errorUnknown);
-        expect(message).not.toContain(error);
+        expect(message).not.toContain(code);
     });
 
     it("tell methods with the same code apart", () => {
-        expect(errorMessage(messages, "Relay connection failed: wss://a.test: refused", "nip46")).toBe(messages.errorRelayConnection);
-        expect(errorMessage(messages, "<b>from the signer</b>", "nip46")).toBe(messages.errorSigner);
+        expect(errorMessage(messages, "relay_connection_failed", "nip46")).toBe(messages.errorRelayConnection);
+        expect(errorMessage(messages, "nip46_connection_failed", "nip46")).toBe(messages.errorSigner);
         expect(errorMessage(messages, "identity_mismatch", "nosskey")).toBe(messages.errorNosskeyFailed);
         expect(errorMessage(messages, "identity_mismatch")).toBe(messages.errorStoredKey);
         expect(errorMessage(messages, "toString", "nosskey")).toBe(messages.errorUnknown);
+        expect(errorMessage(messages, "toString", "nip46")).toBe(messages.errorSigner);
     });
 
     it.each(["something_new", "toString", "__proto__"])("do not show the unknown code %s", (code) => {
