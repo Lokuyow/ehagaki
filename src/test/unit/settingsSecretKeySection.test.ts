@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import '../../i18n';
 import { locale, waitLocale } from 'svelte-i18n';
 import SettingsSecretKeySection from '../../components/settings/SettingsSecretKeySection.svelte';
 import type { SettingsSecretKeyStorage } from '../../lib/types';
 import type { SecretKeyStatus } from '../../lib/appSecretKeyUnlockController';
+import { fillLikePasswordManager } from '../passwordManagerFill';
 
 const PUBKEY = 'ab'.repeat(32);
 
@@ -287,10 +289,7 @@ describe('SettingsSecretKeySection', () => {
         setInputValue(nsec, 'nsec1typed');
         const fields = [...container.querySelectorAll<HTMLInputElement>('input[type=password]')];
         expect(fields).toHaveLength(3);
-        for (const field of fields) {
-            setInputValue(field, 'Xk7#pV2!mQ9$tL4z');
-            field.dispatchEvent(new Event('change', { bubbles: true }));
-        }
+        for (const field of fields) fillLikePasswordManager(field, 'Xk7#pV2!mQ9$tL4z');
 
         expect(nsec.value).toBe('nsec1typed');
         await submit(container);
@@ -298,6 +297,67 @@ describe('SettingsSecretKeySection', () => {
             storage: 'encrypted',
             password: 'Xk7#pV2!mQ9$tL4z',
             secretKey: 'nsec1typed',
+        });
+    });
+
+    describe('the current password with a password manager', () => {
+        const GENERATED = ['Xk7#pV2!mQ9$tL4z', 'b8$RfW1&nZ6*yC3q'];
+
+        async function openChangePassword() {
+            const { container, secretKeyStorage } = renderSection({ storage: 'encrypted', available: true });
+            await fireEvent.click(action('パスワードを変更する'));
+            const field = (id: string) => container.querySelector(`#${id}`) as HTMLInputElement;
+            return {
+                container,
+                secretKeyStorage,
+                current: field('secretKeyCurrentPassword'),
+                next: field('secretKeyNewPassword'),
+                confirm: field('secretKeyNewPasswordConfirm'),
+            };
+        }
+
+        it.each([
+            ['typed', setInputValue],
+            ['filled in from the password manager', fillLikePasswordManager],
+        ])('stays when it was %s and new passwords are generated', async (_, enter) => {
+            const { container, secretKeyStorage, current, next, confirm } = await openChangePassword();
+            enter(current, 'old password');
+            for (const generated of GENERATED) {
+                for (const input of [current, next, confirm]) {
+                    fillLikePasswordManager(input, generated);
+                    await tick();
+                }
+                expect([current, next, confirm].map((input) => input.value)).toEqual(['old password', generated, generated]);
+            }
+            await submit(container);
+            expect(secretKeyStorage.change).toHaveBeenCalledWith(PUBKEY, {
+                storage: 'encrypted',
+                password: GENERATED[1],
+                currentPassword: 'old password',
+            });
+        });
+
+        it('stays when the new-password fields are filled first', async () => {
+            const { current, next, confirm } = await openChangePassword();
+            setInputValue(current, 'old password');
+            for (const input of [next, confirm, current]) fillLikePasswordManager(input, GENERATED[0]);
+            await tick();
+            expect(current.value).toBe('old password');
+        });
+
+        it('is still filled in from the password manager, also over a wrong one and after the new one', async () => {
+            const { container, secretKeyStorage, current, next, confirm } = await openChangePassword();
+            setInputValue(current, 'wrong password');
+            for (const input of [next, confirm]) fillLikePasswordManager(input, GENERATED[0]);
+            fillLikePasswordManager(current, 'old password');
+            await tick();
+            expect(current.value).toBe('old password');
+            await submit(container);
+            expect(secretKeyStorage.change).toHaveBeenCalledWith(PUBKEY, {
+                storage: 'encrypted',
+                password: GENERATED[0],
+                currentPassword: 'old password',
+            });
         });
     });
 

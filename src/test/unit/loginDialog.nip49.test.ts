@@ -30,6 +30,7 @@ import LoginDialog from '../../components/LoginDialog.svelte';
 import { generateSecretKey } from 'nostr-tools';
 import { encrypt } from 'nostr-tools/nip49';
 import { DEFAULT_NIP46_CONNECTION_RELAY_CANDIDATES } from '../../lib/nip46ConnectUiUtils';
+import { fillLikePasswordManager } from '../passwordManagerFill';
 
 describe('LoginDialog: secret-key storage', () => {
     const validSecret = 'nsec1qy352euf40x77qfrg4ncn27dauqjx3t83x4ummcpydzk0zdtehhs80zqrl';
@@ -37,12 +38,6 @@ describe('LoginDialog: secret-key storage', () => {
     const setInputValue = (input: HTMLInputElement, value: string) => {
         input.value = value;
         input.dispatchEvent(new Event('input', { bubbles: true }));
-    };
-
-    /** Bitwarden's extension sends these events, in this order. */
-    const fillPassword = (input: HTMLInputElement, value: string) => {
-        setInputValue(input, value);
-        input.dispatchEvent(new Event('change', { bubbles: true }));
     };
 
     const defaultProps = {
@@ -139,7 +134,7 @@ describe('LoginDialog: secret-key storage', () => {
         await fireEvent.click(await screen.findByRole('radio', { name: 'パスワードで暗号化して保存' }));
         const fields = [...form.querySelectorAll<HTMLInputElement>('input[type=password]')];
         expect(fields).toHaveLength(3);
-        for (const field of fields) fillPassword(field, 'Xk7#pV2!mQ9$tL4z');
+        for (const field of fields) fillLikePasswordManager(field, 'Xk7#pV2!mQ9$tL4z');
         await tick();
 
         expect(secretInput.value).toBe(validSecret);
@@ -155,11 +150,11 @@ describe('LoginDialog: secret-key storage', () => {
         const { secretInput } = renderDialog();
         setInputValue(secretInput, validSecret);
         await fireEvent.click(await screen.findByRole('button', { name: '入力内容を消去' }));
-        fillPassword(secretInput, 'Xk7#pV2!mQ9$tL4z');
+        fillLikePasswordManager(secretInput, 'Xk7#pV2!mQ9$tL4z');
         await tick();
         expect(secretInput.value).toBe('');
 
-        fillPassword(secretInput, validSecret);
+        fillLikePasswordManager(secretInput, validSecret);
         await tick();
         expect(secretInput.value).toBe(validSecret);
         expect(await screen.findByRole('radio', { name: 'パスワードで暗号化して保存' })).toBeTruthy();

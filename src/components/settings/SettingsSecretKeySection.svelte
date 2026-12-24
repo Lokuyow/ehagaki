@@ -11,7 +11,7 @@
     import { splitPasskeyErrorDetail } from "keytten-core/passkeyErrorDetail";
     import { appendPasskeyErrorDetail } from "../../lib/passkeyErrorMessage";
     import { tryCopyToClipboard } from "../../lib/utils/clipboardUtils";
-    import { keepSecretKey } from "../../lib/utils/secretKeyInput";
+    import { isUserEdit, keepSecretKey } from "../../lib/utils/secretKeyInput";
     import type {
         SettingsSecretKeyStorage,
         SettingsSecretKeyStorageChange,
@@ -236,6 +236,8 @@
     let passwordConfirm = $state("");
     let showPassword = $state(false);
     let isSaving = $state(false);
+    /** What a password manager replaced in the current-password field; see `noteCurrentPassword`. */
+    let replacedPassword = "";
     let errorMessage = $state("");
     /** The message shown after the last change, if any. */
     let changedKey = $state<string | null>(null);
@@ -276,12 +278,33 @@
     // A password or key never outlives the form it was typed into.
     function resetForm(): void {
         currentPassword = "";
+        replacedPassword = "";
         secretKeyInput = "";
         password = "";
         passwordConfirm = "";
         showPassword = false;
         errorMessage = "";
         exportWithOtherPassword = false;
+    }
+
+    // A password manager may write a new password into the current-password
+    // field too. It also fills in the saved current password there, and the two
+    // look the same until the same value reaches the new-password field. Then the
+    // current password that was in the field comes back.
+    function noteCurrentPassword(event: Event): void {
+        const field = event.currentTarget as HTMLInputElement;
+        if (isUserEdit(event)) {
+            replacedPassword = "";
+        } else if (currentPassword && field.value !== currentPassword) {
+            if (field.value && field.value === password) field.value = currentPassword;
+            else replacedPassword = currentPassword;
+        }
+    }
+
+    function restoreCurrentPassword(event: Event): void {
+        const { value } = event.currentTarget as HTMLInputElement;
+        if (replacedPassword && value === currentPassword && !isUserEdit(event)) currentPassword = replacedPassword;
+        replacedPassword = "";
     }
 
     function clearExported(): void {
@@ -522,6 +545,7 @@
                                 spellcheck={false}
                                 disabled={isSaving}
                                 bind:value={currentPassword}
+                                oninputcapture={noteCurrentPassword}
                                 oninput={() => (errorMessage = "")}
                             />
                         </label>
@@ -555,6 +579,7 @@
                                 spellcheck={false}
                                 disabled={isSaving}
                                 bind:value={password}
+                                oninputcapture={restoreCurrentPassword}
                                 oninput={() => (errorMessage = "")}
                             />
                         </label>
