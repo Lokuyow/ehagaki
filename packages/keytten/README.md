@@ -2,7 +2,7 @@
 
 Nostr クライアントに組み込むログイン画面です。名前は「きってん」と読みます。ログインの処理は [`keytten-core`](../keytten-core/README.md) が受け持ち、このパッケージは画面と組み立てを足します。自分で画面を作るときは `keytten-core` だけを使えます。
 
-まだ npm に公開していません。公開用のビルドもまだなので、今は同じリポジトリの中から、Svelte のソースをそのまま使います。
+まだ npm に公開していません。`npm run build:keytten` が、公開用の形を `packages/keytten/dist/` に作ります。使う側に Svelte は要りません。
 
 ## 使い方
 
@@ -26,7 +26,24 @@ loginButton.onclick = async () => {
 const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], created_at });
 ```
 
-ページごとに 1 つ、ブラウザーで作ります。サーバー側の描画では呼べません。
+ページごとに 1 つ、ブラウザーで作ります。サーバー側の描画では呼べません（import するだけなら動きます）。
+
+### `<script>` 1 本で使う
+
+バンドラーを使わないページでは、ビルドで作る `keytten.min.js` を読み込みます。オプションは `data-*` 属性で渡し、できたものは `window.keytten` に入ります。前回のログインは自動で戻します。
+
+```html
+<script src="keytten.min.js" data-app-name="My Client" data-methods="nip07,nip46"></script>
+<script>
+  loginButton.onclick = () => window.keytten.open();
+</script>
+```
+
+- 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。`logger` は渡せません。
+- `methods`、`permissions`、`relays` は、カンマか空白で区切ります。`windowNostr` と `allowPlainStorage` は、属性を書けば有効です。
+- `data-app-name` を省くと、ページのタイトルを使います。
+- `window.keytten` や `window.nostr` を使うスクリプトより前に置きます。`async` と `type="module"` は付けません。
+- すべての方式が 1 つのファイルに入るので、gzip で約 114 KB あります。バンドラーがあるなら、`import` のほうが最初の読み込みは軽くなります（画面や方式ごとの部品を、使うときに読むため）。
 
 | メソッド | 動き |
 | --- | --- |
@@ -103,6 +120,10 @@ CSP を使うページでは、次の指定が要ります。
 - `style-src` に `'unsafe-inline'`（画面のスタイルを `<style>` で入れるため）
 - リモートサイナーを使うなら、`connect-src` に `wss:`（リレーは署名アプリの側が決めることもあるため）
 - Nosskey を使うなら、`frame-src` に `https://nosskey.app`
+
+## インストールで気をつけること
+
+`keytten` のほかに `keytten-core` もサイトの依存に直接書くと、サイトの `nip07-awaiter` が 1.1 より古い場合に npm が止まります。`keytten` だけを入れるか、`nip07-awaiter` を上げてください。
 
 ## 確かめていないこと
 

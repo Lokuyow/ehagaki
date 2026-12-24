@@ -141,7 +141,17 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
 - **Nosskey の承認**：ログイン画面とは別の `<dialog>` に置き、最初の要求で作って、そのあとはページに残す（`nosskey.ts`、`ui/NosskeyApproval.svelte`）。署名でも承認が要るのと、iframe を動かすと読み込み直されるため。
 - **`window.nostr` の提供**（`windowNostr.ts`。既定ではオフ）：公開鍵と署名だけに答え、ログインしていなければ画面を出す。`Nip07AuthService` は既定でブラウザーの `window.nostr` を待つので、そのままでは keytten が自分を拡張機能だと思って呼び続ける。本物の拡張機能を別に取っておき、`Nip07Host` と `waitNostrFn` で渡す。拡張機能が定義し直した `window.nostr` は奪い返さない。
 - **エラーの文言**：core は NIP-46 の失敗を英語の文で、Nosskey の失敗をコードで返し、コードは方式の間で重なる（`storage`、`identity_mismatch`）。そのため `i18n/index.ts` は方式ごとの対応表を持つ。リモートサイナーが返した文は、そのまま画面に出さない。
-- **今ある方式**：NIP-07、Nosskey、NIP-46（nostrconnect と bunker）、nsec（パスキー、NIP-49、保存しない。平文は許したときだけ）。残りは公開用のビルド。
+- **今ある方式**：NIP-07、Nosskey、NIP-46（nostrconnect と bunker）、nsec（パスキー、NIP-49、保存しない。平文は許したときだけ）。
+- **公開用のビルド**：`npm run build:keytten`（`packages/keytten/scripts/build.mjs`）が `dist/` に作る。バンドラー向けの ESM は Svelte と画面を含め、npm の依存は import のまま残す。`<script>` 向けの `keytten.min.js`（入口は `script.ts`）はすべてを 1 つに含めるので、含めた依存のライセンスを `THIRD_PARTY_LICENSES.md` に書き出す。型検査、出力先の扱い、`package.json` と README の書き出しは、`keytten-core` のビルドと共通（`scripts/packageBuild.mjs`）。公開は `keytten-core` が先。
+
+### 実際のサイトでの試用
+
+2026-12-24 に、`npm pack` した 2 つのパッケージで [nos-profile-arekore](https://github.com/TsukemonoGit/nos-profile-arekore)（SolidJS、Vite 6）のログインを手元で置き換えた。元は `@konemono/nostr-login` が `window.nostr` を用意し、サイトは `nip07-awaiter` で待って使う作り。
+
+- 変えたのは、初期化の 2 行（`createKeytten({ appName, windowNostr: true })`）だけ。`<script>` 版では、タグを 1 つ足して元の初期化を消した。公開鍵の取得、署名、閉じたときの失敗、再読み込み後のパスワードでの解除を、どちらの版も Chromium と Firefox で確かめた。ログインは nsec だけで、ほかの方式とリレーへの投稿は試していない。
+- 大きさ（gzip）：最初に読み込む JavaScript は、元が 252 KB、ESM 版が 95 KB（ログインなしなら 69 KB）。`<script>` 版は 69 KB と 114 KB。
+- **困った点**：サイトの `nip07-awaiter` が 0.3 で、`keytten-core` を直接の依存に入れると peer の版（1.1 以上）と衝突して npm が止まる。`keytten` だけを入れれば、npm が版を分けるので起きない。README に書いた。
+- **困った点**：サイトにログアウトの操作がないと、別のアカウントに切り替える手段がない。`window.nostr` だけで使うサイトには、アカウント表示（後の計画）が要る。
 
 ## 結論：`authService.ts` を移すか
 
@@ -272,5 +282,5 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - `authService.ts`（ログインの指揮役）は移さず、セッション管理だけを足すと決めた（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
 4. **検証（済み）**：~~eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。~~ [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) で、nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、NIP-46（bunker、nostrconnect）、Nosskey、Lite での投稿まで通した（[最小クライアントでの検証](#最小クライアントでの検証)）。nosskey.app は `http://localhost` からのログインは受け付けたが、署名はできなかった。
 5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。保存データに関わる 11、16、24 も、名前を引数で受け取る形にして済んだ。依存を減らす 20〜22、ログとテーマの 17〜19（#753）、署名者と方式ごとの部品の 7〜10（#754）、NIP-46 の 12〜15 も済んだ。23 は公開用のビルドを足して済んだ。[API の問題](#api-の問題)の残り（25）は別の PR で直す。
-6. **画面つきのパッケージ**：`keytten` を作っている（[画面つきのパッケージ](#画面つきのパッケージ)）。
+6. **画面つきのパッケージ（最初の版は済み）**：`keytten` を作り、公開用のビルドと[実際のサイトでの試用](#実際のサイトでの試用)まで済んだ（[画面つきのパッケージ](#画面つきのパッケージ)）。残りは、`window.nostr` の暗号化、アカウント表示、鍵の新規作成、npm への公開。
 7. **必要になったら**：NIP-55（Amber）などの方式を追加する。
