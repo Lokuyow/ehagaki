@@ -252,9 +252,15 @@ test.afterEach(async ({ page }, info) => {
     } : {}) }));
 });
 
+/** The panel slides up while it opens, so measure its place on the screen only after that. */
+async function openingSettled(page: Page) {
+    await page.locator('.post-history-dialog').evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
+}
+
 async function gotoHarness(page: Page) {
     await page.goto('post-history-dialog-playwright.html');
     await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
+    await openingSettled(page);
     return page.evaluate<HarnessState>(() => (window as HarnessWindow).__POST_HISTORY_HARNESS__ as HarnessState);
 }
 
@@ -316,6 +322,7 @@ async function expectContentWarningLayout(container: Locator): Promise<void> {
 async function gotoLayoutStabilityHarness(page: Page) {
     await page.goto('post-history-dialog-playwright.html?layout-stability=1');
     await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
+    await openingSettled(page);
     await expect(page.locator('.post-history-list li')).toHaveCount(50);
     await expect(page.locator('.post-history-auto-load-sentinel:not(.post-history-auto-load-newer-sentinel)'))
         .toHaveCount(1);
@@ -351,12 +358,14 @@ async function gateResponseRoute(
 async function gotoSparseHarness(page: Page) {
     await page.goto('post-history-dialog-playwright.html?sparse=1');
     await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
+    await openingSettled(page);
     return page.evaluate<HarnessState>(() => (window as HarnessWindow).__POST_HISTORY_HARNESS__ as HarnessState);
 }
 
 async function gotoSparseOldestHarness(page: Page) {
     await page.goto('post-history-dialog-playwright.html?sparse-oldest=1');
     await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
+    await openingSettled(page);
     return page.evaluate<HarnessState>(() => (window as HarnessWindow).__POST_HISTORY_HARNESS__ as HarnessState);
 }
 
@@ -368,6 +377,7 @@ async function gotoInfiniteScrollHarness(
         `post-history-dialog-playwright.html?infinite-scroll=1${options.longPreviews ? '&long-preview=1' : ''}`,
     );
     await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
+    await openingSettled(page);
     await expect(page.locator('.post-history-list li')).toHaveCount(50);
     if (options.fixContainerHeight !== false) {
         await page.locator('.post-history-container').evaluate((element) => {
