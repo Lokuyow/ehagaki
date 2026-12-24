@@ -580,6 +580,43 @@ describe("createKeytten", () => {
         expect(accountButton()?.getAttribute("aria-label")).toMatch(/^Account: npub1/);
     });
 
+    it("shows on the button what a later lookup finds, and keeps it when the next one finds nothing", async () => {
+        const answers = [null, { name: "Kitten" }, null];
+        const getProfile = vi.fn(() => answers.shift());
+        const keytten = create({ accountButton: true, getProfile });
+        await keytten.core.loginWithNsec(account().nsec, "none");
+        await vi.waitFor(() => expect(accountButton()?.getAttribute("aria-label")).toMatch(/^Account: npub1/), 10_000);
+        expect(getProfile).toHaveBeenCalledOnce();
+
+        let opened = keytten.openAccount();
+        await vi.waitFor(() => expect(accountButton()?.getAttribute("aria-label")).toBe("Account: Kitten"), 10_000);
+        keytten.close();
+        await opened;
+
+        opened = keytten.openAccount();
+        await vi.waitFor(() => expect(getProfile).toHaveBeenCalledTimes(3));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(accountButton()?.getAttribute("aria-label")).toBe("Account: Kitten");
+        keytten.close();
+        await opened;
+    });
+
+    it("loads the button's code again after a failure", async () => {
+        vi.doMock("../src/ui/mountAccountButton", () => { throw new Error("offline"); });
+        try {
+            const logger = { debug: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as NonNullable<KeyttenOptions["logger"]>;
+            const keytten = create({ accountButton: true, logger });
+            await keytten.core.loginWithNsec(account().nsec, "none");
+            await vi.waitFor(() => expect(logger.error).toHaveBeenCalledWith("the account button could not be shown", expect.any(Error)), 10_000);
+            expect(hosts()).toHaveLength(0);
+        } finally {
+            vi.doUnmock("../src/ui/mountAccountButton");
+        }
+        // By itself, without another login.
+        await vi.waitFor(() => expect(accountButton()).toBeDefined(), 10_000);
+        expect(hosts()).toHaveLength(1);
+    });
+
     it("shows a locked key on the button, until it is unlocked", async () => {
         const user = account();
         await create().core.loginWithNsec(user.nsec, "encrypted", PASSWORD);

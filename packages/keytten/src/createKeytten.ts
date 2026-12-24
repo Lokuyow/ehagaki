@@ -109,6 +109,8 @@ export interface Keytten {
 
 const METHODS: readonly KeyttenMethod[] = ["nip07", "nosskey", "nip46", "nsec"];
 const BUTTON_POSITIONS: readonly KeyttenButtonPosition[] = ["bottom-right", "bottom-left", "top-right", "top-left"];
+/** How long to wait before the button's code is loaded again, after each failure in turn. */
+const BUTTON_RETRY_MS: readonly number[] = [2_000, 10_000, 60_000];
 
 /** An `openAccount` that has not ended yet. */
 interface AccountCall {
@@ -204,6 +206,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     let account: AccountCall | null = null;
     let button: AccountButtonHandle | null = null;
     let buttonRequested = false;
+    let buttonFailures = 0;
+    let buttonRetry: ReturnType<typeof setTimeout> | undefined;
 
     const unsubscribe = core.session.subscribe(() => {
         // Any login or logout, also one through `core`, ends the wait for an unlock.
@@ -321,13 +325,16 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         const { mountAccount } = await import("./ui/mountAccount");
         const session = core.session.value;
         if (current.closed || !session.isAuthenticated) return false;
+        const profile = loadProfile(options.getProfile, session.pubkey, logger);
+        // The page may know more by now than when the button asked.
+        void profile.then((found) => { button?.showProfile(session.pubkey, found); });
         return new Promise((resolve) => {
             const handle = mountAccount(theme, {
                 messages,
                 locale,
                 method: session.type as KeyttenMethod,
                 pubkey: session.pubkey,
-                profile: loadProfile(options.getProfile, session.pubkey, logger),
+                profile,
                 losesKey: session.type === "nsec",
                 onLogout: logout,
                 onUseAnotherAccount: () => finish(true),
@@ -371,8 +378,19 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         });
     }
 
+    /** After a failed load: tries again in a while, or at the next login if that comes first. */
+    function retryButton(): void {
+        buttonRequested = false;
+        clearTimeout(buttonRetry);
+        const wait = BUTTON_RETRY_MS[buttonFailures++];
+        if (wait !== undefined && !destroyed) buttonRetry = setTimeout(updateButton, wait);
+    }
+
     async function mountButton(position: KeyttenButtonPosition): Promise<void> {
-        const { mountAccountButton } = await import("./ui/mountAccountButton");
+        const { mountAccountButton } = await import("./ui/mountAccountButton").catch((error: unknown) => {
+            retryButton();
+            throw error;
+        });
         // A script in the page's head gets here before there is a body.
         if (!document.body) {
             await new Promise((resolve) => { document.addEventListener("DOMContentLoaded", resolve, { once: true }); });
@@ -453,6 +471,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             close();
             destroyed = true;
             unsubscribe();
+            clearTimeout(buttonRetry);
             button?.destroy();
             windowNostr?.uninstall();
             nosskey?.destroy();

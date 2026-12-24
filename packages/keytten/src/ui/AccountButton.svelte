@@ -30,11 +30,14 @@
         if (!changed) return;
         profile = {};
         if (next) {
-            void loadProfile(next.pubkey).then((found) => {
-                // An answer for an account that has left in the meantime is dropped.
-                if (account?.pubkey === next.pubkey) profile = found;
-            });
+            void loadProfile(next.pubkey).then((found) => { showProfile(next.pubkey, found); });
         }
+    }
+
+    /** Shows what was found about the account; nothing found leaves what is there. */
+    export function showProfile(pubkey: string, found: KeyttenProfile): void {
+        // An answer for an account that has left in the meantime is dropped.
+        if (account?.pubkey === pubkey && (found.name || found.picture)) profile = found;
     }
 </script>
 
