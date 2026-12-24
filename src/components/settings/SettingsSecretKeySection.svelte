@@ -11,6 +11,7 @@
     import { splitPasskeyErrorDetail } from "keytten-core/passkeyErrorDetail";
     import { appendPasskeyErrorDetail } from "../../lib/passkeyErrorMessage";
     import { tryCopyToClipboard } from "../../lib/utils/clipboardUtils";
+    import { keepSecretKey } from "../../lib/utils/secretKeyInput";
     import type {
         SettingsSecretKeyStorage,
         SettingsSecretKeyStorageChange,
@@ -492,6 +493,8 @@
                                 spellcheck={false}
                                 disabled={isSaving}
                                 bind:value={secretKeyInput}
+                                oninputcapture={(event) => keepSecretKey(event, secretKeyInput)}
+                                onchange={(event) => keepSecretKey(event, secretKeyInput)}
                                 oninput={() => (errorMessage = "")}
                             />
                         </label>

@@ -280,6 +280,27 @@ describe('SettingsSecretKeySection', () => {
         expect((await screen.findByRole('alert')).textContent).toBe('このアカウントの秘密鍵ではありません');
     });
 
+    it('keeps the nsec typed again when a password manager fills every password field', async () => {
+        const { container, secretKeyStorage } = renderSection({ storage: 'none', available: true });
+        await fireEvent.click(action('パスワードで保護する'));
+        const nsec = container.querySelector('#secretKeyNsec') as HTMLInputElement;
+        setInputValue(nsec, 'nsec1typed');
+        const fields = [...container.querySelectorAll<HTMLInputElement>('input[type=password]')];
+        expect(fields).toHaveLength(3);
+        for (const field of fields) {
+            setInputValue(field, 'Xk7#pV2!mQ9$tL4z');
+            field.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        expect(nsec.value).toBe('nsec1typed');
+        await submit(container);
+        expect(secretKeyStorage.change).toHaveBeenCalledWith(PUBKEY, {
+            storage: 'encrypted',
+            password: 'Xk7#pV2!mQ9$tL4z',
+            secretKey: 'nsec1typed',
+        });
+    });
+
     it('offers no action while the key is not in memory', () => {
         renderSection({ storage: 'encrypted', available: false });
         expect(screen.getByText('秘密鍵のロックを解除してから変更してください')).toBeTruthy();

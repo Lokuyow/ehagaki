@@ -93,6 +93,24 @@ async function expectNoHorizontalOverflow(locator: Locator) {
     expect(overflow).toBeLessThanOrEqual(1);
 }
 
+test('a password filled into the key field does not replace the key, typing does', async ({ page }) => {
+    const user = createAccount();
+    await setup(page);
+    await page.locator('.login-btn').click();
+    const input = page.locator('.login-dialog #secretKey');
+    await input.pressSequentially('nse');
+    await input.press('Backspace');
+    await expect(input).toHaveValue('ns');
+    await setValue(input, PASSWORD);
+    await expect(input).toHaveValue('ns');
+    await setValue(input, user.nsec);
+    await setValue(input, PASSWORD);
+    await expect(input).toHaveValue(user.nsec);
+    await input.press('ControlOrMeta+a');
+    await input.pressSequentially('abc');
+    await expect(input).toHaveValue('abc');
+});
+
 test('an encrypted key asks for the password after a reload at 360px', async ({ page }) => {
     const user = createAccount();
     await setup(page, undefined, [createProfile(user, LONG_NAME)]);

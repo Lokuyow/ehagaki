@@ -19,6 +19,7 @@
     import type { SecretKeyStorageMode } from "keytten-core/storedSecretKey";
     import type { SecretKeyLoginOptions } from "../../lib/appAuthLoginController";
     import { preventKeyboardFocusChange } from "../../lib/utils/keyboardFocusUtils";
+    import { keepSecretKey } from "../../lib/utils/secretKeyInput";
     import { splitPasskeyErrorDetail } from "keytten-core/passkeyErrorDetail";
     import { appendPasskeyErrorDetail } from "../../lib/passkeyErrorMessage";
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
@@ -100,6 +101,11 @@
             showPassword = false;
         },
     );
+
+    // The public-key field has no password fields beside it.
+    function keepKey(event: Event): void {
+        if (!publicKeyOnly) keepSecretKey(event, secretKey);
+    }
 
     // A password never outlives the key it was typed for.
     function clearPasswords(): void {
@@ -327,6 +333,8 @@
                     title={publicKeyOnly
                         ? $_("loginDialog.hint_input_public_key")
                         : $_("loginDialog.hint_input_secret")}
+                    oninputcapture={keepKey}
+                    onchange={keepKey}
                     oninput={() => {
                         secretKeyErrorMessage = "";
                         inputEl?.setCustomValidity("");

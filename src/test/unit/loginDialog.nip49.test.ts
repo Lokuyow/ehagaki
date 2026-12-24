@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import '../../i18n';
+import { tick } from 'svelte';
 import { locale, waitLocale } from 'svelte-i18n';
 
 vi.mock('../../lib/hooks/useDialogHistory.svelte', () => ({
@@ -36,6 +37,12 @@ describe('LoginDialog: secret-key storage', () => {
     const setInputValue = (input: HTMLInputElement, value: string) => {
         input.value = value;
         input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    /** Bitwarden's extension sends these events, in this order. */
+    const fillPassword = (input: HTMLInputElement, value: string) => {
+        setInputValue(input, value);
+        input.dispatchEvent(new Event('change', { bubbles: true }));
     };
 
     const defaultProps = {
@@ -124,6 +131,38 @@ describe('LoginDialog: secret-key storage', () => {
         setInputValue(confirm, 'correct horse');
         await fireEvent.submit(form);
         expect(onSave).toHaveBeenCalledWith({ storage: 'encrypted', password: 'correct horse' });
+    });
+
+    it('keeps the key when a password manager fills a new password into every password field', async () => {
+        const { onSave, secretInput, form } = renderDialog();
+        setInputValue(secretInput, validSecret);
+        await fireEvent.click(await screen.findByRole('radio', { name: 'パスワードで暗号化して保存' }));
+        const fields = [...form.querySelectorAll<HTMLInputElement>('input[type=password]')];
+        expect(fields).toHaveLength(3);
+        for (const field of fields) fillPassword(field, 'Xk7#pV2!mQ9$tL4z');
+        await tick();
+
+        expect(secretInput.value).toBe(validSecret);
+        expect(secretInput.type).toBe('password');
+        expect(document.documentElement.outerHTML).not.toContain(validSecret);
+        // The password fields stay only while the field holds a key.
+        expect(screen.getByPlaceholderText('パスワード（確認）')).toBeTruthy();
+        await fireEvent.submit(form);
+        expect(onSave).toHaveBeenCalledWith({ storage: 'encrypted', password: 'Xk7#pV2!mQ9$tL4z' });
+    });
+
+    it('does not bring a cleared key back, and takes a key filled in by a password manager', async () => {
+        const { secretInput } = renderDialog();
+        setInputValue(secretInput, validSecret);
+        await fireEvent.click(await screen.findByRole('button', { name: '入力内容を消去' }));
+        fillPassword(secretInput, 'Xk7#pV2!mQ9$tL4z');
+        await tick();
+        expect(secretInput.value).toBe('');
+
+        fillPassword(secretInput, validSecret);
+        await tick();
+        expect(secretInput.value).toBe(validSecret);
+        expect(await screen.findByRole('radio', { name: 'パスワードで暗号化して保存' })).toBeTruthy();
     });
 
     it('accepts an ncryptsec with its password and keeps it encrypted by default', async () => {
