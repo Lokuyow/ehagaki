@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const REPOSITORY_URL = "https://github.com/Lokuyow/ehagaki";
+export const REPOSITORY_URL = "https://github.com/Lokuyow/ehagaki";
 
 /** Every module under the folder, as TypeScript roots. */
 export function listTypeScriptFiles(sourceRoot) {

@@ -98,6 +98,14 @@ describe("publishable build", () => {
         expect(messages).toEqual([]);
     }, 60_000);
 
+    it("reads the same in a page of any encoding, and names its license", () => {
+        const code = readFileSync(join(outDir, "keytten.min.js"));
+        expect(code.every((byte) => byte < 0x80)).toBe(true);
+        expect(code.toString()).toMatch(/^\/\*! keytten \| MIT License /);
+        // Still the same text: \u30ed\u30b0\u30a4\u30f3 is the Japanese title.
+        expect(code.toString()).toContain("\\u30ed\\u30b0\\u30a4\\u30f3");
+    });
+
     it("runs from one script tag, once, with the options in its attributes", async () => {
         const page = window as Window & { keytten?: Keytten; nostr?: unknown };
         const tag = document.createElement("script");
@@ -106,6 +114,10 @@ describe("publishable build", () => {
         // jsdom has neither of these.
         vi.stubGlobal("isSecureContext", true);
         HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.open = true; };
+        // An element with this id is `window.keytten` until something is assigned there.
+        const element = document.createElement("div");
+        element.id = "keytten";
+        document.body.append(element);
         const run = new Function(readFileSync(join(outDir, "keytten.min.js"), "utf8"));
         try {
             run();
@@ -129,6 +141,7 @@ describe("publishable build", () => {
             expect("nostr" in page).toBe(false);
         } finally {
             currentScript.mockRestore();
+            element.remove();
             vi.unstubAllGlobals();
             delete page.keytten;
         }
