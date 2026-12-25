@@ -107,3 +107,11 @@ export function errorMessage(messages: Messages, code: string, method?: KeyttenM
     const key = Object.hasOwn(table, code) ? table[code] : fallback;
     return format(messages[key], { min: NIP49_MIN_PASSWORD_LENGTH });
 }
+
+/** What to show when an account that is kept here could not be brought back. */
+export function switchErrorMessage(messages: Messages, code: string, method: KeyttenMethod): string {
+    if (code === "identity_mismatch" && method === "nip07") return messages.errorSwitchNip07;
+    if (code === "identity_mismatch" && method === "nosskey") return messages.errorSwitchNosskey;
+    if (code === "account_not_found" || code === "nip46_session_missing") return messages.errorSwitchMissing;
+    return errorMessage(messages, code, method);
+}

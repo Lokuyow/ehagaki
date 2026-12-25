@@ -2,42 +2,66 @@
 
 <script lang="ts">
     import { onMount } from "svelte";
+    import type { LoginAccount } from "keytten-core/loginSession";
     import type { KeyttenMethod } from "../createKeytten";
     import { errorMessage } from "../i18n";
+    import AccountList from "./AccountList.svelte";
     import type { DialogProps, LockedAccount } from "./dialogTypes";
     import DialogShell from "./DialogShell.svelte";
     import Icon from "./Icon.svelte";
-    import LogoutConfirm from "./LogoutConfirm.svelte";
     import MethodList from "./MethodList.svelte";
     import NsecForm from "./NsecForm.svelte";
+    import RemovalConfirm from "./RemovalConfirm.svelte";
     import RemoteSigner from "./RemoteSigner.svelte";
     import UnlockForm from "./UnlockForm.svelte";
 
     let {
         methods, messages, locale, allowPlainStorage,
-        ready, core, hasSavedKey, nip07, nosskeySupported, nostrConnectRelays, isPasskeySupported, onLogout, onFinish,
+        ready, core, multipleAccounts, hasSavedKey, loadProfile, nip07, nosskeySupported, nostrConnectRelays, isPasskeySupported,
+        setKeyQuestion, onRemove, onFinish,
     }: DialogProps = $props();
 
-    let view = $state<"restoring" | "methods" | "nsec" | "nip46" | "unlock" | "logout">("restoring");
+    let view = $state<"restoring" | "methods" | "nsec" | "nip46" | "unlock">("restoring");
     let locked = $state.raw<LockedAccount | null>(null);
     let nip07Available = $state(false);
     let passkeySupported = $state(false);
     let savedKeyAtRisk = $state(false);
     let running = $state<KeyttenMethod | null>(null);
     let error = $state<{ code: string; method?: KeyttenMethod } | null>(null);
+    let accounts = $state.raw<readonly LoginAccount[]>([]);
+    /** The account whose logout is asked about: its secret key goes with it. */
+    let removing = $state<string | null>(null);
+    /** The account whose logout button gets the focus, back from that question. */
+    let focused = $state<string | null>(null);
+    /** A login that waits to hear whether it may remove the account's saved key. */
+    let replacing = $state.raw<{ pubkey: string; answer: (mayRemove: boolean) => void } | null>(null);
 
-    let title = $derived({
+    /** Someone is signed in already, and stays on this device. */
+    let adding = $derived(multipleAccounts && accounts.some(({ pubkey }) => pubkey === core.session.value.pubkey));
+    /** Whom to come back to. While someone is signed in, the account screen shows them. */
+    let known = $derived(multipleAccounts && !adding ? accounts : []);
+    let start = $derived(adding ? messages.addAccount : messages.title);
+    let title = $derived(replacing ? messages.replaceKeyTitle : removing ? messages.logout : {
         restoring: messages.title,
-        methods: messages.title,
+        methods: start,
         nsec: messages.nsecTitle,
         nip46: messages.nip46Title,
         unlock: messages.unlockTitle,
-        logout: messages.logout,
     }[view]);
 
     onMount(() => {
         let mounted = true;
         const closed = new AbortController();
+        const unsubscribe = core.accounts.subscribe((next) => { accounts = next; });
+        setKeyQuestion((pubkey) => new Promise((resolve) => {
+            replacing = {
+                pubkey,
+                answer: (mayRemove) => {
+                    replacing = null;
+                    resolve(mayRemove);
+                },
+            };
+        }));
         nip07Available = nip07?.isAvailable() ?? false;
         // Some extensions appear only after the page has loaded.
         if (nip07 && !nip07Available) {
@@ -48,12 +72,15 @@
             if (!mounted) return;
             passkeySupported = supported;
             locked = waiting;
-            savedKeyAtRisk = hasSavedKey();
+            savedKeyAtRisk = !multipleAccounts && hasSavedKey();
             view = waiting ? "unlock" : "methods";
         });
         return () => {
             mounted = false;
             closed.abort();
+            unsubscribe();
+            setKeyQuestion(null);
+            replacing?.answer(false);
         };
     });
 
@@ -61,9 +88,40 @@
         onFinish({ ok: false, error: "cancelled" });
     }
 
-    function logout(): void {
-        onLogout();
-        cancel();
+    /** Asks first when a secret key goes, which only its owner can bring back. */
+    function remove({ pubkey, method }: { pubkey: string; method: KeyttenMethod }): void {
+        focused = null;
+        if (method === "nsec") removing = pubkey;
+        else onRemove(pubkey);
+    }
+
+    function confirmRemoval(pubkey: string): void {
+        removing = null;
+        onRemove(pubkey);
+        // The key that waited for an unlock is gone, and nobody asked for another login.
+        if (view === "unlock") cancel();
+    }
+
+    async function keep(): Promise<void> {
+        focused = removing;
+        // The question gave the unlock up, so the key has to wait for one again.
+        if (view === "unlock" && locked) {
+            const { status } = await core.switchAccount(locked.pubkey);
+            if (status !== "locked") view = "methods";
+        }
+        removing = null;
+    }
+
+    function waitForUnlock(waiting: LockedAccount): void {
+        error = null;
+        locked = waiting;
+        view = "unlock";
+    }
+
+    /** Keeps the saved key: the login that would have replaced it ends. */
+    function keepKey(): void {
+        replacing?.answer(false);
+        goBack();
     }
 
     function goBack(): void {
@@ -93,13 +151,13 @@
 
     /** A click on the backdrop closes only the list, where nothing typed is lost. */
     function onBackdropClick(): void {
-        if (view === "methods" && !running) cancel();
+        if (view === "methods" && !running && !replacing && !removing) cancel();
     }
 </script>
 
 <DialogShell open {locale} onCancel={cancel} {onBackdropClick}>
     <header>
-        {#if view === "nsec" || view === "nip46"}
+        {#if (view === "nsec" || view === "nip46") && !replacing}
             <button class="icon-button" type="button" aria-label={messages.back} onclick={goBack}>
                 <Icon name="back" />
             </button>
@@ -110,33 +168,69 @@
         </button>
     </header>
 
-    {#if view === "restoring"}
-        <p role="status">{messages.restoring}</p>
-    {:else if view === "methods"}
-        {#if savedKeyAtRisk}
-            <p class="notice">{messages.savedKeyNotice}</p>
-        {/if}
-        <MethodList {methods} {messages} {nip07Available} {nosskeySupported} {running} onSelect={select} />
-        <p class="error" role="alert">{error ? errorMessage(messages, error.code, error.method) : ""}</p>
-    {:else if view === "nsec"}
-        <NsecForm {core} {messages} {passkeySupported} {allowPlainStorage} {onFinish} />
-    {:else if view === "nip46"}
-        <RemoteSigner {core} {messages} relays={nostrConnectRelays} {onFinish} />
-    {:else if view === "logout"}
-        <LogoutConfirm {messages} onLogout={logout} onBack={() => { view = "unlock"; }} />
-    {:else if locked}
-        <UnlockForm
-            {core}
-            {messages}
-            {locked}
-            onUseAnotherMethod={goBack}
-            onLogout={() => { core.cancelLogin(); view = "logout"; }}
-            {onFinish}
-        />
+    {#if replacing}
+        <RemovalConfirm {messages} pubkey={replacing.pubkey} reason="replace" onConfirm={() => replacing?.answer(true)} onBack={keepKey} />
     {/if}
+    <!-- Stays in the page behind the question: leaving a form would give up its login. -->
+    <div class="view" hidden={replacing !== null}>
+        {#if removing}
+            {@const pubkey = removing}
+            <RemovalConfirm {messages} {pubkey} reason="logout" onConfirm={() => confirmRemoval(pubkey)} onBack={keep} />
+        {:else if view === "restoring"}
+            <p role="status">{messages.restoring}</p>
+        {:else if view === "methods"}
+            {#if savedKeyAtRisk}
+                <p class="notice">{messages.savedKeyNotice}</p>
+            {/if}
+            {#if known.length > 0}
+                <AccountList
+                    {core}
+                    {messages}
+                    label={messages.savedAccounts}
+                    accounts={known}
+                    {loadProfile}
+                    {focused}
+                    disabled={running !== null}
+                    onLocked={waitForUnlock}
+                    onSwitched={(pubkey) => onFinish({ ok: true, pubkey })}
+                    onRemove={remove}
+                />
+                <h2>{messages.addAccount}</h2>
+            {/if}
+            <MethodList {methods} {messages} {nip07Available} {nosskeySupported} {running} onSelect={select} />
+            <p class="error" role="alert">{error ? errorMessage(messages, error.code, error.method) : ""}</p>
+        {:else if view === "nsec"}
+            <NsecForm {core} {messages} {passkeySupported} {allowPlainStorage} {onFinish} />
+        {:else if view === "nip46"}
+            <RemoteSigner {core} {messages} relays={nostrConnectRelays} {onFinish} />
+        {:else if locked}
+            {@const { pubkey } = locked}
+            <UnlockForm
+                {core}
+                {messages}
+                {locked}
+                links={{
+                    label: adding || known.length > 1 ? messages.useAnotherAccount : messages.useAnotherMethod,
+                    onUseAnother: goBack,
+                    onLogout: () => { core.cancelLogin(); removing = pubkey; },
+                }}
+                {onFinish}
+            />
+        {/if}
+    </div>
 </DialogShell>
 
 <style>
+    /* Its contents are laid out by the dialog's own grid. */
+    .view:not([hidden]) {
+        display: contents;
+    }
+
+    h2 {
+        margin: 0 0 -8px;
+        font-size: 0.875rem;
+    }
+
     .notice {
         padding: 8px 12px;
         font-size: 0.875rem;

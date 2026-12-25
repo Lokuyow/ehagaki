@@ -9,6 +9,8 @@ describe("createKeyttenNames", () => {
     it("keeps the names that saved data depends on", () => {
         const names = createKeyttenNames();
         expect(names.session).toBe("keytten:session");
+        expect(names.accounts).toBe("keytten:accounts");
+        expect(names.tabAccount).toBe("keytten:tab-account");
         expect(names.passkeyHkdfInfo).toBe("keytten:passkey-unlock:v1");
         expect(names.nip46ClientKeyProtection).toEqual({
             databaseName: "keytten:device-keys",
@@ -22,6 +24,8 @@ describe("createKeyttenNames", () => {
     it("puts every name under the client's own prefix", () => {
         const names = createKeyttenNames("mine:");
         expect(names.session).toBe("mine:session");
+        expect(names.accounts).toBe("mine:accounts");
+        expect(names.tabAccount).toBe("mine:tab-account");
         expect(names.passkeyHkdfInfo).toBe("mine:passkey-unlock:v1");
         expect(names.nip46ClientKeyProtection.databaseName).toBe("mine:device-keys");
         expect(names.storageKeys.prefix).toBe("mine:");

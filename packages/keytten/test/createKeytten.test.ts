@@ -1,6 +1,6 @@
 import type { LoginResult } from "keytten-core/loginSession";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip44, verifyEvent, type EventTemplate } from "nostr-tools";
-import { nsecEncode } from "nostr-tools/nip19";
+import { npubEncode, nsecEncode } from "nostr-tools/nip19";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createKeytten, type Keytten, type KeyttenOptions } from "../src";
 
@@ -41,6 +41,7 @@ async function type(selector: string, value: string): Promise<void> {
 
 beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     // jsdom has neither of these.
     vi.stubGlobal("isSecureContext", true);
     HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.open = true; };
@@ -315,9 +316,9 @@ describe("createKeytten", () => {
         expect(onKey).not.toHaveBeenCalled();
     });
 
-    it("warns that another login removes the saved key", async () => {
+    it("warns that another login removes the saved key, with one account at a time", async () => {
         const user = account();
-        const first = create();
+        const first = create({ multipleAccounts: false });
         void first.open();
         await find("[data-method=nsec]");
         expect(hosts()[0].shadowRoot!.querySelector(".notice")).toBeNull();
@@ -328,7 +329,7 @@ describe("createKeytten", () => {
         await find(".notice");
         first.close();
 
-        const locked = create();
+        const locked = create({ multipleAccounts: false });
         void locked.open();
         (await find("button.link")).click();
         await find(".notice");
@@ -717,5 +718,248 @@ describe("createKeytten", () => {
         await expect(keytten.signEvent(NOTE)).rejects.toThrow("destroyed");
         await expect(keytten.getPublicKey()).rejects.toThrow("destroyed");
         await expect(create().restore()).resolves.toEqual({ status: "restored", pubkey: user.pubkey });
+    });
+});
+
+describe("several accounts", () => {
+    const root = () => hosts()[0]!.shadowRoot!;
+    const keysOf = (pubkey: string) => Object.keys(localStorage).filter((key) => key.includes(pubkey));
+
+    /** An extension whose account the test can change. */
+    function installExtension(initial: ReturnType<typeof account>) {
+        const extension = { user: initial };
+        (window as { nostr?: unknown }).nostr = {
+            getPublicKey: async () => extension.user.pubkey,
+            signEvent: async (event: EventTemplate) => finalizeEvent(event, extension.user.key),
+        };
+        return extension;
+    }
+
+    it("keeps the first account when another is added, and comes back to it with its password", async () => {
+        const [first, second] = [account(), account()];
+        const keytten = create({ allowPlainStorage: true });
+        await keytten.core.loginWithNsec(first.nsec, "encrypted", PASSWORD);
+        let opened = keytten.openAccount();
+        (await find("[data-switch]")).click();
+        (await find("[data-method=nsec]")).click();
+        await type("input[name=nsec]", second.nsec);
+        (await find("input[value=plain]")).click();
+        (await find("button.primary")).click();
+        await opened;
+        await expect(keytten.getPublicKey()).resolves.toBe(second.pubkey);
+        expect(keysOf(first.pubkey)).not.toEqual([]);
+
+        opened = keytten.openAccount();
+        const row = `[data-account="${first.pubkey}"]`;
+        (await find(row)).click();
+        await find("input[name=password]");
+        // Given up: the account in use stays, and the key is locked again.
+        (await find("header button")).click();
+        await find(row);
+        await expect(keytten.core.unlockWithPassword(PASSWORD)).resolves.toMatchObject({ error: "nothing_to_unlock" });
+        await expect(keytten.getPublicKey()).resolves.toBe(second.pubkey);
+
+        (await find(row)).click();
+        await type("input[name=password]", PASSWORD);
+        (await find("button.primary")).click();
+        await opened;
+        await expect(keytten.getPublicKey()).resolves.toBe(first.pubkey);
+        expect((await keytten.signEvent(NOTE)).pubkey).toBe(first.pubkey);
+        expect(keytten.accounts.value).toEqual([
+            { pubkey: first.pubkey, method: "nsec", current: true, kept: true },
+            { pubkey: second.pubkey, method: "nsec", current: false, kept: true },
+        ]);
+    });
+
+    it("logs one account out after a question, and leaves the others", async () => {
+        const [first, second, third] = [account(), account(), account()];
+        const keytten = create();
+        for (const { nsec } of [first, second, third]) await keytten.core.loginWithNsec(nsec, "plain");
+        const opened = keytten.openAccount();
+        const button = `[data-remove="${first.pubkey}"]`;
+        (await find(button)).click();
+        const npub = npubEncode(first.pubkey);
+        expect((await find("p.account")).title).toBe(npub);
+        (await find(".link")).click();
+        const back = await find(button);
+        expect(root().activeElement).toBe(back);
+        expect(keysOf(first.pubkey)).not.toEqual([]);
+
+        back.click();
+        (await find(".danger[data-logout]")).click();
+        await find("[data-switch]");
+        expect(root().querySelector(button)).toBeNull();
+        expect(root().querySelector(`[data-account="${second.pubkey}"]`)).not.toBeNull();
+        expect(keysOf(first.pubkey)).toEqual([]);
+        expect(keysOf(second.pubkey)).not.toEqual([]);
+        expect(keysOf(third.pubkey)).not.toEqual([]);
+        await expect(keytten.getPublicKey()).resolves.toBe(third.pubkey);
+        keytten.close();
+        await opened;
+    });
+
+    it("offers the accounts above the methods when signed out", async () => {
+        const [first, second] = [account(), account()];
+        const keytten = create();
+        await keytten.core.loginWithNsec(first.nsec, "plain");
+        await keytten.core.loginWithNsec(second.nsec, "plain");
+        keytten.logout();
+        // No other account takes its place by itself, also not after a reload.
+        expect(keytten.session.value.isAuthenticated).toBe(false);
+        await expect(create().restore()).resolves.toEqual({ status: "signed-out" });
+
+        const opened = keytten.open();
+        await find("[data-method=nsec]");
+        expect([...root().querySelectorAll<HTMLElement>("[data-account]")].map((row) => row.dataset.account)).toEqual([first.pubkey]);
+        (await find("[data-account]")).click();
+        await expect(opened).resolves.toEqual({ ok: true, pubkey: first.pubkey });
+    });
+
+    it("goes back to the locked key after the question about its logout", async () => {
+        const [first, second] = [account(), account()];
+        await create().core.loginWithNsec(first.nsec, "plain");
+        await create().core.loginWithNsec(second.nsec, "encrypted", PASSWORD);
+        const keytten = create();
+        const opened = keytten.open();
+        await find("input[name=password]");
+        (await find("[data-logout]")).click();
+        await find(".danger[data-logout]");
+        (await find(".link")).click();
+        await type("input[name=password]", PASSWORD);
+        (await find("[data-logout]")).click();
+        (await find(".danger[data-logout]")).click();
+        await expect(opened).resolves.toEqual(CANCELLED);
+        expect(keysOf(second.pubkey)).toEqual([]);
+        expect(keysOf(first.pubkey)).not.toEqual([]);
+    });
+
+    it("switches from the page's own list, with the unlock screen when it is needed", async () => {
+        const [first, second] = [account(), account()];
+        const keytten = create();
+        const seen: (string | undefined)[] = [];
+        await keytten.core.loginWithNsec(first.nsec, "encrypted", PASSWORD);
+        await keytten.core.loginWithNsec(second.nsec, "plain");
+        const stop = keytten.accounts.subscribe((accounts) => { seen.push(accounts.find(({ current }) => current)?.pubkey); });
+        await expect(keytten.switchAccount(account().pubkey)).resolves.toMatchObject({ ok: false, error: "account_not_found" });
+
+        const closed = keytten.switchAccount(first.pubkey);
+        await find("input[name=password]");
+        keytten.close();
+        await expect(closed).resolves.toEqual(CANCELLED);
+        await expect(keytten.getPublicKey()).resolves.toBe(second.pubkey);
+
+        const switched = keytten.switchAccount(first.pubkey);
+        await type("input[name=password]", PASSWORD);
+        (await find("button.primary")).click();
+        await expect(switched).resolves.toEqual({ ok: true, pubkey: first.pubkey });
+        await expect(keytten.switchAccount(second.pubkey)).resolves.toEqual({ ok: true, pubkey: second.pubkey });
+        expect(hosts()).toHaveLength(0);
+        keytten.removeAccount(first.pubkey);
+        expect(keysOf(first.pubkey)).toEqual([]);
+        // Each change once: the switch there and back, and the removal.
+        expect(seen).toEqual([second.pubkey, first.pubkey, second.pubkey, second.pubkey]);
+        stop();
+        keytten.logout();
+        expect(seen).toHaveLength(4);
+        expect(localStorage).toHaveLength(0);
+    });
+
+    it("says so when the extension has another account chosen", async () => {
+        const [first, second] = [account(), account()];
+        const extension = installExtension(first);
+        const keytten = create({ methods: ["nip07"] });
+        await keytten.core.loginWithNip07();
+        extension.user = second;
+        await keytten.core.loginWithNip07();
+        const opened = keytten.openAccount();
+        (await find("[data-account]")).click();
+        await vi.waitFor(async () => expect((await find(".error")).textContent).toContain("Another account is chosen in the extension"));
+        await expect(keytten.getPublicKey()).resolves.toBe(second.pubkey);
+
+        extension.user = first;
+        (await find("[data-account]")).click();
+        await opened;
+        await expect(keytten.getPublicKey()).resolves.toBe(first.pubkey);
+    });
+
+    it("asks before a login by another method removes the account's saved key", async () => {
+        const user = account();
+        installExtension(user);
+        const keytten = create({ methods: ["nip07", "nsec"] });
+        await keytten.core.loginWithNsec(user.nsec, "plain");
+        const opened = keytten.open();
+        (await find("[data-method=nip07]:not(:disabled)")).click();
+        await find("[data-replace]");
+        (await find(".link")).click();
+        await vi.waitFor(() => expect(root().querySelector("[data-replace]")).toBeNull());
+        expect(keysOf(user.pubkey)).not.toEqual([]);
+        expect(keytten.session.value.type).toBe("nsec");
+
+        (await find("[data-method=nip07]:not(:disabled)")).click();
+        (await find("[data-replace]")).click();
+        await expect(opened).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+        expect(keytten.session.value.type).toBe("nip07");
+        expect(keysOf(user.pubkey)).toEqual([]);
+    });
+
+    it("keeps the saved key when the dialog is closed at that question", async () => {
+        const user = account();
+        installExtension(user);
+        const keytten = create({ methods: ["nip07", "nsec"] });
+        await keytten.core.loginWithNsec(user.nsec, "plain");
+        const opened = keytten.open();
+        (await find("[data-method=nip07]:not(:disabled)")).click();
+        await find("[data-replace]");
+        keytten.close();
+        await expect(opened).resolves.toEqual(CANCELLED);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(keytten.session.value.type).toBe("nsec");
+        expect(keysOf(user.pubkey)).not.toEqual([]);
+    });
+
+    it("says that an unsaved key ends with a switch, and leaves no dead end behind", async () => {
+        const [first, second] = [account(), account()];
+        const keytten = create();
+        await keytten.core.loginWithNsec(first.nsec, "plain");
+        let opened = keytten.openAccount();
+        await find("[data-switch]");
+        expect(root().textContent).not.toContain("The secret key is not saved");
+        keytten.close();
+        await opened;
+
+        await keytten.core.loginWithNsec(second.nsec, "none");
+        opened = keytten.openAccount();
+        await find("[data-account]");
+        expect(root().textContent).toContain("The secret key is not saved");
+        (await find("[data-account]")).click();
+        await opened;
+        expect(keytten.accounts.value.map(({ pubkey }) => pubkey)).toEqual([first.pubkey]);
+    });
+
+    it("takes over the login that an earlier version saved", async () => {
+        const [first, second] = [account(), account()];
+        await create({ multipleAccounts: false }).core.loginWithNsec(first.nsec, "encrypted", PASSWORD);
+        expect(Object.keys(localStorage)).not.toContain("keytten:accounts");
+        const keytten = create();
+        await expect(keytten.restore()).resolves.toMatchObject({ status: "locked", pubkey: first.pubkey });
+        await keytten.core.loginWithNsec(second.nsec, "plain");
+        expect(keytten.accounts.value.map(({ pubkey }) => pubkey)).toEqual([first.pubkey, second.pubkey]);
+        expect(keysOf(first.pubkey)).not.toEqual([]);
+        // The list holds no key.
+        expect(localStorage.getItem("keytten:accounts")).not.toContain(second.nsec);
+    });
+
+    it("has one account at a time when it is turned off", async () => {
+        const [first, second] = [account(), account()];
+        const keytten = create({ multipleAccounts: false });
+        await keytten.core.loginWithNsec(first.nsec, "plain");
+        await keytten.core.loginWithNsec(second.nsec, "plain");
+        expect(keysOf(first.pubkey)).toEqual([]);
+        expect(keytten.accounts.value).toEqual([{ pubkey: second.pubkey, method: "nsec", current: true, kept: true }]);
+        const opened = keytten.openAccount();
+        expect((await find("[data-switch]")).textContent).toContain("Log in with another account");
+        expect(root().querySelector("[data-account]")).toBeNull();
+        keytten.close();
+        await opened;
     });
 });

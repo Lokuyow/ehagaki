@@ -31,6 +31,8 @@ function readAccountButton(value: string | undefined): boolean | KeyttenButtonPo
 export function readScriptOptions(data: DOMStringMap, defaultAppName: string): KeyttenOptions {
     return {
         appName: data.appName ?? defaultAppName,
+        // On unless it is turned off.
+        multipleAccounts: data.multipleAccounts !== "false",
         methods: readList(data.methods) as KeyttenMethod[] | undefined,
         storagePrefix: data.storagePrefix,
         permissions: readList(data.permissions),

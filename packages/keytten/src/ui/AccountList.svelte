@@ -1,0 +1,195 @@
+<svelte:options css="injected" />
+
+<script lang="ts">
+    import { onDestroy } from "svelte";
+    import { npubEncode } from "nostr-tools/nip19";
+    import type { LoginAccount, LoginSession } from "keytten-core/loginSession";
+    import { switchErrorMessage, type Messages } from "../i18n";
+    import type { KeyttenProfile } from "../profile";
+    import type { LockedAccount } from "./dialogTypes";
+    import { focusFirst } from "./focusFirst";
+    import Icon from "./Icon.svelte";
+    import Picture from "./Picture.svelte";
+    import { shortNpub } from "./shortNpub";
+
+    interface Props {
+        core: LoginSession;
+        messages: Messages;
+        /** What the list is, for a screen reader. */
+        label: string;
+        accounts: readonly LoginAccount[];
+        loadProfile: (pubkey: string) => Promise<KeyttenProfile>;
+        /** The account whose logout button gets the focus, back from the question about it. */
+        focused: string | null;
+        disabled?: boolean;
+        /** The account's key waits for its password or passkey. */
+        onLocked: (locked: LockedAccount) => void;
+        onSwitched: (pubkey: string) => void;
+        onRemove: (account: LoginAccount) => void;
+    }
+
+    let {
+        core, messages, label, accounts, loadProfile, focused, disabled = false,
+        onLocked, onSwitched, onRemove,
+    }: Props = $props();
+
+    /** The account that is being switched to. */
+    let running = $state<string | null>(null);
+    let failed = $state.raw<{ account: LoginAccount; code: string } | null>(null);
+
+    // Closed while the extension or Nosskey is asked: its late answer must not switch any more.
+    onDestroy(() => { if (running && core.session.value.pubkey !== running) core.cancelLogin(); });
+
+    /** One lookup per account while the list is shown, however often the list changes. */
+    const profiles = new Map<string, Promise<KeyttenProfile>>();
+    function profileOf(pubkey: string): Promise<KeyttenProfile> {
+        let profile = profiles.get(pubkey);
+        if (!profile) {
+            profile = loadProfile(pubkey);
+            profiles.set(pubkey, profile);
+        }
+        return profile;
+    }
+
+    function note({ method, pubkey }: LoginAccount): string {
+        if (running !== pubkey) return messages[`${method}Title`];
+        if (method === "nip07") return messages.nip07Waiting;
+        return method === "nosskey" ? messages.nosskeyWaiting : messages.working;
+    }
+
+    async function choose(account: LoginAccount): Promise<void> {
+        failed = null;
+        running = account.pubkey;
+        let code = "unknown";
+        try {
+            const result = await core.switchAccount(account.pubkey);
+            running = null;
+            if (result.status === "restored") return onSwitched(account.pubkey);
+            if (result.status === "locked") return onLocked({ pubkey: result.pubkey, unlock: result.unlock });
+            if (result.status !== "failed") return;
+            code = result.error;
+        } catch {
+            running = null;
+        }
+        failed = { account, code };
+    }
+</script>
+
+{#snippet content(account: LoginAccount, { name, picture }: KeyttenProfile)}
+    {@const npub = shortNpub(npubEncode(account.pubkey))}
+    <button
+        class="account-button"
+        type="button"
+        data-account={account.pubkey}
+        disabled={disabled || running !== null}
+        aria-busy={running === account.pubkey}
+        onclick={() => choose(account)}
+    >
+        <span class="picture"><Picture {picture} /></span>
+        <span class="names">
+            <!-- Someone else's text: its direction must not turn the rest around. -->
+            <span class="name"><bdi>{name ?? npub}</bdi></span>
+            {#if name}<span class="soft">{npub}</span>{/if}
+            <span class="soft">{note(account)}</span>
+        </span>
+    </button>
+    <button
+        class="icon-button"
+        type="button"
+        data-remove={account.pubkey}
+        disabled={disabled || running !== null}
+        aria-label={`${messages.logout}: ${name ?? npub}`}
+        onclick={() => onRemove(account)}
+        {@attach focused === account.pubkey && focusFirst}
+    >
+        <Icon name="logout" />
+    </button>
+{/snippet}
+
+<ul class="accounts" aria-label={label}>
+    {#each accounts as account (account.pubkey)}
+        <li>
+            {#await profileOf(account.pubkey)}
+                {@render content(account, {})}
+            {:then found}
+                {@render content(account, found)}
+            {/await}
+        </li>
+    {/each}
+</ul>
+<p class="error" role="alert">{failed ? switchErrorMessage(messages, failed.code, failed.account.method) : ""}</p>
+
+<style>
+    .accounts {
+        display: grid;
+        gap: 8px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    li {
+        display: flex;
+        align-items: center;
+        min-width: 0;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+    }
+
+    .account-button {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+        min-height: 48px;
+        padding: 8px 4px 8px 12px;
+        color: var(--text);
+        font: inherit;
+        text-align: start;
+        background: none;
+        border: 0;
+        border-radius: var(--radius);
+        cursor: pointer;
+    }
+
+    button:disabled {
+        color: var(--text-soft);
+        cursor: default;
+    }
+
+    .picture {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        overflow: hidden;
+        color: var(--text-soft);
+        background: var(--surface-raised);
+        border-radius: 50%;
+    }
+
+    .names {
+        flex: 1;
+        display: grid;
+        min-width: 0;
+    }
+
+    .names > * {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .soft {
+        color: var(--text-soft);
+        font-size: 0.8125rem;
+    }
+
+    @media (hover: hover) {
+        .account-button:not(:disabled):hover {
+            background: var(--surface-raised);
+        }
+    }
+</style>

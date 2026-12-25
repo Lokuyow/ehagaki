@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-keytten（きってん）は、key と、eHagaki のマスコット「きってん（kit-ten）」を合わせた名前の、Nostr のログインライブラリです。`keytten-core` はその UI なしの部分（画面つきは [`keytten`](../keytten/README.ja.md)）で、eHagaki のログイン処理のうち、ほかの Nostr クライアントでも使える部品を集めています。UI、Svelte、IndexedDB の掃除、iframe の親ページとの連携は含みません。
+keytten は、key と、eHagaki のマスコット「きってん（kit-ten）」を合わせた名前の、Nostr のログインライブラリです。`keytten-core` はその UI なしの部分（画面つきは [`keytten`](../keytten/README.ja.md)）で、eHagaki のログイン処理のうち、ほかの Nostr クライアントでも使える部品を集めています。UI、Svelte、IndexedDB の掃除、iframe の親ページとの連携は含みません。
 
 構成と切り出しの方針は [ログイン処理の構成と切り出し方針](../../docs/AUTH_ARCHITECTURE.md) にあります。
 

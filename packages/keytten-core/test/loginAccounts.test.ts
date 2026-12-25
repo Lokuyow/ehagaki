@@ -183,6 +183,16 @@ describe("createStorageLoginAccountRecord", () => {
         }
     });
 
+    it("leaves nothing in the storage when the last account goes", () => {
+        const storage = new MockStorage();
+        const record = createRecord({ storage, tabStorage: new MockStorage() });
+        record.write({ method: "nsec", pubkey: A });
+        record.remove(A);
+        expect(storage).toHaveLength(0);
+        record.write({ method: "nsec", pubkey: B }, { listed: false });
+        expect(storage).toHaveLength(0);
+    });
+
     it("lets a version without a list go on with the account in use", () => {
         const storage = new MockStorage();
         const record = createRecord({ storage, tabStorage: new MockStorage() });

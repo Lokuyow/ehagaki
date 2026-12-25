@@ -13,8 +13,16 @@ export const en: Messages = {
     accountTitle: "Account",
     copyNpub: "Copy npub",
     useAnotherAccount: "Log in with another account",
+    addAccount: "Add an account",
+    savedAccounts: "Accounts on this device",
+    otherAccounts: "Other accounts on this device",
+    unsavedKeyNotice: "The secret key is not saved, so switching to another account logs you out",
     logout: "Log out",
     logoutKeyNotice: "Logging out removes the secret key from this device. You need your nsec to log in again, so make sure you have a copy first",
+
+    replaceKeyTitle: "The saved key will be removed",
+    replaceKeyNotice: "This device keeps the secret key of this account. Logging in another way removes it. Make sure you have a copy of your nsec first",
+    replaceKey: "Remove the key and log in",
 
     nip07Title: "Browser extension",
     nip07Missing: "No supported extension found",
@@ -66,6 +74,9 @@ export const en: Messages = {
 
     errorUnknown: "Could not log in. Try again",
     errorNip07: "Could not log in with the extension. Check its account and permission settings",
+    errorSwitchNip07: "Another account is chosen in the extension. Switch to this one there, then choose it again",
+    errorSwitchNosskey: "Another account is chosen in Nosskey. Switch to this one on nosskey.app, then choose it again",
+    errorSwitchMissing: "Nothing is saved for this account any more. Log in again",
     errorNsecRequired: "Enter your secret key",
     errorNsecInvalid: "This is not a valid secret key. Check the 63 characters starting with nsec1",
     errorNcryptsec: "Logging in with an ncryptsec (encrypted key) is not supported yet. Enter your nsec",

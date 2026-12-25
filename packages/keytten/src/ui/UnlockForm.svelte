@@ -14,12 +14,12 @@
         core: LoginSession;
         messages: Messages;
         locked: LockedAccount;
-        onUseAnotherMethod: () => void;
-        onLogout: () => void;
+        /** The other ways out, for a screen that has none of its own. */
+        links?: { label: string; onUseAnother: () => void; onLogout: () => void };
         onFinish: (result: LoginResult) => void;
     }
 
-    let { core, messages, locked, onUseAnotherMethod, onLogout, onFinish }: Props = $props();
+    let { core, messages, locked, links, onFinish }: Props = $props();
 
     let password = $state("");
     let error = $state<string | null>(null);
@@ -82,10 +82,12 @@
     <button class="primary" type="submit" disabled={busy} aria-busy={busy}>
         {busy ? messages.working : withPassword ? messages.unlock : messages.unlockWithPasskey}
     </button>
-    <div class="links">
-        <button class="link" type="button" disabled={busy} onclick={onUseAnotherMethod}>{messages.useAnotherMethod}</button>
-        <button class="link" type="button" data-logout disabled={busy} onclick={onLogout}>{messages.logout}</button>
-    </div>
+    {#if links}
+        <div class="links">
+            <button class="link" type="button" disabled={busy} onclick={links.onUseAnother}>{links.label}</button>
+            <button class="link" type="button" data-logout disabled={busy} onclick={links.onLogout}>{messages.logout}</button>
+        </div>
+    {/if}
 </form>
 
 <style>
