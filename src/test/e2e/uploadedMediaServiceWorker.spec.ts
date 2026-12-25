@@ -1,4 +1,4 @@
-import { test, expect, chromium, type Page } from "@playwright/test";
+import { test, expect, chromium, type Locator, type Page } from "@playwright/test";
 import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, sep } from "node:path";
@@ -219,6 +219,13 @@ async function createVideo(url: string) {
     })();
     return recordedClip;
 }
+/**
+ * The panel slides up when it opens, and again when reduced motion is turned off while it is open
+ * (the animation applies anew), so measure its place on the screen only after that.
+ */
+async function openingSettled(dialog: Locator) {
+    await dialog.evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
+}
 test.beforeEach(async ({ context }) => { await context.routeWebSocket("**/*", (socket) => socket.close()); });
 for (const base of ["/", "/ehagaki/"] as const) {
     test(`${base} media feedback floats without shifting the list`, async ({ page }, testInfo) => {
@@ -232,8 +239,11 @@ for (const base of ["/", "/ehagaki/"] as const) {
             for (const width of [360, 320, 1100]) {
                 await page.setViewportSize({ width, height: 800 });
                 const colorScheme = width === 360 ? "dark" : "light";
-                await page.emulateMedia({ colorScheme, reducedMotion: width === 320 ? "reduce" : "no-preference" });
+                const reduced = width === 320;
+                await page.emulateMedia({ colorScheme, reducedMotion: reduced ? "reduce" : "no-preference" });
                 await expect.poll(() => page.locator("html").evaluate(node => getComputedStyle(node).colorScheme)).toBe(colorScheme);
+                await expect.poll(() => page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(reduced);
+                await openingSettled(dialog);
                 const top = await list.evaluate(node => node.getBoundingClientRect().top);
                 f.holdList();
                 await refresh.click();
@@ -292,6 +302,7 @@ for (const base of ["/", "/ehagaki/"] as const) {
             await embedded.getByRole("tab", { name: "メディア", exact: true }).click();
             await embedded.getByRole("combobox").selectOption("fixture");
             await expect(embedded.locator("article")).toHaveCount(24);
+            await openingSettled(embedded);
             const top = await embedded.locator(".media-list").evaluate(node => node.getBoundingClientRect().top);
             await embedded.locator("article").first().getByRole("button", { name: "削除", exact: true }).click();
             await frame.getByRole("alertdialog").getByRole("button", { name: "削除", exact: true }).click();
