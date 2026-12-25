@@ -21,6 +21,12 @@
 import { onMount, onDestroy } from "svelte";
 import { generateSimpleUUID } from "../utils/appUtils";
 import { getAppRuntimeEnvironment } from "../appRuntimeEnvironment";
+import {
+    afterDialogHistoryTraversal,
+    resetDialogHistoryTraversalForTest,
+    skipDialogHistoryEntry,
+    traverseDialogHistory,
+} from "../dialogHistoryTraversal";
 import { appModalBarrier } from "../../stores/appModalBarrier.svelte";
 
 /*
@@ -34,9 +40,6 @@ let replacePending = false;
 /** 閉じる側が back() しない期間か（同じフラッシュの効果と破棄処理の間だけ） */
 let closingForHandoff = false;
 let closingTimer: ReturnType<typeof setTimeout> | undefined;
-/** 受け渡しで最上位でなくなったダイアログのエントリ。戻るで着いたら読み飛ばす */
-const orphanedModalIds = new Set<string>();
-let orphanListenerInstalled = false;
 
 /**
  * 開いているダイアログを閉じて別のダイアログを開く直前（閉じる要求より前）に呼ぶ。
@@ -74,23 +77,17 @@ export function isDialogOwnedHistoryState(state: unknown): boolean {
  */
 export function orphanDialogHistoryEntry(modalId: string | null): void {
     if (!modalId || typeof window === "undefined") return;
-    orphanedModalIds.add(modalId);
-    if (orphanListenerInstalled) return;
-    orphanListenerInstalled = true;
-    window.addEventListener("popstate", (event) => {
-        const modalId = (event.state as { modalId?: unknown } | null)?.modalId;
-        if (typeof modalId === "string" && orphanedModalIds.delete(modalId)) history.back();
-    });
+    skipDialogHistoryEntry(modalId);
 }
 
 /** テスト用: 受け渡し状態を初期化する */
 export function resetDialogHistoryHandoffForTest(): void {
     cancelDialogHistoryHandoff();
-    orphanedModalIds.clear();
+    resetDialogHistoryTraversalForTest();
 }
 
 export interface DialogHistoryHandle {
-    /** 開いている間の自分の履歴エントリ ID（履歴統合が無効なら null） */
+    /** 開いている間の自分の履歴エントリ ID（履歴統合が無効か、まだ積んでいなければ null） */
     getModalId(): string | null;
 }
 
@@ -121,10 +118,43 @@ export function useDialogHistory(
 
     let historyStateId: string | null = null;
     let wasOpen = false;
+    /** ほかのダイアログの戻りが終わるのを待って、まだ自分のエントリを積んでいないときの取り消し */
+    let cancelPendingEntry: (() => void) | null = null;
+
+    /** 自分のエントリを積む。閉じたダイアログの戻りが途中なら、それが終わってから積む */
+    function addHistoryEntry(): void {
+        const handoff = replacePending;
+        replacePending = false;
+        let added = false;
+        const cancel = afterDialogHistoryTraversal(() => {
+            added = true;
+            cancelPendingEntry = null;
+            historyStateId = `modal-${generateSimpleUUID()}`;
+            if (handoff && isDialogOwnedHistoryState(history.state)) {
+                // 閉じたダイアログのエントリを引き継ぐ（閉じる側が先でも後でもよい）
+                history.replaceState(
+                    { modalId: historyStateId },
+                    "",
+                    window.location.href,
+                );
+            } else {
+                history.pushState(
+                    { modalId: historyStateId },
+                    "",
+                    window.location.href,
+                );
+            }
+        });
+        if (!added) cancelPendingEntry = cancel;
+    }
 
     // popstateイベント（戻る/進むボタン）のハンドラ
     const handlePopState = (event: PopStateEvent) => {
         const currentOpen = getOpen();
+        // 自分のエントリを積む前に届くのは、ほかのダイアログの戻り
+        if (historyStateId === null) return;
+        // 同じ popstate で待ち終わり、自分のエントリを積んだところ
+        if (history.state?.modalId === historyStateId) return;
 
         // ダイアログが開いていて、履歴IDが一致しない場合は閉じる
         if (currentOpen && event.state?.modalId !== historyStateId) {
@@ -145,34 +175,22 @@ export function useDialogHistory(
 
         // 開く遷移（false -> true）の時だけpushState
         if (currentOpen && !wasOpen) {
-            historyStateId = `modal-${generateSimpleUUID()}`;
-            const replace = replacePending && isDialogOwnedHistoryState(history.state);
-            replacePending = false;
-            if (replace) {
-                // 閉じたダイアログのエントリを引き継ぐ（閉じる側が先でも後でもよい）
-                history.replaceState(
-                    { modalId: historyStateId },
-                    "",
-                    window.location.href,
-                );
-            } else {
-                history.pushState(
-                    { modalId: historyStateId },
-                    "",
-                    window.location.href,
-                );
-            }
+            addHistoryEntry();
             wasOpen = true;
             return;
         }
 
         // 閉じる遷移（true -> false）の時だけback
         if (!currentOpen && wasOpen) {
-            const shouldGoBack = !isDialogHistoryHandoffClosing() && history.state?.modalId === historyStateId;
+            cancelPendingEntry?.();
+            cancelPendingEntry = null;
+            const shouldGoBack = !isDialogHistoryHandoffClosing()
+                && historyStateId !== null
+                && history.state?.modalId === historyStateId;
             historyStateId = null;
             wasOpen = false;
             if (shouldGoBack) {
-                history.back();
+                traverseDialogHistory(-1);
             }
         }
     });
@@ -183,9 +201,16 @@ export function useDialogHistory(
 
     onDestroy(() => {
         window.removeEventListener("popstate", handlePopState);
+        cancelPendingEntry?.();
+        cancelPendingEntry = null;
         // コンポーネント破棄時の履歴操作（現在の状態が自分のダイアログの場合のみ）
-        if (wasOpen && !isDialogHistoryHandoffClosing() && history.state?.modalId === historyStateId) {
-            history.back();
+        if (
+            wasOpen
+            && !isDialogHistoryHandoffClosing()
+            && historyStateId !== null
+            && history.state?.modalId === historyStateId
+        ) {
+            traverseDialogHistory(-1);
         }
     });
 

@@ -121,6 +121,38 @@ describe('SettingsDialog accessibility', () => {
         expect(onClose).toHaveBeenCalledOnce();
     });
 
+    it('カテゴリから戻った直後に別のカテゴリを開いても、遅れて届く履歴の戻りで閉じない', async () => {
+        // 前のテストの後片付けで始まった戻りを待つ
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        history.replaceState({ settingsDialogTestBase: true }, '', window.location.href);
+        settingsStore.locale = 'ja';
+        const onClose = vi.fn();
+        render(SettingsDialog, {
+            props: { show: true, onClose },
+        });
+        await tick();
+        await openSettingsCategory('表示');
+
+        const returned = new Promise<void>((resolve) => {
+            window.addEventListener('popstate', () => resolve(), { once: true });
+        });
+        await backToSettingsTop();
+        await openSettingsCategory('投稿');
+        await returned;
+        await tick();
+
+        expect(screen.getByRole('heading', { name: '投稿' })).toBeTruthy();
+        expect(history.state?.settingsCategoryDepth).toEqual(expect.any(String));
+        expect(onClose).not.toHaveBeenCalled();
+
+        await goBackAndWaitForPopState();
+        await tick();
+
+        expect(screen.queryByRole('heading', { name: '投稿' })).toBeNull();
+        expect(history.state?.modalId).toEqual(expect.any(String));
+        expect(onClose).not.toHaveBeenCalled();
+    });
+
     beforeEach(async () => {
         staleAssetState.required = false;
         staleAssetState.promptRevision = 0;
