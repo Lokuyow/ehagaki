@@ -133,3 +133,5 @@ npx vite build --config examples/keytten-demo/vite.config.ts
 | Bitwarden | パスワードの自動入力で、nsec の欄が上書きされないこと | 保存した nsec の自動入力が、パスワードの欄に入らないこと（見つかったので直したが、直したあとは試していない） |
 
 iPhone では、パスキーの保存先に初めは Bitwarden しか出ませんでした。Apple の「パスワード」アプリを使うよう設定を変えたあとで、保護と解除ができました。iPhone の Bitwarden に保存したパスキーで守れるかは、確かめていません。
+
+実機で使った `nostr-tools` は 2.25.2 です。2026-12-25 に出た 2.27.0 では、CI のテストだけで確かめました。実機では試していません。
