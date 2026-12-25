@@ -86,6 +86,7 @@ const NOSSKEY_MESSAGES: Record<NosskeyErrorCode, keyof Messages> = {
     account_conflict: "errorNosskeyFailed",
     storage: "errorStorage",
     signing_failed: "errorNosskeyFailed",
+    cipher_failed: "errorNosskeyFailed",
     passkey_failed: "errorNosskeyFailed",
     passkey_prf_unavailable: "errorNosskeyFailed",
     passkey_connection_security: "errorNosskeyUnavailable",

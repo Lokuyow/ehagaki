@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19, type EventTemplate } from "nostr-tools";
 import { build } from "vite";
-import { routeNosskey, routeRelayWithSigner } from "./remoteSignerRoutes";
+import { cipherAs, routeNosskey, routeRelayWithSigner } from "./remoteSignerRoutes";
 
 // The demo page in examples/keytten-demo, built as a client would build it.
 // Generate disposable credentials per test and keep them out of traces and
@@ -89,6 +89,12 @@ async function expectSignedIn(page: Page, pubkey: string, method: string) {
     await page.locator("#event").evaluate((element) => { element.textContent = ""; });
     await page.locator("#sign").click();
     await expect(page.locator("#event")).toHaveText(/^[0-9a-f]{64}$/);
+}
+
+/** Encrypts to the account itself and back with the demo's button. */
+async function expectEncrypts(page: Page) {
+    await page.locator("#encrypt").click();
+    await expect(page.locator("#result")).toHaveText("暗号化して、元に戻せました", { timeout: 15_000 });
 }
 
 async function reload(page: Page, status: string) {
@@ -245,10 +251,21 @@ test("an nsec that is not saved ends with the page", async ({ page }) => {
 test("an extension that appears late logs in, signs and comes back after a reload @android-chrome", async ({ page }) => {
     const user = createAccount();
     await page.exposeFunction("__keyttenSign", (template: EventTemplate) => finalizeEvent(template, user.key));
+    await page.exposeFunction("__keyttenCipher", (method: string, pubkey: string, text: string) => cipherAs(user, method, pubkey, text));
     await page.addInitScript((pubkey) => {
-        const sign = (window as unknown as { __keyttenSign(template: unknown): Promise<unknown> }).__keyttenSign;
+        const { __keyttenSign: sign, __keyttenCipher: cipher } = window as unknown as {
+            __keyttenSign(template: unknown): Promise<unknown>;
+            __keyttenCipher(method: string, pubkey: string, text: string): Promise<string>;
+        };
         setTimeout(() => {
-            (window as unknown as { nostr: unknown }).nostr = { getPublicKey: async () => pubkey, signEvent: sign };
+            (window as unknown as { nostr: unknown }).nostr = {
+                getPublicKey: async () => pubkey,
+                signEvent: sign,
+                nip44: {
+                    encrypt: (peer: string, text: string) => cipher("nip44_encrypt", peer, text),
+                    decrypt: (peer: string, text: string) => cipher("nip44_decrypt", peer, text),
+                },
+            };
         }, 500);
     }, user.pubkey);
     await openPage(page);
@@ -257,6 +274,7 @@ test("an extension that appears late logs in, signs and comes back after a reloa
     await expectSignedIn(page, user.pubkey, "nip07");
     await reload(page, "restored");
     await expectSignedIn(page, user.pubkey, "nip07");
+    await expectEncrypts(page);
     await logout(page);
 });
 
@@ -280,6 +298,8 @@ test("a signer that answers the QR code's URI logs in, signs and comes back afte
 
     await reload(page, "restored");
     await expectSignedIn(page, user.pubkey, "nip46");
+    await expectEncrypts(page);
+    expect(signer.methods).toEqual(expect.arrayContaining(["nip44_encrypt", "nip44_decrypt"]));
     await logout(page);
 });
 
@@ -343,6 +363,13 @@ test("Nosskey asks above the login dialog, and again to sign after a reload @and
         await expect(page.locator("#event")).toHaveText(/^[0-9a-f]{64}$/);
         await expect(approval).toBeHidden();
     }
+    // Encrypting and opening again each ask.
+    await page.locator("#encrypt").click();
+    await frame.locator("#approve").click();
+    await expect(page.locator("#result")).toHaveText("暗号化しました。元に戻しています…");
+    await frame.locator("#approve").click();
+    await expect(page.locator("#result")).toHaveText("暗号化して、元に戻せました");
+    await expect(approval).toBeHidden();
     // The frame stays where it is between requests.
     expect(nosskey.frames).toBe(before + 1);
     await logout(page);

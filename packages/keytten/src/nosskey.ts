@@ -72,6 +72,16 @@ export function createKeyttenNosskey({ messages, locale, theme, logger }: Keytte
                         await showable();
                         return signer.signEvent(event);
                     },
+                    nip44: {
+                        async encrypt(peer, plaintext) {
+                            await showable();
+                            return signer.nip44.encrypt(peer, plaintext);
+                        },
+                        async decrypt(peer, payload) {
+                            await showable();
+                            return signer.nip44.decrypt(peer, payload);
+                        },
+                    },
                 };
             },
             dismissApproval: service.dismissApproval,

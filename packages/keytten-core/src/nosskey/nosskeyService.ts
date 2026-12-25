@@ -3,15 +3,17 @@ import type { NosskeyIframeClient } from "nosskey-iframe";
 import { isLowerHex64 } from "../hex";
 import { validateSignedEventResult } from "../signedEventResult";
 import type { LoginLogger } from "../logger";
+import type { Nip44Cipher } from "../nip44";
 import { isLoopbackHostname } from "../loopbackHost";
 import { NosskeyError, type NosskeyErrorCode } from "./nosskeyErrors";
 
 /** The part of the nosskey-iframe client the service uses. */
-export type NosskeyClient = Pick<NosskeyIframeClient, "iframe" | "ready" | "getPublicKey" | "signEvent" | "destroy">;
+export type NosskeyClient = Pick<NosskeyIframeClient, "iframe" | "ready" | "getPublicKey" | "signEvent" | "destroy">
+    & Partial<Pick<NosskeyIframeClient, "nip44">>;
 export type NosskeyTheme = "neutral-dark" | "neutral-light";
 export type NosskeyClientFactory = (container: HTMLElement, theme: NosskeyTheme) => Promise<NosskeyClient>;
 type IsCurrent = () => boolean;
-export type NosskeyMethod = "getPublicKey" | "signEvent";
+export type NosskeyMethod = "getPublicKey" | "signEvent" | "nip44Encrypt" | "nip44Decrypt";
 
 /** The Nosskey approval page the default client embeds. */
 export const NOSSKEY_IFRAME_URL = "https://nosskey.app/#/iframe";
@@ -100,10 +102,10 @@ function normalizeError(
                 break;
             case "INTERNAL": {
                 let reason: NosskeyError["code"] = "connection";
-                if (method === "signEvent") {
+                if (method && method !== "getPublicKey") {
                     // The host forwards the exception message without its name.
                     // Match known WebAuthn failures without logging arbitrary host text.
-                    reason = "signing_failed";
+                    reason = method === "signEvent" ? "signing_failed" : "cipher_failed";
                     if (error.message === "WebAuthn is not supported on sites with TLS certificate errors.") {
                         reason = "passkey_connection_security";
                     } else if (error.message === "PRF secret not available") {
@@ -365,7 +367,22 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
         });
     }
 
+    /** NIP-44 of the iframe client; one passed in as `createClient` may lack it. */
+    function cipherOf(instance: NosskeyClient): Nip44Cipher {
+        if (!instance.nip44) throw new NosskeyError("cipher_failed");
+        return instance.nip44;
+    }
+
     function signer(pubkey: string, isCurrent: IsCurrent) {
+        // Nosskey does not say which account encrypted. With another one
+        // chosen there, decrypting fails, and so does signing the event that
+        // would carry the encrypted text (`identity_mismatch`).
+        const nip44: Nip44Cipher = {
+            encrypt: (peer, plaintext) =>
+                request("nip44Encrypt", isCurrent, (instance) => cipherOf(instance).encrypt(peer, plaintext)),
+            decrypt: (peer, payload) =>
+                request("nip44Decrypt", isCurrent, (instance) => cipherOf(instance).decrypt(peer, payload)),
+        };
         return {
             getPublicKey: async () => pubkey,
             signEvent: (event: EventTemplate) => request("signEvent", isCurrent, async (instance) => {
@@ -386,6 +403,7 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
                 if (validated.pubkey !== pubkey) throw new NosskeyError("identity_mismatch");
                 return validated;
             }),
+            nip44,
         };
     }
 

@@ -10,7 +10,7 @@
 
     let { onReconnect, reconnecting = false }: Props = $props();
 
-    const accountHelpNotices = ["no_key", "identity_mismatch", "signing_failed", "passkey_failed", "passkey_prf_unavailable"];
+    const accountHelpNotices = ["no_key", "identity_mismatch", "signing_failed", "cipher_failed", "passkey_failed", "passkey_prf_unavailable"];
 </script>
 
 {#if nosskeyUiState.notice && !nosskeyUiState.visible}

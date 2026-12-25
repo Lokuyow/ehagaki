@@ -66,6 +66,15 @@ function answer(request: NostrEvent): void {
         case "ping": return reply(request.pubkey, { id, result: "pong" });
         case "sign_event":
             return reply(request.pubkey, { id, result: JSON.stringify(finalizeEvent(JSON.parse(params[0]) as EventTemplate, user.key)) });
+        case "nip44_encrypt":
+            return reply(request.pubkey, { id, result: nip44.v2.encrypt(params[1], nip44.v2.utils.getConversationKey(user.key, params[0])) });
+        case "nip44_decrypt": {
+            try {
+                return reply(request.pubkey, { id, result: nip44.v2.decrypt(params[1], nip44.v2.utils.getConversationKey(user.key, params[0])) });
+            } catch {
+                return reply(request.pubkey, { id, error: "the signer's own text" });
+            }
+        }
         case "switch_relays":
             return reply(request.pubkey, switchRelaysAnswer ? { id, ...switchRelaysAnswer } : { id, error: "unknown method" });
         default: return reply(request.pubkey, { id, error: "unknown method" });
@@ -247,6 +256,30 @@ describe.each(Object.entries(connections))("NIP-46 while the user is in a signer
 });
 
 describe("NIP-46 over a relay", () => {
+    it("encrypts and decrypts with the remote signer, and logs neither text", async () => {
+        const logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
+        const service = new Nip46Service({
+            storageKeys: LOGIN_STORAGE_KEYS, clientMetadata: { name: "minimal client test" }, logger,
+        });
+        const client = createClient(new MemoryStorage(), { nip46: service });
+        await client.loginWithBunker(`bunker://${remotePubkey}?relay=${encodeURIComponent(RELAY)}`);
+        const [other, third] = [account(), account()];
+        const shared = nip44.v2.utils.getConversationKey(other.key, user.pubkey);
+        const cipher = (await client.createAuthService().getEventSigner()).nip44!;
+
+        const payload = await cipher.encrypt(other.pubkey, "for the other side");
+        expect(nip44.v2.decrypt(payload, shared)).toBe("for the other side");
+        await expect(cipher.decrypt(other.pubkey, nip44.v2.encrypt("from the other side", shared))).resolves.toBe("from the other side");
+        // Sealed with a key the signer does not share with that side.
+        await expect(cipher.decrypt(third.pubkey, payload)).rejects.toBeDefined();
+        expect(methods).toEqual(expect.arrayContaining(["nip44_encrypt", "nip44_decrypt"]));
+
+        const logged = JSON.stringify([logger.debug.mock.calls, logger.warn.mock.calls, logger.error.mock.calls]);
+        expect(logged).toContain("nip44_decrypt");
+        for (const text of ["other side", "own text", payload, other.pubkey]) expect(logged).not.toContain(text);
+        client.logout();
+    });
+
     it("logs in with a bunker URL, signs remotely, restores after a reload and disconnects", async () => {
         const storage = new MemoryStorage();
         const client = createClient(storage, { nip46: newService() });

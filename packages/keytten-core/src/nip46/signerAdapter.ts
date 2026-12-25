@@ -5,6 +5,7 @@
 import type { VerifiedEvent } from 'nostr-tools';
 import type { BunkerSigner } from 'nostr-tools/nip46';
 import type { LoginLogger } from '../logger';
+import type { Nip44Cipher } from '../nip44';
 import { Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import type { Nip46LogFailureReason } from './logging';
 
@@ -122,5 +123,39 @@ export class Nip46SignerAdapter {
 
     async getPublicKey(): Promise<string> {
         return await this.runRequest(() => this.bunkerSigner.getPublicKey());
+    }
+
+    /**
+     * NIP-44 through the remote signer. A signer that was not given the
+     * `nip44_encrypt` or `nip44_decrypt` permission asks its user, or refuses.
+     */
+    readonly nip44: Nip44Cipher = {
+        encrypt: (pubkey, plaintext) =>
+            this.runCipher('nip44_encrypt', () => this.bunkerSigner.nip44Encrypt(pubkey, plaintext)),
+        decrypt: (pubkey, payload) =>
+            this.runCipher('nip44_decrypt', () => this.bunkerSigner.nip44Decrypt(pubkey, payload)),
+    };
+
+    /** Logs the method and the outcome only: the error can hold the signer's own text. */
+    private async runCipher(method: 'nip44_encrypt' | 'nip44_decrypt', request: () => Promise<string>): Promise<string> {
+        const startedAt = Date.now();
+        this.logger.debug(`[NIP-46] ${method} start`, { method, stage: 'start' });
+        try {
+            const result = await this.runRequest(request);
+            this.logger.debug(`[NIP-46] ${method} resolved`, {
+                method,
+                stage: 'success',
+                durationMs: Date.now() - startedAt,
+            });
+            return result;
+        } catch (error) {
+            this.logger.error(`[NIP-46] ${method} failed`, {
+                method,
+                stage: 'failure',
+                durationMs: Date.now() - startedAt,
+                reason: 'unexpected' satisfies Nip46LogFailureReason,
+            });
+            throw error;
+        }
     }
 }

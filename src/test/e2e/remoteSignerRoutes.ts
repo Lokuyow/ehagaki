@@ -10,6 +10,12 @@ export interface TestAccount {
     pubkey: string;
 }
 
+/** NIP-44 with the account's key, by the method's NIP-46 and Nosskey name. */
+export function cipherAs(user: TestAccount, method: string, pubkey: string, text: string): string {
+    const conversationKey = nip44.v2.utils.getConversationKey(user.key, pubkey);
+    return method === "nip44_encrypt" ? nip44.v2.encrypt(text, conversationKey) : nip44.v2.decrypt(text, conversationKey);
+}
+
 /**
  * A relay that delivers events between its sockets, with a NIP-46 remote
  * signer for the account listening on it. The signer answers with NIP-44 and
@@ -55,6 +61,9 @@ export async function routeRelayWithSigner(page: Page, user: TestAccount, relay:
                 const signed = finalizeEvent(JSON.parse(params[0]) as EventTemplate, user.key);
                 return reply(request.pubkey, { id, result: JSON.stringify(signed) });
             }
+            case "nip44_encrypt":
+            case "nip44_decrypt":
+                return reply(request.pubkey, { id, result: cipherAs(user, method, params[0], params[1]) });
             // switch_relays included: the client then keeps the relays it started with.
             default: return reply(request.pubkey, { id, error: "unknown method" });
         }
@@ -114,6 +123,7 @@ export async function routeNosskey(page: Page, user: TestAccount, origin: string
     const counter = { frames: 0 };
     await page.exposeFunction("__testNosskeySign", (template: EventTemplate) => finalizeEvent(template, user.key));
     await page.exposeFunction("__testNosskeyPubkey", () => user.pubkey);
+    await page.exposeFunction("__testNosskeyCipher", (method: string, pubkey: string, text: string) => cipherAs(user, method, pubkey, text));
     // nosskey.app is replaced with a page that speaks the same postMessage
     // protocol (nosskey-iframe); whether the real one serves this origin is
     // left to a manual check (docs/AUTH_ARCHITECTURE.md).
@@ -136,11 +146,12 @@ export async function routeNosskey(page: Page, user: TestAccount, origin: string
                 send({ type: "nosskey:response", id: request.id, ...payload });
             };
             document.querySelector("#decline").onclick = () => respond({ error: { code: "USER_REJECTED", message: "Declined" } });
-            document.querySelector("#approve").onclick = async () => respond({
-                result: request.method === "signEvent"
-                    ? await window.__testNosskeySign(request.params.event)
-                    : await window.__testNosskeyPubkey(),
-            });
+            const answer = ({ method, params }) => {
+                if (method === "signEvent") return window.__testNosskeySign(params.event);
+                if (method.startsWith("nip44_")) return window.__testNosskeyCipher(method, params.pubkey, params.plaintext ?? params.ciphertext);
+                return window.__testNosskeyPubkey();
+            };
+            document.querySelector("#approve").onclick = async () => respond({ result: await answer(request) });
             send({ type: "nosskey:ready" });
             </script>` });
     });

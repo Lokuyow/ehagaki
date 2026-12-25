@@ -96,8 +96,9 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 | `loginSession` | `createLoginSession`, the session layer above, and `createStorageLoginSessionRecord` |
 | `sessionSigner` | `resolveSessionSigner`, which picks the signer for the current login |
 | `nostrAuthService` | `NostrAuthService`: signs for the session, checks every signed event against the request, and builds NIP-98 headers |
+| `nip44` | `Nip44Cipher`, the `encrypt` and `decrypt` of a signer's `nip44`, `Nip44Error` and `isNip44Payload` |
 | `nip42` | `createNip42Authenticator` for rx-nostr, and `validateAuthEvent` |
-| `secretKeySigner` | `createSecretKeySigner`, which signs with an nsec |
+| `secretKeySigner` | `createSecretKeySigner`, which signs and encrypts with an nsec |
 | `sessionSecretKey` | `readSessionSecretKey`, which reads an nsec only if it belongs to the session |
 | `sessionLiveness` | Checks that the session did not change during an operation |
 | `signedEventResult` | Checks a signed event against what was asked for |
@@ -106,7 +107,7 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 | `storageKeys` | `createLoginStorageKeys`, the `localStorage` keys made from your prefix |
 | `nip49` | ncryptsec encryption and decryption. Use `decryptNcryptsec` for pasted or saved values; it refuses a scrypt cost that is too high |
 | `passkeyUnlock`, `passkeyUnlockStorage`, `passkeyErrorDetail` | Protect a saved key with a passkey (WebAuthn PRF) |
-| `nip07AuthService`, `nip07Types` | `Nip07AuthService`, which waits for an extension, reads its public key and signs |
+| `nip07AuthService`, `nip07Types` | `Nip07AuthService`, which waits for an extension, reads its public key, signs and encrypts |
 | `nip46Service` | `Nip46Service` for `bunker://` and `nostrconnect://` |
 | `nip46/types`, `nip46/constants`, `nip46/relayUrls`, `nip46/clientKeyProtection`, `nip46/sessionStorage` | Types, defaults and helpers for NIP-46, and the saved session |
 | `nip46ErrorMessages` | `Nip46Error`, whose `code` tells failures apart |
@@ -115,6 +116,25 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 | `logger` | `LoginLogger`, the type of a log destination. `console` fits |
 
 Only these modules can be imported. The other files in the package are internal.
+
+## Encryption
+
+From 0.2.0. The signer of `getEventSigner()` also has `nip44` (NIP-44), when the login can encrypt:
+
+```ts
+const signer = await login.createAuthService().getEventSigner();
+if (signer.nip44) {
+  const payload = await signer.nip44.encrypt(otherPubkey, "hello");
+  const text = await signer.nip44.decrypt(otherPubkey, payload);
+}
+```
+
+- `otherPubkey` is 64 lowercase hex characters. Use the account's own key for what only the user should read.
+- Only an extension without `nip44`, or a signer of your own without it, leaves it out.
+- A remote signer asks its user, or refuses, unless you put `nip44_encrypt` and `nip44_decrypt` in `permissions`. They are asked for at login, so people who are logged in get them with their next login.
+- Nosskey asks for an approval each time.
+- A bad key, an empty text or something that is not a NIP-44 payload throws a `Nip44Error` before the signer is asked. So does an answer that cannot be the result, such as readable text for an encryption. Other errors are the signer's own.
+- NIP-04 is not supported.
 
 ## Names of saved data
 
@@ -142,7 +162,7 @@ Two clients on the same origin need different names.
 
 ## Not tested yet
 
-Signer apps on iPhone. Browser extensions, signer apps, Nosskey signing on an https site and keys protected by a passkey were tried by hand through [`keytten`](../keytten/README.md) on a PC, Android and iPhone in December 2026. The automated tests use stand-ins for signers, extensions and nosskey.app.
+Encryption with real extensions, signer apps and nosskey.app, and signer apps on iPhone. Browser extensions, signer apps, Nosskey signing on an https site and keys protected by a passkey were tried by hand through [`keytten`](../keytten/README.md) on a PC, Android and iPhone in December 2026. The automated tests use stand-ins for signers, extensions and nosskey.app.
 
 ## Development
 

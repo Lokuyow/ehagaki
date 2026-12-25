@@ -9,6 +9,7 @@ import {
     type RestoreResult,
 } from "keytten-core/loginSession";
 import { Nip07AuthService } from "keytten-core/nip07AuthService";
+import { Nip44Error, type Nip44Cipher } from "keytten-core/nip44";
 import { createBrowserClientKeyProtection } from "keytten-core/nip46/clientKeyProtection";
 import { NIP46_DEFAULT_NOSTRCONNECT_RELAYS } from "keytten-core/nip46/constants";
 import { sanitizeNip46NostrConnectRelays } from "keytten-core/nip46/relayUrls";
@@ -43,7 +44,9 @@ export interface KeyttenOptions {
     storagePrefix?: string;
     /**
      * What to ask a remote signer (NIP-46) for besides the public key, such as
-     * `"sign_event:1"`. Default: nothing, so the signer asks about each signature.
+     * `"sign_event:1"`, `"nip44_encrypt"` or `"nip44_decrypt"`. Default:
+     * nothing, so the signer asks about each request. It is asked for at
+     * login, so a login from before a change keeps what it was given.
      */
     permissions?: readonly string[];
     /** The relays to meet a remote signer on: `wss://`, or `ws://` on this device. Default: a few public ones. */
@@ -99,6 +102,13 @@ export interface Keytten {
     getPublicKey(): Promise<string>;
     /** Signs with the session's account; rejects when signed out. */
     signEvent(event: EventTemplate): Promise<Event>;
+    /**
+     * Encrypts and decrypts (NIP-44) with the session's account. The first
+     * argument is the other side's public key in hex; it may be the account's
+     * own. Rejects when signed out, and with `nip44_unsupported` when the
+     * extension cannot encrypt.
+     */
+    readonly nip44: Nip44Cipher;
     /** Signs out and removes what this device keeps for the account. */
     logout(): void;
     /** Closes the dialog and stops using the page. The saved login stays. */
@@ -445,6 +455,19 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         return signer.signEvent(event);
     }
 
+    /** The session's NIP-44, once the last login is back. */
+    async function requireCipher(): Promise<Nip44Cipher> {
+        await requireSession();
+        const { nip44 } = await core.createAuthService().getEventSigner();
+        if (!nip44) throw new Nip44Error("unsupported");
+        return nip44;
+    }
+
+    const nip44: Nip44Cipher = {
+        encrypt: async (pubkey, plaintext) => (await requireCipher()).encrypt(pubkey, plaintext),
+        decrypt: async (pubkey, payload) => (await requireCipher()).decrypt(pubkey, payload),
+    };
+
     /** For a call at `window.nostr`: logs in first when signed out. Calls made together share one dialog. */
     async function connect(): Promise<void> {
         await restore();
@@ -471,6 +494,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         close,
         getPublicKey,
         signEvent,
+        nip44,
         logout,
         destroy() {
             if (destroyed) return;

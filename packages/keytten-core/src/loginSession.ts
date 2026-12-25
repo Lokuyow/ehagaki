@@ -5,6 +5,7 @@ import { derivePublicKeyFromNsec, derivePublicKeyHex, isValidNsec } from "./keys
 import { KeyStorage } from "./keyStorage";
 import type { LoginLogger } from "./logger";
 import type { Nip07AuthResult } from "./nip07Types";
+import type { Nip44Cipher } from "./nip44";
 import { Nip46Error } from "./nip46ErrorMessages";
 import type { Nip46Service } from "./nip46Service";
 import {
@@ -150,6 +151,8 @@ export interface Nip07Port {
      */
     getPublicKey?(): Promise<string>;
     signEvent(event: EventTemplate): Promise<Event>;
+    /** The extension's encryption; left out when it has none. */
+    readonly nip44?: Nip44Cipher;
 }
 
 /**
@@ -167,8 +170,8 @@ function nip07Key(value: unknown): string | null {
  * account. A method the port lacks is left out, so the resolver refuses a
  * port without `signEvent` before anything is signed.
  */
-function nip07Signer(port: Nip07Port): { getPublicKey?: () => Promise<string>; signEvent?: Nip07Port["signEvent"] } {
-    const { getPublicKey, signEvent } = port as Partial<Nip07Port>;
+function nip07Signer(port: Nip07Port): Pick<SessionSignerCandidate, "getPublicKey" | "nip44"> & { signEvent?: Nip07Port["signEvent"] } {
+    const { getPublicKey, signEvent, nip44 } = port as Partial<Nip07Port>;
     return {
         ...(typeof getPublicKey === "function"
             ? {
@@ -186,6 +189,7 @@ function nip07Signer(port: Nip07Port): { getPublicKey?: () => Promise<string>; s
             }
             : {}),
         ...(typeof signEvent === "function" ? { signEvent: signEvent.bind(port) } : {}),
+        ...(nip44 ? { nip44 } : {}),
     };
 }
 
@@ -214,6 +218,7 @@ export interface NosskeyPort {
     signer(pubkey: string, isCurrent: () => boolean): {
         getPublicKey(): Promise<string>;
         signEvent(event: EventTemplate): Promise<Event>;
+        nip44?: Nip44Cipher;
     };
     dismissApproval(): void;
 }
