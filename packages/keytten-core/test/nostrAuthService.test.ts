@@ -46,6 +46,21 @@ function createContext() {
     return { context, state, pubkey, getSecretKey };
 }
 
+describe("validateAuthEvent", () => {
+    const RELAY = "wss://relay.example.com/";
+    const event = { kind: 22242, content: "", pubkey: "a".repeat(64), tags: [["relay", RELAY], ["challenge", "c"]] };
+
+    it("compares the account whenever one is given", () => {
+        expect(() => validateAuthEvent(event, RELAY, "c")).not.toThrow();
+        expect(() => validateAuthEvent(event, RELAY, "c", event.pubkey)).not.toThrow();
+        expect(() => validateAuthEvent(event, RELAY, "c", "")).toThrow("Authentication required");
+    });
+
+    it.each([["relay", "wss://other.example.com/"], ["challenge", "d"]])("refuses a second %s tag", (...tag) => {
+        expect(() => validateAuthEvent({ ...event, tags: [...event.tags, tag] }, RELAY, "c")).toThrow("Invalid NIP-42");
+    });
+});
+
 describe("NostrAuthService with an injected context", () => {
     it("signs with the signer the context provides for the session", async () => {
         const { context, pubkey, getSecretKey } = createContext();

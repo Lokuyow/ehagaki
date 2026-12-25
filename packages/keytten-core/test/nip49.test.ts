@@ -72,6 +72,11 @@ describe('readNcryptsecParams', () => {
         expect(readNcryptsecParams(ncryptsec.slice(0, -1))).toBeNull();
         expect(readNcryptsecParams(`${ncryptsec.slice(0, 20).toUpperCase()}${ncryptsec.slice(20)}`)).toBeNull();
         expect(readNcryptsecParams('nsec1abc')).toBeNull();
+        expect(readNcryptsecParams(withLogN(ncryptsec, 0))).toBeNull();
+        // The Kelvin sign is a "k" in lower case.
+        const upper = ncryptsec.toUpperCase();
+        expect(readNcryptsecParams(upper)).not.toBeNull();
+        if (upper.includes('K')) expect(readNcryptsecParams(upper.replace('K', '\u212a'))).toBeNull();
     });
 });
 

@@ -926,4 +926,68 @@ describe("createLoginSession", () => {
         expect(storage.getItem(TEST_STORAGE_KEYS.passkeyUnlock(user.pubkey))).toBeNull();
         expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toBe(user.nsec);
     });
+
+    it.each(["key", "passkey record"] as const)("fails when the key should be in memory only and the saved %s cannot be removed", async (left) => {
+        const storage = new MockStorage();
+        const user = account();
+        const keys = TEST_STORAGE_KEYS;
+        const key = left === "key" ? keys.secretKey(user.pubkey) : keys.passkeyUnlock(user.pubkey);
+        storage.setItem(key, left === "key" ? user.nsec : JSON.stringify({
+            version: 1, credentialId: "AQ", prfSalt: "A".repeat(43), iv: "A".repeat(16), ciphertext: "A".repeat(64),
+        }));
+        storage.removeItem = () => {};
+        const session = create(storage);
+
+        await expect(session.loginWithNsec(user.nsec, "none")).resolves.toEqual({ ok: false, error: "storage" });
+        expect(session.session.value.isAuthenticated).toBe(false);
+    });
+
+    it("signs in with a key in memory only where the storage is blocked", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const blocked = () => { throw new DOMException("blocked", "SecurityError"); };
+        Object.assign(storage, { getItem: blocked, setItem: blocked, removeItem: blocked });
+        const session = create(storage);
+        await expect(session.loginWithNsec(user.nsec, "none")).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+    });
+
+    it("keeps the record when the passkey record cannot be read", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const saved = { method: "nsec" as const, pubkey: user.pubkey };
+        createStorageLoginSessionRecord(storage, RECORD_KEY).write(saved);
+        const getItem = storage.getItem.bind(storage);
+        storage.getItem = (key: string) => {
+            if (key === TEST_STORAGE_KEYS.passkeyUnlock(user.pubkey)) throw new DOMException("blocked", "SecurityError");
+            return getItem(key);
+        };
+        const session = create(storage);
+        await expect(session.restore()).resolves.toEqual({ status: "failed", error: "storage" });
+        expect(session.readSaved()).toEqual(saved);
+    });
+
+    it("drops a signature asked for before the account signed in by another method", async () => {
+        const user = account();
+        const nip07 = fakeNip07(user.key);
+        const session = create(new MockStorage(), { nip07: { service: nip07.port } });
+        await session.loginWithNip07();
+        const signed = createDeferred<ReturnType<typeof finalizeEvent>>();
+        nip07.calls.signEvent.mockImplementationOnce(() => signed.promise);
+        const signing = signNote(session);
+        await vi.waitFor(() => expect(nip07.calls.signEvent).toHaveBeenCalled());
+
+        await session.loginWithNsec(user.nsec, "none");
+        signed.resolve(finalizeEvent({ kind: 1, content: "hello", tags: [], created_at: 1 }, user.key));
+        await expect(signing).rejects.toBeInstanceOf(AuthenticationRequiredError);
+        await expect(signNote(session)).resolves.toMatchObject({ pubkey: user.pubkey });
+    });
+
+    it("gives no signer from an auth service made while signed out", async () => {
+        const user = account();
+        const session = create(new MockStorage());
+        const signedOut = session.createAuthService();
+        await session.loginWithNsec(user.nsec, "none");
+        await expect(signedOut.getEventSigner()).rejects.toBeInstanceOf(AuthenticationRequiredError);
+        await expect(signedOut.getEventSigner(user.pubkey)).rejects.toBeInstanceOf(AuthenticationRequiredError);
+    });
 });

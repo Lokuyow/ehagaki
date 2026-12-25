@@ -244,6 +244,18 @@ describe('KeyStorage', () => {
             expect(mockLocalStorage.length).toBe(0);
         });
 
+        it('refuses a malformed ncryptsec and keeps the saved key', () => {
+            mockLocalStorage.setItem(`test:secret-key-${PUBKEY}`, 'old-key');
+            expect(storage.saveEncryptedToStorage(NCRYPTSEC.slice(0, -1), PUBKEY)).toMatchObject({ success: false, error: { type: 'validation' } });
+            expect(mockLocalStorage.getItem(`test:secret-key-${PUBKEY}`)).toBe('old-key');
+        });
+
+        it('is the only way to save an ncryptsec', () => {
+            expect(storage.saveToStorage(NCRYPTSEC, PUBKEY)).toMatchObject({ success: false, error: { type: 'validation' } });
+            expect(mockLocalStorage.length).toBe(0);
+            expect(mockSecretKeyStore.set).not.toHaveBeenCalled();
+        });
+
         it('reports a write the storage did not keep', () => {
             mockLocalStorage.setItem = vi.fn();
 

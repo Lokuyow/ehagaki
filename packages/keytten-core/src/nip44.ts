@@ -47,8 +47,8 @@ const MIN_PAYLOAD_LENGTH = 132;
 export function isNip44Payload(value: unknown): value is string {
     return typeof value === "string"
         && value.length >= MIN_PAYLOAD_LENGTH
-        && /^A[g-v]/.test(value)
-        && !/[^A-Za-z0-9+/=]/.test(value);
+        && value.length % 4 === 0
+        && /^A[g-v][A-Za-z0-9+/]+={0,2}$/.test(value);
 }
 
 /** The value's cipher bound to it, or null when it lacks either method. */

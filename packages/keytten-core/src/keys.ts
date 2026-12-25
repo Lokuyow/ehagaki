@@ -48,7 +48,12 @@ export function derivePublicKeyFromNsec(nsec: string): PublicKeyData {
             return { hex: "", npub: "", nprofile: "" };
         }
 
-        const hex = derivePublicKeyHex(data as Uint8Array);
+        let hex: string;
+        try {
+            hex = derivePublicKeyHex(data as Uint8Array);
+        } finally {
+            (data as Uint8Array).fill(0);
+        }
         const { npub, nprofile } = createPublicKeyFormats(hex);
 
         return { hex, npub, nprofile };

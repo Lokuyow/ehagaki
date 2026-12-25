@@ -81,7 +81,7 @@ export type SavedSecretKey =
  * What this device keeps for an nsec account's key, from what `KeyStorage`
  * read for it (`readStoredKey`): a plain or encrypted saved key, a passkey
  * record with no saved key (protected by the passkey alone), or neither (the
- * key lives in memory only). `unavailable` when the saved key could not be
+ * key lives in memory only). `unavailable` when one of them could not be
  * read. A saved key decides first; a passkey record beside it is a second
  * way to unlock it.
  */
@@ -100,7 +100,13 @@ export function readSavedSecretKey(
         case "error":
             return { mode: "unavailable" };
         case "missing": {
-            const record = readPasskeyUnlockRecord(storage, storageKeys, pubkeyHex);
+            let raw: string | null;
+            try {
+                raw = storage.getItem(storageKeys.passkeyUnlock(pubkeyHex));
+            } catch {
+                return { mode: "unavailable" };
+            }
+            const record = parsePasskeyUnlockRecord(raw);
             return record ? { mode: "passkey", record } : { mode: "none" };
         }
     }

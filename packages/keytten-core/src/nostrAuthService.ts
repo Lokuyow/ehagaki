@@ -12,6 +12,7 @@ import {
     assertActiveSession,
     AuthenticationRequiredError,
     captureActiveSessionPubkey,
+    isSameLogin,
 } from "./sessionLiveness";
 import { prepareSignedEventTemplate, validateSignedEventResult } from "./signedEventResult";
 
@@ -104,11 +105,19 @@ export class NostrAuthService {
     /** Throws if the operation was aborted or its account is no longer the session. */
     protected assertOperationActive(): void {
         throwIfAborted(this.operation?.signal);
-        if (this.operation?.expectedPubkey) this.assertCurrentSession(this.operation.expectedPubkey);
+        // An empty one was taken while nobody was signed in, and matches no account.
+        if (this.operation?.expectedPubkey !== undefined) this.assertCurrentSession(this.operation.expectedPubkey);
     }
 
     protected assertCurrentSession(sessionPubkey: string): void {
         assertActiveSession(this.context.authState, sessionPubkey);
+    }
+
+    /** Throws unless the login that `auth` was taken from is still the session. */
+    private assertSameLogin(auth: SessionAuthSnapshot): void {
+        this.assertOperationActive();
+        this.assertCurrentSession(auth.pubkey);
+        if (!isSameLogin(this.context.authState.value, auth)) throw new AuthenticationRequiredError();
     }
 
     /** The session pubkey now; throws when no account that can sign is active. */
@@ -120,13 +129,14 @@ export class NostrAuthService {
         this.assertOperationActive();
         const sessionPubkey = expectedPubkey ?? this.captureSessionPubkey();
         this.assertCurrentSession(sessionPubkey);
+        // A copy: what a client's store hands out may change with the session.
+        const auth = { ...this.context.authState.value };
         const { signer, source } = await awaitUnlessAborted(
             this.getSessionEventSigner(sessionPubkey),
             this.operation?.signal,
         );
-        this.assertOperationActive();
-        this.assertCurrentSession(sessionPubkey);
-        return this.createSessionBoundSigner(signer, sessionPubkey, source);
+        this.assertSameLogin(auth);
+        return this.createSessionBoundSigner(signer, auth, source);
     }
 
     private async getSessionEventSigner(
@@ -153,11 +163,12 @@ export class NostrAuthService {
 
     private createSessionBoundSigner(
         signer: SessionSigner,
-        sessionPubkey: string,
+        auth: SessionAuthSnapshot,
         source: SessionSignerSource,
     ): SessionBoundSigner {
+        const sessionPubkey = auth.pubkey;
         const getPublicKey = async () => {
-            const pubkey = await this.askSigner(sessionPubkey, () => signer.getPublicKey());
+            const pubkey = await this.askSigner(auth, () => signer.getPublicKey());
             if (pubkey !== sessionPubkey) {
                 throw new AuthenticationRequiredError();
             }
@@ -166,32 +177,30 @@ export class NostrAuthService {
         return {
             getPublicKey,
             signEvent: async (template) => {
-                this.assertOperationActive();
-                this.assertCurrentSession(sessionPubkey);
+                this.assertSameLogin(auth);
                 const prepared = prepareSignedEventTemplate(template);
                 const signedEvent = await awaitUnlessAborted(
                     signer.signEvent(prepared.signerTemplate),
                     this.operation?.signal,
                 );
-                this.assertOperationActive();
-                this.assertCurrentSession(sessionPubkey);
+                this.assertSameLogin(auth);
                 const validated = validateSignedEventResult(
                     prepared.expectedTemplate,
                     signedEvent,
                     sessionPubkey,
                 );
-                this.assertOperationActive();
-                this.assertCurrentSession(sessionPubkey);
+                this.assertSameLogin(auth);
                 return validated;
             },
             ...(signer.nip44
                 ? {
                     nip44: this.createSessionBoundCipher(
                         signer.nip44,
-                        sessionPubkey,
-                        // An encrypted text does not say whose it is, and an
-                        // extension may have moved on to another account.
-                        // Decrypting with that one's key just fails.
+                        auth,
+                        // Neither an encrypted text nor a decrypted one says
+                        // whose key was used, and an extension may have moved
+                        // on to another account. One that moves on between
+                        // this question and the next goes unnoticed.
                         source === "nip07" ? getPublicKey : null,
                     ),
                 }
@@ -200,12 +209,10 @@ export class NostrAuthService {
     }
 
     /** Asks the signer something, and drops the answer once the operation or the session has ended. */
-    private async askSigner<T>(sessionPubkey: string, ask: () => PromiseLike<T>): Promise<T> {
-        this.assertOperationActive();
-        this.assertCurrentSession(sessionPubkey);
+    private async askSigner<T>(auth: SessionAuthSnapshot, ask: () => PromiseLike<T>): Promise<T> {
+        this.assertSameLogin(auth);
         const answer = await awaitUnlessAborted(ask(), this.operation?.signal);
-        this.assertOperationActive();
-        this.assertCurrentSession(sessionPubkey);
+        this.assertSameLogin(auth);
         return answer;
     }
 
@@ -216,7 +223,7 @@ export class NostrAuthService {
      */
     private createSessionBoundCipher(
         cipher: Nip44Cipher,
-        sessionPubkey: string,
+        auth: SessionAuthSnapshot,
         checkAccount: (() => Promise<unknown>) | null,
     ): Nip44Cipher {
         return {
@@ -224,14 +231,15 @@ export class NostrAuthService {
                 if (!isLowerHex64(pubkey)) throw new Nip44Error("invalid_pubkey");
                 if (typeof plaintext !== "string" || !plaintext) throw new Nip44Error("invalid_plaintext");
                 await checkAccount?.();
-                const payload: unknown = await this.askSigner(sessionPubkey, () => cipher.encrypt(pubkey, plaintext));
+                const payload: unknown = await this.askSigner(auth, () => cipher.encrypt(pubkey, plaintext));
                 if (!isNip44Payload(payload)) throw new Nip44Error("invalid_result");
                 return payload;
             },
             decrypt: async (pubkey, payload) => {
                 if (!isLowerHex64(pubkey)) throw new Nip44Error("invalid_pubkey");
                 if (!isNip44Payload(payload)) throw new Nip44Error("invalid_payload");
-                const plaintext: unknown = await this.askSigner(sessionPubkey, () => cipher.decrypt(pubkey, payload));
+                await checkAccount?.();
+                const plaintext: unknown = await this.askSigner(auth, () => cipher.decrypt(pubkey, payload));
                 if (typeof plaintext !== "string" || !plaintext) throw new Nip44Error("invalid_result");
                 return plaintext;
             },

@@ -145,14 +145,15 @@ export function isNcryptsec(value: string | null | undefined): boolean {
  * Reads the cost and key security byte of an ncryptsec without running scrypt,
  * so an oversized cost can be refused before any memory is allocated. Returns
  * null when the value is not a well-formed version 2 ncryptsec (wrong length,
- * characters, bech32 checksum or version).
+ * characters, bech32 checksum or version, or no cost).
  */
 export function readNcryptsecParams(
     ncryptsec: string,
 ): { logN: number; keySecurityByte: number } | null {
     const value = ncryptsec.trim();
     const lower = value.toLowerCase();
-    if (value !== lower && value !== value.toUpperCase()) return null;
+    // Beyond ASCII there are letters that become an ASCII one in lower case.
+    if (/[^!-~]/.test(value) || (value !== lower && value !== value.toUpperCase())) return null;
     if (lower.length !== NCRYPTSEC_LENGTH || !lower.startsWith(NCRYPTSEC_PREFIX)) return null;
 
     const words: number[] = [];
@@ -175,7 +176,10 @@ export function readNcryptsecParams(
         }
         accumulator &= (1 << bits) - 1;
     }
-    if (bytes.length !== NCRYPTSEC_BYTE_LENGTH || bytes[0] !== 0x02) return null;
+    // What is left after the last byte only fills up the last character.
+    if (bytes.length !== NCRYPTSEC_BYTE_LENGTH || bytes[0] !== 0x02 || accumulator !== 0) return null;
+    // scrypt needs a cost of at least 2^1.
+    if (bytes[1] < 1) return null;
 
     return { logN: bytes[1], keySecurityByte: bytes[KEY_SECURITY_BYTE_OFFSET] };
 }

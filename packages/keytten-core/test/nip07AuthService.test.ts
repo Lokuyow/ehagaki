@@ -203,6 +203,7 @@ describe('Nip07AuthService', () => {
             const getPublicKey = vi.fn();
             const service = new Nip07AuthService(createMockWindow({ getPublicKey, signEvent: vi.fn() }), mockConsole);
             await expect(service.getPublicKey({ timeoutMs })).rejects.toThrow(TypeError);
+            await expect(service.authenticate({ timeoutMs })).rejects.toThrow(TypeError);
             expect(getPublicKey).not.toHaveBeenCalled();
         });
 
