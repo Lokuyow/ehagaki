@@ -37,7 +37,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `sessionSecretKey` | セッションのアカウントのものだけを返す nsec の読み出し `readSessionSecretKey` |
 | `sessionLiveness` | 処理の途中でセッションが変わっていないかの確認 |
 | `signedEventResult` | 署名者が返したイベントが、頼んだ内容とセッションの公開鍵に合っているかの検証 |
-| `keys` | nsec の形式の確認と、公開鍵（hex / npub / nprofile）の導出 |
+| `keys` | nsec の形式の確認、公開鍵（hex / npub / nprofile）の導出、新しい nsec の作成（`generateNsec`。0.3.0 から。どこにも保存しないので、控えと保存は呼ぶ側が受け持つ） |
 | `session` | パッケージが読む認証状態の型 `SessionAuthSnapshot` |
 | `authSessionSink` | ログインで決まったセッションを書き込む先の型 |
 | `storedSecretKey` | 保存した秘密鍵の読み出し結果と保存方式の型 |

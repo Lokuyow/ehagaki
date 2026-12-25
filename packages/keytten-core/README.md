@@ -113,7 +113,7 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 | `nip46/types`, `nip46/constants`, `nip46/relayUrls`, `nip46/clientKeyProtection`, `nip46/sessionStorage` | Types, defaults and helpers for NIP-46, and the saved session |
 | `nip46ErrorMessages` | `Nip46Error`, whose `code` tells failures apart |
 | `nosskey/nosskeyService`, `nosskey/nosskeyErrors` | `createNosskeyService` and `NosskeyError` |
-| `relayUrl`, `keys` | Checks for relay URLs and keys |
+| `relayUrl`, `keys` | Checks for relay URLs and keys. From 0.3.0, `generateNsec` makes a new secret key; saving it and giving the user a copy is up to you |
 | `logger` | `LoginLogger`, the type of a log destination. `console` fits |
 
 Only these modules can be imported. The other files in the package are internal.

@@ -83,6 +83,12 @@ export interface KeyttenOptions {
      * keeps them. Default: none, which shows the npub; keytten itself asks no relay.
      */
     getProfile?: GetKeyttenProfile;
+    /**
+     * Called once a login with an account made in the dialog is done, such as
+     * to ask for a name and publish the first profile with `signEvent`.
+     * keytten itself publishes nothing.
+     */
+    onAccountCreated?: (pubkey: string) => void;
     /** Default: the browser's `console`. */
     logger?: LoginLogger;
 }
@@ -178,6 +184,9 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     if (unknown !== undefined) throw new TypeError(`createKeytten does not know the method "${unknown}"`);
     if (options.getProfile !== undefined && typeof options.getProfile !== "function") {
         throw new TypeError("createKeytten needs a function in getProfile");
+    }
+    if (options.onAccountCreated !== undefined && typeof options.onAccountCreated !== "function") {
+        throw new TypeError("createKeytten needs a function in onAccountCreated");
     }
     const buttonPosition = options.accountButton === true ? "bottom-right" : options.accountButton || null;
     if (buttonPosition && !BUTTON_POSITIONS.includes(buttonPosition)) {
@@ -391,7 +400,10 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 isPasskeySupported: () => passkeyUnlock.isSupported(),
                 setKeyQuestion: (ask) => { keyQuestion = ask; },
                 onRemove: removeAccount,
-                onFinish: current.finish,
+                onFinish(result, isNew = false) {
+                    current.finish(result);
+                    if (isNew && result.ok) reportNewAccount(result.pubkey);
+                },
             });
         }).catch((error: unknown) => {
             if (opened !== current) return;
@@ -399,6 +411,15 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             fail(error);
         });
         return promise;
+    }
+
+    /** An error in the page's own code must not look like a failed login. */
+    function reportNewAccount(pubkey: string): void {
+        try {
+            options.onAccountCreated?.(pubkey);
+        } catch (error) {
+            logger.error("onAccountCreated failed", error);
+        }
     }
 
     function openAccount(): Promise<void> {

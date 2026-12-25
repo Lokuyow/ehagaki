@@ -10,6 +10,9 @@ function element(id: string): HTMLElement {
 // The page's address chooses what to try, such as `?theme=dark&locale=en&plain`.
 const query = new URLSearchParams(location.search);
 
+/** The account made in the dialog, if any. */
+let created = "";
+
 const keytten = createKeytten({
     appName: "keytten デモ",
     storagePrefix: "keytten-demo:",
@@ -26,6 +29,8 @@ const keytten = createKeytten({
     getProfile: query.has("name")
         ? () => ({ name: query.get("name") ?? undefined, picture: query.get("picture") ?? undefined })
         : undefined,
+    // A client could ask for a name here and publish the first profile.
+    onAccountCreated: (pubkey) => { created = pubkey; },
     // `?relay=wss://…` meets a remote signer on that relay instead of the default ones.
     relays: query.has("relay") ? query.getAll("relay") : undefined,
 });
@@ -39,7 +44,9 @@ function report(error: unknown): void {
 
 element("open").addEventListener("click", () => {
     keytten.open().then((outcome) => {
-        result.textContent = outcome.ok ? "ログインしました" : "ログインをやめました";
+        result.textContent = !outcome.ok
+            ? "ログインをやめました"
+            : outcome.pubkey === created ? "アカウントを作りました" : "ログインしました";
     }, report);
 });
 

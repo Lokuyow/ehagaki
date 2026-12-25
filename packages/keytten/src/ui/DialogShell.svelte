@@ -25,8 +25,11 @@
     }
 
     /** `close` comes later than the closing: by then it may be meant, or open again. */
-    function onClose(event: Event & { currentTarget: HTMLDialogElement }): void {
-        if (open && !event.currentTarget.open) onCancel();
+    function onClose({ currentTarget: dialog }: Event & { currentTarget: HTMLDialogElement }): void {
+        if (!open || dialog.open) return;
+        onCancel();
+        // The browser closed it without asking, but the user still has a question to answer.
+        if (open && dialog.isConnected) sync(dialog);
     }
 </script>
 

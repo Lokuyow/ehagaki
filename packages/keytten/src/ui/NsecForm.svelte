@@ -16,10 +16,12 @@
         messages: Messages;
         passkeySupported: boolean;
         allowPlainStorage: boolean;
+        /** A key made here, to be saved. The form then asks only where. */
+        newKey?: string;
         onFinish: (result: LoginResult) => void;
     }
 
-    let { core, messages, passkeySupported, allowPlainStorage, onFinish }: Props = $props();
+    let { core, messages, passkeySupported, allowPlainStorage, newKey, onFinish }: Props = $props();
 
     let nsec = $state("");
     let password = $state("");
@@ -48,7 +50,7 @@
 
     /** The first problem with what was typed, before anything is saved. */
     function findProblem(): string | null {
-        const key = nsec.trim();
+        const key = newKey ?? nsec.trim();
         if (!key) return "nsec_required";
         if (/^ncryptsec1/i.test(key)) return "ncryptsec_unsupported";
         if (storage !== "encrypted") return null;
@@ -79,7 +81,7 @@
             if (storage === "encrypted") await afterPaint();
             // Closed or left in the meantime: nothing may start any more.
             if (left) return;
-            const result = await core.loginWithNsec(nsec, storage, storage === "encrypted" ? password : "");
+            const result = await core.loginWithNsec(newKey ?? nsec, storage, storage === "encrypted" ? password : "");
             if (result.ok) {
                 nsec = password = passwordConfirm = "";
                 onFinish(result);
@@ -102,27 +104,29 @@
 {/snippet}
 
 <form class="form" novalidate onsubmit={submit}>
-    <div class="field secret">
-        <!-- The dialog's title says what goes in here. `capture` puts the check ahead of `bind:value`. -->
-        <input
-            name="nsec"
-            type={showSecret ? "text" : "password"}
-            placeholder="nsec1…"
-            bind:value={nsec}
-            oninputcapture={keepNsec}
-            onchange={keepNsec}
-            autocomplete="off"
-            autocapitalize="none"
-            autocorrect="off"
-            spellcheck="false"
-            aria-labelledby="title"
-            aria-invalid={nsecError}
-            aria-describedby={error ? "error" : undefined}
-            readonly={busy}
-            {@attach focusFirst}
-        />
-        {@render showButton(messages.showSecret, showSecret, () => { showSecret = !showSecret; })}
-    </div>
+    {#if newKey === undefined}
+        <div class="field secret">
+            <!-- The dialog's title says what goes in here. `capture` puts the check ahead of `bind:value`. -->
+            <input
+                name="nsec"
+                type={showSecret ? "text" : "password"}
+                placeholder="nsec1…"
+                bind:value={nsec}
+                oninputcapture={keepNsec}
+                onchange={keepNsec}
+                autocomplete="off"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                aria-labelledby="title"
+                aria-invalid={nsecError}
+                aria-describedby={error ? "error" : undefined}
+                readonly={busy}
+                {@attach focusFirst}
+            />
+            {@render showButton(messages.showSecret, showSecret, () => { showSecret = !showSecret; })}
+        </div>
+    {/if}
 
     <fieldset disabled={busy}>
         <legend>{messages.storageLabel}</legend>
@@ -134,6 +138,7 @@
                     value={choice.mode}
                     checked={storage === choice.mode}
                     onchange={() => { chosen = choice.mode; }}
+                    {@attach newKey !== undefined && storage === choice.mode && focusFirst}
                 />
                 <span>
                     {choice.label}

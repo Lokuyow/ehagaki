@@ -24,6 +24,17 @@ export const en: Messages = {
     replaceKeyNotice: "This device keeps the secret key of this account. Logging in another way removes it. Make sure you have a copy of your nsec first",
     replaceKey: "Remove the key and log in",
 
+    createAccount: "Create a new account",
+    newKeyNotice: "This is the secret key (nsec) of your new account. Nobody can bring the account back without it. Keep a copy in a safe place, such as a password manager",
+    showNewKey: "Show the secret key",
+    copyNewKey: "Copy the secret key",
+    copiedNewKey: "Copied. It may stay in your clipboard history",
+    newKeyNoted: "I have a copy of the secret key",
+    next: "Next",
+    discardKeyTitle: "Discard the new secret key?",
+    discardKeyNotice: "It is not saved yet. If you stop here, the key is gone and cannot be brought back",
+    discardKey: "Discard the key",
+
     nip07Title: "Browser extension",
     nip07Missing: "No supported extension found",
     nip07Waiting: "Approve the request in your extension…",

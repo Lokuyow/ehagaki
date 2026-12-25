@@ -39,8 +39,8 @@ export interface DialogProps {
     setKeyQuestion: (ask: ((pubkey: string) => Promise<boolean>) | null) => void;
     /** Logs the account out and removes what is saved for it. */
     onRemove: (pubkey: string) => void;
-    /** Called once, with the login's result or `cancelled` when the user closes the dialog. */
-    onFinish: (result: LoginResult) => void;
+    /** Called once, with the login's result or `cancelled` when the user closes the dialog. `isNew` when the account was made here. */
+    onFinish: (result: LoginResult, isNew?: boolean) => void;
 }
 
 export interface DialogHandle {
