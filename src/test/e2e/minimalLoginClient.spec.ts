@@ -312,11 +312,6 @@ function nip46SessionItem(page: Page, pubkey: string) {
     return storedItem(page, `minimal-login-client:nip46-session-${pubkey}`);
 }
 
-/** The client key is sealed first, so the session is saved a little after the login. */
-async function nip46SessionSaved(page: Page, pubkey: string) {
-    await expect.poll(() => nip46SessionItem(page, pubkey)).toBeTruthy();
-}
-
 test("a bunker logs in, signs remotely, comes back after a reload and disconnects", async ({ page }) => {
     test.setTimeout(90_000);
     const user = createAccount();
@@ -328,9 +323,10 @@ test("a bunker logs in, signs remotely, comes back after a reload and disconnect
     await expectSignedIn(page, user.pubkey, "nip46");
     expectNote(await post(page, relay.received, "bunker note"), user.pubkey, "bunker note");
     expect(relay.methods).toContain("sign_event");
-    await nip46SessionSaved(page, user.pubkey);
+    const saved = await nip46SessionItem(page, user.pubkey);
+    expect(saved).toBeTruthy();
     // The client key is sealed with a key that stays in this browser.
-    expect(JSON.parse((await nip46SessionItem(page, user.pubkey))!)).not.toHaveProperty("clientSecretKeyHex");
+    expect(JSON.parse(saved!)).not.toHaveProperty("clientSecretKeyHex");
 
     await page.reload();
     await expect(page.locator("body[data-ready='true']")).toBeAttached({ timeout: 30_000 });
@@ -355,7 +351,6 @@ test("a nostrconnect URI logs in once the signer answers it", async ({ page }) =
     await expect(page.locator("#nostrconnect")).toBeHidden();
     expectNote(await post(page, relay.received, "nostrconnect note"), user.pubkey, "nostrconnect note");
 
-    await nip46SessionSaved(page, user.pubkey);
     await page.reload();
     await expect(page.locator("body[data-ready='true']")).toBeAttached({ timeout: 30_000 });
     await expectSignedIn(page, user.pubkey, "nip46");

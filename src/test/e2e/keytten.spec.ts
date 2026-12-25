@@ -275,10 +275,8 @@ test("a signer that answers the QR code's URI logs in, signs and comes back afte
     await signer.acceptNostrConnect(uri!);
     await expectSignedIn(page, user.pubkey, "nip46");
     expect(signer.methods).toContain("sign_event");
-    const savedSession = () => page.evaluate((key) => localStorage.getItem(key), `${PREFIX}nip46-session-${user.pubkey}`);
-    // The client key is sealed first, so the session is saved a little after the login.
-    await expect.poll(savedSession).toBeTruthy();
-    expect(JSON.parse((await savedSession())!)).not.toHaveProperty("clientSecretKeyHex");
+    const saved = await page.evaluate((key) => localStorage.getItem(key), `${PREFIX}nip46-session-${user.pubkey}`);
+    expect(JSON.parse(saved!)).not.toHaveProperty("clientSecretKeyHex");
 
     await reload(page, "restored");
     await expectSignedIn(page, user.pubkey, "nip46");
