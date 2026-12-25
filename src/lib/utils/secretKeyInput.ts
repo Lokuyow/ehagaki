@@ -22,10 +22,28 @@ export function isSecretKeyFieldInput(value: string, event: InputEventLike): boo
 }
 
 /**
- * Puts the current value back when something else was filled into the field.
+ * Whether a change of a field for the password of a key is one to keep. A key
+ * saved as a password in a password manager may be written into every password
+ * field of the form, but it belongs in the key's own field.
+ */
+export function isPasswordFieldInput(value: string, event: InputEventLike): boolean {
+    return !/^\s*(nsec|ncryptsec)1/i.test(value) || isUserEdit(event);
+}
+
+function keepCurrentValue(event: Event, current: string, accepts: typeof isPasswordFieldInput): void {
+    const field = event.currentTarget as HTMLInputElement;
+    if (field.value !== current && !accepts(field.value, event)) field.value = current;
+}
+
+/**
+ * Puts the current key back when something else was filled into its field.
  * Listen in the capture phase, so that it runs ahead of `bind:value`.
  */
 export function keepSecretKey(event: Event, current: string): void {
-    const field = event.currentTarget as HTMLInputElement;
-    if (field.value !== current && !isSecretKeyFieldInput(field.value, event)) field.value = current;
+    keepCurrentValue(event, current, isSecretKeyFieldInput);
+}
+
+/** Puts the current password back when a key was filled into its field; listen like `keepSecretKey`. */
+export function keepPassword(event: Event, current: string): void {
+    keepCurrentValue(event, current, isPasswordFieldInput);
 }

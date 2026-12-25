@@ -300,6 +300,18 @@ describe('SettingsSecretKeySection', () => {
         });
     });
 
+    it('fills a saved nsec only into the nsec field', async () => {
+        const { container, secretKeyStorage } = renderSection({ storage: 'none', available: true });
+        await fireEvent.click(action('パスワードで保護する'));
+        const fields = [...container.querySelectorAll<HTMLInputElement>('input[type=password]')];
+        for (const field of fields) fillLikePasswordManager(field, 'nsec1saved');
+        await tick();
+        expect(fields.map((field) => field.value)).toEqual(['nsec1saved', '', '']);
+        await submit(container);
+        expect((await screen.findByRole('alert')).textContent).toBe('パスワードを入力してください');
+        expect(secretKeyStorage.change).not.toHaveBeenCalled();
+    });
+
     describe('the current password with a password manager', () => {
         const GENERATED = ['Xk7#pV2!mQ9$tL4z', 'b8$RfW1&nZ6*yC3q'];
 
@@ -343,6 +355,16 @@ describe('SettingsSecretKeySection', () => {
             for (const input of [next, confirm, current]) fillLikePasswordManager(input, GENERATED[0]);
             await tick();
             expect(current.value).toBe('old password');
+        });
+
+        it('stays when a saved nsec is filled into every field, which the new-password fields refuse', async () => {
+            const { current, next, confirm } = await openChangePassword();
+            setInputValue(current, 'old password');
+            for (const input of [current, next, confirm]) {
+                fillLikePasswordManager(input, 'nsec1saved');
+                await tick();
+            }
+            expect([current, next, confirm].map((input) => input.value)).toEqual(['old password', '', '']);
         });
 
         it('is still filled in from the password manager, also over a wrong one and after the new one', async () => {

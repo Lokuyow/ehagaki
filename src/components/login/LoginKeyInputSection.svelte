@@ -19,7 +19,7 @@
     import type { SecretKeyStorageMode } from "keytten-core/storedSecretKey";
     import type { SecretKeyLoginOptions } from "../../lib/appAuthLoginController";
     import { preventKeyboardFocusChange } from "../../lib/utils/keyboardFocusUtils";
-    import { keepSecretKey } from "../../lib/utils/secretKeyInput";
+    import { keepPassword, keepSecretKey } from "../../lib/utils/secretKeyInput";
     import { splitPasskeyErrorDetail } from "keytten-core/passkeyErrorDetail";
     import { appendPasskeyErrorDetail } from "../../lib/passkeyErrorMessage";
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
@@ -409,6 +409,8 @@
                 <input
                     bind:this={passwordEl}
                     bind:value={password}
+                    oninputcapture={(event) => keepPassword(event, password)}
+                    onchange={(event) => keepPassword(event, password)}
                     type={showPassword ? "text" : "password"}
                     class="password-input u-control"
                     id="secretKeyPassword"
@@ -424,6 +426,8 @@
                     <input
                         bind:this={passwordConfirmEl}
                         bind:value={passwordConfirm}
+                        oninputcapture={(event) => keepPassword(event, passwordConfirm)}
+                        onchange={(event) => keepPassword(event, passwordConfirm)}
                         type={showPassword ? "text" : "password"}
                         class="password-input u-control"
                         id="secretKeyPasswordConfirm"

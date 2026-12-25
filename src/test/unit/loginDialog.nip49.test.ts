@@ -146,6 +146,34 @@ describe('LoginDialog: secret-key storage', () => {
         expect(onSave).toHaveBeenCalledWith({ storage: 'encrypted', password: 'Xk7#pV2!mQ9$tL4z' });
     });
 
+    it('keeps a key filled into every password field out of the password fields', async () => {
+        const { onSave, secretInput, form } = renderDialog();
+        fillLikePasswordManager(secretInput, validSecret);
+        await fireEvent.click(await screen.findByRole('radio', { name: 'パスワードで暗号化して保存' }));
+        const password = screen.getByPlaceholderText('パスワード') as HTMLInputElement;
+        const confirm = screen.getByPlaceholderText('パスワード（確認）') as HTMLInputElement;
+        for (const field of [secretInput, password, confirm]) fillLikePasswordManager(field, validSecret);
+        await tick();
+        expect([secretInput, password, confirm].map((field) => field.value)).toEqual([validSecret, '', '']);
+        await fireEvent.submit(form);
+        expect(password.validationMessage).toBe('パスワードを入力してください');
+        expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it('fills an ncryptsec only into the key field, and its saved password as before', async () => {
+        const ncryptsec = encrypt(generateSecretKey(), 'correct horse', 4, 0x00);
+        const { onSave, secretInput, form } = renderDialog();
+        fillLikePasswordManager(secretInput, ncryptsec);
+        const password = await screen.findByPlaceholderText('パスワード') as HTMLInputElement;
+        fillLikePasswordManager(password, ncryptsec);
+        await tick();
+        expect(password.value).toBe('');
+
+        fillLikePasswordManager(password, 'correct horse');
+        await fireEvent.submit(form);
+        expect(onSave).toHaveBeenCalledWith({ storage: 'encrypted', password: 'correct horse' });
+    });
+
     it('does not bring a cleared key back, and takes a key filled in by a password manager', async () => {
         const { secretInput } = renderDialog();
         setInputValue(secretInput, validSecret);
