@@ -46,7 +46,7 @@ Create it once per page, in the browser. It cannot be created while rendering on
 A page without a bundler can load `keytten.min.js`, which contains everything. Options go in `data-*` attributes, and the result is `window.keytten`. The last login comes back by itself.
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/keytten@0.2.0/keytten.min.js"
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.3.0/keytten.min.js"
   data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();

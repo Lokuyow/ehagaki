@@ -67,18 +67,19 @@ async function tryEncryption(): Promise<void> {
     const payload = await keytten.nip44.encrypt(pubkey, text);
     result.textContent = "暗号化しました。元に戻しています…";
     const opened = await keytten.nip44.decrypt(pubkey, payload);
-    result.textContent = opened === text ? "暗号化して、元に戻せました" : "元の文に戻りませんでした";
+    // The end of the encrypted text is another one each time, so a second press shows too.
+    result.textContent = opened === text
+        ? `暗号化して、元に戻せました（暗号文の末尾：${payload.slice(-12)}）`
+        : "元の文に戻りませんでした";
 }
 
 element("encrypt").addEventListener("click", () => {
-    result.textContent = "";
+    result.textContent = "暗号化しています…";
     tryEncryption().catch(report);
 });
 
 element("logout").addEventListener("click", () => {
     keytten.logout();
-    result.textContent = "";
-    element("event").textContent = "";
 });
 
 const restored = await keytten.restore();
@@ -86,6 +87,8 @@ keytten.session.subscribe((session) => {
     status.textContent = session.isAuthenticated
         ? `ログイン中：${npubEncode(session.pubkey)}（${session.type}）`
         : "ログインしていません";
+    // What the account before did says nothing about this one.
+    if (status.dataset.pubkey !== session.pubkey) result.textContent = element("event").textContent = "";
     status.dataset.pubkey = session.pubkey;
     status.dataset.method = session.type;
     element("sign").hidden = element("encrypt").hidden = element("logout").hidden = !session.isAuthenticated;
