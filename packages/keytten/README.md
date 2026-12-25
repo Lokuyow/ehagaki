@@ -46,7 +46,7 @@ Create it once per page, in the browser. It cannot be created while rendering on
 A page without a bundler can load `keytten.min.js`, which contains everything. Options go in `data-*` attributes, and the result is `window.keytten`. The last login comes back by itself.
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/keytten@0.1.1/keytten.min.js"
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.1.0/keytten.min.js"
   data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();
@@ -70,11 +70,31 @@ Always name an exact version, since this script handles secret keys. You can als
 | `openAccount()` | Shows the account screen: who is logged in, logout, and login with another account. When logged out or locked, it shows the same screen as `open()`. Resolves when the screen closes |
 | `close()` | Closes the dialog and gives up a login in progress |
 | `getPublicKey()`, `signEvent(event)` | Wait for the last login to come back, then answer. They reject with `not_logged_in` when nobody is logged in |
+| `nip44.encrypt(pubkey, text)`, `nip44.decrypt(pubkey, payload)` | Encrypt and decrypt with NIP-44 ([below](#encryption)) |
 | `logout()` | Logs out and removes the key saved on this device |
 | `destroy()` | Closes the dialog and stops using the page. The saved login stays |
 | `session`, `core` | The current session, and the session layer of `keytten-core` |
 
 Your page draws its own login state and the buttons that call `open()` and `openAccount()`. keytten can also show a button that opens the account screen.
+
+### Encryption
+
+From 0.2.0. `nip44` encrypts and decrypts (NIP-44) with the key of the account that is logged in. `pubkey` is the other side's public key as 64 lowercase hex characters, not an npub. For what only the user should read, pass the account's own key.
+
+```ts
+const payload = await keytten.nip44.encrypt(otherPubkey, "hello");
+const text = await keytten.nip44.decrypt(otherPubkey, payload);
+```
+
+| Method | What happens |
+| --- | --- |
+| Secret key | Done in the page, without asking |
+| Browser extension | Done by the extension. One without `nip44` fails with `nip44_unsupported` |
+| Remote signer | Done by the signer app. To ask for it in advance, add `"nip44_encrypt"` and `"nip44_decrypt"` to `permissions`. They are asked for at login, so people who are already logged in get them with their next login. Until then the signer app asks each time, or refuses |
+| Nosskey | nosskey.app asks for a confirmation each time, for encrypting and for decrypting |
+
+- The error's `message` tells failures apart. `nip44_invalid_pubkey` (not a public key), `nip44_invalid_plaintext` (an empty text) and `nip44_invalid_payload` (not a NIP-44 version 2 payload) come before the signer is asked. `nip44_invalid_result` means that the answer cannot be the result. Any other error is the extension's or the signer app's own.
+- NIP-04, the older way for direct messages, is not supported.
 
 ### A button in the corner
 
@@ -107,7 +127,7 @@ It is called each time the account screen opens and when the button's account ch
 | --- | --- | --- |
 | `appName` | (required) | The name shown in the dialog and in the passkey manager |
 | `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | The methods to offer, in order: browser extension, Nosskey, remote signer, secret key |
-| `permissions` | none | What to ask a remote signer for in advance, such as `["sign_event:1"]`. Reading the public key is always asked for. The signer app asks the user about anything else as it comes |
+| `permissions` | none | What to ask a remote signer for in advance, such as `["sign_event:1", "nip44_encrypt"]`. Reading the public key is always asked for. The signer app asks the user about anything else as it comes |
 | `relays` | a few public relays | The relays to meet a remote signer on (`wss://`) |
 | `storagePrefix` | `"keytten:"` | What the names of saved data start with. Give each client its own when several share an origin. **Changing it later loses the saved logins** |
 | `windowNostr` | `false` | Also answers at `window.nostr` ([see below](#as-windownostr)) |
@@ -132,7 +152,7 @@ It is called each time the account screen opens and when the button's account ch
 - A remote signer connects with a QR code, or with a link that opens a signer app on the same device. A `bunker://` URL works too. The secret of the connection is saved encrypted, with a key that stays in this browser. Where the browser cannot do that, as on a plain `http` site, it is saved unencrypted.
 - A phone cuts the page's connections while the signer app on it is open. keytten connects again when the page is back, and picks up the approval if a relay kept it. If none did, the user approves once more: the same link still works for a login, and a signature fails within two minutes of the return, so that your page can ask again.
 - Chrome (147 and later) may ask whether the page can access other apps and services on this device. It asks when the signer app, or a `bunker://` URL, names a relay that runs on the device itself, such as `ws://127.0.0.1:4869`, and keytten connects to it. keytten does not look for other apps. If the user allows it, that relay is used too. If the user blocks it, logging in and signing still work over the signer's other relays. If the signer names only relays on the device, blocking makes the login fail, and so can an answer that takes more than about five seconds; after allowing it, the user can log in again.
-- Nosskey shows its confirmation from nosskey.app for the login and for each signature. keytten puts it in the page, so there is nothing for you to prepare.
+- Nosskey shows its confirmation from nosskey.app for the login and for each signature, encryption and decryption. keytten puts it in the page, so there is nothing for you to prepare.
 - Nosskey needs https and a browser with passkeys. Where it cannot be used, the list of methods says why. On `http://localhost` a login works but signing does not, because the browser refuses passkeys inside the iframe.
 
 ## As `window.nostr`
@@ -145,7 +165,7 @@ createKeytten({ appName: "My Client", windowNostr: true });
 const pubkey = await window.nostr.getPublicKey(); // Shows the dialog when logged out.
 ```
 
-- Only `getPublicKey()` and `signEvent()` are there. `nip04` and `nip44` are left out, so code can check for them.
+- Only `getPublicKey()` and `signEvent()` are there. `nip04` and `nip44` are left out, so code can check for them. To encrypt, use [`keytten.nip44`](#encryption): at `window.nostr`, any script in the page could read direct messages without asking during a secret key login.
 - A call while logged out shows the dialog, and rejects with `not_logged_in` if it is closed. Calls at the same time share one dialog. Code that calls as soon as the page opens makes the dialog appear at once.
 - A real extension is kept aside and used for the "Browser extension" login, also when it arrives late. If an extension redefines `window.nostr`, keytten does not take it back, and the extension answers directly. An extension that does not install itself when `window.nostr` already exists cannot be found.
 - **Code that uses `window.nostr` is not told when the account changes**, because NIP-07 has no such notice. It may keep the old public key and get a signature from the new account. Use `session.subscribe` to update the page, or reload it as below. Reloading loses unsaved text, a key protected by a password or passkey must be unlocked again, and a login with an unsaved key ends.
@@ -187,6 +207,7 @@ If your site also lists `keytten-core` as a direct dependency, npm stops when th
 
 ## Not tested yet
 
+- Encryption with real extensions, signer apps and nosskey.app.
 - Signer apps on iPhone.
 - Whether the keyboard covers the fields on iPhone.
 - Autofill from password managers other than Bitwarden. Some do not support fields inside a Shadow DOM.

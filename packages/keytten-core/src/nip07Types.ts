@@ -1,5 +1,6 @@
 import type { Event, EventTemplate } from "nostr-tools";
 import type { PublicKeyData } from "./keys";
+import type { Nip44Cipher } from "./nip44";
 
 /*
  * The NIP-07 types, apart from `nip07AuthService.ts`, which loads the optional
@@ -11,6 +12,8 @@ import type { PublicKeyData } from "./keys";
 export interface Nip07Extension {
     getPublicKey: () => Promise<string>;
     signEvent: (event: EventTemplate) => Promise<Event>;
+    /** Encryption, which not every extension has. */
+    nip44?: Nip44Cipher;
 }
 
 /**

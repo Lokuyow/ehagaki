@@ -31,7 +31,8 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | --- | --- |
 | `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、NIP-07、bunker、nostrconnect、Nosskey）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、進行中のログインだけをやめる `cancelLogin`、画面に戻ったときにリモートサイナーへつなぎ直す `renewConnection`、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
 | `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す。使わない方式は省略できる。Nosskey の署名者には、今のセッションが始めたときと違うもの（ログアウト、別の方式やアカウント、別の `nosskeySessionGeneration`）になると false になる `isActive` を渡す |
-| `secretKeySigner` | nsec で署名する既定の署名者 `createSecretKeySigner`（nostr-tools の `finalizeEvent`） |
+| `secretKeySigner` | nsec で署名と NIP-44 の暗号化、復号をする既定の署名者 `createSecretKeySigner`（nostr-tools の `finalizeEvent` と `nip44`） |
+| `nip44` | 署名者の `nip44` の型 `Nip44Cipher`（`encrypt(pubkey, 文)`、`decrypt(pubkey, 暗号文)`）、エラー `Nip44Error`、NIP-44 の版 2 の形かを見る `isNip44Payload`。`NostrAuthService.getEventSigner()` の署名者は、ログインの方式が対応していれば `nip44` を持つ。持たないのは、`nip44` のない拡張機能と、使う側が渡した `nip44` のない署名者だけ。公開鍵、文、暗号文の形は署名者に頼む前に、返ってきたものは渡す前に確かめ、セッションが変わったあとに届いた結果は捨てる。拡張機能では、暗号化の前にアカウントが同じかも確かめる。リモートサイナーに先に許可を求めるには、`permissions` に `nip44_encrypt` と `nip44_decrypt` を足す（ログインのときに求めるので、ログイン中の人には次のログインから効く） |
 | `sessionSecretKey` | セッションのアカウントのものだけを返す nsec の読み出し `readSessionSecretKey` |
 | `sessionLiveness` | 処理の途中でセッションが変わっていないかの確認 |
 | `signedEventResult` | 署名者が返したイベントが、頼んだ内容とセッションの公開鍵に合っているかの検証 |

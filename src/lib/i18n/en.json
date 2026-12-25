@@ -26,6 +26,7 @@
     "ready_timeout": "The Nosskey page did not load. Check your connection and try again.",
     "connection": "Could not complete the Nosskey request.",
     "signing_failed": "Nosskey could not sign this request. Check your account and passkey at nosskey.app, then try again.",
+    "cipher_failed": "Nosskey could not encrypt or decrypt this. Check your account and passkey at nosskey.app, then try again.",
     "passkey_failed": "Passkey verification did not complete. Select the passkey you registered with Nosskey and finish verification.",
     "passkey_prf_unavailable": "Your passkey did not return the information needed to sign (PRF). Select the provider you used when registering this passkey.",
     "passkey_connection_security": "Chrome blocked Nosskey passkey verification for this connection. Try opening eHagaki over HTTPS with a valid certificate.",

@@ -51,6 +51,21 @@ element("sign").addEventListener("click", () => {
         .then((event) => { element("event").textContent = event.id; }, report);
 });
 
+/** Encrypts a fixed text to the account itself, and opens it again. */
+async function tryEncryption(): Promise<void> {
+    const text = "keytten demo";
+    const pubkey = await keytten.getPublicKey();
+    const payload = await keytten.nip44.encrypt(pubkey, text);
+    result.textContent = "暗号化しました。元に戻しています…";
+    const opened = await keytten.nip44.decrypt(pubkey, payload);
+    result.textContent = opened === text ? "暗号化して、元に戻せました" : "元の文に戻りませんでした";
+}
+
+element("encrypt").addEventListener("click", () => {
+    result.textContent = "";
+    tryEncryption().catch(report);
+});
+
 element("logout").addEventListener("click", () => {
     keytten.logout();
     result.textContent = "";
@@ -64,7 +79,7 @@ keytten.session.subscribe((session) => {
         : "ログインしていません";
     status.dataset.pubkey = session.pubkey;
     status.dataset.method = session.type;
-    element("sign").hidden = element("logout").hidden = !session.isAuthenticated;
+    element("sign").hidden = element("encrypt").hidden = element("logout").hidden = !session.isAuthenticated;
 });
 if (restored.status === "locked") status.textContent = "保存した秘密鍵はロック中です";
 document.body.dataset.ready = restored.status;

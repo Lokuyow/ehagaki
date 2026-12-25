@@ -1,4 +1,5 @@
 import type { EventTemplate } from "nostr-tools";
+import { bindNip44Cipher, type Nip44Cipher } from "./nip44";
 import type { SessionAuthSnapshot } from "./session";
 
 /**
@@ -27,16 +28,22 @@ import type { SessionAuthSnapshot } from "./session";
  * the signed event against the session pubkey.
  */
 
-/** The NIP-07-compatible subset every login method resolves to. */
+/**
+ * The NIP-07-compatible subset every login method resolves to. `nip44` is
+ * left out when the login's signer cannot encrypt. It is the signer's own:
+ * `NostrAuthService` adds the checks around it.
+ */
 export interface SessionSigner {
     getPublicKey(): Promise<string>;
     signEvent(template: EventTemplate): Promise<unknown>;
+    nip44?: Nip44Cipher;
 }
 
-/** A provider's signer before resolution; either method may be missing. */
+/** A provider's signer before resolution; any part may be missing. */
 export interface SessionSignerCandidate {
     getPublicKey?: () => Promise<string>;
     signEvent?: (template: EventTemplate) => Promise<unknown>;
+    nip44?: Nip44Cipher;
 }
 
 export type SessionSignerSource = "nip07" | "nip46" | "parentClient" | "secretKey" | "nosskey";
@@ -96,6 +103,7 @@ function bindSigner(
     if (!candidate) return { ok: false, error: missingSignerError };
     const { signEvent, getPublicKey } = candidate;
     if (typeof signEvent !== "function") return { ok: false, error: "nostr_sign_event_not_supported" };
+    const nip44 = bindNip44Cipher(candidate.nip44);
     return {
         ok: true,
         source,
@@ -104,6 +112,7 @@ function bindSigner(
                 ? getPublicKey.bind(candidate)
                 : async () => sessionPubkey,
             signEvent: signEvent.bind(candidate),
+            ...(nip44 ? { nip44 } : {}),
         },
     };
 }
@@ -174,7 +183,7 @@ export function resolveSessionSigner(
             const signer = providers.createSecretKeySigner(secretKey);
             // A stored key signs for the session pubkey it was looked up by.
             return bindSigner(
-                { signEvent: signer.signEvent?.bind(signer) },
+                { signEvent: signer.signEvent?.bind(signer), nip44: signer.nip44 },
                 "secretKey",
                 pubkey,
                 "nostr_sign_event_not_supported",

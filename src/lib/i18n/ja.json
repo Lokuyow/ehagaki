@@ -26,6 +26,7 @@
     "ready_timeout": "Nosskey を読み込めませんでした。通信状況を確認して再試行してください。",
     "connection": "Nosskey の要求を完了できませんでした。",
     "signing_failed": "Nosskey が署名を完了できませんでした。nosskey.app でアカウントとパスキーを確認してから再試行してください。",
+    "cipher_failed": "Nosskey が暗号化か復号を完了できませんでした。nosskey.app でアカウントとパスキーを確認してから再試行してください。",
     "passkey_failed": "パスキー認証を完了できませんでした。Nosskey に登録したパスキーを選び、本人確認を完了してください。",
     "passkey_prf_unavailable": "パスキーから署名に必要な情報（PRF）を取得できませんでした。登録時と同じパスキーの保存先を選んでください。",
     "passkey_connection_security": "Chrome がこの接続で Nosskey のパスキー認証をブロックしました。有効な証明書のある HTTPS 版の eHagaki から再試行してください。",

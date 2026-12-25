@@ -447,4 +447,25 @@ describe('Nip07AuthService', () => {
             expect(result).toBe(signedEvent);
         });
     });
+
+    describe('nip44', () => {
+        const keys = { getPublicKey: vi.fn(), signEvent: vi.fn() };
+
+        it('拡張機能の nip44 を、拡張機能に束縛したまま使う', async () => {
+            const nip44 = {
+                marker: 'extension',
+                async encrypt(this: { marker: string }, pubkey: string, text: string) { return `${this.marker}:${pubkey}:${text}`; },
+                async decrypt(this: { marker: string }) { return this.marker; },
+            };
+            const service = new Nip07AuthService(createMockWindow({ ...keys, nip44 }), mockConsole);
+
+            await expect(service.nip44?.encrypt('peer', 'text')).resolves.toBe('extension:peer:text');
+            await expect(service.nip44?.decrypt('peer', 'payload')).resolves.toBe('extension');
+        });
+
+        it('拡張機能がないか、nip44 を持たなければ undefined', () => {
+            expect(new Nip07AuthService(createMockWindow(), mockConsole).nip44).toBeUndefined();
+            expect(new Nip07AuthService(createMockWindow({ ...keys }), mockConsole).nip44).toBeUndefined();
+        });
+    });
 });

@@ -97,6 +97,42 @@ describe("Nosskey requests", () => {
         }
     });
 
+    it("encrypts and decrypts through the approval, and drops the answer of an ended session", async () => {
+        const { service, client, dispose } = setup();
+        const nip44 = {
+            encrypt: vi.fn(async (_peer: string, text: string) => `sealed:${text}`),
+            decrypt: vi.fn(async (_peer: string, text: string) => text.slice(7)),
+        };
+        Object.assign(client, { nip44 });
+        let current = true;
+        const signer = service.signer(owner, () => current);
+        await expect(signer.nip44.encrypt(owner, "hello")).resolves.toBe("sealed:hello");
+        await expect(signer.nip44.decrypt(owner, "sealed:hello")).resolves.toBe("hello");
+        expect(nip44.encrypt).toHaveBeenCalledWith(owner, "hello");
+        nip44.decrypt.mockImplementationOnce(async () => { current = false; return "late"; });
+        await expect(signer.nip44.decrypt(owner, "sealed:late")).rejects.toMatchObject({ code: "cancelled" });
+        dispose();
+    });
+
+    it("reports a failed decryption by its code, without the host's text", async () => {
+        const { service, client, dispose } = setup();
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        try {
+            const { nip44 } = service.signer(owner, () => true);
+            // A client of the page's own that cannot encrypt.
+            await expect(nip44.encrypt(owner, "hello")).rejects.toMatchObject({ code: "cipher_failed" });
+            Object.assign(client, {
+                nip44: { decrypt: async () => { throw Object.assign(new Error("invalid MAC of hello"), { code: "INTERNAL" }); } },
+            });
+            await expect(nip44.decrypt(owner, "sealed")).rejects.toMatchObject({ code: "cipher_failed", message: "nosskey.cipher_failed" });
+            expect(service.state.notice).toBe("cipher_failed");
+            expect(warn).toHaveBeenCalledExactlyOnceWith("nosskey_iframe_request_failed", { code: "INTERNAL", reason: "cipher_failed" });
+        } finally {
+            warn.mockRestore();
+            dispose();
+        }
+    });
+
     it("releases a stuck approval and cancels requests queued on that iframe", async () => {
         const { service, client, createClient, dispose } = setup();
         client.getPublicKey.mockImplementationOnce(() => {

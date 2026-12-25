@@ -3,6 +3,7 @@ import { waitNostr } from "nip07-awaiter";
 import { isHex64 } from "./hex";
 import type { LoginLogger } from "./logger";
 import { createPublicKeyFormats } from "./keys";
+import { bindNip44Cipher, type Nip44Cipher } from "./nip44";
 import type { Nip07AuthError, Nip07AuthResult, Nip07Extension, Nip07Host } from "./nip07Types";
 
 export type { Nip07AuthError, Nip07AuthResult, Nip07Extension, Nip07Host } from "./nip07Types";
@@ -150,6 +151,11 @@ export class Nip07AuthService {
             throw new Error('NIP-07 extension is not available');
         }
         return await nostr.signEvent(event);
+    }
+
+    /** The extension's NIP-44 encryption, or `undefined` when it has none. It may ask the user on each call. */
+    get nip44(): Nip44Cipher | undefined {
+        return bindNip44Cipher(this.capturedNostr?.nip44) ?? undefined;
     }
 }
 

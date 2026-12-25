@@ -1,5 +1,5 @@
 import type { LoginResult } from "keytten-core/loginSession";
-import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type EventTemplate } from "nostr-tools";
+import { finalizeEvent, generateSecretKey, getPublicKey, nip44, verifyEvent, type EventTemplate } from "nostr-tools";
 import { nsecEncode } from "nostr-tools/nip19";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createKeytten, type Keytten, type KeyttenOptions } from "../src";
@@ -145,6 +145,33 @@ describe("createKeytten", () => {
         keytten.logout();
         expect(localStorage).toHaveLength(0);
         await expect(keytten.signEvent(NOTE)).rejects.toThrow("not_logged_in");
+    });
+
+    it("encrypts and decrypts with the account that is signed in", async () => {
+        const [user, other] = [account(), account()];
+        const keytten = create();
+        await expect(keytten.nip44.encrypt(other.pubkey, "hello")).rejects.toThrow("not_logged_in");
+        await keytten.core.loginWithNsec(user.nsec, "none");
+
+        const shared = nip44.v2.utils.getConversationKey(other.key, user.pubkey);
+        expect(nip44.v2.decrypt(await keytten.nip44.encrypt(other.pubkey, "hello"), shared)).toBe("hello");
+        const payload = nip44.v2.encrypt("hello back", shared);
+        await expect(keytten.nip44.decrypt(other.pubkey, payload)).resolves.toBe("hello back");
+        await expect(keytten.nip44.encrypt("npub1", "hello")).rejects.toThrow("nip44_invalid_pubkey");
+
+        keytten.logout();
+        await expect(keytten.nip44.decrypt(other.pubkey, payload)).rejects.toThrow("not_logged_in");
+    });
+
+    it("says so when the extension cannot encrypt", async () => {
+        const user = account();
+        (window as { nostr?: unknown }).nostr = {
+            getPublicKey: async () => user.pubkey,
+            signEvent: async (event: EventTemplate) => finalizeEvent(event, user.key),
+        };
+        const keytten = create({ methods: ["nip07"] });
+        await keytten.core.loginWithNip07();
+        await expect(keytten.nip44.encrypt(user.pubkey, "hello")).rejects.toThrow("nip44_unsupported");
     });
 
     it("checks what was typed before saving anything", async () => {

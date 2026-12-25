@@ -1,6 +1,6 @@
 {
   "name": "keytten-core",
-  "version": "0.1.1",
+  "version": "0.1.0",
   "private": true,
   "description": "Headless login for Nostr clients: signers (nsec, NIP-07, NIP-46, Nosskey), key storage (NIP-49, passkeys) and session management.",
   "keywords": ["nostr", "login", "signer", "nip-07", "nip-46", "nip-49", "passkey"],
@@ -16,6 +16,7 @@
     "./nip07AuthService": "./src/nip07AuthService.ts",
     "./nip07Types": "./src/nip07Types.ts",
     "./nip42": "./src/nip42.ts",
+    "./nip44": "./src/nip44.ts",
     "./nip46/clientKeyProtection": "./src/nip46/clientKeyProtection.ts",
     "./nip46/constants": "./src/nip46/constants.ts",
     "./nip46/relayUrls": "./src/nip46/relayUrls.ts",

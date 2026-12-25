@@ -9,4 +9,5 @@ export type {
 } from "./createKeytten";
 export type { GetKeyttenProfile, KeyttenProfile } from "./profile";
 export type { LoginFailure, LoginResult, LoginSession, RestoreResult } from "keytten-core/loginSession";
+export type { Nip44Cipher } from "keytten-core/nip44";
 export type { SessionAuthSnapshot } from "keytten-core/session";

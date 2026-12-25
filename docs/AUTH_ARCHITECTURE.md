@@ -38,14 +38,19 @@ eHagaki のログイン処理を、将来ほかの Nostr クライアントで�
 
 ログイン方式ごとに署名者を選ぶ処理は `packages/keytten-core/src/sessionSigner.ts` の `resolveSessionSigner` に集めています。投稿、削除要求、リアクション、リポスト、アップロード認証（NIP-98 / Blossom）、NIP-42 AUTH、relay list の公開は、どれもこの関数を通して署名者を受け取ります。
 
-- 返す署名者は `SessionSigner`（`getPublicKey` / `signEvent`）で、NIP-07 互換の最小形です。
+- 返す署名者は `SessionSigner`（`getPublicKey` / `signEvent`、対応していれば `nip44`）で、NIP-07 互換の最小形です。
 - store、シングルトン、`window` は import しません。方式ごとの取得処理は呼び出し側が `providers` として渡します。
 - NIP-46 だけはリモートの署名者を待つため、結果が Promise になります。取得後には、同じ NIP-46 セッションがまだ有効かを確かめます。それ以外の方式は同期で結果を返します。
 - provider の例外は加工せずに投げます。エラーの扱いは各呼び出し側が決めます。
 - セッションの生存確認（`packages/keytten-core/src/sessionLiveness.ts`）と、署名結果の検証（`packages/keytten-core/src/signedEventResult.ts`）は呼び出し側の責務です。
 - nsec の `getSecretKey` には、`packages/keytten-core/src/sessionSecretKey.ts` の `readSessionSecretKey` を使います。メモリ上の鍵がセッションのアカウントのものならそれを、違えば保存済みの鍵を返し、導出した公開鍵がセッションと一致しない鍵は返しません。すべての呼び出し側がこれを通ることは `src/test/unit/sessionSecretKeyProviders.test.ts` で確かめています。
 
-nip44（暗号化・復号）は今は署名者の型に含めていません。必要になった時点で、NIP-07 と同じ `nip44.encrypt` / `nip44.decrypt` の形で追加します。
+nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.decrypt` の形で、対応している署名者だけが持ちます。nsec、NIP-46、Nosskey は対応し、NIP-07 は拡張機能しだいです。eHagaki 自身は使っていません（nsec には `@rx-nostr/crypto` の署名者を渡しているので、`nip44` は付きません）。
+
+- 入力と結果の確認、セッションの生存確認は `NostrAuthService` がします。`resolveSessionSigner` を直接使うと、確認は付きません。
+- 暗号化に読める文を返す署名者があっても公開されないように、結果が NIP-44 の形かを確かめます。復号の結果は確かめようがないので、文字列かどうかだけを見ます。
+- 暗号文からは、どのアカウントで暗号化したかがわかりません。アカウントが切り替わることのある拡張機能では、暗号化の前に公開鍵を確かめます。Nosskey は聞くと承認が増えることがあるので確かめません。別のアカウントになっていたら、そのあとの署名が `identity_mismatch` で止まります。
+- `keytten` の `window.nostr` には付けません。nsec でログインしている間、ページのどのスクリプトも確認なしで復号できるようになるためです。
 
 ## 認証状態を書き込む境界
 
@@ -289,5 +294,5 @@ nip44（暗号化・復号）は今は署名者の型に含めていません。
    - `authService.ts`（ログインの指揮役）は移さず、セッション管理だけを足すと決めた（[結論：`authService.ts` を移すか](#結論authservicets-を移すか)）。
 4. **検証（済み）**：~~eHagaki のアプリコードを import しない最小クライアントを、Host-owned Composer Lite と組み合わせて作り、ログイン、署名、投稿まで通るか確かめる。~~ [`examples/minimal-login-client/`](../examples/minimal-login-client/README.md) で、nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、NIP-46（bunker、nostrconnect）、Nosskey、Lite での投稿まで通した（[最小クライアントでの検証](#最小クライアントでの検証)）。nosskey.app は `http://localhost` からのログインは受け付けたが、署名はできなかった。
 5. **セッション管理の層と API の整理**：[足す層：セッション管理](#足す層セッション管理)の進め方で、パッケージにセッション管理を足し、最小クライアント、eHagaki の `AuthService` の順に使う。パッケージへの追加と最小クライアントの置き換え、API の問題 1〜6 は済んだ。eHagaki の `AuthService` は、同じ判断をする部品をパッケージから使う形にした。保存データに関わる 11、16、24 も、名前を引数で受け取る形にして済んだ。依存を減らす 20〜22、ログとテーマの 17〜19（#753）、署名者と方式ごとの部品の 7〜10（#754）、NIP-46 の 12〜15 も済んだ。23 は公開用のビルドを足して済んだ。[API の問題](#api-の問題)の残り（25）は別の PR で直す。
-6. **画面つきのパッケージ（最初の版は済み）**：`keytten` を作り、公開用のビルドと[実際のサイトでの試用](#実際のサイトでの試用)まで済んだ（[画面つきのパッケージ](#画面つきのパッケージ)）。npm に公開する準備（0.1.0）も済み、公開の操作は[手順](PACKAGE_RELEASE.md)のとおりに行う。残りは、`window.nostr` の暗号化と鍵の新規作成。どちらも、今の API を変えずに足せる見込み。
+6. **画面つきのパッケージ（最初の版は済み）**：`keytten` を作り、公開用のビルドと[実際のサイトでの試用](#実際のサイトでの試用)まで済んだ（[画面つきのパッケージ](#画面つきのパッケージ)）。npm に公開する準備（0.1.0）も済み、公開の操作は[手順](PACKAGE_RELEASE.md)のとおりに行う。NIP-44 の暗号化と復号（`keytten.nip44`）も足した。残りは鍵の新規作成で、今の API を変えずに足せる見込み。
 7. **必要になったら**：NIP-55（Amber）などの方式を追加する。
