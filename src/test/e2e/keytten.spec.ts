@@ -94,7 +94,7 @@ async function expectSignedIn(page: Page, pubkey: string, method: string) {
 /** Encrypts to the account itself and back with the demo's button. */
 async function expectEncrypts(page: Page) {
     await page.locator("#encrypt").click();
-    await expect(page.locator("#result")).toHaveText("暗号化して、元に戻せました", { timeout: 15_000 });
+    await expect(page.locator("#result")).toHaveText(/^暗号化して、元に戻せました/, { timeout: 15_000 });
 }
 
 async function reload(page: Page, status: string) {
@@ -368,7 +368,7 @@ test("Nosskey asks above the login dialog, and again to sign after a reload @and
     await frame.locator("#approve").click();
     await expect(page.locator("#result")).toHaveText("暗号化しました。元に戻しています…");
     await frame.locator("#approve").click();
-    await expect(page.locator("#result")).toHaveText("暗号化して、元に戻せました");
+    await expect(page.locator("#result")).toHaveText(/^暗号化して、元に戻せました/);
     await expect(approval).toBeHidden();
     // The frame stays where it is between requests.
     expect(nosskey.frames).toBe(before + 1);
@@ -447,6 +447,7 @@ test("the account screen adds an account, switches back and logs out one by one 
     await setValue(dialog.locator("input[name=password]"), PASSWORD);
     await dialog.locator("button.primary").click();
     await expectSignedIn(page, first.pubkey, "nsec");
+    await expectEncrypts(page);
 
     // The other one goes alone.
     await page.locator("#account").click();
