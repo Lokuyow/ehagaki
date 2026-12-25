@@ -300,7 +300,7 @@ describe('SettingsSecretKeySection', () => {
         });
     });
 
-    it('shows and clears the nsec and the passwords apart from each other', async () => {
+    it('shows the nsec and the passwords apart from each other', async () => {
         const { container } = renderSection({ storage: 'none', available: true });
         await fireEvent.click(action('パスワードで保護する'));
         const fields = ['secretKeyNsec', 'secretKeyNewPassword', 'secretKeyNewPasswordConfirm']
@@ -314,11 +314,6 @@ describe('SettingsSecretKeySection', () => {
         expect(types()).toEqual(['text', 'text', 'text']);
 
         setInputValue(fields[0], 'nsec1typed');
-        for (const field of fields.slice(1)) setInputValue(field, 'correct horse');
-        await tick();
-        await fireEvent.click(action('新しいパスワードを消去'));
-        expect(fields.map((field) => field.value)).toEqual(['nsec1typed', '', 'correct horse']);
-        expect(document.activeElement).toBe(fields[1]);
 
         // Another form starts hidden and empty.
         await fireEvent.click(action('キャンセル'));

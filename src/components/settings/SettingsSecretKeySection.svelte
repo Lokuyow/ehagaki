@@ -511,17 +511,7 @@
                     {#if needsSecretKey}
                         <div class="secret-key-field">
                             <label for="secretKeyNsec">{$_("unlockDialog.secret_key_label")}</label>
-                            <SecretField
-                                filled={secretKeyInput.length > 0}
-                                clearLabel={$_("common.clearField", { values: { field: $_("unlockDialog.secret_key_label") } })}
-                                onClear={() => {
-                                    secretKeyInput = "";
-                                    errorMessage = "";
-                                }}
-                                showLabel={$_("unlockDialog.show_secret_key")}
-                                bind:shown={showSecretKey}
-                                disabled={isSaving}
-                            >
+                            <SecretField showLabel={$_("unlockDialog.show_secret_key")} bind:shown={showSecretKey}>
                                 <input
                                     id="secretKeyNsec"
                                     name="secretKey"
@@ -555,18 +545,7 @@
                     {#if needsCurrentPassword}
                         <div class="secret-key-field">
                             <label for="secretKeyCurrentPassword">{$_("settingsDialog.secret_key_current_password")}</label>
-                            <SecretField
-                                filled={currentPassword.length > 0}
-                                clearLabel={$_("common.clearField", { values: { field: $_("settingsDialog.secret_key_current_password") } })}
-                                onClear={() => {
-                                    currentPassword = "";
-                                    replacedPassword = "";
-                                    errorMessage = "";
-                                }}
-                                showLabel={$_("loginDialog.show_password")}
-                                bind:shown={showPassword}
-                                disabled={isSaving}
-                            >
+                            <SecretField showLabel={$_("loginDialog.show_password")} bind:shown={showPassword}>
                                 <input
                                     id="secretKeyCurrentPassword"
                                     type={showPassword ? "text" : "password"}
@@ -604,17 +583,7 @@
                         {/if}
                         <div class="secret-key-field">
                             <label for="secretKeyNewPassword">{$_("settingsDialog.secret_key_new_password")}</label>
-                            <SecretField
-                                filled={password.length > 0}
-                                clearLabel={$_("common.clearField", { values: { field: $_("settingsDialog.secret_key_new_password") } })}
-                                onClear={() => {
-                                    password = "";
-                                    errorMessage = "";
-                                }}
-                                showLabel={$_("loginDialog.show_password")}
-                                bind:shown={showPassword}
-                                disabled={isSaving}
-                            >
+                            <SecretField showLabel={$_("loginDialog.show_password")} bind:shown={showPassword}>
                                 <input
                                     id="secretKeyNewPassword"
                                     type={showPassword ? "text" : "password"}
@@ -635,17 +604,7 @@
                         </div>
                         <div class="secret-key-field">
                             <label for="secretKeyNewPasswordConfirm">{$_("settingsDialog.secret_key_new_password_confirm")}</label>
-                            <SecretField
-                                filled={passwordConfirm.length > 0}
-                                clearLabel={$_("common.clearField", { values: { field: $_("settingsDialog.secret_key_new_password_confirm") } })}
-                                onClear={() => {
-                                    passwordConfirm = "";
-                                    errorMessage = "";
-                                }}
-                                showLabel={$_("loginDialog.show_password")}
-                                bind:shown={showPassword}
-                                disabled={isSaving}
-                            >
+                            <SecretField showLabel={$_("loginDialog.show_password")} bind:shown={showPassword}>
                                 <input
                                     id="secretKeyNewPasswordConfirm"
                                     type={showPassword ? "text" : "password"}

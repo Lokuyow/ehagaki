@@ -30,6 +30,7 @@ import LoginDialog from '../../components/LoginDialog.svelte';
 import { generateSecretKey } from 'nostr-tools';
 import { encrypt } from 'nostr-tools/nip49';
 import { DEFAULT_NIP46_CONNECTION_RELAY_CANDIDATES } from '../../lib/nip46ConnectUiUtils';
+import * as secretKeyInput from '../../lib/utils/secretKeyInput';
 import { fillLikePasswordManager } from '../passwordManagerFill';
 
 describe('LoginDialog: secret-key storage', () => {
@@ -146,7 +147,7 @@ describe('LoginDialog: secret-key storage', () => {
         expect(onSave).toHaveBeenCalledWith({ storage: 'encrypted', password: 'Xk7#pV2!mQ9$tL4z' });
     });
 
-    describe('the buttons in the fields', () => {
+    describe('the buttons that show what was typed', () => {
         const button = (name: string) => screen.queryByRole('button', { name });
 
         async function openEncrypted() {
@@ -191,24 +192,6 @@ describe('LoginDialog: secret-key storage', () => {
             await waitFor(() => expect(button('秘密鍵を表示')?.getAttribute('aria-pressed')).toBe('false'));
             expect(secretInput.type).toBe('password');
         });
-
-        it('clear only their own password, and give the focus back', async () => {
-            const { fields } = await openEncrypted();
-            const [secretInput, password, confirm] = fields;
-            expect(button('パスワードを消去')).toBeNull();
-            setInputValue(password, 'correct horse');
-            setInputValue(confirm, 'correct horse');
-            await tick();
-
-            await fireEvent.click(button('パスワード（確認）を消去')!);
-            expect(fields.map((field) => field.value)).toEqual([validSecret, 'correct horse', '']);
-            expect(document.activeElement).toBe(confirm);
-            await fireEvent.click(button('パスワードを消去')!);
-            expect(fields.map((field) => field.value)).toEqual([validSecret, '', '']);
-            expect(document.activeElement).toBe(password);
-            expect(button('パスワードを消去')).toBeNull();
-            expect(secretInput.type).toBe('password');
-        });
     });
 
     it('keeps a key filled into every password field out of the password fields', async () => {
@@ -239,10 +222,8 @@ describe('LoginDialog: secret-key storage', () => {
         expect(onSave).toHaveBeenCalledWith({ storage: 'encrypted', password: 'correct horse' });
     });
 
-    it('does not bring a cleared key back, and takes a key filled in by a password manager', async () => {
+    it('takes a key filled in by a password manager, and drops the passwords with the key', async () => {
         const { secretInput } = renderDialog();
-        setInputValue(secretInput, validSecret);
-        await fireEvent.click(await screen.findByRole('button', { name: '入力内容を消去' }));
         fillLikePasswordManager(secretInput, 'Xk7#pV2!mQ9$tL4z');
         await tick();
         expect(secretInput.value).toBe('');
@@ -250,7 +231,16 @@ describe('LoginDialog: secret-key storage', () => {
         fillLikePasswordManager(secretInput, validSecret);
         await tick();
         expect(secretInput.value).toBe(validSecret);
-        expect(await screen.findByRole('radio', { name: 'パスワードで暗号化して保存' })).toBeTruthy();
+        await fireEvent.click(await screen.findByRole('radio', { name: 'パスワードで暗号化して保存' }));
+        setInputValue(screen.getByPlaceholderText('パスワード') as HTMLInputElement, 'correct horse');
+
+        // Emptied by the user: only the browser can send such an event as trusted.
+        const keep = vi.spyOn(secretKeyInput, 'keepSecretKey').mockImplementation(() => {});
+        setInputValue(secretInput, '');
+        await tick();
+        keep.mockRestore();
+        setInputValue(secretInput, validSecret);
+        expect((await screen.findByPlaceholderText('パスワード') as HTMLInputElement).value).toBe('');
     });
 
     it('accepts an ncryptsec with its password and keeps it encrypted by default', async () => {

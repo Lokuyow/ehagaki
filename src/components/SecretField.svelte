@@ -5,62 +5,26 @@
     interface Props {
         /** The input. */
         children: Snippet;
-        filled: boolean;
-        clearLabel: string;
-        /** Empties the value; the focus goes back to the input here. */
-        onClear: () => void;
-        /** Left out for a field with nothing to hide. */
-        showLabel?: string;
+        showLabel: string;
         /** The input's `type` follows it; fields may share it. */
-        shown?: boolean;
-        disabled?: boolean;
+        shown: boolean;
     }
 
-    let {
-        children,
-        filled,
-        clearLabel,
-        onClear,
-        showLabel,
-        shown = $bindable(false),
-        disabled = false,
-    }: Props = $props();
-
-    let fieldEl: HTMLDivElement;
-
-    function clear(): void {
-        onClear();
-        // The button goes away with the text.
-        fieldEl.querySelector("input")?.focus({ preventScroll: true });
-    }
+    let { children, showLabel, shown = $bindable() }: Props = $props();
 </script>
 
-<!-- An input for a key or a password, with buttons inside it to clear and to show what was typed. -->
-<div class="secret-field" class:with-toggle={!!showLabel} bind:this={fieldEl}>
+<!-- An input for a key or a password, with a button inside it to show what was typed. -->
+<div class="secret-field">
     {@render children()}
-    {#if filled && !disabled}
-        <button
-            type="button"
-            class="clear"
-            aria-label={clearLabel}
-            onclick={clear}
-            onmousedown={preventKeyboardFocusChange}
-        >
-            <span class="clear-icon svg-icon" aria-hidden="true"></span>
-        </button>
-    {/if}
-    {#if showLabel}
-        <button
-            type="button"
-            class="toggle"
-            aria-label={showLabel}
-            aria-pressed={shown}
-            onclick={() => (shown = !shown)}
-            onmousedown={preventKeyboardFocusChange}
-        >
-            <span class="svg-icon" class:show-icon={!shown} class:hide-icon={shown} aria-hidden="true"></span>
-        </button>
-    {/if}
+    <button
+        type="button"
+        aria-label={showLabel}
+        aria-pressed={shown}
+        onclick={() => (shown = !shown)}
+        onmousedown={preventKeyboardFocusChange}
+    >
+        <span class="svg-icon" class:show-icon={!shown} class:hide-icon={shown} aria-hidden="true"></span>
+    </button>
 </div>
 
 <style>
@@ -80,18 +44,13 @@
         padding-inline-end: 48px;
     }
 
-    div.secret-field.with-toggle > :global(input) {
-        padding-inline-end: 92px;
-    }
-
     /* Edge adds its own button to show a password. */
     div.secret-field > :global(input::-ms-reveal) {
         display: none;
     }
 
     /* The app's hover background would cover the field. */
-    .secret-field button.clear,
-    .secret-field button.toggle {
+    .secret-field button[aria-pressed] {
         position: absolute;
         inset-block: 0;
         inset-inline-end: 2px;
@@ -103,17 +62,9 @@
         outline-offset: -4px;
     }
 
-    .with-toggle button.clear {
-        inset-inline-end: 46px;
-    }
-
     .svg-icon {
         --svg: currentColor;
         --icon-size: 24px;
-    }
-
-    .clear-icon {
-        mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
     .show-icon {

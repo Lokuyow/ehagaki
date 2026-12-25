@@ -82,21 +82,17 @@ describe('UnlockDialog', () => {
     });
 
     it.each([
-        ['password', 'パスワードを表示', 'パスワードを消去'],
-        ['secret-key', '秘密鍵を表示', '秘密鍵（nsec1...）を消去'],
-    ] as const)('shows and clears what was typed: %s', async (mode, show, clear) => {
+        ['password', 'パスワードを表示'],
+        ['secret-key', '秘密鍵を表示'],
+    ] as const)('shows and hides what was typed: %s', async (mode, show) => {
         const { input } = renderDialog(mode, createAccount().pubkey);
+        const toggle = screen.getByRole('button', { name: show });
         expect(input.type).toBe('password');
-        expect(screen.queryByRole('button', { name: clear })).toBeNull();
-        setInputValue(input, 'typed');
-        await fireEvent.click(screen.getByRole('button', { name: show }));
+        await fireEvent.click(toggle);
         expect(input.type).toBe('text');
-        await fireEvent.click(screen.getByRole('button', { name: show }));
+        expect(toggle.getAttribute('aria-pressed')).toBe('true');
+        await fireEvent.click(toggle);
         expect(input.type).toBe('password');
-
-        await fireEvent.click(await screen.findByRole('button', { name: clear }));
-        expect(input.value).toBe('');
-        expect(document.activeElement).toBe(input);
     });
 
     it('offers another login method', async () => {

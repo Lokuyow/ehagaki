@@ -98,11 +98,6 @@
         }
     });
 
-    function resetError(): void {
-        errorMessage = "";
-        inputEl?.setCustomValidity("");
-    }
-
     function handleClose() {
         if (isUnlocking) return false;
         show = false;
@@ -294,17 +289,7 @@
                 <!-- Lets password managers keep one password per account. -->
                 <input class="visually-hidden-username" type="text" name="username" autocomplete="username" value={npub} readonly tabindex="-1" aria-hidden="true" />
             {/if}
-            <SecretField
-                filled={value.length > 0}
-                clearLabel={$_("common.clearField", { values: { field: fieldLabel } })}
-                onClear={() => {
-                    value = "";
-                    resetError();
-                }}
-                showLabel={$_(mode === "password" ? "loginDialog.show_password" : "unlockDialog.show_secret_key")}
-                bind:shown={showValue}
-                disabled={isUnlocking}
-            >
+            <SecretField showLabel={$_(mode === "password" ? "loginDialog.show_password" : "unlockDialog.show_secret_key")} bind:shown={showValue}>
                 <input
                     bind:this={inputEl}
                     bind:value
@@ -320,7 +305,10 @@
                     spellcheck={false}
                     disabled={isUnlocking}
                     required
-                    oninput={resetError}
+                    oninput={() => {
+                        errorMessage = "";
+                        inputEl?.setCustomValidity("");
+                    }}
                 />
             </SecretField>
 

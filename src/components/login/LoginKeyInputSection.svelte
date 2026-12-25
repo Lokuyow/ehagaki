@@ -18,6 +18,7 @@
     } from "keytten-core/nip49";
     import type { SecretKeyStorageMode } from "keytten-core/storedSecretKey";
     import type { SecretKeyLoginOptions } from "../../lib/appAuthLoginController";
+    import { preventKeyboardFocusChange } from "../../lib/utils/keyboardFocusUtils";
     import { keepPassword, keepSecretKey } from "../../lib/utils/secretKeyInput";
     import { splitPasskeyErrorDetail } from "keytten-core/passkeyErrorDetail";
     import { appendPasskeyErrorDetail } from "../../lib/passkeyErrorMessage";
@@ -86,6 +87,11 @@
                 ? $_("loginDialog.storage_none_hint")
                 : "",
     );
+    let clearInputLabel = $derived(
+        $_("clearInput") === "clearInput"
+            ? "入力内容を消去"
+            : $_("clearInput"),
+    );
     // Hidden again as soon as the dialog closes, also after a login.
     let secretKeyShown = $derived(open && showSecretKey);
     let passwordShown = $derived(open && showPassword);
@@ -146,11 +152,11 @@
         }
     });
 
-    function handleClearSecretKey(): void {
+    function handleClearPublicKey(): void {
         secretKey = "";
-        clearPasswords();
         secretKeyErrorMessage = "";
         inputEl?.setCustomValidity("");
+        inputEl?.focus({ preventScroll: true });
     }
 
     const PASSKEY_CREATE_ERROR_MESSAGES = new Set([
@@ -313,13 +319,7 @@
 
     <form novalidate onsubmit={handleFormSubmit}>
         <div class="secret-input-row">
-            <SecretField
-                filled={secretKey.length > 0}
-                clearLabel={$_("common.clearInput")}
-                onClear={handleClearSecretKey}
-                showLabel={publicKeyOnly ? undefined : $_("unlockDialog.show_secret_key")}
-                bind:shown={showSecretKey}
-            >
+            {#snippet keyInput()}
                 <input
                     bind:value={secretKey}
                     type={publicKeyOnly || secretKeyShown ? "text" : "password"}
@@ -341,6 +341,7 @@
                     onchange={keepKey}
                     oninput={() => {
                         secretKeyErrorMessage = "";
+                        if (!inputEl?.value) clearPasswords();
                         inputEl?.setCustomValidity("");
                         if (publicKeyOnly && SECRET_KEY_INPUT_PATTERN.test(inputEl?.value ?? "")) {
                             // Never keep a pasted secret key in this runtime.
@@ -350,7 +351,32 @@
                         }
                     }}
                 />
-            </SecretField>
+            {/snippet}
+            {#if publicKeyOnly}
+                <div class="input-shell">
+                    {@render keyInput()}
+                    {#if secretKey.length > 0}
+                        <Button
+                            variant="secondary"
+                            type="button"
+                            className="clear-input-btn"
+                            ariaLabel={clearInputLabel}
+                            onClick={handleClearPublicKey}
+                            onmousedown={preventKeyboardFocusChange}
+                            ontouchstart={preventKeyboardFocusChange}
+                        >
+                            <div
+                                class="clear-input-icon svg-icon"
+                                aria-hidden="true"
+                            ></div>
+                        </Button>
+                    {/if}
+                </div>
+            {:else}
+                <SecretField showLabel={$_("unlockDialog.show_secret_key")} bind:shown={showSecretKey}>
+                    {@render keyInput()}
+                </SecretField>
+            {/if}
         </div>
 
         {#if inputKind}
@@ -393,17 +419,7 @@
 
         {#if needsPassword}
             <div class="password-fields">
-                <SecretField
-                    filled={password.length > 0}
-                    clearLabel={$_("common.clearField", { values: { field: $_("loginDialog.password") } })}
-                    onClear={() => {
-                        password = "";
-                        passwordEl?.setCustomValidity("");
-                    }}
-                    showLabel={$_("loginDialog.show_password")}
-                    bind:shown={showPassword}
-                    disabled={isSavingSecretKey}
-                >
+                <SecretField showLabel={$_("loginDialog.show_password")} bind:shown={showPassword}>
                     <input
                         bind:this={passwordEl}
                         bind:value={password}
@@ -425,17 +441,7 @@
                     />
                 </SecretField>
                 {#if needsPasswordConfirm}
-                    <SecretField
-                        filled={passwordConfirm.length > 0}
-                        clearLabel={$_("common.clearField", { values: { field: $_("loginDialog.password_confirm") } })}
-                        onClear={() => {
-                            passwordConfirm = "";
-                            passwordConfirmEl?.setCustomValidity("");
-                        }}
-                        showLabel={$_("loginDialog.show_password")}
-                        bind:shown={showPassword}
-                        disabled={isSavingSecretKey}
-                    >
+                    <SecretField showLabel={$_("loginDialog.show_password")} bind:shown={showPassword}>
                         <input
                             bind:this={passwordConfirmEl}
                             bind:value={passwordConfirm}

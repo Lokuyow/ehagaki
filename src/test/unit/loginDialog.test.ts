@@ -26,6 +26,7 @@ vi.mock('../../lib/keyManager.svelte.ts', async () => {
 });
 
 import LoginDialog from '../../components/LoginDialog.svelte';
+import { nip19 } from 'nostr-tools';
 import { DEFAULT_NIP46_CONNECTION_RELAY_CANDIDATES } from '../../lib/nip46ConnectUiUtils';
 
 describe('LoginDialog', () => {
@@ -508,86 +509,38 @@ describe('LoginDialog', () => {
         expect(clearButton.disabled).toBe(true);
     });
 
-    it('秘密鍵が空のときクリアボタンが表示されない', () => {
+    it('秘密鍵の欄にはクリアボタンを出さない', async () => {
         render(LoginDialog, {
             props: defaultProps,
         });
 
-        expect(
-            screen.queryAllByRole('button', { name: '入力内容を消去' }),
-        ).toHaveLength(0);
+        setInputValue(screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement, validSecret);
+        expect(await screen.findByRole('button', { name: '秘密鍵を表示' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: '入力内容を消去' })).toBeNull();
     });
 
-    it('秘密鍵を入力するとクリアボタンが表示される', async () => {
-        render(LoginDialog, {
-            props: defaultProps,
-        });
-
-        const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
-        setInputValue(secretInput, validSecret);
-        await waitFor(() => expect(screen.getByRole('button', { name: '入力内容を消去' })).toBeTruthy());
-
-        const clearButton = screen.getByRole('button', { name: '入力内容を消去' });
-        expect(clearButton).toBeTruthy();
-    });
-
-    it('秘密鍵をクリアすると値と公開鍵表示が消える', async () => {
-        render(LoginDialog, {
-            props: defaultProps,
-        });
-
-        const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
-        setInputValue(secretInput, validSecret);
-
-        await waitFor(() => expect(secretInput.value).toBe(validSecret));
-        await waitFor(() => {
-            expect(screen.getByText(/npub1/)).toBeTruthy();
-            expect(screen.getByText(/nprofile1/)).toBeTruthy();
-        });
-
-        const clearButton = screen.getByRole('button', { name: '入力内容を消去' });
-        await fireEvent.click(clearButton);
-
-        expect(secretInput.value).toBe('');
-        await waitFor(() => {
-            expect(screen.queryByText(/npub1/)).toBeNull();
-            expect(screen.queryByText(/nprofile1/)).toBeNull();
-        });
-    });
-
-    it('秘密鍵クリア後に入力欄へフォーカスが戻る', async () => {
-        render(LoginDialog, {
-            props: defaultProps,
-        });
-
-        const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
-        setInputValue(secretInput, validSecret);
-        await waitFor(() => expect(screen.getByRole('button', { name: '入力内容を消去' })).toBeTruthy());
-
-        const clearButton = screen.getByRole('button', { name: '入力内容を消去' });
-        await fireEvent.mouseDown(clearButton);
-        await fireEvent.click(clearButton);
-
-        expect(document.activeElement).toBe(secretInput);
-    });
-
-    it('秘密鍵クリアでonSaveが呼ばれない', async () => {
+    it('公開鍵をクリアすると値と公開鍵表示が消え、入力欄へフォーカスが戻る', async () => {
         const onSave = vi.fn();
-
         render(LoginDialog, {
             props: {
                 ...defaultProps,
+                localNsecAuthEnabled: false,
+                publicKeyAuthEnabled: true,
                 onSave,
             },
         });
 
-        const secretInput = screen.getByPlaceholderText('nsec1... / ncryptsec1...') as HTMLInputElement;
-        setInputValue(secretInput, validSecret);
-        await waitFor(() => expect(screen.getByRole('button', { name: '入力内容を消去' })).toBeTruthy());
+        const input = screen.getByPlaceholderText('npub1... / nprofile1...') as HTMLInputElement;
+        expect(screen.queryByRole('button', { name: '入力内容を消去' })).toBeNull();
+        expect(screen.queryByRole('button', { name: '秘密鍵を表示' })).toBeNull();
+        setInputValue(input, nip19.npubEncode('1'.repeat(64)));
 
-        const clearButton = screen.getByRole('button', { name: '入力内容を消去' });
+        const clearButton = await screen.findByRole('button', { name: '入力内容を消去' });
+        await fireEvent.mouseDown(clearButton);
         await fireEvent.click(clearButton);
 
+        expect(input.value).toBe('');
+        expect(document.activeElement).toBe(input);
         expect(onSave).not.toHaveBeenCalled();
     });
 
