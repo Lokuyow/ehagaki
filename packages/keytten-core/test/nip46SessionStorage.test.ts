@@ -194,6 +194,22 @@ describe("nip46 session storage with protection", () => {
         expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(PUBKEY))).toBeNull();
     });
 
+    it("does not throw when storage refuses a write with the key already sealed", async () => {
+        const storage = new MockStorage();
+        const protection = createProtection();
+        await writeNip46Session(storage, TEST_STORAGE_KEYS, PUBKEY, session, protection);
+        vi.spyOn(storage, "setItem").mockImplementation(() => {
+            throw new DOMException("full", "QuotaExceededError");
+        });
+        const warn = vi.fn();
+
+        const relays = ["wss://other.example.com/"];
+        await expect(writeNip46Session(storage, TEST_STORAGE_KEYS, PUBKEY, { ...session, relays }, protection, { warn }))
+            .resolves.toBeUndefined();
+        expect(warn).toHaveBeenCalledWith("nip46_session_write_failed", { stage: "write", reason: "storage" });
+        expect(stored(storage).relays).toEqual(session.relays);
+    });
+
     it("drops a pending write when a newer write lands first", async () => {
         const storage = new MockStorage();
         const protection = createProtection();

@@ -161,6 +161,10 @@ describe('NIP-46 WebSocket logging', () => {
             expect(logger.debug).toHaveBeenCalledWith('[NIP-46 WS] receive', { direction: 'inbound' });
             expect(logger.debug).toHaveBeenCalledWith('[NIP-46 WS] patched REQ: limit:0 → since');
             expect(logger.debug).toHaveBeenCalledWith('[NIP-46 WS] send', { direction: 'outbound' });
+            // A little before now, for a remote signer whose clock is behind.
+            const [, , filter] = JSON.parse(socket.sent.at(-1));
+            expect(filter).toEqual({ kinds: [24133], since: expect.any(Number) });
+            expect(filter.since).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) - 60);
             expect(debugSpy).not.toHaveBeenCalled();
         } finally {
             debugSpy.mockRestore();

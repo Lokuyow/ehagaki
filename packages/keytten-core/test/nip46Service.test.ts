@@ -3755,7 +3755,7 @@ describe('Nip46Service', () => {
             expect(await Nip46Service.loadSession(mockStorage, TEST_STORAGE_KEYS, sessionData.userPubkey)).toEqual(sessionData);
         });
 
-        it('rebuild persistence failureではcandidateをcommitせず旧runtimeを無効化する', async () => {
+        it('rebuild persistence failureでも検証済みのcandidateを使い続ける', async () => {
             const { sessionData, mockSigner, BunkerSigner } = await reconnectService();
             const failingStorage = {
                 getItem: vi.fn(() => null),
@@ -3776,12 +3776,12 @@ describe('Nip46Service', () => {
             };
             (BunkerSigner.fromBunker as any).mockReturnValue(candidate);
 
-            await expect(service.ensureConnection()).resolves.toBe(false);
+            await expect(service.ensureConnection()).resolves.toBe(true);
             expect(failingStorage.setItem).toHaveBeenCalledOnce();
-            expect(candidate.close).toHaveBeenCalledOnce();
+            expect(candidate.close).not.toHaveBeenCalled();
             expect(mockSigner.close).toHaveBeenCalledOnce();
-            expect(service.getSigner()).toBeNull();
-            expect(runtimeOf(service).currentSession).toEqual(sessionData);
+            expect(service.getSigner()).not.toBeNull();
+            expect(service.getUserPubkey()).toBe(sessionData.userPubkey);
         });
 
         it('bindingのみ変更されたrebuild candidateは保存もcommitもせず旧runtimeを無効化する', async () => {

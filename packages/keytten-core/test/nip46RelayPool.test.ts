@@ -79,6 +79,16 @@ describe('Nip46RelayPool', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
+    it('remembers a limited number of the events it passed on', () => {
+        const pool = create();
+        const { received } = listen(pool);
+        for (let i = 0; i <= 1000; i++) current().deliver(`event-${i}`);
+        current().deliver('event-1000');
+        expect(received).toHaveLength(1001);
+        current().deliver('event-0');
+        expect(received).toHaveLength(1002);
+    });
+
     it('tries again while an answer is expected, and then says that it is over', () => {
         const pool = create();
         const owner = { isWaiting: () => true, onReconnect: vi.fn(), onGivenUp: vi.fn() };

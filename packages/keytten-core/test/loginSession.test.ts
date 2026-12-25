@@ -726,6 +726,32 @@ describe("createLoginSession", () => {
             const saved = createDeferred<void>();
             nip46.calls.saveSession.mockImplementationOnce(() => saved.promise);
 
+            const before = storage.getItem(TEST_STORAGE_KEYS.nip46Session(user.pubkey));
+            const again = session.loginWithBunker("bunker://user");
+            await vi.waitFor(() => expect(nip46.calls.saveSession).toHaveBeenCalledTimes(2));
+            storage.setItem(TEST_STORAGE_KEYS.nip46Session(user.pubkey), "the new login's");
+            session.cancelLogin();
+            saved.resolve();
+
+            await expect(again).resolves.toEqual({ ok: false, error: "cancelled" });
+            // The new login's connection is closed, and the session gets its own back when it signs.
+            expect(nip46.calls.disconnect).toHaveBeenCalledOnce();
+            expect(before).toContain("sealed");
+            expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(user.pubkey))).toBe(before);
+            expect(session.session.value).toMatchObject({ type: "nip46", pubkey: user.pubkey });
+            await expect(session.createAuthService().getEventSigner(user.pubkey)).resolves.not.toBeNull();
+            expect(nip46.calls.restoreSessionInBackground).toHaveBeenCalledOnce();
+        });
+
+        it("keeps the connection of a session that is not saved when a new login of the account is cancelled", async () => {
+            const user = account();
+            const nip46 = fakeNip46(user);
+            nip46.calls.saveSession.mockImplementation(() => { throw new Error("quota"); });
+            const session = create(new MockStorage(), { nip46: nip46.port });
+            await session.loginWithBunker("bunker://user");
+            const saved = createDeferred<void>();
+            nip46.calls.saveSession.mockImplementationOnce(() => saved.promise);
+
             const again = session.loginWithBunker("bunker://user");
             await vi.waitFor(() => expect(nip46.calls.saveSession).toHaveBeenCalledTimes(2));
             session.cancelLogin();
@@ -733,8 +759,53 @@ describe("createLoginSession", () => {
 
             await expect(again).resolves.toEqual({ ok: false, error: "cancelled" });
             expect(nip46.calls.disconnect).not.toHaveBeenCalled();
-            expect(nip46.calls.clearSavedSession).not.toHaveBeenCalled();
-            expect(session.session.value).toMatchObject({ type: "nip46", pubkey: user.pubkey });
+            await expect(session.createAuthService().getEventSigner(user.pubkey)).resolves.not.toBeNull();
+        });
+
+        it("leaves a newer login alone when an earlier one connects late", async () => {
+            const user = account();
+            const nip46 = sealingNip46(user);
+            const session = create(new MockStorage(), { nip46: nip46.port });
+            const connected = createDeferred<string>();
+            nip46.calls.connect.mockImplementationOnce(() => connected.promise);
+
+            const late = session.loginWithBunker("bunker://earlier");
+            const next = session.loginWithBunker("bunker://user");
+            await vi.waitFor(() => expect(nip46.calls.saveSession).toHaveBeenCalledOnce());
+            connected.resolve(account().pubkey);
+
+            await expect(late).resolves.toEqual({ ok: false, error: "cancelled" });
+            expect(nip46.calls.disconnect).not.toHaveBeenCalled();
+            nip46.seal();
+            await expect(next).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+        });
+
+        it("lets only the login in progress take the connection, and closes it when that is cancelled", async () => {
+            const user = account();
+            const nip46 = fakeNip46(user);
+            const session = create(new MockStorage(), { nip46: nip46.port });
+            type Connect = (input: string, timeoutMs?: number, options?: { claim(pubkey: string): boolean }) => Promise<string>;
+            const claims: Array<(pubkey: string) => boolean> = [];
+            const connected = [createDeferred<string>(), createDeferred<string>()];
+            nip46.calls.connect.mockImplementation(((_input, _timeoutMs, options) => {
+                claims.push(options!.claim);
+                return connected[claims.length - 1]!.promise;
+            }) as Connect as () => Promise<string>);
+
+            const first = session.loginWithBunker("bunker://first");
+            const second = session.loginWithBunker("bunker://second");
+            expect(claims[0]!(user.pubkey)).toBe(false);
+            expect(claims[1]!(user.pubkey)).toBe(true);
+            session.cancelLogin();
+            expect(nip46.calls.disconnect).toHaveBeenCalledOnce();
+            expect(claims[1]!(user.pubkey)).toBe(false);
+
+            connected[0]!.reject(new Nip46Error("cancelled", "text"));
+            connected[1]!.resolve(user.pubkey);
+            await expect(first).resolves.toEqual({ ok: false, error: "cancelled" });
+            await expect(second).resolves.toEqual({ ok: false, error: "cancelled" });
+            expect(nip46.calls.disconnect).toHaveBeenCalledOnce();
+            expect(nip46.calls.saveSession).not.toHaveBeenCalled();
         });
 
         it.each(["session", "handle"] as const)("lets a nostrconnect login be cancelled through the %s", async (through) => {
