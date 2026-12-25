@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import DialogHistoryHarness from "../mocks/DialogHistoryHarness.svelte";
+import DialogHistoryReopenHarness from "../mocks/DialogHistoryReopenHarness.svelte";
 import DialogHistorySwitchHarness from "../mocks/DialogHistorySwitchHarness.svelte";
 import { resetDialogHistoryHandoffForTest } from "../../lib/hooks/useDialogHistory.svelte";
 
@@ -130,5 +131,57 @@ describe("useDialogHistory", () => {
         await goBackAndWaitForPopState();
         await waitFor(() => expect(screen.queryByTestId("panel")).toBeNull());
         await waitFor(() => expect(history.state?.testBase).toBe(true));
+    });
+
+    describe("閉じた直後（履歴の戻りが届く前）に開く", () => {
+        function nextPopState(): Promise<void> {
+            return new Promise((resolve) => {
+                window.addEventListener("popstate", () => resolve(), { once: true });
+            });
+        }
+
+        /** 遅れて届く popstate がほかに残っていれば、ここで届く */
+        async function settleHistory(): Promise<void> {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+
+        it("同じダイアログを開き直しても閉じず、戻る1回で閉じて元のstateへ戻る", async () => {
+            const onHistoryClose = vi.fn();
+            await openHarness(onHistoryClose);
+
+            const returned = nextPopState();
+            await fireEvent.click(screen.getByRole("button", { name: "close" }));
+            await fireEvent.click(screen.getByRole("button", { name: "open" }));
+            await returned;
+            await settleHistory();
+
+            expect(screen.getByTestId("open-state").textContent).toBe("open");
+            expect(onHistoryClose).not.toHaveBeenCalled();
+            expect(typeof history.state?.modalId).toBe("string");
+
+            await goBackAndWaitForPopState();
+            await waitFor(() => expect(screen.getByTestId("open-state").textContent).toBe("closed"));
+            expect(onHistoryClose).toHaveBeenCalledOnce();
+            expect(history.state?.testBase).toBe(true);
+        });
+
+        it("別のダイアログを開いても閉じず、戻る1回で閉じて元のstateへ戻る", async () => {
+            render(DialogHistoryReopenHarness);
+            await fireEvent.click(screen.getByRole("button", { name: "open-a" }));
+            await waitFor(() => expect(screen.getByTestId("panel").textContent).toBe("a"));
+
+            const returned = nextPopState();
+            await fireEvent.click(screen.getByRole("button", { name: "close" }));
+            await fireEvent.click(screen.getByRole("button", { name: "open-b" }));
+            await returned;
+            await settleHistory();
+
+            expect(screen.getByTestId("panel").textContent).toBe("b");
+            expect(typeof history.state?.modalId).toBe("string");
+
+            await goBackAndWaitForPopState();
+            await waitFor(() => expect(screen.queryByTestId("panel")).toBeNull());
+            expect(history.state?.testBase).toBe(true);
+        });
     });
 });
