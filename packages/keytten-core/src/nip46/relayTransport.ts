@@ -12,6 +12,10 @@ import { type Nip46LogFailureReason, logNip46PhaseDuration } from './logging';
 import { getRelayConnectionFailureHint, normalizeSupportedNip46FinalRelay, sanitizeNip46NostrConnectRelays } from './relayUrls';
 
 export const RELAY_CONNECT_TIMEOUT_MS = 5000;
+/** How far this device's clock may be ahead of the remote signer's before its answers get lost. */
+const CLOCK_SKEW_SECONDS = 60;
+/** More relays than a remote signer needs; each one is a connection. */
+const MAX_FINAL_RELAYS = 10;
 
 export type RelayConnectionLogMessages = {
     connecting: string;
@@ -40,8 +44,8 @@ export const NEGOTIATED_FINAL_RELAY_CONNECTION_LOG_MESSAGES: RelayConnectionLogM
  *   without the message itself.
  * - limit:0 fix: nostr-tools' BunkerSigner puts `limit: 0` in its REQ
  *   filters, which some relays (ephemeral.snowflare.cc and others) refuse as
- *   "unsupported elements". It is replaced with `since: <now>`, which asks
- *   for the same thing.
+ *   "unsupported elements". It is replaced with `since`, a little before now:
+ *   the answers carry the time of the remote signer's clock.
  */
 export function createNip46WebSocketClass(logger: Pick<LoginLogger, 'debug'>): typeof WebSocket {
     return class Nip46WebSocket extends WebSocket {
@@ -73,7 +77,7 @@ export function createNip46WebSocketClass(logger: Pick<LoginLogger, 'debug'>): t
                         for (let i = 2; i < parsed.length; i++) {
                             if (parsed[i] && typeof parsed[i] === 'object' && parsed[i].limit === 0) {
                                 delete parsed[i].limit;
-                                parsed[i].since = Math.floor(Date.now() / 1000);
+                                parsed[i].since = Math.floor(Date.now() / 1000) - CLOCK_SKEW_SECONDS;
                                 modified = true;
                             }
                         }
@@ -96,8 +100,12 @@ export const Nip46WebSocket = createNip46WebSocketClass(globalThis.console);
 function createSimplePool(logger: Pick<LoginLogger, 'debug'>): SimplePool {
     const origWs = globalThis.WebSocket;
     useWebSocketImplementation(createNip46WebSocketClass(logger));
-    const pool = new SimplePool();
-    useWebSocketImplementation(origWs);
+    let pool: SimplePool;
+    try {
+        pool = new SimplePool();
+    } finally {
+        useWebSocketImplementation(origWs);
+    }
     // For the connections made again later; the default of 3 seconds is short for a phone that just woke up.
     pool.maxWaitForConnection = RELAY_CONNECT_TIMEOUT_MS;
     return pool;
@@ -325,7 +333,7 @@ export function parseDeterministicRelayList(logger: Pick<LoginLogger, 'warn'>, v
         }
 
         seen.add(normalizedRelay);
-        supportedRelays.push(normalizedRelay);
+        if (supportedRelays.length < MAX_FINAL_RELAYS) supportedRelays.push(normalizedRelay);
     }
 
     return {
@@ -376,6 +384,7 @@ export async function resolveNostrConnectRelayResolution(
     fallbackRelays: string[],
 ): Promise<Nip46RelayResolutionResult> {
     const startedAt = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     // An empty answer says no more than none at all, and must not end the login.
     const reconciliationResult = await Promise.race([
         signer.sendRequest('switch_relays', []).then((value) => (value === ''
@@ -386,11 +395,12 @@ export async function resolveNostrConnectRelayResolution(
             : { type: 'error' as const, error }
         )),
         new Promise<{ type: 'timeout' }>((resolve) => {
-            setTimeout(() => {
+            timer = setTimeout(() => {
                 resolve({ type: 'timeout' });
             }, NIP46_RELAY_RECONCILIATION_TIMEOUT_MS);
         }),
     ]);
+    clearTimeout(timer);
 
     logNip46PhaseDuration(
         logger,
@@ -428,8 +438,8 @@ export async function resolveNostrConnectRelayResolution(
         throw reconciliationResult.error;
     }
 
-    const parsed = JSON.parse(reconciliationResult.value) as unknown;
-    if (parsed === null) {
+    // JSON allows spaces around it. Anything else that is no list is refused below.
+    if (reconciliationResult.value.trim() === 'null') {
         return {
             kind: 'signer-confirmed-unchanged',
             finalRelays: [...fallbackRelays],

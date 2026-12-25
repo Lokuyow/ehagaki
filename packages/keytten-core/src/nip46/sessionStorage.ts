@@ -198,8 +198,16 @@ export function writeNip46Session(
     }
 
     const sealed = findSealed(storageKey, protection, session.clientSecretKeyHex);
+    // The session stays as it was, as a failed synchronous write would leave it.
+    const reportFailedWrite = () => {
+        logger.warn('nip46_session_write_failed', { stage: 'write', reason: 'storage' });
+    };
     if (sealed) {
-        storage.setItem(storageKey, serializeSealed(session, sealed));
+        try {
+            storage.setItem(storageKey, serializeSealed(session, sealed));
+        } catch {
+            reportFailedWrite();
+        }
         return Promise.resolve();
     }
 
@@ -215,11 +223,7 @@ export function writeNip46Session(
             logger.warn('nip46_session_client_key_unprotected', { stage: 'seal', reason: 'unavailable' });
             storage.setItem(storageKey, JSON.stringify(snapshot));
         },
-    ).catch(() => {
-        // The write itself failed (storage full or blocked); the session stays
-        // as it was, as a failed synchronous write would leave it.
-        logger.warn('nip46_session_write_failed', { stage: 'write', reason: 'storage' });
-    });
+    ).catch(reportFailedWrite);
 }
 
 export function clearNip46Session(storage: Storage, storageKeys: LoginStorageKeys, pubkeyHex?: string): void {

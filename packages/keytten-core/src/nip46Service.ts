@@ -1,7 +1,7 @@
 import { Nip46Error, NIP46_ERROR_MESSAGES } from './nip46ErrorMessages';
 import { NIP46_NOSTRCONNECT_TIMEOUT_MS } from './nip46/constants';
 import type { Nip46ClientMetadata } from './nip46/identity';
-import type { Nip46Runtime } from './nip46/nip46Runtime';
+import type { Nip46LoginOptions, Nip46Runtime } from './nip46/nip46Runtime';
 import type { Nip46SignerAdapter } from './nip46/signerAdapter';
 import { clearNip46Session, loadNip46Session } from './nip46/sessionStorage';
 import type { Nip46PendingNostrConnectSession, Nip46ServiceOptions, Nip46SessionData } from './nip46/types';
@@ -69,9 +69,12 @@ export class Nip46Service {
 
     /**
      * Loads the runtime for a connect, nostrconnect or restore. A disconnect
-     * while it loads cancels the operation, as it would on a loaded runtime.
+     * while it loads cancels the operation. Once it is loaded, a disconnect
+     * ends the session in use, and a login under way goes on: only the one who
+     * started it knows whether it was meant.
      */
     private async loadRuntimeForOperation(): Promise<Nip46Runtime> {
+        if (this.runtime) return this.runtime;
         const epoch = this.disconnectEpoch;
         const runtime = await this.getOrCreateRuntime();
         if (epoch !== this.disconnectEpoch) {
@@ -104,17 +107,19 @@ export class Nip46Service {
         return this.runtime?.hasSessionFor(pubkeyHex) ?? false;
     }
 
-    async connect(bunkerUrl: string, timeoutMs: number = 30000): Promise<string> {
+    /** Takes a `bunker://` URL only, not a NIP-05 name. */
+    async connect(bunkerUrl: string, timeoutMs: number = 30000, options?: Nip46LoginOptions): Promise<string> {
         const runtime = await this.loadRuntimeForOperation();
-        return await runtime.connect(bunkerUrl, timeoutMs);
+        return await runtime.connect(bunkerUrl, timeoutMs, options);
     }
 
     async startNostrConnect(
         relays: string[],
         timeoutMs: number = NIP46_NOSTRCONNECT_TIMEOUT_MS,
+        options?: Nip46LoginOptions,
     ): Promise<Nip46PendingNostrConnectSession> {
         const runtime = await this.loadRuntimeForOperation();
-        return await runtime.startNostrConnect(relays, timeoutMs);
+        return await runtime.startNostrConnect(relays, timeoutMs, options);
     }
 
     async reconnect(session: Nip46SessionData): Promise<string> {
@@ -125,9 +130,10 @@ export class Nip46Service {
     async restoreSessionInBackground(
         session: Nip46SessionData,
         persistence?: { storage: Storage; pubkeyHex?: string },
+        options?: Nip46LoginOptions,
     ): Promise<string> {
         const runtime = await this.loadRuntimeForOperation();
-        return await runtime.restoreSessionInBackground(session, persistence);
+        return await runtime.restoreSessionInBackground(session, persistence, options);
     }
 
     async disconnect(): Promise<void> {
@@ -183,8 +189,9 @@ export class Nip46Service {
      * reloads earlier finds no session. The promise never rejects. It also
      * settles when the write fails, which is logged, and after 3 seconds
      * when sealing does not finish; the write then goes on in the background.
-     * A session that needs no sealing is written at once, and a storage that
-     * refuses it throws from this call.
+     * Without `clientKeyProtection` the session is written at once, and a
+     * storage that refuses it throws from this call. A session of another
+     * account than `pubkeyHex` is not written.
      */
     saveSession(storage: Storage, pubkeyHex?: string): Promise<void> {
         this.bindSessionPersistence(storage, pubkeyHex);

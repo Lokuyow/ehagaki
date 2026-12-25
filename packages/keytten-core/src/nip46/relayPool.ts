@@ -36,6 +36,9 @@ const OVERLAP_MS = 5_000;
  */
 const CATCH_UP_SECONDS = 15 * 60;
 
+/** How many events to remember: enough for two connections that bring the same ones, without growing for good. */
+const MAX_SEEN_EVENTS = 1000;
+
 /** The established session that a pool belongs to. */
 export interface Nip46PoolOwner {
     /** Whether a request is open. */
@@ -104,6 +107,8 @@ export class Nip46RelayPool {
             onevent: (event) => {
                 if (kept.closed || kept.seen.has(event.id)) return;
                 kept.seen.add(event.id);
+                // A Set keeps the order, so this is the oldest.
+                if (kept.seen.size > MAX_SEEN_EVENTS) kept.seen.delete(kept.seen.values().next().value!);
                 return kept.params.onevent?.(event);
             },
             onclose: (reasons) => {
