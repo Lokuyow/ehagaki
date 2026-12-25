@@ -30,6 +30,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | サブパス | 内容 |
 | --- | --- |
 | `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、NIP-07、bunker、nostrconnect、Nosskey）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、進行中のログインだけをやめる `cancelLogin`、画面に戻ったときにリモートサイナーへつなぎ直す `renewConnection`、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
+| `loginAccounts` | 複数アカウントの記録 `createStorageLoginAccountRecord`。アカウントの一覧（方式と公開鍵だけで、鍵は持たない）、今のアカウント、タブごとのアカウントを保存する。`createLoginSession` の `record` に渡すと、`accounts`（一覧と変化の通知）、`switchAccount`（切り替え）、`removeAccount`（1 つだけのログアウト）が使える。`createStorageLoginSessionRecord` と同じ `sessionKey` を渡せば、それまでのログインを引き継ぐ。使い方は [複数アカウント](#複数アカウント) |
 | `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す。使わない方式は省略できる。Nosskey の署名者には、今のセッションが始めたときと違うもの（ログアウト、別の方式やアカウント、別の `nosskeySessionGeneration`）になると false になる `isActive` を渡す |
 | `secretKeySigner` | nsec で署名と NIP-44 の暗号化、復号をする既定の署名者 `createSecretKeySigner`（nostr-tools の `finalizeEvent` と `nip44`） |
 | `nip44` | 署名者の `nip44` の型 `Nip44Cipher`（`encrypt(pubkey, 文)`、`decrypt(pubkey, 暗号文)`）、エラー `Nip44Error`、NIP-44 の版 2 の形かを見る `isNip44Payload`。`NostrAuthService.getEventSigner()` の署名者は、ログインの方式が対応していれば `nip44` を持つ。持たないのは、`nip44` のない拡張機能と、使う側が渡した `nip44` のない署名者だけ。公開鍵、文、暗号文の形は署名者に頼む前に、返ってきたものは渡す前に確かめ、セッションが変わったあとに届いた結果は捨てる。拡張機能では、暗号化の前にアカウントが同じかも確かめる。リモートサイナーに先に許可を求めるには、`permissions` に `nip44_encrypt` と `nip44_decrypt` を足す（ログインのときに求めるので、ログイン中の人には次のログインから効く） |
@@ -65,6 +66,36 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 import できるのは、上の表のモジュールだけです（`package.json` の `exports` に並べたもの。`test/packageBuild.test.ts` が表と合っているかを確かめます）。ほかのファイル（`nip46/nip46Runtime`、`nip46/relayTransport` など）は、パッケージ内で使うための部品です。あとから足すのは簡単ですが、公開したあとに外すと使う側が壊れるので、要るものだけを並べます。NIP-46 の構成は [NIP-46 の構成](../../docs/AUTH_ARCHITECTURE.md#nip-46-の構成) にあります。
 
 eHagaki のログインの指揮役（複数のアカウント、アカウントのデータの削除、旧形式の移行、parentClient、npub を含む）は `src/lib/authService.ts` にあり、このパッケージには入っていません。どのクライアントでも要るセッション管理（方式の記録、復元、切り替えの後始末、ログアウト）は `loginSession` にあります（[足す層：セッション管理](../../docs/AUTH_ARCHITECTURE.md#足す層セッション管理)）。
+
+## 複数アカウント
+
+0.3.0 から使えます。一覧を持つ記録を渡し、`forgetPreviousAccount` は渡しません（両方渡すと `TypeError`）。ログインするとアカウントが足され、ほかのアカウントの鍵やセッションは端末に残ります。
+
+```ts
+import { createStorageLoginAccountRecord } from "keytten-core/loginAccounts";
+
+const login = createLoginSession({
+  // …
+  record: createStorageLoginAccountRecord({
+    storage: localStorage,
+    // それまで使っていたキー。ログインがそのまま引き継がれる
+    sessionKey: "my-client:session",
+    accountsKey: "my-client:accounts",
+    // タブごとに今のアカウントを持ち、別のタブでのログアウトを受け取る
+    tab: { storage: sessionStorage, key: "my-client:tab-account" },
+    events: window,
+  }),
+  // 同じアカウントに別の方式でログインして、保存した秘密鍵が消える前に聞く
+  confirmKeyRemoval: async (pubkey) => confirm("…"),
+});
+```
+
+- **一覧**：`login.accounts` は `value` と `subscribe` を持つ。各アカウントは `method`、`pubkey`、`kept`。`kept` が false なのは、保存していない nsec でログイン中のときだけで、離れると一覧から消える。鍵やセッションがもうないアカウントと、渡していない方式のアカウントは出さない。
+- **切り替え**：`switchAccount(pubkey)` の結果は `restore` と同じ形。成功するまで今のセッションは変わらない。`locked` なら、`unlockWithPassword` か `unlockWithPasskey` で解除すると切り替わり、`cancelLogin` でやめると今のアカウントのままになる。メモリーに置く秘密鍵は今のアカウントの 1 つだけなので、戻るたびに解除が要る。
+- **拡張機能と Nosskey**：使うアカウントは相手の側で決まる。違うアカウントが選ばれていれば `identity_mismatch` で失敗し、今のセッションは変わらない。
+- **ログアウト**：`logout()` は今のアカウントだけを、`removeAccount(pubkey)` は選んだアカウントだけをログアウトし、保存したものを消す。残りのアカウントへ勝手に切り替えることはない。
+- **タブ**：別のタブで切り替えても、このタブのアカウントは変わらない。別のタブでログアウトしたアカウントを使っていれば、このタブもログアウトする。使うのをやめるときは `stopWatching()` を呼ぶ。
+- **一覧が見える範囲**：同じページのスクリプトは一覧を読めるので、どのアカウントが同じ人のものかがわかる。
 
 ## 使う側が渡すもの
 
