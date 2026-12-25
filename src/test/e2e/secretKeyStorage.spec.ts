@@ -111,6 +111,18 @@ test('a password filled into the key field does not replace the key, typing does
     await expect(input).toHaveValue('abc');
 });
 
+test('a key filled into every password field stays in the key field', async ({ page }) => {
+    const user = createAccount();
+    await setup(page);
+    await page.locator('.login-btn').click();
+    const dialog = page.locator('.login-dialog');
+    await setValue(dialog.locator('#secretKey'), user.nsec);
+    await dialog.getByRole('radio', { name: 'パスワードで暗号化して保存' }).check();
+    for (const id of ['secretKey', 'secretKeyPassword', 'secretKeyPasswordConfirm']) await setValue(dialog.locator(`#${id}`), user.nsec);
+    await expect(dialog.locator('#secretKey')).toHaveValue(user.nsec);
+    for (const id of ['secretKeyPassword', 'secretKeyPasswordConfirm']) await expect(dialog.locator(`#${id}`)).toHaveValue('');
+});
+
 test('an encrypted key asks for the password after a reload at 360px', async ({ page }) => {
     const user = createAccount();
     await setup(page, undefined, [createProfile(user, LONG_NAME)]);
