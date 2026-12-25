@@ -219,29 +219,23 @@ test("an nsec that is not saved ends with the page", async ({ page }) => {
     await openPage(page);
     const dialog = await openDialog(page);
     await dialog.locator("[data-method=nsec]").click();
-    await setValue(dialog.locator("input[name=nsec]"), user.nsec);
-    await dialog.getByRole("button", { name: "入力した文字を表示" }).click();
-    await expect(dialog.locator("input[name=nsec]")).toHaveAttribute("type", "text");
-    await dialog.getByRole("button", { name: "入力した文字を表示" }).click();
-    await expect(dialog.locator("input[name=nsec]")).toHaveAttribute("type", "password");
-    // A key is longer than the field; it must end before the buttons in it.
-    await expect(dialog.locator("input[name=nsec]")).toHaveCSS("padding-right", "88px");
+    const nsec = dialog.locator("input[name=nsec]");
+    await setValue(nsec, user.nsec);
+    const show = dialog.getByRole("button", { name: "入力した秘密鍵を表示" });
+    await show.click();
+    await expect(nsec).toHaveAttribute("type", "text");
+    await show.click();
+    await expect(nsec).toHaveAttribute("type", "password");
+    // A key is longer than the field; it must end before the button in it.
+    await expect(nsec).toHaveCSS("padding-right", "48px");
     // A background as tall as the field would cover its border; the header's buttons have one.
-    for (const name of ["入力した秘密鍵を消す", "入力した文字を表示"]) {
-        const button = dialog.getByRole("button", { name });
-        await button.hover();
-        await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    }
+    await show.hover();
+    await expect(show).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     if (await page.evaluate(() => matchMedia("(hover: hover)").matches)) {
         const close = dialog.locator("header .icon-button").last();
         await close.hover();
         await expect(close).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     }
-    await dialog.getByRole("button", { name: "入力した秘密鍵を消す" }).click();
-    await expect(dialog.locator("input[name=nsec]")).toHaveValue("");
-    await expect(dialog.locator("input[name=nsec]")).toBeFocused();
-    await expect(dialog.getByRole("button", { name: "入力した秘密鍵を消す" })).toHaveCount(0);
-    await setValue(dialog.locator("input[name=nsec]"), user.nsec);
     await dialog.locator("input[value=none]").check();
     await dialog.locator("button.primary").click();
     await expectSignedIn(page, user.pubkey, "nsec");
