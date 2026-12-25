@@ -45,7 +45,6 @@
             aria-label={clearLabel}
             onclick={clear}
             onmousedown={preventKeyboardFocusChange}
-            ontouchstart={preventKeyboardFocusChange}
         >
             <span class="clear-icon svg-icon" aria-hidden="true"></span>
         </button>
@@ -58,7 +57,6 @@
             aria-pressed={shown}
             onclick={() => (shown = !shown)}
             onmousedown={preventKeyboardFocusChange}
-            ontouchstart={preventKeyboardFocusChange}
         >
             <span class="svg-icon" class:show-icon={!shown} class:hide-icon={shown} aria-hidden="true"></span>
         </button>
