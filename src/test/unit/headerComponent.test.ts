@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { readable } from 'svelte/store';
@@ -90,6 +91,37 @@ describe('HeaderComponent', () => {
         } });
         expect(first.container.querySelector('.mascot-progress-clip')?.getAttribute('style')).toContain('700px');
         expect(first.container.querySelector('[role="progressbar"]')?.hasAttribute('aria-valuenow')).toBe(false);
+    });
+    it('話している間だけまばたきの印を付け、配信表示の絵は途中で足さずに切り抜いて隠す', async () => {
+        const props = { onResetPostContent: vi.fn(), onShowDraftList: vi.fn() };
+        const view = render(HeaderComponent, { props });
+        const speaking = () => view.container.querySelector('.site-icon')!.classList.contains('mascot-speaking');
+        const drawings = Array.from(view.container.querySelectorAll('.site-icon use'));
+        expect(drawings).toHaveLength(2);
+        expect(view.container.querySelector('.mascot-progress-clip')?.getAttribute('style')).toContain('700px');
+        expect(speaking()).toBe(false);
+        await view.rerender({ ...props, balloonMessage: { type: 'flavor', message: 'こんにちは' } });
+        expect(speaking()).toBe(true);
+        // use を足すとその絵だけまばたきし直すため、配信が始まっても同じ要素のままにする
+        await view.rerender({ ...props, balloonMessage: { type: 'flavor', message: 'こんにちは' }, deliveryProgress: {
+            progress: { id: 1, total: 2, accepted: 1, discovering: false, state: 'sending' as const }, fading: false, fadeMs: 0,
+        } });
+        const afterDelivery = Array.from(view.container.querySelectorAll('.site-icon use'));
+        expect(afterDelivery).toHaveLength(2);
+        afterDelivery.forEach((drawing, index) => expect(drawing).toBe(drawings[index]));
+        await view.rerender({ ...props, balloonMessage: null });
+        expect(speaking()).toBe(false);
+    });
+    it('まばたきは use の中まで届く指定（自分のクラスと継承される変数）だけで行う', () => {
+        const source = readFileSync('src/components/HeaderComponent.svelte', 'utf8');
+        const style = source.slice(source.indexOf('<style>'));
+        expect(style).toMatch(/\.mascot-eye \{[^}]*animation: var\(--mascot-eye-animation, none\);/);
+        // Chrome と Firefox は、外側の祖先を使うセレクターを use の中に当てない
+        expect(style).not.toMatch(/[^\s,{}][ >+~]+\.mascot-eye/);
+        const names = Array.from(style.matchAll(/--mascot-eye-animation: ([\w-]+)/g), (match) => match[1]);
+        expect(names).toHaveLength(2);
+        // 変数の中の名前は Svelte が書き換えないので、-global- でないと動きが見つからない
+        for (const name of names) expect(style).toContain(`@keyframes -global-${name} {`);
     });
     beforeEach(() => {
         configureAppRuntimeEnvironment({

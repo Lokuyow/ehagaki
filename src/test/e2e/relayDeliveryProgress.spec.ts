@@ -37,6 +37,54 @@ test("full and accepted partial mascot delivery celebrate, with reduced motion r
     expect(await page.locator('.site-icon').evaluate(el => getComputedStyle(el).animationName)).toBe('none');
     await page.evaluate(() => window.__deliveryHarness!.reset());
 });
+test("mascot eyes blink inside <use> when it speaks or is hovered, and stay open otherwise", async ({ page }) => {
+    await page.goto("relay-delivery-playwright.html?mascot=1");
+    const icon = page.locator(".site-icon");
+    await expect(icon).toBeVisible();
+    // The drawn eyes live in the <use> shadow tree, out of reach of getAnimations(), so freeze the
+    // blink on its closed keyframe and count the face-coloured pixels that are actually painted.
+    const freezeAt = (ms: number) => page.addStyleTag({ content: `
+        .mascot-eye { animation-play-state: paused !important; animation-delay: -${ms}ms !important; }
+        .site-icon { position: fixed; inset: 0 auto auto 0; z-index: 9999; width: 200px !important; height: 200px !important;
+            margin: 0 !important; rotate: none !important; scale: none !important; transition: none !important; }
+    ` });
+    const facePixels = async () => {
+        const png = (await page.screenshot({ clip: { x: 0, y: 0, width: 200, height: 200 } })).toString("base64");
+        return page.evaluate(async (data) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${data}`;
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            canvas.width = image.width;
+            canvas.height = image.height;
+            const context = canvas.getContext("2d")!;
+            context.drawImage(image, 0, 0);
+            const { data: rgba } = context.getImageData(0, 0, canvas.width, canvas.height);
+            let count = 0;
+            for (let i = 0; i < rgba.length; i += 4) if (Math.max(rgba[i], rgba[i + 1], rgba[i + 2]) < 110) count++;
+            return count;
+        }, png);
+    };
+    const speak = (on: boolean) => icon.evaluate((el, value) => { el.classList.toggle("mascot-speaking", value); }, on);
+
+    await freezeAt(182); // 26% of 700ms
+    const open = await facePixels();
+    expect(open).toBeGreaterThan(0);
+    await speak(true);
+    await expect.poll(facePixels).toBeLessThan(open / 2);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect.poll(facePixels).toBeGreaterThan(open * .9);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await speak(false);
+    await expect.poll(facePixels).toBeGreaterThan(open * .9);
+
+    if (!await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches)) return;
+    await freezeAt(250); // 50% of 500ms
+    await icon.hover();
+    await expect.poll(facePixels).toBeLessThan(open / 2);
+    await page.mouse.move(300, 300);
+    await expect.poll(facePixels).toBeGreaterThan(open * .9);
+});
 test("success balloon waits for full delivery or two seconds of stalled progress", async ({ page }) => {
     await page.goto("relay-delivery-playwright.html?mascot=1");
     await page.waitForFunction(() => !!window.__deliveryHarness);
