@@ -1,5 +1,6 @@
 import type { AuthResult } from "./types";
 import type { PendingNip46AuthSession } from "./authService";
+import { AUTH_SUPERSEDED_ERROR } from "./constants";
 import { PendingNip46OperationTracker } from "./nip46PendingOperationUtils";
 
 export interface Nip46AuthFlowStatePort {
@@ -13,7 +14,11 @@ export interface Nip46AuthFlowStatePort {
 
 export interface Nip46AuthFlowDependencies {
   startNip46NostrConnect(relayCandidates: string[]): Promise<PendingNip46AuthSession>;
-  finalizeNip46Authentication(pubkeyHex: string): Promise<AuthResult>;
+  /** `isCurrent` lets it drop a login that was cancelled or overtaken while it was saved. */
+  finalizeNip46Authentication(
+    pubkeyHex: string,
+    options: { isCurrent: () => boolean },
+  ): Promise<AuthResult>;
   onAuthenticated(pubkeyHex: string): Promise<void>;
   saveLastUsedRelayCandidates(relayCandidates: string[]): void;
   console: Pick<Console, "error">;
@@ -131,12 +136,18 @@ export function createNip46AuthFlowController(
       return;
     }
 
-    const authResult = await deps.finalizeNip46Authentication(result.pubkeyHex);
+    const authResult = await deps.finalizeNip46Authentication(result.pubkeyHex, {
+      isCurrent: () => isCurrentOperation(requestGeneration),
+    });
     if (!isCurrentOperation(requestGeneration)) {
       return;
     }
 
     resetPendingState();
+    if (authResult.error === AUTH_SUPERSEDED_ERROR) {
+      // The user moved on to another account; nothing was committed.
+      return;
+    }
     if (!authResult.success) {
       deps.state.setErrorMessage(authResult.error ?? "nip46_connection_failed");
       return;

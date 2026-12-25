@@ -6,6 +6,7 @@ import {
     NIP46_INITIAL_RELAY_COLLECTION_WINDOW_MS,
     NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS,
     NIP46_INITIAL_READINESS_RETRY_WINDOW_MS,
+    NIP46_SESSION_SAVE_WAIT_MS,
 } from 'keytten-core/nip46/constants';
 import { normalizeSupportedNip46FinalRelay, sanitizeNip46NostrConnectRelays } from 'keytten-core/nip46/relayUrls';
 import { NIP46_DEFAULT_PERMISSIONS } from '../src/nip46/permissions';
@@ -2866,16 +2867,64 @@ describe('Nip46Service', () => {
                 remoteSignerPubkey: 'b'.repeat(64),
                 relays: ['wss://relay1.example.com'],
             });
-            service.saveSession(mockStorage, TEST_USER_PUBKEY);
-
             const key = `test:nip46-session-${TEST_USER_PUBKEY}`;
-            await vi.waitFor(() => expect(mockStorage.getItem(key)).not.toBeNull());
+            const saved = service.saveSession(mockStorage, TEST_USER_PUBKEY);
+            // Nothing is written while the key is being sealed, not even in the clear.
+            expect(mockStorage.getItem(key)).toBeNull();
+            await saved;
             const parsed = JSON.parse(mockStorage.getItem(key)!);
             expect(parsed).not.toHaveProperty('clientSecretKeyHex');
             expect(parsed.sealedClientSecretKey).toMatchObject({ version: 1 });
             const loaded = await Nip46Service.loadSession(mockStorage, TEST_STORAGE_KEYS, TEST_USER_PUBKEY, service.clientKeyProtection);
             expect(loaded?.clientSecretKeyHex).toMatch(/^[0-9a-f]{64}$/);
             expect(loaded?.remoteSignerPubkey).toBe('b'.repeat(64));
+        });
+
+        it('saveSession: 封が終わらなくても、上限の時間でログインを進められる', async () => {
+            const sealing = createDeferred<{ version: 1; iv: string; ciphertext: string }>();
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                clientKeyProtection: { seal: () => sealing.promise, unseal: () => Promise.reject(new Error('unused')) },
+            });
+            await connectService();
+            const key = `test:nip46-session-${TEST_USER_PUBKEY}`;
+            vi.useFakeTimers();
+            try {
+                const settled = vi.fn();
+                void service.saveSession(mockStorage, TEST_USER_PUBKEY).then(settled);
+                await vi.advanceTimersByTimeAsync(NIP46_SESSION_SAVE_WAIT_MS - 1);
+                expect(settled).not.toHaveBeenCalled();
+                await vi.advanceTimersByTimeAsync(1);
+                expect(settled).toHaveBeenCalledOnce();
+                expect(mockStorage.getItem(key)).toBeNull();
+
+                // The write goes on, so a late seal still puts the session on record.
+                sealing.resolve({ version: 1, iv: 'iv', ciphertext: 'sealed' });
+                await vi.advanceTimersByTimeAsync(0);
+                expect(mockStorage.getItem(key)).toContain('sealed');
+                expect(vi.getTimerCount()).toBe(0);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        it('saveSession: 保存に失敗しても拒否しない', async () => {
+            const warn = vi.fn();
+            service = new Nip46Service({
+                storageKeys: TEST_STORAGE_KEYS,
+                clientMetadata: EXPECTED_NIP46_CLIENT_METADATA,
+                clientKeyProtection: {
+                    seal: async () => ({ version: 1, iv: 'iv', ciphertext: 'sealed' }),
+                    unseal: () => Promise.reject(new Error('unused')),
+                },
+                logger: { debug: vi.fn(), warn, error: vi.fn() },
+            });
+            await connectService();
+            mockStorage.setItem = () => { throw new Error('quota'); };
+
+            await expect(service.saveSession(mockStorage, TEST_USER_PUBKEY)).resolves.toBeUndefined();
+            expect(warn).toHaveBeenCalledWith('nip46_session_write_failed', { stage: 'write', reason: 'storage' });
         });
 
         it('saveSession: pubkeyHex指定時にprefixキーで保存', async () => {

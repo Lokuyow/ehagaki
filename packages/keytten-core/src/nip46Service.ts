@@ -176,9 +176,19 @@ export class Nip46Service {
         return this.runtime?.getUserPubkey() ?? null;
     }
 
-    saveSession(storage: Storage, pubkeyHex?: string): void {
+    /**
+     * Saves the connected session for the account and keeps it up to date.
+     * Wait for the promise before you treat the login as done: with
+     * `clientKeyProtection` the client key is sealed first, so a page that
+     * reloads earlier finds no session. The promise never rejects. It also
+     * settles when the write fails, which is logged, and after 3 seconds
+     * when sealing does not finish; the write then goes on in the background.
+     * A session that needs no sealing is written at once, and a storage that
+     * refuses it throws from this call.
+     */
+    saveSession(storage: Storage, pubkeyHex?: string): Promise<void> {
         this.bindSessionPersistence(storage, pubkeyHex);
-        this.runtime?.saveSession(storage, pubkeyHex);
+        return this.runtime?.saveSession(storage, pubkeyHex) ?? Promise.resolve();
     }
 
     /** How saved sessions seal the client key; pass it to {@link Nip46Service.loadSession}. */

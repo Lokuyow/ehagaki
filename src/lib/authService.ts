@@ -97,6 +97,8 @@ export interface PendingNip46AuthSession {
 export class AuthService {
     private readonly runtime: AuthServiceRuntime;
     private accountManager: AccountManager | null = null;
+    /** The NIP-46 login whose session is being saved, the newest one if there are several. */
+    private savingNip46Login: { pubkeyHex: string } | null = null;
 
     constructor(dependencies: AuthServiceDependencies) {
         this.runtime = createAuthServiceRuntime(dependencies);
@@ -1039,10 +1041,14 @@ export class AuthService {
 
     // --- NIP-46認証 ---
 
-    async authenticateWithNip46(bunkerUrl: string): Promise<AuthResult> {
+    /** @param options.isCurrent As in {@link finalizeNip46Authentication}. */
+    async authenticateWithNip46(
+        bunkerUrl: string,
+        options: { isCurrent?: () => boolean } = {},
+    ): Promise<AuthResult> {
         try {
             const pubkeyHex = await this.runtime.nip46Svc.connect(bunkerUrl);
-            return await this.finalizeNip46Authentication(pubkeyHex);
+            return await this.finalizeNip46Authentication(pubkeyHex, options);
         } catch (error) {
             this.runtime.console.error('NIP-46認証エラー', {
                 stage: 'bunker-connect',
@@ -1270,19 +1276,34 @@ export class AuthService {
         }
     }
 
+    /**
+     * @param options.isCurrent Checked before and after the session is saved,
+     * and before the account changes, so a login that was cancelled or
+     * overtaken meanwhile cannot replace the newer one.
+     */
     async finalizeNip46Authentication(
         pubkeyHex: string,
+        options: { isCurrent?: () => boolean } = {},
     ): Promise<AuthResult> {
-        let previousType: StoredAccount['type'] | null;
+        const isSuperseded = () => options.isCurrent?.() === false;
+        let previousType: StoredAccount['type'] | null = null;
+        let superseded = isSuperseded();
         try {
-            // Credential, then account record, then runtime state.
-            this.runtime.nip46Svc.saveSession(this.runtime.localStorage, pubkeyHex);
-            previousType = this.recordAccount(pubkeyHex, 'nip46');
-            applyPublicKeyAuth('nip46', pubkeyHex, {
-                setNip07AuthFn: this.runtime.setNip07AuthFn,
-                setNip46AuthFn: this.runtime.setNip46AuthFn,
-                setParentClientAuthFn: this.runtime.setParentClientAuthFn,
-            });
+            // Credential, then account record, then runtime state. The save
+            // seals the client key first; a login that did not wait for it
+            // would be gone after a reload.
+            if (!superseded) {
+                await this.saveNip46Login(pubkeyHex);
+                superseded = isSuperseded();
+            }
+            if (!superseded) {
+                previousType = this.recordAccount(pubkeyHex, 'nip46');
+                applyPublicKeyAuth('nip46', pubkeyHex, {
+                    setNip07AuthFn: this.runtime.setNip07AuthFn,
+                    setNip46AuthFn: this.runtime.setNip46AuthFn,
+                    setParentClientAuthFn: this.runtime.setParentClientAuthFn,
+                });
+            }
         } catch {
             this.runtime.console.error('NIP-46認証の確定に失敗しました', {
                 stage: 'commit',
@@ -1291,9 +1312,23 @@ export class AuthService {
             await this.discardUnfinishedNip46Login(pubkeyHex);
             return { success: false, error: 'nip46_connection_failed' };
         }
+        if (superseded) {
+            await this.discardSupersededNip46Login(pubkeyHex);
+            return { success: false, error: AUTH_SUPERSEDED_ERROR };
+        }
 
         await this.cleanupReplacedAuthData(pubkeyHex, previousType, 'nip46');
         return { success: true, pubkeyHex };
+    }
+
+    private async saveNip46Login(pubkeyHex: string): Promise<void> {
+        const saving = { pubkeyHex };
+        this.savingNip46Login = saving;
+        try {
+            await this.runtime.nip46Svc.saveSession(this.runtime.localStorage, pubkeyHex);
+        } finally {
+            if (this.savingNip46Login === saving) this.savingNip46Login = null;
+        }
     }
 
     /**
@@ -1311,6 +1346,52 @@ export class AuthService {
             this.runtime.console.error('認証方式固有データの削除に失敗しました', {
                 stage: 'commit',
                 target: 'nip46-session',
+                reason: 'unexpected',
+            });
+        }
+    }
+
+    /**
+     * Takes back a NIP-46 login that was cancelled or overtaken. Only what is
+     * still this login's own is touched: a newer login or an account switch
+     * may already hold the connection.
+     */
+    private async discardSupersededNip46Login(pubkeyHex: string): Promise<void> {
+        // A newer login of the same account owns the connection and the save.
+        if (this.savingNip46Login?.pubkeyHex === pubkeyHex) return;
+
+        // The account in use signs with this connection and restores from this save.
+        const active = this.getActiveNip46Pubkey();
+        if (active === pubkeyHex) return;
+
+        if (this.runtime.nip46Svc.hasSessionFor(pubkeyHex)) {
+            await this.discardUnfinishedNip46Login(pubkeyHex);
+            // Connecting this login had closed the connection of the account in use.
+            if (active) await this.resumeNip46Connection(active);
+        } else if (this.accountManager?.getAccountType(pubkeyHex) !== 'nip46') {
+            this.runtime.nip46Svc.clearSavedSession(this.runtime.localStorage, pubkeyHex);
+        }
+    }
+
+    private getActiveNip46Pubkey(): string | null {
+        const pubkeyHex = this.accountManager?.getActiveAccountPubkey();
+        return pubkeyHex && this.accountManager?.getAccountType(pubkeyHex) === 'nip46' ? pubkeyHex : null;
+    }
+
+    /** Connects the account in use again from its saved session, unless something else connected meanwhile. */
+    private async resumeNip46Connection(pubkeyHex: string): Promise<void> {
+        const { nip46Svc, localStorage } = this.runtime;
+        try {
+            const session = await nip46Svc.loadSavedSession(localStorage, pubkeyHex);
+            if (
+                session?.userPubkey !== pubkeyHex
+                || nip46Svc.hasRecoverableSession()
+                || this.getActiveNip46Pubkey() !== pubkeyHex
+            ) return;
+            await nip46Svc.restoreSessionInBackground(session, { storage: localStorage, pubkeyHex });
+        } catch {
+            this.runtime.console.error('NIP-46の再接続に失敗しました', {
+                stage: 'resume',
                 reason: 'unexpected',
             });
         }

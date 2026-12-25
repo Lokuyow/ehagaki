@@ -868,8 +868,8 @@
     getCurrentAuthType: () => authState.value?.type,
     getCurrentPubkeyHex: () => authState.value?.pubkey,
     authenticateWithNip07: (options) => authService.authenticateWithNip07(options),
-    authenticateWithNip46: (bunkerUrl) =>
-      authService.authenticateWithNip46(bunkerUrl),
+    authenticateWithNip46: (bunkerUrl, options) =>
+      authService.authenticateWithNip46(bunkerUrl, options),
     cancelPendingNip46Auth,
     clearNip46RuntimeForAuthChange,
     handlePostAuth,
@@ -933,8 +933,13 @@
   const nip46AuthFlowCoordinator = createNip46AuthFlowController({
     startNip46NostrConnect: (relayCandidates) =>
       authService.startNip46NostrConnect(relayCandidates),
-    finalizeNip46Authentication: (pubkeyHex) =>
-      authService.finalizeNip46Authentication(pubkeyHex),
+    finalizeNip46Authentication: (pubkeyHex, { isCurrent }) => {
+      // An account switch or logout while the session is saved counts as well.
+      const generation = authTransitionGeneration;
+      return authService.finalizeNip46Authentication(pubkeyHex, {
+        isCurrent: () => isCurrent() && isAuthTransitionCurrent(generation),
+      });
+    },
     onAuthenticated: handlePostAuth,
     saveLastUsedRelayCandidates: (relayCandidates) => {
       if (nip46ConnectUiUtilsModule) {
@@ -2253,7 +2258,11 @@
     bunkerUrl: string,
   ): Promise<string | undefined> {
     beginAuthTransition();
-    return appAuthInteractionController.handleNip46Login(bunkerUrl);
+    const generation = authTransitionGeneration;
+    return appAuthInteractionController.handleNip46Login(
+      bunkerUrl,
+      () => isAuthTransitionCurrent(generation),
+    );
   }
 
   $effect(() => {

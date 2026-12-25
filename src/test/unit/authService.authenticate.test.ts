@@ -5,10 +5,11 @@ import { MockStorage, type MockKeyManager } from '../helpers';
 import './authServiceModuleMocks';
 
 import { AuthService } from '../../lib/authService';
-import { createMockAccountManager, createMockDependencies, createMockNip07Dependencies, createMockParentClientSession } from './authServiceTestUtils';
+import { createMockAccountManager, createMockDependencies, createMockNip07Dependencies, createMockNip46Session, createMockParentClientSession } from './authServiceTestUtils';
+import { createDeferred } from '../deferredTestUtils';
 import { expectConsoleCallsNotToContain } from '../logAssertions';
 import { AccountManager } from '../../lib/accountManager';
-import { STORAGE_KEYS } from '../../lib/constants';
+import { AUTH_SUPERSEDED_ERROR, STORAGE_KEYS } from '../../lib/constants';
 import { EHAGAKI_LOGIN_STORAGE_KEYS } from '../../lib/appLoginStorageKeys';
 
 describe('AuthService.authenticateWithPublicKey', () => {
@@ -591,7 +592,7 @@ describe('AuthService.authenticateWithNip46', () => {
         const validPubkey = 'ab'.repeat(32);
         const { nip46Service } = await import('../../lib/appNip46Service');
         vi.mocked(nip46Service.connect).mockResolvedValue(validPubkey);
-        vi.mocked(nip46Service.saveSession).mockImplementation(() => { });
+        vi.mocked(nip46Service.saveSession).mockResolvedValue(undefined);
 
         const service = new AuthService(mockDependencies);
         const mockAccountManager = createMockAccountManager();
@@ -616,7 +617,7 @@ describe('AuthService.authenticateWithNip46', () => {
         const pubkey = 'ab'.repeat(32);
         const { nip46Service } = await import('../../lib/appNip46Service');
         vi.mocked(nip46Service.connect).mockResolvedValue(pubkey);
-        vi.mocked(nip46Service.saveSession).mockImplementation(() => { });
+        vi.mocked(nip46Service.saveSession).mockResolvedValue(undefined);
 
         const service = new AuthService(mockDependencies);
         const mockAccountManager = createMockAccountManager();
@@ -631,10 +632,143 @@ describe('AuthService.authenticateWithNip46', () => {
         expect(nip46Service.clearSavedSession).toHaveBeenCalledWith(mockDependencies.localStorage, pubkey);
     });
 
+    it('セッションの保存が終わってから、アカウントと認証状態を確定する', async () => {
+        const pubkey = 'ab'.repeat(32);
+        const { nip46Service } = await import('../../lib/appNip46Service');
+        const saved = createDeferred<void>();
+        vi.mocked(nip46Service.saveSession).mockReturnValueOnce(saved.promise);
+
+        const service = new AuthService(mockDependencies);
+        const mockAccountManager = createMockAccountManager();
+        service.setAccountManager(mockAccountManager as any);
+
+        const login = service.finalizeNip46Authentication(pubkey);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(nip46Service.saveSession).toHaveBeenCalledOnce();
+        expect(mockAccountManager.addAccount).not.toHaveBeenCalled();
+        expect(mockDependencies.setNip46Auth).not.toHaveBeenCalled();
+
+        saved.resolve();
+        await expect(login).resolves.toEqual({ success: true, pubkeyHex: pubkey });
+        expect(mockAccountManager.addAccount).toHaveBeenCalledWith(pubkey, 'nip46');
+        expect(mockDependencies.setNip46Auth).toHaveBeenCalled();
+    });
+
+    describe('保存を待つ間に、取り消しや別のログインが来たとき', () => {
+        const pubkey = 'ab'.repeat(32);
+        const otherPubkey = 'cd'.repeat(32);
+
+        afterEach(async () => {
+            const { nip46Service } = await import('../../lib/appNip46Service');
+            vi.mocked(nip46Service.hasSessionFor).mockReturnValue(false);
+        });
+
+        async function supersede(options: {
+            /** このログインが、まだリモートサイナーとの接続を持っているか */
+            connected?: boolean;
+            active?: { pubkey: string; type: string };
+            meanwhile?: (service: AuthService) => void;
+        } = {}) {
+            const { nip46Service } = await import('../../lib/appNip46Service');
+            const saved = createDeferred<void>();
+            vi.mocked(nip46Service.saveSession).mockReturnValueOnce(saved.promise);
+            vi.mocked(nip46Service.hasSessionFor).mockReturnValue(options.connected ?? true);
+            vi.mocked(nip46Service.hasRecoverableSession).mockReturnValue(false);
+
+            const service = new AuthService(mockDependencies);
+            const mockAccountManager = createMockAccountManager();
+            mockAccountManager.getActiveAccountPubkey.mockReturnValue((options.active?.pubkey ?? null) as any);
+            mockAccountManager.getAccountType.mockImplementation(((target: string) =>
+                (target === options.active?.pubkey ? options.active.type : null)) as any);
+            service.setAccountManager(mockAccountManager as any);
+
+            let current = true;
+            const login = service.finalizeNip46Authentication(pubkey, { isCurrent: () => current });
+            options.meanwhile?.(service);
+            current = false;
+            saved.resolve();
+            const result = await login;
+            return { nip46Service, mockAccountManager, result };
+        }
+
+        it('古い結果では確定せず、接続を閉じて、保存したセッションを消す', async () => {
+            const { nip46Service, mockAccountManager, result } = await supersede();
+
+            expect(result).toEqual({ success: false, error: AUTH_SUPERSEDED_ERROR });
+            expect(mockAccountManager.addAccount).not.toHaveBeenCalled();
+            expect(mockDependencies.setNip46Auth).not.toHaveBeenCalled();
+            expect(nip46Service.disconnect).toHaveBeenCalledOnce();
+            expect(nip46Service.clearSavedSession).toHaveBeenCalledExactlyOnceWith(mockDependencies.localStorage, pubkey);
+        });
+
+        it('接続がもう別のログインのものなら、その接続には触らない', async () => {
+            const { nip46Service } = await supersede({ connected: false });
+
+            expect(nip46Service.disconnect).not.toHaveBeenCalled();
+            expect(nip46Service.clearSavedSession).toHaveBeenCalledExactlyOnceWith(mockDependencies.localStorage, pubkey);
+        });
+
+        it('使用中のアカウントのつなぎ直しなら、接続も保存したセッションも残す', async () => {
+            const { nip46Service, result } = await supersede({ active: { pubkey, type: 'nip46' } });
+
+            expect(result.success).toBe(false);
+            expect(nip46Service.disconnect).not.toHaveBeenCalled();
+            expect(nip46Service.clearSavedSession).not.toHaveBeenCalled();
+        });
+
+        it('同じアカウントの新しいログインが保存を始めていたら、接続も保存したセッションも残す', async () => {
+            const { nip46Service } = await import('../../lib/appNip46Service');
+            const newerSaved = createDeferred<void>();
+            let newer: Promise<unknown> | undefined;
+            const { mockAccountManager } = await supersede({
+                meanwhile: (service) => {
+                    vi.mocked(nip46Service.saveSession).mockReturnValueOnce(newerSaved.promise);
+                    newer = service.finalizeNip46Authentication(pubkey);
+                },
+            });
+
+            expect(mockAccountManager.addAccount).not.toHaveBeenCalled();
+            expect(nip46Service.disconnect).not.toHaveBeenCalled();
+            expect(nip46Service.clearSavedSession).not.toHaveBeenCalled();
+
+            newerSaved.resolve();
+            await expect(newer).resolves.toEqual({ success: true, pubkeyHex: pubkey });
+            expect(mockAccountManager.addAccount).toHaveBeenCalledOnce();
+        });
+
+        it('使用中の別の NIP-46 のアカウントは、保存したセッションからつなぎ直す', async () => {
+            const { nip46Service } = await import('../../lib/appNip46Service');
+            const session = createMockNip46Session(otherPubkey);
+            vi.mocked(nip46Service.loadSavedSession).mockResolvedValueOnce(session);
+
+            await supersede({ active: { pubkey: otherPubkey, type: 'nip46' } });
+
+            expect(nip46Service.disconnect).toHaveBeenCalledOnce();
+            expect(nip46Service.clearSavedSession).toHaveBeenCalledExactlyOnceWith(mockDependencies.localStorage, pubkey);
+            expect(nip46Service.restoreSessionInBackground).toHaveBeenCalledExactlyOnceWith(
+                session,
+                { storage: mockDependencies.localStorage, pubkeyHex: otherPubkey },
+            );
+        });
+
+        it('接続を待つ間に追い越されていたら、セッションを保存しない', async () => {
+            const { nip46Service } = await import('../../lib/appNip46Service');
+            vi.mocked(nip46Service.connect).mockResolvedValue(pubkey);
+            vi.mocked(nip46Service.hasSessionFor).mockReturnValue(true);
+            const service = new AuthService(mockDependencies);
+            service.setAccountManager(createMockAccountManager() as any);
+
+            await expect(service.authenticateWithNip46('bunker://' + pubkey, { isCurrent: () => false }))
+                .resolves.toEqual({ success: false, error: AUTH_SUPERSEDED_ERROR });
+            expect(nip46Service.saveSession).not.toHaveBeenCalled();
+            expect(nip46Service.disconnect).toHaveBeenCalledOnce();
+        });
+    });
+
     it('すでに NIP-46 のアカウントの確定に失敗したときは、保存したセッションを残す', async () => {
         const pubkey = 'ab'.repeat(32);
         const { nip46Service } = await import('../../lib/appNip46Service');
-        vi.mocked(nip46Service.saveSession).mockImplementation(() => { });
+        vi.mocked(nip46Service.saveSession).mockResolvedValue(undefined);
 
         const service = new AuthService(mockDependencies);
         const mockAccountManager = createMockAccountManager();
@@ -677,7 +811,7 @@ describe('AuthService.authenticateWithNip46', () => {
             completion: Promise.resolve(validPubkey),
             cancel: vi.fn().mockResolvedValue(undefined),
         } as any);
-        vi.mocked(nip46Service.saveSession).mockImplementation(() => { });
+        vi.mocked(nip46Service.saveSession).mockResolvedValue(undefined);
 
         const service = new AuthService(mockDependencies);
         const mockAccountManager = createMockAccountManager();
@@ -700,7 +834,7 @@ describe('AuthService.authenticateWithNip46', () => {
     it('nostrconnect 認証確定は App 側の current operation 確認後に実行できる', async () => {
         const validPubkey = 'cd'.repeat(32);
         const { nip46Service } = await import('../../lib/appNip46Service');
-        vi.mocked(nip46Service.saveSession).mockImplementation(() => { });
+        vi.mocked(nip46Service.saveSession).mockResolvedValue(undefined);
 
         const service = new AuthService(mockDependencies);
         const mockAccountManager = createMockAccountManager();

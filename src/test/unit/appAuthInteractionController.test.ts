@@ -43,7 +43,7 @@ describe('createAppAuthInteractionController', () => {
 
         await expect(controller.handleNip46Login('bunker://test')).resolves.toBeUndefined();
 
-        expect(deps.authenticateWithNip46).toHaveBeenCalledWith('bunker://test');
+        expect(deps.authenticateWithNip46).toHaveBeenCalledWith('bunker://test', undefined);
         expect(deps.handlePostAuth).toHaveBeenCalledTimes(1);
     });
 });

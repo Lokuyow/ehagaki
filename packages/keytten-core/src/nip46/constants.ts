@@ -4,6 +4,8 @@
  * the protocol graph into startup.
  */
 export const NIP46_RETIRED_RUNTIME_TIMEOUT_MS = 30000;
+/** How long `saveSession` waits for the client key to be sealed (IndexedDB can stay blocked). */
+export const NIP46_SESSION_SAVE_WAIT_MS = 3000;
 export const NIP46_NOSTRCONNECT_TIMEOUT_MS = 300000;
 export const NIP46_INITIAL_READINESS_RETRY_WINDOW_MS = 40000;
 export const NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS = 5000;
