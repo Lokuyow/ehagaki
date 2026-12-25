@@ -18,7 +18,7 @@ export const ja = {
     nip07Missing: "対応する拡張機能が見つかりません",
     nip07Waiting: "拡張機能の確認画面で許可してください…",
     nip46Title: "リモートサイナー",
-    nosskeyTitle: "Nosskey（パスキー）",
+    nosskeyTitle: "Nosskey",
     nosskeyWaiting: "Nosskey の画面で許可してください…",
     nsecTitle: "秘密鍵（nsec）",
 

@@ -20,7 +20,7 @@ export const en: Messages = {
     nip07Missing: "No supported extension found",
     nip07Waiting: "Approve the request in your extension…",
     nip46Title: "Remote signer",
-    nosskeyTitle: "Nosskey (passkey)",
+    nosskeyTitle: "Nosskey",
     nosskeyWaiting: "Approve the request in Nosskey…",
     nsecTitle: "Secret key (nsec)",
 

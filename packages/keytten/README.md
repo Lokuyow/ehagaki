@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md)
 
-A login dialog for Nostr clients. Add it to a page and people can log in with a browser extension (NIP-07), a remote signer (NIP-46), Nosskey (passkeys) or a secret key (nsec). It is written in Svelte, but the published package needs no framework.
+A login dialog for Nostr clients. Add it to a page and people can log in with a browser extension (NIP-07), a remote signer (NIP-46), Nosskey or a secret key (nsec). It is written in Svelte, but the published package needs no framework.
 
 [`keytten-core`](../keytten-core/README.md) does the login itself; this package adds the dialog and puts the parts together. To draw your own dialog, use `keytten-core` alone.
 
@@ -187,9 +187,11 @@ If your site also lists `keytten-core` as a direct dependency, npm stops when th
 
 ## Not tested yet
 
-- Real browser extensions, signer apps and nosskey.app. The automated tests use stand-ins for them.
-- iOS Safari.
-- Autofill from password managers. Some do not support fields inside a Shadow DOM.
+- Signer apps on iPhone.
+- Whether the keyboard covers the fields on iPhone.
+- Autofill from password managers other than Bitwarden. Some do not support fields inside a Shadow DOM.
+
+Browser extensions, signer apps, Nosskey and keys protected by a passkey were tried by hand on a PC, Android and iPhone in December 2026 ([what was tried](../../docs/PACKAGE_RELEASE.md), in Japanese). The automated tests use stand-ins for extensions, signer apps and nosskey.app.
 
 The build targets Chrome and Edge 107, Firefox 104 and Safari 16, or newer.
 
