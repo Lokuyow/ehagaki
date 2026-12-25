@@ -16,6 +16,10 @@ eHagaki（えはがき）は、画像・動画の圧縮機能を備えた投稿�
   - すでにホーム画面へ追加済みの場合、名前やアイコンが反映される時期はブラウザやOSによって異なります。
 - 埋め込みPlayground: https://lokuyow.github.io/ehagaki/playground/
 
+> **Looking for the npm packages `keytten` or `keytten-core`?** This repository is the home of eHagaki, a Nostr client, and also holds these login packages: [keytten](packages/keytten/README.md) (login dialog), [keytten-core](packages/keytten-core/README.md) (login without UI), [live demo](https://keytten-demo.vercel.app/).
+>
+> npmの `keytten` / `keytten-core` から来た方は、[npmパッケージ](#npmパッケージ)をご覧ください。
+
 ## 目次
 
 - [主な特徴](#主な特徴)
@@ -24,6 +28,7 @@ eHagaki（えはがき）は、画像・動画の圧縮機能を備えた投稿�
 - [投稿機能](#投稿機能)
 - [URLクエリ](#urlクエリ)
 - [埋め込み](#埋め込み)
+- [npmパッケージ](#npmパッケージ)
 - [ドキュメント](#ドキュメント)
 - [開発](#開発)
 - [技術スタック](#技術スタック)
@@ -247,6 +252,17 @@ Web Componentの注意点:
 - NIP-07はhostの `window.nostr` を直接利用し、NIP-46は埋め込まれたeHagakiのUIから利用します。
 - 通常版/PWAとiframe版では、従来どおりnsec認証を利用できます。
 
+## npmパッケージ
+
+eHagakiのログイン処理をもとにした、Nostrクライアント向けのログインのパッケージです。このリポジトリの `packages/` で開発しています。どちらも0.xの初期の版で、APIは変わることがあります。
+
+| パッケージ | 内容 | README | npm |
+| --- | --- | --- | --- |
+| `keytten` | 画面つきのログイン | [日本語](packages/keytten/README.ja.md) / [English](packages/keytten/README.md) | [keytten](https://www.npmjs.com/package/keytten) |
+| `keytten-core` | 画面なしのログイン処理。自分で画面を作るとき用 | [日本語](packages/keytten-core/README.ja.md) / [English](packages/keytten-core/README.md) | [keytten-core](https://www.npmjs.com/package/keytten-core) |
+
+デモ: https://keytten-demo.vercel.app/
+
 ## ドキュメント
 
 ### 仕様・利用者向け
@@ -260,8 +276,6 @@ Web Componentの注意点:
 ### 設計・開発者向け
 
 - ログイン処理の構成と切り出し方針: [docs/AUTH_ARCHITECTURE.md](docs/AUTH_ARCHITECTURE.md)
-- ログインの共通部品（パッケージ）: [packages/keytten-core/README.ja.md](packages/keytten-core/README.ja.md)
-- 画面つきのログイン（パッケージ）: [packages/keytten/README.ja.md](packages/keytten/README.ja.md)
 - パッケージを npm に公開する手順: [docs/PACKAGE_RELEASE.md](docs/PACKAGE_RELEASE.md)
 - 秘密鍵の保存方式の設計（NIP-49）: [docs/SECRET_KEY_STORAGE.md](docs/SECRET_KEY_STORAGE.md)
 - Sensitive Content Payload方式の設計メモ: [docs/SENSITIVE_CONTENT_PAYLOAD_DESIGN.md](docs/SENSITIVE_CONTENT_PAYLOAD_DESIGN.md)
