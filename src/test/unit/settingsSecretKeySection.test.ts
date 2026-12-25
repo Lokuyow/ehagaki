@@ -270,7 +270,7 @@ describe('SettingsSecretKeySection', () => {
         const nsec = container.querySelector('#secretKeyNsec') as HTMLInputElement;
         expect(nsec.type).toBe('password');
         expect(nsec.autocomplete).toBe('off');
-        expect(screen.getByText('秘密鍵を表示')).toBeTruthy();
+        expect(action('秘密鍵を表示')).toBeTruthy();
 
         await submit(container);
         expect((await screen.findByRole('alert')).textContent).toBe('秘密鍵を入力してください');
@@ -298,6 +298,28 @@ describe('SettingsSecretKeySection', () => {
             password: 'Xk7#pV2!mQ9$tL4z',
             secretKey: 'nsec1typed',
         });
+    });
+
+    it('shows the nsec and the passwords apart from each other', async () => {
+        const { container } = renderSection({ storage: 'none', available: true });
+        await fireEvent.click(action('パスワードで保護する'));
+        const fields = ['secretKeyNsec', 'secretKeyNewPassword', 'secretKeyNewPasswordConfirm']
+            .map((id) => container.querySelector(`#${id}`) as HTMLInputElement);
+        const types = () => fields.map((field) => field.type);
+        expect(screen.getByLabelText('新しいパスワード')).toBe(fields[1]);
+
+        await fireEvent.click(screen.getAllByRole('button', { name: 'パスワードを表示' })[0]);
+        expect(types()).toEqual(['password', 'text', 'text']);
+        await fireEvent.click(action('秘密鍵を表示'));
+        expect(types()).toEqual(['text', 'text', 'text']);
+
+        setInputValue(fields[0], 'nsec1typed');
+
+        // Another form starts hidden and empty.
+        await fireEvent.click(action('キャンセル'));
+        await fireEvent.click(action('暗号化せずに保存する'));
+        const nsec = container.querySelector('#secretKeyNsec') as HTMLInputElement;
+        expect([nsec.type, nsec.value]).toEqual(['password', '']);
     });
 
     it('fills a saved nsec only into the nsec field', async () => {

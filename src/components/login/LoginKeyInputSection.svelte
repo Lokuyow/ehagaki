@@ -25,6 +25,7 @@
     import { useOnDialogOpen } from "../../lib/hooks/useOnDialogOpen.svelte";
     import Button from "../Button.svelte";
     import LoadingPlaceholder from "../LoadingPlaceholder.svelte";
+    import SecretField from "../SecretField.svelte";
 
     interface Props {
         /** Whether the login dialog is open; the error clears each time it opens. */
@@ -62,6 +63,7 @@
     let ncryptsecStorage = $state<"encrypted" | "none">("encrypted");
     let password = $state("");
     let passwordConfirm = $state("");
+    let showSecretKey = $state(false);
     let showPassword = $state(false);
 
     // Which secret key the input holds; the save options depend on it.
@@ -90,6 +92,9 @@
             ? "入力内容を消去"
             : $_("clearInput"),
     );
+    // Hidden again as soon as the dialog closes, also after a login.
+    let secretKeyShown = $derived(open && showSecretKey);
+    let passwordShown = $derived(open && showPassword);
 
     useOnDialogOpen(
         () => open,
@@ -98,6 +103,7 @@
             clearPasswords();
             nsecStorage = "plain";
             ncryptsecStorage = "encrypted";
+            showSecretKey = false;
             showPassword = false;
         },
     );
@@ -146,12 +152,8 @@
         }
     });
 
-    function handleClearSecretKey(): void {
-        if (!secretKey) {
-            return;
-        }
+    function handleClearPublicKey(): void {
         secretKey = "";
-        clearPasswords();
         secretKeyErrorMessage = "";
         inputEl?.setCustomValidity("");
         inputEl?.focus({ preventScroll: true });
@@ -317,16 +319,18 @@
 
     <form novalidate onsubmit={handleFormSubmit}>
         <div class="secret-input-row">
-            <div class="input-shell">
+            {#snippet keyInput()}
                 <input
                     bind:value={secretKey}
-                    type={publicKeyOnly ? "text" : "password"}
+                    type={publicKeyOnly || secretKeyShown ? "text" : "password"}
                     placeholder={publicKeyOnly ? "npub1... / nprofile1..." : "nsec1... / ncryptsec1..."}
                     class="secret-input u-control"
                     id={publicKeyOnly ? "publicKeyLogin" : "secretKey"}
                     name={publicKeyOnly ? "publicKeyLogin" : "secretKey"}
                     autocomplete={publicKeyOnly ? "off" : "current-password"}
-                    spellcheck={publicKeyOnly ? false : undefined}
+                    autocapitalize="none"
+                    autocorrect="off"
+                    spellcheck={false}
                     required
                     minlength="63"
                     bind:this={inputEl}
@@ -337,6 +341,7 @@
                     onchange={keepKey}
                     oninput={() => {
                         secretKeyErrorMessage = "";
+                        if (!inputEl?.value) clearPasswords();
                         inputEl?.setCustomValidity("");
                         if (publicKeyOnly && SECRET_KEY_INPUT_PATTERN.test(inputEl?.value ?? "")) {
                             // Never keep a pasted secret key in this runtime.
@@ -346,24 +351,32 @@
                         }
                     }}
                 />
-                {#if secretKey.length > 0}
-                    <Button
-                        variant="secondary"
-                        type="button"
-                        className="clear-input-btn"
-                        ariaLabel={clearInputLabel}
-                        onClick={handleClearSecretKey}
-                        onmousedown={preventKeyboardFocusChange}
-                        ontouchstart={preventKeyboardFocusChange}
-                    >
-                        <div
-                            class="clear-input-icon svg-icon"
-                            aria-hidden="true"
-                        ></div>
-                    </Button>
-                {/if}
-            </div>
-
+            {/snippet}
+            {#if publicKeyOnly}
+                <div class="input-shell">
+                    {@render keyInput()}
+                    {#if secretKey.length > 0}
+                        <Button
+                            variant="secondary"
+                            type="button"
+                            className="clear-input-btn"
+                            ariaLabel={clearInputLabel}
+                            onClick={handleClearPublicKey}
+                            onmousedown={preventKeyboardFocusChange}
+                            ontouchstart={preventKeyboardFocusChange}
+                        >
+                            <div
+                                class="clear-input-icon svg-icon"
+                                aria-hidden="true"
+                            ></div>
+                        </Button>
+                    {/if}
+                </div>
+            {:else}
+                <SecretField showLabel={$_("unlockDialog.show_secret_key")} bind:shown={showSecretKey}>
+                    {@render keyInput()}
+                </SecretField>
+            {/if}
         </div>
 
         {#if inputKind}
@@ -406,44 +419,50 @@
 
         {#if needsPassword}
             <div class="password-fields">
-                <input
-                    bind:this={passwordEl}
-                    bind:value={password}
-                    oninputcapture={(event) => keepPassword(event, password)}
-                    onchange={(event) => keepPassword(event, password)}
-                    type={showPassword ? "text" : "password"}
-                    class="password-input u-control"
-                    id="secretKeyPassword"
-                    name="secretKeyPassword"
-                    autocomplete={needsPasswordConfirm ? "new-password" : "current-password"}
-                    placeholder={$_("loginDialog.password")}
-                    aria-label={$_("loginDialog.password")}
-                    disabled={isSavingSecretKey}
-                    required
-                    oninput={() => passwordEl?.setCustomValidity("")}
-                />
-                {#if needsPasswordConfirm}
+                <SecretField showLabel={$_("loginDialog.show_password")} bind:shown={showPassword}>
                     <input
-                        bind:this={passwordConfirmEl}
-                        bind:value={passwordConfirm}
-                        oninputcapture={(event) => keepPassword(event, passwordConfirm)}
-                        onchange={(event) => keepPassword(event, passwordConfirm)}
-                        type={showPassword ? "text" : "password"}
+                        bind:this={passwordEl}
+                        bind:value={password}
+                        oninputcapture={(event) => keepPassword(event, password)}
+                        onchange={(event) => keepPassword(event, password)}
+                        type={passwordShown ? "text" : "password"}
                         class="password-input u-control"
-                        id="secretKeyPasswordConfirm"
-                        name="secretKeyPasswordConfirm"
-                        autocomplete="new-password"
-                        placeholder={$_("loginDialog.password_confirm")}
-                        aria-label={$_("loginDialog.password_confirm")}
+                        id="secretKeyPassword"
+                        name="secretKeyPassword"
+                        autocomplete={needsPasswordConfirm ? "new-password" : "current-password"}
+                        placeholder={$_("loginDialog.password")}
+                        aria-label={$_("loginDialog.password")}
+                        autocapitalize="none"
+                        autocorrect="off"
+                        spellcheck={false}
                         disabled={isSavingSecretKey}
                         required
-                        oninput={() => passwordConfirmEl?.setCustomValidity("")}
+                        oninput={() => passwordEl?.setCustomValidity("")}
                     />
+                </SecretField>
+                {#if needsPasswordConfirm}
+                    <SecretField showLabel={$_("loginDialog.show_password")} bind:shown={showPassword}>
+                        <input
+                            bind:this={passwordConfirmEl}
+                            bind:value={passwordConfirm}
+                            oninputcapture={(event) => keepPassword(event, passwordConfirm)}
+                            onchange={(event) => keepPassword(event, passwordConfirm)}
+                            type={passwordShown ? "text" : "password"}
+                            class="password-input u-control"
+                            id="secretKeyPasswordConfirm"
+                            name="secretKeyPasswordConfirm"
+                            autocomplete="new-password"
+                            placeholder={$_("loginDialog.password_confirm")}
+                            aria-label={$_("loginDialog.password_confirm")}
+                            autocapitalize="none"
+                            autocorrect="off"
+                            spellcheck={false}
+                            disabled={isSavingSecretKey}
+                            required
+                            oninput={() => passwordConfirmEl?.setCustomValidity("")}
+                        />
+                    </SecretField>
                 {/if}
-                <label class="show-password">
-                    <input type="checkbox" bind:checked={showPassword} />
-                    {$_("loginDialog.show_password")}
-                </label>
             </div>
         {/if}
 
@@ -575,17 +594,6 @@
     .key-storage:disabled .storage-option {
         cursor: default;
         opacity: 0.6;
-    }
-
-    .show-password {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        overflow-wrap: anywhere;
-
-        input {
-            accent-color: var(--theme);
-        }
     }
 
     .storage-hint {

@@ -20,6 +20,7 @@
     import PanelPageHeader from "./PanelPageHeader.svelte";
     import IconTile from "./IconTile.svelte";
     import LoadingPlaceholder from "./LoadingPlaceholder.svelte";
+    import SecretField from "./SecretField.svelte";
     import ProfileAvatar from "./ProfileAvatar.svelte";
     import { getAccountLoginMethodLabelKeys } from "../lib/accountLoginMethodLabel";
     import { splitPasskeyErrorDetail } from "keytten-core/passkeyErrorDetail";
@@ -83,6 +84,10 @@
               : canUsePasskey
                 ? $_("unlockDialog.description_passkey")
                 : $_("unlockDialog.description_password"),
+    );
+
+    let fieldLabel = $derived(
+        $_(mode === "password" ? "loginDialog.password" : "unlockDialog.secret_key_label"),
     );
 
     let npub = $derived.by(() => {
@@ -284,32 +289,28 @@
                 <!-- Lets password managers keep one password per account. -->
                 <input class="visually-hidden-username" type="text" name="username" autocomplete="username" value={npub} readonly tabindex="-1" aria-hidden="true" />
             {/if}
-            <input
-                bind:this={inputEl}
-                bind:value
-                type={showValue ? "text" : "password"}
-                class="unlock-input u-control"
-                id="unlockInput"
-                name={mode === "password" ? "password" : "secretKey"}
-                autocomplete={mode === "password" ? "current-password" : "off"}
-                placeholder={mode === "password"
-                    ? $_("loginDialog.password")
-                    : $_("unlockDialog.secret_key_label")}
-                aria-label={mode === "password"
-                    ? $_("loginDialog.password")
-                    : $_("unlockDialog.secret_key_label")}
-                spellcheck={false}
-                disabled={isUnlocking}
-                required
-                oninput={() => {
-                    errorMessage = "";
-                    inputEl?.setCustomValidity("");
-                }}
-            />
-            <label class="show-value">
-                <input type="checkbox" bind:checked={showValue} />
-                {$_(mode === "password" ? "loginDialog.show_password" : "unlockDialog.show_secret_key")}
-            </label>
+            <SecretField showLabel={$_(mode === "password" ? "loginDialog.show_password" : "unlockDialog.show_secret_key")} bind:shown={showValue}>
+                <input
+                    bind:this={inputEl}
+                    bind:value
+                    type={showValue ? "text" : "password"}
+                    class="unlock-input u-control"
+                    id="unlockInput"
+                    name={mode === "password" ? "password" : "secretKey"}
+                    autocomplete={mode === "password" ? "current-password" : "off"}
+                    placeholder={fieldLabel}
+                    aria-label={fieldLabel}
+                    autocapitalize="none"
+                    autocorrect="off"
+                    spellcheck={false}
+                    disabled={isUnlocking}
+                    required
+                    oninput={() => {
+                        errorMessage = "";
+                        inputEl?.setCustomValidity("");
+                    }}
+                />
+            </SecretField>
 
             {#if errorMessage}
                 <div class="unlock-error" aria-live="polite" role="alert">
@@ -518,16 +519,6 @@
         padding: 0.6rem;
         background-color: var(--btn-bg);
         border: none;
-    }
-
-    .show-value {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-
-        input {
-            accent-color: var(--theme);
-        }
     }
 
     .unlock-error {

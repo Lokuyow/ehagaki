@@ -81,6 +81,20 @@ describe('UnlockDialog', () => {
         expect(onUnlock).toHaveBeenCalledWith(account.nsec);
     });
 
+    it.each([
+        ['password', 'パスワードを表示'],
+        ['secret-key', '秘密鍵を表示'],
+    ] as const)('shows and hides what was typed: %s', async (mode, show) => {
+        const { input } = renderDialog(mode, createAccount().pubkey);
+        const toggle = screen.getByRole('button', { name: show });
+        expect(input.type).toBe('password');
+        await fireEvent.click(toggle);
+        expect(input.type).toBe('text');
+        expect(toggle.getAttribute('aria-pressed')).toBe('true');
+        await fireEvent.click(toggle);
+        expect(input.type).toBe('password');
+    });
+
     it('offers another login method', async () => {
         const { onUseAnotherMethod } = renderDialog('password', createAccount().pubkey);
         await fireEvent.click(screen.getByRole('button', { name: '別の方法でログイン' }));
@@ -211,7 +225,7 @@ describe('UnlockDialog', () => {
         });
 
         expect(screen.getByRole('heading', { name: 'ほかのアカウントでログイン' })).toBeTruthy();
-        expect(screen.getByText('秘密鍵を表示')).toBeTruthy();
+        expect(screen.getByRole('button', { name: '秘密鍵を表示' })).toBeTruthy();
         const bob = screen.getByRole('button', { name: /Bob/ });
         expect(bob.textContent).toContain('暗号化して保存');
         await fireEvent.click(bob);
@@ -221,6 +235,6 @@ describe('UnlockDialog', () => {
     it('shows no account list without other accounts', () => {
         renderDialog('password', createAccount().pubkey);
         expect(screen.queryByRole('heading', { name: 'ほかのアカウントでログイン' })).toBeNull();
-        expect(screen.getByText('パスワードを表示')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'パスワードを表示' })).toBeTruthy();
     });
 });
