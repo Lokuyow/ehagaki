@@ -59,7 +59,8 @@ describe("isNip44Payload", () => {
         const payload = nostrNip44.encrypt("a", generateSecretKey());
         expect(isNip44Payload(payload)).toBe(true);
         expect(isNip44Payload(nostrNip44.encrypt("a".repeat(70_000), generateSecretKey()))).toBe(true);
-        for (const other of ["", "hello", payload.slice(0, 100), `#${payload.slice(1)}`, `AQ${payload.slice(2)}`, `${payload}?iv=AAAA`, null, 1]) {
+        for (const other of ["", "hello", payload.slice(0, 100), `#${payload.slice(1)}`, `AQ${payload.slice(2)}`, `${payload}?iv=AAAA`,
+            `${payload}A`, `${payload}====`, `${payload.slice(0, 4)}=${payload.slice(5)}`, null, 1]) {
             expect(isNip44Payload(other), String(other)).toBe(false);
         }
     });
@@ -148,14 +149,18 @@ describe("NIP-44 of a session's signer", () => {
             .rejects.toThrow("nip44_invalid_result");
     });
 
-    it("does not encrypt with an extension that moved on to another account", async () => {
+    it("neither encrypts nor decrypts with an extension that moved on to another account", async () => {
         const [user, other] = [account(), account()];
         const cipher = cipherOf(other);
+        const payload = await cipherOf(user).encrypt(other.pubkey, TEXT);
         const encrypt = vi.spyOn(cipher, "encrypt");
+        const decrypt = vi.spyOn(cipher, "decrypt");
         const candidate = fakeSigner(other.pubkey, cipher);
         const { nip44 } = await createSession("nip07", user, candidate).signer();
         await expect(nip44!.encrypt(user.pubkey, TEXT)).rejects.toBeInstanceOf(AuthenticationRequiredError);
+        await expect(nip44!.decrypt(user.pubkey, payload)).rejects.toBeInstanceOf(AuthenticationRequiredError);
         expect(encrypt).not.toHaveBeenCalled();
+        expect(decrypt).not.toHaveBeenCalled();
     });
 
     it.each(["nip46", "nosskey"] as const)("asks a %s signer for nothing but the encryption", async (type) => {

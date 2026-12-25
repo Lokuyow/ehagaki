@@ -1,5 +1,5 @@
 import type { LoginLogger } from "./logger";
-import { isNcryptsec } from "./nip49";
+import { isNcryptsec, readNcryptsecParams } from "./nip49";
 import { assertLoginStorageKeys, type LoginStorageKeys } from "./storageKeys";
 import type { StoredSecretKeyReadResult } from "./storedSecretKey";
 
@@ -34,8 +34,14 @@ export class KeyStorage {
                 error: { type: 'validation', message: 'Key cannot be empty' }
             };
         }
+        const trimmedKey = key.trim();
+        if (isNcryptsec(trimmedKey)) {
+            return {
+                success: false,
+                error: { type: 'validation', message: 'An ncryptsec is saved with saveEncryptedToStorage' }
+            };
+        }
         try {
-            const trimmedKey = key.trim();
             this.localStorage.setItem(this.storageKeys.secretKey(pubkeyHex), trimmedKey);
             this.secretKeyStore.set(trimmedKey);
             return { success: true };
@@ -53,12 +59,13 @@ export class KeyStorage {
     /**
      * Saves an account's NIP-49 ncryptsec. Unlike {@link saveToStorage}, the
      * in-memory key is left alone: an ncryptsec is locked and never signs.
+     * One that is not well-formed is refused, as it could not be unlocked.
      * The write replaces a saved nsec, so a failure keeps the old value. The
      * value is read back, so a storage that drops the write reports a failure.
      */
     saveEncryptedToStorage(ncryptsec: string, pubkeyHex: string): { success: boolean; error?: KeyManagerError } {
         const trimmed = ncryptsec?.trim() ?? '';
-        if (!pubkeyHex || !isNcryptsec(trimmed)) {
+        if (!pubkeyHex || !readNcryptsecParams(trimmed)) {
             return {
                 success: false,
                 error: { type: 'validation', message: 'Not an ncryptsec for an account' }

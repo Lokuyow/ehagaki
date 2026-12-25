@@ -96,6 +96,7 @@ export class Nip07AuthService {
     async authenticate(
         options: { timeoutMs?: number } = {},
     ): Promise<Nip07AuthResult> {
+        if (options.timeoutMs !== undefined) assertTimeout(options.timeoutMs);
         const nostr = this.capturedNostr;
         if (!nostr) {
             return { success: false, error: 'nip07_not_available' };
@@ -131,10 +132,7 @@ export class Nip07AuthService {
      */
     async getPublicKey(options: { timeoutMs?: number } = {}): Promise<string> {
         const timeoutMs = options.timeoutMs ?? NIP07_GET_PUBLIC_KEY_TIMEOUT_MS;
-        // A negative or non-number limit would quietly mean "wait forever".
-        if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
-            throw new TypeError('timeoutMs must be 0 or a positive number of milliseconds');
-        }
+        assertTimeout(timeoutMs);
         const nostr = this.capturedNostr;
         if (!nostr) throw new Error('nip07_not_available');
         const read = await readPubkey(nostr, timeoutMs);
@@ -156,6 +154,13 @@ export class Nip07AuthService {
     /** The extension's NIP-44 encryption, or `undefined` when it has none. It may ask the user on each call. */
     get nip44(): Nip44Cipher | undefined {
         return bindNip44Cipher(this.capturedNostr?.nip44) ?? undefined;
+    }
+}
+
+function assertTimeout(timeoutMs: number): void {
+    // A negative or non-number limit would quietly mean "wait forever".
+    if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
+        throw new TypeError('timeoutMs must be 0 or a positive number of milliseconds');
     }
 }
 

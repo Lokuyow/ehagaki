@@ -14,6 +14,19 @@ export function isSameAuthSession(current: AuthStateSource["value"], initial: Au
     return current === initial;
 }
 
+/**
+ * Whether the user is still signed in as when `initial` was taken: the same
+ * account by the same method, and for Nosskey the same session. Unlike
+ * {@link isSameAuthSession}, a store may hand out a new object on each read.
+ */
+export function isSameLogin(current: AuthStateSource["value"], initial: AuthStateSource["value"]): boolean {
+    return current.isAuthenticated
+        && current.pubkey === initial.pubkey
+        && current.type === initial.type
+        && (initial.nosskeySessionGeneration === undefined
+            || current.nosskeySessionGeneration === initial.nosskeySessionGeneration);
+}
+
 /** Internal typed marker for upload callers that expose a stable auth error. */
 export class AuthenticationRequiredError extends Error {
     /** `options.cause` keeps what failed underneath, for logs. */

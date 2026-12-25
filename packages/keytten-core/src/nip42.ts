@@ -12,8 +12,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function getAuthTagValue(tags: unknown, name: string): string {
     if (!Array.isArray(tags)) throw new Error('Invalid NIP-42 authentication event');
-    const tag = tags.find((candidate) => Array.isArray(candidate) && candidate[0] === name);
-    if (!tag || typeof tag[1] !== 'string' || !tag[1]) {
+    const [tag, ...others] = tags.filter((candidate) => Array.isArray(candidate) && candidate[0] === name);
+    if (!tag || others.length > 0 || typeof tag[1] !== 'string' || !tag[1]) {
         throw new Error('Invalid NIP-42 authentication event');
     }
     return tag[1];
@@ -21,7 +21,7 @@ function getAuthTagValue(tags: unknown, name: string): string {
 
 /**
  * Checks the fields that bind an AUTH event to a relay, a challenge and an
- * account: `kind` is 22242, `content` is empty, the first `relay` and
+ * account: `kind` is 22242, `content` is empty, the only `relay` and
  * `challenge` tags match, and, when `sessionPubkey` is given, the `pubkey`
  * field equals it.
  *
@@ -42,7 +42,7 @@ export function validateAuthEvent(
         || getAuthTagValue(event.tags, 'challenge') !== challenge) {
         throw new Error('Invalid NIP-42 authentication event');
     }
-    if (sessionPubkey && event.pubkey !== sessionPubkey) {
+    if (sessionPubkey !== undefined && event.pubkey !== sessionPubkey) {
         throw new Error('Authentication required');
     }
 }

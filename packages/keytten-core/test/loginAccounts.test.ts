@@ -589,6 +589,111 @@ describe("createLoginSession with several accounts", () => {
         expect(two.session.value.pubkey).toBe(second.pubkey);
     });
 
+    describe("when another tab signs in to the same account", () => {
+        it("ends the login here when the method is another one, and leaves what was saved there", async () => {
+            const { storage, tab } = browser();
+            const user = account();
+            const nip46 = fakeNip46([user]);
+            const ownTab = tab();
+            const one = create(ownTab, { nip46: nip46.port });
+            await one.loginWithBunker(`bunker://${user.pubkey}`);
+            const two = create(tab());
+            await two.loginWithNsec(user.nsec, "plain");
+
+            expect(one.session.value.isAuthenticated).toBe(false);
+            expect(nip46.calls.disconnect).toHaveBeenCalled();
+            expect(one.accounts.value).toEqual([kept("nsec", user.pubkey)]);
+            expect(two.session.value).toMatchObject({ type: "nsec", pubkey: user.pubkey });
+            expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toBe(user.nsec);
+
+            // This tab stays signed out; new ones start with the account.
+            await expect(create(ownTab).restore()).resolves.toEqual({ status: "signed-out" });
+            await expect(create(tab()).restore()).resolves.toEqual({ status: "restored", pubkey: user.pubkey });
+        });
+
+        it("logs out in this tab only when it has not heard of the other login yet", async () => {
+            const storage = new MockStorage();
+            const user = account();
+            const one = create({ storage, tabStorage: new MockStorage() }, { nip46: fakeNip46([user]).port });
+            await one.loginWithBunker(`bunker://${user.pubkey}`);
+            const two = create({ storage, tabStorage: new MockStorage() });
+            await two.loginWithNsec(user.nsec, "plain");
+
+            one.logout();
+            expect(one.session.value.isAuthenticated).toBe(false);
+            expect(two.accounts.value).toEqual([kept("nsec", user.pubkey)]);
+            expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toBe(user.nsec);
+        });
+
+        it("logs out of a key in memory only without the key saved there", async () => {
+            const { storage, tab } = browser();
+            const user = account();
+            const one = create(tab());
+            await one.loginWithNsec(user.nsec, "none");
+            const two = create(tab());
+            await two.loginWithNsec(user.nsec, "encrypted", PASSWORD);
+            await expect(signedBy(one)).resolves.toBe(user.pubkey);
+
+            one.logout();
+            expect(one.session.value.isAuthenticated).toBe(false);
+            expect(two.session.value.pubkey).toBe(user.pubkey);
+            expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toMatch(/^ncryptsec1/);
+            expect(one.accounts.value).toEqual([kept("nsec", user.pubkey)]);
+            await expect(create(tab()).restore()).resolves.toMatchObject({ status: "locked", pubkey: user.pubkey });
+
+            // Once more, for the account itself.
+            one.removeAccount(user.pubkey);
+            expect(two.session.value.isAuthenticated).toBe(false);
+            expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toBeNull();
+        });
+
+        it.each([true, false])("has nothing left to unlock here, with (%s) or without a word from that tab", async (hears) => {
+            const { storage, tab } = browser();
+            const user = account();
+            const nip46 = fakeNip46([user]);
+            await create(tab()).loginWithNsec(user.nsec, "encrypted", PASSWORD);
+            const { events, ...silent } = tab();
+            const one = create(hears ? { ...silent, events } : silent);
+            await expect(one.restore()).resolves.toMatchObject({ status: "locked", pubkey: user.pubkey });
+            const two = create(tab(), { nip46: nip46.port });
+            await two.loginWithBunker(`bunker://${user.pubkey}`);
+
+            await expect(one.unlockWithPassword(PASSWORD)).resolves.toEqual({ ok: false, error: "nothing_to_unlock" });
+            expect(one.session.value.isAuthenticated).toBe(false);
+            expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(user.pubkey))).not.toBeNull();
+            expect(two.accounts.value).toEqual([kept("nip46", user.pubkey)]);
+        });
+    });
+
+    it("gives up a switch waiting for an unlock when another tab logs the current account out", async () => {
+        const { tab } = browser();
+        const [first, second] = [account(), account()];
+        const one = create(tab());
+        await one.loginWithNsec(first.nsec, "encrypted", PASSWORD);
+        await one.loginWithNsec(second.nsec, "plain");
+        const two = create(tab());
+        await two.restore();
+        await two.switchAccount(first.pubkey);
+
+        one.removeAccount(second.pubkey);
+        expect(two.session.value.isAuthenticated).toBe(false);
+        await expect(two.unlockWithPassword(PASSWORD)).resolves.toEqual({ ok: false, error: "nothing_to_unlock" });
+    });
+
+    it("forgets the key at a logout also when the list could not be written", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const setItem = storage.setItem.bind(storage);
+        storage.setItem = (key: string, value: string) => {
+            if (key === ACCOUNTS_KEY || key === SESSION_KEY) throw new Error("quota");
+            setItem(key, value);
+        };
+        const session = create({ storage, tabStorage: new MockStorage() });
+        await session.loginWithNsec(user.nsec, "plain");
+        session.logout();
+        expect(storage.getItem(TEST_STORAGE_KEYS.secretKey(user.pubkey))).toBeNull();
+    });
+
     it("refuses to forget the previous account with a list", () => {
         expect(() => create({ storage: new MockStorage() }, { forgetPreviousAccount: true })).toThrow(TypeError);
     });

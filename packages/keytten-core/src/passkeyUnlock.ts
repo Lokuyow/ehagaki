@@ -84,6 +84,7 @@ export interface PasskeyUnlockEnvironment {
 }
 
 const PRF_SALT_LENGTH = 32;
+const PRF_OUTPUT_LENGTH = 32;
 const IV_LENGTH = 12;
 const SECRET_KEY_LENGTH = 32;
 const WEBAUTHN_TIMEOUT_MS = 120_000;
@@ -147,6 +148,11 @@ function readPrfOutput(credential: Credential | null): Uint8Array<ArrayBuffer> |
             : new Uint8Array(first as ArrayBuffer);
     }
     return prf?.enabled === false ? 'disabled' : null;
+}
+
+/** Whether a new key may be wrapped with it: WebAuthn's PRF gives 32 bytes, and less would protect less. */
+function isWholePrfOutput(output: ReturnType<typeof readPrfOutput>): output is Uint8Array<ArrayBuffer> {
+    return output instanceof Uint8Array && output.length === PRF_OUTPUT_LENGTH;
 }
 
 /** The DOMException name of a failed WebAuthn call, when it looks like one. */
@@ -263,21 +269,21 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
             // Many authenticators only answer PRF on get. A passkey that was
             // just created may not be found by get yet (seen with Google
             // Password Manager on Android), so get is asked only when create
-            // gave no PRF output.
+            // gave no whole PRF output.
             let prfOutput: Uint8Array<ArrayBuffer> | null | 'disabled' = createdPrfOutput;
-            if (!prfOutput) {
+            if (!isWholePrfOutput(prfOutput)) {
                 try {
                     prfOutput = await evaluatePrf(credentialId, prfSalt);
                 } catch (error) {
                     forget({ ...record, iv: '', ciphertext: '' });
                     return toFailure('get', error);
                 }
-                if (!prfOutput || prfOutput === 'disabled') {
+                if (!isWholePrfOutput(prfOutput)) {
                     forget({ ...record, iv: '', ciphertext: '' });
                     return {
                         ok: false,
                         error: 'passkey_prf_unavailable',
-                        detail: `get:${prfOutput ? 'prf-disabled' : 'prf-missing'}`,
+                        detail: `get:${prfOutput === 'disabled' ? 'prf-disabled' : 'prf-missing'}`,
                     };
                 }
             }

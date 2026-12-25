@@ -33,7 +33,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `loginAccounts` | 複数アカウントの記録 `createStorageLoginAccountRecord`。アカウントの一覧（方式と公開鍵だけで、鍵は持たない）、今のアカウント、タブごとのアカウントを保存する。`createLoginSession` の `record` に渡すと、`accounts`（一覧と変化の通知）、`switchAccount`（切り替え）、`removeAccount`（1 つだけのログアウト）が使える。`createStorageLoginSessionRecord` と同じ `sessionKey` を渡せば、それまでのログインを引き継ぐ。使い方は [複数アカウント](#複数アカウント) |
 | `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す。使わない方式は省略できる。Nosskey の署名者には、今のセッションが始めたときと違うもの（ログアウト、別の方式やアカウント、別の `nosskeySessionGeneration`）になると false になる `isActive` を渡す |
 | `secretKeySigner` | nsec で署名と NIP-44 の暗号化、復号をする既定の署名者 `createSecretKeySigner`（nostr-tools の `finalizeEvent` と `nip44`） |
-| `nip44` | 署名者の `nip44` の型 `Nip44Cipher`（`encrypt(pubkey, 文)`、`decrypt(pubkey, 暗号文)`）、エラー `Nip44Error`、NIP-44 の版 2 の形かを見る `isNip44Payload`。`NostrAuthService.getEventSigner()` の署名者は、ログインの方式が対応していれば `nip44` を持つ。持たないのは、`nip44` のない拡張機能と、使う側が渡した `nip44` のない署名者だけ。公開鍵、文、暗号文の形は署名者に頼む前に、返ってきたものは渡す前に確かめ、セッションが変わったあとに届いた結果は捨てる。拡張機能では、暗号化の前にアカウントが同じかも確かめる。リモートサイナーに先に許可を求めるには、`permissions` に `nip44_encrypt` と `nip44_decrypt` を足す（ログインのときに求めるので、ログイン中の人には次のログインから効く） |
+| `nip44` | 署名者の `nip44` の型 `Nip44Cipher`（`encrypt(pubkey, 文)`、`decrypt(pubkey, 暗号文)`）、エラー `Nip44Error`、NIP-44 の版 2 の形かを見る `isNip44Payload`。`NostrAuthService.getEventSigner()` の署名者は、ログインの方式が対応していれば `nip44` を持つ。持たないのは、`nip44` のない拡張機能と、使う側が渡した `nip44` のない署名者だけ。公開鍵、文、暗号文の形は署名者に頼む前に、返ってきたものは渡す前に確かめ、セッションが変わったあとに届いた結果は捨てる。拡張機能では、暗号化と復号の前にアカウントが同じかも確かめる。リモートサイナーに先に許可を求めるには、`permissions` に `nip44_encrypt` と `nip44_decrypt` を足す（ログインのときに求めるので、ログイン中の人には次のログインから効く） |
 | `sessionSecretKey` | セッションのアカウントのものだけを返す nsec の読み出し `readSessionSecretKey` |
 | `sessionLiveness` | 処理の途中でセッションが変わっていないかの確認 |
 | `signedEventResult` | 署名者が返したイベントが、頼んだ内容とセッションの公開鍵に合っているかの検証 |
@@ -94,7 +94,7 @@ const login = createLoginSession({
 - **切り替え**：`switchAccount(pubkey)` の結果は `restore` と同じ形。成功するまで今のセッションは変わらない。`locked` なら、`unlockWithPassword` か `unlockWithPasskey` で解除すると切り替わり、`cancelLogin` でやめると今のアカウントのままになる。メモリーに置く秘密鍵は今のアカウントの 1 つだけなので、戻るたびに解除が要る。
 - **拡張機能と Nosskey**：使うアカウントは相手の側で決まる。違うアカウントが選ばれていれば `identity_mismatch` で失敗し、今のセッションは変わらない。
 - **ログアウト**：`logout()` は今のアカウントだけを、`removeAccount(pubkey)` は選んだアカウントだけをログアウトし、保存したものを消す。残りのアカウントへ勝手に切り替えることはない。
-- **タブ**：別のタブで切り替えても、このタブのアカウントは変わらない。別のタブでログアウトしたアカウントを使っていれば、このタブもログアウトする。使うのをやめるときは `stopWatching()` を呼ぶ。
+- **タブ**：別のタブで切り替えても、このタブのアカウントは変わらない。別のタブでログアウトしたアカウントを使っていれば、このタブもログアウトする。同じアカウントに別のタブで別の方式からログインしたときも、このタブはログアウトし、新しいログインの保存には触れない。メモリだけに置いた鍵（`none`）のログアウトも、このタブだけに効く。使うのをやめるときは `stopWatching()` を呼ぶ。
 - **一覧が見える範囲**：同じページのスクリプトは一覧を読めるので、どのアカウントが同じ人のものかがわかる。
 
 ## 使う側が渡すもの

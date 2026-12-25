@@ -125,6 +125,24 @@ describe('createPasskeyUnlock', () => {
         expect(signalUnknownCredential).toHaveBeenCalled();
     });
 
+    it.each([0, 16, 64])('protects no new key with a PRF output of %i bytes', async (length) => {
+        const account = createAccount();
+        const short = { getClientExtensionResults: () => ({ prf: { enabled: true, results: { first: new ArrayBuffer(length) } } }) };
+        const { credentials } = createAuthenticator('on-get');
+        const created = await credentials.create();
+        credentials.create.mockResolvedValue({ ...created, ...short } as unknown as Credential);
+        const { env, signalUnknownCredential } = createEnv(credentials);
+        const register = () => createPasskeyUnlock(env).register({ ...account, userName: 'npub1', displayName: 'npub1' });
+
+        // As when create gave none: get may still answer.
+        await expect(register()).resolves.toMatchObject({ ok: true });
+        expect(credentials.get).toHaveBeenCalledOnce();
+
+        credentials.get.mockResolvedValue(short as unknown as Credential);
+        await expect(register()).resolves.toEqual({ ok: false, error: 'passkey_prf_unavailable', detail: 'get:prf-missing' });
+        expect(signalUnknownCredential).toHaveBeenCalledOnce();
+    });
+
     it('refuses a passkey without PRF and tells the passkey manager to drop it', async () => {
         const account = createAccount();
         for (const mode of ['disabled', 'missing'] as const) {

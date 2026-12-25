@@ -73,8 +73,11 @@ export interface LoginAccountRecord extends LoginSessionRecord {
      * off the list: its key is in memory only, so it cannot come back.
      */
     write(saved: SavedLoginSession, options?: { listed?: boolean }): void;
-    /** Leaves no account in use. The list stays. */
-    clear(): void;
+    /**
+     * Leaves no account in use. The list stays. With `thisTabOnly`, neither
+     * does what other tabs keep change: they may use the same account.
+     */
+    clear(options?: { thisTabOnly?: boolean }): void;
     /** Takes the account off the list, and out of use. */
     remove(pubkey: string): void;
     /** Calls the listener when another tab changed the list; returns how to stop. */
@@ -392,7 +395,7 @@ export function createLoginSession(options: LoginSessionOptions) {
      */
     let switchPending: PendingUnlock | null = null;
     /** The account a restore or switch in progress brings back. */
-    let returning: { attemptId: number; pubkey: string } | null = null;
+    let returning: { attemptId: number; account: SavedLoginSession } | null = null;
     /** Moves on with each login, restore, unlock and logout, so a late answer from an old attempt is dropped. */
     let attempt = 0;
     /** The nostrconnect:// wait in progress; a newer attempt cancels it. */
@@ -439,9 +442,10 @@ export function createLoginSession(options: LoginSessionOptions) {
             : { type: method, isAuthenticated: true, pubkey });
     }
 
-    function signOut(): void {
+    function signOut(thisTabOnly = false): void {
         try {
-            record.clear();
+            if (thisTabOnly && accountRecord) accountRecord.clear({ thisTabOnly });
+            else record.clear();
         } catch (error) {
             logger.error("session record removal failed", error);
         }
@@ -465,6 +469,19 @@ export function createLoginSession(options: LoginSessionOptions) {
         }
         const saved = readRecord();
         return saved ? [saved] : [];
+    }
+
+    /**
+     * What another tab did to a login of this one that is in the list:
+     * removed the account, or replaced the method. Null for neither, and
+     * without a list that can be read.
+     */
+    function changeElsewhere({ method, pubkey }: SavedLoginSession): "removed" | "replaced" | null {
+        const listed = accountRecord ? readList() : null;
+        if (!listed) return null;
+        const account = listed.find((login) => login.pubkey === pubkey);
+        if (!account) return "removed";
+        return account.method === method ? null : "replaced";
     }
 
     /** Whether this device keeps a secret key for the account. One that cannot be read counts. */
@@ -820,13 +837,16 @@ export function createLoginSession(options: LoginSessionOptions) {
             return null;
         }
         forgetSavedKey(pubkey);
-        return null;
+        // A storage that cannot be read at all keeps nobody from signing in without it.
+        const left = readSavedSecretKey(storage, storageKeys, pubkey, store.readStoredKey(pubkey)).mode;
+        return left === "none" || left === "unavailable" ? null : "storage";
     }
 
     /**
      * Signs in with an nsec and keeps it as `mode` says: plain, encrypted
      * with `password` (NIP-49), wrapped by a passkey, or in memory only. A
-     * failed save keeps what was saved before.
+     * failed save keeps what was saved before. So does a key that should be in
+     * memory only while the saved one cannot be removed: both fail.
      */
     async function loginWithNsec(input: string, mode: SecretKeyStorageMode, password = ""): Promise<LoginResult> {
         if (!keyStorage) return { ok: false, error: "nsec_unsupported" };
@@ -1130,7 +1150,7 @@ export function createLoginSession(options: LoginSessionOptions) {
     }
 
     async function bringBack(account: SavedLoginSession, attemptId: number, switching: boolean): Promise<RestoreResult> {
-        const target = { attemptId, pubkey: account.pubkey };
+        const target = { attemptId, account };
         returning = target;
         try {
             return await startReturn(account, attemptId, switching);
@@ -1182,6 +1202,11 @@ export function createLoginSession(options: LoginSessionOptions) {
         const nsec = nsecEncode(secretKey);
         secretKey.fill(0);
         if (derivePublicKeyFromNsec(nsec).hex !== pubkey) return { ok: false, error: "identity_mismatch" };
+        // Another tab replaced or removed the key, and this one has not heard of it yet.
+        if (changeElsewhere({ method: "nsec", pubkey })) {
+            followOtherTab();
+            return { ok: false, error: "nothing_to_unlock" };
+        }
         return finishNsecLogin(nsec, pubkey);
     }
 
@@ -1220,14 +1245,17 @@ export function createLoginSession(options: LoginSessionOptions) {
         return finishUnlock(unlocked.secretKey, locked.pubkey, isCurrent);
     }
 
-    /** Stops what the current session runs and signs out. Nothing saved is removed. */
-    function endSession(method: LoginSessionMethod | undefined): void {
+    /**
+     * Stops what the current session runs and signs out. Nothing saved is
+     * removed. With `thisTabOnly`, other tabs keep the account in use.
+     */
+    function endSession(method: LoginSessionMethod | undefined, thisTabOnly = false): void {
         // A login of another account that is being saved or approved owns them now.
         if (method === "nip46" && savingNip46 === null) void nip46?.disconnect();
         if (method === "nosskey" && nosskeyAttempt === null) nosskey?.dismissApproval();
         keyStorage?.setCurrentSecretKey(null);
         pending = null;
-        signOut();
+        signOut(thisTabOnly);
     }
 
     /** Takes the account off the list, when there is one. */
@@ -1241,7 +1269,9 @@ export function createLoginSession(options: LoginSessionOptions) {
 
     /**
      * Signs out and removes what this device keeps for the account. Other
-     * accounts of the list stay, and none of them takes its place.
+     * accounts of the list stay, and none of them takes its place. What
+     * another tab saved for the account by a login of its own stays too, as
+     * when the key here is in memory only: then only this tab signs out.
      */
     function logout(): void {
         beginAttempt();
@@ -1251,11 +1281,14 @@ export function createLoginSession(options: LoginSessionOptions) {
         const method: LoginSessionMethod | undefined = current.isAuthenticated
             ? (current.type as LoginSessionMethod)
             : pending ? "nsec" : saved?.method;
-        if (pubkey && method) {
+        const isOthers = accountRecord !== null
+            && ((current.isAuthenticated && !currentKept)
+                || (!!pubkey && !!method && changeElsewhere({ method, pubkey }) === "replaced"));
+        if (pubkey && method && !isOthers) {
             forgetSaved(method, pubkey);
             takeOffList(pubkey);
         }
-        endSession(method);
+        endSession(method, isOthers);
     }
 
     /**
@@ -1280,16 +1313,21 @@ export function createLoginSession(options: LoginSessionOptions) {
         notifyAccounts();
     }
 
-    /** Another tab changed the accounts: one it removed is not used here any more. */
+    /**
+     * Another tab changed the accounts: one that it removed, or that signs in
+     * by another method now, is not used here any more. A key in memory only
+     * is this tab's own, and stays.
+     */
     function followOtherTab(): void {
-        const listed = readList();
-        if (listed) {
-            const isGone = (pubkey: string | undefined) => pubkey !== undefined && !listed.some((login) => login.pubkey === pubkey);
-            if (switchPending && isGone(switchPending.pubkey)) switchPending = null;
-            if (returning?.attemptId === attempt && isGone(returning.pubkey)) beginAttempt();
-            if (current.isAuthenticated ? currentKept && isGone(current.pubkey) : isGone(pending?.pubkey)) {
-                endSession(current.isAuthenticated ? current.type as LoginSessionMethod : "nsec");
-            }
+        if (switchPending && changeElsewhere({ method: "nsec", pubkey: switchPending.pubkey })) switchPending = null;
+        if (returning?.attemptId === attempt && changeElsewhere(returning.account)) beginAttempt();
+        const own = current.isAuthenticated
+            ? currentKept ? { method: current.type as LoginSessionMethod, pubkey: current.pubkey } : null
+            : pending && { method: "nsec" as const, pubkey: pending.pubkey };
+        if (own && changeElsewhere(own)) {
+            // A switch that waited for an unlock was made from here.
+            switchPending = null;
+            endSession(own.method, true);
         }
         notifyAccounts();
     }

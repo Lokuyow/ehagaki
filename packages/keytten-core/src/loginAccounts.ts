@@ -141,9 +141,10 @@ export function createStorageLoginAccountRecord(options: StorageLoginAccountReco
             // Without a place of its own, this tab would come back to the account used before.
             if (!own) shared.clear();
         },
-        clear() {
+        clear({ thisTabOnly = false } = {}) {
             const own = readTab();
             writeTab(NO_ACCOUNT);
+            if (thisTabOnly) return;
             // Another tab's later choice stays the start of new tabs. The account itself stays listed.
             const saved = shared.read();
             if (!saved || (own !== null && own !== saved.pubkey)) return;

@@ -102,7 +102,7 @@ if (!result.ok && result.error === "identity_mismatch") {
 - A key protected by a password or passkey is unlocked again on each switch, so that the keys of accounts not in use are not kept unlocked.
 - An extension and Nosskey only work with the account chosen there. If it is another one, the switch fails and the dialog says how to choose it.
 - An account whose key is not saved (`kept: false`) is logged out by a switch. The account screen says so first.
-- Each tab has its own current account, so a switch in another tab changes nothing here. An account logged out in another tab is logged out here too.
+- Each tab has its own current account, so a switch in another tab changes nothing here. An account that another tab logs out, or signs in to by another method, is logged out here.
 - A login saved by 0.2.0 or earlier is in the list from the start.
 - `multipleAccounts: false` is one account at a time, as before. If you change to it later, the keys of the other accounts stay on the device and no screen shows them. Remove them with `removeAccount()` first.
 
