@@ -162,7 +162,7 @@ Two clients on the same origin need different names.
 
 ## Not tested yet
 
-Encryption with real extensions, signer apps and nosskey.app, and signer apps on iPhone. Browser extensions, signer apps, Nosskey signing on an https site and keys protected by a passkey were tried by hand through [`keytten`](../keytten/README.md) on a PC, Android and iPhone in December 2026. The automated tests use stand-ins for signers, extensions and nosskey.app.
+Signer apps on iPhone. Browser extensions, signer apps, Nosskey signing on an https site and keys protected by a passkey were tried by hand through [`keytten`](../keytten/README.md) on a PC, Android and iPhone in December 2026, and so was encryption with an extension, a signer app and Nosskey. The automated tests use stand-ins for signers, extensions and nosskey.app.
 
 ## Development
 

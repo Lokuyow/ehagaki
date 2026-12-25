@@ -46,7 +46,7 @@ Create it once per page, in the browser. It cannot be created while rendering on
 A page without a bundler can load `keytten.min.js`, which contains everything. Options go in `data-*` attributes, and the result is `window.keytten`. The last login comes back by itself.
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/keytten@0.1.0/keytten.min.js"
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.2.0/keytten.min.js"
   data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();
@@ -207,12 +207,11 @@ If your site also lists `keytten-core` as a direct dependency, npm stops when th
 
 ## Not tested yet
 
-- Encryption with real extensions, signer apps and nosskey.app.
 - Signer apps on iPhone.
 - Whether the keyboard covers the fields on iPhone.
 - Autofill from password managers other than Bitwarden. Some do not support fields inside a Shadow DOM.
 
-Browser extensions, signer apps, Nosskey and keys protected by a passkey were tried by hand on a PC, Android and iPhone in December 2026 ([what was tried](../../docs/PACKAGE_RELEASE.md), in Japanese). The automated tests use stand-ins for extensions, signer apps and nosskey.app.
+Browser extensions, signer apps, Nosskey and keys protected by a passkey were tried by hand on a PC, Android and iPhone in December 2026, and so was encryption with an extension, a signer app and Nosskey ([what was tried](../../docs/PACKAGE_RELEASE.md), in Japanese). The automated tests use stand-ins for extensions, signer apps and nosskey.app.
 
 The build targets Chrome and Edge 107, Firefox 104 and Safari 16, or newer.
 
