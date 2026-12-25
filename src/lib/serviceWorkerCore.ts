@@ -103,7 +103,7 @@ import { installServiceWorkerPrecache } from './swPrecacheInstall';
 import type { ServiceWorkerActionEvent } from './swMessageHandlerFactories';
 import type { ServiceWorkerMessageEvent } from './swMessageDispatchUtils';
 
-export const SW_VERSION = '1.37.0';
+export const SW_VERSION = '1.38.0';
 export const LEGACY_PRECACHE_PREFIX = 'ehagaki-cache-';
 export const PROFILE_CACHE_NAME = PROFILE_IMAGE_CACHE_POLICY.bodyName;
 export const LEGACY_PROFILE_CACHE_NAMES = ['ehagaki-profile-images'];
