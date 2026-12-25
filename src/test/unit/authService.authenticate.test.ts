@@ -667,7 +667,7 @@ describe('AuthService.authenticateWithNip46', () => {
             /** このログインが、まだリモートサイナーとの接続を持っているか */
             connected?: boolean;
             active?: { pubkey: string; type: string };
-            meanwhile?: (service: AuthService) => Promise<unknown> | void;
+            meanwhile?: (service: AuthService) => void;
         } = {}) {
             const { nip46Service } = await import('../../lib/appNip46Service');
             const saved = createDeferred<void>();
@@ -684,7 +684,7 @@ describe('AuthService.authenticateWithNip46', () => {
 
             let current = true;
             const login = service.finalizeNip46Authentication(pubkey, { isCurrent: () => current });
-            await options.meanwhile?.(service);
+            options.meanwhile?.(service);
             current = false;
             saved.resolve();
             const result = await login;
@@ -717,15 +717,23 @@ describe('AuthService.authenticateWithNip46', () => {
         });
 
         it('同じアカウントの新しいログインが保存を始めていたら、接続も保存したセッションも残す', async () => {
-            const { nip46Service, mockAccountManager } = await supersede({
-                meanwhile: async (service) => {
-                    await expect(service.finalizeNip46Authentication(pubkey)).resolves.toMatchObject({ success: true });
+            const { nip46Service } = await import('../../lib/appNip46Service');
+            const newerSaved = createDeferred<void>();
+            let newer: Promise<unknown> | undefined;
+            const { mockAccountManager } = await supersede({
+                meanwhile: (service) => {
+                    vi.mocked(nip46Service.saveSession).mockReturnValueOnce(newerSaved.promise);
+                    newer = service.finalizeNip46Authentication(pubkey);
                 },
             });
 
-            expect(mockAccountManager.addAccount).toHaveBeenCalledOnce();
+            expect(mockAccountManager.addAccount).not.toHaveBeenCalled();
             expect(nip46Service.disconnect).not.toHaveBeenCalled();
             expect(nip46Service.clearSavedSession).not.toHaveBeenCalled();
+
+            newerSaved.resolve();
+            await expect(newer).resolves.toEqual({ success: true, pubkeyHex: pubkey });
+            expect(mockAccountManager.addAccount).toHaveBeenCalledOnce();
         });
 
         it('使用中の別の NIP-46 のアカウントは、保存したセッションからつなぎ直す', async () => {

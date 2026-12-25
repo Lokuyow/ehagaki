@@ -97,8 +97,8 @@ export interface PendingNip46AuthSession {
 export class AuthService {
     private readonly runtime: AuthServiceRuntime;
     private accountManager: AccountManager | null = null;
-    /** The last NIP-46 login that reached its save, to tell its connection from an older login's. */
-    private latestNip46Finalization: { pubkeyHex: string } | null = null;
+    /** The NIP-46 login whose session is being saved, the newest one if there are several. */
+    private savingNip46Login: { pubkeyHex: string } | null = null;
 
     constructor(dependencies: AuthServiceDependencies) {
         this.runtime = createAuthServiceRuntime(dependencies);
@@ -1285,8 +1285,6 @@ export class AuthService {
         pubkeyHex: string,
         options: { isCurrent?: () => boolean } = {},
     ): Promise<AuthResult> {
-        const finalization = { pubkeyHex };
-        this.latestNip46Finalization = finalization;
         const isSuperseded = () => options.isCurrent?.() === false;
         let previousType: StoredAccount['type'] | null = null;
         let superseded = isSuperseded();
@@ -1295,7 +1293,7 @@ export class AuthService {
             // seals the client key first; a login that did not wait for it
             // would be gone after a reload.
             if (!superseded) {
-                await this.runtime.nip46Svc.saveSession(this.runtime.localStorage, pubkeyHex);
+                await this.saveNip46Login(pubkeyHex);
                 superseded = isSuperseded();
             }
             if (!superseded) {
@@ -1315,12 +1313,22 @@ export class AuthService {
             return { success: false, error: 'nip46_connection_failed' };
         }
         if (superseded) {
-            await this.discardSupersededNip46Login(finalization);
+            await this.discardSupersededNip46Login(pubkeyHex);
             return { success: false, error: AUTH_SUPERSEDED_ERROR };
         }
 
         await this.cleanupReplacedAuthData(pubkeyHex, previousType, 'nip46');
         return { success: true, pubkeyHex };
+    }
+
+    private async saveNip46Login(pubkeyHex: string): Promise<void> {
+        const saving = { pubkeyHex };
+        this.savingNip46Login = saving;
+        try {
+            await this.runtime.nip46Svc.saveSession(this.runtime.localStorage, pubkeyHex);
+        } finally {
+            if (this.savingNip46Login === saving) this.savingNip46Login = null;
+        }
     }
 
     /**
@@ -1348,11 +1356,9 @@ export class AuthService {
      * still this login's own is touched: a newer login or an account switch
      * may already hold the connection.
      */
-    private async discardSupersededNip46Login(finalization: { pubkeyHex: string }): Promise<void> {
-        const { pubkeyHex } = finalization;
-        const latest = this.latestNip46Finalization;
+    private async discardSupersededNip46Login(pubkeyHex: string): Promise<void> {
         // A newer login of the same account owns the connection and the save.
-        if (latest !== finalization && latest?.pubkeyHex === pubkeyHex) return;
+        if (this.savingNip46Login?.pubkeyHex === pubkeyHex) return;
 
         // The account in use signs with this connection and restores from this save.
         const active = this.getActiveNip46Pubkey();
