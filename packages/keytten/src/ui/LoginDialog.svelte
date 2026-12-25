@@ -34,7 +34,8 @@
     /** The account whose logout button gets the focus, back from that question. */
     let focused = $state<string | null>(null);
     /** A login that waits to hear whether it may remove the account's saved key. */
-    let replacing = $state.raw<{ pubkey: string; answer: (mayRemove: boolean) => void } | null>(null);
+    let replacing = $state<string | null>(null);
+    let answerQuestion: ((mayRemove: boolean) => void) | null = null;
 
     /** Someone is signed in already, and stays on this device. */
     let adding = $derived(multipleAccounts && accounts.some(({ pubkey }) => pubkey === core.session.value.pubkey));
@@ -54,13 +55,8 @@
         const closed = new AbortController();
         const unsubscribe = core.accounts.subscribe((next) => { accounts = next; });
         setKeyQuestion((pubkey) => new Promise((resolve) => {
-            replacing = {
-                pubkey,
-                answer: (mayRemove) => {
-                    replacing = null;
-                    resolve(mayRemove);
-                },
-            };
+            replacing = pubkey;
+            answerQuestion = resolve;
         }));
         nip07Available = nip07?.isAvailable() ?? false;
         // Some extensions appear only after the page has loaded.
@@ -80,7 +76,8 @@
             closed.abort();
             unsubscribe();
             setKeyQuestion(null);
-            replacing?.answer(false);
+            // Whoever closes it has not agreed.
+            answerQuestion?.(false);
         };
     });
 
@@ -118,9 +115,15 @@
         view = "unlock";
     }
 
+    function answer(mayRemove: boolean): void {
+        replacing = null;
+        answerQuestion?.(mayRemove);
+        answerQuestion = null;
+    }
+
     /** Keeps the saved key: the login that would have replaced it ends. */
     function keepKey(): void {
-        replacing?.answer(false);
+        answer(false);
         goBack();
     }
 
@@ -169,7 +172,7 @@
     </header>
 
     {#if replacing}
-        <RemovalConfirm {messages} pubkey={replacing.pubkey} reason="replace" onConfirm={() => replacing?.answer(true)} onBack={keepKey} />
+        <RemovalConfirm {messages} pubkey={replacing} reason="replace" onConfirm={() => answer(true)} onBack={keepKey} />
     {/if}
     <!-- Stays in the page behind the question: leaving a form would give up its login. -->
     <div class="view" hidden={replacing !== null}>

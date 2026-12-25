@@ -37,8 +37,10 @@
     let running = $state<string | null>(null);
     let failed = $state.raw<{ account: LoginAccount; code: string } | null>(null);
 
+    /** The same as `running`, for the teardown, where `running` still has its value from before the last change. */
+    let waitingFor: string | null = null;
     // Closed while the extension or Nosskey is asked: its late answer must not switch any more.
-    onDestroy(() => { if (running && core.session.value.pubkey !== running) core.cancelLogin(); });
+    onDestroy(() => { if (waitingFor && core.session.value.pubkey !== waitingFor) core.cancelLogin(); });
 
     /** One lookup per account while the list is shown, however often the list changes. */
     const profiles = new Map<string, Promise<KeyttenProfile>>();
@@ -59,17 +61,17 @@
 
     async function choose(account: LoginAccount): Promise<void> {
         failed = null;
-        running = account.pubkey;
+        running = waitingFor = account.pubkey;
         let code = "unknown";
         try {
             const result = await core.switchAccount(account.pubkey);
-            running = null;
+            running = waitingFor = null;
             if (result.status === "restored") return onSwitched(account.pubkey);
             if (result.status === "locked") return onLocked({ pubkey: result.pubkey, unlock: result.unlock });
             if (result.status !== "failed") return;
             code = result.error;
         } catch {
-            running = null;
+            running = waitingFor = null;
         }
         failed = { account, code };
     }
