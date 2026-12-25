@@ -8,7 +8,14 @@ import type { LoginLogger } from '../logger';
 import { BunkerSigner } from 'nostr-tools/nip46';
 import type { SimplePool } from 'nostr-tools/pool';
 import { withTimeout, logNip46PhaseDuration } from './logging';
+import {
+    NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS,
+    NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS,
+    NIP46_INITIAL_READINESS_RETRY_WINDOW_MS,
+} from './constants';
 import type { Nip46RelayPool } from './relayPool';
+import { Nip46RequestWatch } from './requestWatch';
+import { Nip46SignerAdapter } from './signerAdapter';
 
 export const NIP46_GET_PUBLIC_KEY_TIMEOUT_MS = 5000;
 export const NIP46_LIVE_IDENTITY_TIMEOUT_MS = 5000;
@@ -43,6 +50,8 @@ export function createLiveIdentityAuthChallenge(): LiveIdentityAuthChallenge {
     const promise = new Promise<never>((_, reject) => {
         rejectChallenge = reject;
     });
+    // Not everyone who opens a connection waits for it.
+    promise.catch(() => undefined);
 
     return {
         promise,
@@ -66,13 +75,14 @@ export async function readLiveNip46UserPubkey(
     signer: BunkerSigner,
     authChallenge: LiveIdentityAuthChallenge,
     timeoutMs: number = NIP46_LIVE_IDENTITY_TIMEOUT_MS,
+    ask: () => Promise<string> = () => signer.sendRequest('get_public_key', []),
 ): Promise<string> {
     const startedAt = Date.now();
     let response: string;
     try {
         response = await withTimeout(
             Promise.race([
-                signer.sendRequest('get_public_key', []),
+                ask(),
                 authChallenge.promise,
             ]),
             timeoutMs,
@@ -97,6 +107,38 @@ export async function readLiveNip46UserPubkey(
     }
 
     return response;
+}
+
+/**
+ * The first `get_public_key` of a `bunker://` login. The secret of the URL may
+ * be used up by now, so it asks again for as long as a nostrconnect login
+ * does, and takes the first key that comes, also one for an earlier request.
+ * A refusal of the first request ends it at once.
+ */
+export async function readNip46UserPubkeyAfterConnect(
+    logger: Pick<LoginLogger, 'debug'>,
+    signer: BunkerSigner,
+    authChallenge: LiveIdentityAuthChallenge,
+): Promise<string> {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const ask = (): Promise<string> => signer.sendRequest('get_public_key', []);
+    try {
+        return await readLiveNip46UserPubkey(
+            logger,
+            signer,
+            authChallenge,
+            NIP46_INITIAL_READINESS_RETRY_WINDOW_MS,
+            () => new Promise((resolve, reject) => {
+                ask().then(resolve, reject);
+                timer = setInterval(() => {
+                    logger.debug('[NIP-46] get_public_key not answered yet; asking again');
+                    ask().then(resolve, () => undefined);
+                }, NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS + NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS);
+            }),
+        );
+    } finally {
+        clearInterval(timer);
+    }
 }
 
 export function isSignerErrorResponse(error: unknown): boolean {
@@ -187,19 +229,33 @@ export async function readSessionLiveNip46UserPubkey(
  */
 const NO_REQUEST_TIMEOUT = { timeout: 0 };
 
+const requestWatches = new WeakMap<BunkerSigner, Nip46RequestWatch>();
+
+/** The signer of a session, for a connection made here. */
+export function createNip46SignerAdapter(
+    signer: BunkerSigner,
+    userPubkey: string,
+    logger: Pick<LoginLogger, 'debug' | 'error'>,
+): Nip46SignerAdapter {
+    return new Nip46SignerAdapter(signer, userPubkey, logger, requestWatches.get(signer));
+}
+
 /** The only place that opens a connection to a remote signer. */
 export function createBunkerSigner(
     clientSecretKey: Uint8Array,
     pointer: { pubkey: string; relays: string[]; secret: string | null },
     pool: Nip46RelayPool,
 ): { signer: BunkerSigner; authChallenge: LiveIdentityAuthChallenge } {
+    // Ends a login. The requests of a session go by `requestWatch`.
     const authChallenge = createLiveIdentityAuthChallenge();
+    const requestWatch = new Nip46RequestWatch(clientSecretKey, pointer.pubkey);
     const signer = BunkerSigner.fromBunker(clientSecretKey, pointer, {
         // BunkerSigner only subscribes and publishes.
-        pool: pool as unknown as SimplePool,
+        pool: requestWatch.wrap(pool) as unknown as SimplePool,
         onauth: authChallenge.reject,
         ...NO_REQUEST_TIMEOUT,
     });
+    requestWatches.set(signer, requestWatch);
     return { signer, authChallenge };
 }
 

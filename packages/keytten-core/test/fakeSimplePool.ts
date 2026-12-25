@@ -71,7 +71,10 @@ export function resetRelays(): void {
     remoteSigners.clear();
 }
 
-export type Answer = string | null | Promise<string | null>;
+/** The `result`, or the whole answer without its id. Null for none. */
+type AnswerValue = string | { result?: string; error?: string } | null;
+/** A list is sent one after the other, all for the same request. */
+export type Answer = AnswerValue | Promise<AnswerValue> | (AnswerValue | Promise<AnswerValue>)[];
 
 /** A remote signer for `userPubkey`. `answer` may give another answer than the usual one, or null for none. */
 export function createRemoteSigner(
@@ -93,9 +96,14 @@ export function createRemoteSigner(
     };
     remoteSigners.set(pubkey, async (relays, event) => {
         const request = JSON.parse(nip44.decrypt(event.content, nip44.getConversationKey(key, event.pubkey)));
+        const reply = (value: AnswerValue | undefined): void => {
+            if (value == null) return;
+            const content = typeof value === "string" ? { result: value } : value;
+            send(relays, event.pubkey, JSON.stringify({ id: request.id, ...content }));
+        };
         const other = answer(request.method, relays);
-        const result = other === undefined ? usual[request.method] : await other;
-        if (typeof result === "string") send(relays, event.pubkey, JSON.stringify({ id: request.id, result }));
+        if (other === undefined) reply(usual[request.method]);
+        else for (const value of Array.isArray(other) ? other : [other]) reply(await value);
     });
     return {
         pubkey,

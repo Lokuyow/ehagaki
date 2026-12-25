@@ -222,6 +222,25 @@ export class Nip46Service {
         clearNip46Session(storage, this.options.storageKeys, pubkeyHex);
     }
 
+    /**
+     * For a user who logs the account out: removes its saved session at once,
+     * and then tells the remote signer that the session is over (NIP-46
+     * `logout`), so that it can drop the session too. That is a hint, sent in
+     * the background: it needs the relays and may get lost. A live connection
+     * stays as it is; `disconnect` closes it. Use `clearSavedSession` where
+     * the user did not log out.
+     */
+    logoutSavedSession(storage: Storage, pubkeyHex: string): void {
+        // Reads the storage before it returns.
+        const saved = this.loadSavedSession(storage, pubkeyHex);
+        this.clearSavedSession(storage, pubkeyHex);
+        void saved.then(async (session) => {
+            if (session?.userPubkey === pubkeyHex) await (await this.getOrCreateRuntime()).sendLogout(session);
+        }).catch(() => {
+            this.options.logger?.debug('[NIP-46] logout not sent');
+        });
+    }
+
     /** The keys this service saves sessions under. */
     get storageKeys(): LoginStorageKeys {
         return this.options.storageKeys;
