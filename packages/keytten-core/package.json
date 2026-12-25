@@ -12,6 +12,7 @@
     "./keyStorage": "./src/keyStorage.ts",
     "./keys": "./src/keys.ts",
     "./logger": "./src/logger.ts",
+    "./loginAccounts": "./src/loginAccounts.ts",
     "./loginSession": "./src/loginSession.ts",
     "./nip07AuthService": "./src/nip07AuthService.ts",
     "./nip07Types": "./src/nip07Types.ts",

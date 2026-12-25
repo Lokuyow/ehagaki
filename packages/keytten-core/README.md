@@ -94,6 +94,7 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 | Path | Contents |
 | --- | --- |
 | `loginSession` | `createLoginSession`, the session layer above, and `createStorageLoginSessionRecord` |
+| `loginAccounts` | `createStorageLoginAccountRecord`, the record for [several accounts](#several-accounts) |
 | `sessionSigner` | `resolveSessionSigner`, which picks the signer for the current login |
 | `nostrAuthService` | `NostrAuthService`: signs for the session, checks every signed event against the request, and builds NIP-98 headers |
 | `nip44` | `Nip44Cipher`, the `encrypt` and `decrypt` of a signer's `nip44`, `Nip44Error` and `isNip44Payload` |
@@ -116,6 +117,46 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 | `logger` | `LoginLogger`, the type of a log destination. `console` fits |
 
 Only these modules can be imported. The other files in the package are internal.
+
+## Several accounts
+
+From 0.3.0. Pass a record that keeps a list, and leave out `forgetPreviousAccount`. A login then adds an account, and the keys and sessions of the others stay on the device.
+
+```ts
+import { createStorageLoginAccountRecord } from "keytten-core/loginAccounts";
+
+const login = createLoginSession({
+  // …
+  record: createStorageLoginAccountRecord({
+    storage: localStorage,
+    // The key you used so far: people stay logged in.
+    sessionKey: "my-client:session",
+    accountsKey: "my-client:accounts",
+    // Each tab keeps its own account, and hears when another tab logs it out.
+    tab: { storage: sessionStorage, key: "my-client:tab-account" },
+    events: window,
+  }),
+  // Asked before a login by another method removes the account's saved secret key.
+  confirmKeyRemoval: async (pubkey) => confirm("…"),
+});
+
+login.accounts.subscribe((accounts) => {
+  // Each has method, pubkey and kept. The current one is login.session.value.pubkey.
+});
+
+const result = await login.switchAccount(pubkey);
+if (result.status === "locked") {
+  // Unlock as after a reload. login.cancelLogin() stays with the current account.
+}
+
+login.removeAccount(pubkey); // Logs one account out and removes what is saved for it.
+```
+
+- Only the current account's secret key is in memory. Coming back to an account asks for its password or passkey again.
+- `logout()` logs out the current account. No other account takes its place.
+- An extension and Nosskey choose the account themselves. When another one is chosen there, `switchAccount` fails with `identity_mismatch`, and the current session stays.
+- An nsec that is not saved (`kept: false`) is gone once the user leaves the account.
+- Any script in the page can read the list, so it can tell which accounts belong to the same person.
 
 ## Encryption
 
@@ -141,7 +182,7 @@ if (signer.nip44) {
 You choose these names; there are no defaults. **Do not change them once people use your client.** Saved logins would be lost, and saved keys could no longer be opened.
 
 - The prefix of the `localStorage` keys: `createLoginStorageKeys(prefix)`. It cannot contain `secret-key` or `nip46-`.
-- The key of the session record: `createStorageLoginSessionRecord(storage, key)`.
+- The key of the session record: `createStorageLoginSessionRecord(storage, key)`, or the `sessionKey` and `accountsKey` of `createStorageLoginAccountRecord`.
 - For a saved NIP-46 session, the IndexedDB name and additional data in `createBrowserClientKeyProtection`.
 - For passkeys, the `hkdfInfo` in `createPasskeyUnlock`.
 

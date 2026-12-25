@@ -12,7 +12,7 @@ const forbiddenPatterns = [
     /[\\/]src[\\/]lib[\\/](authService|accountManager|nip46Service|appNip46Service|appNip49Codec|appNostrAuth|nip49Worker|parentClientAuthService|postManager|postReactionService|pollPublishService|postHistoryMediaPersistence)[\\/\.]/,
     /[\\/]src[\\/]lib[\\/]storage[\\/](postHistoryRepository|draftsRepository)[\\/\.]/,
     // Login core modules Lite must not reach, by real path or package link.
-    /[\\/](?:packages|node_modules)[\\/]keytten-core[\\/]src[\\/](?:passkeyUnlock|passkeyUnlockStorage|loginSession|secretKeySigner|nip49|keyStorage|nip46Service|nip46ErrorMessages|nip46[\\/].+|nostrAuthService|nip42|nip07AuthService)\.ts$/,
+    /[\\/](?:packages|node_modules)[\\/]keytten-core[\\/]src[\\/](?:passkeyUnlock|passkeyUnlockStorage|loginSession|loginAccounts|secretKeySigner|nip49|keyStorage|nip46Service|nip46ErrorMessages|nip46[\\/].+|nostrAuthService|nip42|nip07AuthService)\.ts$/,
     // The Nosskey service, but not its error codes, which the composer's messages use.
     /[\\/](?:packages|node_modules)[\\/]keytten-core[\\/]src[\\/]nosskey[\\/](?!nosskeyErrors\.ts$).+\.ts$/,
     /[\\/]src[\\/]lib[\\/](draftManager|draftComposerController|iframeMessageService|parentClient)[\\/\.]/,
