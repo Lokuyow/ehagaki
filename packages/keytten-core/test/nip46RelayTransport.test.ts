@@ -1,6 +1,6 @@
 import type { BunkerSigner } from "nostr-tools/nip46";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseDeterministicRelayList, resolveNostrConnectRelayResolution } from "keytten-core/nip46/relayTransport";
+import { parseDeterministicRelayList, resolveNostrConnectRelayResolution } from "../src/nip46/relayTransport";
 
 const RELAY = "wss://relay.example.com/";
 const logger = { debug: vi.fn(), warn: vi.fn() };
