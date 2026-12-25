@@ -1,4 +1,4 @@
-import { getPublicKey, nip19 } from "nostr-tools";
+import { generateSecretKey, getPublicKey, nip19 } from "nostr-tools";
 
 /** The public key of an account in the three forms the login services use. */
 export interface PublicKeyData {
@@ -12,6 +12,16 @@ const NSEC_FULL_PATTERN = /^nsec1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}$/;
 /** Whether `key` has the shape of a complete bech32 nsec. */
 export function isValidNsec(key: string): boolean {
     return NSEC_FULL_PATTERN.test(key);
+}
+
+/** A new secret key, as an nsec. It is kept nowhere: the account is lost with it. */
+export function generateNsec(): string {
+    const secretKey = generateSecretKey();
+    try {
+        return nip19.nsecEncode(secretKey);
+    } finally {
+        secretKey.fill(0);
+    }
 }
 
 /** The hex public key of a raw secret key. */

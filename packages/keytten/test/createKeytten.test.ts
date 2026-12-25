@@ -1,3 +1,4 @@
+import { derivePublicKeyFromNsec } from "keytten-core/keys";
 import type { LoginResult } from "keytten-core/loginSession";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip44, verifyEvent, type EventTemplate } from "nostr-tools";
 import { npubEncode, nsecEncode } from "nostr-tools/nip19";
@@ -63,6 +64,7 @@ describe("createKeytten", () => {
         expect(() => create({ storagePrefix: "" })).toThrow(TypeError);
         expect(() => create({ accountButton: "middle" as "top-left" })).toThrow(TypeError);
         expect(() => create({ getProfile: "x" as unknown as KeyttenOptions["getProfile"] })).toThrow(TypeError);
+        expect(() => create({ onAccountCreated: "x" as unknown as KeyttenOptions["onAccountCreated"] })).toThrow(TypeError);
         expect(() => create({ relays: ["ws://relay.example.com"] })).toThrow(TypeError);
         expect(() => create({ methods: ["nip46"], permissions: ["sign_event:1,sign_event:3"] })).toThrow(TypeError);
     });
@@ -961,5 +963,141 @@ describe("several accounts", () => {
         expect(root().querySelector("[data-account]")).toBeNull();
         keytten.close();
         await opened;
+    });
+});
+
+describe("a new account", () => {
+    const root = () => hosts()[0]!.shadowRoot!;
+    const shownKey = async () => {
+        (await find("[data-show-key]")).click();
+        return (await find("[data-new-key] code")).textContent!;
+    };
+
+    function stubClipboard(writeText: (text: string) => Promise<void>) {
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    }
+
+    afterEach(() => { delete (navigator as { clipboard?: unknown }).clipboard; });
+
+    it("is made, copied, saved and logged in, and the page is told", async () => {
+        const writeText = vi.fn(async () => {});
+        stubClipboard(writeText);
+        const onAccountCreated = vi.fn();
+        const keytten = create({ onAccountCreated });
+        const opened = keytten.open();
+        (await find("[data-create]")).click();
+        expect((await find<HTMLButtonElement>("[data-next]")).disabled).toBe(true);
+        // Not in the page until the user asks to see it.
+        expect(root().innerHTML).not.toContain("nsec1");
+        (await find("[data-copy-key]")).click();
+        await vi.waitFor(() => expect(root().textContent).toContain("Copied"));
+        expect(root().innerHTML).not.toContain("nsec1");
+        const nsec = await shownKey();
+        expect(writeText.mock.calls).toEqual([[nsec]]);
+        const { hex: pubkey } = derivePublicKeyFromNsec(nsec);
+        expect(pubkey).toMatch(/^[0-9a-f]{64}$/);
+
+        (await find("input[name=noted]")).click();
+        (await find("[data-next]:not(:disabled)")).click();
+        await find("input[value=encrypted]");
+        expect(root().querySelector("input[name=nsec]")).toBeNull();
+        expect(root().innerHTML).not.toContain("nsec1");
+        // Nothing is kept before the user has said where.
+        expect(localStorage).toHaveLength(0);
+        await type("input[name=new-password]", PASSWORD);
+        await type("input[name=confirm-password]", PASSWORD);
+        expect(onAccountCreated).not.toHaveBeenCalled();
+        (await find("button.primary")).click();
+        await expect(opened).resolves.toEqual({ ok: true, pubkey });
+        expect(onAccountCreated.mock.calls).toEqual([[pubkey]]);
+        expect((await keytten.signEvent(NOTE)).pubkey).toBe(pubkey);
+        expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain(nsec);
+    });
+
+    it("asks before the key is dropped, and keeps it on the way back", async () => {
+        const keytten = create();
+        const opened = keytten.open();
+        (await find("[data-create]")).click();
+        const nsec = await shownKey();
+        (await find("input[name=noted]")).click();
+        (await find("[data-next]:not(:disabled)")).click();
+        await find("input[value=none]");
+        // From where to save it, back to the same key.
+        (await find("header button")).click();
+        expect(await shownKey()).toBe(nsec);
+
+        const cancelWithEscape = () => root().querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true }));
+        cancelWithEscape();
+        await find("[data-discard]");
+        // Escape again keeps the key.
+        cancelWithEscape();
+        await vi.waitFor(() => expect(root().querySelector("[data-discard]")).toBeNull());
+        expect((await find("[data-new-key] code")).textContent).toBe(nsec);
+
+        // Back to the methods; the next key is another one.
+        (await find("header button")).click();
+        (await find("[data-discard]")).click();
+        (await find("[data-create]")).click();
+        expect(await shownKey()).not.toBe(nsec);
+        ([...root().querySelectorAll<HTMLElement>("header button")].at(-1)!).click();
+        (await find("[data-discard]")).click();
+        await expect(opened).resolves.toEqual(CANCELLED);
+        expect(localStorage).toHaveLength(0);
+        expect(keytten.session.value.isAuthenticated).toBe(false);
+    });
+
+    it("shows the dialog again when the browser closed it at the key", async () => {
+        const keytten = create();
+        const opened = keytten.open();
+        (await find("[data-create]")).click();
+        await find("[data-new-key]");
+        const dialog = root().querySelector("dialog")!;
+        dialog.open = false;
+        dialog.dispatchEvent(new Event("close"));
+        await find("[data-discard]");
+        expect(dialog.open).toBe(true);
+        keytten.close();
+        await expect(opened).resolves.toEqual(CANCELLED);
+    });
+
+    it("shows the key when it cannot be copied", async () => {
+        stubClipboard(async () => { throw new Error("denied"); });
+        const keytten = create();
+        void keytten.open();
+        (await find("[data-create]")).click();
+        (await find("[data-copy-key]")).click();
+        expect((await find("[data-new-key] code")).textContent).toMatch(/^nsec1/);
+        expect(root().textContent).toContain("Could not copy");
+        keytten.close();
+    });
+
+    it("is offered only with the secret key method", async () => {
+        const keytten = create({ methods: ["nip46"] });
+        void keytten.open();
+        await find("[data-method=nip46]");
+        expect(root().querySelector("[data-create]")).toBeNull();
+        keytten.close();
+    });
+
+    it("is logged in also when the page's own code fails, and is not reported for other logins", async () => {
+        const logger = { debug: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as NonNullable<KeyttenOptions["logger"]>;
+        const onAccountCreated = vi.fn(() => { throw new Error("page"); });
+        const keytten = create({ logger, onAccountCreated });
+        let opened = keytten.open();
+        (await find("[data-method=nsec]")).click();
+        await type("input[name=nsec]", account().nsec);
+        (await find("input[value=none]")).click();
+        (await find("button.primary")).click();
+        await opened;
+        expect(onAccountCreated).not.toHaveBeenCalled();
+
+        opened = keytten.open();
+        (await find("[data-create]")).click();
+        (await find("input[name=noted]")).click();
+        (await find("[data-next]:not(:disabled)")).click();
+        (await find("input[value=none]")).click();
+        (await find("button.primary[type=submit]")).click();
+        await expect(opened).resolves.toMatchObject({ ok: true });
+        expect(logger.error).toHaveBeenCalledWith("onAccountCreated failed", expect.any(Error));
     });
 });

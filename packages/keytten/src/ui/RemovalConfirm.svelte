@@ -8,29 +8,37 @@
 
     interface Props {
         messages: Messages;
-        /** Whose secret key goes. */
-        pubkey: string;
-        /** What removes it: a logout, or a login by another method. */
-        reason: "logout" | "replace";
+        /** Whose secret key goes, when it is one that was in use. */
+        pubkey?: string;
+        /** What removes it: a logout, a login by another method, or leaving a new key that is not saved yet. */
+        reason: "logout" | "replace" | "discard";
         onConfirm: () => void;
         onBack: () => void;
     }
 
     let { messages, pubkey, reason, onConfirm, onBack }: Props = $props();
 
-    let npub = $derived(npubEncode(pubkey));
+    let npub = $derived(pubkey && npubEncode(pubkey));
+    let texts = $derived({
+        logout: { notice: messages.logoutKeyNotice, action: messages.logout },
+        replace: { notice: messages.replaceKeyNotice, action: messages.replaceKey },
+        discard: { notice: messages.discardKeyNotice, action: messages.discardKey },
+    }[reason]);
 </script>
 
-<p class="account" title={npub}>{shortNpub(npub)}</p>
-<p>{reason === "logout" ? messages.logoutKeyNotice : messages.replaceKeyNotice}</p>
+{#if npub}
+    <p class="account" title={npub}>{shortNpub(npub)}</p>
+{/if}
+<p>{texts.notice}</p>
 <button
     class="primary danger"
     type="button"
     data-logout={reason === "logout" ? "" : undefined}
     data-replace={reason === "replace" ? "" : undefined}
+    data-discard={reason === "discard" ? "" : undefined}
     onclick={onConfirm}
 >
-    {reason === "logout" ? messages.logout : messages.replaceKey}
+    {texts.action}
 </button>
 <div class="links">
     <!-- Focused first, so that a second Enter does not remove the key. -->

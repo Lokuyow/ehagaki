@@ -55,7 +55,7 @@ A page without a bundler can load `keytten.min.js`, which contains everything. O
 
 Always name an exact version, since this script handles secret keys. You can also copy the file from the npm package to your own server.
 
-- Attribute names are the [options](#options) below in kebab case, such as `data-app-name`, `data-storage-prefix` and `data-window-nostr`. `getProfile` and `logger` cannot be given this way.
+- Attribute names are the [options](#options) below in kebab case, such as `data-app-name`, `data-storage-prefix` and `data-window-nostr`. `getProfile`, `onAccountCreated` and `logger` cannot be given this way.
 - Separate the items of `methods`, `permissions` and `relays` with commas or spaces. `windowNostr` and `allowPlainStorage` are on when their attribute is present. `accountButton` takes the attribute alone or a place, as in `data-account-button="top-left"`.
 - For one account at a time, write `data-multiple-accounts="false"`.
 - Without `data-app-name`, the page's title is used.
@@ -105,6 +105,30 @@ if (!result.ok && result.error === "identity_mismatch") {
 - Each tab has its own current account, so a switch in another tab changes nothing here. An account logged out in another tab is logged out here too.
 - A login saved by 0.2.0 or earlier is in the list from the start.
 - `multipleAccounts: false` is one account at a time, as before. If you change to it later, the keys of the other accounts stay on the device and no screen shows them. Remove them with `removeAccount()` first.
+
+### New accounts
+
+From 0.3.0, the login dialog has "Create a new account" below the methods, when `methods` includes `"nsec"`. It makes a secret key, has the user keep a copy, and then asks how to save it and logs in.
+
+- The key is hidden until the user asks to see it, and can be copied. A copied key may stay in the clipboard history.
+- The key is saved nowhere until the user has chosen how and logs in. Closing the dialog before that asks first, because the key is lost; `close()` does not ask.
+- keytten publishes no profile. `onAccountCreated` gives your page the new public key, so that it can ask for a name and publish one:
+
+```ts
+const keytten = createKeytten({
+  appName: "My Client",
+  onAccountCreated: async (pubkey) => {
+    const name = await askName(); // Your own form.
+    const event = await keytten.signEvent({
+      kind: 0,
+      content: JSON.stringify({ name }),
+      tags: [],
+      created_at: Math.floor(Date.now() / 1000),
+    });
+    await publish(event); // To your relays.
+  },
+});
+```
 
 ### Encryption
 
@@ -166,6 +190,7 @@ It is called for each account shown, each time a screen opens, and when the butt
 | `allowPlainStorage` | `false` | Also offers to save an nsec without encryption |
 | `accountButton` | `false` | Shows a button that opens the account screen: `true` or a place ([see above](#a-button-in-the-corner)) |
 | `getProfile` | none | A function that gives the name and picture to show ([see above](#names-and-pictures)) |
+| `onAccountCreated` | none | Called once with the public key when the login of an account made in the dialog is done. From 0.3.0 ([see above](#new-accounts)) |
 | `logger` | `console` | Where logs go |
 
 ## Secret keys

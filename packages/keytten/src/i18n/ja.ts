@@ -22,6 +22,17 @@ export const ja = {
     replaceKeyNotice: "このアカウントは、秘密鍵をこの端末に保存しています。ログインの方法を変えると、保存した秘密鍵は消えます。先に nsec の控えがあるか確認してください",
     replaceKey: "秘密鍵を消してログイン",
 
+    createAccount: "アカウントを新しく作る",
+    newKeyNotice: "このアカウントの秘密鍵（nsec）を作りました。なくすと、アカウントは誰にも戻せません。パスワードマネージャーなど、安全な所に控えてください",
+    showNewKey: "秘密鍵を表示",
+    copyNewKey: "秘密鍵をコピー",
+    copiedNewKey: "コピーしました。クリップボードの履歴に残ることがあります",
+    newKeyNoted: "秘密鍵を控えました",
+    next: "次へ",
+    discardKeyTitle: "作った秘密鍵を捨てますか",
+    discardKeyNotice: "まだ保存していないので、ここでやめると、作った秘密鍵は消えます。元には戻せません",
+    discardKey: "秘密鍵を捨てる",
+
     nip07Title: "ブラウザー拡張機能",
     nip07Missing: "対応する拡張機能が見つかりません",
     nip07Waiting: "拡張機能の確認画面で許可してください…",

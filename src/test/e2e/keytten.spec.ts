@@ -529,6 +529,35 @@ test("the corner button goes where the page puts it", async ({ page }) => {
     expect(await button.boundingBox()).toMatchObject({ x: 40, y: 40 });
 });
 
+test("a new account is made, saved with a password and unlocks after a reload @android-chrome", async ({ page }) => {
+    await openPage(page);
+    const dialog = await openDialog(page);
+    await dialog.locator("[data-create]").click();
+    // Closing asks first, because the key is nowhere else yet.
+    await page.keyboard.press("Escape");
+    await expect(dialog.locator("[data-discard]")).toBeVisible();
+    await dialog.locator(".link:visible").click();
+    await dialog.locator("[data-show-key]").click();
+    const nsec = (await dialog.locator("[data-new-key] code").textContent()) ?? "";
+    const decoded = nip19.decode(nsec);
+    if (decoded.type !== "nsec") throw new Error("not an nsec");
+    await expect(dialog.locator("[data-next]")).toBeDisabled();
+    await dialog.locator("input[name=noted]").check();
+    await dialog.locator("[data-next]").click();
+    await dialog.locator("input[value=encrypted]").check();
+    await setValue(dialog.locator("input[name=new-password]"), PASSWORD);
+    await setValue(dialog.locator("input[name=confirm-password]"), PASSWORD);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, getPublicKey(decoded.data), "nsec");
+    await expect(page.locator("#result")).toHaveText("アカウントを作りました");
+
+    await reload(page, "locked");
+    await page.locator("#open").click();
+    await setValue(dialog.locator("input[name=password]"), PASSWORD);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, getPublicKey(decoded.data), "nsec");
+});
+
 test("a locked key can be removed without its password", async ({ page }) => {
     const user = createAccount();
     await openPage(page);

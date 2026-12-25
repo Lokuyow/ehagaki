@@ -2,10 +2,12 @@
 
 <script lang="ts">
     import { onMount } from "svelte";
+    import { generateNsec } from "keytten-core/keys";
     import type { LoginAccount } from "keytten-core/loginSession";
     import type { KeyttenMethod } from "../createKeytten";
     import { errorMessage } from "../i18n";
     import AccountList from "./AccountList.svelte";
+    import CreateAccount from "./CreateAccount.svelte";
     import type { DialogProps, LockedAccount } from "./dialogTypes";
     import DialogShell from "./DialogShell.svelte";
     import Icon from "./Icon.svelte";
@@ -21,7 +23,7 @@
         setKeyQuestion, onRemove, onFinish,
     }: DialogProps = $props();
 
-    let view = $state<"restoring" | "methods" | "nsec" | "nip46" | "unlock">("restoring");
+    let view = $state<"restoring" | "methods" | "nsec" | "nip46" | "unlock" | "create" | "save">("restoring");
     let locked = $state.raw<LockedAccount | null>(null);
     let nip07Available = $state(false);
     let passkeySupported = $state(false);
@@ -37,17 +39,24 @@
     let replacing = $state<string | null>(null);
     let answerQuestion: ((mayRemove: boolean) => void) | null = null;
 
+    /** A key made here. It is nowhere else until its login, so it is not left without a question. */
+    let newKey = $state<string | null>(null);
+    /** What asked to leave the new key. */
+    let leaving = $state<"back" | "close" | null>(null);
+
     /** Someone is signed in already, and stays on this device. */
     let adding = $derived(multipleAccounts && accounts.some(({ pubkey }) => pubkey === core.session.value.pubkey));
     /** Whom to come back to. While someone is signed in, the account screen shows them. */
     let known = $derived(multipleAccounts && !adding ? accounts : []);
     let start = $derived(adding ? messages.addAccount : messages.title);
-    let title = $derived(replacing ? messages.replaceKeyTitle : removing ? messages.logout : {
+    let title = $derived(leaving ? messages.discardKeyTitle : replacing ? messages.replaceKeyTitle : removing ? messages.logout : {
         restoring: messages.title,
         methods: start,
         nsec: messages.nsecTitle,
         nip46: messages.nip46Title,
         unlock: messages.unlockTitle,
+        create: messages.createAccount,
+        save: messages.createAccount,
     }[view]);
 
     onMount(() => {
@@ -83,6 +92,36 @@
 
     function cancel(): void {
         onFinish({ ok: false, error: "cancelled" });
+    }
+
+    /** The user closes the dialog. At the question about the new key, that keeps the key. */
+    function close(): void {
+        if (leaving) leaving = null;
+        else if (newKey) leaving = "close";
+        else cancel();
+    }
+
+    function create(): void {
+        error = null;
+        newKey = generateNsec();
+        view = "create";
+    }
+
+    function discardNewKey(): void {
+        const closes = leaving === "close";
+        leaving = newKey = null;
+        if (closes) cancel();
+        else goBack();
+    }
+
+    function onBack(): void {
+        if (view === "create") {
+            leaving = "back";
+            return;
+        }
+        goBack();
+        // From where to save the key, back to the key.
+        if (newKey) view = "create";
     }
 
     /** Asks first when a secret key goes, which only its owner can bring back. */
@@ -158,24 +197,28 @@
     }
 </script>
 
-<DialogShell open {locale} onCancel={cancel} {onBackdropClick}>
+<DialogShell open {locale} onCancel={close} {onBackdropClick}>
     <header>
-        {#if (view === "nsec" || view === "nip46") && !replacing}
-            <button class="icon-button" type="button" aria-label={messages.back} onclick={goBack}>
+        {#if ["nsec", "nip46", "create", "save"].includes(view) && !replacing && !leaving}
+            <button class="icon-button" type="button" aria-label={messages.back} onclick={onBack}>
                 <Icon name="back" />
             </button>
         {/if}
         <h1 id="title">{title}</h1>
-        <button class="icon-button" type="button" aria-label={messages.close} onclick={cancel}>
-            <Icon name="close" />
-        </button>
+        {#if !leaving}
+            <button class="icon-button" type="button" aria-label={messages.close} onclick={close}>
+                <Icon name="close" />
+            </button>
+        {/if}
     </header>
 
-    {#if replacing}
+    {#if leaving}
+        <RemovalConfirm {messages} reason="discard" onConfirm={discardNewKey} onBack={() => { leaving = null; }} />
+    {:else if replacing}
         <RemovalConfirm {messages} pubkey={replacing} reason="replace" onConfirm={() => answer(true)} onBack={keepKey} />
     {/if}
     <!-- Stays in the page behind the question: leaving a form would give up its login. -->
-    <div class="view" hidden={replacing !== null}>
+    <div class="view" hidden={replacing !== null || leaving !== null}>
         {#if removing}
             {@const pubkey = removing}
             <RemovalConfirm {messages} {pubkey} reason="logout" onConfirm={() => confirmRemoval(pubkey)} onBack={keep} />
@@ -202,6 +245,15 @@
             {/if}
             <MethodList {methods} {messages} {nip07Available} {nosskeySupported} {running} onSelect={select} />
             <p class="error" role="alert">{error ? errorMessage(messages, error.code, error.method) : ""}</p>
+            {#if methods.includes("nsec")}
+                <div class="links">
+                    <button class="link" type="button" data-create disabled={running !== null} onclick={create}>{messages.createAccount}</button>
+                </div>
+            {/if}
+        {:else if view === "create" && newKey}
+            <CreateAccount {messages} nsec={newKey} onNext={() => { view = "save"; }} />
+        {:else if view === "save" && newKey}
+            <NsecForm {core} {messages} {passkeySupported} {allowPlainStorage} {newKey} onFinish={(result) => onFinish(result, true)} />
         {:else if view === "nsec"}
             <NsecForm {core} {messages} {passkeySupported} {allowPlainStorage} {onFinish} />
         {:else if view === "nip46"}

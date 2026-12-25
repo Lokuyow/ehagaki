@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { nip19, getPublicKey } from 'nostr-tools';
-import { isValidNsec, derivePublicKeyHex, createPublicKeyFormats, derivePublicKeyFromNsec } from 'keytten-core/keys';
+import { isValidNsec, derivePublicKeyHex, createPublicKeyFormats, derivePublicKeyFromNsec, generateNsec } from 'keytten-core/keys';
 
 // =============================================================================
 // テスト用既知値
@@ -220,5 +220,14 @@ describe('derivePublicKeyFromNsec', () => {
             const result = derivePublicKeyFromNsec('');
             expect(result).toEqual({ hex: '', npub: '', nprofile: '' });
         });
+    });
+});
+
+describe('generateNsec', () => {
+    it('毎回ちがう、使える nsec を作る', () => {
+        const [first, second] = [generateNsec(), generateNsec()];
+        expect(isValidNsec(first)).toBe(true);
+        expect(derivePublicKeyFromNsec(first).hex).toMatch(/^[0-9a-f]{64}$/);
+        expect(second).not.toBe(first);
     });
 });

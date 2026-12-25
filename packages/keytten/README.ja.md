@@ -52,7 +52,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 
 `data-account-button` を足すと、ログイン中に[隅のボタン](#隅にボタンを出す)も出ます。
 
-- 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。関数の `getProfile` と、`logger` は渡せません。
+- 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。関数の `getProfile` と `onAccountCreated`、それに `logger` は渡せません。
 - `methods`、`permissions`、`relays` は、カンマか空白で区切ります。`windowNostr` と `allowPlainStorage` は、属性を書けば有効です。`accountButton` は、属性だけか、`data-account-button="top-left"` のように場所を書きます。
 - アカウントを 1 つだけにするには `data-multiple-accounts="false"` と書きます。
 - `data-app-name` を省くと、ページのタイトルを使います。
@@ -100,6 +100,30 @@ if (!result.ok && result.error === "identity_mismatch") {
 - 今のアカウントはタブごとです。別のタブで切り替えても変わりません。別のタブでログアウトしたアカウントは、このタブでもログアウトになります。
 - 0.2.0 までの版で保存したログインは、そのまま一覧に入ります。
 - 前と同じ、アカウント 1 つの動きにするには `multipleAccounts: false` を渡します。使い始めたあとで `false` に変えると、ほかのアカウントの鍵は消えずに端末に残り、画面には出なくなります。変える前に `removeAccount()` で消してください。
+
+### アカウントの新規作成
+
+0.3.0 からは、ログインの画面の下に「アカウントを新しく作る」が出ます（`methods` に `"nsec"` があるとき）。新しい秘密鍵を作り、控えを取ってもらってから、保存の方法を選んでログインします。
+
+- 秘密鍵は、表示のボタンを押すまで伏せてあり、コピーもできます。コピーした鍵は、クリップボードの履歴に残ることがあります。
+- 保存の方法を選んでログインするまで、鍵はどこにも保存しません。その前に画面を閉じようとすると、鍵が消えることを確認します。`close()` で閉じたときは確認しません。
+- プロフィールの公開はしません。できたアカウントの公開鍵を `onAccountCreated` で受け取り、サイトの側で名前を聞いて公開します。
+
+```ts
+const keytten = createKeytten({
+  appName: "My Client",
+  onAccountCreated: async (pubkey) => {
+    const name = await askName(); // サイトの画面で聞く
+    const event = await keytten.signEvent({
+      kind: 0,
+      content: JSON.stringify({ name }),
+      tags: [],
+      created_at: Math.floor(Date.now() / 1000),
+    });
+    await publish(event); // サイトのリレーへ送る
+  },
+});
+```
 
 ### 暗号化と復号
 
@@ -161,6 +185,7 @@ createKeytten({
 | `allowPlainStorage` | `false` | nsec を暗号化せずに保存する選択肢も出す |
 | `accountButton` | `false` | アカウントの画面を開くボタンを、ページの隅に出す。`true` か場所の名前（[上の説明](#隅にボタンを出す)） |
 | `getProfile` | なし | アカウントの画面とボタンに出す名前と画像を返す関数（[上の説明](#名前と画像を出す)） |
+| `onAccountCreated` | なし | 画面で作ったアカウントのログインが終わったときに、公開鍵を渡して 1 回呼ぶ。0.3.0 から（[上の説明](#アカウントの新規作成)） |
 | `logger` | `console` | ログの出し先 |
 
 ## 秘密鍵の扱い
