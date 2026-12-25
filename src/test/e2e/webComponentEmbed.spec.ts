@@ -2539,6 +2539,8 @@ test("keeps authenticated profile and post history dialogs inside the component"
     await expect(historyDialog.locator(".post-history-container")).toBeVisible();
     await expect(historyDialog.locator(".dialog-footer")).toHaveCount(0);
     await expect(historyButton).toHaveAttribute("aria-pressed", "true");
+    // The panel slides up while it opens; measure its place after that.
+    await historyDialog.evaluate(async (node) => { await Promise.all(node.getAnimations().map((animation) => animation.finished)); });
     const history = await composer.evaluate((element) => {
         const overlayRoot = element.shadowRoot!.querySelector<HTMLElement>(".ehagaki-web-component-overlays")!;
         const rect = (element: Element | null) => {
@@ -2787,6 +2789,8 @@ test("keeps a large Web Component post history list scrolling above its footer",
         const footer = shadow.querySelector<HTMLElement>(".footer-bar")!;
         const dialog = overlayRoot.querySelector<HTMLElement>(".post-history-dialog")!;
         const overlay = overlayRoot.querySelector<HTMLElement>(".dialog-overlay")!;
+        // The panel slides up while it opens; measure its place after that.
+        await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
         const componentRect = composer.getBoundingClientRect();
         const rect = (element: Element) => {
             const value = element.getBoundingClientRect();

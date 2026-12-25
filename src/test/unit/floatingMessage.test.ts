@@ -131,4 +131,32 @@ describe("FloatingMessage", () => {
         });
         anchor.remove();
     });
+
+    it("waits for the panel that holds the anchor to finish sliding", async () => {
+        const panel = document.createElement("div");
+        panel.className = "dialog";
+        const anchor = document.createElement("div");
+        panel.append(anchor);
+        document.body.append(panel);
+        let slide = 28;
+        let finish!: () => void;
+        const finished = new Promise<void>((resolve) => { finish = resolve; });
+        panel.getAnimations = () => (slide > 0 ? [{ finished } as unknown as Animation] : []);
+        anchor.getBoundingClientRect = () => new DOMRect(20, 10 + slide, 400, 58);
+
+        render(FloatingMessage, { props: { show: true, variant: "anchor-bottom-right", anchor } });
+        const message = await waitFor(() => {
+            const element = document.body.querySelector<HTMLElement>(".floating-message.anchor-bottom-right");
+            expect(element).toBeTruthy();
+            return element!;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(message.style.visibility).toBe("hidden");
+
+        slide = 0;
+        finish();
+        await waitFor(() => expect(message.style.visibility).toBe("visible"));
+        expect(message.style.top).toBe("76px");
+        panel.remove();
+    });
 });

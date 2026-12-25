@@ -397,6 +397,7 @@ test("Composer target uses the menu, persists only the outer row, and retries th
     await page.getByRole('button', { name: '閉じる', exact: true }).click();
     await page.getByRole('button', { name: 'Open history' }).click();
     await expect(page.getByRole('button', { name: '再保存', exact: true })).toBeVisible();
+    await page.locator('.post-history-dialog').evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished)); });
     const retryBox = await page.getByRole('button', { name: '再保存', exact: true }).boundingBox();
     // The retry control stays inside the history panel, above the footer area.
     const panelBox = await page.locator('.post-history-dialog').boundingBox();

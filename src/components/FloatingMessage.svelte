@@ -123,6 +123,13 @@
             await tick();
             if (disposed || !container || !anchor) return;
 
+            // 開く途中のパネルはすべっているので、止まってから測る（止まったことは resize でも scroll でも届かない）
+            const opening = anchor.closest(".dialog")?.getAnimations?.() ?? [];
+            if (opening.length > 0) {
+                await Promise.allSettled(opening.map((animation) => animation.finished));
+                if (disposed || !container || !anchor) return;
+            }
+
             const anchorBounds = anchor.getBoundingClientRect();
             const viewportWidth = window.innerWidth;
             const viewportHeight = window.innerHeight;

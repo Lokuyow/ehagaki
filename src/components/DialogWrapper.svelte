@@ -415,23 +415,18 @@
         animation: dialog-enter var(--motion-enter) var(--ease-enter);
     }
 
-    /* フッターの上端から紙を引き出すように出す。フッターに重なる分は切り取る */
-    :global(.dialog.dialog-fit-content[data-state="open"]) {
+    /*
+     * フッター上パネルは、フッターの上端から紙を引き出すように出す。フッターに重なる分は切り取る。
+     * 履歴と通知は動いている間も中身の位置を測るので、位置はパネルの中での差で比べる
+     */
+    :global(.dialog.dialog-above-footer[data-state="open"]) {
         animation: dialog-sheet-enter var(--motion-enter) var(--ease-enter);
-    }
-
-    /* 画面を埋めるパネルは、開く途中に中身の位置を測るので動かさず、見せる範囲だけを上へ広げる */
-    :global(.dialog.post-history-dialog[data-state="open"]),
-    :global(.dialog.notification-dialog[data-state="open"]) {
-        animation: dialog-panel-enter var(--motion-enter) var(--ease-enter);
     }
 
     @media (prefers-reduced-motion: reduce) {
         :global(.dialog-overlay[data-state="open"]),
         :global(.dialog[data-state="open"]),
-        :global(.dialog.dialog-fit-content[data-state="open"]),
-        :global(.dialog.post-history-dialog[data-state="open"]),
-        :global(.dialog.notification-dialog[data-state="open"]) {
+        :global(.dialog.dialog-above-footer[data-state="open"]) {
             animation: none;
         }
     }
@@ -452,15 +447,6 @@
         from {
             transform: translateY(28px);
             clip-path: inset(0 0 28px);
-        }
-        to {
-            clip-path: inset(0);
-        }
-    }
-
-    @keyframes dialog-panel-enter {
-        from {
-            clip-path: inset(48px 0 0);
         }
         to {
             clip-path: inset(0);

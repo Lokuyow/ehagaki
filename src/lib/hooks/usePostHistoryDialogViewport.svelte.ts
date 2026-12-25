@@ -36,6 +36,15 @@ const HISTORY_MONTH_LABEL_OFFSET_PX = 12;
 /** Keeps a re-anchored item's top edge at least this far above the list bottom. */
 const HISTORY_EVENT_MIN_VISIBLE_PX = 48;
 
+/**
+ * Reads a top edge from the top of the panel that holds the list. The whole panel slides while it
+ * opens, so a position kept for a later comparison must not be in screen coordinates.
+ */
+function readTopInPanel(element: HTMLElement): number {
+    const panelTop = element.closest(".dialog")?.getBoundingClientRect().top ?? 0;
+    return element.getBoundingClientRect().top - panelTop;
+}
+
 export function canRestoreAutoLoadWindowScroll(
     direction: "older" | "newer",
     scrollTop: number,
@@ -346,20 +355,21 @@ export function usePostHistoryDialogViewport({
         ).find((item) => item.dataset.postHistoryEventId === eventId) ?? null;
     }
 
-    /** Reads an item's top edge in viewport coordinates, so it survives the container moving when panels close. */
-    function captureHistoryEventViewportTop(eventId: string): number | null {
+    /** Reads an item's top edge in the panel, so it survives the list moving when the search bar closes. */
+    function captureHistoryEventPanelTop(eventId: string): number | null {
         const container = getContainer();
         if (!container) return null;
-        return findHistoryItem(container, eventId)?.getBoundingClientRect().top ?? null;
+        const item = findHistoryItem(container, eventId);
+        return item ? readTopInPanel(item) : null;
     }
 
     /**
-     * Places an item at a viewport position after the list re-renders.
+     * Places an item at a position in the panel after the list re-renders.
      * Without a position, the item goes to the top of the list.
      */
-    function scrollHistoryEventToViewportTopSoon(
+    function scrollHistoryEventToPanelTopSoon(
         eventId: string,
-        viewportTop: number | null = null,
+        panelTop: number | null = null,
     ): void {
         pendingScrollReset = null;
         const owned = capture();
@@ -370,11 +380,10 @@ export function usePostHistoryDialogViewport({
 
             const container = getContainer();
             if (!container) return;
-            const containerTop = container.getBoundingClientRect().top;
-            const offsetTop = viewportTop === null
+            const offsetTop = panelTop === null
                 ? 0
                 : Math.min(
-                    Math.max(viewportTop - containerTop, 0),
+                    Math.max(panelTop - readTopInPanel(container), 0),
                     Math.max(container.clientHeight - HISTORY_EVENT_MIN_VISIBLE_PX, 0),
                 );
             restoreHistoryScrollAnchor({
@@ -569,7 +578,7 @@ export function usePostHistoryDialogViewport({
         return {
             scopeEventId,
             eventId,
-            top: anchoredItem.getBoundingClientRect().top,
+            top: readTopInPanel(anchoredItem),
         };
     }
 
@@ -592,7 +601,7 @@ export function usePostHistoryDialogViewport({
             return false;
         }
 
-        const topDelta = anchoredItem.getBoundingClientRect().top - anchor.top;
+        const topDelta = readTopInPanel(anchoredItem) - anchor.top;
         if (Math.abs(topDelta) < 0.5) {
             return true;
         }
@@ -753,8 +762,8 @@ export function usePostHistoryDialogViewport({
         handleHistoryScroll,
         resetHistoryScrollSoon,
         resetHistoryScrollToBottomSoon,
-        captureHistoryEventViewportTop,
-        scrollHistoryEventToViewportTopSoon,
+        captureHistoryEventPanelTop,
+        scrollHistoryEventToPanelTopSoon,
         captureHistoryScrollAnchor,
         canCommitAutoLoadWindowChange,
         restoreHistoryScrollAnchor,

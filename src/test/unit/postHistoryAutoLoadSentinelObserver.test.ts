@@ -112,6 +112,12 @@ describe('postHistoryAutoLoadSentinelObserver', () => {
         expect(isListEdgeInPrefetchRegion('top', ROOT_RECT, rect(-201, -200), 200)).toBe(true);
         expect(isListEdgeInPrefetchRegion('top', ROOT_RECT, rect(-202, -201), 200)).toBe(false);
         expect(isListEdgeInPrefetchRegion('top', ROOT_RECT, rect(101, 102), 200)).toBe(false);
+        // The panel slides while it opens. The list and its edge move together, so the decision stays the same.
+        for (const slide of [28, 7]) {
+            const root = rect(ROOT_RECT.top + slide, ROOT_RECT.bottom + slide);
+            expect(isListEdgeInPrefetchRegion('bottom', root, rect(300 + slide, 301 + slide), 200)).toBe(true);
+            expect(isListEdgeInPrefetchRegion('bottom', root, rect(301 + slide, 302 + slide), 200)).toBe(false);
+        }
         const older = observe('older', createElements(300), createFlags());
         const newer = observe('newer', createElements(-201), createFlags());
         expect(older.observer.rootMargin).toBe('0px 0px 200px 0px');
