@@ -468,6 +468,8 @@ describe("createKeytten", () => {
     it("names its version on the list of methods and on the account, and on no other screen", async () => {
         const shown = () => hosts()[0]!.shadowRoot!.textContent!.split(`keytten ${version}`).length - 1;
         const keytten = create({ methods: ["nip46", "nsec"] });
+        // Not over real relays.
+        vi.spyOn(keytten.core, "startNostrConnect").mockResolvedValue({ ok: false, error: "nostrconnect_timeout" });
         void keytten.open();
         const back = async () => (await find("header button")).click();
         for (const [open, screen] of [
