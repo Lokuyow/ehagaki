@@ -1,5 +1,5 @@
 import { generateSecretKey, getPublicKey } from "nostr-tools";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { Nip46Service } from "keytten-core/nip46Service";
 import type { Nip46SessionData } from "keytten-core/nip46/types";
 import { createRemoteSigner, openPools, resetRelays, type Answer } from "./fakeSimplePool";
@@ -16,9 +16,12 @@ describe("NIP-46 sessions over relays", () => {
     let service: Nip46Service;
     let storage: MockStorage;
     let user: string;
-    let logger: Record<"debug" | "warn" | "error", ReturnType<typeof vi.fn>>;
+    let logger: Record<"debug" | "warn" | "error", Mock<(message: string, ...details: unknown[]) => void>>;
     /** What the remote signer was asked, as `method@relay`. */
     let asked: string[];
+
+    // Loading it takes real time, which the fake timers do not wait for.
+    beforeAll(() => import("../src/nip46/nip46Runtime"));
 
     beforeEach(() => {
         vi.useFakeTimers();

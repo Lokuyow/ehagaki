@@ -121,7 +121,7 @@ export async function readNip46UserPubkeyAfterConnect(
     authChallenge: LiveIdentityAuthChallenge,
 ): Promise<string> {
     let timer: ReturnType<typeof setInterval> | undefined;
-    const ask = (): Promise<string> => signer.sendRequest('get_public_key', []);
+    const ask = async (): Promise<string> => await signer.sendRequest('get_public_key', []);
     try {
         return await readLiveNip46UserPubkey(
             logger,
