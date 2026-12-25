@@ -1,5 +1,6 @@
 import type { AuthResult } from "./types";
 import type { PendingNip46AuthSession } from "./authService";
+import { AUTH_SUPERSEDED_ERROR } from "./constants";
 import { PendingNip46OperationTracker } from "./nip46PendingOperationUtils";
 
 export interface Nip46AuthFlowStatePort {
@@ -143,6 +144,10 @@ export function createNip46AuthFlowController(
     }
 
     resetPendingState();
+    if (authResult.error === AUTH_SUPERSEDED_ERROR) {
+      // The user moved on to another account; nothing was committed.
+      return;
+    }
     if (!authResult.success) {
       deps.state.setErrorMessage(authResult.error ?? "nip46_connection_failed");
       return;

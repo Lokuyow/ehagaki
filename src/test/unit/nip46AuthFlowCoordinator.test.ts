@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createNip46AuthFlowController } from '../../lib/nip46AuthFlowCoordinator';
 import type { PendingNip46AuthSession } from '../../lib/authService';
+import { AUTH_SUPERSEDED_ERROR } from '../../lib/constants';
 import { createDeferred } from '../deferredTestUtils';
 
 function createPendingSession() {
@@ -107,7 +108,7 @@ describe('createNip46AuthFlowController', () => {
         await controller.cancelPendingAuth();
         expect(isCurrent()).toBe(false);
         state.setErrorMessage.mockClear();
-        finalized.resolve({ success: false, error: 'auth_superseded' });
+        finalized.resolve({ success: false, error: AUTH_SUPERSEDED_ERROR });
         await new Promise((resolve) => setTimeout(resolve, 0));
 
         expect(onAuthenticated).not.toHaveBeenCalled();
@@ -157,6 +158,23 @@ describe('createNip46AuthFlowController', () => {
 });
 
 describe('nostrconnect の失敗の表示', () => {
+    it('確定を待つ間に別のアカウントへ移っていたら、エラーを出さずに待ちを終える', async () => {
+        const pendingSession = createPendingSession();
+        const onAuthenticated = vi.fn();
+        const { controller, state } = createController({
+            startNip46NostrConnect: vi.fn().mockResolvedValue(pendingSession.session),
+            finalizeNip46Authentication: vi.fn().mockResolvedValue({ success: false, error: AUTH_SUPERSEDED_ERROR }),
+            onAuthenticated,
+        });
+
+        await controller.handleNostrConnectStart(['wss://relay.example.com']);
+        pendingSession.completion.resolve({ success: true, pubkeyHex: 'pubkey-4' });
+        await vi.waitFor(() => expect(state.setPendingAuthSession).toHaveBeenLastCalledWith(null));
+
+        expect(state.setErrorMessage).not.toHaveBeenCalledWith(AUTH_SUPERSEDED_ERROR);
+        expect(onAuthenticated).not.toHaveBeenCalled();
+    });
+
     function createController(overrides: Record<string, unknown>) {
         const state = {
             setPendingAuthSession: vi.fn(),

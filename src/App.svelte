@@ -933,8 +933,13 @@
   const nip46AuthFlowCoordinator = createNip46AuthFlowController({
     startNip46NostrConnect: (relayCandidates) =>
       authService.startNip46NostrConnect(relayCandidates),
-    finalizeNip46Authentication: (pubkeyHex, options) =>
-      authService.finalizeNip46Authentication(pubkeyHex, options),
+    finalizeNip46Authentication: (pubkeyHex, { isCurrent }) => {
+      // An account switch or logout while the session is saved counts as well.
+      const generation = authTransitionGeneration;
+      return authService.finalizeNip46Authentication(pubkeyHex, {
+        isCurrent: () => isCurrent() && isAuthTransitionCurrent(generation),
+      });
+    },
     onAuthenticated: handlePostAuth,
     saveLastUsedRelayCandidates: (relayCandidates) => {
       if (nip46ConnectUiUtilsModule) {
