@@ -1056,6 +1056,14 @@ describe("a new account", () => {
         dialog.dispatchEvent(new Event("close"));
         await find("[data-discard]");
         expect(dialog.open).toBe(true);
+
+        // Chrome closes it at a second Escape without a click between: one step back, not two.
+        dialog.dispatchEvent(new Event("cancel"));
+        dialog.open = false;
+        dialog.dispatchEvent(new Event("close"));
+        await vi.waitFor(() => expect(root().querySelector("[data-discard]")).toBeNull());
+        await find("[data-new-key]");
+        expect(dialog.open).toBe(true);
         keytten.close();
         await expect(opened).resolves.toEqual(CANCELLED);
     });

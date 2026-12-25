@@ -24,6 +24,13 @@
         if (event.target === event.currentTarget) onBackdropClick?.();
     }
 
+    /** A `cancel` that cannot be stopped (Chrome, when nothing was clicked since the last Escape) is followed by `close`, which asks then. */
+    function onCancelEvent(event: Event): void {
+        if (!event.cancelable) return;
+        event.preventDefault();
+        onCancel();
+    }
+
     /** `close` comes later than the closing: by then it may be meant, or open again. */
     function onClose({ currentTarget: dialog }: Event & { currentTarget: HTMLDialogElement }): void {
         if (!open || dialog.open) return;
@@ -40,7 +47,7 @@
     lang={locale}
     aria-labelledby="title"
     onclick={onClick}
-    oncancel={(event) => { event.preventDefault(); onCancel(); }}
+    oncancel={onCancelEvent}
     onclose={onClose}
 >
     <div class="panel">
