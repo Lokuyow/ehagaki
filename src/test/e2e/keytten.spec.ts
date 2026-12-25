@@ -538,8 +538,19 @@ test("a new account is made, saved with a password and unlocks after a reload @a
     await page.keyboard.press("Escape");
     await expect(dialog.locator("[data-discard]")).toBeVisible();
     await dialog.locator(".link:visible").click();
+    const keyHeights = async () => {
+        const heights: (number | undefined)[] = [];
+        for (const width of [320, 1000]) {
+            await page.setViewportSize({ width, height: 800 });
+            heights.push((await dialog.locator("[data-new-key]").boundingBox())?.height);
+        }
+        return heights;
+    };
+    const hiddenHeights = await keyHeights();
     await dialog.locator("[data-show-key]").click();
     const nsec = (await dialog.locator("[data-new-key] code").textContent()) ?? "";
+    // Showing the key moves nothing.
+    expect(await keyHeights()).toEqual(hiddenHeights);
     const decoded = nip19.decode(nsec);
     if (decoded.type !== "nsec") throw new Error("not an nsec");
     await expect(dialog.locator("[data-next]")).toBeDisabled();

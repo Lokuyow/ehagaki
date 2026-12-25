@@ -992,7 +992,10 @@ describe("a new account", () => {
         (await find("[data-copy-key]")).click();
         await vi.waitFor(() => expect(root().textContent).toContain("Copied"));
         expect(root().innerHTML).not.toContain("nsec1");
+        const mask = (await find("[data-new-key] [aria-hidden]")).textContent;
         const nsec = await shownKey();
+        // As long as the key, and nothing of it.
+        expect(mask).toBe("0".repeat(nsec.length));
         expect(writeText.mock.calls).toEqual([[nsec]]);
         const { hex: pubkey } = derivePublicKeyFromNsec(nsec);
         expect(pubkey).toMatch(/^[0-9a-f]{64}$/);
@@ -1055,6 +1058,14 @@ describe("a new account", () => {
         dialog.open = false;
         dialog.dispatchEvent(new Event("close"));
         await find("[data-discard]");
+        expect(dialog.open).toBe(true);
+
+        // Chrome closes it at a second Escape without a click between: one step back, not two.
+        dialog.dispatchEvent(new Event("cancel"));
+        dialog.open = false;
+        dialog.dispatchEvent(new Event("close"));
+        await vi.waitFor(() => expect(root().querySelector("[data-discard]")).toBeNull());
+        await find("[data-new-key]");
         expect(dialog.open).toBe(true);
         keytten.close();
         await expect(opened).resolves.toEqual(CANCELLED);

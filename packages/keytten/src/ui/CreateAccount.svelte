@@ -35,7 +35,8 @@
     {#if shown}
         <code translate="no">{nsec}</code>
     {:else}
-        <span aria-hidden="true">{"•".repeat(24)}</span>
+        <!-- Unseen zeros take the room of the key, each under a dot, so that showing the key moves nothing. -->
+        <span class="mask" aria-hidden="true">{#each { length: nsec.length }}<span>0</span>{/each}</span>
     {/if}
 </div>
 
@@ -64,10 +65,8 @@
 <style>
     .key {
         display: grid;
-        align-items: center;
-        /* As high as the key, so that showing it moves nothing. */
-        min-height: 74px;
         padding: 8px 12px;
+        font: 0.9375rem/1.5 ui-monospace, monospace;
         overflow-wrap: anywhere;
         background: var(--surface-raised);
         border: 1px solid var(--line);
@@ -75,9 +74,29 @@
     }
 
     code {
-        font: 0.9375rem/1.5 ui-monospace, monospace;
+        font: inherit;
         user-select: all;
         -webkit-user-select: all;
+    }
+
+    .mask {
+        visibility: hidden;
+        user-select: none;
+        -webkit-user-select: none;
+    }
+
+    .mask span {
+        position: relative;
+    }
+
+    /* Outside the text, so a font of another width for the dot changes no line. */
+    .mask span::after {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        visibility: visible;
+        content: "•";
     }
 
     .note {
