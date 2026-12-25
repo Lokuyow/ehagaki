@@ -1,6 +1,6 @@
 {
   "name": "keytten",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Login dialog for Nostr clients, built on keytten-core.",
   "keywords": ["nostr", "login", "signer", "nip-07", "nip-46", "nip-49", "passkey", "nosskey"],

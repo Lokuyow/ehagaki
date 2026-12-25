@@ -19,7 +19,7 @@ description: keytten-core と keytten を npm に公開するときの、版の�
 
 - `packages/keytten-core/package.json` と `packages/keytten/package.json` の `version`
 - `package-lock.json` の、同じ 2 つのパッケージの `version`
-- `packages/keytten/README.md` と `README.ja.md` の `<script>` の URL（`keytten@0.1.0`）
+- `packages/keytten/README.md` と `README.ja.md` の `<script>` の URL（`keytten@` のあとの番号）
 
 ## 公開の前の確認
 
@@ -30,7 +30,7 @@ description: keytten-core と keytten を npm に公開するときの、版の�
      npm outdated nostr-tools nip07-awaiter nosskey-iframe qrcode rx-nostr
      ```
 
-   - [実機で試すこと](#実機で試すこと)を試します。
+   - [実機で試すこと](#実機で試すこと)のうち、前の版から変えた所に関わるものを試します。
 2. 問題がなければ、PR を `main` にマージし、そのコミットの Test reliability が成功していることを確かめます。README は新しい版を案内しているので、マージしたら間を空けずに次へ進みます。
 3. 手元を、そのコミットに合わせます。`git status` に変更が残っていない状態にします（ビルドは手元のファイルを読むため）。
 
@@ -41,11 +41,22 @@ description: keytten-core と keytten を npm に公開するときの、版の�
    git status
    ```
 
-4. E2E を実行します。
+4. 前の版から変えた所に関わる E2E だけを実行します。E2E は CI では動かず、手元では時間がかかるためです。
+
+   変えた所は、前の版のタグとの差分で見ます（番号は前の版のものにします）。
 
    ```
-   npx playwright test keytten minimalLoginClient --reporter=dot
+   git diff --stat keytten-v0.1.0 -- packages
    ```
+
+   - 変わったのが版の番号と文書だけのときや、関わる E2E が最後の変更のあとの `main` で成功しているときは、実行しません。
+   - ほかのときは、関わるテストを `-g` で名前から選びます。例えば、リモートサイナーならこうします。
+
+     ```
+     npx playwright test keytten minimalLoginClient -g "a bunker|a signer that|a nostrconnect" --project=desktop-chromium --project=desktop-firefox
+     ```
+
+   - 画面やログイン全体に関わる変更で選びきれないときは、`-g` を付けずに、2 つのファイルを通しで実行します。
 
 5. 公開するものを作り、中身の一覧を見ます。`--dry-run` は何も送りません。
 
@@ -160,3 +171,9 @@ npx vite build --config examples/keytten-demo/vite.config.ts
 iPhone では、パスキーの保存先に初めは Bitwarden しか出ませんでした。Apple の「パスワード」アプリを使うよう設定を変えたあとで、保護と解除ができました。iPhone の Bitwarden に保存したパスキーで守れるかは、確かめていません。
 
 実機で使った `nostr-tools` は 2.25.2 です。2026-12-25 に出た 2.27.0 では、CI のテストだけで確かめました。実機では試していません。
+
+### 0.1.1 で試したこと
+
+0.1.0 からの変更は、リモートサイナーのログインを、保存が終わってから完了にしたことだけです。ログインの直後に再読み込みすると、ログインが残らないことがありました。
+
+2026-12-25 に、この変更に関わる E2E（QR コードと bunker の URL でのログイン）を `main` で実行し、`keytten` は Chromium と Firefox、`minimal-login-client` は Chromium で成功しました。実機では試していません。
