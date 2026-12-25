@@ -22,6 +22,8 @@ const sockets = new Set<FakeRelaySocket>();
 let keepsEphemeral = false;
 /** While set, the signer answers only when it is called, as when the user has to approve first. */
 let approvals: (() => void)[] | null = null;
+/** While set, the signer's answer to `switch_relays`; it does not know the method otherwise. */
+let switchRelaysAnswer: { result: string | null } | null = null;
 
 /** Whether some socket listens for kind 24133 events addressed to the pubkey. */
 function isListeningFor(pubkey: string): boolean {
@@ -42,7 +44,7 @@ function deliver(event: NostrEvent): void {
     }
 }
 
-function reply(clientPubkey: string, payload: { id: string; result?: string; error?: string }): void {
+function reply(clientPubkey: string, payload: { id: string; result?: string | null; error?: string }): void {
     const conversationKey = nip44.v2.utils.getConversationKey(remoteKey, clientPubkey);
     deliver(finalizeEvent({
         kind: 24133,
@@ -64,6 +66,8 @@ function answer(request: NostrEvent): void {
         case "ping": return reply(request.pubkey, { id, result: "pong" });
         case "sign_event":
             return reply(request.pubkey, { id, result: JSON.stringify(finalizeEvent(JSON.parse(params[0]) as EventTemplate, user.key)) });
+        case "switch_relays":
+            return reply(request.pubkey, switchRelaysAnswer ? { id, ...switchRelaysAnswer } : { id, error: "unknown method" });
         default: return reply(request.pubkey, { id, error: "unknown method" });
     }
 }
@@ -164,6 +168,7 @@ function newService() {
 afterEach(() => {
     keepsEphemeral = false;
     approvals = null;
+    switchRelaysAnswer = null;
 });
 
 const connections = {
@@ -284,6 +289,21 @@ describe("NIP-46 over a relay", () => {
         const uri = new URL(started.uri);
         // A signer app answers once the user scans the URI; by then the client's
         // subscription (sent a few ticks after `ready`) is on the relay.
+        await vi.waitFor(() => expect(isListeningFor(uri.host)).toBe(true));
+        reply(uri.host, { id: "connect", result: uri.searchParams.get("secret") ?? "" });
+        await expect(started.completion).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+        expect(verifyEvent(await signNote(client))).toBe(true);
+        client.logout();
+    });
+
+    // nostr-tools drops such an answer before 2.25.3, and takes it as a failure or a result from then on.
+    it.each([null, ""])("logs in when the signer answers switch_relays with the result %j", async (result) => {
+        switchRelaysAnswer = { result };
+        const client = createClient(new MemoryStorage(), { nip46: newService() });
+        const started = await client.startNostrConnect([RELAY]);
+        if ("ok" in started) throw new Error(`nostrconnect did not start: ${started.error}`);
+
+        const uri = new URL(started.uri);
         await vi.waitFor(() => expect(isListeningFor(uri.host)).toBe(true));
         reply(uri.host, { id: "connect", result: uri.searchParams.get("secret") ?? "" });
         await expect(started.completion).resolves.toEqual({ ok: true, pubkey: user.pubkey });

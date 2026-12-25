@@ -204,7 +204,10 @@ describe('NIP-46 recovery with in-flight signatures', () => {
         await expect(first).resolves.toMatchObject({ pubkey: userPubkey });
         expect(transports[0].closed).toBe(false);
 
-        const rejected = expect(second).rejects.toBe('permission denied');
+        // nostr-tools rejects with the signer's text itself, and from 2.25.3 with an Error that holds it.
+        const rejected = expect(second.catch((error: unknown) => {
+            throw error instanceof Error ? error : new Error(String(error));
+        })).rejects.toThrow('permission denied');
         respond(signingRequests()[1], undefined, 'permission denied');
         await rejected;
         await vi.waitFor(() => expect(transports[0].destroyCount).toBe(1));

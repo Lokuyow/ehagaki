@@ -2380,6 +2380,26 @@ describe('Nip46Service', () => {
             expect(service.isConnected()).toBe(true);
         });
 
+        it.each([
+            ['nostr-tools 2.25.3 以降のエラー', { sendRequestError: new Error('nostr-tools/nip46: remote signer response has neither result nor error') }],
+            ['空文字', { sendRequestResult: '' }],
+        ])('switch_relays の返事に中身がない場合（%s）は、timeout と同じに扱い、待たずに接続成功する', async (_how, answer) => {
+            const { pending, handlers, fallbackSigner, initialRelays, remoteSignerPubkey } =
+                await createPendingFallbackNostrConnect(answer);
+            vi.useFakeTimers();
+
+            // No timer advances, so this would hang if it waited for the time limit.
+            await handlers.onevent({ content: 'encrypted-content', pubkey: remoteSignerPubkey });
+
+            await expect(pending.completion).resolves.toBe(TEST_USER_PUBKEY);
+            expect(fallbackSigner.getPublicKey).toHaveBeenCalledTimes(1);
+            service.saveSession(mockStorage, TEST_USER_PUBKEY);
+            expect(await Nip46Service.loadSession(mockStorage, TEST_STORAGE_KEYS, TEST_USER_PUBKEY)).toMatchObject({
+                relays: initialRelays,
+                relayResolution: 'client-initial-unconfirmed',
+            });
+        });
+
         it('switch_relays timeout 後に fallback signer の get_public_key も失敗した場合は session を保存せず接続失敗として cleanup する', async () => {
             vi.useFakeTimers();
 
