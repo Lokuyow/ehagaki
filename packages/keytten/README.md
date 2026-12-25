@@ -264,6 +264,7 @@ If your site also lists `keytten-core` as a direct dependency, npm stops when th
 ## Not tested yet
 
 - Signer apps on iPhone.
+- Making a new account on iPhone.
 - Whether the keyboard covers the fields on iPhone.
 - Autofill from password managers other than Bitwarden. Some do not support fields inside a Shadow DOM.
 
