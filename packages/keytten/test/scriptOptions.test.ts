@@ -35,6 +35,12 @@ describe("readScriptOptions", () => {
         expect(readScriptOptions({ accountButton: value }, "x").accountButton).toBe(expected);
     });
 
+    it.each(["FALSE", "0", "no", "false ", "off"])("refuses %j where only true and false are known", (value) => {
+        expect(() => readScriptOptions({ windowNostr: value }, "x")).toThrow("data-window-nostr must be true or false");
+        expect(() => readScriptOptions({ allowPlainStorage: value }, "x")).toThrow("data-allow-plain-storage must be true or false");
+        expect(() => readScriptOptions({ multipleAccounts: value }, "x")).toThrow("data-multiple-accounts must be true or false");
+    });
+
     it("refuses a choice it does not know", () => {
         expect(() => readScriptOptions({ locale: "fr" }, "x")).toThrow("data-locale must be one of ja, en");
         expect(() => readScriptOptions({ theme: "blue" }, "x")).toThrow("data-theme must be one of");

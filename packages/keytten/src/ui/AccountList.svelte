@@ -60,6 +60,7 @@
     }
 
     async function choose(account: LoginAccount): Promise<void> {
+        if (waitingFor) return;
         failed = null;
         running = waitingFor = account.pubkey;
         let code = "unknown";

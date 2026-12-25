@@ -18,10 +18,12 @@
         allowPlainStorage: boolean;
         /** A key made here, to be saved. The form then asks only where. */
         newKey?: string;
+        /** The user is asked whether to leave: nothing is saved behind the question. */
+        held?: boolean;
         onFinish: (result: LoginResult) => void;
     }
 
-    let { core, messages, passkeySupported, allowPlainStorage, newKey, onFinish }: Props = $props();
+    let { core, messages, passkeySupported, allowPlainStorage, newKey, held = false, onFinish }: Props = $props();
 
     let nsec = $state("");
     let password = $state("");
@@ -54,7 +56,7 @@
         if (!key) return "nsec_required";
         if (/^ncryptsec1/i.test(key)) return "ncryptsec_unsupported";
         if (storage !== "encrypted") return null;
-        if (!password) return "password_required";
+        if (!password.trim()) return "password_required";
         if (!isNip49PasswordLongEnough(password)) return "password_too_short";
         return password === passwordConfirm ? null : "password_mismatch";
     }
@@ -79,8 +81,8 @@
         try {
             // Encrypting blocks the page for a moment; a passkey prompt must follow the click at once.
             if (storage === "encrypted") await afterPaint();
-            // Closed or left in the meantime: nothing may start any more.
-            if (left) return;
+            // Closed or left in the meantime, or about to be: nothing may start any more.
+            if (left || held) return;
             const result = await core.loginWithNsec(newKey ?? nsec, storage, storage === "encrypted" ? password : "");
             if (result.ok) {
                 nsec = password = passwordConfirm = "";

@@ -57,6 +57,16 @@ describe("installWindowNostr", () => {
         expect(page.nostr).toBe(provider);
     });
 
+    it("goes on waiting while something else than an extension is there", async () => {
+        const page = fakePage({});
+        const installed = installWindowNostr(page, provider);
+        await expect(installed.waitForExtension(60)).resolves.toBeUndefined();
+        const extension = fakeProvider();
+        const waiting = installed.waitForExtension(1_000);
+        page.nostr = extension;
+        await expect(waiting).resolves.toBe(extension);
+    });
+
     it("lets an extension that redefines the property have it", async () => {
         const page = fakePage();
         const installed = installWindowNostr(page, provider);
