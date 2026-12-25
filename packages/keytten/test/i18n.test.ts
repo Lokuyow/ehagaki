@@ -65,6 +65,7 @@ describe.each(["ja", "en"] as const)("%s messages", (locale) => {
     it("tell methods with the same code apart", () => {
         expect(errorMessage(messages, "relay_connection_failed", "nip46")).toBe(messages.errorRelayConnection);
         expect(errorMessage(messages, "nip46_connection_failed", "nip46")).toBe(messages.errorSigner);
+        expect(errorMessage(messages, "storage", "nip46")).toBe(messages.errorStorage);
         expect(errorMessage(messages, "identity_mismatch", "nosskey")).toBe(messages.errorNosskeyFailed);
         expect(errorMessage(messages, "identity_mismatch")).toBe(messages.errorStoredKey);
         expect(errorMessage(messages, "toString", "nosskey")).toBe(messages.errorUnknown);

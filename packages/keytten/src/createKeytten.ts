@@ -33,7 +33,7 @@ export type KeyttenTheme = "auto" | "light" | "dark";
 export type KeyttenButtonPosition = "bottom-right" | "bottom-left" | "top-right" | "top-left";
 
 export interface KeyttenOptions {
-    /** The client's name, shown in the dialog and to the passkey manager. */
+    /** The client's name, for the remote signer and the passkey manager. */
     appName: string;
     /** The methods to offer, in the order to show them. Default: every one. */
     methods?: readonly KeyttenMethod[];
@@ -583,7 +583,12 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     function hasSavedKey(): boolean {
         const pubkey = locked?.pubkey ?? core.session.value.pubkey;
         const { secretKey, passkeyUnlock: passkeyRecord } = names.storageKeys;
-        return pubkey !== "" && [secretKey(pubkey), passkeyRecord(pubkey)].some((key) => localStorage.getItem(key) !== null);
+        try {
+            return pubkey !== "" && [secretKey(pubkey), passkeyRecord(pubkey)].some((key) => localStorage.getItem(key) !== null);
+        } catch {
+            // Blocked by now: there may be one.
+            return true;
+        }
     }
 
     /** Waits for the last login to come back; throws when signed out. */
@@ -652,6 +657,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             if (destroyed) return;
             close();
             destroyed = true;
+            // Also a restore, or what the page started through `core`.
+            core.cancelLogin();
             unsubscribe();
             unsubscribeAccounts();
             core.stopWatching();

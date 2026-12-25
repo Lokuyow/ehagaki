@@ -19,6 +19,12 @@ function extensionBehind(value: unknown): unknown {
     return isKeyttenProvider(value) ? value[KEPT_EXTENSION]() : value;
 }
 
+/** Some scripts put an object of their own at `window.nostr` before the extension comes. */
+function isExtension(value: unknown): value is Nip07Extension {
+    const { getPublicKey, signEvent } = (value ?? {}) as Partial<Record<keyof Nip07Extension, unknown>>;
+    return typeof getPublicKey === "function" && typeof signEvent === "function";
+}
+
 /** What `window.nostr` answers with: a NIP-07 provider for the public key and signatures only. */
 export interface WindowNostrProvider {
     getPublicKey(): Promise<string>;
@@ -73,9 +79,8 @@ export function installWindowNostr(target: object, provider: WindowNostrProvider
             return new Promise((resolve) => {
                 function check(): void {
                     const found = currentExtension();
-                    if (found || signal?.aborted || Date.now() >= deadline) {
-                        // `Nip07AuthService` checks what was found.
-                        resolve((found || undefined) as Nip07Extension | undefined);
+                    if (isExtension(found) || signal?.aborted || Date.now() >= deadline) {
+                        resolve(isExtension(found) ? found : undefined);
                         return;
                     }
                     setTimeout(check, POLL_INTERVAL_MS);

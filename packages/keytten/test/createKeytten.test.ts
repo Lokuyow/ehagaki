@@ -196,6 +196,8 @@ describe("createKeytten", () => {
         await vi.waitFor(async () => expect(await submit()).toBe("Enter your password"));
         await type("input[name=new-password]", "short");
         await vi.waitFor(async () => expect(await submit()).toContain("8 characters"));
+        await type("input[name=new-password]", " ".repeat(8));
+        await vi.waitFor(async () => expect(await submit()).toBe("Enter your password"));
         await type("input[name=new-password]", PASSWORD);
         await vi.waitFor(async () => expect(await submit()).toBe("The passwords do not match"));
         expect(localStorage).toHaveLength(0);
@@ -336,6 +338,23 @@ describe("createKeytten", () => {
         (await find("button.link")).click();
         await find(".notice");
         locked.close();
+    });
+
+    it("offers the methods also when the storage is blocked by then", async () => {
+        const keytten = create({ multipleAccounts: false });
+        await keytten.core.loginWithNsec(account().nsec, "none");
+        const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+            throw new DOMException("blocked", "SecurityError");
+        });
+        try {
+            void keytten.open();
+            await find("[data-method=nsec]");
+            // There may be a saved key.
+            expect(hosts()[0]!.shadowRoot!.querySelector(".notice")).not.toBeNull();
+        } finally {
+            getItem.mockRestore();
+        }
+        keytten.close();
     });
 
     it("offers every method by default, and says why Nosskey cannot be used", async () => {
@@ -711,6 +730,24 @@ describe("createKeytten", () => {
         expect(hosts()).toHaveLength(0);
     });
 
+    it("gives up a restore that is still running when it is destroyed", async () => {
+        const user = account();
+        let answer!: (pubkey: string) => void;
+        const getPublicKey = vi.fn(async () => user.pubkey);
+        (window as { nostr?: unknown }).nostr = { getPublicKey, signEvent: vi.fn() };
+        const methods = ["nip07"] as const;
+        await create({ methods }).core.loginWithNip07();
+
+        getPublicKey.mockImplementationOnce(() => new Promise<string>((resolve) => { answer = resolve; }));
+        const keytten = create({ methods });
+        const restoring = keytten.restore();
+        await vi.waitFor(() => expect(answer).toBeDefined());
+        keytten.destroy();
+        answer(user.pubkey);
+        await expect(restoring).resolves.toEqual({ status: "cancelled" });
+        expect(keytten.session.value.isAuthenticated).toBe(false);
+    });
+
     it("stops after destroy and keeps the saved login", async () => {
         const user = account();
         const keytten = create();
@@ -1047,6 +1084,36 @@ describe("a new account", () => {
         await expect(opened).resolves.toEqual(CANCELLED);
         expect(localStorage).toHaveLength(0);
         expect(keytten.session.value.isAuthenticated).toBe(false);
+    });
+
+    it("saves nothing behind the question whether to leave, and can be saved after it", async () => {
+        const onAccountCreated = vi.fn();
+        const keytten = create({ onAccountCreated });
+        const opened = keytten.open();
+        (await find("[data-create]")).click();
+        (await find("input[name=noted]")).click();
+        (await find("[data-next]:not(:disabled)")).click();
+        (await find("input[value=encrypted]")).click();
+        await type("input[name=new-password]", PASSWORD);
+        await type("input[name=confirm-password]", PASSWORD);
+        const close = () => ([...root().querySelectorAll<HTMLElement>("header button")].at(-1)!).click();
+
+        // "Working" is painted before the encryption blocks the page; it is closed in between.
+        (await find("button.primary")).click();
+        close();
+        await find("[data-discard]");
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        expect(root().querySelector("[data-discard]")).not.toBeNull();
+        expect(keytten.session.value.isAuthenticated).toBe(false);
+        expect(localStorage).toHaveLength(0);
+
+        // Escape goes back to the form, as it was.
+        root().querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true }));
+        await vi.waitFor(() => expect(root().querySelector("[data-discard]")).toBeNull());
+        expect((await find<HTMLInputElement>("input[name=new-password]")).value).toBe(PASSWORD);
+        (await find("form button.primary:not(:disabled)")).click();
+        await expect(opened).resolves.toMatchObject({ ok: true });
+        expect(onAccountCreated).toHaveBeenCalledOnce();
     });
 
     it("shows the dialog again when the browser closed it at the key", async () => {

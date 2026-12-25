@@ -56,7 +56,7 @@ A page without a bundler can load `keytten.min.js`, which contains everything. O
 Always name an exact version, since this script handles secret keys. You can also copy the file from the npm package to your own server.
 
 - Attribute names are the [options](#options) below in kebab case, such as `data-app-name`, `data-storage-prefix` and `data-window-nostr`. `getProfile`, `onAccountCreated` and `logger` cannot be given this way.
-- Separate the items of `methods`, `permissions` and `relays` with commas or spaces. `windowNostr` and `allowPlainStorage` are on when their attribute is present. `accountButton` takes the attribute alone or a place, as in `data-account-button="top-left"`.
+- Separate the items of `methods`, `permissions` and `relays` with commas or spaces. `windowNostr` and `allowPlainStorage` are on with the attribute alone or `"true"`, and off with `"false"`. Any other value is an error, and keytten does not start. `accountButton` takes the attribute alone or a place, as in `data-account-button="top-left"`.
 - For one account at a time, write `data-multiple-accounts="false"`.
 - Without `data-app-name`, the page's title is used.
 - Put the tag before any script that uses `window.keytten` or `window.nostr`, without `async` or `type="module"`.
@@ -111,7 +111,7 @@ if (!result.ok && result.error === "identity_mismatch") {
 From 0.3.0, the login dialog has "Create a new account" below the methods, when `methods` includes `"nsec"`. It makes a secret key, has the user keep a copy, and then asks how to save it and logs in.
 
 - The key is hidden until the user asks to see it, and can be copied. A copied key may stay in the clipboard history.
-- The key is saved nowhere until the user has chosen how and logs in. Closing the dialog before that asks first, because the key is lost; `close()` does not ask.
+- The key is saved nowhere until the user has chosen how and logs in. Closing the dialog before that asks first, because the key is lost; `close()`, `switchAccount()` and `destroy()` do not ask.
 - keytten publishes no profile. `onAccountCreated` gives your page the new public key, so that it can ask for a name and publish one:
 
 ```ts
@@ -144,7 +144,7 @@ const text = await keytten.nip44.decrypt(otherPubkey, payload);
 | Secret key | Done in the page, without asking |
 | Browser extension | Done by the extension. One without `nip44` fails with `nip44_unsupported` |
 | Remote signer | Done by the signer app. To ask for it in advance, add `"nip44_encrypt"` and `"nip44_decrypt"` to `permissions`. They are asked for at login, so people who are already logged in get them with their next login. Until then the signer app asks each time, or refuses |
-| Nosskey | nosskey.app asks for a confirmation each time, for encrypting and for decrypting |
+| Nosskey | nosskey.app asks for a confirmation each time, for encrypting and for decrypting. It uses the key of the account chosen there at that moment; keytten does not check that it is the one logged in |
 
 - The error's `message` tells failures apart. `nip44_invalid_pubkey` (not a public key), `nip44_invalid_plaintext` (an empty text) and `nip44_invalid_payload` (not a NIP-44 version 2 payload) come before the signer is asked. `nip44_invalid_result` means that the answer cannot be the result. Any other error is the extension's or the signer app's own.
 - NIP-04, the older way for direct messages, is not supported.
@@ -178,11 +178,11 @@ It is called for each account shown, each time a screen opens, and when the butt
 
 | Name | Default | Meaning |
 | --- | --- | --- |
-| `appName` | (required) | The name shown in the dialog and in the passkey manager |
+| `appName` | (required) | The name shown by a remote signer and in the passkey manager |
 | `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | The methods to offer, in order: browser extension, Nosskey, remote signer, secret key |
 | `multipleAccounts` | `true` | `false` is one account at a time. From 0.3.0 ([see above](#several-accounts)) |
 | `permissions` | none | What to ask a remote signer for in advance, such as `["sign_event:1", "nip44_encrypt"]`. Reading the public key is always asked for. The signer app asks the user about anything else as it comes |
-| `relays` | a few public relays | The relays to meet a remote signer on (`wss://`) |
+| `relays` | a few public relays | The relays to meet a remote signer on (`wss://`, or `ws://` on the same device, such as `ws://localhost`, for development) |
 | `storagePrefix` | `"keytten:"` | What the names of saved data start with. Give each client its own when several share an origin. **Changing it later loses the saved logins** |
 | `windowNostr` | `false` | Also answers at `window.nostr` ([see below](#as-windownostr)) |
 | `locale` | the browser's language | `"ja"` or `"en"` |
@@ -205,7 +205,7 @@ It is called for each account shown, each time a screen opens, and when the butt
 
 ## Remote signers and Nosskey
 
-- A remote signer connects with a QR code, or with a link that opens a signer app on the same device. A `bunker://` URL works too. The secret of the connection is saved encrypted, with a key that stays in this browser. Where the browser cannot do that, as on a plain `http` site, it is saved unencrypted.
+- A remote signer connects with a QR code, or with a link that opens a signer app on the same device. A `bunker://` URL works too. The secret of the connection is saved encrypted, with a key that stays in this browser. Where that is not possible, as on a plain `http` site or when the browser's storage for it (IndexedDB) does not work, it is saved unencrypted.
 - A phone cuts the page's connections while the signer app on it is open. keytten connects again when the page is back, and picks up the approval if a relay kept it. If none did, the user approves once more: the same link still works for a login, and a signature fails within two minutes of the return, so that your page can ask again.
 - Chrome (147 and later) may ask whether the page can access other apps and services on this device. It asks when the signer app, or a `bunker://` URL, names a relay that runs on the device itself, such as `ws://127.0.0.1:4869`, and keytten connects to it. keytten does not look for other apps. If the user allows it, that relay is used too. If the user blocks it, logging in and signing still work over the signer's other relays. If the signer names only relays on the device, blocking makes the login fail, and so can an answer that takes more than about five seconds; after allowing it, the user can log in again.
 - Nosskey shows its confirmation from nosskey.app for the login and for each signature, encryption and decryption. keytten puts it in the page, so there is nothing for you to prepare.

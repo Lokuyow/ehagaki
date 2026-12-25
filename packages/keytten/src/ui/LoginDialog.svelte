@@ -96,9 +96,15 @@
 
     /** The user closes the dialog. At the question about the new key, that keeps the key. */
     function close(): void {
-        if (leaving) leaving = null;
-        else if (newKey) leaving = "close";
-        else cancel();
+        if (leaving) {
+            leaving = null;
+        } else if (newKey) {
+            leaving = "close";
+            // Its login must not end behind the question. The form stays, to try again.
+            core.cancelLogin();
+        } else {
+            cancel();
+        }
     }
 
     function create(): void {
@@ -253,7 +259,7 @@
         {:else if view === "create" && newKey}
             <CreateAccount {messages} nsec={newKey} onNext={() => { view = "save"; }} />
         {:else if view === "save" && newKey}
-            <NsecForm {core} {messages} {passkeySupported} {allowPlainStorage} {newKey} onFinish={(result) => onFinish(result, true)} />
+            <NsecForm {core} {messages} {passkeySupported} {allowPlainStorage} {newKey} held={leaving !== null} onFinish={(result) => onFinish(result, true)} />
         {:else if view === "nsec"}
             <NsecForm {core} {messages} {passkeySupported} {allowPlainStorage} {onFinish} />
         {:else if view === "nip46"}

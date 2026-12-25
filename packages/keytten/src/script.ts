@@ -11,7 +11,7 @@ if (!script) throw new Error("keytten.min.js must be loaded by a <script> tag wi
 // A second tag must not replace the login that the page already uses. An
 // element with id="keytten" is at `window.keytten` too, and may be replaced.
 if (typeof page.keytten?.open !== "function") {
-    page.keytten = createKeytten(readScriptOptions(script.dataset, document.title || location.hostname));
+    page.keytten = createKeytten(readScriptOptions(script.dataset, document.title.trim() || location.hostname));
     page.keytten.restore().catch((error: unknown) => {
         console.error("keytten could not restore the last login", error);
     });

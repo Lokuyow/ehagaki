@@ -48,7 +48,7 @@ const ERROR_MESSAGES: Record<string, keyof Messages> = {
 };
 
 /** Any other failure of a remote signer, as when the user refuses there, gets `errorSigner`. */
-const NIP46_MESSAGES: Record<Nip46ErrorCode | "bunker_required", keyof Messages> = {
+const NIP46_MESSAGES: Record<Nip46ErrorCode | "bunker_required" | "storage", keyof Messages> = {
     bunker_required: "errorBunkerRequired",
     invalid_bunker_url: "errorBunkerInvalid",
     bunker_url_no_relays: "errorBunkerInvalid",
@@ -70,6 +70,7 @@ const NIP46_MESSAGES: Record<Nip46ErrorCode | "bunker_required", keyof Messages>
     client_key_protection_unavailable: "errorSigner",
     signer_closed: "errorSigner",
     timeout: "errorSignerNoAnswer",
+    storage: "errorStorage",
 };
 
 const NOSSKEY_MESSAGES: Record<NosskeyErrorCode, keyof Messages> = {
