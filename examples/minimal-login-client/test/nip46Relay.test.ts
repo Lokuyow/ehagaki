@@ -310,4 +310,17 @@ describe("NIP-46 over a relay", () => {
         expect(verifyEvent(await signNote(client))).toBe(true);
         client.logout();
     });
+
+    it("gets a signature approved after 40 seconds", async () => {
+        const client = createClient(new MemoryStorage(), { nip46: newService() });
+        await client.loginWithBunker(`bunker://${remotePubkey}?relay=${encodeURIComponent(RELAY)}`);
+        approvals = [];
+        const waiting = approvals;
+        const signing = signNote(client);
+        await vi.waitFor(() => expect(waiting).toHaveLength(1));
+        await new Promise((resolve) => setTimeout(resolve, 40_000));
+        waiting[0]();
+        expect(verifyEvent(await signing)).toBe(true);
+        client.logout();
+    }, 60_000);
 });

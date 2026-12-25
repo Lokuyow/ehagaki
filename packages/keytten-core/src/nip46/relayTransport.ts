@@ -360,31 +360,20 @@ export function isUnsupportedSwitchRelaysError(error: unknown): boolean {
         || /^no \S+ method$/.test(message);
 }
 
-/**
- * nostr-tools' error for an answer that holds neither a result nor an error,
- * such as `{"result": null}` from a signer with no relays to propose. It is
- * recognised by its text, as it has no code. Versions before 2.25.3 drop such
- * an answer, and an empty result too, so the request runs into its time limit.
- */
-function isEmptyAnswerError(error: unknown): boolean {
-    return error instanceof Error && error.message.includes('neither result nor error');
-}
-
 export async function resolveNostrConnectRelayResolution(
     logger: Pick<LoginLogger, 'debug' | 'warn'>,
     signer: BunkerSigner,
     fallbackRelays: string[],
 ): Promise<Nip46RelayResolutionResult> {
     const startedAt = Date.now();
-    // An empty answer says no more than none at all, and must not end the login.
     const reconciliationResult = await Promise.race([
-        signer.sendRequest('switch_relays', []).then((value) => (value === ''
-            ? { type: 'timeout' as const }
-            : { type: 'response' as const, value }
-        )).catch((error: unknown) => (isEmptyAnswerError(error)
-            ? { type: 'timeout' as const }
-            : { type: 'error' as const, error }
-        )),
+        signer.sendRequest('switch_relays', []).then((value) => ({
+            type: 'response' as const,
+            value,
+        })).catch((error: unknown) => ({
+            type: 'error' as const,
+            error,
+        })),
         new Promise<{ type: 'timeout' }>((resolve) => {
             setTimeout(() => {
                 resolve({ type: 'timeout' });
