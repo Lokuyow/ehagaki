@@ -874,7 +874,7 @@ describe('AuthService.initializeAuth', () => {
         const session = createMockNip46Session(validPubkey);
         vi.mocked(Nip46ServiceClass.loadSession).mockResolvedValue(session);
         vi.mocked(nip46Service.reconnect).mockResolvedValue(validPubkey);
-        vi.mocked(nip46Service.saveSession).mockImplementation(() => { });
+        vi.mocked(nip46Service.saveSession).mockResolvedValue(undefined);
 
         const service = new AuthService(mockDependencies);
         const result = await service.initializeAuth();

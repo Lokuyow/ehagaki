@@ -486,7 +486,8 @@ export async function checkLegacyNip46Auth(
         const pubkey = session.userPubkey;
         const result = applyPublicKeyAuth('nip46', pubkey, dependencies);
         dependencies.accountManager?.addAccount(pubkey, 'nip46');
-        dependencies.nip46Svc.saveSession(dependencies.localStorage, pubkey);
+        // The legacy session goes only after the new one had its time to be saved.
+        await dependencies.nip46Svc.saveSession(dependencies.localStorage, pubkey);
         Nip46Storage.clearSession(dependencies.localStorage, dependencies.storageKeys);
         return result;
     } catch (error) {

@@ -10,6 +10,7 @@ import {
     runNip07Login,
     runNip46Login,
 } from '../../lib/appAuthUtils';
+import { AUTH_SUPERSEDED_ERROR } from '../../lib/constants';
 
 describe('disposeNostrSession', () => {
     it('session がある場合は dispose を呼んで undefined を返す', () => {
@@ -293,9 +294,27 @@ describe('runNip46Login', () => {
             console: { error: vi.fn() },
         }, 'bunker://example')).resolves.toBeUndefined();
 
-        expect(authenticateWithNip46).toHaveBeenCalledWith('bunker://example');
+        expect(authenticateWithNip46).toHaveBeenCalledWith('bunker://example', undefined);
         expect(handlePostAuth).toHaveBeenCalledWith('pubkey-2');
         expect(setLoading).toHaveBeenNthCalledWith(1, true);
         expect(setLoading).toHaveBeenLastCalledWith(false);
+    });
+
+    it('別のログインに追い越されたときは、何も確定せず、エラーも出さない', async () => {
+        const isCurrent = () => false;
+        const authenticateWithNip46 = vi.fn().mockResolvedValue({ success: false, error: AUTH_SUPERSEDED_ERROR });
+        const handlePostAuth = vi.fn();
+        const error = vi.fn();
+
+        await expect(runNip46Login({
+            authenticateWithNip46,
+            handlePostAuth,
+            setLoading: vi.fn(),
+            console: { error },
+        }, 'bunker://example', isCurrent)).resolves.toBeUndefined();
+
+        expect(authenticateWithNip46).toHaveBeenCalledWith('bunker://example', { isCurrent });
+        expect(handlePostAuth).not.toHaveBeenCalled();
+        expect(error).not.toHaveBeenCalled();
     });
 });

@@ -13,7 +13,11 @@ export interface Nip46AuthFlowStatePort {
 
 export interface Nip46AuthFlowDependencies {
   startNip46NostrConnect(relayCandidates: string[]): Promise<PendingNip46AuthSession>;
-  finalizeNip46Authentication(pubkeyHex: string): Promise<AuthResult>;
+  /** `isCurrent` lets it drop a login that was cancelled or overtaken while it was saved. */
+  finalizeNip46Authentication(
+    pubkeyHex: string,
+    options: { isCurrent: () => boolean },
+  ): Promise<AuthResult>;
   onAuthenticated(pubkeyHex: string): Promise<void>;
   saveLastUsedRelayCandidates(relayCandidates: string[]): void;
   console: Pick<Console, "error">;
@@ -131,7 +135,9 @@ export function createNip46AuthFlowController(
       return;
     }
 
-    const authResult = await deps.finalizeNip46Authentication(result.pubkeyHex);
+    const authResult = await deps.finalizeNip46Authentication(result.pubkeyHex, {
+      isCurrent: () => isCurrentOperation(requestGeneration),
+    });
     if (!isCurrentOperation(requestGeneration)) {
       return;
     }

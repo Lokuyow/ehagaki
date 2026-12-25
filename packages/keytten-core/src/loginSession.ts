@@ -194,7 +194,6 @@ export type Nip46Port = Pick<
     Nip46Service,
     | "connect"
     | "startNostrConnect"
-    | "saveSession"
     | "loadSavedSession"
     | "clearSavedSession"
     | "restoreSessionInBackground"
@@ -204,7 +203,10 @@ export type Nip46Port = Pick<
     | "renewConnection"
     | "setIdentityMismatchHandler"
     | "storageKeys"
->;
+> & {
+    /** The login is done once this settles, so the session is on record before a reload can come. */
+    saveSession(storage: Storage, pubkeyHex?: string): void | Promise<void>;
+};
 
 /** The parts of the Nosskey service (`createNosskeyService(...)`) the layer uses. */
 export interface NosskeyPort {
@@ -346,6 +348,8 @@ export function createLoginSession(options: LoginSessionOptions) {
     let nostrConnectAttempt: number | null = null;
     /** The attempt whose Nosskey approval is open; a newer attempt closes it. */
     let nosskeyAttempt: number | null = null;
+    /** The account whose connected NIP-46 session is being saved, before its login is done. */
+    let savingNip46Pubkey: string | null = null;
     /** Counts Nosskey sessions; see `SessionAuthSnapshot.nosskeySessionGeneration`. */
     let nosskeySessionGeneration = 0;
 
@@ -413,10 +417,12 @@ export function createLoginSession(options: LoginSessionOptions) {
 
     /**
      * Starts an attempt: older ones stop counting, a nostrconnect wait is
-     * cancelled and an open Nosskey approval is closed.
+     * cancelled, a NIP-46 login still being saved is taken back and an open
+     * Nosskey approval is closed.
      */
     function beginAttempt(): number {
         attempt++;
+        abandonNip46Save();
         const waiting = waitingNostrConnect;
         waitingNostrConnect = null;
         void waiting?.cancel();
@@ -435,6 +441,22 @@ export function createLoginSession(options: LoginSessionOptions) {
     function dropLateNip46Connection(pubkey: string): LoginFailure {
         if (current.type !== "nip46" || current.pubkey !== pubkey) void nip46?.disconnect();
         return CANCELLED;
+    }
+
+    /**
+     * Takes back a NIP-46 login whose session is still being saved: closes
+     * its connection and cancels or removes the save. It runs as the newer
+     * attempt starts, so it never touches that attempt's connection or save.
+     * The saved session stays when the account's NIP-46 session is the one in
+     * use or on record, which needs it to come back after a reload.
+     */
+    function abandonNip46Save(): void {
+        const pubkey = savingNip46Pubkey;
+        if (pubkey === null) return;
+        savingNip46Pubkey = null;
+        dropLateNip46Connection(pubkey);
+        const kept = current.isAuthenticated ? { method: current.type, pubkey: current.pubkey } : readRecord();
+        if (kept?.method !== "nip46" || kept.pubkey !== pubkey) forgetSaved("nip46", pubkey);
     }
 
     /** Removes the account's passkey record, and logs when it stays. */
@@ -608,15 +630,23 @@ export function createLoginSession(options: LoginSessionOptions) {
         return finishLogin("nip07", key);
     }
 
-    /** Saves the NIP-46 session for the next reload, then signs in, so the session is on record first. */
-    function finishNip46Login(pubkey: string): LoginResult {
-        leavePreviousSession("nip46", pubkey);
+    /**
+     * Saves the NIP-46 session for the next reload, then signs in, so the
+     * session is on record first. The previous session is left alone until
+     * then, for a login that is cancelled or overtaken while it is saved.
+     */
+    async function finishNip46Login(pubkey: string, attemptId: number): Promise<LoginResult> {
+        savingNip46Pubkey = pubkey;
         try {
-            nip46!.saveSession(storage, pubkey);
+            await nip46!.saveSession(storage, pubkey);
         } catch (error) {
             // A full or blocked storage keeps the session for this page only.
             logger.error("nip46 session save failed", error);
         }
+        // The newer attempt has already taken this login back.
+        if (attemptId !== attempt) return CANCELLED;
+        savingNip46Pubkey = null;
+        leavePreviousSession("nip46", pubkey);
         signIn("nip46", pubkey);
         return { ok: true, pubkey };
     }
@@ -631,7 +661,7 @@ export function createLoginSession(options: LoginSessionOptions) {
             return attemptId === attempt ? { ok: false, ...failure(error, "nip46_connection_failed") } : CANCELLED;
         }
         if (attemptId !== attempt) return dropLateNip46Connection(pubkey);
-        return finishNip46Login(pubkey);
+        return finishNip46Login(pubkey, attemptId);
     }
 
     /**
@@ -659,9 +689,9 @@ export function createLoginSession(options: LoginSessionOptions) {
             if (waitingNostrConnect === waiting) waitingNostrConnect = null;
         };
         const completion = waiting.completion.then(
-            (pubkey): LoginResult => {
+            (pubkey): LoginResult | Promise<LoginResult> => {
                 stopWaiting();
-                return attemptId === attempt ? finishNip46Login(pubkey) : dropLateNip46Connection(pubkey);
+                return attemptId === attempt ? finishNip46Login(pubkey, attemptId) : dropLateNip46Connection(pubkey);
             },
             (error: unknown): LoginResult => {
                 stopWaiting();
@@ -679,7 +709,8 @@ export function createLoginSession(options: LoginSessionOptions) {
         if (attemptId !== attempt) return CANCELLED;
         // A handle from a wait that another attempt already replaced cancels nothing.
         const cancel = async () => {
-            if (waitingNostrConnect === waiting) await cancelNostrConnect();
+            const saving = attemptId === attempt && savingNip46Pubkey !== null;
+            if (waitingNostrConnect === waiting || saving) await cancelNostrConnect();
         };
         return { uri: waiting.connectionUri, completion, cancel };
     }
@@ -694,6 +725,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         waitingNostrConnect = null;
         nostrConnectAttempt = null;
         attempt++;
+        abandonNip46Save();
         await waiting?.cancel();
     }
 

@@ -68,12 +68,50 @@ describe('createNip46AuthFlowController', () => {
         await startPromise;
         await Promise.resolve();
 
-        expect(finalizeNip46Authentication).toHaveBeenCalledWith('pubkey-1');
+        expect(finalizeNip46Authentication).toHaveBeenCalledWith('pubkey-1', { isCurrent: expect.any(Function) });
         expect(onAuthenticated).toHaveBeenCalledWith('pubkey-1');
         expect(state.setConnectionUri).toHaveBeenCalledWith(pendingSession.session.connectionUri);
         expect(state.setHandshakeStarted).toHaveBeenCalledWith(true);
         expect(state.setLoading).toHaveBeenLastCalledWith(false);
         expect(state.setErrorMessage).toHaveBeenCalledWith('');
+    });
+
+    it('確定を待つ間に取り消されたら、確定する側に知らせて、ログイン後の処理を呼ばない', async () => {
+        const pendingSession = createPendingSession();
+        const finalized = createDeferred<{ success: false; error: string }>();
+        const finalizeNip46Authentication = vi.fn((_pubkeyHex: string, _options: { isCurrent: () => boolean }) => finalized.promise);
+        const onAuthenticated = vi.fn().mockResolvedValue(undefined);
+        const state = {
+            setPendingAuthSession: vi.fn(),
+            setHasPendingAuthSession: vi.fn(),
+            setConnectionUri: vi.fn(),
+            setHandshakeStarted: vi.fn(),
+            setLoading: vi.fn(),
+            setErrorMessage: vi.fn(),
+        };
+        const controller = createNip46AuthFlowController({
+            startNip46NostrConnect: vi.fn().mockResolvedValue(pendingSession.session),
+            finalizeNip46Authentication,
+            onAuthenticated,
+            saveLastUsedRelayCandidates: vi.fn(),
+            console: { error: vi.fn() },
+            state,
+        });
+
+        await controller.handleNostrConnectStart(['wss://relay.example.com']);
+        pendingSession.completion.resolve({ success: true, pubkeyHex: 'pubkey-3' });
+        await vi.waitFor(() => expect(finalizeNip46Authentication).toHaveBeenCalledOnce());
+        const { isCurrent } = finalizeNip46Authentication.mock.calls[0]![1];
+        expect(isCurrent()).toBe(true);
+
+        await controller.cancelPendingAuth();
+        expect(isCurrent()).toBe(false);
+        state.setErrorMessage.mockClear();
+        finalized.resolve({ success: false, error: 'auth_superseded' });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(onAuthenticated).not.toHaveBeenCalled();
+        expect(state.setErrorMessage).not.toHaveBeenCalled();
     });
 
     it('キャンセル後に古い completion が届いても無視する', async () => {

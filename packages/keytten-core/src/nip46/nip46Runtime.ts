@@ -11,6 +11,7 @@ import {
     NIP46_INITIAL_RELAY_COLLECTION_WINDOW_MS,
     NIP46_NOSTRCONNECT_TIMEOUT_MS,
     NIP46_RETIRED_RUNTIME_TIMEOUT_MS,
+    NIP46_SESSION_SAVE_WAIT_MS,
 } from './constants';
 import { type Nip46LogFailureReason, withTimeout, logNip46PhaseDuration } from './logging';
 import { isNoPermissionError, readNip46Permissions } from './permissions';
@@ -183,16 +184,8 @@ export class Nip46Runtime {
         storage: Storage,
         pubkeyHex: string | undefined,
         session: Nip46SessionData,
-    ): void {
-        void writeNip46Session(storage, this.storageKeys, pubkeyHex, session, this.clientKeyProtection, this.logger);
-    }
-
-    private writeSession(storage: Storage, pubkeyHex?: string): void {
-        if (!this.currentSession) {
-            return;
-        }
-
-        this.writeSessionSnapshot(storage, pubkeyHex, this.currentSession);
+    ): Promise<void> {
+        return writeNip46Session(storage, this.storageKeys, pubkeyHex, session, this.clientKeyProtection, this.logger);
     }
 
     private async closeRuntimeResources(): Promise<void> {
@@ -432,7 +425,7 @@ export class Nip46Runtime {
             }
 
             if (binding) {
-                this.writeSessionSnapshot(
+                void this.writeSessionSnapshot(
                     binding.storage,
                     binding.pubkeyHex,
                     nextSession,
@@ -1593,13 +1586,28 @@ export class Nip46Runtime {
         return this.userPubkey;
     }
 
-    saveSession(storage: Storage, pubkeyHex?: string): void {
+    saveSession(storage: Storage, pubkeyHex?: string): Promise<void> {
         this.bindSessionPersistence(storage, pubkeyHex);
 
         if (!this.currentSession) {
             this.updateCurrentSessionFromRuntime();
         }
+        if (!this.currentSession) {
+            return Promise.resolve();
+        }
 
-        this.writeSession(storage, this.persistenceBinding?.pubkeyHex);
+        const written = this.writeSessionSnapshot(storage, pubkeyHex, this.currentSession);
+        // Without a protection the session is already written.
+        if (!this.clientKeyProtection) {
+            return written;
+        }
+
+        return new Promise((resolve) => {
+            const timer = setTimeout(resolve, NIP46_SESSION_SAVE_WAIT_MS);
+            void written.then(() => {
+                clearTimeout(timer);
+                resolve();
+            });
+        });
     }
 }

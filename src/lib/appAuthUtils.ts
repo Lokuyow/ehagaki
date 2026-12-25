@@ -31,7 +31,10 @@ export interface Nip07LoginDependencies {
 }
 
 export interface Nip46LoginDependencies {
-    authenticateWithNip46: (bunkerUrl: string) => Promise<AuthResult>;
+    authenticateWithNip46: (
+        bunkerUrl: string,
+        options?: { isCurrent?: () => boolean },
+    ) => Promise<AuthResult>;
     handlePostAuth: (pubkeyHex: string) => Promise<void>;
     setLoading: (isLoading: boolean) => void;
     console: Pick<Console, 'error'>;
@@ -139,11 +142,16 @@ export async function runNip07Login(
 export async function runNip46Login(
     deps: Nip46LoginDependencies,
     bunkerUrl: string,
+    isCurrent?: () => boolean,
 ): Promise<string | undefined> {
     deps.setLoading(true);
 
     try {
-        const result = await deps.authenticateWithNip46(bunkerUrl);
+        const result = await deps.authenticateWithNip46(bunkerUrl, isCurrent ? { isCurrent } : undefined);
+        if (!result.success && result.error === AUTH_SUPERSEDED_ERROR) {
+            // The user moved on to another login; nothing was committed.
+            return undefined;
+        }
         if (!result.success) {
             deps.console.error('NIP-46認証失敗', {
                 stage: 'result',

@@ -13,6 +13,7 @@ export interface AppAuthInteractionControllerDependencies {
     ): Promise<{ success: boolean; pubkeyHex?: string; error?: string }>;
     authenticateWithNip46(
         bunkerUrl: string,
+        options?: { isCurrent?: () => boolean },
     ): Promise<{ success: boolean; pubkeyHex?: string; error?: string }>;
     cancelPendingNip46Auth(): Promise<void>;
     clearNip46RuntimeForAuthChange(params: {
@@ -32,7 +33,8 @@ export interface AppAuthInteractionControllerDependencies {
 export interface AppAuthInteractionController {
     /** `isCurrent` lets the caller drop an answer that arrives after another login started. */
     handleNip07Login(isCurrent?: () => boolean): Promise<string | undefined>;
-    handleNip46Login(bunkerUrl: string): Promise<string | undefined>;
+    /** `isCurrent` as in `handleNip07Login`. */
+    handleNip46Login(bunkerUrl: string, isCurrent?: () => boolean): Promise<string | undefined>;
 }
 
 export function createAppAuthInteractionController(
@@ -54,6 +56,7 @@ export function createAppAuthInteractionController(
 
     async function handleNip46Login(
         bunkerUrl: string,
+        isCurrent?: () => boolean,
     ): Promise<string | undefined> {
         return runNip46Login(
             {
@@ -63,6 +66,7 @@ export function createAppAuthInteractionController(
                 console: deps.logger,
             },
             bunkerUrl,
+            isCurrent,
         );
     }
 
