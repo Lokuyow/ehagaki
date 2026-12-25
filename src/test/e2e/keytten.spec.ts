@@ -188,6 +188,17 @@ test("a password filled into the nsec field does not replace the key, typing doe
     await expect(nsec).toHaveValue("abc");
 });
 
+test("a key filled into every password field stays in the nsec field", async ({ page }) => {
+    const user = createAccount();
+    await openPage(page);
+    const dialog = await openDialog(page);
+    await dialog.locator("[data-method=nsec]").click();
+    await dialog.locator("input[value=encrypted]").check();
+    for (const name of ["nsec", "new-password", "confirm-password"]) await setValue(dialog.locator(`input[name=${name}]`), user.nsec);
+    await expect(dialog.locator("input[name=nsec]")).toHaveValue(user.nsec);
+    for (const name of ["new-password", "confirm-password"]) await expect(dialog.locator(`input[name=${name}]`)).toHaveValue("");
+});
+
 test("an nsec that is not saved ends with the page", async ({ page }) => {
     const user = createAccount();
     await openPage(page);

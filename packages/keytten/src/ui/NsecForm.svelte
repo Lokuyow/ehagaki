@@ -9,7 +9,7 @@
     import { afterPaint } from "./afterPaint";
     import { focusFirst } from "./focusFirst";
     import Icon from "./Icon.svelte";
-    import { isNsecInput } from "./nsecInput";
+    import { isNsecInput, isPasswordInput } from "./nsecInput";
 
     interface Props {
         core: LoginSession;
@@ -57,9 +57,14 @@
         return password === passwordConfirm ? null : "password_mismatch";
     }
 
-    function keepNsec(event: Event): void {
-        if (nsecField.value !== nsec && !isNsecInput(nsecField.value, event)) nsecField.value = nsec;
+    /** Puts the current value back when a password manager filled in what belongs in another field. */
+    function keep(event: Event, current: string, accepts: typeof isNsecInput): void {
+        const field = event.currentTarget as HTMLInputElement;
+        if (field.value !== current && !accepts(field.value, event)) field.value = current;
     }
+    const keepNsec = (event: Event) => keep(event, nsec, isNsecInput);
+    const keepPassword = (event: Event) => keep(event, password, isPasswordInput);
+    const keepPasswordConfirm = (event: Event) => keep(event, passwordConfirm, isPasswordInput);
 
     function clear(): void {
         nsec = "";
@@ -148,11 +153,11 @@
     {#if storage === "encrypted"}
         <label class="field">
             <span>{format(messages.passwordNew, { min: NIP49_MIN_PASSWORD_LENGTH })}</span>
-            <input name="new-password" type={inputType} bind:value={password} autocomplete="new-password" readonly={busy} />
+            <input name="new-password" type={inputType} bind:value={password} oninputcapture={keepPassword} onchange={keepPassword} autocomplete="new-password" readonly={busy} />
         </label>
         <label class="field">
             <span>{messages.passwordConfirm}</span>
-            <input name="confirm-password" type={inputType} bind:value={passwordConfirm} autocomplete="new-password" readonly={busy} />
+            <input name="confirm-password" type={inputType} bind:value={passwordConfirm} oninputcapture={keepPasswordConfirm} onchange={keepPasswordConfirm} autocomplete="new-password" readonly={busy} />
         </label>
     {/if}
 

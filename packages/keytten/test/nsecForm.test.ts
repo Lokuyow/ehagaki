@@ -3,7 +3,7 @@ import type { LoginSession } from "keytten-core/loginSession";
 import { describe, expect, it, vi } from "vitest";
 import { getMessages } from "../src/i18n";
 import NsecForm from "../src/ui/NsecForm.svelte";
-import { isNsecInput } from "../src/ui/nsecInput";
+import { isNsecInput, isPasswordInput } from "../src/ui/nsecInput";
 
 const NSEC = `nsec1${"q".repeat(58)}`;
 const GENERATED = "Xk7#pV2!mQ9$tL4z";
@@ -72,6 +72,30 @@ describe("nsec form with a password manager", () => {
         expect(field("nsec").value).toBe(other);
     });
 
+    it.each([NSEC, `ncryptsec1${"q".repeat(150)}`])("fills a saved key into the nsec field only: %s", async (key) => {
+        const { container, field } = setup();
+        const fields = () => container.querySelectorAll<HTMLInputElement>("input[type=password]");
+        expect(fields()).toHaveLength(3);
+        for (const input of fields()) fill(input, key);
+        expect(field("nsec").value).toBe(key);
+        expect(field("new-password").value).toBe("");
+        expect(field("confirm-password").value).toBe("");
+
+        // A password that is already there stays.
+        for (const name of ["new-password", "confirm-password"]) fill(field(name), GENERATED);
+        for (const input of fields()) fill(input, key);
+        expect(field("new-password").value).toBe(GENERATED);
+        expect(field("confirm-password").value).toBe(GENERATED);
+    });
+
+    it("does not log in with the key as its password", async () => {
+        const { container, loginWithNsec } = setup();
+        for (const input of container.querySelectorAll<HTMLInputElement>("input[type=password]")) fill(input, NSEC);
+        container.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
+        await vi.waitFor(() => expect(container.querySelector("#error")!.textContent).toBe(getMessages("en").errorPasswordRequired));
+        expect(loginWithNsec).not.toHaveBeenCalled();
+    });
+
     it("hides the key and writes it to no attribute", () => {
         const { container, field } = setup();
         fill(field("nsec"), NSEC);
@@ -83,12 +107,13 @@ describe("nsec form with a password manager", () => {
     });
 });
 
-describe("isNsecInput", () => {
+describe("isNsecInput and isPasswordInput", () => {
     it.each(["insertText", "insertCompositionText", "insertFromPaste", "insertFromDrop", "deleteContentBackward", "historyUndo"])(
         "accepts any text the user enters: %s",
         (inputType) => {
             expect(isNsecInput("ns", { isTrusted: true, inputType })).toBe(true);
             expect(isNsecInput("", { isTrusted: true, inputType })).toBe(true);
+            expect(isPasswordInput(NSEC, { isTrusted: true, inputType })).toBe(true);
         },
     );
 
@@ -97,7 +122,11 @@ describe("isNsecInput", () => {
         ["an extension's event that looks like typing", { isTrusted: false, inputType: "insertText" }],
         ["the browser's own autofill", { isTrusted: true }],
         ["the browser's own autofill in Firefox", { isTrusted: true, inputType: "insertReplacementText" }],
-    ])("accepts only a key from %s", (_, event) => {
+    ])("tells a key from a password when they come from %s", (_, event) => {
+        expect(isPasswordInput(GENERATED, event)).toBe(true);
+        expect(isPasswordInput("", event)).toBe(true);
+        expect(isPasswordInput(NSEC, event)).toBe(false);
+        expect(isPasswordInput(` ncryptsec1${"q".repeat(20)}`, event)).toBe(false);
         expect(isNsecInput(GENERATED, event)).toBe(false);
         expect(isNsecInput("", event)).toBe(false);
         expect(isNsecInput(NSEC, event)).toBe(true);

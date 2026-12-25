@@ -9,7 +9,7 @@ import { createPasskeyUnlock } from "keytten-core/passkeyUnlock";
 import { CLIENT_NAME, NIP46_PERMISSIONS, readNostrConnectRelays, readRelays } from "./config";
 import { mountComposer, publishNote } from "./composer";
 import { createLoginClient, type LoginResult, type SecretKeyStorage } from "./loginClient";
-import { guardNsecField } from "./nsecField";
+import { guardNsecField, guardPasswordField } from "./secretFields";
 import { LOGIN_STORAGE_KEYS, NIP46_CLIENT_KEY_PROTECTION_NAMES, PASSKEY_UNLOCK_HKDF_INFO } from "./session";
 
 function element<T extends HTMLElement>(id: string): T {
@@ -132,15 +132,16 @@ function hideNostrConnect(): void {
 
 const nsecInput = element<HTMLInputElement>("nsec");
 const nsecField = guardNsecField(nsecInput);
+const passwordInput = element<HTMLInputElement>("password");
+const passwordField = guardPasswordField(passwordInput);
 
 onClick("nsec-login", async () => {
     hideNostrConnect();
     const mode = (document.querySelector<HTMLInputElement>('input[name="storage"]:checked')?.value ?? "plain") as SecretKeyStorage;
-    const passwordInput = element<HTMLInputElement>("password");
     const result = await client.loginWithNsec(nsecInput.value, mode, passwordInput.value);
     if (result.ok) {
         nsecField.clear();
-        passwordInput.value = "";
+        passwordField.clear();
     }
     report(result);
 });
