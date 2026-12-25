@@ -25,6 +25,10 @@
     import { chunkArray } from "../lib/utils/arrayUtils";
     import type { SettingsDialogProps } from "../lib/types";
     import { resolveAppAssetUrl } from "../lib/appAssetUrl";
+    import {
+        afterDialogHistoryTraversal,
+        traverseDialogHistory,
+    } from "../lib/dialogHistoryTraversal";
     import { nostrZapView } from "nostr-zap-view";
     import "nostr-zap";
     import {
@@ -79,6 +83,8 @@
         settingsCategories.find((item) => item.id === category)?.labelKey ?? "",
     );
     let categoryHistoryToken: string | null = null;
+    /** 前の戻りが終わるのを待って、まだカテゴリのエントリを積んでいないときの取り消し */
+    let cancelPendingCategoryEntry = () => {};
 
     function settingsHistoryEnabled() {
         return getAppRuntimeEnvironment().historyEnabled;
@@ -86,23 +92,28 @@
 
     function openCategory(next: SettingsCategory) {
         category = next;
+        cancelPendingCategoryEntry();
         if (!settingsHistoryEnabled() || categoryHistoryToken !== null) return;
-        const token = generateSimpleUUID();
-        history.pushState(
-            // dialogSubEntry: パネル切り替え時に次のダイアログがこのエントリを引き継げる目印
-            { settingsCategoryDepth: token, dialogSubEntry: true },
-            "",
-            window.location.href,
-        );
-        categoryHistoryToken = token;
+        // 戻りの途中で積むと、遅れて届いた popstate でカテゴリが閉じてしまう
+        cancelPendingCategoryEntry = afterDialogHistoryTraversal(() => {
+            const token = generateSimpleUUID();
+            history.pushState(
+                // dialogSubEntry: パネル切り替え時に次のダイアログがこのエントリを引き継げる目印
+                { settingsCategoryDepth: token, dialogSubEntry: true },
+                "",
+                window.location.href,
+            );
+            categoryHistoryToken = token;
+        });
     }
 
     function leaveCategoryFromUi() {
         if (category === null) return;
+        cancelPendingCategoryEntry();
         const shouldPopHistory = categoryHistoryToken !== null;
         categoryHistoryToken = null;
         category = null;
-        if (shouldPopHistory) history.back();
+        if (shouldPopHistory) traverseDialogHistory(-1);
     }
 
     function handleCategoryPopState() {
@@ -114,6 +125,7 @@
 
     // ダイアログを閉じるハンドラ
     function handleClose() {
+        cancelPendingCategoryEntry();
         const hadCategoryHistory = categoryHistoryToken !== null;
         // 別のパネルへ切り替えるときは、次のパネルがカテゴリのエントリを引き継ぐ。
         // 下に残る設定自体のエントリは、戻るで着いたときに読み飛ばす。
@@ -126,7 +138,7 @@
         show = false;
         onClose?.();
         if (hadCategoryHistory && !handoff && settingsHistoryEnabled()) {
-            history.go(-2);
+            traverseDialogHistory(-2);
         }
     }
 
@@ -145,9 +157,10 @@
 
     onDestroy(() => {
         window.removeEventListener("popstate", handleCategoryPopState);
+        cancelPendingCategoryEntry();
         if (categoryHistoryToken !== null && settingsHistoryEnabled()) {
             categoryHistoryToken = null;
-            history.go(-2);
+            traverseDialogHistory(-2);
         }
     });
 
@@ -192,6 +205,7 @@
     // showがtrueのたびにリレーリストを再取得、nostr-zap-view初期化
     $effect(() => {
         if (!show) {
+            cancelPendingCategoryEntry();
             categoryHistoryToken = null;
             category = null;
             return;

@@ -9,6 +9,7 @@
         pauseFullscreenVideoContent,
     } from "../lib/utils/fullscreenViewerUtils";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
+    import { traverseDialogHistory } from "../lib/dialogHistoryTraversal";
     import { getActiveElement } from "../lib/utils/appDomUtils";
 
     interface Props {
@@ -105,7 +106,7 @@
         }
 
         if (shouldPopHistory && appRuntimeEnvironment.historyEnabled) {
-            history.back();
+            traverseDialogHistory(-1);
         }
 
         closeMode = null;

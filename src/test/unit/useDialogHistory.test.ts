@@ -25,8 +25,21 @@ async function goBackAndWaitForPopState(): Promise<void> {
     await popped;
 }
 
+function nextPopState(): Promise<void> {
+    return new Promise((resolve) => {
+        window.addEventListener("popstate", () => resolve(), { once: true });
+    });
+}
+
+/** 遅れて届く popstate が残っていれば、ここで届く */
+async function settleHistory(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
 describe("useDialogHistory", () => {
-    beforeEach(() => {
+    beforeEach(async () => {
+        // 前のテストの後片付けで始まった戻りを、次のテストに持ち込まない
+        await settleHistory();
         history.replaceState({ testBase: true }, "", window.location.href);
         resetDialogHistoryHandoffForTest();
     });
@@ -95,12 +108,15 @@ describe("useDialogHistory", () => {
         const firstModalId = history.state?.modalId;
         const lengthAfterOpen = history.length;
         const back = vi.spyOn(history, "back");
+        const go = vi.spyOn(history, "go");
 
         await fireEvent.click(screen.getByRole("button", { name: "switch-b" }));
         await waitFor(() => expect(screen.getByTestId("panel").textContent).toBe("b"));
 
         expect(back).not.toHaveBeenCalled();
+        expect(go).not.toHaveBeenCalled();
         back.mockRestore();
+        go.mockRestore();
         expect(history.length).toBe(lengthAfterOpen);
         expect(typeof history.state?.modalId).toBe("string");
         expect(history.state?.modalId).not.toBe(firstModalId);
@@ -134,17 +150,6 @@ describe("useDialogHistory", () => {
     });
 
     describe("閉じた直後（履歴の戻りが届く前）に開く", () => {
-        function nextPopState(): Promise<void> {
-            return new Promise((resolve) => {
-                window.addEventListener("popstate", () => resolve(), { once: true });
-            });
-        }
-
-        /** 遅れて届く popstate がほかに残っていれば、ここで届く */
-        async function settleHistory(): Promise<void> {
-            await new Promise((resolve) => setTimeout(resolve, 50));
-        }
-
         it("同じダイアログを開き直しても閉じず、戻る1回で閉じて元のstateへ戻る", async () => {
             const onHistoryClose = vi.fn();
             await openHarness(onHistoryClose);
@@ -181,6 +186,22 @@ describe("useDialogHistory", () => {
 
             await goBackAndWaitForPopState();
             await waitFor(() => expect(screen.queryByTestId("panel")).toBeNull());
+            expect(history.state?.testBase).toBe(true);
+        });
+
+        it("戻りが届く前にまた閉じたら、履歴を余分に戻さない", async () => {
+            await openHarness(vi.fn());
+            const go = vi.spyOn(history, "go");
+            const returned = nextPopState();
+            await fireEvent.click(screen.getByRole("button", { name: "close" }));
+            await fireEvent.click(screen.getByRole("button", { name: "open" }));
+            await fireEvent.click(screen.getByRole("button", { name: "close" }));
+            await returned;
+            await settleHistory();
+
+            expect(go).toHaveBeenCalledOnce();
+            go.mockRestore();
+            expect(screen.getByTestId("open-state").textContent).toBe("closed");
             expect(history.state?.testBase).toBe(true);
         });
     });
