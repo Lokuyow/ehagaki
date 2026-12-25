@@ -1,53 +1,91 @@
 <svelte:options css="injected" />
 
 <script lang="ts">
+    import { onDestroy, onMount } from "svelte";
     import { npubEncode } from "nostr-tools/nip19";
+    import type { LoginAccount, LoginSession } from "keytten-core/loginSession";
     import type { KeyttenMethod } from "../createKeytten";
     import type { KeyttenLocale, Messages } from "../i18n";
     import type { KeyttenProfile } from "../profile";
+    import AccountList from "./AccountList.svelte";
     import { copyText } from "./copyText";
     import DialogShell from "./DialogShell.svelte";
+    import type { LockedAccount } from "./dialogTypes";
     import { focusFirst } from "./focusFirst";
     import Icon from "./Icon.svelte";
-    import LogoutConfirm from "./LogoutConfirm.svelte";
     import Picture from "./Picture.svelte";
+    import RemovalConfirm from "./RemovalConfirm.svelte";
     import { shortNpub } from "./shortNpub";
+    import UnlockForm from "./UnlockForm.svelte";
 
     interface Props {
         messages: Messages;
         locale: KeyttenLocale;
+        core: LoginSession;
+        /** Whether other accounts stay on this device, to switch to. */
+        multipleAccounts: boolean;
         method: KeyttenMethod;
+        /** Who is signed in. When that changes, the screen goes away. */
         pubkey: string;
         profile: Promise<KeyttenProfile>;
-        /** Whether a logout removes a secret key, which only its owner can bring back. */
-        losesKey: boolean;
-        onLogout: () => void;
+        loadProfile: (pubkey: string) => Promise<KeyttenProfile>;
+        onRemove: (pubkey: string) => void;
         onUseAnotherAccount: () => void;
         onClose: () => void;
     }
 
-    let { messages, locale, method, pubkey, profile, losesKey, onLogout, onUseAnotherAccount, onClose }: Props = $props();
+    let {
+        messages, locale, core, multipleAccounts, method, pubkey, profile, loadProfile,
+        onRemove, onUseAnotherAccount, onClose,
+    }: Props = $props();
 
-    let confirming = $state(false);
-    /** Came back from the question about the key: its button gets the focus again. */
-    let asked = $state(false);
+    let accounts = $state.raw<readonly LoginAccount[]>([]);
+    /** The account whose logout is asked about: its secret key goes with it. */
+    let removing = $state<string | null>(null);
+    /** The account to switch to, whose key waits for an unlock. */
+    let locked = $state.raw<LockedAccount | null>(null);
+    /** The button that gets the focus when the account is shown again. */
+    let focused = $state<string | null>(null);
     let copied = $state(false);
     let copyFailed = $state(false);
     let npub = $derived(npubEncode(pubkey));
+    let others = $derived(multipleAccounts ? accounts.filter((account) => account.pubkey !== pubkey) : []);
+    /** Its key is in memory only, so leaving the account ends its login. */
+    let endsWhenLeft = $derived(multipleAccounts && accounts.some((account) => account.pubkey === pubkey && !account.kept));
+    let title = $derived(removing ? messages.logout : locked ? messages.unlockTitle : messages.accountTitle);
+
+    onMount(() => core.accounts.subscribe((next) => { accounts = next; }));
+    // Closed while a key waited: the switch is given up.
+    onDestroy(() => { if (locked && core.session.value.pubkey === pubkey) core.cancelLogin(); });
 
     async function copy(): Promise<void> {
         copied = await copyText(npub);
         copyFailed = !copied;
     }
 
-    function logout(): void {
-        if (losesKey) confirming = true;
-        else onLogout();
+    /** Asks first when a secret key goes, which only its owner can bring back. */
+    function remove(account: { pubkey: string; method: KeyttenMethod }): void {
+        focused = null;
+        if (account.method === "nsec") removing = account.pubkey;
+        else confirmRemoval(account.pubkey);
     }
 
-    function goBack(): void {
-        asked = true;
-        confirming = false;
+    function confirmRemoval(removed: string): void {
+        removing = null;
+        // The pressed button is gone with its account.
+        focused = "switch";
+        onRemove(removed);
+    }
+
+    function keep(): void {
+        focused = removing;
+        removing = null;
+    }
+
+    function giveUpSwitch(): void {
+        core.cancelLogin();
+        focused = "switch";
+        locked = null;
     }
 </script>
 
@@ -67,22 +105,34 @@
     </div>
 {/snippet}
 
-<DialogShell open {locale} onCancel={onClose} onBackdropClick={onClose}>
+<DialogShell open {locale} onCancel={onClose} onBackdropClick={locked ? undefined : onClose}>
     <header>
-        <h1 id="title">{confirming ? messages.logout : messages.accountTitle}</h1>
+        {#if locked}
+            <button class="icon-button" type="button" aria-label={messages.back} onclick={giveUpSwitch}>
+                <Icon name="back" />
+            </button>
+        {/if}
+        <h1 id="title">{title}</h1>
         <button class="icon-button" type="button" aria-label={messages.close} onclick={onClose}>
             <Icon name="close" />
         </button>
     </header>
 
-    {#if confirming}
-        <LogoutConfirm {messages} {onLogout} onBack={goBack} />
+    {#if removing}
+        {@const removed = removing}
+        <RemovalConfirm {messages} pubkey={removed} reason="logout" onConfirm={() => confirmRemoval(removed)} onBack={keep} />
+    {:else if locked}
+        <!-- An unlock changes the session, which closes this screen. -->
+        <UnlockForm {core} {messages} {locked} onFinish={() => {}} />
     {:else}
         {#await profile}
             {@render account({})}
         {:then found}
             {@render account(found)}
         {/await}
+        {#if endsWhenLeft}
+            <p class="soft">{messages.unsavedKeyNotice}</p>
+        {/if}
         {#if copyFailed}
             <label class="field">
                 <span>{messages.copyByHand}</span>
@@ -97,15 +147,31 @@
                 </button>
             </li>
             <li>
-                <button type="button" data-switch onclick={onUseAnotherAccount}>
-                    <Icon name="switch" />
-                    <span>{messages.useAnotherAccount}</span>
-                </button>
-            </li>
-            <li>
-                <button type="button" data-logout onclick={logout} {@attach asked && focusFirst}>
+                <button type="button" data-logout onclick={() => remove({ pubkey, method })} {@attach focused === pubkey && focusFirst}>
                     <Icon name="logout" />
                     <span>{messages.logout}</span>
+                </button>
+            </li>
+        </ul>
+        {#if others.length > 0}
+            <h2>{messages.otherAccounts}</h2>
+            <AccountList
+                {core}
+                {messages}
+                label={messages.otherAccounts}
+                accounts={others}
+                {loadProfile}
+                {focused}
+                onLocked={(waiting) => { locked = waiting; }}
+                onSwitched={() => {}}
+                onRemove={remove}
+            />
+        {/if}
+        <ul class="options">
+            <li>
+                <button type="button" data-switch onclick={onUseAnotherAccount} {@attach focused === "switch" && focusFirst}>
+                    <Icon name={multipleAccounts ? "add" : "switch"} />
+                    <span>{multipleAccounts ? messages.addAccount : messages.useAnotherAccount}</span>
                 </button>
             </li>
         </ul>
@@ -135,10 +201,15 @@
         min-width: 0;
     }
 
-    p {
+    .names p {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    h2 {
+        margin: 0 0 -8px;
+        font-size: 0.875rem;
     }
 
     .name {

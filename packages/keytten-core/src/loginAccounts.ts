@@ -93,6 +93,11 @@ export function createStorageLoginAccountRecord(options: StorageLoginAccountReco
     }
 
     function writeList(accounts: SavedLoginSession[]): void {
+        // Nothing stays behind when the last account goes.
+        if (accounts.length === 0) {
+            storage.removeItem(accountsKey);
+            return;
+        }
         storage.setItem(accountsKey, JSON.stringify({
             version: 1,
             accounts: accounts.map(({ method, pubkey }) => ({ method, pubkey })),

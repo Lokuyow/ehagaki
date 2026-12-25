@@ -16,6 +16,8 @@ const keytten = createKeytten({
     locale: (query.get("locale") as KeyttenLocale | null) ?? undefined,
     theme: (query.get("theme") as KeyttenTheme | null) ?? undefined,
     allowPlainStorage: query.has("plain"),
+    // `?single` is one account at a time.
+    multipleAccounts: !query.has("single"),
     windowNostr: query.has("window-nostr"),
     permissions: ["sign_event:1"],
     // `?button` or `?button=top-left`

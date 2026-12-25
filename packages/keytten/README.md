@@ -57,6 +57,7 @@ Always name an exact version, since this script handles secret keys. You can als
 
 - Attribute names are the [options](#options) below in kebab case, such as `data-app-name`, `data-storage-prefix` and `data-window-nostr`. `getProfile` and `logger` cannot be given this way.
 - Separate the items of `methods`, `permissions` and `relays` with commas or spaces. `windowNostr` and `allowPlainStorage` are on when their attribute is present. `accountButton` takes the attribute alone or a place, as in `data-account-button="top-left"`.
+- For one account at a time, write `data-multiple-accounts="false"`.
 - Without `data-app-name`, the page's title is used.
 - Put the tag before any script that uses `window.keytten` or `window.nostr`, without `async` or `type="module"`.
 - The file is about 118 KB with gzip. If you have a bundler, `import` makes the first load lighter, because the dialog and some methods are loaded when they are used.
@@ -67,15 +68,43 @@ Always name an exact version, since this script handles secret keys. You can als
 | --- | --- |
 | `restore()` | Brings back the last login. Later calls give the first result. `{ status: "locked" }` means a saved key waits to be unlocked; `open()` then shows the unlock screen |
 | `open()` | Shows the login or unlock screen and gives the result. Closing it gives `{ ok: false, error: "cancelled" }`. While it is open, further calls give the same promise |
-| `openAccount()` | Shows the account screen: who is logged in, logout, and login with another account. When logged out or locked, it shows the same screen as `open()`. Resolves when the screen closes |
+| `openAccount()` | Shows the account screen: who is logged in, logout, and [other accounts](#several-accounts) to switch to or add. When logged out or locked, it shows the same screen as `open()`. Resolves when the screen closes |
+| `accounts` | The accounts on this device, as `value` and `subscribe`. From 0.3.0 ([below](#several-accounts)) |
+| `switchAccount(pubkey)` | Switches to one of `accounts` and gives a result like that of `open()`. Shows the unlock screen when the key is locked. From 0.3.0 |
+| `removeAccount(pubkey)` | Logs one of `accounts` out and removes its saved key, without asking. From 0.3.0 |
 | `close()` | Closes the dialog and gives up a login in progress |
 | `getPublicKey()`, `signEvent(event)` | Wait for the last login to come back, then answer. They reject with `not_logged_in` when nobody is logged in |
 | `nip44.encrypt(pubkey, text)`, `nip44.decrypt(pubkey, payload)` | Encrypt and decrypt with NIP-44 ([below](#encryption)) |
-| `logout()` | Logs out and removes the key saved on this device |
+| `logout()` | Logs the current account out and removes its key saved on this device. No other account takes its place |
 | `destroy()` | Closes the dialog and stops using the page. The saved login stays |
 | `session`, `core` | The current session, and the session layer of `keytten-core` |
 
 Your page draws its own login state and the buttons that call `open()` and `openAccount()`. keytten can also show a button that opens the account screen.
+
+### Several accounts
+
+From 0.3.0, every account the user logs in with stays on the device until its logout. The account screen switches between them, adds one and logs them out one by one, and the login dialog lists them while logged out. Your page has nothing to prepare.
+
+To show a list of your own:
+
+```ts
+keytten.accounts.subscribe((accounts) => {
+  // An array of { pubkey, method, current, kept }.
+});
+
+const result = await keytten.switchAccount(pubkey);
+if (!result.ok && result.error === "identity_mismatch") {
+  // The extension or Nosskey has another account chosen.
+}
+```
+
+- Until a switch succeeds, the current account stays logged in. Giving it up changes nothing.
+- A key protected by a password or passkey is unlocked again on each switch, so that the keys of accounts not in use are not kept unlocked.
+- An extension and Nosskey only work with the account chosen there. If it is another one, the switch fails and the dialog says how to choose it.
+- An account whose key is not saved (`kept: false`) is logged out by a switch. The account screen says so first.
+- Each tab has its own current account, so a switch in another tab changes nothing here. An account logged out in another tab is logged out here too.
+- A login saved by 0.2.0 or earlier is in the list from the start.
+- `multipleAccounts: false` is one account at a time, as before. If you change to it later, the keys of the other accounts stay on the device and no screen shows them. Remove them with `removeAccount()` first.
 
 ### Encryption
 
@@ -119,7 +148,7 @@ createKeytten({
 });
 ```
 
-It is called each time the account screen opens and when the button's account changes. The npub is shown while it waits, when it fails and when it gives `null`. A profile found for the screen also reaches the button. If you are still fetching the profile, return a promise that waits for it, not `null`. Pictures must be `https:`, `data:image/` or `blob:`.
+It is called for each account shown, each time a screen opens, and when the button's account changes. The npub is shown while it waits, when it fails and when it gives `null`. A profile found for the screen also reaches the button. If you are still fetching the profile, return a promise that waits for it, not `null`. Pictures must be `https:`, `data:image/` or `blob:`.
 
 ## Options
 
@@ -127,6 +156,7 @@ It is called each time the account screen opens and when the button's account ch
 | --- | --- | --- |
 | `appName` | (required) | The name shown in the dialog and in the passkey manager |
 | `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | The methods to offer, in order: browser extension, Nosskey, remote signer, secret key |
+| `multipleAccounts` | `true` | `false` is one account at a time. From 0.3.0 ([see above](#several-accounts)) |
 | `permissions` | none | What to ask a remote signer for in advance, such as `["sign_event:1", "nip44_encrypt"]`. Reading the public key is always asked for. The signer app asks the user about anything else as it comes |
 | `relays` | a few public relays | The relays to meet a remote signer on (`wss://`) |
 | `storagePrefix` | `"keytten:"` | What the names of saved data start with. Give each client its own when several share an origin. **Changing it later loses the saved logins** |
@@ -142,8 +172,9 @@ It is called each time the account screen opens and when the button's account ch
 
 - The user chooses how a key is saved. The first choice is a passkey where passkeys work, and a password (NIP-49) otherwise.
 - Without that passkey or password, the saved key cannot be recovered. The dialog tells people to keep a copy of their nsec.
-- One account is saved at a time. Logging in another way or with another account removes the key saved before; the list of methods says so first.
-- Logging out removes the saved key too. The account and unlock screens ask before they remove it; `logout()` does not.
+- From 0.3.0, a key is saved for each account. Logging in to the same account another way removes its saved key, so the dialog asks first (a login started through `core` does not ask). With `multipleAccounts: false`, and up to 0.2.0, logging in with another account removes the key too; the list of methods says so first.
+- The list of accounts holds only their methods and public keys. Other scripts of the same origin can read from it which public keys are logged in.
+- Logging out removes the account's saved key too. The account and unlock screens ask before they remove it; `logout()` does not.
 - An encrypted key (ncryptsec) cannot be entered.
 - During an nsec login the key is in the page's memory. It is not protected from other scripts in the same page.
 

@@ -415,7 +415,7 @@ async function loginWithPassword(page: Page, dialog: Locator, nsec: string) {
     await dialog.locator("button.primary").click();
 }
 
-test("the account screen switches the account and logs out @android-chrome", async ({ page }) => {
+test("the account screen adds an account, switches back and logs out one by one @android-chrome", async ({ page }) => {
     const [first, second] = [createAccount(), createAccount()];
     await openPage(page, "?name=Kitten&picture=https://picture.keytten.test/missing.png");
     // Signed out, it is the login dialog.
@@ -431,7 +431,7 @@ test("the account screen switches the account and logs out @android-chrome", asy
     await expect(dialog.locator("img")).toHaveCount(0);
     await dialog.locator("[data-switch]").click();
     await expect(dialog.locator("[data-method=nsec]")).toBeVisible();
-    await expect(dialog).toContainText("この端末に保存した秘密鍵は消えます");
+    await expect(dialog).not.toContainText("この端末に保存した秘密鍵は消えます");
     await dialog.locator("header button").last().click();
     await expectSignedIn(page, first.pubkey, "nsec");
 
@@ -439,7 +439,25 @@ test("the account screen switches the account and logs out @android-chrome", asy
     await dialog.locator("[data-switch]").click();
     await loginWithPassword(page, dialog, second.nsec);
     await expectSignedIn(page, second.pubkey, "nsec");
-    expect((await savedKeys(page)).filter((key) => key.includes(first.pubkey))).toEqual([]);
+    expect((await savedKeys(page)).filter((key) => key.includes(first.pubkey))).not.toEqual([]);
+
+    // Back to the first one, with its password.
+    await page.locator("#account").click();
+    await dialog.locator(`[data-account="${first.pubkey}"]`).click();
+    await setValue(dialog.locator("input[name=password]"), PASSWORD);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, first.pubkey, "nsec");
+
+    // The other one goes alone.
+    await page.locator("#account").click();
+    await dialog.locator(`[data-remove="${second.pubkey}"]`).click();
+    await dialog.locator("[data-logout]").click();
+    await expect(dialog.locator("[data-account]")).toHaveCount(0);
+    await expect(dialog.locator("[data-switch]")).toBeFocused();
+    expect((await savedKeys(page)).filter((key) => key.includes(second.pubkey))).toEqual([]);
+    expect((await savedKeys(page)).filter((key) => key.includes(first.pubkey))).not.toEqual([]);
+    await page.keyboard.press("Escape");
+    await expectSignedIn(page, first.pubkey, "nsec");
 
     // A logout asks first, because the key goes with it.
     await page.locator("#account").click();

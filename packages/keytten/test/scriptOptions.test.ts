@@ -4,7 +4,7 @@ import { readScriptOptions } from "../src/scriptOptions";
 describe("readScriptOptions", () => {
     it("leaves everything at its default without attributes", () => {
         const options = readScriptOptions({}, "Page title");
-        expect(options).toMatchObject({ appName: "Page title", windowNostr: false, allowPlainStorage: false });
+        expect(options).toMatchObject({ appName: "Page title", windowNostr: false, allowPlainStorage: false, multipleAccounts: true });
         for (const name of ["methods", "storagePrefix", "permissions", "relays", "locale", "theme"] as const) {
             expect(options[name]).toBeUndefined();
         }
@@ -23,6 +23,10 @@ describe("readScriptOptions", () => {
     it.each([["", true], ["true", true], ["false", false]])("reads the flag %j as %s", (value, expected) => {
         expect(readScriptOptions({ windowNostr: value, allowPlainStorage: value }, "x"))
             .toMatchObject({ windowNostr: expected, allowPlainStorage: expected });
+    });
+
+    it.each([[undefined, true], ["", true], ["true", true], ["false", false]])("reads data-multiple-accounts=%j as %s", (value, expected) => {
+        expect(readScriptOptions({ multipleAccounts: value }, "x").multipleAccounts).toBe(expected);
     });
 
     it.each([

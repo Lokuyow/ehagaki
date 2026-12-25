@@ -11,8 +11,16 @@ export const ja = {
     accountTitle: "アカウント",
     copyNpub: "npub をコピー",
     useAnotherAccount: "別のアカウントでログイン",
+    addAccount: "アカウントを追加",
+    savedAccounts: "この端末のアカウント",
+    otherAccounts: "この端末のほかのアカウント",
+    unsavedKeyNotice: "秘密鍵を保存していないので、別のアカウントに切り替えるとログアウトになります",
     logout: "ログアウト",
     logoutKeyNotice: "ログアウトすると、秘密鍵はこの端末から消えます。もう一度ログインするには nsec が必要です。先に控えがあるか確認してください",
+
+    replaceKeyTitle: "保存した秘密鍵が消えます",
+    replaceKeyNotice: "このアカウントは、秘密鍵をこの端末に保存しています。ログインの方法を変えると、保存した秘密鍵は消えます。先に nsec の控えがあるか確認してください",
+    replaceKey: "秘密鍵を消してログイン",
 
     nip07Title: "ブラウザー拡張機能",
     nip07Missing: "対応する拡張機能が見つかりません",
@@ -65,6 +73,9 @@ export const ja = {
 
     errorUnknown: "ログインできませんでした。もう一度試してください",
     errorNip07: "拡張機能でログインできませんでした。拡張機能でアカウントと許可の設定を確認してください",
+    errorSwitchNip07: "拡張機能で別のアカウントが選ばれています。拡張機能でこのアカウントに切り替えてから、もう一度選んでください",
+    errorSwitchNosskey: "Nosskey で別のアカウントが選ばれています。nosskey.app でこのアカウントに切り替えてから、もう一度選んでください",
+    errorSwitchMissing: "このアカウントの情報が見つかりません。もう一度ログインしてください",
     errorNsecRequired: "秘密鍵を入力してください",
     errorNsecInvalid: "秘密鍵の形が正しくありません。nsec1 から始まる 63 文字を確認してください",
     errorNcryptsec: "ncryptsec（暗号化した秘密鍵）でのログインにはまだ対応していません。nsec を入力してください",
