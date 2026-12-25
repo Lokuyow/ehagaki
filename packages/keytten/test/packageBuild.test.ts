@@ -131,6 +131,13 @@ describe("publishable build", () => {
         expect(messages).toEqual([]);
     }, 60_000);
 
+    it("has the version from package.json, and nothing else of it", () => {
+        const source = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf8"));
+        for (const file of ["index.js", ...files(outDir, ".js").filter((name) => name.startsWith("chunks/")), "keytten.min.js"]) {
+            expect(readFileSync(join(outDir, file), "utf8"), file).not.toContain(source.description);
+        }
+    });
+
     it("reads the same in a page of any encoding, and names its license", () => {
         const code = readFileSync(join(outDir, "keytten.min.js"));
         expect(code.every((byte) => byte < 0x80)).toBe(true);
@@ -168,6 +175,7 @@ describe("publishable build", () => {
             }, 10_000);
             expect(buttons.map((button) => button.dataset.method)).toEqual(["nip46", "nsec"]);
             expect(buttons[1].textContent).toContain("Secret key");
+            expect(buttons[1].getRootNode().textContent).toContain(`keytten ${manifest().version}`);
             keytten.close();
             await expect(opened).resolves.toEqual({ ok: false, error: "cancelled" });
             keytten.destroy();

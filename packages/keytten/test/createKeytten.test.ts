@@ -3,6 +3,7 @@ import type { LoginResult } from "keytten-core/loginSession";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip44, verifyEvent, type EventTemplate } from "nostr-tools";
 import { npubEncode, nsecEncode } from "nostr-tools/nip19";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { version } from "../package.json";
 import { createKeytten, type Keytten, type KeyttenOptions } from "../src";
 
 const PASSWORD = "correct horse battery";
@@ -462,6 +463,47 @@ describe("createKeytten", () => {
         await opened;
         expect(hosts()).toHaveLength(0);
         await expect(keytten.getPublicKey()).resolves.toBe(user.pubkey);
+    });
+
+    it("names its version on the list of methods and on the account, and on no other screen", async () => {
+        const shown = () => hosts()[0]!.shadowRoot!.textContent!.split(`keytten ${version}`).length - 1;
+        const keytten = create({ methods: ["nip46", "nsec"] });
+        void keytten.open();
+        const back = async () => (await find("header button")).click();
+        for (const [open, screen] of [
+            ["[data-method=nsec]", "input[name=nsec]"],
+            ["[data-method=nip46]", "[data-way=bunker]"],
+            ["[data-create]", "[data-new-key]"],
+        ]) {
+            const button = await find(open!);
+            expect(shown(), open).toBe(1);
+            button.click();
+            await find(screen!);
+            expect(shown(), screen).toBe(0);
+            if (screen !== "[data-new-key]") await back();
+        }
+        keytten.close();
+
+        await keytten.core.loginWithNsec(account().nsec, "encrypted", PASSWORD);
+        void keytten.openAccount();
+        (await find("[data-logout]:not(.danger)")).click();
+        await find(".danger[data-logout]");
+        expect(shown()).toBe(0);
+        keytten.close();
+        await vi.waitFor(() => expect(hosts()).toHaveLength(0));
+
+        void keytten.openAccount();
+        await find("[data-switch]");
+        expect(shown()).toBe(1);
+        keytten.close();
+
+        // The key waits for its password after a reload.
+        const reloaded = create({ methods: ["nip46", "nsec"] });
+        await reloaded.restore();
+        void reloaded.open();
+        await find("input[name=password]");
+        expect(shown()).toBe(0);
+        reloaded.close();
     });
 
     it("shows the npub when the page's lookup fails", async () => {

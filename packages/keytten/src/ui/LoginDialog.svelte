@@ -16,6 +16,7 @@
     import RemovalConfirm from "./RemovalConfirm.svelte";
     import RemoteSigner from "./RemoteSigner.svelte";
     import UnlockForm from "./UnlockForm.svelte";
+    import Version from "./Version.svelte";
 
     let {
         methods, messages, locale, allowPlainStorage,
@@ -256,6 +257,7 @@
                     <button class="link" type="button" data-create disabled={running !== null} onclick={create}>{messages.createAccount}</button>
                 </div>
             {/if}
+            <Version />
         {:else if view === "create" && newKey}
             <CreateAccount {messages} nsec={newKey} onNext={() => { view = "save"; }} />
         {:else if view === "save" && newKey}

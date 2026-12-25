@@ -17,6 +17,7 @@
     import RemovalConfirm from "./RemovalConfirm.svelte";
     import { shortNpub } from "./shortNpub";
     import UnlockForm from "./UnlockForm.svelte";
+    import Version from "./Version.svelte";
 
     interface Props {
         messages: Messages;
@@ -175,6 +176,7 @@
                 </button>
             </li>
         </ul>
+        <Version />
     {/if}
 </DialogShell>
 
