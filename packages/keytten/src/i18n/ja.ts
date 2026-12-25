@@ -41,7 +41,10 @@ export const ja = {
     nosskeyQueued: "ほかにも確認待ちがあります",
 
     clearSecret: "入力した秘密鍵を消す",
-    showSecret: "入力した文字を表示",
+    showSecret: "入力した秘密鍵を表示",
+    clearPassword: "入力したパスワードを消す",
+    clearPasswordConfirm: "確認のパスワードを消す",
+    showPassword: "入力したパスワードを表示",
     storageLabel: "この端末への保存",
     storagePasskey: "パスキーで保護",
     storagePasskeyHint: "パスキーを失うと取り戻せません。nsec を別に控えてください。",

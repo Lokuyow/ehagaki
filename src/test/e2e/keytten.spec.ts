@@ -199,6 +199,28 @@ test("a key filled into every password field stays in the nsec field", async ({ 
     for (const name of ["new-password", "confirm-password"]) await expect(dialog.locator(`input[name=${name}]`)).toHaveValue("");
 });
 
+test("the buttons of the password fields show and clear the passwords, not the key", async ({ page }) => {
+    const user = createAccount();
+    await openPage(page);
+    const dialog = await openDialog(page);
+    await dialog.locator("[data-method=nsec]").click();
+    await dialog.locator("input[value=encrypted]").check();
+    const input = (name: string) => dialog.locator(`input[name=${name}]`);
+    await setValue(input("nsec"), user.nsec);
+    for (const name of ["new-password", "confirm-password"]) await setValue(input(name), PASSWORD);
+
+    const password = dialog.locator(".secret", { has: page.locator("input[name=new-password]") });
+    await password.locator("[aria-pressed]").click();
+    for (const name of ["new-password", "confirm-password"]) await expect(input(name)).toHaveAttribute("type", "text");
+    await expect(input("nsec")).toHaveAttribute("type", "password");
+
+    await password.locator(".clear").click();
+    await expect(input("new-password")).toHaveValue("");
+    await expect(input("new-password")).toBeFocused();
+    await expect(input("confirm-password")).toHaveValue(PASSWORD);
+    await expect(input("nsec")).toHaveValue(user.nsec);
+});
+
 test("an nsec that is not saved ends with the page", async ({ page }) => {
     const user = createAccount();
     await openPage(page);

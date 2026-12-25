@@ -43,7 +43,10 @@ export const en: Messages = {
     nosskeyQueued: "More requests are waiting",
 
     clearSecret: "Clear the secret key",
-    showSecret: "Show what you typed",
+    showSecret: "Show the secret key",
+    clearPassword: "Clear the password",
+    clearPasswordConfirm: "Clear the repeated password",
+    showPassword: "Show the password",
     storageLabel: "Saving on this device",
     storagePasskey: "Protect with a passkey",
     storagePasskeyHint: "The key cannot be recovered without the passkey. Keep a copy of your nsec.",

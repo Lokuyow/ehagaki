@@ -107,6 +107,64 @@ describe("nsec form with a password manager", () => {
     });
 });
 
+describe("buttons of the secret fields", () => {
+    const messages = getMessages("en");
+    const buttons = (container: HTMLElement, label: string) =>
+        [...container.querySelectorAll<HTMLButtonElement>("button")].filter((button) => button.getAttribute("aria-label") === label);
+
+    it("shows the passwords without the key, and the key without the passwords", async () => {
+        const { container, field } = setup();
+        const types = () => ["nsec", "new-password", "confirm-password"].map((name) => field(name).type);
+        const [first, second] = buttons(container, messages.showPassword);
+        first.click();
+        await vi.waitFor(() => expect(types()).toEqual(["password", "text", "text"]));
+        expect(second.getAttribute("aria-pressed")).toBe("true");
+        second.click();
+        await vi.waitFor(() => expect(types()).toEqual(["password", "password", "password"]));
+        buttons(container, messages.showSecret)[0].click();
+        await vi.waitFor(() => expect(types()).toEqual(["text", "password", "password"]));
+    });
+
+    it.each([
+        ["new-password", messages.clearPassword, ["", GENERATED]],
+        ["confirm-password", messages.clearPasswordConfirm, [GENERATED, ""]],
+    ])("clears only its own field: %s", async (name, label, left) => {
+        const { container, field } = setup();
+        fill(field("nsec"), NSEC);
+        expect(buttons(container, label)).toHaveLength(0);
+        for (const password of ["new-password", "confirm-password"]) fill(field(password), GENERATED);
+        await vi.waitFor(() => expect(buttons(container, label)).toHaveLength(1));
+        buttons(container, label)[0].click();
+        await vi.waitFor(() => expect(field(name).value).toBe(""));
+        expect(["new-password", "confirm-password"].map((password) => field(password).value)).toEqual(left);
+        expect(field("nsec").value).toBe(NSEC);
+        expect(document.activeElement).toBe(field(name));
+        expect(buttons(container, label)).toHaveLength(0);
+
+        // A filled-in key does not bring it back either.
+        fill(field(name), NSEC);
+        expect(field(name).value).toBe("");
+    });
+
+    it("keeps a filled key out of the passwords while they are shown", async () => {
+        const { container, field } = setup();
+        buttons(container, messages.showPassword)[0].click();
+        await vi.waitFor(() => expect(field("new-password").type).toBe("text"));
+        for (const name of ["new-password", "confirm-password"]) {
+            fill(field(name), GENERATED);
+            fill(field(name), NSEC);
+            expect(field(name).value).toBe(GENERATED);
+        }
+    });
+
+    it("names each password field by its label alone", () => {
+        const { container, field } = setup();
+        expect(field("new-password").labels![0].textContent).toBe("Password (8 characters or more)");
+        expect(field("confirm-password").labels![0].textContent).toBe(messages.passwordConfirm);
+        expect(container.querySelectorAll("label button")).toHaveLength(0);
+    });
+});
+
 describe("isNsecInput and isPasswordInput", () => {
     it.each(["insertText", "insertCompositionText", "insertFromPaste", "insertFromDrop", "deleteContentBackward", "historyUndo"])(
         "accepts any text the user enters: %s",
