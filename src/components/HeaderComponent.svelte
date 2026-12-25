@@ -172,9 +172,8 @@
                     </defs>
                     <use href={`#${mascotId}-art`} class="mascot-progress-base"
                         style={`opacity:${deliveryProgress && !deliveryProgress.fading ? MASCOT_PENDING_OPACITY : 1};transition-duration:${deliveryProgress?.fading ? deliveryProgress.fadeMs : 150}ms`} />
-                    {#if deliveryProgress}
-                        <use href={`#${mascotId}-art`} clip-path={`url(#${mascotId}-progress)`} />
-                    {/if}
+                    <!-- 送信中以外は全部切り抜かれて見えない。話している途中に足すと、そこからまばたきし直してしまうため常に置く -->
+                    <use href={`#${mascotId}-art`} clip-path={`url(#${mascotId}-progress)`} />
                 </svg>
                 {#if postmarkDate}
                     {#key postmarkDate}
@@ -332,24 +331,24 @@
         100% { transform: scale(1) rotate(0); }
     }
     /* 目は、話し始めたときとポインターを重ねたときだけまばたきする（待機中に動かし続けない） */
-    .mascot-eye { transform-box: fill-box; transform-origin: center; }
-    .mascot-speaking .mascot-eye { animation: mascot-blink 700ms ease-in-out; }
-    @keyframes mascot-blink {
+    /* use の中の要素には外側の祖先を使うセレクターが効かない（Chrome と Firefox）。継承される変数で動きを渡す */
+    .mascot-eye { transform-box: fill-box; transform-origin: center; animation: var(--mascot-eye-animation, none); }
+    .mascot-speaking { --mascot-eye-animation: mascot-blink 700ms ease-in-out; }
+    /* 変数の中の名前は Svelte が書き換えないので、-global- で名前をそのまま残す */
+    @keyframes -global-mascot-blink {
         0%, 18%, 34%, 58%, 74%, 100% { transform: scaleY(1); }
         26%, 66% { transform: scaleY(0.08); }
     }
     @media (hover: hover) and (pointer: fine) {
-        .site-icon-link:hover .site-icon { rotate: -5deg; scale: 1.05; }
-        .site-icon-link:hover .mascot-eye { animation: mascot-blink-hover 500ms ease-in-out; }
+        .site-icon-link:hover .site-icon { rotate: -5deg; scale: 1.05; --mascot-eye-animation: mascot-blink-hover 500ms ease-in-out; }
     }
-    @keyframes mascot-blink-hover {
+    @keyframes -global-mascot-blink-hover {
         0%, 30%, 70%, 100% { transform: scaleY(1); }
         50% { transform: scaleY(0.08); }
     }
     @media (prefers-reduced-motion: reduce) {
         .mascot-delivery-complete,
-        .mascot-speaking .mascot-eye,
-        .site-icon-link:hover .mascot-eye { animation: none; }
+        .mascot-eye { animation: none; }
         .site-icon-link:hover .site-icon { rotate: none; scale: none; }
     }
     @media (prefers-reduced-motion: reduce) { .mascot-progress-base, .mascot-progress-clip { transition: none; } }
