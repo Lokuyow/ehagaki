@@ -72,6 +72,31 @@ npm publish ./packages/keytten/dist
 
 渡すのは `dist` です。元のフォルダ（`./packages/keytten`）を渡しても、`private` なので npm が公開を断ります（`--dry-run` では断られません）。
 
+### 承認待ちになったとき
+
+0.1.0 では、`npm publish` のあと、2 つとも承認待ち（[staged publishing](https://docs.npmjs.com/staged-publishing/)）になりました。承認するまで公開は終わっていません。2 回目からの公開でも承認待ちになるかは、確かめていません。
+
+公開した番号が、次のコマンドの一覧にあれば公開済みです。なければ、`npm stage list` で承認待ちを見ます。
+
+```
+npm view keytten-core versions
+npm view keytten versions
+```
+
+初めて公開するパッケージには、npm が `0.0.0-stage` という中身のない仮の版を置きます。承認が済むまでは `npm install keytten` でこれが入るので、公開の知らせは承認のあとにします。
+
+承認は、次のどちらかでします。どちらも 2 段階認証が要ります。`keytten-core` を先に承認します。
+
+- **npmjs.com**：ログインして「Staged Packages」のタブを開き、「Approve」を押します。
+- **コマンド**：一覧で ID を見て、1 つずつ承認します。`ID` は一覧に出たものに置き換えます。
+
+  ```
+  npm stage list
+  npm stage approve ID
+  ```
+
+承認待ちがなくなると、`npm stage list` は「No staged packages found.」と表示します。0.1.0 の承認のあとも `0.0.0-stage` は版の一覧に残りましたが、`npm install keytten` では 0.1.0 が入りました。
+
 ## 公開のあとの確認
 
 1. 空のフォルダで、公開したものを入れて読み込めることを確かめます。
