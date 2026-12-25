@@ -130,9 +130,10 @@
         list-style: none;
     }
 
+    /* Both buttons fill the row, so that no part of it does nothing. */
     li {
+        --inner: calc(var(--radius) - 1px);
         display: flex;
-        align-items: center;
         min-width: 0;
         border: 1px solid var(--line);
         border-radius: var(--radius);
@@ -145,14 +146,29 @@
         gap: 12px;
         min-width: 0;
         min-height: 48px;
-        padding: 8px 4px 8px 12px;
+        padding: 8px 12px;
         color: var(--text);
         font: inherit;
         text-align: start;
         background: none;
         border: 0;
-        border-radius: var(--radius);
+        border-start-start-radius: var(--inner);
+        border-end-start-radius: var(--inner);
         cursor: pointer;
+    }
+
+    /* `.accounts` too, to win over the shared button styles. */
+    .accounts li .icon-button {
+        height: auto;
+        border-inline-start: 1px solid var(--line);
+        border-radius: 0;
+        border-start-end-radius: var(--inner);
+        border-end-end-radius: var(--inner);
+    }
+
+    /* Inside the row, off its border and the other button. */
+    .accounts li button:focus-visible {
+        outline-offset: -3px;
     }
 
     button:disabled {
