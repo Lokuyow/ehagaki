@@ -281,7 +281,7 @@
     "start": {
       "title": "Getting Started",
       "login_title": "Log in",
-      "login_text": "Choose a browser extension (NIP-07), Nosskey (passkey), a remote signer such as Amber, or enter a secret key.",
+      "login_text": "Choose a browser extension (NIP-07), Nosskey, a remote signer such as Amber, or enter a secret key.",
       "write_title": "Write and send",
       "write_text": "Add images and videos by pasting, drag and drop, or the buttons. You can change the compression level in Settings.",
       "install_title": "Add to Home Screen",
