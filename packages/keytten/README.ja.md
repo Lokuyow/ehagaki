@@ -41,7 +41,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 バンドラーを使わないページでは、npm のパッケージに入っている `keytten.min.js` を読み込みます。オプションは `data-*` 属性で渡し、できたものは `window.keytten` に入ります。前回のログインは自動で戻します。
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/keytten@0.1.0/keytten.min.js"
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.2.0/keytten.min.js"
   data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();
@@ -202,12 +202,11 @@ CSP を使うページでは、次の指定が要ります。
 
 ## 確かめていないこと
 
-- 暗号化と復号（本物の拡張機能、署名アプリ、nosskey.app では、まだ試していません）。
 - iPhone の署名アプリ。
 - iPhone で、入力中にキーボードで欄が隠れないか。
 - Bitwarden のほかのパスワードマネージャーの自動入力。Shadow DOM の中の入力欄に対応していないものがあります。
 
-拡張機能、署名アプリ、Nosskey、パスキーで保護した鍵は、2026年12月に PC、Android、iPhone の実機で試しました（[試したこと](../../docs/PACKAGE_RELEASE.md#010-で試したこと)）。自動テストでは、拡張機能、署名アプリ、nosskey.app を偽物に置き換えています。
+拡張機能、署名アプリ、Nosskey、パスキーで保護した鍵は、2026年12月に PC、Android、iPhone の実機で試しました。暗号化と復号も、本物の拡張機能、署名アプリ、Nosskey で試しました（[試したこと](../../docs/PACKAGE_RELEASE.md#010-で試したこと)）。自動テストでは、拡張機能、署名アプリ、nosskey.app を偽物に置き換えています。
 
 ## 開発
 
