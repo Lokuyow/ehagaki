@@ -992,7 +992,10 @@ describe("a new account", () => {
         (await find("[data-copy-key]")).click();
         await vi.waitFor(() => expect(root().textContent).toContain("Copied"));
         expect(root().innerHTML).not.toContain("nsec1");
+        const mask = (await find("[data-new-key] [aria-hidden]")).textContent;
         const nsec = await shownKey();
+        // As long as the key, and nothing of it.
+        expect(mask).toBe("0".repeat(nsec.length));
         expect(writeText.mock.calls).toEqual([[nsec]]);
         const { hex: pubkey } = derivePublicKeyFromNsec(nsec);
         expect(pubkey).toMatch(/^[0-9a-f]{64}$/);
