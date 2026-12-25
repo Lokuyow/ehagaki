@@ -81,6 +81,24 @@ describe('UnlockDialog', () => {
         expect(onUnlock).toHaveBeenCalledWith(account.nsec);
     });
 
+    it.each([
+        ['password', 'パスワードを表示', 'パスワードを消去'],
+        ['secret-key', '秘密鍵を表示', '秘密鍵（nsec1...）を消去'],
+    ] as const)('shows and clears what was typed: %s', async (mode, show, clear) => {
+        const { input } = renderDialog(mode, createAccount().pubkey);
+        expect(input.type).toBe('password');
+        expect(screen.queryByRole('button', { name: clear })).toBeNull();
+        setInputValue(input, 'typed');
+        await fireEvent.click(screen.getByRole('button', { name: show }));
+        expect(input.type).toBe('text');
+        await fireEvent.click(screen.getByRole('button', { name: show }));
+        expect(input.type).toBe('password');
+
+        await fireEvent.click(await screen.findByRole('button', { name: clear }));
+        expect(input.value).toBe('');
+        expect(document.activeElement).toBe(input);
+    });
+
     it('offers another login method', async () => {
         const { onUseAnotherMethod } = renderDialog('password', createAccount().pubkey);
         await fireEvent.click(screen.getByRole('button', { name: '別の方法でログイン' }));
@@ -211,7 +229,7 @@ describe('UnlockDialog', () => {
         });
 
         expect(screen.getByRole('heading', { name: 'ほかのアカウントでログイン' })).toBeTruthy();
-        expect(screen.getByText('秘密鍵を表示')).toBeTruthy();
+        expect(screen.getByRole('button', { name: '秘密鍵を表示' })).toBeTruthy();
         const bob = screen.getByRole('button', { name: /Bob/ });
         expect(bob.textContent).toContain('暗号化して保存');
         await fireEvent.click(bob);
@@ -221,6 +239,6 @@ describe('UnlockDialog', () => {
     it('shows no account list without other accounts', () => {
         renderDialog('password', createAccount().pubkey);
         expect(screen.queryByRole('heading', { name: 'ほかのアカウントでログイン' })).toBeNull();
-        expect(screen.getByText('パスワードを表示')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'パスワードを表示' })).toBeTruthy();
     });
 });

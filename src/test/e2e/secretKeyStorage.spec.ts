@@ -123,6 +123,30 @@ test('a key filled into every password field stays in the key field', async ({ p
     for (const id of ['secretKeyPassword', 'secretKeyPasswordConfirm']) await expect(dialog.locator(`#${id}`)).toHaveValue('');
 });
 
+test('the buttons in the login fields show and clear the key and the passwords at 360px', async ({ page }) => {
+    const user = createAccount();
+    await setup(page);
+    await page.locator('.login-btn').click();
+    const dialog = page.locator('.login-dialog');
+    const field = (id: string) => dialog.locator('.secret-field', { has: page.locator(`#${id}`) });
+    await setValue(dialog.locator('#secretKey'), user.nsec);
+    await dialog.getByRole('radio', { name: 'パスワードで暗号化して保存' }).check();
+    for (const id of ['secretKeyPassword', 'secretKeyPasswordConfirm']) await setValue(dialog.locator(`#${id}`), PASSWORD);
+    await expectNoHorizontalOverflow(dialog);
+
+    await field('secretKeyPassword').locator('.toggle').click();
+    for (const id of ['secretKeyPassword', 'secretKeyPasswordConfirm']) await expect(dialog.locator(`#${id}`)).toHaveAttribute('type', 'text');
+    await expect(dialog.locator('#secretKey')).toHaveAttribute('type', 'password');
+    await field('secretKey').locator('.toggle').click();
+    await expect(dialog.locator('#secretKey')).toHaveAttribute('type', 'text');
+
+    await field('secretKeyPassword').locator('.clear').click();
+    await expect(dialog.locator('#secretKeyPassword')).toHaveValue('');
+    await expect(dialog.locator('#secretKeyPassword')).toBeFocused();
+    await expect(dialog.locator('#secretKeyPasswordConfirm')).toHaveValue(PASSWORD);
+    await expect(dialog.locator('#secretKey')).toHaveValue(user.nsec);
+});
+
 test('an encrypted key asks for the password after a reload at 360px', async ({ page }) => {
     const user = createAccount();
     await setup(page, undefined, [createProfile(user, LONG_NAME)]);

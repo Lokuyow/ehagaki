@@ -231,7 +231,9 @@
     "cancel": "キャンセル",
     "copySuccess": "コピーしました",
     "showActions": "アクションを表示",
-    "or": "または"
+    "or": "または",
+    "clearInput": "入力内容を消去",
+    "clearField": "{field}を消去"
   },
   "staleAsset": {
     "reload_required_title": "再読み込みが必要です",

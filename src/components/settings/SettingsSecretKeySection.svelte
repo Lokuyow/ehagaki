@@ -4,6 +4,7 @@
     import { nip19 } from "nostr-tools";
     import Button from "../Button.svelte";
     import LoadingPlaceholder from "../LoadingPlaceholder.svelte";
+    import SecretField from "../SecretField.svelte";
     import {
         isNip49PasswordLongEnough,
         NIP49_MIN_PASSWORD_LENGTH,
@@ -234,6 +235,7 @@
     let secretKeyInput = $state("");
     let password = $state("");
     let passwordConfirm = $state("");
+    let showSecretKey = $state(false);
     let showPassword = $state(false);
     let isSaving = $state(false);
     /** What a password manager replaced in the current-password field; see `noteCurrentPassword`. */
@@ -282,6 +284,7 @@
         secretKeyInput = "";
         password = "";
         passwordConfirm = "";
+        showSecretKey = false;
         showPassword = false;
         errorMessage = "";
         exportWithOtherPassword = false;
@@ -506,21 +509,35 @@
                         <p class="setting-description secret-key-storage-hint">{$_(hintKey)}</p>
                     {/if}
                     {#if needsSecretKey}
-                        <label class="secret-key-field">
-                            <span>{$_("unlockDialog.secret_key_label")}</span>
-                            <input
-                                id="secretKeyNsec"
-                                name="secretKey"
-                                type={showPassword ? "text" : "password"}
-                                autocomplete="off"
-                                spellcheck={false}
+                        <div class="secret-key-field">
+                            <label for="secretKeyNsec">{$_("unlockDialog.secret_key_label")}</label>
+                            <SecretField
+                                filled={secretKeyInput.length > 0}
+                                clearLabel={$_("common.clearField", { values: { field: $_("unlockDialog.secret_key_label") } })}
+                                onClear={() => {
+                                    secretKeyInput = "";
+                                    errorMessage = "";
+                                }}
+                                showLabel={$_("unlockDialog.show_secret_key")}
+                                bind:shown={showSecretKey}
                                 disabled={isSaving}
-                                bind:value={secretKeyInput}
-                                oninputcapture={(event) => keepSecretKey(event, secretKeyInput)}
-                                onchange={(event) => keepSecretKey(event, secretKeyInput)}
-                                oninput={() => (errorMessage = "")}
-                            />
-                        </label>
+                            >
+                                <input
+                                    id="secretKeyNsec"
+                                    name="secretKey"
+                                    type={showSecretKey ? "text" : "password"}
+                                    autocomplete="off"
+                                    autocapitalize="none"
+                                    autocorrect="off"
+                                    spellcheck={false}
+                                    disabled={isSaving}
+                                    bind:value={secretKeyInput}
+                                    oninputcapture={(event) => keepSecretKey(event, secretKeyInput)}
+                                    onchange={(event) => keepSecretKey(event, secretKeyInput)}
+                                    oninput={() => (errorMessage = "")}
+                                />
+                            </SecretField>
+                        </div>
                     {/if}
                     {#if needsPassword}
                         <!-- Lets password managers keep one password per account. -->
@@ -536,22 +553,37 @@
                         />
                     {/if}
                     {#if needsCurrentPassword}
-                        <label class="secret-key-field">
-                            <span>{$_("settingsDialog.secret_key_current_password")}</span>
-                            <input
-                                id="secretKeyCurrentPassword"
-                                type={showPassword ? "text" : "password"}
-                                autocomplete="current-password"
-                                spellcheck={false}
+                        <div class="secret-key-field">
+                            <label for="secretKeyCurrentPassword">{$_("settingsDialog.secret_key_current_password")}</label>
+                            <SecretField
+                                filled={currentPassword.length > 0}
+                                clearLabel={$_("common.clearField", { values: { field: $_("settingsDialog.secret_key_current_password") } })}
+                                onClear={() => {
+                                    currentPassword = "";
+                                    replacedPassword = "";
+                                    errorMessage = "";
+                                }}
+                                showLabel={$_("loginDialog.show_password")}
+                                bind:shown={showPassword}
                                 disabled={isSaving}
-                                bind:value={currentPassword}
-                                oninputcapture={noteCurrentPassword}
-                                oninput={() => (errorMessage = "")}
-                            />
-                        </label>
+                            >
+                                <input
+                                    id="secretKeyCurrentPassword"
+                                    type={showPassword ? "text" : "password"}
+                                    autocomplete="current-password"
+                                    autocapitalize="none"
+                                    autocorrect="off"
+                                    spellcheck={false}
+                                    disabled={isSaving}
+                                    bind:value={currentPassword}
+                                    oninputcapture={noteCurrentPassword}
+                                    oninput={() => (errorMessage = "")}
+                                />
+                            </SecretField>
+                        </div>
                     {/if}
                     {#if isExport && status.storage === "encrypted"}
-                        <label class="secret-key-show-password">
+                        <label class="secret-key-export-option">
                             <input
                                 type="checkbox"
                                 class="secret-key-export-other-password"
@@ -570,43 +602,65 @@
                         {#if isExport}
                             <p class="setting-description">{$_("settingsDialog.secret_key_export_password_warning")}</p>
                         {/if}
-                        <label class="secret-key-field">
-                            <span>{$_("settingsDialog.secret_key_new_password")}</span>
-                            <input
-                                id="secretKeyNewPassword"
-                                type={showPassword ? "text" : "password"}
-                                autocomplete="new-password"
-                                spellcheck={false}
-                                disabled={isSaving}
-                                bind:value={password}
-                                oninputcapture={(event) => {
-                                    restoreCurrentPassword(event);
-                                    keepPassword(event, password);
+                        <div class="secret-key-field">
+                            <label for="secretKeyNewPassword">{$_("settingsDialog.secret_key_new_password")}</label>
+                            <SecretField
+                                filled={password.length > 0}
+                                clearLabel={$_("common.clearField", { values: { field: $_("settingsDialog.secret_key_new_password") } })}
+                                onClear={() => {
+                                    password = "";
+                                    errorMessage = "";
                                 }}
-                                onchange={(event) => keepPassword(event, password)}
-                                oninput={() => (errorMessage = "")}
-                            />
-                        </label>
-                        <label class="secret-key-field">
-                            <span>{$_("settingsDialog.secret_key_new_password_confirm")}</span>
-                            <input
-                                id="secretKeyNewPasswordConfirm"
-                                type={showPassword ? "text" : "password"}
-                                autocomplete="new-password"
-                                spellcheck={false}
+                                showLabel={$_("loginDialog.show_password")}
+                                bind:shown={showPassword}
                                 disabled={isSaving}
-                                bind:value={passwordConfirm}
-                                oninputcapture={(event) => keepPassword(event, passwordConfirm)}
-                                onchange={(event) => keepPassword(event, passwordConfirm)}
-                                oninput={() => (errorMessage = "")}
-                            />
-                        </label>
-                    {/if}
-                    {#if needsPassword || needsSecretKey}
-                        <label class="secret-key-show-password">
-                            <input type="checkbox" bind:checked={showPassword} />
-                            {needsPassword ? $_("loginDialog.show_password") : $_("unlockDialog.show_secret_key")}
-                        </label>
+                            >
+                                <input
+                                    id="secretKeyNewPassword"
+                                    type={showPassword ? "text" : "password"}
+                                    autocomplete="new-password"
+                                    autocapitalize="none"
+                                    autocorrect="off"
+                                    spellcheck={false}
+                                    disabled={isSaving}
+                                    bind:value={password}
+                                    oninputcapture={(event) => {
+                                        restoreCurrentPassword(event);
+                                        keepPassword(event, password);
+                                    }}
+                                    onchange={(event) => keepPassword(event, password)}
+                                    oninput={() => (errorMessage = "")}
+                                />
+                            </SecretField>
+                        </div>
+                        <div class="secret-key-field">
+                            <label for="secretKeyNewPasswordConfirm">{$_("settingsDialog.secret_key_new_password_confirm")}</label>
+                            <SecretField
+                                filled={passwordConfirm.length > 0}
+                                clearLabel={$_("common.clearField", { values: { field: $_("settingsDialog.secret_key_new_password_confirm") } })}
+                                onClear={() => {
+                                    passwordConfirm = "";
+                                    errorMessage = "";
+                                }}
+                                showLabel={$_("loginDialog.show_password")}
+                                bind:shown={showPassword}
+                                disabled={isSaving}
+                            >
+                                <input
+                                    id="secretKeyNewPasswordConfirm"
+                                    type={showPassword ? "text" : "password"}
+                                    autocomplete="new-password"
+                                    autocapitalize="none"
+                                    autocorrect="off"
+                                    spellcheck={false}
+                                    disabled={isSaving}
+                                    bind:value={passwordConfirm}
+                                    oninputcapture={(event) => keepPassword(event, passwordConfirm)}
+                                    onchange={(event) => keepPassword(event, passwordConfirm)}
+                                    oninput={() => (errorMessage = "")}
+                                />
+                            </SecretField>
+                        </div>
                     {/if}
 
                     {#if errorMessage}
@@ -913,7 +967,7 @@
         font: inherit;
     }
 
-    .secret-key-show-password {
+    .secret-key-export-option {
         display: flex;
         align-items: center;
         gap: 6px;

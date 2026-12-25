@@ -146,6 +146,71 @@ describe('LoginDialog: secret-key storage', () => {
         expect(onSave).toHaveBeenCalledWith({ storage: 'encrypted', password: 'Xk7#pV2!mQ9$tL4z' });
     });
 
+    describe('the buttons in the fields', () => {
+        const button = (name: string) => screen.queryByRole('button', { name });
+
+        async function openEncrypted() {
+            const view = render(LoginDialog, { props: defaultProps });
+            const secretInput = screen.getByPlaceholderText(placeholder) as HTMLInputElement;
+            setInputValue(secretInput, validSecret);
+            await fireEvent.click(await screen.findByRole('radio', { name: 'パスワードで暗号化して保存' }));
+            const password = screen.getByPlaceholderText('パスワード') as HTMLInputElement;
+            const confirm = screen.getByPlaceholderText('パスワード（確認）') as HTMLInputElement;
+            return { view, fields: [secretInput, password, confirm] };
+        }
+
+        it('show the key and the passwords apart from each other', async () => {
+            const { fields } = await openEncrypted();
+            const types = () => fields.map((field) => field.type);
+            expect(types()).toEqual(['password', 'password', 'password']);
+            expect(screen.queryByRole('checkbox')).toBeNull();
+
+            const [showPassword, showConfirm] = screen.getAllByRole('button', { name: 'パスワードを表示' });
+            await fireEvent.click(showPassword);
+            expect(types()).toEqual(['password', 'text', 'text']);
+            expect(showConfirm.getAttribute('aria-pressed')).toBe('true');
+            await fireEvent.click(showConfirm);
+            await fireEvent.click(button('秘密鍵を表示')!);
+            expect(types()).toEqual(['text', 'password', 'password']);
+            // The browser neither checks nor corrects a shown key or password.
+            for (const field of fields) {
+                expect(field.getAttribute('spellcheck')).toBe('false');
+                expect(field.getAttribute('autocorrect')).toBe('off');
+            }
+        });
+
+        it('hide the key and the passwords again once the dialog closes', async () => {
+            const { view, fields } = await openEncrypted();
+            await fireEvent.click(button('秘密鍵を表示')!);
+            await fireEvent.click(screen.getAllByRole('button', { name: 'パスワードを表示' })[0]);
+            await view.rerender({ show: false });
+            // The panel may still be moving out.
+            for (const field of fields.filter((input) => input.isConnected)) expect(field.type).toBe('password');
+            await view.rerender({ show: true });
+            const secretInput = await screen.findByPlaceholderText(placeholder) as HTMLInputElement;
+            await waitFor(() => expect(button('秘密鍵を表示')?.getAttribute('aria-pressed')).toBe('false'));
+            expect(secretInput.type).toBe('password');
+        });
+
+        it('clear only their own password, and give the focus back', async () => {
+            const { fields } = await openEncrypted();
+            const [secretInput, password, confirm] = fields;
+            expect(button('パスワードを消去')).toBeNull();
+            setInputValue(password, 'correct horse');
+            setInputValue(confirm, 'correct horse');
+            await tick();
+
+            await fireEvent.click(button('パスワード（確認）を消去')!);
+            expect(fields.map((field) => field.value)).toEqual([validSecret, 'correct horse', '']);
+            expect(document.activeElement).toBe(confirm);
+            await fireEvent.click(button('パスワードを消去')!);
+            expect(fields.map((field) => field.value)).toEqual([validSecret, '', '']);
+            expect(document.activeElement).toBe(password);
+            expect(button('パスワードを消去')).toBeNull();
+            expect(secretInput.type).toBe('password');
+        });
+    });
+
     it('keeps a key filled into every password field out of the password fields', async () => {
         const { onSave, secretInput, form } = renderDialog();
         fillLikePasswordManager(secretInput, validSecret);

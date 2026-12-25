@@ -231,7 +231,9 @@
     "cancel": "Cancel",
     "copySuccess": "Copied",
     "showActions": "Show actions",
-    "or": "or"
+    "or": "or",
+    "clearInput": "Clear input",
+    "clearField": "Clear: {field}"
   },
   "staleAsset": {
     "reload_required_title": "Reload required",
