@@ -40,10 +40,7 @@ export const ja = {
     nosskeyTimedOut: "時間切れになりました。この画面を閉じてから、もう一度試してください",
     nosskeyQueued: "ほかにも確認待ちがあります",
 
-    clearSecret: "入力した秘密鍵を消す",
     showSecret: "入力した秘密鍵を表示",
-    clearPassword: "入力したパスワードを消す",
-    clearPasswordConfirm: "確認のパスワードを消す",
     showPassword: "入力したパスワードを表示",
     storageLabel: "この端末への保存",
     storagePasskey: "パスキーで保護",

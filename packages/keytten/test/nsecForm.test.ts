@@ -47,19 +47,8 @@ describe("nsec form with a password manager", () => {
         await vi.waitFor(() => expect(loginWithNsec).toHaveBeenCalledWith(NSEC, "encrypted", GENERATED));
     });
 
-    it("leaves an empty field empty, also after the key was cleared", async () => {
-        const { container, field } = setup();
-        fill(field("nsec"), GENERATED);
-        expect(field("nsec").value).toBe("");
-
-        fill(field("nsec"), NSEC);
-        const clear = await vi.waitFor(() => {
-            const button = container.querySelector<HTMLButtonElement>("button.clear");
-            expect(button).not.toBeNull();
-            return button!;
-        });
-        clear.click();
-        await vi.waitFor(() => expect(field("nsec").value).toBe(""));
+    it("leaves an empty field empty", () => {
+        const { field } = setup();
         fill(field("nsec"), GENERATED);
         expect(field("nsec").value).toBe("");
     });
@@ -123,27 +112,6 @@ describe("buttons of the secret fields", () => {
         await vi.waitFor(() => expect(types()).toEqual(["password", "password", "password"]));
         buttons(container, messages.showSecret)[0].click();
         await vi.waitFor(() => expect(types()).toEqual(["text", "password", "password"]));
-    });
-
-    it.each([
-        ["new-password", messages.clearPassword, ["", GENERATED]],
-        ["confirm-password", messages.clearPasswordConfirm, [GENERATED, ""]],
-    ])("clears only its own field: %s", async (name, label, left) => {
-        const { container, field } = setup();
-        fill(field("nsec"), NSEC);
-        expect(buttons(container, label)).toHaveLength(0);
-        for (const password of ["new-password", "confirm-password"]) fill(field(password), GENERATED);
-        await vi.waitFor(() => expect(buttons(container, label)).toHaveLength(1));
-        buttons(container, label)[0].click();
-        await vi.waitFor(() => expect(field(name).value).toBe(""));
-        expect(["new-password", "confirm-password"].map((password) => field(password).value)).toEqual(left);
-        expect(field("nsec").value).toBe(NSEC);
-        expect(document.activeElement).toBe(field(name));
-        expect(buttons(container, label)).toHaveLength(0);
-
-        // A filled-in key does not bring it back either.
-        fill(field(name), NSEC);
-        expect(field(name).value).toBe("");
     });
 
     it("keeps a filled key out of the passwords while they are shown", async () => {

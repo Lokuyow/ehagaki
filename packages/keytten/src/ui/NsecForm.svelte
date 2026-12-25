@@ -66,14 +66,6 @@
     const keepPassword = (event: Event) => keep(event, password, isPasswordInput);
     const keepPasswordConfirm = (event: Event) => keep(event, passwordConfirm, isPasswordInput);
 
-    function clearField(event: MouseEvent, empty: () => void): void {
-        const field = (event.currentTarget as HTMLElement).parentElement!.querySelector("input")!;
-        empty();
-        error = null;
-        // The button goes away with the text.
-        field.focus();
-    }
-
     const togglePassword = () => { showPassword = !showPassword; };
 
     async function submit(event: SubmitEvent): Promise<void> {
@@ -103,13 +95,8 @@
 </script>
 
 <!-- Beside the input of a `.secret`. -->
-{#snippet buttons(filled: boolean, clearLabel: string, empty: () => void, shown: boolean, showLabel: string, toggle: () => void)}
-    {#if filled && !busy}
-        <button class="icon-button clear" type="button" aria-label={clearLabel} onclick={(event) => clearField(event, empty)}>
-            <Icon name="clear" />
-        </button>
-    {/if}
-    <button class="icon-button" type="button" aria-label={showLabel} aria-pressed={shown} onclick={toggle}>
+{#snippet showButton(label: string, shown: boolean, toggle: () => void)}
+    <button class="icon-button" type="button" aria-label={label} aria-pressed={shown} onclick={toggle}>
         <Icon name={shown ? "eyeOff" : "eye"} />
     </button>
 {/snippet}
@@ -134,7 +121,7 @@
             readonly={busy}
             {@attach focusFirst}
         />
-        {@render buttons(!!nsec, messages.clearSecret, () => { nsec = ""; }, showSecret, messages.showSecret, () => { showSecret = !showSecret; })}
+        {@render showButton(messages.showSecret, showSecret, () => { showSecret = !showSecret; })}
     </div>
 
     <fieldset disabled={busy}>
@@ -176,7 +163,7 @@
                     spellcheck="false"
                     readonly={busy}
                 />
-                {@render buttons(!!password, messages.clearPassword, () => { password = ""; }, showPassword, messages.showPassword, togglePassword)}
+                {@render showButton(messages.showPassword, showPassword, togglePassword)}
             </div>
         </div>
         <div class="field">
@@ -195,7 +182,7 @@
                     spellcheck="false"
                     readonly={busy}
                 />
-                {@render buttons(!!passwordConfirm, messages.clearPasswordConfirm, () => { passwordConfirm = ""; }, showPassword, messages.showPassword, togglePassword)}
+                {@render showButton(messages.showPassword, showPassword, togglePassword)}
             </div>
         </div>
     {/if}
@@ -214,7 +201,7 @@
 
     /* `.form` too, to win over the shared field and button styles. */
     .form .secret input {
-        padding-inline-end: 88px;
+        padding-inline-end: 48px;
     }
 
     /* Edge adds its own button to show a password. */
@@ -228,11 +215,6 @@
         inset-inline-end: 0;
         /* Keeps the focus ring inside the field, off its border. */
         outline-offset: -5px;
-    }
-
-    .form .secret .clear {
-        inset-inline-end: 40px;
-        --icon-size: 20px;
     }
 
     @media (hover: hover) {
