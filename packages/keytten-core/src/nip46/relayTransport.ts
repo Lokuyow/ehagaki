@@ -6,6 +6,7 @@ import { createNip46RelayConnectionFailure, Nip46Error, NIP46_ERROR_MESSAGES, NI
 import { BunkerSigner } from 'nostr-tools/nip46';
 import { SimplePool, useWebSocketImplementation } from 'nostr-tools/pool';
 import type { LoginLogger } from '../logger';
+import { Nip46RelayPool } from './relayPool';
 import type { Nip46RelayResolution } from './types';
 import { type Nip46LogFailureReason, logNip46PhaseDuration } from './logging';
 import { getRelayConnectionFailureHint, normalizeSupportedNip46FinalRelay, sanitizeNip46NostrConnectRelays } from './relayUrls';
@@ -92,23 +93,37 @@ export function createNip46WebSocketClass(logger: Pick<LoginLogger, 'debug'>): t
 /** The WebSocket class with logs to `globalThis.console`. */
 export const Nip46WebSocket = createNip46WebSocketClass(globalThis.console);
 
+function createSimplePool(logger: Pick<LoginLogger, 'debug'>): SimplePool {
+    const origWs = globalThis.WebSocket;
+    useWebSocketImplementation(createNip46WebSocketClass(logger));
+    const pool = new SimplePool();
+    useWebSocketImplementation(origWs);
+    // For the connections made again later; the default of 3 seconds is short for a phone that just woke up.
+    pool.maxWaitForConnection = RELAY_CONNECT_TIMEOUT_MS;
+    return pool;
+}
+
+export interface Nip46Transport {
+    logger: Pick<LoginLogger, 'debug' | 'warn'>;
+    /** The pools in use; a new one is added, and leaves when it is destroyed. */
+    pools: Set<Nip46RelayPool>;
+}
+
 export async function createConnectedPoolReadyOnFirstReachable(
-    logger: Pick<LoginLogger, 'debug' | 'warn'>,
+    { logger, pools }: Nip46Transport,
     relays: string[],
     logMessages: RelayConnectionLogMessages =
         FIRST_REACHABLE_RELAY_CONNECTION_LOG_MESSAGES,
     collectReadyWindowMs: number = 0,
-): Promise<{ pool: SimplePool; connectedRelays: string[] }> {
+): Promise<{ pool: Nip46RelayPool; connectedRelays: string[] }> {
     const uniqueRelays = [...new Set(sanitizeNip46NostrConnectRelays(relays))];
     if (uniqueRelays.length === 0) {
         throw createNip46RelayConnectionFailure(NIP46_NO_REACHABLE_RELAYS_DETAILS);
     }
 
     const startedAt = Date.now();
-    const origWs = globalThis.WebSocket;
-    useWebSocketImplementation(createNip46WebSocketClass(logger));
-    const pool = new SimplePool();
-    useWebSocketImplementation(origWs);
+    const pool = new Nip46RelayPool(() => createSimplePool(logger), logger, () => { pools.delete(pool); });
+    pools.add(pool);
 
     const connectedRelays: string[] = [];
     const connectionErrors: string[] = [];

@@ -165,7 +165,8 @@ PRF に対応するかは、ブラウザ、OS、パスキーの保存先の組�
 | Firefox（デスクトップ） | 148 以降で対応 |
 | Firefox（Android） | 動かないことがある |
 | Bitwarden（Android の Chrome） | 非対応。作成でも `get` でも PRF の出力を返さない（`get:prf-missing`。2026年12月に実機で確認） |
-| Safari / iOS / iPadOS（iCloud キーチェーン） | 18 以降で対応。18.0〜18.3 には不具合の報告がある |
+| Bitwarden（iPhone、iPad） | 実機では確かめていない。iPadOS 26.4.1 で、作ったパスキーをサイトが受け付けなかったという[利用者の報告](https://community.bitwarden.com/t/support-for-storing-prf-capable-passkeys-in-bitwarden-vault/82239?page=4)がある（2026年4月） |
+| Safari / iOS / iPadOS（iCloud キーチェーン） | 18 以降で対応。18.0〜18.3 には不具合の報告がある。iPhone の実機で、秘密鍵の保護と解除ができた（2026年12月） |
 
 確かめ方：
 

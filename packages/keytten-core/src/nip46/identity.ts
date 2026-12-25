@@ -6,8 +6,9 @@ import { isLowerHex64 } from '../hex';
 import { Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import type { LoginLogger } from '../logger';
 import { BunkerSigner } from 'nostr-tools/nip46';
-import { SimplePool } from 'nostr-tools/pool';
+import type { SimplePool } from 'nostr-tools/pool';
 import { withTimeout, logNip46PhaseDuration } from './logging';
+import type { Nip46RelayPool } from './relayPool';
 
 export const NIP46_GET_PUBLIC_KEY_TIMEOUT_MS = 5000;
 export const NIP46_LIVE_IDENTITY_TIMEOUT_MS = 5000;
@@ -176,28 +177,40 @@ export async function readSessionLiveNip46UserPubkey(
     return await readLiveNip46UserPubkey(logger, signer, authChallenge);
 }
 
+/**
+ * How long nostr-tools itself waits for each answer: no limit. From 2.25.3 it
+ * gives up after 30 seconds by default, too soon for a user who has to open
+ * the signer app to approve a signature. The requests of a login have limits
+ * of their own here (`withTimeout`), which must run out first: an error of
+ * nostr-tools would not be recognised as a timeout. Older versions, which the
+ * peer range also allows, do not know the option and never give up.
+ */
+const NO_REQUEST_TIMEOUT = { timeout: 0 };
+
+/** The only place that opens a connection to a remote signer. */
+export function createBunkerSigner(
+    clientSecretKey: Uint8Array,
+    pointer: { pubkey: string; relays: string[]; secret: string | null },
+    pool: Nip46RelayPool,
+): { signer: BunkerSigner; authChallenge: LiveIdentityAuthChallenge } {
+    const authChallenge = createLiveIdentityAuthChallenge();
+    const signer = BunkerSigner.fromBunker(clientSecretKey, pointer, {
+        // BunkerSigner only subscribes and publishes.
+        pool: pool as unknown as SimplePool,
+        onauth: authChallenge.reject,
+        ...NO_REQUEST_TIMEOUT,
+    });
+    return { signer, authChallenge };
+}
+
 export function createNostrConnectBunkerSigner(
     clientSecretKey: Uint8Array,
     remoteSignerPubkey: string,
     relays: string[],
     sharedSecret: string,
-    pool: SimplePool,
+    pool: Nip46RelayPool,
 ): { signer: BunkerSigner; authChallenge: LiveIdentityAuthChallenge } {
-    const authChallenge = createLiveIdentityAuthChallenge();
-    const signer = BunkerSigner.fromBunker(
-        clientSecretKey,
-        {
-            pubkey: remoteSignerPubkey,
-            relays,
-            secret: sharedSecret,
-        },
-        {
-            pool,
-            onauth: authChallenge.reject,
-        },
-    );
-
-    return { signer, authChallenge };
+    return createBunkerSigner(clientSecretKey, { pubkey: remoteSignerPubkey, relays, secret: sharedSecret }, pool);
 }
 
 export async function closeNostrConnectTemporarySigner(

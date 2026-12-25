@@ -6,7 +6,7 @@
 // `outDir` must be empty or missing; only the default `dist` is cleared.
 //
 // The repository itself keeps reading `src/*.ts`; only the output is published
-// (`npm publish packages/keytten-core/dist`).
+// (docs/PACKAGE_RELEASE.md).
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -32,10 +32,13 @@ const files = emitProgram(program, sourceRoot, outDir);
 clear();
 writeFiles(files);
 
-writePackageFiles(packageRoot, outDir, ({ sideEffects, peerDependencies, peerDependenciesMeta }) => ({
+writePackageFiles(packageRoot, outDir, ({ sideEffects, exports, peerDependencies, peerDependenciesMeta }) => ({
     sideEffects,
-    // The same subpaths as in the repository.
-    exports: { "./*": { types: "./*.d.ts", default: "./*.js" } },
+    // The same subpaths as in the repository; every other file is internal.
+    exports: Object.fromEntries(Object.entries(exports).map(([subpath, target]) => {
+        const module = target.match(/^\.\/src\/(.+)\.ts$/)?.[1];
+        return [subpath, module ? { types: `./${module}.d.ts`, default: `./${module}.js` } : target];
+    })),
     peerDependencies,
     peerDependenciesMeta,
 }));

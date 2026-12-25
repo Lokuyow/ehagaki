@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
     finalizeEvent, generateSecretKey, getPublicKey, matchFilters, nip44, verifyEvent,
     type EventTemplate, type Filter, type NostrEvent,
@@ -18,6 +18,10 @@ const remotePubkey = getPublicKey(remoteKey);
 const events: NostrEvent[] = [];
 const methods: string[] = [];
 const sockets = new Set<FakeRelaySocket>();
+/** Whether the relay keeps ephemeral events for a while, as strfry does. */
+let keepsEphemeral = false;
+/** While set, the signer answers only when it is called, as when the user has to approve first. */
+let approvals: (() => void)[] | null = null;
 
 /** Whether some socket listens for kind 24133 events addressed to the pubkey. */
 function isListeningFor(pubkey: string): boolean {
@@ -101,13 +105,14 @@ class FakeRelaySocket extends EventTarget {
     }
 
     send(data: string): void {
+        if (this.readyState !== 1) return;
         const [type, ...rest] = JSON.parse(data);
         if (type === "REQ") {
             const [id, ...filters] = rest as [string, ...Filter[]];
             this.subscriptions.set(id, filters);
-            // Like a real relay, it keeps no ephemeral events (NIP-46's kind 24133 among them).
+            // Most relays keep no ephemeral events (NIP-46's kind 24133 among them).
             for (const event of events) {
-                if (!isEphemeral(event) && matchFilters(filters, event)) this.receive(["EVENT", id, event]);
+                if ((keepsEphemeral || !isEphemeral(event)) && matchFilters(filters, event)) this.receive(["EVENT", id, event]);
             }
             this.receive(["EOSE", id]);
         } else if (type === "CLOSE") {
@@ -116,8 +121,17 @@ class FakeRelaySocket extends EventTarget {
             const event = rest[0] as NostrEvent;
             this.receive(["OK", event.id, true, ""]);
             deliver(event);
-            if (event.kind === 24133 && event.tags.some(([name, value]) => name === "p" && value === remotePubkey)) answer(event);
+            if (event.kind === 24133 && event.tags.some(([name, value]) => name === "p" && value === remotePubkey)) {
+                if (approvals) approvals.push(() => answer(event));
+                else answer(event);
+            }
         }
+    }
+
+    /** Dead without a sign, as after the page was in a phone's background. */
+    freeze(): void {
+        this.readyState = 0;
+        sockets.delete(this);
     }
 
     close(): void {
@@ -147,6 +161,86 @@ function newService() {
     return new Nip46Service({ storageKeys: LOGIN_STORAGE_KEYS, clientMetadata: { name: "minimal client test" } });
 }
 
+afterEach(() => {
+    keepsEphemeral = false;
+    approvals = null;
+});
+
+const connections = {
+    "are closed": () => { for (const socket of [...sockets]) socket.close(); },
+    "die without a sign": () => { for (const socket of [...sockets]) socket.freeze(); },
+};
+
+describe.each(Object.entries(connections))("NIP-46 while the user is in a signer app on the same phone, and the connections %s", (_how, cut) => {
+    it("finishes a login that was approved meanwhile", async () => {
+        keepsEphemeral = true;
+        const client = createClient(new MemoryStorage(), { nip46: newService() });
+        const started = await client.startNostrConnect([RELAY]);
+        if ("ok" in started) throw new Error(`nostrconnect did not start: ${started.error}`);
+        const uri = new URL(started.uri);
+        await vi.waitFor(() => expect(isListeningFor(uri.host)).toBe(true));
+
+        cut();
+        reply(uri.host, { id: "connect", result: uri.searchParams.get("secret") ?? "" });
+        client.renewConnection();
+
+        await expect(started.completion).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+        expect(verifyEvent(await signNote(client))).toBe(true);
+        client.logout();
+    });
+
+    it("takes the answer to the same URI after the return, if no relay kept the first one", async () => {
+        const client = createClient(new MemoryStorage(), { nip46: newService() });
+        const started = await client.startNostrConnect([RELAY]);
+        if ("ok" in started) throw new Error(`nostrconnect did not start: ${started.error}`);
+        const uri = new URL(started.uri);
+        const secret = uri.searchParams.get("secret") ?? "";
+        await vi.waitFor(() => expect(isListeningFor(uri.host)).toBe(true));
+
+        cut();
+        reply(uri.host, { id: "lost", result: secret });
+        client.renewConnection();
+        await vi.waitFor(() => expect(isListeningFor(uri.host)).toBe(true));
+        reply(uri.host, { id: "again", result: secret });
+
+        await expect(started.completion).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+        client.logout();
+    });
+
+    it("gets a signature that was approved meanwhile, and signs again after it", async () => {
+        keepsEphemeral = true;
+        const client = createClient(new MemoryStorage(), { nip46: newService() });
+        await client.loginWithBunker(`bunker://${remotePubkey}?relay=${encodeURIComponent(RELAY)}`);
+
+        approvals = [];
+        const waiting = approvals;
+        const signing = signNote(client);
+        await vi.waitFor(() => expect(waiting).toHaveLength(1));
+        approvals = null;
+        cut();
+        waiting[0]();
+        client.renewConnection();
+
+        expect(verifyEvent(await signing)).toBe(true);
+        expect(verifyEvent(await signNote(client))).toBe(true);
+        client.logout();
+    });
+
+    it("signs on new connections when nothing was open", async () => {
+        const client = createClient(new MemoryStorage(), { nip46: newService() });
+        await client.loginWithBunker(`bunker://${remotePubkey}?relay=${encodeURIComponent(RELAY)}`);
+        const asked = methods.length;
+
+        cut();
+        client.renewConnection();
+        expect(sockets.size).toBe(0);
+        expect(verifyEvent(await signNote(client))).toBe(true);
+        // No round trip to the signer but the signature.
+        expect(methods.slice(asked)).toEqual(["sign_event"]);
+        client.logout();
+    });
+});
+
 describe("NIP-46 over a relay", () => {
     it("logs in with a bunker URL, signs remotely, restores after a reload and disconnects", async () => {
         const storage = new MemoryStorage();
@@ -166,6 +260,19 @@ describe("NIP-46 over a relay", () => {
 
         reloaded.logout();
         expect(storage.getItem(LOGIN_STORAGE_KEYS.nip46Session(user.pubkey))).toBeNull();
+        client.logout();
+    });
+
+    it("connects again by itself while an answer is expected", async () => {
+        const client = createClient(new MemoryStorage(), { nip46: newService() });
+        const started = await client.startNostrConnect([RELAY]);
+        if ("ok" in started) throw new Error(`nostrconnect did not start: ${started.error}`);
+        const uri = new URL(started.uri);
+        await vi.waitFor(() => expect(isListeningFor(uri.host)).toBe(true));
+        connections["are closed"]();
+        await vi.waitFor(() => expect(isListeningFor(uri.host)).toBe(true), 5_000);
+        reply(uri.host, { id: "connect", result: uri.searchParams.get("secret") ?? "" });
+        await expect(started.completion).resolves.toEqual({ ok: true, pubkey: user.pubkey });
         client.logout();
     });
 

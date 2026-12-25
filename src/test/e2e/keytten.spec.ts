@@ -168,6 +168,52 @@ test("an nsec protected by a passkey unlocks with it after a reload", async ({ p
     await logout(page);
 });
 
+test("a password filled into the nsec field does not replace the key, typing does", async ({ page }) => {
+    const user = createAccount();
+    await openPage(page);
+    const dialog = await openDialog(page);
+    await dialog.locator("[data-method=nsec]").click();
+    const nsec = dialog.locator("input[name=nsec]");
+    await nsec.pressSequentially("nse");
+    await expect(nsec).toHaveValue("nse");
+    await nsec.press("Backspace");
+    await expect(nsec).toHaveValue("ns");
+    await setValue(nsec, PASSWORD);
+    await expect(nsec).toHaveValue("ns");
+    await setValue(nsec, user.nsec);
+    await setValue(nsec, PASSWORD);
+    await expect(nsec).toHaveValue(user.nsec);
+    await nsec.press("ControlOrMeta+a");
+    await nsec.pressSequentially("abc");
+    await expect(nsec).toHaveValue("abc");
+});
+
+test("a key filled into every password field stays in the nsec field", async ({ page }) => {
+    const user = createAccount();
+    await openPage(page);
+    const dialog = await openDialog(page);
+    await dialog.locator("[data-method=nsec]").click();
+    await dialog.locator("input[value=encrypted]").check();
+    for (const name of ["nsec", "new-password", "confirm-password"]) await setValue(dialog.locator(`input[name=${name}]`), user.nsec);
+    await expect(dialog.locator("input[name=nsec]")).toHaveValue(user.nsec);
+    for (const name of ["new-password", "confirm-password"]) await expect(dialog.locator(`input[name=${name}]`)).toHaveValue("");
+});
+
+test("the buttons of the password fields show the passwords, not the key", async ({ page }) => {
+    const user = createAccount();
+    await openPage(page);
+    const dialog = await openDialog(page);
+    await dialog.locator("[data-method=nsec]").click();
+    await dialog.locator("input[value=encrypted]").check();
+    const input = (name: string) => dialog.locator(`input[name=${name}]`);
+    await setValue(input("nsec"), user.nsec);
+    for (const name of ["new-password", "confirm-password"]) await setValue(input(name), PASSWORD);
+
+    await dialog.locator(".secret", { has: page.locator("input[name=new-password]") }).getByRole("button").click();
+    for (const name of ["new-password", "confirm-password"]) await expect(input(name)).toHaveAttribute("type", "text");
+    await expect(input("nsec")).toHaveAttribute("type", "password");
+});
+
 test("an nsec that is not saved ends with the page", async ({ page }) => {
     const user = createAccount();
     await openPage(page);
@@ -180,6 +226,17 @@ test("an nsec that is not saved ends with the page", async ({ page }) => {
     await expect(dialog.locator("input[name=nsec]")).toHaveAttribute("type", "password");
     // A key is longer than the field; it must end before the buttons in it.
     await expect(dialog.locator("input[name=nsec]")).toHaveCSS("padding-right", "88px");
+    // A background as tall as the field would cover its border; the header's buttons have one.
+    for (const name of ["入力した秘密鍵を消す", "入力した文字を表示"]) {
+        const button = dialog.getByRole("button", { name });
+        await button.hover();
+        await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    }
+    if (await page.evaluate(() => matchMedia("(hover: hover)").matches)) {
+        const close = dialog.locator("header .icon-button").last();
+        await close.hover();
+        await expect(close).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    }
     await dialog.getByRole("button", { name: "入力した秘密鍵を消す" }).click();
     await expect(dialog.locator("input[name=nsec]")).toHaveValue("");
     await expect(dialog.locator("input[name=nsec]")).toBeFocused();

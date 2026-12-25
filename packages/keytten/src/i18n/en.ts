@@ -20,7 +20,7 @@ export const en: Messages = {
     nip07Missing: "No supported extension found",
     nip07Waiting: "Approve the request in your extension…",
     nip46Title: "Remote signer",
-    nosskeyTitle: "Nosskey (passkey)",
+    nosskeyTitle: "Nosskey",
     nosskeyWaiting: "Approve the request in Nosskey…",
     nsecTitle: "Secret key (nsec)",
 
@@ -42,8 +42,8 @@ export const en: Messages = {
     nosskeyTimedOut: "The request timed out. Close this and try again",
     nosskeyQueued: "More requests are waiting",
 
-    clearSecret: "Clear the secret key",
-    showSecret: "Show what you typed",
+    showSecret: "Show the secret key",
+    showPassword: "Show the password",
     storageLabel: "Saving on this device",
     storagePasskey: "Protect with a passkey",
     storagePasskeyHint: "The key cannot be recovered without the passkey. Keep a copy of your nsec.",

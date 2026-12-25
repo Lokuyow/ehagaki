@@ -14,6 +14,7 @@ export class Nip46SignerAdapter {
     private retired = false;
     private drainPromise: Promise<void> | null = null;
     private resolveDrained: (() => void) | null = null;
+    private limitTimer: ReturnType<typeof setTimeout> | undefined;
 
     constructor(
         private bunkerSigner: BunkerSigner,
@@ -37,9 +38,21 @@ export class Nip46SignerAdapter {
 
     cancelPendingRequests(): void {
         this.retired = true;
-        for (const cancel of this.pendingRequests) {
+        this.failPendingRequests();
+    }
+
+    /** Ends the open requests; new ones can still be made. */
+    failPendingRequests(requests: Iterable<(reason: Error) => void> = this.pendingRequests): void {
+        for (const cancel of requests) {
             cancel(new Nip46Error('signer_closed', NIP46_ERROR_MESSAGES.signerClosed));
         }
+    }
+
+    /** Ends the requests open now unless they are answered in time. A later call starts the time again. */
+    limitPendingRequests(timeoutMs: number): void {
+        const requests = [...this.pendingRequests];
+        clearTimeout(this.limitTimer);
+        this.limitTimer = setTimeout(() => this.failPendingRequests(requests), timeoutMs);
     }
 
     private async runRequest<T>(request: () => Promise<T>): Promise<T> {
@@ -52,6 +65,7 @@ export class Nip46SignerAdapter {
         } finally {
             this.pendingRequests.delete(cancel);
             if (!this.hasPendingRequests) {
+                clearTimeout(this.limitTimer);
                 this.resolveDrained?.();
                 this.resolveDrained = null;
             }

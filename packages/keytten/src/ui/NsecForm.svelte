@@ -9,6 +9,7 @@
     import { afterPaint } from "./afterPaint";
     import { focusFirst } from "./focusFirst";
     import Icon from "./Icon.svelte";
+    import { isNsecInput, isPasswordInput } from "./nsecInput";
 
     interface Props {
         core: LoginSession;
@@ -24,11 +25,12 @@
     let password = $state("");
     let passwordConfirm = $state("");
     let showSecret = $state(false);
+    /** Apart from the key: looking at the password must not show the key too. */
+    let showPassword = $state(false);
     let chosen = $state<SecretKeyStorageMode | null>(null);
     let error = $state<string | null>(null);
     let busy = $state(false);
     let left = false;
-    let nsecField: HTMLInputElement;
     onDestroy(() => { left = true; });
 
     let storage = $derived(chosen ?? (passkeySupported ? "passkey" : "encrypted"));
@@ -42,7 +44,6 @@
             ? [{ mode: "plain" as const, label: messages.storagePlain, hint: messages.storagePlainHint }]
             : []),
     ]);
-    let inputType = $derived(showSecret ? "text" : "password");
     let nsecError = $derived(error === "nsec_required" || error === "invalid_nsec" || error === "ncryptsec_unsupported");
 
     /** The first problem with what was typed, before anything is saved. */
@@ -56,12 +57,16 @@
         return password === passwordConfirm ? null : "password_mismatch";
     }
 
-    function clear(): void {
-        nsec = "";
-        if (nsecError) error = null;
-        // The button goes away with the text.
-        nsecField.focus();
+    /** Puts the current value back when a password manager filled in what belongs in another field. */
+    function keep(event: Event, current: string, accepts: typeof isNsecInput): void {
+        const field = event.currentTarget as HTMLInputElement;
+        if (field.value !== current && !accepts(field.value, event)) field.value = current;
     }
+    const keepNsec = (event: Event) => keep(event, nsec, isNsecInput);
+    const keepPassword = (event: Event) => keep(event, password, isPasswordInput);
+    const keepPasswordConfirm = (event: Event) => keep(event, passwordConfirm, isPasswordInput);
+
+    const togglePassword = () => { showPassword = !showPassword; };
 
     async function submit(event: SubmitEvent): Promise<void> {
         event.preventDefault();
@@ -89,17 +94,26 @@
     }
 </script>
 
+<!-- Beside the input of a `.secret`. -->
+{#snippet showButton(label: string, shown: boolean, toggle: () => void)}
+    <button class="icon-button" type="button" aria-label={label} aria-pressed={shown} onclick={toggle}>
+        <Icon name={shown ? "eyeOff" : "eye"} />
+    </button>
+{/snippet}
+
 <form class="form" novalidate onsubmit={submit}>
     <div class="field secret">
-        <!-- The dialog's title says what goes in here. -->
+        <!-- The dialog's title says what goes in here. `capture` puts the check ahead of `bind:value`. -->
         <input
-            bind:this={nsecField}
             name="nsec"
-            type={inputType}
+            type={showSecret ? "text" : "password"}
             placeholder="nsec1…"
             bind:value={nsec}
+            oninputcapture={keepNsec}
+            onchange={keepNsec}
             autocomplete="off"
             autocapitalize="none"
+            autocorrect="off"
             spellcheck="false"
             aria-labelledby="title"
             aria-invalid={nsecError}
@@ -107,14 +121,7 @@
             readonly={busy}
             {@attach focusFirst}
         />
-        {#if nsec && !busy}
-            <button class="icon-button clear" type="button" aria-label={messages.clearSecret} onclick={clear}>
-                <Icon name="clear" />
-            </button>
-        {/if}
-        <button class="icon-button" type="button" aria-label={messages.showSecret} aria-pressed={showSecret} onclick={() => { showSecret = !showSecret; }}>
-            <Icon name={showSecret ? "eyeOff" : "eye"} />
-        </button>
+        {@render showButton(messages.showSecret, showSecret, () => { showSecret = !showSecret; })}
     </div>
 
     <fieldset disabled={busy}>
@@ -139,14 +146,45 @@
     </fieldset>
 
     {#if storage === "encrypted"}
-        <label class="field">
-            <span>{format(messages.passwordNew, { min: NIP49_MIN_PASSWORD_LENGTH })}</span>
-            <input name="new-password" type={inputType} bind:value={password} autocomplete="new-password" readonly={busy} />
-        </label>
-        <label class="field">
-            <span>{messages.passwordConfirm}</span>
-            <input name="confirm-password" type={inputType} bind:value={passwordConfirm} autocomplete="new-password" readonly={busy} />
-        </label>
+        <!-- Both are shown at once, to compare them. -->
+        <div class="field">
+            <label for="new-password">{format(messages.passwordNew, { min: NIP49_MIN_PASSWORD_LENGTH })}</label>
+            <div class="secret">
+                <input
+                    id="new-password"
+                    name="new-password"
+                    type={showPassword ? "text" : "password"}
+                    bind:value={password}
+                    oninputcapture={keepPassword}
+                    onchange={keepPassword}
+                    autocomplete="new-password"
+                    autocapitalize="none"
+                    autocorrect="off"
+                    spellcheck="false"
+                    readonly={busy}
+                />
+                {@render showButton(messages.showPassword, showPassword, togglePassword)}
+            </div>
+        </div>
+        <div class="field">
+            <label for="confirm-password">{messages.passwordConfirm}</label>
+            <div class="secret">
+                <input
+                    id="confirm-password"
+                    name="confirm-password"
+                    type={showPassword ? "text" : "password"}
+                    bind:value={passwordConfirm}
+                    oninputcapture={keepPasswordConfirm}
+                    onchange={keepPasswordConfirm}
+                    autocomplete="new-password"
+                    autocapitalize="none"
+                    autocorrect="off"
+                    spellcheck="false"
+                    readonly={busy}
+                />
+                {@render showButton(messages.showPassword, showPassword, togglePassword)}
+            </div>
+        </div>
     {/if}
 
     <p class="error" id="error" role="alert">{error ? errorMessage(messages, error) : ""}</p>
@@ -161,17 +199,17 @@
         position: relative;
     }
 
-    /* `.field` too, to win over the shared field and button styles. */
-    .field.secret input {
-        padding-inline-end: 88px;
+    /* `.form` too, to win over the shared field and button styles. */
+    .form .secret input {
+        padding-inline-end: 48px;
     }
 
     /* Edge adds its own button to show a password. */
-    .field.secret input::-ms-reveal {
+    .form .secret input::-ms-reveal {
         display: none;
     }
 
-    .field.secret button {
+    .form .secret button {
         position: absolute;
         inset-block: 0;
         inset-inline-end: 0;
@@ -179,14 +217,9 @@
         outline-offset: -5px;
     }
 
-    .field.secret .clear {
-        inset-inline-end: 40px;
-        --icon-size: 20px;
-    }
-
     @media (hover: hover) {
         /* A background would cover the field's border. */
-        .field.secret button:hover {
+        .form .secret button:hover {
             color: var(--text);
             background: none;
         }

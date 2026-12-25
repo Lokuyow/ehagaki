@@ -1,5 +1,5 @@
 import { Nip46Service } from 'keytten-core/nip46Service';
-import type { Nip46ClientMetadata } from 'keytten-core/nip46/identity';
+import type { Nip46ClientMetadata } from 'keytten-core/nip46/types';
 import { createBrowserClientKeyProtection } from 'keytten-core/nip46/clientKeyProtection';
 import { EHAGAKI_NIP46_CLIENT_KEY_PROTECTION_NAMES } from './appKeyProtectionNames';
 import { EHAGAKI_NIP46_PERMISSIONS } from './appNip46Permissions';

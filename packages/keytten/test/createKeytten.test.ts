@@ -337,7 +337,7 @@ describe("createKeytten", () => {
         expect(start.mock.calls[0][0].length).toBeGreaterThan(0);
 
         // A failed wait can be started again.
-        waits[0]({ ok: false, error: "Nostr Connect timed out before the remote signer connected" });
+        waits[0]({ ok: false, error: "nostrconnect_timeout" });
         expect((await find(".error")).textContent).toContain("did not answer");
         (await find("button.primary")).click();
         await find("a.primary");
@@ -352,6 +352,27 @@ describe("createKeytten", () => {
         await find("a.primary");
         waits[2]({ ok: true, pubkey: "ab".repeat(32) });
         await expect(opened).resolves.toEqual({ ok: true, pubkey: "ab".repeat(32) });
+    });
+
+    it("connects to the remote signer again when the page is shown again, until it is destroyed", () => {
+        const visibility = vi.spyOn(document, "visibilityState", "get");
+        const show = (state: DocumentVisibilityState) => {
+            visibility.mockReturnValue(state);
+            document.dispatchEvent(new Event("visibilitychange"));
+        };
+        try {
+            const keytten = create({ methods: ["nip46"] });
+            const renew = vi.spyOn(keytten.core, "renewConnection");
+            show("hidden");
+            expect(renew).not.toHaveBeenCalled();
+            show("visible");
+            expect(renew).toHaveBeenCalledOnce();
+            keytten.destroy();
+            show("visible");
+            expect(renew).toHaveBeenCalledOnce();
+        } finally {
+            visibility.mockRestore();
+        }
     });
 
     it("explains a bunker URL that cannot be used", async () => {

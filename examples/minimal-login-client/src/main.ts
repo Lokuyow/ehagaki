@@ -9,6 +9,7 @@ import { createPasskeyUnlock } from "keytten-core/passkeyUnlock";
 import { CLIENT_NAME, NIP46_PERMISSIONS, readNostrConnectRelays, readRelays } from "./config";
 import { mountComposer, publishNote } from "./composer";
 import { createLoginClient, type LoginResult, type SecretKeyStorage } from "./loginClient";
+import { guardNsecField, guardPasswordField } from "./secretFields";
 import { LOGIN_STORAGE_KEYS, NIP46_CLIENT_KEY_PROTECTION_NAMES, PASSKEY_UNLOCK_HKDF_INFO } from "./session";
 
 function element<T extends HTMLElement>(id: string): T {
@@ -78,6 +79,11 @@ const client = createLoginClient({
     nosskey,
 });
 
+// The signer app may be on the same phone, which cuts this page's connections while it is open.
+document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") client.renewConnection();
+});
+
 function show(section: "login" | "unlock" | "account"): void {
     loginSection.hidden = section !== "login";
     unlockSection.hidden = section !== "unlock";
@@ -124,15 +130,18 @@ function hideNostrConnect(): void {
     element("nostrconnect-uri").textContent = "";
 }
 
+const nsecInput = element<HTMLInputElement>("nsec");
+const nsecField = guardNsecField(nsecInput);
+const passwordInput = element<HTMLInputElement>("password");
+const passwordField = guardPasswordField(passwordInput);
+
 onClick("nsec-login", async () => {
     hideNostrConnect();
     const mode = (document.querySelector<HTMLInputElement>('input[name="storage"]:checked')?.value ?? "plain") as SecretKeyStorage;
-    const nsecInput = element<HTMLInputElement>("nsec");
-    const passwordInput = element<HTMLInputElement>("password");
     const result = await client.loginWithNsec(nsecInput.value, mode, passwordInput.value);
     if (result.ok) {
-        nsecInput.value = "";
-        passwordInput.value = "";
+        nsecField.clear();
+        passwordField.clear();
     }
     report(result);
 });

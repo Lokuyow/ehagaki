@@ -18,7 +18,7 @@ export const ja = {
     nip07Missing: "対応する拡張機能が見つかりません",
     nip07Waiting: "拡張機能の確認画面で許可してください…",
     nip46Title: "リモートサイナー",
-    nosskeyTitle: "Nosskey（パスキー）",
+    nosskeyTitle: "Nosskey",
     nosskeyWaiting: "Nosskey の画面で許可してください…",
     nsecTitle: "秘密鍵（nsec）",
 
@@ -40,8 +40,8 @@ export const ja = {
     nosskeyTimedOut: "時間切れになりました。この画面を閉じてから、もう一度試してください",
     nosskeyQueued: "ほかにも確認待ちがあります",
 
-    clearSecret: "入力した秘密鍵を消す",
-    showSecret: "入力した文字を表示",
+    showSecret: "入力した秘密鍵を表示",
+    showPassword: "入力したパスワードを表示",
     storageLabel: "この端末への保存",
     storagePasskey: "パスキーで保護",
     storagePasskeyHint: "パスキーを失うと取り戻せません。nsec を別に控えてください。",

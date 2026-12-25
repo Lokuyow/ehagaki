@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 // so it is a devDependency of the package.
 import * as ipaddr from "ipaddr.js";
 import { isLoopbackRelayHostname, isLoopbackRelayUrl } from "keytten-core/nip46/relayUrls";
-import { isLoopbackHostname } from "keytten-core/loopbackHost";
+import { isLoopbackHostname } from "../src/loopbackHost";
 
 /** The check as it was with ipaddr.js. */
 function previousIsLoopbackRelayHostname(hostname: string): boolean {

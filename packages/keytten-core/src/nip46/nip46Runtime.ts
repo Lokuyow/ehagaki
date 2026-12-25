@@ -1,8 +1,7 @@
 import type { LoginLogger } from '../logger';
 import { createNip46RelayConnectionFailure, Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import { kinds, nip44 } from 'nostr-tools';
-import { BunkerSigner, createNostrConnectURI, parseBunkerInput } from 'nostr-tools/nip46';
-import { SimplePool } from 'nostr-tools/pool';
+import { type BunkerSigner, createNostrConnectURI, parseBunkerInput } from 'nostr-tools/nip46';
 import { bytesToHex, hexToBytes } from 'nostr-tools/utils';
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure';
 import {
@@ -21,12 +20,13 @@ import {
     NEGOTIATED_FINAL_RELAY_CONNECTION_LOG_MESSAGES,
     createConnectedPoolReadyOnFirstReachable,
     resolveNostrConnectRelayResolution,
+    type Nip46Transport,
 } from './relayTransport';
 import {
     NIP46_LIVE_IDENTITY_INVALID_MESSAGE,
     NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE,
     type Nip46ClientMetadata,
-    createLiveIdentityAuthChallenge,
+    createBunkerSigner,
     isValidNip46UserPubkey,
     readLiveNip46UserPubkey,
     readSessionLiveNip46UserPubkey,
@@ -35,6 +35,7 @@ import {
     getNostrConnectPublicKeyWithTimeout,
     isNostrConnectPublicKeyTimeoutError,
 } from './identity';
+import type { Nip46RelayPool } from './relayPool';
 import { Nip46SignerAdapter } from './signerAdapter';
 import { writeNip46Session } from './sessionStorage';
 import type { Nip46ClientKeyProtection } from './clientKeyProtection';
@@ -50,12 +51,19 @@ type SessionPersistenceBinding = {
 };
 
 type Nip46RuntimeSnapshot = {
-    pool: SimplePool | null;
+    pool: Nip46RelayPool | null;
     bunkerSigner: BunkerSigner | null;
     signerAdapter: Nip46SignerAdapter | null;
     userPubkey: string | null;
     clientSecretKeyHex: string | null;
 };
+
+/**
+ * How long a request that was open when the connections were lost still
+ * waits. Its answer may have been lost with them, or the user may not have
+ * approved yet, and nothing tells the two apart.
+ */
+const ANSWER_AFTER_RECONNECT_MS = 120_000;
 
 type Nip46SessionIdentity = Pick<
     Nip46SessionData,
@@ -78,7 +86,9 @@ export class Nip46Runtime {
     private signerAdapter: Nip46SignerAdapter | null = null;
     private userPubkey: string | null = null;
     private clientSecretKeyHex: string | null = null;
-    private pool: SimplePool | null = null;
+    private pool: Nip46RelayPool | null = null;
+    /** What each new pool gets; `pools` has every one in use, also those of a login or a check under way. */
+    private readonly transport: Nip46Transport;
     private currentSession: Nip46SessionData | null = null;
     private persistenceBinding: SessionPersistenceBinding | null = null;
     private operationPromise: Promise<boolean> | null = null;
@@ -98,14 +108,24 @@ export class Nip46Runtime {
         this.clientKeyProtection = options.clientKeyProtection;
         this.storageKeys = options.storageKeys;
         this.logger = options.logger ?? globalThis.console;
+        this.transport = { logger: this.logger, pools: new Set() };
         this.permissions = readNip46Permissions(options.permissions);
         this.perms = this.permissions.join(',');
+    }
+
+    /**
+     * For a page that comes back from the background: renews the connections
+     * of the session, of replaced ones with open requests and of a login
+     * under way, without a round trip to the remote signer.
+     */
+    renewConnection(): void {
+        for (const pool of this.transport.pools) pool.renew();
     }
 
     /** Installs a verified runtime and publishes its session in one step. */
     private adoptRuntime(
         runtime: {
-            pool: SimplePool | null;
+            pool: Nip46RelayPool | null;
             clientSecretKeyHex: string;
             userPubkey: string;
             bunkerSigner: BunkerSigner;
@@ -118,6 +138,12 @@ export class Nip46Runtime {
         this.userPubkey = runtime.userPubkey;
         this.bunkerSigner = runtime.bunkerSigner;
         this.signerAdapter = runtime.signerAdapter;
+        const { signerAdapter } = runtime;
+        runtime.pool?.handOver({
+            isWaiting: () => signerAdapter.hasPendingRequests,
+            onReconnect: () => signerAdapter.limitPendingRequests(ANSWER_AFTER_RECONNECT_MS),
+            onGivenUp: () => signerAdapter.failPendingRequests(),
+        });
         this.sessionEpoch += 1;
         this.setCurrentSession(session);
     }
@@ -237,7 +263,7 @@ export class Nip46Runtime {
     private async closeRuntimeSnapshot(
         snapshot: Nip46RuntimeSnapshot,
     ): Promise<void> {
-        // BunkerSigner.close() does not reject its outstanding RPC promises.
+        // Before nostr-tools 2.25.3, BunkerSigner.close() does not reject its outstanding RPC promises.
         snapshot.signerAdapter?.cancelPendingRequests();
         if (snapshot.bunkerSigner) {
             try {
@@ -319,7 +345,7 @@ export class Nip46Runtime {
             ? { ...this.persistenceBinding }
             : null;
         const sessionEpoch = this.sessionEpoch;
-        let candidatePool: SimplePool | null = null;
+        let candidatePool: Nip46RelayPool | null = null;
         let candidateBunkerSigner: BunkerSigner | null = null;
         const startedAt = Date.now();
 
@@ -360,19 +386,16 @@ export class Nip46Runtime {
             const clientSecretKey = hexToBytes(session.clientSecretKeyHex);
             const supportedRelays = sanitizeNip46NostrConnectRelays(session.relays);
             const { pool } = await createConnectedPoolReadyOnFirstReachable(
-                this.logger,
+                this.transport,
                 supportedRelays,
             );
             candidatePool = pool;
-            const authChallenge = createLiveIdentityAuthChallenge();
-            candidateBunkerSigner = BunkerSigner.fromBunker(clientSecretKey, {
+            const { signer: bunkerSigner, authChallenge } = createBunkerSigner(clientSecretKey, {
                 pubkey: session.remoteSignerPubkey,
                 relays: supportedRelays,
                 secret: null,
-            }, {
-                pool,
-                onauth: authChallenge.reject,
-            });
+            }, pool);
+            candidateBunkerSigner = bunkerSigner;
             const candidateSignerAdapter = new Nip46SignerAdapter(
                 candidateBunkerSigner,
                 session.userPubkey,
@@ -524,7 +547,7 @@ export class Nip46Runtime {
         }
 
         const startedAt = Date.now();
-        let candidatePool: SimplePool | null = null;
+        let candidatePool: Nip46RelayPool | null = null;
         let candidateBunkerSigner: BunkerSigner | null = null;
 
         const closeCandidateResources = async (): Promise<void> => {
@@ -544,7 +567,7 @@ export class Nip46Runtime {
         try {
             const supportedRelays = sanitizeNip46NostrConnectRelays(bp.relays);
             const { pool } = await createConnectedPoolReadyOnFirstReachable(
-                this.logger,
+                this.transport,
                 supportedRelays,
             );
             candidatePool = pool;
@@ -554,11 +577,8 @@ export class Nip46Runtime {
             };
             const clientSecretKey = generateSecretKey();
             const clientSecretKeyHex = bytesToHex(clientSecretKey);
-            const authChallenge = createLiveIdentityAuthChallenge();
-            candidateBunkerSigner = BunkerSigner.fromBunker(clientSecretKey, bunkerPointer, {
-                pool,
-                onauth: authChallenge.reject,
-            });
+            const { signer: bunkerSigner, authChallenge } = createBunkerSigner(clientSecretKey, bunkerPointer, pool);
+            candidateBunkerSigner = bunkerSigner;
 
             const originalSecret = bunkerPointer.secret || '';
             const normalizedSecret = originalSecret.includes(' ')
@@ -704,7 +724,7 @@ export class Nip46Runtime {
         let interimSigner: BunkerSigner | null = null;
         let negotiatedSigner: BunkerSigner | null = null;
         let fallbackSigner: BunkerSigner | null = null;
-        let pendingPool: SimplePool | null = null;
+        let pendingPool: Nip46RelayPool | null = null;
         let connectedRelays: string[] = [];
         let readinessRetryDelayTimer: ReturnType<typeof setTimeout> | null = null;
         let rejectReadinessRetryDelay: ((reason?: unknown) => void) | null = null;
@@ -778,7 +798,7 @@ export class Nip46Runtime {
 
         const establishReadyRelaySigner = async (
             remoteSignerPubkey: string,
-            pool: SimplePool,
+            pool: Nip46RelayPool,
         ): Promise<{ signer: BunkerSigner; userPubkey: string }> => {
             const readinessDeadline =
                 Date.now() + NIP46_INITIAL_READINESS_RETRY_WINDOW_MS;
@@ -845,7 +865,7 @@ export class Nip46Runtime {
             expectedUserPubkey: string,
             finalRelayCandidates: string[],
         ): Promise<{
-            pool: SimplePool;
+            pool: Nip46RelayPool;
             signer: BunkerSigner;
             userPubkey: string;
         }> => {
@@ -853,14 +873,14 @@ export class Nip46Runtime {
                 isLoopbackRelayUrl(relay),
             );
             let finalConnection: {
-                pool: SimplePool;
+                pool: Nip46RelayPool;
                 connectedRelays: string[];
             } | null = null;
             let finalSignerCandidate: BunkerSigner | null = null;
 
             try {
                 finalConnection = await createConnectedPoolReadyOnFirstReachable(
-                    this.logger,
+                    this.transport,
                     finalRelayCandidates,
                     NEGOTIATED_FINAL_RELAY_CONNECTION_LOG_MESSAGES,
                 );
@@ -1034,7 +1054,7 @@ export class Nip46Runtime {
         void (async () => {
             try {
                 const initialConnection = await createConnectedPoolReadyOnFirstReachable(
-                    this.logger,
+                    this.transport,
                     sanitizedRelays,
                     FIRST_REACHABLE_RELAY_CONNECTION_LOG_MESSAGES,
                     NIP46_INITIAL_RELAY_COLLECTION_WINDOW_MS,
@@ -1084,7 +1104,7 @@ export class Nip46Runtime {
                                 stage: 'response-received',
                             });
 
-                            if (settled) {
+                            if (settled || handshakeAccepted) {
                                 this.logger.debug('[NIP-46] EVENT ignored: already settled');
                                 return;
                             }
@@ -1354,7 +1374,7 @@ export class Nip46Runtime {
             ...session,
             relays: [...session.relays],
         };
-        let candidatePool: SimplePool | null = null;
+        let candidatePool: Nip46RelayPool | null = null;
         let candidateBunkerSigner: BunkerSigner | null = null;
         const startedAt = Date.now();
 
@@ -1378,7 +1398,7 @@ export class Nip46Runtime {
                 sessionSnapshot.relays,
             );
             const { pool } = await createConnectedPoolReadyOnFirstReachable(
-                this.logger,
+                this.transport,
                 supportedRelays,
             );
             candidatePool = pool;
@@ -1387,11 +1407,8 @@ export class Nip46Runtime {
                 relays: supportedRelays,
                 secret: null,
             };
-            const authChallenge = createLiveIdentityAuthChallenge();
-            candidateBunkerSigner = BunkerSigner.fromBunker(clientSecretKey, bunkerPointer, {
-                pool,
-                onauth: authChallenge.reject,
-            });
+            const { signer: bunkerSigner, authChallenge } = createBunkerSigner(clientSecretKey, bunkerPointer, pool);
+            candidateBunkerSigner = bunkerSigner;
 
             const liveUserPubkey = await readSessionLiveNip46UserPubkey(
                 this.logger,

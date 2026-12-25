@@ -1,4 +1,4 @@
-import { NIP46_ERROR_MESSAGES, NIP46_RELAY_CONNECTION_FAILED_PREFIX } from "keytten-core/nip46ErrorMessages";
+import type { Nip46ErrorCode } from "keytten-core/nip46ErrorMessages";
 import type { NosskeyErrorCode } from "keytten-core/nosskey/nosskeyErrors";
 import { NIP49_MIN_PASSWORD_LENGTH } from "keytten-core/nip49";
 import type { KeyttenMethod } from "../createKeytten";
@@ -47,29 +47,29 @@ const ERROR_MESSAGES: Record<string, keyof Messages> = {
     storage: "errorStorage",
 };
 
-/** The session layer passes a NIP-46 failure on as its English message. */
-const NIP46_MESSAGES: Record<keyof typeof NIP46_ERROR_MESSAGES, keyof Messages> = {
-    invalidBunkerUrl: "errorBunkerInvalid",
-    bunkerUrlNoRelays: "errorBunkerInvalid",
-    userPubkeyUnresolved: "errorSignerNoAnswer",
-    signerClosed: "errorSigner",
-    bunkerNoResponse: "errorSignerNoAnswer",
-    publicKeyTimeout: "errorSignerNoAnswer",
-    signEventFallbackTimeout: "errorSignerNoAnswer",
-    userPubkeyInvalid: "errorSigner",
-    userPubkeyMismatch: "errorSigner",
-    authChallenge: "errorSignerWebApproval",
-    clientKeyInvalid: "errorSigner",
-    clientKeyProtectionUnavailable: "errorSigner",
-    nostrConnectRelayRequired: "errorRelayConnection",
-    nostrConnectTimeout: "errorSignerNoAnswer",
-    nostrConnectCancelled: "errorSigner",
-    handshakePoolUnavailable: "errorRelayConnection",
-    finalRelayListMissing: "errorSignerRelay",
-    finalRelayListInvalid: "errorSignerRelay",
-    finalRelayNoUsable: "errorSignerRelay",
-    finalLocalRelayUnreachable: "errorSignerRelay",
-    finalRelayVerificationFailed: "errorSignerRelay",
+/** Any other failure of a remote signer, as when the user refuses there, gets `errorSigner`. */
+const NIP46_MESSAGES: Record<Nip46ErrorCode | "bunker_required", keyof Messages> = {
+    bunker_required: "errorBunkerRequired",
+    invalid_bunker_url: "errorBunkerInvalid",
+    bunker_url_no_relays: "errorBunkerInvalid",
+    user_pubkey_unresolved: "errorSignerNoAnswer",
+    nostrconnect_relay_required: "errorRelayConnection",
+    nostrconnect_timeout: "errorSignerNoAnswer",
+    cancelled: "errorSigner",
+    handshake_pool_unavailable: "errorRelayConnection",
+    relay_connection_failed: "errorRelayConnection",
+    final_relay_list_missing: "errorSignerRelay",
+    final_relay_list_invalid: "errorSignerRelay",
+    final_relay_no_usable: "errorSignerRelay",
+    final_local_relay_unreachable: "errorSignerRelay",
+    final_relay_verification_failed: "errorSignerRelay",
+    identity_invalid: "errorSigner",
+    identity_mismatch: "errorSigner",
+    auth_challenge: "errorSignerWebApproval",
+    client_key_invalid: "errorSigner",
+    client_key_protection_unavailable: "errorSigner",
+    signer_closed: "errorSigner",
+    timeout: "errorSignerNoAnswer",
 };
 
 const NOSSKEY_MESSAGES: Record<NosskeyErrorCode, keyof Messages> = {
@@ -91,21 +91,18 @@ const NOSSKEY_MESSAGES: Record<NosskeyErrorCode, keyof Messages> = {
     passkey_connection_security: "errorNosskeyUnavailable",
 };
 
-/** What a remote signer answers itself is its own text, so it gets the method's general message. */
-function nip46MessageKey(error: string): keyof Messages {
-    if (error === "bunker_required") return "errorBunkerRequired";
-    if (error.startsWith(NIP46_RELAY_CONNECTION_FAILED_PREFIX)) return "errorRelayConnection";
-    const known = (Object.keys(NIP46_MESSAGES) as (keyof typeof NIP46_MESSAGES)[])
-        .find((name) => NIP46_ERROR_MESSAGES[name] === error);
-    return known ? NIP46_MESSAGES[known] : "errorSigner";
-}
+/** The messages of the methods that word the shared codes in their own way, and what they say to an unknown one. */
+const METHOD_MESSAGES: Partial<Record<KeyttenMethod, [Record<string, keyof Messages>, keyof Messages]>> = {
+    nip46: [NIP46_MESSAGES, "errorSigner"],
+    nosskey: [NOSSKEY_MESSAGES, "errorUnknown"],
+};
 
 /**
  * What to show for a failed login by `method`; the methods share some codes.
  * An unknown one gets a general message, never the code itself.
  */
 export function errorMessage(messages: Messages, code: string, method?: KeyttenMethod): string {
-    const table: Record<string, keyof Messages> = method === "nosskey" ? NOSSKEY_MESSAGES : ERROR_MESSAGES;
-    const key = method === "nip46" ? nip46MessageKey(code) : Object.hasOwn(table, code) ? table[code] : "errorUnknown";
+    const [table, fallback] = (method && METHOD_MESSAGES[method]) ?? [ERROR_MESSAGES, "errorUnknown" as const];
+    const key = Object.hasOwn(table, code) ? table[code] : fallback;
     return format(messages[key], { min: NIP49_MIN_PASSWORD_LENGTH });
 }

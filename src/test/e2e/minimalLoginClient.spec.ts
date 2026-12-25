@@ -185,6 +185,19 @@ test("a plain nsec logs in, posts, comes back after a reload and logs out", asyn
     expect(await storedItem(page, `minimal-login-client:secret-key-${user.pubkey}`)).toBeNull();
 });
 
+test("a password filled into the nsec field does not replace the key, typing does", async ({ page }) => {
+    const user = createAccount();
+    await routeRelay(page);
+    await open(page);
+    const nsec = page.locator("#nsec");
+    await setValue(nsec, user.nsec);
+    await setValue(nsec, PASSWORD);
+    await expect(nsec).toHaveValue(user.nsec);
+    await nsec.press("ControlOrMeta+a");
+    await nsec.pressSequentially("abc");
+    await expect(nsec).toHaveValue("abc");
+});
+
 test("an NIP-49 key asks for its password after a reload", async ({ page }) => {
     const user = createAccount();
     const received = await routeRelay(page);

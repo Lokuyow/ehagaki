@@ -1,21 +1,29 @@
 # keytten
 
-Nostr クライアントに組み込むログイン画面です。名前は「きってん」と読みます。ログインの処理は [`keytten-core`](../keytten-core/README.md) が受け持ち、このパッケージは画面と組み立てを足します。自分で画面を作るときは `keytten-core` だけを使えます。
+[日本語](README.ja.md)
 
-まだ npm に公開していません。`npm run build:keytten` が、公開用の形を `packages/keytten/dist/` に作ります。使う側に Svelte は要りません。
+A login dialog for Nostr clients. Add it to a page and people can log in with a browser extension (NIP-07), a remote signer (NIP-46), Nosskey or a secret key (nsec). It is written in Svelte, but the published package needs no framework.
 
-## 使い方
+[`keytten-core`](../keytten-core/README.md) does the login itself; this package adds the dialog and puts the parts together. To draw your own dialog, use `keytten-core` alone.
+
+This is an early version (0.x): a minor release may change the API. See [what has not been tested](#not-tested-yet) before you rely on it.
+
+## Install
+
+```
+npm install keytten
+```
 
 ```ts
 import { createKeytten } from "keytten";
 
 const keytten = createKeytten({ appName: "My Client" });
 
-// 前回のログインを戻す。画面は出さない
+// Brings back the last login. Shows nothing.
 await keytten.restore();
 
 keytten.session.subscribe((session) => {
-  // session.isAuthenticated と session.pubkey で表示を変える
+  // Update the page from session.isAuthenticated and session.pubkey.
 });
 
 loginButton.onclick = async () => {
@@ -23,55 +31,63 @@ loginButton.onclick = async () => {
   if (result.ok) console.log(result.pubkey);
 };
 
-const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], created_at });
+const event = await keytten.signEvent({
+  kind: 1,
+  content: "hello",
+  tags: [],
+  created_at: Math.floor(Date.now() / 1000),
+});
 ```
 
-ページごとに 1 つ、ブラウザーで作ります。サーバー側の描画では呼べません（import するだけなら動きます）。
+Create it once per page, in the browser. It cannot be created while rendering on a server, though importing it there is fine.
 
-### `<script>` 1 本で使う
+### With one `<script>` tag
 
-バンドラーを使わないページでは、ビルドで作る `keytten.min.js` を読み込みます。オプションは `data-*` 属性で渡し、できたものは `window.keytten` に入ります。前回のログインは自動で戻します。
+A page without a bundler can load `keytten.min.js`, which contains everything. Options go in `data-*` attributes, and the result is `window.keytten`. The last login comes back by itself.
 
 ```html
-<script src="keytten.min.js" data-app-name="My Client" data-methods="nip07,nip46"></script>
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.1.0/keytten.min.js"
+  data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();
 </script>
 ```
 
-`data-account-button` を足すと、ログイン中に[隅のボタン](#隅にボタンを出す)も出ます。
+Always name an exact version, since this script handles secret keys. You can also copy the file from the npm package to your own server.
 
-- 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。関数の `getProfile` と、`logger` は渡せません。
-- `methods`、`permissions`、`relays` は、カンマか空白で区切ります。`windowNostr` と `allowPlainStorage` は、属性を書けば有効です。`accountButton` は、属性だけか、`data-account-button="top-left"` のように場所を書きます。
-- `data-app-name` を省くと、ページのタイトルを使います。
-- `window.keytten` や `window.nostr` を使うスクリプトより前に置きます。`async` と `type="module"` は付けません。
-- すべての方式が 1 つのファイルに入るので、gzip で約 115 KB あります。バンドラーがあるなら、`import` のほうが最初の読み込みは軽くなります（画面や方式ごとの部品を、使うときに読むため）。
+- Attribute names are the [options](#options) below in kebab case, such as `data-app-name`, `data-storage-prefix` and `data-window-nostr`. `getProfile` and `logger` cannot be given this way.
+- Separate the items of `methods`, `permissions` and `relays` with commas or spaces. `windowNostr` and `allowPlainStorage` are on when their attribute is present. `accountButton` takes the attribute alone or a place, as in `data-account-button="top-left"`.
+- Without `data-app-name`, the page's title is used.
+- Put the tag before any script that uses `window.keytten` or `window.nostr`, without `async` or `type="module"`.
+- The file is about 118 KB with gzip. If you have a bundler, `import` makes the first load lighter, because the dialog and some methods are loaded when they are used.
 
-| メソッド | 動き |
+## Methods
+
+| Method | What it does |
 | --- | --- |
-| `restore()` | 前回のログインを戻す。2 回目からは最初の結果を返す。`{ status: "locked" }` は、保存した鍵の解除を待っている状態で、`open()` で解除の画面が出る |
-| `open()` | ログインか解除の画面を出し、結果を返す。閉じられたら `{ ok: false, error: "cancelled" }`。開いている間に呼ぶと、同じ Promise を返す |
-| `openAccount()` | アカウントの画面を出す。今のアカウントの確認、ログアウト、別のアカウントでのログインができる。ログインしていないときとロック中は、`open()` と同じ画面を出す。画面が閉じたら終わる |
-| `close()` | 画面を閉じる。進行中のログインもやめる |
-| `getPublicKey()`、`signEvent(event)` | 前回のログインが戻るのを待ってから答える。ログインしていなければ `not_logged_in` で失敗する |
-| `logout()` | ログアウトし、この端末に保存した鍵も消す |
-| `destroy()` | 画面を閉じ、使うのをやめる。保存したログインは残る |
-| `session`、`core` | 今のセッションと、`keytten-core` のセッション管理 |
+| `restore()` | Brings back the last login. Later calls give the first result. `{ status: "locked" }` means a saved key waits to be unlocked; `open()` then shows the unlock screen |
+| `open()` | Shows the login or unlock screen and gives the result. Closing it gives `{ ok: false, error: "cancelled" }`. While it is open, further calls give the same promise |
+| `openAccount()` | Shows the account screen: who is logged in, logout, and login with another account. When logged out or locked, it shows the same screen as `open()`. Resolves when the screen closes |
+| `close()` | Closes the dialog and gives up a login in progress |
+| `getPublicKey()`, `signEvent(event)` | Wait for the last login to come back, then answer. They reject with `not_logged_in` when nobody is logged in |
+| `logout()` | Logs out and removes the key saved on this device |
+| `destroy()` | Closes the dialog and stops using the page. The saved login stays |
+| `session`, `core` | The current session, and the session layer of `keytten-core` |
 
-ログイン中の表示と、`open()` や `openAccount()` を呼ぶボタンは、使う側が作ります。アカウントの画面を開くボタンは、keytten に出させることもできます。
+Your page draws its own login state and the buttons that call `open()` and `openAccount()`. keytten can also show a button that opens the account screen.
 
-### 隅にボタンを出す
+### A button in the corner
 
-`accountButton: true` にすると、ログイン中とロック中に、ページの右下へ丸いボタンを出します。押すと `openAccount()` と同じ画面が開きます。サイトに手を入れなくても、ログアウトとアカウントの切り替えができます。
+With `accountButton: true`, a round button appears at the bottom right while someone is logged in or their key is locked. It opens the same screen as `openAccount()`, so people can log out and switch accounts on a site that has no such controls.
 
-- 場所は `"bottom-right"`、`"bottom-left"`、`"top-right"`、`"top-left"` から選べます。端からの距離は、CSS 変数の `--keytten-button-offset`（既定は `16px`）で変えます。端に付けるときも、`0` ではなく `0px` と単位を付けます（単位がないと、位置の指定がすべて無効になります）。
-- 前回のログインは、`restore()` を呼ばなくても自動で戻します。
-- ログアウト中は出しません。ログインの入口は、使う側が `open()` を呼ぶか、[`window.nostr`](#windownostr-として使う) の呼び出しで作ります。
-- ボタンを出すときに、画面の部品を先に読み込みます（gzip で約 18 KB）。読み込めなかったときは、間を空けて 3 回まで読み直します。一度失敗した `import` を読み直さないブラウザーでは、ページの読み込み直しが要ります。
+- The place is `"bottom-right"`, `"bottom-left"`, `"top-right"` or `"top-left"`. The CSS variable `--keytten-button-offset` (default `16px`) sets the distance from the edges. It needs a unit: write `0px`, not `0`, or the whole position is ignored.
+- The last login comes back without a call to `restore()`.
+- It is not shown while logged out. Your page calls `open()`, or code calls [`window.nostr`](#as-windownostr), to start a login.
+- Showing the button loads the dialog's code early (about 18 KB with gzip). If that fails, it is tried up to three more times. Some browsers do not retry a failed `import` until the page reloads.
 
-### 名前と画像を出す
+### Names and pictures
 
-アカウントの画面と隅のボタンは、公開鍵を短い npub で表します（ボタンでは読み上げ用の名前）。プロフィールの名前と画像も出すには、`getProfile` で渡します。keytten が自分でリレーへ取りに行くことはありません。
+The account screen and the button show a short npub (the button as its accessible name). To show a profile's name and picture as well, pass `getProfile`. keytten never asks relays for them.
 
 ```ts
 createKeytten({
@@ -83,54 +99,56 @@ createKeytten({
 });
 ```
 
-画面を開くたびと、隅のボタンのアカウントが変わったときに呼びます。待っている間と、失敗したときや見つからないとき（`null`）は npub を出します。画面を開いたときに見つかった名前と画像は、隅のボタンにも出します。プロフィールをまだ取りに行っている途中なら、`null` ではなく、届くまで待つ Promise を返してください。届きしだいボタンに出ます。画像は `https:`、`data:image/`、`blob:` だけを使います。
+It is called each time the account screen opens and when the button's account changes. The npub is shown while it waits, when it fails and when it gives `null`. A profile found for the screen also reaches the button. If you are still fetching the profile, return a promise that waits for it, not `null`. Pictures must be `https:`, `data:image/` or `blob:`.
 
-## オプション
+## Options
 
-| 名前 | 既定 | 内容 |
+| Name | Default | Meaning |
 | --- | --- | --- |
-| `appName` | （必須） | 画面とパスキーの管理画面に出す名前 |
-| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | 出す方式と順番。ブラウザー拡張機能、Nosskey、リモートサイナー、秘密鍵 |
-| `permissions` | なし | リモートサイナーに先に求める許可。例：`["sign_event:1"]`。公開鍵の読み取りはいつも求める。求めなかった署名は、そのつど署名アプリが確認する |
-| `relays` | 公開リレー数件 | リモートサイナーと待ち合わせるリレー（`wss://`） |
-| `storagePrefix` | `"keytten:"` | 保存する名前の接頭辞。同じオリジンに複数のクライアントを置くときは、それぞれ別にする。**あとで変えると、保存したログインが失われる** |
-| `windowNostr` | `false` | `window.nostr` としても使えるようにする（[下の説明](#windownostr-として使う)） |
-| `locale` | ブラウザーの言語 | `"ja"` か `"en"` |
-| `theme` | `"auto"` | `"light"`、`"dark"`、OS に合わせる `"auto"` |
-| `allowPlainStorage` | `false` | nsec を暗号化せずに保存する選択肢も出す |
-| `accountButton` | `false` | アカウントの画面を開くボタンを、ページの隅に出す。`true` か場所の名前（[上の説明](#隅にボタンを出す)） |
-| `getProfile` | なし | アカウントの画面とボタンに出す名前と画像を返す関数（[上の説明](#名前と画像を出す)） |
-| `logger` | `console` | ログの出し先 |
+| `appName` | (required) | The name shown in the dialog and in the passkey manager |
+| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | The methods to offer, in order: browser extension, Nosskey, remote signer, secret key |
+| `permissions` | none | What to ask a remote signer for in advance, such as `["sign_event:1"]`. Reading the public key is always asked for. The signer app asks the user about anything else as it comes |
+| `relays` | a few public relays | The relays to meet a remote signer on (`wss://`) |
+| `storagePrefix` | `"keytten:"` | What the names of saved data start with. Give each client its own when several share an origin. **Changing it later loses the saved logins** |
+| `windowNostr` | `false` | Also answers at `window.nostr` ([see below](#as-windownostr)) |
+| `locale` | the browser's language | `"ja"` or `"en"` |
+| `theme` | `"auto"` | `"light"`, `"dark"`, or `"auto"` to follow the system |
+| `allowPlainStorage` | `false` | Also offers to save an nsec without encryption |
+| `accountButton` | `false` | Shows a button that opens the account screen: `true` or a place ([see above](#a-button-in-the-corner)) |
+| `getProfile` | none | A function that gives the name and picture to show ([see above](#names-and-pictures)) |
+| `logger` | `console` | Where logs go |
 
-## 秘密鍵の扱い
+## Secret keys
 
-- 保存のしかたは使う人が選びます。最初に選ばれているのは、パスキーが使えるならパスキー、使えなければパスワード（NIP-49）です。
-- パスキーかパスワードをなくすと、保存した鍵は取り戻せません。画面でも、nsec を別に控えるよう案内します。
-- 保存できるアカウントは 1 つです。ほかの方法やアカウントでログインすると、前に保存した鍵は消えます。該当するときは、方式の一覧で先に知らせます。
-- ログアウトすると、保存した鍵も消えます。アカウントの画面とロック解除の画面では、消す前に確認します。`logout()` は確認しません。
-- 暗号化した nsec（ncryptsec）の入力には対応していません。
-- nsec でログインしている間は、鍵がページのメモリにあります。同じページで動くほかのスクリプトから守るものではありません。
+- The user chooses how a key is saved. The first choice is a passkey where passkeys work, and a password (NIP-49) otherwise.
+- Without that passkey or password, the saved key cannot be recovered. The dialog tells people to keep a copy of their nsec.
+- One account is saved at a time. Logging in another way or with another account removes the key saved before; the list of methods says so first.
+- Logging out removes the saved key too. The account and unlock screens ask before they remove it; `logout()` does not.
+- An encrypted key (ncryptsec) cannot be entered.
+- During an nsec login the key is in the page's memory. It is not protected from other scripts in the same page.
 
-## リモートサイナーと Nosskey
+## Remote signers and Nosskey
 
-- リモートサイナーは、QR コードか、同じ端末の署名アプリを開くリンクでつなぎます。`bunker://` の URL も使えます。つないだあとの秘密は、このブラウザーだけにある鍵で暗号化して保存します。
-- Nosskey は、ログインのときだけでなく、署名のたびに nosskey.app の確認画面を出します。画面は keytten がページに置くので、使う側の準備は要りません。
-- Nosskey は、パスキー対応のブラウザーと https が要ります。使えないときは、方式の一覧に理由を出します。`http://localhost` では、ログインできても署名はできません（ブラウザーが iframe の中のパスキーを止めるため）。
+- A remote signer connects with a QR code, or with a link that opens a signer app on the same device. A `bunker://` URL works too. The secret of the connection is saved encrypted, with a key that stays in this browser. Where the browser cannot do that, as on a plain `http` site, it is saved unencrypted.
+- A phone cuts the page's connections while the signer app on it is open. keytten connects again when the page is back, and picks up the approval if a relay kept it. If none did, the user approves once more: the same link still works for a login, and a signature fails within two minutes of the return, so that your page can ask again.
+- Chrome (147 and later) may ask whether the page can access other apps and services on this device. It asks when the signer app, or a `bunker://` URL, names a relay that runs on the device itself, such as `ws://127.0.0.1:4869`, and keytten connects to it. keytten does not look for other apps. If the user allows it, that relay is used too. If the user blocks it, logging in and signing still work over the signer's other relays. If the signer names only relays on the device, blocking makes the login fail, and so can an answer that takes more than about five seconds; after allowing it, the user can log in again.
+- Nosskey shows its confirmation from nosskey.app for the login and for each signature. keytten puts it in the page, so there is nothing for you to prepare.
+- Nosskey needs https and a browser with passkeys. Where it cannot be used, the list of methods says why. On `http://localhost` a login works but signing does not, because the browser refuses passkeys inside the iframe.
 
-## `window.nostr` として使う
+## As `window.nostr`
 
-`windowNostr: true` にすると、拡張機能（NIP-07）を前提に書いたコードが、そのまま keytten のログインを使えます。
+With `windowNostr: true`, code written for a browser extension (NIP-07) uses keytten's login without changes.
 
 ```ts
 createKeytten({ appName: "My Client", windowNostr: true });
 
-const pubkey = await window.nostr.getPublicKey(); // ログインしていなければ画面を出す
+const pubkey = await window.nostr.getPublicKey(); // Shows the dialog when logged out.
 ```
 
-- 使えるのは `getPublicKey()` と `signEvent()` だけです。`nip04` と `nip44` は付けないので、あるかどうかで機能を分けられます。
-- ログインしていないときに呼ばれると、画面を出します。閉じられたら `not_logged_in` で失敗します。同時に何度呼ばれても、画面は 1 つです。ページを開いてすぐ呼ぶコードがあると、すぐ画面が出ます。
-- 本物の拡張機能は別に取っておき、「ブラウザー拡張機能」のログインで使います。あとから入る拡張機能も見つけます。ただし、`window.nostr` を定義し直す拡張機能からは奪い返さないので、そのときは拡張機能が直接答えます。すでに `window.nostr` があると入らない作りの拡張機能は、見つけられません。
-- **アカウントが変わっても、`window.nostr` を使うコードには伝わりません**（NIP-07 に通知がないため）。前の公開鍵を持ったまま、新しいアカウントで署名することがあります。`session.subscribe` で変化を受け取り、表示を直すか、ページを読み込み直してください。読み込み直すなら、次のように書けます。書きかけの内容は消え、パスワードやパスキーで守った鍵は、もう一度解除が要ります。保存しない秘密鍵のログインは終わります。
+- Only `getPublicKey()` and `signEvent()` are there. `nip04` and `nip44` are left out, so code can check for them.
+- A call while logged out shows the dialog, and rejects with `not_logged_in` if it is closed. Calls at the same time share one dialog. Code that calls as soon as the page opens makes the dialog appear at once.
+- A real extension is kept aside and used for the "Browser extension" login, also when it arrives late. If an extension redefines `window.nostr`, keytten does not take it back, and the extension answers directly. An extension that does not install itself when `window.nostr` already exists cannot be found.
+- **Code that uses `window.nostr` is not told when the account changes**, because NIP-07 has no such notice. It may keep the old public key and get a signature from the new account. Use `session.subscribe` to update the page, or reload it as below. Reloading loses unsaved text, a key protected by a password or passkey must be unlocked again, and a login with an unsaved key ends.
 
   ```js
   let last = "";
@@ -139,11 +157,11 @@ const pubkey = await window.nostr.getPublicKey(); // ログインしていなけ
     last = pubkey;
   });
   ```
-- **秘密鍵でログインしている間は、同じページのどのスクリプトも、確認なしで署名を頼めます。** 信頼できないスクリプトを読み込むページでは使わないでください。
+- **During an nsec login, any script in the page can ask for signatures without the user being asked.** Do not use this option on a page that loads scripts you do not trust.
 
-## 見た目を変える
+## Appearance
 
-ページの CSS は画面に届きません（Shadow DOM の中にあるため）。次の CSS 変数だけが届きます。
+The page's CSS does not reach the dialog, which is in a Shadow DOM. These CSS variables do:
 
 ```css
 :root {
@@ -153,28 +171,34 @@ const pubkey = await window.nostr.getPublicKey(); // ログインしていなけ
 }
 ```
 
-色と形に使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（文字リンクと枠の強調）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。隅のボタンの位置は `--keytten-button-offset` で変えます。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。
+The variables for colors and shapes are `--keytten-accent` (buttons), `-on-accent` (text on buttons), `-accent-text` (text links and highlighted borders), `-surface`, `-surface-raised`, `-text`, `-text-soft`, `-line`, `-danger`, `-radius` and `-font`. `--keytten-button-offset` places the corner button. A color applies to both the light and the dark theme, so switch it in your page if they should differ.
 
-CSP を使うページでは、次の指定が要ります。
+A page with a Content Security Policy needs:
 
-- `style-src` に `'unsafe-inline'`（画面のスタイルを `<style>` で入れるため）
-- リモートサイナーを使うなら、`connect-src` に `wss:`（リレーは署名アプリの側が決めることもあるため）
-- `getProfile` で画像を返すなら、`img-src` にその画像の配信元
-- Nosskey を使うなら、`frame-src` に `https://nosskey.app`
+- `'unsafe-inline'` in `style-src`, for the dialog's `<style>` elements
+- `wss:` in `connect-src` for remote signers, since the signer app may choose the relay
+- the pictures' host in `img-src`, if `getProfile` gives pictures
+- `https://nosskey.app` in `frame-src` for Nosskey
+- `https://cdn.jsdelivr.net` in `script-src`, if you load the script from there
 
-## インストールで気をつけること
+## Installing next to `keytten-core`
 
-`keytten` のほかに `keytten-core` もサイトの依存に直接書くと、サイトの `nip07-awaiter` が 1.1 より古い場合に npm が止まります。`keytten` だけを入れるか、`nip07-awaiter` を上げてください。
+If your site also lists `keytten-core` as a direct dependency, npm stops when the site's own `nostr-tools` is older than 2.25.2 or its `nip07-awaiter` is older than 1.1. Install only `keytten`, or update the older package. With `keytten` alone, npm adds its own copy of the newer version, which makes your bundle larger.
 
-## 確かめていないこと
+## Not tested yet
 
-- パスワードマネージャーの自動入力。Shadow DOM の中の入力欄に対応していないものがあります。
-- iOS Safari と、実際の拡張機能、署名アプリ、nosskey.app での動作（テストでは偽物を使っています）。
+- Signer apps on iPhone.
+- Whether the keyboard covers the fields on iPhone.
+- Autofill from password managers other than Bitwarden. Some do not support fields inside a Shadow DOM.
 
-## 開発
+Browser extensions, signer apps, Nosskey and keys protected by a passkey were tried by hand on a PC, Android and iPhone in December 2026 ([what was tried](../../docs/PACKAGE_RELEASE.md), in Japanese). The automated tests use stand-ins for extensions, signer apps and nosskey.app.
 
-```
-npm run dev:keytten-demo
-```
+The build targets Chrome and Edge 107, Firefox 104 and Safari 16, or newer.
 
-`http://localhost:5181/` で [デモ](../../examples/keytten-demo/) が開きます。`?theme=dark`、`?locale=en`、`?plain`、`?window-nostr`、`?button`、`?name=…&picture=…`、`?relay=wss://…` を付けると設定を試せます。テストは `packages/keytten/test/` と `src/test/e2e/keytten.spec.ts` です。
+## Development
+
+The source is in the [eHagaki repository](../../README.md). `npm run dev:keytten-demo` opens the [demo](../../examples/keytten-demo/) at `http://localhost:5181/`. How to publish a version is described in [docs/PACKAGE_RELEASE.md](../../docs/PACKAGE_RELEASE.md) (in Japanese).
+
+## License
+
+MIT. `THIRD_PARTY_LICENSES.md` lists the licenses of the packages inside the built files.
