@@ -255,7 +255,7 @@ ${T()}`;
 				childList: !0,
 				subtree: !0
 			});
-			let { installEhagakiDatabaseGateForRuntime: p } = await import("./assets/ehagakiDbPageGate-BJ0ryR6w.js");
+			let { installEhagakiDatabaseGateForRuntime: p } = await import("./assets/ehagakiDbPageGate-sHhIXmHN.js");
 			i({
 				storage: r(window.localStorage),
 				window,
@@ -428,7 +428,7 @@ var A = class extends E {
 		}
 	}
 	loadApp() {
-		return import("./assets/App-UDTR5mux.js").then((e) => e.t);
+		return import("./assets/App-B3jIg9zH.js").then((e) => e.t);
 	}
 	getConnectionError() {
 		return this.#t ? {

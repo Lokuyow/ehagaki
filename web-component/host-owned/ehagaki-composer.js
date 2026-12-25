@@ -257,7 +257,7 @@ ${T()}`;
 				childList: !0,
 				subtree: !0
 			});
-			let { installEhagakiDatabaseGateForRuntime: p } = await import("./assets/ehagakiDbPageGate-58pXL75_.js");
+			let { installEhagakiDatabaseGateForRuntime: p } = await import("./assets/ehagakiDbPageGate-B1axmX74.js");
 			a({
 				storage: i(window.localStorage),
 				window,
@@ -482,7 +482,7 @@ var F = class extends E {
 		});
 	}
 	loadApp() {
-		return import("./assets/HostOwnedComposerLiteApp-Bjjfroao.js").then((e) => e.t);
+		return import("./assets/HostOwnedComposerLiteApp-bVy53xhw.js").then((e) => e.t);
 	}
 	onConnectionAttempt() {
 		this.#r = !0, this.#a += 1, this.#i = null;
