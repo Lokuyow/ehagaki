@@ -113,7 +113,9 @@ export async function readLiveNip46UserPubkey(
  * The first `get_public_key` of a `bunker://` login. The secret of the URL may
  * be used up by now, so it asks again for as long as a nostrconnect login
  * does, and takes the first key that comes, also one for an earlier request.
- * A refusal of the first request ends it at once.
+ * A refusal of the first request ends it at once. A later one may only mean
+ * that the first still waits for the user, so it counts when the time is up
+ * and nothing better came.
  */
 export async function readNip46UserPubkeyAfterConnect(
     logger: Pick<LoginLogger, 'debug'>,
@@ -121,6 +123,7 @@ export async function readNip46UserPubkeyAfterConnect(
     authChallenge: LiveIdentityAuthChallenge,
 ): Promise<string> {
     let timer: ReturnType<typeof setInterval> | undefined;
+    let refusal: unknown = null;
     const ask = async (): Promise<string> => await signer.sendRequest('get_public_key', []);
     try {
         return await readLiveNip46UserPubkey(
@@ -132,10 +135,12 @@ export async function readNip46UserPubkeyAfterConnect(
                 ask().then(resolve, reject);
                 timer = setInterval(() => {
                     logger.debug('[NIP-46] get_public_key not answered yet; asking again');
-                    ask().then(resolve, () => undefined);
+                    ask().then(resolve, (error: unknown) => { refusal = error; });
                 }, NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS + NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS);
             }),
         );
+    } catch (error) {
+        throw refusal !== null && error instanceof Nip46Error && error.code === 'timeout' ? refusal : error;
     } finally {
         clearInterval(timer);
     }

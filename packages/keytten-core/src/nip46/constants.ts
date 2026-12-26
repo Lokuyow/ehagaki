@@ -13,6 +13,11 @@ export const NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS = 1000;
 export const NIP46_INITIAL_RELAY_COLLECTION_WINDOW_MS = 1500;
 /** How long a request that got an `auth_url` still waits for its answer. */
 export const NIP46_AUTH_URL_WAIT_MS = 60_000;
+/**
+ * How long a connection that was replaced while it was good may wait for the
+ * answers to its open requests. The user may still be approving them.
+ */
+export const NIP46_HANDED_OVER_TIMEOUT_MS = 10 * 60_000;
 /** How long to wait for the answer to `logout`, which nothing depends on. */
 export const NIP46_LOGOUT_TIMEOUT_MS = 5000;
 

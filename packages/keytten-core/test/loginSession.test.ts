@@ -724,12 +724,14 @@ describe("createLoginSession", () => {
             const session = create(storage, { nip46: nip46.port });
             await session.loginWithBunker("bunker://user");
             const saved = createDeferred<void>();
-            nip46.calls.saveSession.mockImplementationOnce(() => saved.promise);
+            nip46.calls.saveSession.mockImplementationOnce(() => {
+                storage.setItem(TEST_STORAGE_KEYS.nip46Session(user.pubkey), "the new login's");
+                return saved.promise;
+            });
 
             const before = storage.getItem(TEST_STORAGE_KEYS.nip46Session(user.pubkey));
             const again = session.loginWithBunker("bunker://user");
             await vi.waitFor(() => expect(nip46.calls.saveSession).toHaveBeenCalledTimes(2));
-            storage.setItem(TEST_STORAGE_KEYS.nip46Session(user.pubkey), "the new login's");
             session.cancelLogin();
             saved.resolve();
 
