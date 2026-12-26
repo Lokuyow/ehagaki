@@ -84,7 +84,6 @@
     "ipaddr.js": "^2.5.0",
     "keytten-core": "*",
     "mediabunny": "1.62.1",
-    "nip07-awaiter": "^1.1.0",
     "nosskey-iframe": "0.2.1",
     "nostr-tools": "^2.25.2",
     "nostr-zap": "^1.3.2",

@@ -1,9 +1,9 @@
 import type { Event, EventTemplate } from "nostr-tools";
-import { waitNostr } from "nip07-awaiter";
 import { isHex64 } from "./hex";
 import type { LoginLogger } from "./logger";
 import { createPublicKeyFormats } from "./keys";
 import { bindNip44Cipher, type Nip44Cipher } from "./nip44";
+import { isNip07Extension, readNip07Extension, waitForNip07Extension } from "./nip07Extension";
 import type { Nip07AuthError, Nip07AuthResult, Nip07Extension, Nip07Host } from "./nip07Types";
 
 export type { Nip07AuthError, Nip07AuthResult, Nip07Extension, Nip07Host } from "./nip07Types";
@@ -20,7 +20,7 @@ export const NIP07_GET_PUBLIC_KEY_TIMEOUT_MS = 60_000;
 
 /**
  * window.nostrの検出とNIP-07認証を担当するサービス
- * nip07-awaiterを利用してブラウザ拡張機能の注入タイミングを待機
+ * ページより後に注入される拡張機能も待つ（`nip07Extension.ts`）
  */
 export class Nip07AuthService {
     /**
@@ -28,7 +28,7 @@ export class Nip07AuthService {
      */
     private capturedNostr: Nip07Extension | null;
 
-    /** テスト用: waitNostrの代替関数 */
+    /** 拡張機能を待つ関数。既定は host を見に行く */
     private waitNostrFn: (
         timeout: number,
         options?: { signal?: AbortSignal },
@@ -44,15 +44,15 @@ export class Nip07AuthService {
     ) {
         // 構築時点でwindow.nostrを捕捉する
         this.capturedNostr = this.getValidNostr();
-        this.waitNostrFn = waitNostrFn || waitNostr;
+        this.waitNostrFn = waitNostrFn
+            || ((timeout, options) => waitForNip07Extension(this.windowObj, timeout, options));
     }
 
     /**
      * windowObj.nostrが有効なNIP-07インターフェースを持つか確認し、持つなら返す
      */
     private getValidNostr(): Nip07Extension | null {
-        const nostr: unknown = this.windowObj.nostr;
-        return isNip07Extension(nostr) ? nostr : null;
+        return readNip07Extension(this.windowObj);
     }
 
     /**
@@ -63,10 +63,9 @@ export class Nip07AuthService {
     }
 
     /**
-     * window.nostrが利用可能になるまでnip07-awaiterで待機し、見つかり次第capturedNostrを更新する。
+     * host の nostr が利用可能になるまで待機し、見つかり次第capturedNostrを更新する。
      * nos2x等のdocument_endで注入される拡張機能にも対応。
-     * 既定ではコンストラクターの host ではなくブラウザの window.nostr を待つ。
-     * 別の場所を待つときは waitNostrFn を渡す。
+     * 待ち方を変えるときは waitNostrFn を渡す。
      */
     async waitForExtension(
         maxWaitMs: number = 3000,
@@ -162,15 +161,6 @@ function assertTimeout(timeoutMs: number): void {
     if (!Number.isFinite(timeoutMs) || timeoutMs < 0) {
         throw new TypeError('timeoutMs must be 0 or a positive number of milliseconds');
     }
-}
-
-function isNip07Extension(value: unknown): value is Nip07Extension {
-    return typeof value === "object"
-        && value !== null
-        && "getPublicKey" in value
-        && typeof value.getPublicKey === "function"
-        && "signEvent" in value
-        && typeof value.signEvent === "function";
 }
 
 /**

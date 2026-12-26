@@ -3,9 +3,8 @@ import type { PublicKeyData } from "./keys";
 import type { Nip44Cipher } from "./nip44";
 
 /*
- * The NIP-07 types, apart from `nip07AuthService.ts`, which loads the optional
- * peer `nip07-awaiter`. Modules that only name these types (the session layer)
- * then type-check without it.
+ * The NIP-07 types, apart from `nip07AuthService.ts`, for modules that only
+ * name them (the session layer).
  */
 
 /** The part of a NIP-07 extension (`window.nostr`) the service uses. */
@@ -23,9 +22,8 @@ export interface Nip07Extension {
  * as a "weak type"), while the extension itself does not: passing
  * `window.nostr` in place of `window` is a type error.
  *
- * Only the check when the service is constructed reads it. The default
- * `waitForExtension` waits through `nip07-awaiter`, which watches the
- * browser's `window.nostr`; pass `waitNostrFn` to wait somewhere else.
+ * It is read when the service is constructed, and by `waitForExtension` until
+ * the extension is there. Nothing writes to it.
  */
 export type Nip07Host = object & { nostr?: unknown; getPublicKey?: never; signEvent?: never };
 
