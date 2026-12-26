@@ -278,6 +278,11 @@ figcaption {
   font-size: 0.875rem;
 }
 
+#copied {
+  margin-inline: auto 8px;
+  text-align: end;
+}
+
 figcaption button {
   min-height: 36px;
   padding-inline: 12px;

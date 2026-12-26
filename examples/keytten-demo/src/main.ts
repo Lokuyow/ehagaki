@@ -248,6 +248,9 @@ for (const button of document.querySelectorAll<HTMLElement>("[data-language]")) 
 for (const button of document.querySelectorAll<HTMLElement>("[data-copy]")) {
     button.addEventListener("click", () => {
         const copied = element("copied");
+        // Next to the button that was pressed; the end of the code may be out of sight.
+        copied.textContent = "";
+        button.before(copied);
         navigator.clipboard.writeText(element(button.dataset.copy ?? "").textContent ?? "").then(
             () => { copied.textContent = text().copied; },
             () => { copied.textContent = text().notCopied; },
