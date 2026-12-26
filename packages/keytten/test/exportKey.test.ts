@@ -410,6 +410,25 @@ describe("the form for writing the key out", () => {
         await vi.waitFor(() => expect(keyExport.run).toHaveBeenCalledWith({ currentPassword: PASSWORD, password: OTHER_PASSWORD }));
     });
 
+    it("takes no key that a password manager fills in as the current password", async () => {
+        const { keyExport, field, submit } = setup("encrypted");
+        const current = field("password");
+        for (const key of [account().nsec, NCRYPTSEC]) {
+            input(current, key);
+            expect(current.value).toBe("");
+            // Some only say that it changed.
+            current.value = key;
+            current.dispatchEvent(new Event("change", { bubbles: true }));
+            expect(current.value).toBe("");
+        }
+        submit();
+        input(current, PASSWORD);
+        input(current, account().nsec);
+        expect(current.value).toBe(PASSWORD);
+        submit();
+        await vi.waitFor(() => expect(keyExport.run.mock.calls).toEqual([[{ currentPassword: PASSWORD }]]));
+    });
+
     it("keeps a key and a new password in their own fields", () => {
         const { nsec } = account();
         const { container, field } = setup("none");
