@@ -269,7 +269,7 @@ createKeytten({
   appName: "My Client",
   getProfile: async (pubkey) => {
     const profile = await myProfiles.get(pubkey);
-    return profile && { name: profile.name, picture: profile.picture };
+    return profile && { name: profile.display_name || profile.name, picture: profile.picture };
   },
 });
 ```

@@ -60,7 +60,11 @@ describe("keytten demo settings", () => {
         const change = (value: Session) => { session.value = value; tell(value); };
         const openAccount = vi.fn();
         const createKeytten = vi.fn((_options: object) => ({ restore: async () => {}, session, openAccount, open: vi.fn() }));
-        const profiles: Record<string, object> = { a: { name: "<b>Kitten</b>", picture: "https://picture.keytten.test/a.png" }, b: {} };
+        const profiles: Record<string, object> = {
+            a: { name: "kitten", display_name: " <b>Kitten</b> ", picture: "https://picture.keytten.test/a.png" },
+            b: {},
+            c: { name: "cat", display_name: " " },
+        };
         class SimplePool {
             get = async (_relays: string[], { authors: [pubkey] }: { authors: string[] }) => (
                 pubkey in profiles ? { content: JSON.stringify(profiles[pubkey]) } : null
@@ -85,6 +89,8 @@ describe("keytten demo settings", () => {
         expect(button.querySelector("img")).toBeNull();
         change({ isAuthenticated: true, pubkey: "b" });
         await vi.waitFor(() => expect(button.textContent).toBe(" Account"));
+        change({ isAuthenticated: true, pubkey: "c" });
+        await vi.waitFor(() => expect(button.textContent).toBe(" cat"));
         // A profile that comes after the logout is not shown.
         change({ isAuthenticated: true, pubkey: "a" });
         change(signedOut);
