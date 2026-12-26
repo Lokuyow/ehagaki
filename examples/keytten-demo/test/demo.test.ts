@@ -42,6 +42,8 @@ beforeAll(async () => {
     HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.open = true; };
     const page = new DOMParser().parseFromString(readFileSync("examples/keytten-demo/index.html", "utf8"), "text/html");
     document.body.innerHTML = page.body.innerHTML;
+    // index.html's own script does this.
+    document.documentElement.lang = "ja";
 });
 
 describe("keytten demo", () => {
@@ -103,5 +105,44 @@ describe("keytten demo", () => {
         expect(byId("result").textContent).toBe("");
         expect(byId("event").textContent).toBe("");
         // Compiles the dialog and derives a key from the password three times.
+    }, 60_000);
+
+    it("uses the chosen settings once the button is pressed, and keeps a login until then", async () => {
+        const choose = (selector: string) => document.querySelector<HTMLInputElement>(`#settings ${selector}`)!.click();
+        const key = generateSecretKey();
+        byId("open").click();
+        (await find("[data-method=nsec]")).click();
+        await type("input[name=nsec]", nsecEncode(key));
+        (await find("input[value=none]")).click();
+        (await find("button.primary")).click();
+        await signedIn(getPublicKey(key));
+
+        choose("[name=theme][value=dark]");
+        choose("[name=methods][value=nip46]");
+        choose("[name=accent][value=purple]");
+        expect(byId("code").textContent).toContain('methods: ["nip07", "nosskey", "nsec"],\n  theme: "dark",');
+        expect(byId("css-code").textContent).toContain("--keytten-accent: ");
+        expect(new URLSearchParams(location.search).get("methods")).toBe("nip07,nosskey,nsec");
+        expect(document.documentElement.dataset.theme).toBe("auto");
+        expect(byId("unapplied-key").hidden).toBe(false);
+        expect(byId("status").dataset.pubkey).toBe(getPublicKey(key));
+
+        document.querySelector<HTMLButtonElement>("#settings [type=submit]")!.click();
+        await find("[data-method=nsec]");
+        expect(byId("status").dataset.pubkey).toBe("");
+        expect(document.querySelector<HTMLElement>("[data-keytten]")!.dataset.theme).toBe("dark");
+        expect(document.querySelector("[data-keytten]")!.shadowRoot!.querySelector("[data-method=nip46]")).toBeNull();
+        expect(byId("unapplied").hidden).toBe(true);
+        (await find("header button:last-child")).click();
+
+        document.querySelector<HTMLElement>("[data-language=en]")!.click();
+        await vi.waitFor(() => expect(byId("status").textContent).toBe("Not logged in"));
+        byId("open").click();
+        expect((await find("h1")).textContent).toBe("Log in");
+        (await find("header button:last-child")).click();
+        await vi.waitFor(() => expect(byId("result").textContent).toBe("The login was cancelled"));
+
+        // No key ever reaches the page or its address.
+        expect(document.documentElement.outerHTML + location.href).not.toContain("nsec1");
     }, 60_000);
 });

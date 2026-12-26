@@ -1,0 +1,310 @@
+/* Colors: this page's own, close to keytten's. The chosen --keytten-* ones apply here too, as on a site that sets them. */
+:root {
+  --bg: #fff;
+  --panel: #f5f7f6;
+  --text: #26302c;
+  --soft: #5b6862;
+  --line: #ccd5d0;
+  --accent: var(--keytten-accent, #1f7a55);
+  --on-accent: var(--keytten-on-accent, #fff);
+  --accent-text: var(--keytten-accent-text, #1f7a55);
+  --corner: var(--keytten-radius, 4px);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #171b19;
+  --panel: #1f2522;
+  --text: #e8eeeb;
+  --soft: #a7b4ae;
+  --line: #46514c;
+  --accent: var(--keytten-accent, #5cc998);
+  --on-accent: var(--keytten-on-accent, #0e2219);
+  --accent-text: var(--keytten-accent-text, #7ad9ae);
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #171b19;
+    --panel: #1f2522;
+    --text: #e8eeeb;
+    --soft: #a7b4ae;
+    --line: #46514c;
+    --accent: var(--keytten-accent, #5cc998);
+    --on-accent: var(--keytten-on-accent, #0e2219);
+    --accent-text: var(--keytten-accent-text, #7ad9ae);
+    color-scheme: dark;
+  }
+}
+
+[hidden],
+:root:lang(ja) [lang="en"]:not([data-language]),
+:root:lang(en) [lang="ja"]:not([data-language]) {
+  display: none !important;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 24px 16px 96px;
+  color: var(--text);
+  font: 16px/1.6 system-ui, sans-serif;
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+
+h1,
+h2,
+p,
+pre,
+figure,
+fieldset {
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+
+h2 {
+  padding-bottom: 6px;
+  font-size: 1.125rem;
+  line-height: 1.4;
+  border-bottom: 1px solid var(--line);
+}
+
+a {
+  color: var(--accent-text);
+}
+
+code,
+pre {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+
+header {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 32px;
+}
+
+.top,
+.languages,
+.links,
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.top {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.links {
+  gap: 4px 20px;
+}
+
+main,
+section,
+#settings {
+  display: grid;
+  /* No wider than the page, whatever is in it. */
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+
+main {
+  gap: 40px;
+}
+
+section,
+#settings {
+  gap: 16px;
+}
+
+.note {
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+.note:empty,
+#result:empty {
+  display: none;
+}
+
+button {
+  min-height: 44px;
+  padding: 8px 16px;
+  color: var(--text);
+  font: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  cursor: pointer;
+}
+
+button.primary {
+  color: var(--on-accent);
+  font-weight: 600;
+  background: var(--accent);
+  border-color: transparent;
+}
+
+.languages button {
+  padding-inline: 10px;
+  color: var(--soft);
+  font-size: 0.875rem;
+  background: none;
+  border-color: transparent;
+}
+
+.languages button[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--line);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  button:not(.primary):hover {
+    background: var(--panel);
+  }
+}
+
+#status code,
+#event {
+  display: block;
+  color: var(--soft);
+  font-size: 0.8125rem;
+}
+
+#signed {
+  display: grid;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+
+summary {
+  width: fit-content;
+  padding-block: 4px;
+  cursor: pointer;
+}
+
+fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+legend code,
+label code {
+  color: var(--soft);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.rows {
+  flex-direction: column;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+
+input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#settings > button {
+  justify-self: start;
+}
+
+figure {
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+}
+
+figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding-inline: 12px 4px;
+  color: var(--soft);
+  font-size: 0.875rem;
+}
+
+figcaption button {
+  min-height: 36px;
+  padding-inline: 12px;
+  color: var(--accent-text);
+  font-size: 0.875rem;
+  background: none;
+  border-color: transparent;
+}
+
+pre {
+  padding: 12px;
+  overflow-x: auto;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  /* Code keeps its lines and scrolls sideways. */
+  overflow-wrap: normal;
+  background: var(--panel);
+}
+
+figure pre {
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--corner) var(--corner);
+}
+
+@media (min-width: 60rem) {
+  body {
+    padding: 40px 32px 96px;
+  }
+
+  main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    gap: 40px 48px;
+  }
+
+  #install {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+}
