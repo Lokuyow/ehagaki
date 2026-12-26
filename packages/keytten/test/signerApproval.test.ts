@@ -44,7 +44,7 @@ describe("the screen for an approval on a signer app's page", () => {
         // Neither the address nor its secret is anywhere on the page.
         expect(roots()[0]!.innerHTML).not.toContain("secret-token");
         expect(roots()[0]!.querySelector("a")).toBeNull();
-        expect(roots()[0]!.activeElement).toBe(query("#title"));
+        await vi.waitFor(() => expect(roots()[0]!.activeElement).toBe(query("#title")));
 
         const button = query<HTMLButtonElement>("[data-approve]")!;
         // Not by a press that was on its way when the screen came up.
