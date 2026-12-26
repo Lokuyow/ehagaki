@@ -170,6 +170,7 @@ export const en: Messages = {
     errorAccountCanSign: "This account is already logged in on this device in a way that can sign. Log it out first to make it view only",
     errorSavedKeyExists: "This device keeps the secret key of another account. A view-only login does not remove it, so log that account out first",
     errorNameIsKey: "That looked like a secret key, so it was removed. Anyone can see the name you enter here",
+    errorNameTooLong: "Use a name of {max} characters or fewer",
     errorPublishFailed: "Could not publish. You are logged in all the same. Try again, or start without publishing",
     errorStorage: "Could not save on this device. Check your browser's settings and free space",
 };

@@ -6,7 +6,7 @@
 
     interface Props {
         messages: Messages;
-        /** The key just made. While it is shown, it stays so behind the question whether to leave. */
+        /** The key just made. While it is shown, which is also so after it could not be copied, it stays so behind the question whether to leave. */
         nsec: string;
         /** The user says that they have a copy. */
         onNext: () => void;

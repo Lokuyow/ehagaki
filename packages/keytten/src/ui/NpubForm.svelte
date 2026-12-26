@@ -20,14 +20,18 @@
      * This field shows what is typed, so a secret key goes at once, before it
      * is painted. What is entered is kept nowhere else.
      */
-    function onInput({ currentTarget: field }: Event & { currentTarget: HTMLInputElement }): void {
+    function refuseKey(field: HTMLInputElement): void {
         error = hasSecretKey(field.value) ? "npub_is_secret_key" : hasHexKey(field.value) ? "invalid_npub" : null;
         if (error) field.value = "";
     }
 
     async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }): Promise<void> {
         event.preventDefault();
-        const entered = String(new FormData(event.currentTarget).get("npub") ?? "");
+        const field = event.currentTarget.elements.namedItem("npub") as HTMLInputElement;
+        // It may have been filled in without an event.
+        refuseKey(field);
+        if (error) return;
+        const entered = field.value;
         error = entered.trim() ? null : "npub_required";
         if (error) return;
         try {
@@ -53,7 +57,7 @@
             spellcheck="false"
             aria-invalid={error !== null}
             aria-describedby={error ? "error" : undefined}
-            oninput={onInput}
+            oninput={({ currentTarget }) => refuseKey(currentTarget)}
             {@attach focusFirst}
         />
     </label>

@@ -95,13 +95,16 @@ export interface KeyttenOptions {
      * The relays to read the name and picture of the account from (kind 0),
      * once it is signed in and a screen or the button shows it: `wss://`, or
      * `ws://` on this device. They learn its public key. `false` asks none
-     * and shows the npub. Not used with `getProfile`. Default: five public
-     * ones that collect profiles.
+     * and shows the npub. None is asked with `getProfile`. A new account that
+     * the user chooses to publish also goes to them, with `getProfile` too:
+     * see `publishNewAccount`. Default: five public ones that collect
+     * profiles.
      */
     profileRelays?: readonly string[] | false;
     /**
      * The name and picture for the accounts on the screens and the button, from wherever the page
-     * keeps them. With it, keytten asks no relay for them.
+     * keeps them. With it, keytten asks no relay for them, but still publishes
+     * a new account to `profileRelays` when the user chooses to.
      */
     getProfile?: GetKeyttenProfile;
     /**
@@ -109,7 +112,8 @@ export interface KeyttenOptions {
      * its relays (kind 10002) there. The user is asked first, and may leave
      * it. `true` takes four relays at random from a list of public ones, for
      * a Japanese browser two of them in Japan; a list gives the account
-     * those relays instead (`wss://`, or `ws://` on this device). A login
+     * those relays instead (`wss://`, or `ws://` on this device). Both events
+     * go to these and to `profileRelays`, unless that is `false`. A login
      * with a key from before never publishes anything. Default: `true`, but
      * `false` with `onAccountCreated`, where a page may publish them itself.
      */
@@ -513,8 +517,9 @@ export function createKeytten(options: KeyttenOptions): Keytten {
      * It goes on when the dialog is closed, and ends with the login.
      */
     async function publishCreated(created: string, input: string): Promise<void> {
+        // Before the name is made shorter, which would leave a part of a key.
+        if (hasSecretKey(input) || hasHexKey(input)) throw new Error("the name is a key");
         const name = cleanAccountName(input);
-        if (hasSecretKey(name) || hasHexKey(name)) throw new Error("the name is a key");
         const { chooseRelays, publishAccount } = await import("./publishAccount");
         // Rejects unless that account is the one signed in, as its signer does later.
         const signer = await core.createAuthService().getEventSigner(created);

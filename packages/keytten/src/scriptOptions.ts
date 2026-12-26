@@ -34,9 +34,16 @@ function readAccountButton(data: DOMStringMap): boolean | KeyttenButtonPosition 
     return { position: place === true ? undefined : place, target, showName };
 }
 
-/** A flag, or the relays to use. Undefined when the attribute is missing. */
-function readFlagOrList(value: string | undefined): boolean | string[] | undefined {
-    return value === "" || value === "true" ? true : value === "false" ? false : readList(value);
+/**
+ * The relays to use, or `false`; undefined when the attribute is missing. A
+ * name alone would be taken for a relay, so `"FALSE"` or `"0"` would turn on
+ * what the page wants off: each has to be a URL.
+ */
+function readRelaysOrFalse(name: string, value: string | undefined): false | string[] | undefined {
+    if (value === "false") return false;
+    const relays = readList(value);
+    if (relays?.some((relay) => !/^wss?:\/\//i.test(relay))) throw new TypeError(`${name} must be false or relays that start with wss://`);
+    return relays;
 }
 
 /** The options in a script tag's `data-*` attributes. `createKeytten` checks the rest. */
@@ -50,8 +57,9 @@ export function readScriptOptions(data: DOMStringMap, defaultAppName: string): K
         permissions: readList(data.permissions),
         relays: readList(data.relays),
         // `createKeytten` refuses an empty list, so leaving out the value is not taken for `"false"`.
-        profileRelays: data.profileRelays === "false" ? false : readList(data.profileRelays),
-        publishNewAccount: readFlagOrList(data.publishNewAccount),
+        profileRelays: readRelaysOrFalse("data-profile-relays", data.profileRelays),
+        publishNewAccount: data.publishNewAccount === "" || data.publishNewAccount === "true"
+            || readRelaysOrFalse("data-publish-new-account", data.publishNewAccount),
         windowNostr: readFlag("data-window-nostr", data.windowNostr),
         locale: readChoice("data-locale", data.locale, LOCALES),
         theme: readChoice("data-theme", data.theme, THEMES),

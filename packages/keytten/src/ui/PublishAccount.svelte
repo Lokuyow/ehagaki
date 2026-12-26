@@ -2,7 +2,7 @@
 
 <script lang="ts">
     import { onMount } from "svelte";
-    import { MAX_NAME_LENGTH } from "../accountName";
+    import { isAccountNameTooLong } from "../accountName";
     import { errorMessage, type Messages } from "../i18n";
     import { hasHexKey, hasSecretKey } from "../secretKeyText";
     import { focusFirst } from "./focusFirst";
@@ -29,8 +29,8 @@
         return () => clearTimeout(timer);
     });
 
-    /** A secret key goes from the field at once, before it is painted. */
-    function onInput({ currentTarget: field }: Event & { currentTarget: HTMLInputElement }): void {
+    /** Removes a key from the field. */
+    function refuseKey(field: HTMLInputElement): void {
         error = hasSecretKey(field.value) || hasHexKey(field.value) ? "name_is_key" : null;
         if (error) field.value = "";
     }
@@ -38,9 +38,14 @@
     async function submit(event: SubmitEvent & { currentTarget: HTMLFormElement }): Promise<void> {
         event.preventDefault();
         if (busy || !ready) return;
-        const name = String(new FormData(event.currentTarget).get("name") ?? "");
+        const field = event.currentTarget.elements.namedItem("name") as HTMLInputElement;
+        // It may have been filled in without an event.
+        refuseKey(field);
+        if (error) return;
+        const name = field.value;
+        if (isAccountNameTooLong(name)) error = "name_too_long";
+        if (error) return;
         busy = true;
-        error = null;
         try {
             await publish(name);
             onDone();
@@ -58,16 +63,16 @@
     <p class="public">{messages.publishPublic}</p>
     <label class="field">
         <span>{messages.accountName}</span>
+        <!-- No `maxlength`: it would cut a pasted key short before it can be told from a name. A key goes at once, before it is painted. -->
         <input
             name="name"
             type="text"
-            maxlength={MAX_NAME_LENGTH}
             autocomplete="off"
             autocapitalize="none"
             spellcheck="false"
             readonly={busy}
             aria-describedby={error ? "error" : undefined}
-            oninput={onInput}
+            oninput={({ currentTarget }) => refuseKey(currentTarget)}
         />
     </label>
 

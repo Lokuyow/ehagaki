@@ -8,6 +8,7 @@
     import { afterPaint } from "./afterPaint";
     import type { LockedAccount } from "./dialogTypes";
     import { focusFirst } from "./focusFirst";
+    import { isPasswordInput, keepValue } from "./nsecInput";
     import { shortNpub } from "./shortNpub";
 
     interface Props {
@@ -29,6 +30,8 @@
 
     let npub = $derived(npubEncode(locked.pubkey));
     let withPassword = $derived(locked.unlock === "password");
+
+    const keepPassword = (event: Event) => keepValue(event, password, isPasswordInput);
 
     async function submit(event: SubmitEvent): Promise<void> {
         event.preventDefault();
@@ -64,10 +67,13 @@
         <input class="username" type="text" name="username" autocomplete="username" value={npub} readonly tabindex="-1" aria-hidden="true" />
         <label class="field">
             <span>{messages.password}</span>
+            <!-- `capture` puts the check ahead of `bind:value`. -->
             <input
                 name="password"
                 type="password"
                 bind:value={password}
+                oninputcapture={keepPassword}
+                onchange={keepPassword}
                 autocomplete="current-password"
                 aria-invalid={error !== null}
                 aria-describedby={error ? "error" : undefined}

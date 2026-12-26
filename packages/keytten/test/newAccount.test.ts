@@ -18,6 +18,8 @@ function create(options: Partial<KeyttenOptions> = {}): Keytten {
     return keytten;
 }
 
+const bytesToHex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
 const root = () => document.querySelector<HTMLElement>("[data-keytten]")?.shadowRoot;
 
 async function find<T extends HTMLElement = HTMLElement>(selector: string): Promise<T> {
@@ -155,18 +157,42 @@ describe("a new account", () => {
         const keytten = create();
         const { opened } = await makeAccount(keytten);
         const key = generateSecretKey();
-        for (const entered of [nsecEncode(key), Array.from(key, (byte) => byte.toString(16).padStart(2, "0")).join("")]) {
-            const input = await type("input[name=name]", entered);
+        const alert = () => root()!.querySelector("[role=alert]")!.textContent;
+        const input = await find<HTMLInputElement>("input[name=name]");
+        // The browser would cut a pasted key short before anything here sees it.
+        expect(input.hasAttribute("maxlength")).toBe(false);
+        for (const entered of [nsecEncode(key), bytesToHex(key), `0x${bytesToHex(key)}`]) {
+            await type("input[name=name]", entered);
             expect(input.value).toBe("");
-            await vi.waitFor(() => expect(root()!.querySelector("[role=alert]")!.textContent).toContain("looked like a secret key"));
+            await vi.waitFor(() => expect(alert()).toContain("looked like a secret key"));
+            await type("input[name=name]", "Kitten");
+            await vi.waitFor(() => expect(alert()).toBe(""));
+
+            // Also when it got there without an event.
+            input.value = entered;
+            (await find("[data-publish]:not(:disabled)")).click();
+            await vi.waitFor(() => expect(alert()).toContain("looked like a secret key"));
+            expect(input.value).toBe("");
         }
-        // Also when it got there without an event.
-        (await find<HTMLInputElement>("input[name=name]")).value = nsecEncode(key);
-        (await find("[data-publish]:not(:disabled)")).click();
-        await vi.waitFor(() => expect(root()!.querySelector("[role=alert]")!.textContent).toContain("Could not publish"));
+        await new Promise((resolve) => setTimeout(resolve, 50));
         expect(published()).toEqual([]);
         keytten.close();
         await opened;
+    });
+
+    it("cuts no name short, but asks for a shorter one", async () => {
+        const keytten = create();
+        const { opened, pubkey } = await makeAccount(keytten);
+        const input = await type("input[name=name]", "a".repeat(51));
+        (await find("[data-publish]:not(:disabled)")).click();
+        await vi.waitFor(() => expect(root()!.querySelector("[role=alert]")!.textContent).toBe("Use a name of 50 characters or fewer"));
+        expect(input.value).toHaveLength(51);
+        expect(published()).toEqual([]);
+
+        await type("input[name=name]", "a".repeat(50));
+        (await find("[data-publish]:not(:disabled)")).click();
+        await expect(opened).resolves.toEqual({ ok: true, pubkey });
+        expect(took(OWN[0]!, 0)).toMatchObject({ content: JSON.stringify({ name: "a".repeat(50) }) });
     });
 
     it.each<[string, Partial<KeyttenOptions>]>([

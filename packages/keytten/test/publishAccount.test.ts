@@ -1,7 +1,7 @@
 import { finalizeEvent, generateSecretKey, verifyEvent, type Event, type EventTemplate } from "nostr-tools";
 import { npubEncode, nsecEncode } from "nostr-tools/nip19";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanAccountName, MAX_NAME_LENGTH } from "../src/accountName";
+import { cleanAccountName, isAccountNameTooLong, MAX_NAME_LENGTH } from "../src/accountName";
 import { chooseRelays, JAPAN_RELAYS, publishAccount, WORLD_RELAYS } from "../src/publishAccount";
 import { DEFAULT_PROFILE_RELAYS } from "../src/relayProfiles";
 import { readRelays } from "../src/relays";
@@ -193,12 +193,19 @@ describe("the account's name", () => {
         expect(cleanAccountName(input)).toBe(name);
     });
 
+    it("is too long by what is published, not by what is typed", () => {
+        for (const name of ["", "猫".repeat(MAX_NAME_LENGTH), "😺".repeat(MAX_NAME_LENGTH), ` ${"a".repeat(MAX_NAME_LENGTH)}\n`]) {
+            expect(isAccountNameTooLong(name)).toBe(false);
+        }
+        expect(isAccountNameTooLong("a".repeat(MAX_NAME_LENGTH + 1))).toBe(true);
+    });
+
     it("is told from a key", () => {
         const key = generateSecretKey();
         const nsec = nsecEncode(key);
         const hex = Array.from(key, (byte) => byte.toString(16).padStart(2, "0")).join("");
         for (const text of [nsec, nsec.toUpperCase(), `me ${nsec}`, nsec.slice(0, 12), "ncryptsec1q"]) expect(hasSecretKey(text)).toBe(true);
-        for (const text of [hex, ` ${hex.toUpperCase()} `, `key:${hex}`]) expect(hasHexKey(text)).toBe(true);
+        for (const text of [hex, ` ${hex.toUpperCase()} `, `key:${hex}`, `0x${hex}`, `me${hex}you`]) expect(hasHexKey(text)).toBe(true);
         for (const text of ["Kitten", npubEncode("ab".repeat(32)), "nsec", "a".repeat(63), ...DEFAULT_PROFILE_RELAYS]) {
             expect([hasSecretKey(text), hasHexKey(text)]).toEqual([false, false]);
         }

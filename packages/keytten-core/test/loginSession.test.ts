@@ -1193,6 +1193,10 @@ describe("createLoginSession", () => {
 
             await expect(session.loginWithNsec("npub1abc", "plain")).resolves.toEqual({ ok: false, error: "invalid_nsec" });
             await expect(session.loginWithNsec(badChecksum, "plain")).resolves.toEqual({ ok: false, error: "invalid_nsec" });
+            // Well formed, but no key.
+            for (const byte of [0, 0xff]) {
+                await expect(session.loginWithNsec(nip19.nsecEncode(new Uint8Array(32).fill(byte)), "plain")).resolves.toEqual({ ok: false, error: "invalid_nsec" });
+            }
             await expect(session.loginWithNsec(nsec, "encrypted", "short")).resolves.toEqual({ ok: false, error: "password_too_short" });
             await expect(session.loginWithNsec(nsec, "passkey")).resolves.toEqual({ ok: false, error: "passkey_unsupported" });
             expect(storage).toHaveLength(0);

@@ -1,6 +1,7 @@
 import { generateSecretKey, getPublicKey } from "nostr-tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Nip46Service } from "keytten-core/nip46Service";
+import type { Nip46Approval } from "keytten-core/nip46/types";
 import { createRemoteSigner, openPools, pools, resetRelays } from "./fakeSimplePool";
 import { createDeferred, MockStorage, TEST_STORAGE_KEYS } from "./support";
 
@@ -136,6 +137,38 @@ describe("NIP-46 login over relays", () => {
             await vi.advanceTimersByTimeAsync(60_000);
             expect(asked).toEqual(steps);
             expect(service.getUserPubkey()).toBeNull();
+        });
+
+        it("says that an approval is missing when the signer wants one on its own relays", async () => {
+            const onApprovalNeeded = vi.fn((approval: Nip46Approval) => approval.cancel());
+            service = new Nip46Service({
+                clientMetadata: { name: "Test", url: "https://app.example/" },
+                storageKeys: TEST_STORAGE_KEYS,
+                logger: { debug: vi.fn(), warn: vi.fn(), error: vi.fn() },
+                onApprovalNeeded,
+            });
+            const { pending, clientPubkey, secret } = await startNostrConnect();
+            createRemoteSigner(newPubkey(), (method, relays) => {
+                if (method === "switch_relays") return JSON.stringify([FINAL_RELAY]);
+                return method === "get_public_key" && relays.includes(FINAL_RELAY)
+                    ? { result: "auth_url", error: "https://signer.example/approve" }
+                    : undefined;
+            }).send([RELAY], clientPubkey, JSON.stringify({ id: "1", result: secret }));
+
+            await expect(pending.completion).rejects.toMatchObject({ code: "auth_challenge" });
+            expect(onApprovalNeeded).toHaveBeenCalledOnce();
+            await vi.waitFor(() => expect(openPools()).toHaveLength(0));
+            expect(service.getUserPubkey()).toBeNull();
+        });
+
+        it("fails when the signer has another account on its own relays", async () => {
+            const { pending, clientPubkey, secret } = await startNostrConnect();
+            createRemoteSigner(newPubkey(), (method, relays) => {
+                if (method === "switch_relays") return JSON.stringify([FINAL_RELAY]);
+                return method === "get_public_key" && relays.includes(FINAL_RELAY) ? newPubkey() : undefined;
+            }).send([RELAY], clientPubkey, JSON.stringify({ id: "1", result: secret }));
+            await expect(pending.completion).rejects.toMatchObject({ code: "final_relay_verification_failed" });
+            await vi.waitFor(() => expect(openPools()).toHaveLength(0));
         });
 
         it("fails when the first relays, checked again, have another account", async () => {
