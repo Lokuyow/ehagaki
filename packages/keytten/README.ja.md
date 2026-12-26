@@ -43,7 +43,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 バンドラーを使わないページでは、npm のパッケージに入っている `keytten.min.js` を読み込みます。オプションは `data-*` 属性で渡し、できたものは `window.keytten` に入ります。前回のログインは自動で戻します。
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/keytten@0.3.1/keytten.min.js"
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.4.0/keytten.min.js"
   data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();
@@ -370,6 +370,7 @@ CSP を使うページでは、次の指定が要ります。
 - Web ページでの承認（`auth_url`）を求める、本物の署名アプリ。
 - iPhone での、アカウントの新規作成。
 - 新しいアカウントを、本物のリレーが受け取るか。
+- `getProfile` を渡さずに、本物のリレーから名前と画像を取ること。
 - iPhone で、入力中にキーボードで欄が隠れないか。
 - Bitwarden のほかのパスワードマネージャーの自動入力。Shadow DOM の中の入力欄に対応していないものがあります。
 

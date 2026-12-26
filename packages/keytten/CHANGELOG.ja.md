@@ -6,17 +6,16 @@
 
 **上げる前に確かめること**には、サイトの側で直す必要があるかもしれないものを書きます。
 
-## 未公開
+## 0.4.0（2026-12-26）
 
-<!-- 足し方：docs/PACKAGE_RELEASE.md の「変更履歴の書き方」 -->
-
-まだ npm にはありません。
+新しい機能と、不具合の修正です。0.3.1 までに保存したログインは、そのまま使えます。
 
 ### 上げる前に確かめること
 
 - **新しいアカウントの公開：** `onAccountCreated` を渡していないサイトでは、画面でアカウントを新しく作ったあとに、名前とリレーの一覧を公開するか聞くようになる。聞かないようにするには `publishNewAccount: false` を渡す。`onAccountCreated` を渡しているサイトは、今までと同じ。
 - **公開鍵がリレーに伝わる：** `getProfile` を渡していないサイトでは、ログイン中のアカウントの名前と画像を、5 つの公開リレーから取るようになる。そのリレーに、公開鍵と利用者の IP アドレスが伝わる。困るなら `profileRelays` でリレーを変えるか、`false` を渡す。
 - **CSP：** 名前と画像をリレーから取るなら、`connect-src` にそのリレー、`img-src` に `https:` が要る。なければ、今までどおり npub を出す。
+- **TypeScript：** `KeyttenMethod` に `"npub"` が加わった。`Record<KeyttenMethod, string>` のように全部の方式を並べた表には、その分を足す。
 
 ### 追加
 
@@ -48,6 +47,7 @@
 - `Nip46Service.logoutSavedSession` を追加。保存したセッションを消してから、署名アプリに知らせる。利用者がログアウトしたときに、`clearSavedSession` の代わりに使う。`createLoginSession` は自分で使う。
 - `Nip46Service` で新しくログインしても、`saveSession` を呼ぶまで、保存してあるセッションは変わらない。
 - `Nip46Service.reconnect` は、あとから始まったログインが代わりに入ると `cancelled` で失敗する。
+- 見るだけのログインを追加。`createLoginSession` に `npub: true` を渡し、`loginWithNpub` を呼ぶ。このログインで署名者を求めると `ReadOnlySessionError`（`code` は `read_only`。`AuthenticationRequiredError` の一種）になる。
 - 署名者と保存した鍵が、使っているアカウントのものかを、より厳しく確かめる。
 
 ## 0.3.1（2026-12-26）

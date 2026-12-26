@@ -6,17 +6,16 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 **Before you upgrade** lists what may need a change in your site.
 
-## Unreleased
+## 0.4.0 (2026-12-26)
 
-<!-- How to add to this: docs/PACKAGE_RELEASE.md, 変更履歴の書き方 -->
-
-Not on npm yet.
+New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.
 
 ### Before you upgrade
 
 - **Publishing new accounts:** in a site without `onAccountCreated`, the dialog now asks after making an account whether to publish its name and a list of relays. Pass `publishNewAccount: false` to not ask. Nothing changes for a site with `onAccountCreated`.
 - **Relays learn the public key:** without `getProfile`, keytten now reads the name and picture of the account that is logged in from five public relays. They learn its public key and the user's IP address. If that is a problem, name other relays with `profileRelays`, or pass `false`.
 - **CSP:** names and pictures from relays need those relays in `connect-src` and `https:` in `img-src`. Without them, the npub is shown as before.
+- **TypeScript:** `KeyttenMethod` now also has `"npub"`. A table with every method, such as `Record<KeyttenMethod, string>`, needs an entry for it.
 
 ### Added
 
@@ -48,6 +47,7 @@ Not on npm yet.
 - Added `Nip46Service.logoutSavedSession`, which removes the saved session and then tells the signer app. Use it in place of `clearSavedSession` when the user logs out. `createLoginSession` does so by itself.
 - With `Nip46Service`, a new login leaves the saved session as it is until you call `saveSession`.
 - `Nip46Service.reconnect` fails with `cancelled` when a newer login has taken its place.
+- Added view-only logins: pass `npub: true` to `createLoginSession` and call `loginWithNpub`. Asking for a signer then throws `ReadOnlySessionError` (`code: "read_only"`), a kind of `AuthenticationRequiredError`.
 - Stricter checks that a signer and a saved key belong to the account in use.
 
 ## 0.3.1 (2026-12-26)

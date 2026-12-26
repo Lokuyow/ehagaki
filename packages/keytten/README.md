@@ -48,7 +48,7 @@ Create it once per page, in the browser. It cannot be created while rendering on
 A page without a bundler can load `keytten.min.js`, which contains everything. Options go in `data-*` attributes, and the result is `window.keytten`. The last login comes back by itself.
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/keytten@0.3.1/keytten.min.js"
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.4.0/keytten.min.js"
   data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();
@@ -375,6 +375,7 @@ If your site also lists `keytten-core` as a direct dependency, npm stops when th
 - Signer apps on iPhone.
 - A real signer app that wants an approval on a web page (`auth_url`).
 - Whether the real relays take a new account.
+- Names and pictures read from the real relays by keytten itself, without `getProfile`.
 - Making a new account on iPhone.
 - Whether the keyboard covers the fields on iPhone.
 - Autofill from password managers other than Bitwarden. Some do not support fields inside a Shadow DOM.
