@@ -568,6 +568,8 @@ describe("createLoginSession", () => {
             }
             // Refused before anything is computed.
             expect(decrypt).not.toHaveBeenCalled();
+            // What it holds is no key.
+            await expect(session.loginWithNcryptsec(await encrypt(new Uint8Array(32)), PASSWORD)).resolves.toEqual({ ok: false, error: "invalid-ncryptsec" });
             expect(session.session.value).toMatchObject({ isAuthenticated: true, pubkey: inUse.pubkey });
             expect(JSON.stringify({ ...storage })).toBe(before);
             await expect(create(storage, { nsec: {} }).loginWithNcryptsec(ncryptsec, PASSWORD)).resolves.toEqual({ ok: false, error: "nip49_unsupported" });

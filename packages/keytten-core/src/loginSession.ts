@@ -345,12 +345,17 @@ export function createLoginSession(options: LoginSessionOptions) {
         } catch (error) {
             return isCurrent() ? { ok: false, error: error instanceof Nip49Error ? error.code : "codec-failed" } : CANCELLED;
         }
-        if (!isCurrent()) {
-            secretKey.fill(0);
-            return CANCELLED;
+        let pubkey: string | null = null;
+        try {
+            if (isCurrent()) pubkey = derivePublicKeyHex(secretKey);
+        } catch {
+            // What was encrypted is no key, as 32 zeros. What was thrown may name it.
+            return { ok: false, error: "invalid-ncryptsec" };
+        } finally {
+            if (pubkey === null) secretKey.fill(0);
         }
-        const key = { nsec: nsecEncode(secretKey), secretKey, pubkey: derivePublicKeyHex(secretKey), ncryptsec };
-        return saveAndSignIn(key, mode, password, isCurrent);
+        if (pubkey === null) return CANCELLED;
+        return saveAndSignIn({ nsec: nsecEncode(secretKey), secretKey, pubkey, ncryptsec }, mode, password, isCurrent);
     }
 
     /** Wipes the key's bytes when it is done. */

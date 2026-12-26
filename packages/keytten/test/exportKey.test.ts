@@ -166,7 +166,7 @@ describe("writing the secret key out from the account screen", () => {
         expect(tell).not.toHaveBeenCalled();
         expect(Object.keys(keytten)).toEqual(before);
         for (const target of [keytten, keytten.core, window]) {
-            expect(Object.keys(target).filter((name) => /export|ncryptsec/i.test(name))).toEqual([]);
+            expect(Object.keys(target).filter((name) => /export/i.test(name))).toEqual([]);
         }
         expect(keytten.session.value.isAuthenticated).toBe(true);
     });

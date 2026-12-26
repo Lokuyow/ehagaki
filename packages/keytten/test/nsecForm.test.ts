@@ -144,6 +144,7 @@ describe("the form with an ncryptsec", () => {
     it("goes back to a new password for an nsec, and forgets the other password", async () => {
         const { container, field, submit, loginWithNsec } = setup({ allowPlainStorage: true });
         container.querySelector<HTMLInputElement>("input[value=plain]")!.click();
+        await vi.waitFor(() => expect(field("new-password")).toBeNull());
         fill(field("nsec"), ncryptsec);
         await vi.waitFor(() => expect(checked(container)).toBe("encrypted"));
         fill(field("password"), PASSWORD);
