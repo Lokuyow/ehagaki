@@ -12,10 +12,19 @@ const PASSWORD = "correct horse battery";
 const byId = (id: string) => document.getElementById(id)!;
 const signedIn = (pubkey: string) => vi.waitFor(() => expect(byId("status").dataset.pubkey).toBe(pubkey), 10_000);
 
-/** The open dialog's element for the selector, once it is there. */
+/** keytten's element for the selector: in the dialog, or its button in a corner. */
+function query<T extends HTMLElement = HTMLElement>(selector: string): T | null {
+    for (const host of document.querySelectorAll("[data-keytten]")) {
+        const found = host.shadowRoot?.querySelector<T>(selector);
+        if (found) return found;
+    }
+    return null;
+}
+
+/** The same, once it is there. */
 function find<T extends HTMLElement = HTMLElement>(selector: string): Promise<T> {
     return vi.waitFor(() => {
-        const found = document.querySelector("[data-keytten]")?.shadowRoot?.querySelector<T>(selector);
+        const found = query<T>(selector);
         if (!found) throw new Error(`${selector} is not shown`);
         return found;
     }, 10_000);
@@ -67,8 +76,7 @@ describe("keytten demo", () => {
         await import("../src/main");
         await vi.waitFor(() => expect(document.body.dataset.ready).toBe("signed-out"));
         expect(getProfile).not.toHaveBeenCalled();
-        expect(byId("account").textContent!.trim()).toBe("ログイン");
-        expect(byId("account-icon").hidden).toBe(true);
+        expect(byId("account").hidden).toBe(true);
 
         byId("open").click();
         (await find("[data-method=nip07]:not(:disabled)")).click();
@@ -76,7 +84,9 @@ describe("keytten demo", () => {
         await vi.waitFor(() => expect(byId("account-name").textContent).toBe("Kitten"));
         // The person stands in until the picture is there.
         const picture = byId("account-picture") as HTMLImageElement;
-        expect(byId("account-icon").hidden).toBe(false);
+        expect(byId("account").hidden).toBe(false);
+        // The name is shown once.
+        expect(byId("status").textContent).not.toContain("Kitten");
         expect(picture.hidden).toBe(true);
         expect(picture.src).toBe("https://picture.keytten.test/kitten.png");
         picture.dispatchEvent(new Event("load"));
@@ -96,7 +106,7 @@ describe("keytten demo", () => {
         (await find("button.primary")).click();
         await signedIn(getPublicKey(key));
         expect(byId("result").textContent).toBe("");
-        expect(byId("account-name").textContent).toMatch(/^npub1.{5}….{4}$/);
+        expect(byId("account-name").textContent).toBe("アカウント");
         expect(picture.hidden).toBe(true);
         expect(picture.hasAttribute("src")).toBe(false);
         await encrypt();
@@ -128,7 +138,7 @@ describe("keytten demo", () => {
 
         byId("logout").click();
         await signedIn("");
-        expect(byId("account").textContent!.trim()).toBe("ログイン");
+        expect(byId("account").hidden).toBe(true);
         expect(byId("result").textContent).toBe("");
         expect(byId("event").textContent).toBe("");
         // Compiles the dialog and derives a key from the password three times.
@@ -173,6 +183,26 @@ describe("keytten demo", () => {
         expect((await find("h1")).textContent).toBe("Log in");
         (await find("header button:last-child")).click();
         await vi.waitFor(() => expect(byId("result").textContent).toBe("The login was cancelled"));
+
+        // With keytten's button in a corner, the page's own is gone, and comes back without it.
+        choose("[name=button][value=bottom-right]");
+        byId("apply").click();
+        await vi.waitFor(() => expect(document.body.dataset.ready).toBe("signed-out"));
+        expect(query("[data-position]")).toBeNull();
+        expect(byId("open").hidden).toBe(false);
+        byId("open").click();
+        (await find("[data-method=nip07]:not(:disabled)")).click();
+        await vi.waitFor(() => expect(byId("status").dataset.method).toBe("nip07"), 10_000);
+        await find("[data-position]");
+        expect(byId("account").hidden).toBe(true);
+        // It has no name, so the page shows that.
+        expect(byId("status").querySelector("strong")!.textContent).toBe("Kitten");
+        expect(byId("open").hidden).toBe(true);
+        choose("[name=button][value=none]");
+        byId("apply").click();
+        await vi.waitFor(() => expect(byId("account").hidden).toBe(false), 10_000);
+        expect(query("[data-position]")).toBeNull();
+        expect(byId("status").querySelector("strong")).toBeNull();
 
         // No key ever reaches the page or its address.
         expect(document.documentElement.outerHTML + location.href).not.toContain("nsec1");

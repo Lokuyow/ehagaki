@@ -11,6 +11,7 @@ const COMMENTS = {
         restore: "前回のログインを戻す。画面は出さない",
         login: '<button id="login"> に「ログイン」を、ログイン中はアイコンと名前を出す',
         loginOnly: '<button id="login"> に「ログイン」を、ログイン中は「アカウント」を出す',
+        corner: '<button id="login">ログイン</button> を、ログイン中は隠す。隅のボタンが代わりに出る',
         logIn: "ログイン",
         account: "アカウント",
         sign: "署名する。リレーへ送るのはサイトの側",
@@ -20,6 +21,7 @@ const COMMENTS = {
         restore: "Brings back the last login. Shows nothing",
         login: '<button id="login"> says "Log in", then shows the picture and name',
         loginOnly: '<button id="login"> says "Log in", then "Account"',
+        corner: 'Hides <button id="login">Log in</button> after a login. The corner button takes over',
         logIn: "Log in",
         account: "Account",
         sign: "Signs an event. Your site sends it to relays",
@@ -38,6 +40,36 @@ const literal = (value: unknown) => (Array.isArray(value) ? `[${value.map((item)
 /** What the npm code imports. */
 export const installCode = ({ profile }: Settings) => `npm install keytten${profile === "relays" ? " nostr-tools" : ""}`;
 
+/** The page's own button. Where keytten shows one in a corner, it is only the way in. */
+function buttonCode({ button, profile }: Settings, language: KeyttenLocale, name: string): string {
+    const comments = COMMENTS[language];
+    const start = (comment: string, method: string) => `// ${comment}
+const button = document.getElementById("login");
+button.onclick = () => ${name}.${method}();
+`;
+    if (button !== "none") {
+        return `${start(comments.corner, "open")}${name}.session.subscribe(({ isAuthenticated }) => {
+  button.hidden = isAuthenticated;
+});`;
+    }
+    const label = `button.textContent = isAuthenticated ? "${comments.account}" : "${comments.logIn}";`;
+    if (profile === "none") {
+        return `${start(comments.loginOnly, "openAccount")}${name}.session.subscribe(({ isAuthenticated }) => {
+  ${label}
+});`;
+    }
+    return `${start(comments.login, "openAccount")}${name}.session.subscribe(async ({ isAuthenticated, pubkey }) => {
+  ${label}
+  const profile = isAuthenticated && await getProfile(pubkey);
+  if (!profile || ${name}.session.value.pubkey !== pubkey) return;
+  const icon = new Image(32, 32);
+  icon.style = "border-radius: 50%; object-fit: cover; vertical-align: middle";
+  icon.onerror = () => icon.remove();
+  icon.src = profile.picture ?? "";
+  button.replaceChildren(icon, " ", profile.name || "${comments.account}");
+});`;
+}
+
 export function npmCode(settings: Settings, language: KeyttenLocale): string {
     const comments = COMMENTS[language];
     const hasProfile = settings.profile === "relays";
@@ -51,19 +83,7 @@ const keytten = createKeytten({
 // ${comments.restore}
 await keytten.restore();
 
-// ${hasProfile ? comments.login : comments.loginOnly}
-const button = document.getElementById("login");
-button.onclick = () => keytten.openAccount();
-keytten.session.subscribe(${hasProfile ? "async ({ isAuthenticated, pubkey })" : "({ isAuthenticated })"} => {
-  button.textContent = isAuthenticated ? "${comments.account}" : "${comments.logIn}";${hasProfile ? `
-  const profile = isAuthenticated && await getProfile(pubkey);
-  if (!profile || keytten.session.value.pubkey !== pubkey) return;
-  const icon = new Image(32, 32);
-  icon.style = "border-radius: 50%; object-fit: cover; vertical-align: middle";
-  icon.onerror = () => icon.remove();
-  icon.src = profile.picture ?? "";
-  button.replaceChildren(icon, " ", profile.name || "${comments.account}");` : ""}
-});
+${buttonCode(settings, language, "keytten")}
 
 // ${comments.sign}
 const sign = (content) => keytten.signEvent({
@@ -87,6 +107,6 @@ export function scriptCode(settings: Settings, language: KeyttenLocale): string 
 <button id="login" type="button">${language === "ja" ? "ログイン" : "Log in"}</button>
 
 <script>
-  document.getElementById("login").onclick = () => window.keytten.open();
+${buttonCode({ ...settings, profile: "none" }, language, "window.keytten").replace(/^/gm, "  ")}
 </script>`;
 }

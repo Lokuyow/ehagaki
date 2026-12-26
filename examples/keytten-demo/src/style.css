@@ -105,6 +105,8 @@ header {
 
 .top {
   flex-wrap: nowrap;
+  /* As high with the account as without it. */
+  min-height: 44px;
   align-items: center;
   justify-content: space-between;
 }
@@ -134,7 +136,6 @@ header {
   gap: 8px;
   min-width: 0;
   max-width: 16rem;
-  /* As high with the icon as without it. */
   padding-block: 5px;
 }
 
@@ -247,8 +248,12 @@ button.primary {
   }
 }
 
+#status strong,
 #status small {
   display: block;
+}
+
+#status small {
   color: var(--soft);
   font-size: 0.875rem;
 }
@@ -350,6 +355,11 @@ input {
 /* keytten's own button stays clear of it. */
 :root[data-button^="bottom"] #bar {
   bottom: 76px;
+}
+
+/* A button at the top would lie on the title. */
+:root[data-button^="top"] body {
+  padding-top: 76px;
 }
 
 #bar button {

@@ -59,7 +59,7 @@ describe("keytten demo settings", () => {
         const session = { value: signedOut, subscribe: (listener: typeof tell) => { tell = listener; listener(session.value); } };
         const change = (value: Session) => { session.value = value; tell(value); };
         const openAccount = vi.fn();
-        const createKeytten = vi.fn((_options: object) => ({ restore: async () => {}, session, openAccount }));
+        const createKeytten = vi.fn((_options: object) => ({ restore: async () => {}, session, openAccount, open: vi.fn() }));
         const profiles: Record<string, object> = { a: { name: "<b>Kitten</b>", picture: "https://picture.keytten.test/a.png" }, b: {} };
         class SimplePool {
             get = async (_relays: string[], { authors: [pubkey] }: { authors: string[] }) => (
@@ -94,6 +94,15 @@ describe("keytten demo settings", () => {
         await run("profile=none");
         change({ isAuthenticated: true, pubkey: "a" });
         expect(button.textContent).toBe("Account");
+
+        // keytten's own button in the corner is the only one after a login.
+        change(signedOut);
+        await run("button");
+        expect(button.hidden).toBe(false);
+        change({ isAuthenticated: true, pubkey: "a" });
+        expect(button.hidden).toBe(true);
+        change(signedOut);
+        expect(button.hidden).toBe(false);
     });
 
     it("name every option that differs from keytten's default in the npm code", () => {

@@ -132,27 +132,36 @@ function render(): void {
     renderCode();
     renderBar();
     element("asks").hidden = !asksRelays();
-    // Not the way in before it is known whether anyone is logged in.
-    element("account").style.visibility = checking ? "hidden" : "";
+    const account = element("account");
     if (checking) {
+        account.hidden = true;
         status.textContent = text().checking;
         return;
     }
 
     const { isAuthenticated, pubkey, type } = keytten.session.value;
+    // One account button at a time: the page's own, or keytten's in the corner.
+    account.hidden = !isAuthenticated || used.button !== "none";
     if (isAuthenticated) {
         const npub = document.createElement("code");
         npub.textContent = npubEncode(pubkey);
         const found = hasProfiles() ? profileOf(pubkey).found : undefined;
-        showAccount(found?.name || `${npub.textContent.slice(0, 10)}…${npub.textContent.slice(-4)}`, found?.picture);
+        showAccount(found ?? {});
         status.replaceChildren(text().signedIn(text().methods[type as KeyttenMethod]), npub);
+        // The button in the corner has no room for the name.
+        if (account.hidden && found?.name) {
+            const name = document.createElement("strong");
+            name.dir = "auto";
+            name.textContent = found.name;
+            npub.before(name);
+        }
         if (asksRelays() && found && !found.name && !found.picture) {
             const note = document.createElement("small");
             note.textContent = text().noProfile;
             npub.before(note);
         }
     } else {
-        showAccount();
+        showAccount({});
         status.textContent = locked ? text().locked : text().signedOut;
     }
     // What the account before did says nothing about this one.
@@ -167,12 +176,10 @@ function render(): void {
     element("window-nostr").hidden = !used.flags.includes("window-nostr");
 }
 
-/** Shows who is logged in on the page's own button, or the way in. */
-function showAccount(name?: string, picture?: string): void {
-    const label = element("account-name");
-    label.textContent = name ?? text().logIn;
-    element("account").setAttribute("aria-label", name ? text().account(name) : text().logIn);
-    element("account-icon").hidden = !name;
+/** What the page's own account button shows. */
+function showAccount({ name, picture }: KeyttenProfile): void {
+    element("account-name").textContent = name || text().account;
+    element("account").setAttribute("aria-label", name ? text().accountOf(name) : text().account);
     if (picture && accountPicture.getAttribute("src") === picture) return;
     // The person shows until the picture is there.
     accountPicture.hidden = true;
@@ -240,11 +247,15 @@ onPress("open", async (mine) => {
     const outcome = await mine.open();
     if (!outcome.ok) return text().cancelled;
     // The button that had the focus is hidden now.
-    element("account").focus();
+    element(element("account").hidden ? "sign" : "account").focus();
     return outcome.pubkey === created ? text().created : text().loggedIn;
 });
 
-onPress("account", (mine) => mine.openAccount());
+onPress("account", async (mine) => {
+    await mine.openAccount();
+    // A logout hides the button that had the focus.
+    if (keytten === mine && element("account").hidden) element("open").focus();
+});
 
 onPress("sign", async (mine) => {
     // Signed only; the demo publishes nothing.
@@ -324,8 +335,6 @@ accountPicture.addEventListener("load", () => { accountPicture.hidden = false; }
 fillForm();
 start().catch((error: unknown) => {
     checking = false;
-    element("account").style.visibility = "";
-    showAccount();
     status.textContent = "";
     result.textContent = reason(error);
 });

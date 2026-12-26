@@ -20,8 +20,8 @@ const ja = {
     failed: (reason: string) => `失敗しました：${reason}`,
     copied: "コピーしました",
     notCopied: "コピーできませんでした。コードを選んでコピーしてください",
-    account: (name: string) => `アカウント：${name}`,
-    logIn: "ログイン",
+    account: "アカウント",
+    accountOf: (name: string) => `アカウント：${name}`,
     applied: "設定を反映しました",
     noProfile: "プロフィールは見つかりませんでした",
 };
@@ -45,8 +45,8 @@ const en: typeof ja = {
     failed: (reason) => `Failed: ${reason}`,
     copied: "Copied",
     notCopied: "Could not copy. Select the code and copy it",
-    account: (name) => `Account: ${name}`,
-    logIn: "Log in",
+    account: "Account",
+    accountOf: (name) => `Account: ${name}`,
     applied: "The settings are applied",
     noProfile: "No profile was found",
 };
