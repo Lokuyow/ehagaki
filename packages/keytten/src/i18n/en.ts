@@ -89,6 +89,14 @@ export const en: Messages = {
     unlockWithPasskey: "Unlock with passkey",
     useAnotherMethod: "Log in another way",
 
+    publishTitle: "Your account is ready",
+    publishNotice: "You are logged in. Publish a name and the list of your relays (the servers that keep your posts), so that others can find you",
+    publishPublic: "Anyone can see what you publish. You can change it later, but not remove it completely",
+    accountName: "Name (leave empty to publish only the relays)",
+    publishSubmit: "Publish",
+    publishing: "Publishing…",
+    publishSkip: "Start without publishing",
+
     approvalTitle: "Your signer app needs your approval",
     approvalNotice: "Your signer app asks you to approve on this site. Before you open it, check that it is the site of the signer app you use",
     approvalOpen: "Open the approval page",
@@ -131,5 +139,7 @@ export const en: Messages = {
     errorNpubIsSecretKey: "That is a secret key, so it was removed from here. Enter a public key, which starts with npub1",
     errorAccountCanSign: "This account is already logged in on this device in a way that can sign. Log it out first to make it view only",
     errorSavedKeyExists: "This device keeps the secret key of another account. A view-only login does not remove it, so log that account out first",
+    errorNameIsKey: "That looked like a secret key, so it was removed. Anyone can see the name you enter here",
+    errorPublishFailed: "Could not publish. You are logged in all the same. Try again, or start without publishing",
     errorStorage: "Could not save on this device. Check your browser's settings and free space",
 };

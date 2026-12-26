@@ -55,7 +55,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 `data-account-button` を足すと、ログイン中に[隅のボタン](#隅にボタンを出す)も出ます。`data-account-button-target="#account"` なら、[ページの好きな場所](#ボタンを好きな場所に置く)に出ます。
 
 - 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。関数の `getProfile` と `onAccountCreated`、それに `logger` は渡せません。
-- `methods`、`permissions`、`relays`、`profileRelays` は、カンマか空白で区切ります。`data-profile-relays="false"` で、[名前と画像](#名前と画像を出す)をリレーに聞かなくなります。`windowNostr` と `allowPlainStorage` は、属性だけか `"true"` で有効、`"false"` で無効です。ほかの値は間違いとしてエラーになり、keytten は動きません。`accountButton` は、属性だけか `"true"`、`"false"`、または `data-account-button="top-left"` のように場所を書きます。`accountButton` の `target` と `showName` は、`data-account-button-target="#account"` と `data-account-button-show-name` で渡します。どちらかを書けば、`data-account-button` は省けます。
+- `methods`、`permissions`、`relays`、`profileRelays` は、カンマか空白で区切ります。`data-profile-relays="false"` で、[名前と画像](#名前と画像を出す)をリレーに聞かなくなります。`data-publish-new-account` は、リレーの一覧か、`"true"`、`"false"` です（[説明](#新しいアカウントの公開)）。`windowNostr` と `allowPlainStorage` は、属性だけか `"true"` で有効、`"false"` で無効です。ほかの値は間違いとしてエラーになり、keytten は動きません。`accountButton` は、属性だけか `"true"`、`"false"`、または `data-account-button="top-left"` のように場所を書きます。`accountButton` の `target` と `showName` は、`data-account-button-target="#account"` と `data-account-button-show-name` で渡します。どちらかを書けば、`data-account-button` は省けます。
 - アカウントを 1 つだけにするには `data-multiple-accounts="false"` と書きます。ほかに書けるのは `"true"` だけで、書かないときと同じです。
 - `data-app-name` を省くと、ページのタイトルを使います。
 - `window.keytten` や `window.nostr` を使うスクリプトより前に置きます。`async` と `type="module"` は付けません。
@@ -109,7 +109,33 @@ if (!result.ok && result.error === "identity_mismatch") {
 
 - 秘密鍵は、表示のボタンを押すまで伏せてあり、コピーもできます。コピーした鍵は、クリップボードの履歴に残ることがあります。
 - 保存の方法を選んでログインするまで、鍵はどこにも保存しません。その前に画面を閉じようとすると、鍵が消えることを確認します。`close()`、`switchAccount()`、`destroy()` で閉じたときは確認しません。
-- プロフィールの公開はしません。できたアカウントの公開鍵を `onAccountCreated` で受け取り、サイトの側で名前を聞いて公開します。
+- 0.4.0 からは、ログインのあとに名前（省ける）を聞き、本人が「公開する」を押したときだけ、名前とリレーの一覧を公開します（[下の説明](#新しいアカウントの公開)）。
+
+#### 新しいアカウントの公開
+
+作ったばかりのアカウントは、名前も、投稿を探す先のリレーも、どこにも出ていません。そこで、名前（kind 0）とリレーの一覧（kind 10002、NIP-65）を公開するか、画面で聞きます。だれでも見られることと、完全には消せないことも、公開の前に書いてあります。
+
+- **公開するのは、この画面で新しく作ったアカウントだけです。** 前からある鍵でのログイン（秘密鍵、拡張機能、署名アプリ、Nosskey、npub）や、解除、切り替えでは、公開しません。上書きになるためです。
+- 名前が空なら、リレーの一覧だけを公開します。「公開せずに始める」を押すか、画面を閉じると、何も公開しません。どちらでもログインはできています。
+- リレーは、下の候補からでたらめに 4 つ選びます。日本語のブラウザーでは、日本と世界から 2 つずつです。つながらないか、受け取りを断ったリレーは一覧に入れず、別の候補に替えます。
+  - 世界：`nos.lol`、`relay.damus.io`、`relay.primal.net`、`nostr.mom`、`offchain.pub`
+  - 日本：`yabu.me`、`relay.nostr.wirednet.jp`、`x.kojira.io`
+- 名前と一覧は、選んだリレーと、`profileRelays` のリレー（プロフィールを集めているところ）に送ります。`profileRelays: false` なら、選んだリレーだけに送ります。
+- 1 つも受け取られなかったときは、画面で知らせ、もう一度試せます。送っている途中で画面を閉じても、続きは裏で送ります。ログアウトするとやめます。
+
+`publishNewAccount` で変えられます。
+
+| 値 | 動き |
+| --- | --- |
+| `true` | 上のとおり。`onAccountCreated` を渡していなければ、書かなくてもこれになる |
+| `["wss://relay.example.com"]` | 候補の代わりに、このリレーをすべて使う（つながらないもの、断ったものは除く） |
+| `false` | 聞かず、何も公開しない。`onAccountCreated` を渡すと、書かなくてもこれになる |
+
+`<script>` タグでは `data-publish-new-account="false"` か、`data-publish-new-account="wss://relay.example.com"` です。
+
+`onAccountCreated` を渡すとはじめは公開しないのは、0.3.0 からの作り方で自分で公開しているサイトで、2 回公開したり、上書きしたりしないためです。両方使うなら `publishNewAccount: true` も渡し、`onAccountCreated` の中では名前とリレーの一覧を公開しないでください。
+
+サイトの側で名前を聞いて公開するには、次のように書きます。
 
 ```ts
 const keytten = createKeytten({
@@ -261,7 +287,8 @@ createKeytten({
 | `accountButton` | `false` | アカウントの画面を開くボタンを出す。`true` か場所の名前で[ページの隅](#隅にボタンを出す)に、`{ target }` で[好きな場所](#ボタンを好きな場所に置く)に出す |
 | `profileRelays` | [公開リレー 5 件](#名前と画像を出す) | ログイン中のアカウントの名前と画像を聞くリレー。`false` で聞かない。0.4.0 から |
 | `getProfile` | なし | アカウントの画面とボタンに出す名前と画像を返す関数。渡すと `profileRelays` は使わない（[上の説明](#名前と画像を出す)） |
-| `onAccountCreated` | なし | 画面で作ったアカウントのログインが終わったときに、公開鍵を渡して 1 回呼ぶ。0.3.0 から（[上の説明](#アカウントの新規作成)） |
+| `publishNewAccount` | `true`（`onAccountCreated` を渡すと `false`） | 画面で新しく作ったアカウントの名前とリレーの一覧を、本人に聞いてから公開する。リレーの一覧も渡せる。0.4.0 から（[上の説明](#新しいアカウントの公開)） |
+| `onAccountCreated` | なし | 画面で作ったアカウントのログインが終わり、画面が閉じたときに、公開鍵を渡して 1 回呼ぶ。0.3.0 から（[上の説明](#アカウントの新規作成)） |
 | `logger` | `console` | ログの出し先 |
 
 ## 秘密鍵の扱い
@@ -328,6 +355,7 @@ CSP を使うページでは、次の指定が要ります。
 - `style-src` に `'unsafe-inline'`（画面のスタイルを `<style>` で入れるため）
 - リモートサイナーを使うなら、`connect-src` に `wss:`（リレーは署名アプリの側が決めることもあるため）
 - 名前をリレーから取るなら、`connect-src` にそのリレー（上の `wss:` があれば足ります）。なければ npub を出します
+- 新しいアカウントの公開を使うなら、`connect-src` に候補のリレーと `profileRelays` のリレー（`wss:` があれば足ります）。なければ、公開できなかったと画面に出ます
 - 画像も出すなら、`img-src` に `https:`（リレーから取る画像の配信元は、人によって違うため）。`getProfile` で渡すなら、その画像の配信元だけで足ります
 - Nosskey を使うなら、`frame-src` に `https://nosskey.app`
 - `keytten.min.js` を jsDelivr から読むなら、`script-src` に `https://cdn.jsdelivr.net`
@@ -341,6 +369,7 @@ CSP を使うページでは、次の指定が要ります。
 - iPhone の署名アプリ。
 - Web ページでの承認（`auth_url`）を求める、本物の署名アプリ。
 - iPhone での、アカウントの新規作成。
+- 新しいアカウントを、本物のリレーが受け取るか。
 - iPhone で、入力中にキーボードで欄が隠れないか。
 - Bitwarden のほかのパスワードマネージャーの自動入力。Shadow DOM の中の入力欄に対応していないものがあります。
 

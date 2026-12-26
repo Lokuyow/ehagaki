@@ -115,7 +115,33 @@ From 0.3.0, the login dialog has "Create a new account" below the methods, when 
 
 - The key is hidden until the user asks to see it, and can be copied. A copied key may stay in the clipboard history.
 - The key is saved nowhere until the user has chosen how and logs in. Closing the dialog before that asks first, because the key is lost; `close()`, `switchAccount()` and `destroy()` do not ask.
-- keytten publishes no profile. `onAccountCreated` gives your page the new public key, so that it can ask for a name and publish one:
+- From 0.4.0, it then asks for a name, which may be left empty, and publishes the name and a list of relays only when the user presses "Publish" ([below](#publishing-a-new-account)).
+
+#### Publishing a new account
+
+Nothing says yet what a new account is called, or on which relays to look for its posts. So the dialog asks whether to publish a name (kind 0) and a list of relays (kind 10002, NIP-65). It says beforehand that anyone can see them and that they cannot be removed completely.
+
+- **Only an account made in this dialog is published.** A login with a key from before (secret key, extension, signer app, Nosskey or npub), an unlock or a switch never publishes anything, since that would replace what the account has.
+- With an empty name, only the list of relays is published. "Start without publishing", or closing the dialog, publishes nothing. The user is logged in either way.
+- The account gets four relays at random from these, for a Japanese browser two of each kind. One that cannot be reached, or refuses the events, is left out of the list and another takes its place.
+  - World: `nos.lol`, `relay.damus.io`, `relay.primal.net`, `nostr.mom`, `offchain.pub`
+  - Japan: `yabu.me`, `relay.nostr.wirednet.jp`, `x.kojira.io`
+- The name and the list go to those relays and to the `profileRelays`, which collect profiles. With `profileRelays: false`, they go to the account's own relays only.
+- When no relay takes them, the dialog says so and the user can try again. Closing the dialog while they are sent does not stop it; a logout does.
+
+`publishNewAccount` changes this:
+
+| Value | What it does |
+| --- | --- |
+| `true` | As above. The default without `onAccountCreated` |
+| `["wss://relay.example.com"]` | Uses all of these relays instead, except those that cannot be reached or refuse |
+| `false` | Does not ask, and publishes nothing. The default with `onAccountCreated` |
+
+In a `<script>` tag, write `data-publish-new-account="false"` or `data-publish-new-account="wss://relay.example.com"`.
+
+With `onAccountCreated` it is off unless you turn it on, so that a site that already publishes there, as 0.3.0 suggested, does not do so twice or replace what was published. To use both, also pass `publishNewAccount: true`, and publish neither the name nor the relays in `onAccountCreated`.
+
+To ask for the name in your page and publish it yourself:
 
 ```ts
 const keytten = createKeytten({
@@ -267,7 +293,8 @@ It is called for each account shown, each time a screen opens, and when the butt
 | `accountButton` | `false` | Shows a button that opens the account screen: `true` or a place for [a corner](#a-button-in-the-corner), or `{ target }` for [anywhere in the page](#a-button-anywhere) |
 | `profileRelays` | [five public relays](#names-and-pictures) | The relays to ask for the name and picture of the account that is logged in, or `false` for none. From 0.4.0 |
 | `getProfile` | none | A function that gives the name and picture to show, used instead of `profileRelays` ([see above](#names-and-pictures)) |
-| `onAccountCreated` | none | Called once with the public key when the login of an account made in the dialog is done. From 0.3.0 ([see above](#new-accounts)) |
+| `publishNewAccount` | `true`, or `false` with `onAccountCreated` | Asks the user whether to publish the name and relays of an account made in the dialog, and does so. A list gives the relays. From 0.4.0 ([see above](#publishing-a-new-account)) |
+| `onAccountCreated` | none | Called once with the public key when the login of an account made in the dialog is done and the dialog is closed. From 0.3.0 ([see above](#new-accounts)) |
 | `logger` | `console` | Where logs go |
 
 ## Secret keys
@@ -334,6 +361,7 @@ A page with a Content Security Policy needs:
 - `'unsafe-inline'` in `style-src`, for the dialog's `<style>` elements
 - `wss:` in `connect-src` for remote signers, since the signer app may choose the relay
 - the profile relays in `connect-src`, for names (the `wss:` above covers them). Without them, the npub is shown
+- the relays above and the profile relays in `connect-src`, for publishing new accounts (`wss:` covers them). Without them, the dialog says that it could not publish
 - `https:` in `img-src`, for pictures, since everyone's is somewhere else. If you pass `getProfile`, the host of its pictures is enough
 - `https://nosskey.app` in `frame-src` for Nosskey
 - `https://cdn.jsdelivr.net` in `script-src`, if you load the script from there
@@ -346,6 +374,7 @@ If your site also lists `keytten-core` as a direct dependency, npm stops when th
 
 - Signer apps on iPhone.
 - A real signer app that wants an approval on a web page (`auth_url`).
+- Whether the real relays take a new account.
 - Making a new account on iPhone.
 - Whether the keyboard covers the fields on iPhone.
 - Autofill from password managers other than Bitwarden. Some do not support fields inside a Shadow DOM.

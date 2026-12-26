@@ -34,6 +34,11 @@ function readAccountButton(data: DOMStringMap): boolean | KeyttenButtonPosition 
     return { position: place === true ? undefined : place, target, showName };
 }
 
+/** A flag, or the relays to use. Undefined when the attribute is missing. */
+function readFlagOrList(value: string | undefined): boolean | string[] | undefined {
+    return value === "" || value === "true" ? true : value === "false" ? false : readList(value);
+}
+
 /** The options in a script tag's `data-*` attributes. `createKeytten` checks the rest. */
 export function readScriptOptions(data: DOMStringMap, defaultAppName: string): KeyttenOptions {
     return {
@@ -46,6 +51,7 @@ export function readScriptOptions(data: DOMStringMap, defaultAppName: string): K
         relays: readList(data.relays),
         // `createKeytten` refuses an empty list, so leaving out the value is not taken for `"false"`.
         profileRelays: data.profileRelays === "false" ? false : readList(data.profileRelays),
+        publishNewAccount: readFlagOrList(data.publishNewAccount),
         windowNostr: readFlag("data-window-nostr", data.windowNostr),
         locale: readChoice("data-locale", data.locale, LOCALES),
         theme: readChoice("data-theme", data.theme, THEMES),

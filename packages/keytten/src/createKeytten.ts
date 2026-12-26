@@ -17,12 +17,15 @@ import { sanitizeNip46NostrConnectRelays } from "keytten-core/nip46/relayUrls";
 import { Nip46Service } from "keytten-core/nip46Service";
 import { createInlineNip49Codec } from "keytten-core/nip49";
 import { createPasskeyUnlock } from "keytten-core/passkeyUnlock";
+import { cleanAccountName } from "./accountName";
 import { readAccountButton, type AccountButtonPlace, type KeyttenAccountButton, type KeyttenButtonPosition } from "./accountButton";
 import { detectLocale, getMessages, type KeyttenLocale } from "./i18n";
 import { createKeyttenNames } from "./names";
 import { createKeyttenNosskey, isNosskeySupported } from "./nosskey";
 import { loadProfile, type GetKeyttenProfile, type KeyttenProfile } from "./profile";
-import { createRelayProfiles, DEFAULT_PROFILE_RELAYS, readProfileRelays, RECENT_MS } from "./relayProfiles";
+import { createRelayProfiles, DEFAULT_PROFILE_RELAYS, RECENT_MS } from "./relayProfiles";
+import { readRelays } from "./relays";
+import { hasHexKey, hasSecretKey } from "./secretKeyText";
 import { createSignerApprovals } from "./signerApproval";
 import type { ButtonAccount, DialogHandle, LockedAccount } from "./ui/dialogTypes";
 import type { AccountHandle } from "./ui/mountAccount";
@@ -102,9 +105,20 @@ export interface KeyttenOptions {
      */
     getProfile?: GetKeyttenProfile;
     /**
-     * Called once a login with an account made in the dialog is done, such as
-     * to ask for a name and publish the first profile with `signEvent`.
-     * keytten itself publishes nothing.
+     * Whether an account made in the dialog can publish a name (kind 0) and
+     * its relays (kind 10002) there. The user is asked first, and may leave
+     * it. `true` takes four relays at random from a list of public ones, for
+     * a Japanese browser two of them in Japan; a list gives the account
+     * those relays instead (`wss://`, or `ws://` on this device). A login
+     * with a key from before never publishes anything. Default: `true`, but
+     * `false` with `onAccountCreated`, where a page may publish them itself.
+     */
+    publishNewAccount?: boolean | readonly string[];
+    /**
+     * Called once a login with an account made in the dialog is done and the
+     * dialog is closed. Without `publishNewAccount`, keytten publishes
+     * nothing then, so the page can ask for a name and publish the first
+     * profile with `signEvent`.
      */
     onAccountCreated?: (pubkey: string) => void;
     /** Default: the browser's `console`. */
@@ -186,6 +200,14 @@ const METHODS: readonly KeyttenMethod[] = [...DEFAULT_METHODS, "npub"];
 /** How long to wait before the button's code is loaded again, after each failure in turn. */
 const BUTTON_RETRY_MS: readonly number[] = [2_000, 10_000, 60_000];
 
+/** An `open` that has not ended yet. */
+interface OpenCall {
+    promise: Promise<LoginResult>;
+    finish: (result: LoginResult) => void;
+    /** The account made in the dialog, once it is logged in. */
+    created: string | null;
+}
+
 /** An `openAccount` that has not ended yet. */
 interface AccountCall {
     promise: Promise<void>;
@@ -209,13 +231,19 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         throw new TypeError("createKeytten needs a function in onAccountCreated");
     }
     const buttonPlace = readAccountButton(options.accountButton);
+    const { publishNewAccount = options.onAccountCreated === undefined } = options;
+    if (typeof publishNewAccount !== "boolean" && !Array.isArray(publishNewAccount)) {
+        throw new TypeError("publishNewAccount must be true, false or a list of relays");
+    }
+    const newAccountRelays = typeof publishNewAccount === "boolean" ? null : readRelays(publishNewAccount);
+    if (newAccountRelays?.length === 0) throw new TypeError("createKeytten needs at least one usable relay (wss://) in publishNewAccount");
     if (methods.length === 0) throw new TypeError("createKeytten needs at least one method");
 
     const nostrConnectRelays = sanitizeNip46NostrConnectRelays([...options.relays ?? NIP46_DEFAULT_NOSTRCONNECT_RELAYS]);
     if (nostrConnectRelays.length === 0) throw new TypeError("createKeytten needs at least one usable relay (wss://) in relays");
     const { getProfile, profileRelays = DEFAULT_PROFILE_RELAYS } = options;
     if (profileRelays !== false && !Array.isArray(profileRelays)) throw new TypeError("profileRelays must be a list of relays, or false");
-    const usableProfileRelays = getProfile || !profileRelays ? [] : readProfileRelays(profileRelays);
+    const usableProfileRelays = getProfile || !profileRelays ? [] : readRelays(profileRelays);
     if (!getProfile && profileRelays && usableProfileRelays.length === 0) {
         throw new TypeError("createKeytten needs at least one usable relay (wss://) in profileRelays, or false");
     }
@@ -300,7 +328,9 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     let locked: LockedAccount | null = null;
     let restoring: Promise<RestoreResult> | null = null;
     let restored = false;
-    let opened: { promise: Promise<LoginResult>; finish: (result: LoginResult) => void } | null = null;
+    let opened: OpenCall | null = null;
+    /** What a new account is publishing, also after its dialog was closed. */
+    let publishing: { pubkey: string; abort: AbortController } | null = null;
     let account: AccountCall | null = null;
     let button: AccountButtonHandle | null = null;
     let buttonRequested = false;
@@ -366,8 +396,12 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         if (account?.hide) closeAccount();
         updateButton();
         relayProfiles?.update();
-        // The button itself asks only when it shows someone else than before, so not after an unlock.
         const { isAuthenticated, pubkey } = core.session.value;
+        const isSignedIn = (account: string): boolean => isAuthenticated && pubkey === account;
+        // Logged out or replaced elsewhere, so there is nothing left to publish for.
+        if (publishing && !isSignedIn(publishing.pubkey)) publishing.abort.abort();
+        if (opened?.created && !isSignedIn(opened.created)) close();
+        // The button itself asks only when it shows someone else than before, so not after an unlock.
         if (button && isAuthenticated) void relayProfiles?.load(pubkey);
         // A switch between two accounts changes who is current, not the list.
         notifyAccounts();
@@ -410,16 +444,22 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             settle = resolve;
             fail = reject;
         });
-        const current = {
+        const current: OpenCall = {
             promise,
-            finish(result: LoginResult): void {
+            created: null,
+            finish(result) {
                 if (opened !== current) return;
                 opened = null;
+                const { isAuthenticated, pubkey } = core.session.value;
+                // Its login was done before the dialog was closed.
+                const isCreated = isAuthenticated && pubkey === current.created;
+                if (isCreated) result = { ok: true, pubkey };
                 // Closing the dialog gives up a login still running behind it,
                 // but not the restore, which others may be waiting for.
                 if (!result.ok && restored) core.cancelLogin();
                 handle?.destroy();
                 settle(result);
+                if (isCreated) reportNewAccount(pubkey);
             },
         };
         opened = current;
@@ -451,10 +491,12 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 isPasskeySupported: () => passkeyUnlock.isSupported(),
                 setKeyQuestion: (ask) => { keyQuestion = ask; },
                 onRemove: removeAccount,
-                onFinish(result, isNew = false) {
-                    current.finish(result);
-                    if (isNew && result.ok) reportNewAccount(result.pubkey);
+                onCreated(pubkey) { current.created = pubkey; },
+                publish: publishNewAccount === false ? null : async (name) => {
+                    if (!current.created) throw new Error("no account was made here");
+                    await publishCreated(current.created, name);
                 },
+                onFinish: current.finish,
             });
         }).catch((error: unknown) => {
             if (opened !== current) return;
@@ -462,6 +504,35 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             fail(error);
         });
         return promise;
+    }
+
+    /**
+     * Publishes the name and the relays of an account that was made in the
+     * dialog. Both replace whatever is there, so nothing else may call this.
+     * It goes on when the dialog is closed, and ends with the login.
+     */
+    async function publishCreated(created: string, input: string): Promise<void> {
+        const name = cleanAccountName(input);
+        if (hasSecretKey(name) || hasHexKey(name)) throw new Error("the name is a key");
+        const { chooseRelays, publishAccount } = await import("./publishAccount");
+        // Rejects unless that account is the one signed in, as its signer does later.
+        const signer = await core.createAuthService().getEventSigner(created);
+        if (destroyed) throw new Error("keytten was destroyed");
+        const mine = { pubkey: created, abort: new AbortController() };
+        publishing?.abort.abort();
+        publishing = mine;
+        try {
+            const profile = await publishAccount({
+                name,
+                relays: chooseRelays(newAccountRelays, detectLocale(navigator.language) === "ja"),
+                collectors: profileRelays ? readRelays(profileRelays) : [],
+                sign: (event) => signer.signEvent(event),
+                signal: mine.abort.signal,
+            });
+            if (profile) relayProfiles?.add(profile);
+        } finally {
+            if (publishing === mine) publishing = null;
+        }
     }
 
     /** An error in the page's own code must not look like a failed login. */
@@ -724,6 +795,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             if (destroyed) return;
             close();
             destroyed = true;
+            publishing?.abort.abort();
             // Also a restore, or what the page started through `core`.
             core.cancelLogin();
             unsubscribe();

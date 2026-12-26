@@ -5,7 +5,7 @@ describe("readScriptOptions", () => {
     it("leaves everything at its default without attributes", () => {
         const options = readScriptOptions({}, "Page title");
         expect(options).toMatchObject({ appName: "Page title", windowNostr: false, allowPlainStorage: false, multipleAccounts: true });
-        for (const name of ["methods", "storagePrefix", "permissions", "relays", "profileRelays", "locale", "theme"] as const) {
+        for (const name of ["methods", "storagePrefix", "permissions", "relays", "profileRelays", "publishNewAccount", "locale", "theme"] as const) {
             expect(options[name]).toBeUndefined();
         }
     });
@@ -23,6 +23,12 @@ describe("readScriptOptions", () => {
     it.each([["", true], ["true", true], ["false", false]])("reads the flag %j as %s", (value, expected) => {
         expect(readScriptOptions({ windowNostr: value, allowPlainStorage: value }, "x"))
             .toMatchObject({ windowNostr: expected, allowPlainStorage: expected });
+    });
+
+    it.each([
+        ["", true], ["true", true], ["false", false], ["wss://a.example, wss://b.example", ["wss://a.example", "wss://b.example"]], [" ", []],
+    ])("reads data-publish-new-account=%j as %j", (value, expected) => {
+        expect(readScriptOptions({ publishNewAccount: value }, "x").publishNewAccount).toEqual(expected);
     });
 
     it.each([[undefined, true], ["", true], ["true", true], ["false", false]])("reads data-multiple-accounts=%j as %s", (value, expected) => {

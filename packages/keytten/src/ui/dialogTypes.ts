@@ -39,8 +39,12 @@ export interface DialogProps {
     setKeyQuestion: (ask: ((pubkey: string) => Promise<boolean>) | null) => void;
     /** Logs the account out and removes what is saved for it. */
     onRemove: (pubkey: string) => void;
-    /** Called once, with the login's result or `cancelled` when the user closes the dialog. `isNew` when the account was made here. */
-    onFinish: (result: LoginResult, isNew?: boolean) => void;
+    /** An account made here is logged in. From then on, closing the dialog gives that login's result. */
+    onCreated: (pubkey: string) => void;
+    /** Publishes the name and the relays of the account made here. Null when keytten is not to do so. */
+    publish: ((name: string) => Promise<void>) | null;
+    /** Called once, with the login's result or `cancelled` when the user closes the dialog. */
+    onFinish: (result: LoginResult) => void;
 }
 
 export interface DialogHandle {

@@ -3,7 +3,7 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { generateNsec } from "keytten-core/keys";
-    import type { LoginAccount } from "keytten-core/loginSession";
+    import type { LoginAccount, LoginResult } from "keytten-core/loginSession";
     import type { KeyttenMethod } from "../createKeytten";
     import { errorMessage } from "../i18n";
     import AccountList from "./AccountList.svelte";
@@ -14,6 +14,7 @@
     import MethodList from "./MethodList.svelte";
     import NpubForm from "./NpubForm.svelte";
     import NsecForm from "./NsecForm.svelte";
+    import PublishAccount from "./PublishAccount.svelte";
     import RemovalConfirm from "./RemovalConfirm.svelte";
     import RemoteSigner from "./RemoteSigner.svelte";
     import UnlockForm from "./UnlockForm.svelte";
@@ -22,10 +23,10 @@
     let {
         methods, messages, locale, allowPlainStorage,
         ready, core, multipleAccounts, hasSavedKey, loadProfile, nip07, nosskeySupported, nostrConnectRelays, isPasskeySupported,
-        setKeyQuestion, onRemove, onFinish,
+        setKeyQuestion, onRemove, onCreated, publish, onFinish,
     }: DialogProps = $props();
 
-    let view = $state<"restoring" | "methods" | "nsec" | "nip46" | "npub" | "unlock" | "create" | "save">("restoring");
+    let view = $state<"restoring" | "methods" | "nsec" | "nip46" | "npub" | "unlock" | "create" | "save" | "publish">("restoring");
     let locked = $state.raw<LockedAccount | null>(null);
     let nip07Available = $state(false);
     let passkeySupported = $state(false);
@@ -60,6 +61,7 @@
         unlock: messages.unlockTitle,
         create: messages.createAccount,
         save: messages.createAccount,
+        publish: messages.publishTitle,
     }[view]);
 
     onMount(() => {
@@ -125,6 +127,14 @@
         leaving = newKey = null;
         if (closes) cancel();
         else goBack();
+    }
+
+    /** The new key is saved as the user chose, and logged in. Only this way leads to publishing. */
+    function finishCreating(result: LoginResult): void {
+        if (result.ok) onCreated(result.pubkey);
+        if (!result.ok || !publish) return onFinish(result);
+        newKey = null;
+        view = "publish";
     }
 
     function onBack(): void {
@@ -267,7 +277,10 @@
         {:else if view === "create" && newKey}
             <CreateAccount {messages} nsec={newKey} onNext={() => { view = "save"; }} />
         {:else if view === "save" && newKey}
-            <NsecForm {core} {messages} {passkeySupported} {allowPlainStorage} {newKey} held={leaving !== null} onFinish={(result) => onFinish(result, true)} />
+            <NsecForm {core} {messages} {passkeySupported} {allowPlainStorage} {newKey} held={leaving !== null} onFinish={finishCreating} />
+        {:else if view === "publish" && publish}
+            <!-- Closing ends with the login's result here. -->
+            <PublishAccount {messages} {publish} onDone={cancel} />
         {:else if view === "nsec"}
             <NsecForm {core} {messages} {passkeySupported} {allowPlainStorage} {onFinish} />
         {:else if view === "nip46"}
