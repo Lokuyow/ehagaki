@@ -2,7 +2,8 @@ import { finalizeEvent, generateSecretKey, getPublicKey, type Event } from "nost
 import { nsecEncode } from "nostr-tools/nip19";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createKeytten, type Keytten, type KeyttenOptions } from "../src";
-import { createRelayProfiles, DEFAULT_PROFILE_RELAYS, readProfileRelays, type RelayProfilesOptions } from "../src/relayProfiles";
+import { createRelayProfiles, DEFAULT_PROFILE_RELAYS, type RelayProfilesOptions } from "../src/relayProfiles";
+import { readRelays } from "../src/relays";
 
 const KEY = "test:profiles";
 const PICTURE = "https://picture.example/a.png";
@@ -62,11 +63,11 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe("readProfileRelays", () => {
+describe("readRelays", () => {
     it("takes wss relays and those on this device, each once", () => {
-        expect(readProfileRelays(["wss://a.example", "wss://a.example/", "ws://b.example", "ws://localhost:4869", "not a relay", ""]))
+        expect(readRelays(["wss://a.example", "wss://a.example/", "ws://b.example", "ws://localhost:4869", "not a relay", "", "https://a.example"]))
             .toEqual(["wss://a.example/", "ws://localhost:4869/"]);
-        expect(readProfileRelays(DEFAULT_PROFILE_RELAYS)).toEqual(DEFAULT_PROFILE_RELAYS);
+        expect(readRelays(DEFAULT_PROFILE_RELAYS)).toEqual(DEFAULT_PROFILE_RELAYS);
     });
 });
 

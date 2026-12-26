@@ -14,6 +14,7 @@ Not on npm yet.
 
 ### Before you upgrade
 
+- **Publishing new accounts:** in a site without `onAccountCreated`, the dialog now asks after making an account whether to publish its name and a list of relays. Pass `publishNewAccount: false` to not ask. Nothing changes for a site with `onAccountCreated`.
 - **Relays learn the public key:** without `getProfile`, keytten now reads the name and picture of the account that is logged in from five public relays. They learn its public key and the user's IP address. If that is a problem, name other relays with `profileRelays`, or pass `false`.
 - **CSP:** names and pictures from relays need those relays in `connect-src` and `https:` in `img-src`. Without them, the npub is shown as before.
 
@@ -24,6 +25,7 @@ Not on npm yet.
 - The list of login methods and the account screen end with keytten's version in small text.
 - `profileRelays`: the relays to read the profile's name and picture from, or `false` for none. In a `<script>` tag this is `data-profile-relays`.
 - When the signer app wants an approval on a web page, keytten shows its domain and a button to open it. The login, signature or encryption goes on once the user approves.
+- An account made in the dialog can publish its name (kind 0) and a list of four relays (kind 10002), after asking the user. `publishNewAccount` changes the relays, in a `<script>` tag `data-publish-new-account`. A login with a key from before publishes nothing.
 - View-only logins: with `"npub"` in `methods`, the user can log in with a public key alone. Signing and encryption reject with `read_only`. It is no proof of who the user is, and it is not offered unless you add it.
 
 ### Changed

@@ -1,6 +1,5 @@
 import type { Event } from "nostr-tools";
 import { verifyEvent } from "nostr-tools/pure";
-import { normalizeSupportedNip46FinalRelay } from "keytten-core/nip46/relayUrls";
 import { checkProfile, type KeyttenProfile } from "./profile";
 
 /** Relays that collect the profiles of everyone, and need no login to read. */
@@ -22,11 +21,6 @@ const TIME_LIMIT_MS = 8_000;
 const MAX_MESSAGE_LENGTH = 100_000;
 const MAX_NAME_LENGTH = 100;
 const MAX_PICTURE_LENGTH = 2_000;
-
-/** The usable relays, each once: `wss://`, or `ws://` on this device. */
-export function readProfileRelays(relays: readonly string[]): string[] {
-    return [...new Set(relays.map(normalizeSupportedNip46FinalRelay).filter((relay) => relay !== null))];
-}
 
 /** The name and picture of a profile event, or null for one that cannot be read. Anyone can write anything there. */
 function readContent(content: string): KeyttenProfile | null {
@@ -119,6 +113,8 @@ export interface RelayProfiles {
      * asked about. Never rejects.
      */
     load(pubkey: string, maxAge?: number): Promise<KeyttenProfile>;
+    /** Takes a profile that was just published for the account that is signed in. */
+    add(event: Event): void;
     /** To be called when the session or the accounts changed: forgets those that are gone. */
     update(): void;
     /** Closes the connections. */
@@ -244,6 +240,14 @@ export function createRelayProfiles(options: RelayProfilesOptions): RelayProfile
             if (!known || !isFresh(known, maxAge)) ask(pubkey, known);
             if (known && known.createdAt > 0) return known.profile;
             return lookup?.pubkey === pubkey ? lookup.first : {};
+        },
+        add({ pubkey, content, created_at: createdAt }) {
+            const profile = readContent(content);
+            if (!profile || pubkey !== current()) return;
+            // It would end with what the relays had before.
+            stop();
+            save(pubkey, { profile, createdAt, checkedAt: Date.now() });
+            onFound(pubkey, profile);
         },
         update() {
             if (lookup && lookup.pubkey !== current()) stop();

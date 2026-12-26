@@ -49,6 +49,8 @@ const ERROR_MESSAGES: Record<string, keyof Messages> = {
     npub_is_secret_key: "errorNpubIsSecretKey",
     account_can_sign: "errorAccountCanSign",
     saved_key_exists: "errorSavedKeyExists",
+    name_is_key: "errorNameIsKey",
+    publish_failed: "errorPublishFailed",
     storage: "errorStorage",
 };
 

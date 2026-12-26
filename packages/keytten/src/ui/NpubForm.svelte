@@ -3,6 +3,7 @@
 <script lang="ts">
     import type { LoginResult, LoginSession } from "keytten-core/loginSession";
     import { errorMessage, type Messages } from "../i18n";
+    import { hasHexKey, hasSecretKey } from "../secretKeyText";
     import { focusFirst } from "./focusFirst";
 
     interface Props {
@@ -13,10 +14,6 @@
 
     let { core, messages, onFinish }: Props = $props();
 
-    /** Hex is no public key here either: a secret key in hex looks the same. */
-    const SECRET_KEY = /(?:nsec|ncryptsec)1/i;
-    const HEX_KEY = /^\s*[0-9a-f]{64}\s*$/i;
-
     let error = $state<string | null>(null);
 
     /**
@@ -24,7 +21,7 @@
      * is painted. What is entered is kept nowhere else.
      */
     function onInput({ currentTarget: field }: Event & { currentTarget: HTMLInputElement }): void {
-        error = SECRET_KEY.test(field.value) ? "npub_is_secret_key" : HEX_KEY.test(field.value) ? "invalid_npub" : null;
+        error = hasSecretKey(field.value) ? "npub_is_secret_key" : hasHexKey(field.value) ? "invalid_npub" : null;
         if (error) field.value = "";
     }
 

@@ -88,6 +88,14 @@ export const ja = {
     unlockWithPasskey: "パスキーで解除",
     useAnotherMethod: "別の方法でログイン",
 
+    publishTitle: "アカウントができました",
+    publishNotice: "ログインできました。名前と、使うリレー（投稿を預けるサーバー）の一覧を公開すると、ほかの人があなたを見つけられます",
+    publishPublic: "公開したものはだれでも見られます。あとから変えられますが、完全には消せません",
+    accountName: "名前（空ならリレーの一覧だけを公開）",
+    publishSubmit: "公開する",
+    publishing: "公開しています…",
+    publishSkip: "公開せずに始める",
+
     approvalTitle: "署名アプリの許可が必要です",
     approvalNotice: "署名アプリが、次のサイトで許可するよう求めています。使っている署名アプリのサイトか確かめてから、開いてください",
     approvalOpen: "許可のページを開く",
@@ -130,6 +138,8 @@ export const ja = {
     errorNpubIsSecretKey: "それは秘密鍵です。入力は消しました。ここには公開鍵（npub1 から始まる文字）を入れてください",
     errorAccountCanSign: "このアカウントは、署名できる方法でこの端末にログイン済みです。見るだけに変えるには、先にログアウトしてください",
     errorSavedKeyExists: "この端末には、別のアカウントの秘密鍵が保存されています。見るだけのログインでは消さないので、先にログアウトしてください",
+    errorNameIsKey: "秘密鍵のような文字だったので、入力を消しました。ここに入れた名前は、だれでも見られます",
+    errorPublishFailed: "公開できませんでした。ログインはできています。もう一度試すか、公開せずに始めてください",
     errorStorage: "この端末に保存できませんでした。ブラウザーの設定と空き容量を確認してください",
 };
 
