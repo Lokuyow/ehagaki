@@ -1309,6 +1309,17 @@ describe("createLoginSession", () => {
         });
     });
 
+    it("removes the passkey record at a logout also when nsec logins are no longer offered", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        createStorageLoginSessionRecord(storage, RECORD_KEY).write({ method: "nsec", pubkey: user.pubkey });
+        storage.setItem(TEST_STORAGE_KEYS.passkeyUnlock(user.pubkey), "{}");
+        const session = create(storage, { nsec: undefined });
+        await expect(session.restore()).resolves.toEqual({ status: "failed", error: "nsec_unsupported" });
+        session.logout();
+        expect(storage).toHaveLength(0);
+    });
+
     it("gets the connection of a remote signer back at a later request when the first try fails", async () => {
         const storage = new MockStorage();
         const user = account();
