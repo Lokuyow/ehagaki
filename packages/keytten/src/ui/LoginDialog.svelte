@@ -22,8 +22,8 @@
 
     let {
         methods, messages, locale, allowPlainStorage,
-        ready, core, multipleAccounts, hasSavedKey, loadProfile, nip07, nosskeySupported, nostrConnectRelays, isPasskeySupported,
-        setKeyQuestion, onRemove, onCreated, publish, onFinish,
+        ready, core, multipleAccounts, hasSavedKey, loadProfile, nip07, nosskeySupported, nostrConnectRelays, passkeySupported: passkeyCheck,
+        setKeyQuestion, onRemove, onCreated, publish, onBackToAccount, onFinish,
     }: DialogProps = $props();
 
     let view = $state<"restoring" | "methods" | "nsec" | "nip46" | "npub" | "unlock" | "create" | "save" | "publish">("restoring");
@@ -34,6 +34,7 @@
     let running = $state<KeyttenMethod | null>(null);
     let error = $state<{ code: string; method?: KeyttenMethod } | null>(null);
     let accounts = $state.raw<readonly LoginAccount[]>([]);
+    let isSignedIn = $state(false);
     /** The account whose logout is asked about: its secret key goes with it. */
     let removing = $state<string | null>(null);
     /** The account whose logout button gets the focus, back from that question. */
@@ -51,6 +52,10 @@
     let adding = $derived(multipleAccounts && accounts.some(({ pubkey }) => pubkey === core.session.value.pubkey));
     /** Whom to come back to. While someone is signed in, the account screen shows them. */
     let known = $derived(multipleAccounts && !adding ? accounts : []);
+    /** The list leads back only to the account screen, which needs someone to show. */
+    let hasBack = $derived(!replacing && !leaving && (view === "methods"
+        ? onBackToAccount !== null && isSignedIn && !removing
+        : ["nsec", "nip46", "npub", "create", "save"].includes(view)));
     let start = $derived(adding ? messages.addAccount : messages.title);
     let title = $derived(leaving ? messages.discardKeyTitle : replacing ? messages.replaceKeyTitle : removing ? messages.logout : {
         restoring: messages.title,
@@ -72,6 +77,7 @@
             // Its account was logged out elsewhere, so there is nothing to unlock.
             if (view === "unlock" && !removing && !next.some(({ pubkey }) => pubkey === locked?.pubkey)) goBack();
         });
+        const unsubscribeSession = core.session.subscribe(({ isAuthenticated }) => { isSignedIn = isAuthenticated; });
         setKeyQuestion((pubkey) => new Promise((resolve) => {
             replacing = pubkey;
             answerQuestion = resolve;
@@ -81,8 +87,7 @@
         if (nip07 && !nip07Available) {
             void nip07.waitForExtension(undefined, { signal: closed.signal }).then((found) => { if (mounted) nip07Available = found; });
         }
-        const passkey = isPasskeySupported().catch(() => false);
-        void Promise.all([ready.catch(() => null), passkey]).then(([waiting, supported]) => {
+        void Promise.all([ready.catch(() => null), passkeyCheck]).then(([waiting, supported]) => {
             if (!mounted) return;
             passkeySupported = supported;
             locked = waiting;
@@ -93,6 +98,7 @@
             mounted = false;
             closed.abort();
             unsubscribe();
+            unsubscribeSession();
             setKeyQuestion(null);
             // Whoever closes it has not agreed.
             answerQuestion?.(false);
@@ -138,6 +144,10 @@
     }
 
     function onBack(): void {
+        if (view === "methods") {
+            onBackToAccount?.();
+            return;
+        }
         if (view === "create") {
             leaving = "back";
             return;
@@ -222,7 +232,7 @@
 
 <DialogShell open {locale} onCancel={close} {onBackdropClick}>
     <header>
-        {#if ["nsec", "nip46", "npub", "create", "save"].includes(view) && !replacing && !leaving}
+        {#if hasBack}
             <button class="icon-button" type="button" aria-label={messages.back} onclick={onBack}>
                 <Icon name="back" />
             </button>

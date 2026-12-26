@@ -64,7 +64,9 @@ export const ja = {
     nip46Title: "リモートサイナー",
     nosskeyTitle: "Nosskey",
     nosskeyWaiting: "Nosskey の画面で許可してください…",
-    nsecTitle: "秘密鍵（nsec）",
+    nsecTitle: "秘密鍵",
+    /** In the list of methods, where it says what can be entered. Once logged in, both are the same. */
+    nsecMethod: "秘密鍵（nsec / ncryptsec）",
     npubTitle: "見るだけ（npub）",
 
     nostrConnectWay: "QR コードでつなぐ",

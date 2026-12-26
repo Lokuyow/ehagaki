@@ -24,7 +24,13 @@ export function createSignerApprovals(options: {
     const { messages, locale, theme, logger } = options;
     let waiting: Nip46Approval[] = [];
     let shown: Nip46Approval | null = null;
+    /** Stays after its answer until the next one takes its place, so that the page behind does not flash up. */
     let screen: DialogHandle | null = null;
+
+    function removeScreen(): void {
+        screen?.destroy();
+        screen = null;
+    }
 
     /** The requests that wait for the same page go with it. */
     function giveUp({ url }: Nip46Approval): void {
@@ -35,8 +41,7 @@ export function createSignerApprovals(options: {
         waiting = waiting.filter((approval) => approval !== ended);
         if (shown !== ended) return;
         shown = null;
-        screen?.destroy();
-        screen = null;
+        if (waiting.length === 0) removeScreen();
         void showNext();
     }
 
@@ -48,6 +53,7 @@ export function createSignerApprovals(options: {
             const { mountSignerApproval } = await import("./ui/mountSignerApproval");
             // Over before its screen was there.
             if (shown !== approval) return;
+            removeScreen();
             screen = mountSignerApproval(theme, { messages, locale, url: approval.url, onCancel: () => giveUp(approval) });
         } catch (error) {
             logger.error("the approval screen could not be shown", error);

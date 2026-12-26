@@ -11,7 +11,7 @@
     import AccountList from "./AccountList.svelte";
     import { copyText } from "./copyText";
     import DialogShell from "./DialogShell.svelte";
-    import type { LockedAccount } from "./dialogTypes";
+    import type { LockedAccount, ReturnReason } from "./dialogTypes";
     import ExportKey from "./ExportKey.svelte";
     import { focusFirst } from "./focusFirst";
     import Icon from "./Icon.svelte";
@@ -30,18 +30,22 @@
         method: KeyttenMethod;
         /** Who is signed in. When that changes, the screen goes away. */
         pubkey: string;
+        /** What was found before, to show until `profile` has an answer. */
+        known: KeyttenProfile;
         profile: Promise<KeyttenProfile>;
         loadProfile: (pubkey: string) => Promise<KeyttenProfile>;
         /** Writes the account's saved secret key out. Null for an account without a secret key. */
         keyExport: KeyExport | null;
+        /** Set when a login with another account led back here. */
+        returned: ReturnReason | null;
         onRemove: (pubkey: string) => void;
         onUseAnotherAccount: () => void;
         onClose: () => void;
     }
 
     let {
-        messages, locale, core, multipleAccounts, method, pubkey, profile, loadProfile,
-        keyExport, onRemove, onUseAnotherAccount, onClose,
+        messages, locale, core, multipleAccounts, method, pubkey, known, profile, loadProfile,
+        keyExport, returned, onRemove, onUseAnotherAccount, onClose,
     }: Props = $props();
 
     let accounts = $state.raw<readonly LoginAccount[]>([]);
@@ -53,8 +57,8 @@
     let exporting = $state(false);
     /** The button that gets the focus when the account is shown again. */
     let focused = $state<string | null>(null);
-    /** Nothing until the first answer, which later ones may replace. */
-    let shown = $state.raw<KeyttenProfile>({});
+    /** What is known until the first answer, which later ones may replace. */
+    let shown = $state.raw<KeyttenProfile>(readKnown());
     let copied = $state(false);
     let copyFailed = $state(false);
     let npub = $derived(npubEncode(pubkey));
@@ -70,9 +74,15 @@
         // It was logged out elsewhere, so there is nothing to unlock.
         if (locked && !next.some((account) => account.pubkey === locked?.pubkey)) giveUpSwitch();
     }));
+    // Not before the dialog is open, which moves the focus itself.
+    onMount(() => { if (returned) focused = "switch"; });
     onMount(() => { void profile.then((found) => showProfile(pubkey, found)); });
     // Closed while a key waited: the switch is given up.
     onDestroy(() => { if (locked && core.session.value.pubkey === pubkey) core.cancelLogin(); });
+
+    function readKnown(): KeyttenProfile {
+        return known;
+    }
 
     export function showProfile(of: string, found: KeyttenProfile): void {
         if (of === pubkey) shown = found;
@@ -218,6 +228,9 @@
                 </button>
             </li>
         </ul>
+        {#if returned === "failed"}
+            <p class="error" role="alert">{messages.errorUnknown}</p>
+        {/if}
         <Version />
     {/if}
 </DialogShell>

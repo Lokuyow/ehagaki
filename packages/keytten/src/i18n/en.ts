@@ -64,7 +64,8 @@ export const en: Messages = {
     nip46Title: "Remote signer",
     nosskeyTitle: "Nosskey",
     nosskeyWaiting: "Approve the request in Nosskey…",
-    nsecTitle: "Secret key (nsec)",
+    nsecTitle: "Secret key",
+    nsecMethod: "Secret key (nsec / ncryptsec)",
     npubTitle: "View only (npub)",
 
     nostrConnectWay: "Use a QR code",

@@ -955,6 +955,161 @@ describe("several accounts", () => {
         ]);
     });
 
+    /** How many screens there were after each change of the page: one at all times while one takes another's place. */
+    function countScreens(): { seen: Set<number>; stop: () => void } {
+        const seen = new Set<number>();
+        const observer = new MutationObserver(() => { seen.add(hosts().length); });
+        observer.observe(document.body, { childList: true });
+        return { seen, stop: () => observer.disconnect() };
+    }
+
+    it.each([true, false])("goes back from the list of methods to the account, with multipleAccounts: %s", async (multipleAccounts) => {
+        const user = account();
+        let look: (() => void) | undefined;
+        const getProfile = vi.fn(async () => {
+            if (getProfile.mock.calls.length > 1) await new Promise<void>((resolve) => { look = resolve; });
+            return { name: "Kitten" };
+        });
+        const keytten = create({ multipleAccounts, getProfile });
+        await keytten.core.loginWithNsec(user.nsec, "encrypted", PASSWORD);
+        const tell = vi.fn();
+        const opened = keytten.openAccount();
+        await vi.waitFor(() => expect(root().querySelector(".account")?.textContent).toContain("Kitten"), 10_000);
+        keytten.session.subscribe(tell);
+        tell.mockClear();
+
+        const screens = countScreens();
+        (await find("[data-switch]")).click();
+        (await find("[data-method=nsec]")).click();
+        await find("input[name=nsec]");
+        // From a form to the list first, with the same button.
+        const back = await find("header [aria-label=Back]");
+        back.click();
+        await find("[data-method=nsec]");
+        expect(root().querySelector("header [aria-label=Back]")).toBe(back);
+        back.click();
+        const button = await find("[data-switch]");
+        // The name does not go away while it is looked up again.
+        expect(root().querySelector(".account")!.textContent).toContain("Kitten");
+        expect(root().activeElement).toBe(button);
+        expect(root().querySelector("[role=alert]")).toBeNull();
+        expect([...screens.seen]).toEqual([1]);
+
+        // As often as the user likes, and the call ends only with the last screen.
+        button.click();
+        await find("[data-method=nsec]");
+        const ended = vi.fn();
+        void opened.then(ended);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(ended).not.toHaveBeenCalled();
+        expect([...screens.seen]).toEqual([1]);
+        screens.stop();
+        keytten.close();
+        await opened;
+        expect(hosts()).toHaveLength(0);
+        expect(tell).not.toHaveBeenCalled();
+        await expect(keytten.getPublicKey()).resolves.toBe(user.pubkey);
+        look?.();
+    });
+
+    it("has no way back when the page opened the login, or nobody is signed in any more", async () => {
+        const [first, second] = [account(), account()];
+        const keytten = create();
+        await keytten.core.loginWithNsec(first.nsec, "plain");
+        await keytten.core.loginWithNsec(second.nsec, "plain");
+        const login = keytten.open();
+        await find("[data-method=nsec]");
+        expect(root().querySelector("header [aria-label=Back]")).toBeNull();
+        keytten.close();
+        await expect(login).resolves.toEqual(CANCELLED);
+
+        const opened = keytten.openAccount();
+        (await find("[data-switch]")).click();
+        await find("header [aria-label=Back]");
+        // As by a logout in another tab.
+        keytten.core.logout();
+        await vi.waitFor(() => expect(root().querySelector("header [aria-label=Back]")).toBeNull());
+        await find("[data-method=nsec]");
+        (await find("[data-account]")).click();
+        await opened;
+        await expect(keytten.getPublicKey()).resolves.toBe(first.pubkey);
+    });
+
+    it("gives up a login that waits when the user goes back to the account", async () => {
+        const [first, second] = [account(), account()];
+        let answer!: (pubkey: string) => void;
+        (window as { nostr?: unknown }).nostr = {
+            getPublicKey: () => new Promise<string>((resolve) => { answer = resolve; }),
+            signEvent: vi.fn(),
+        };
+        const keytten = create({ methods: ["nip07", "nsec"] });
+        await keytten.core.loginWithNsec(first.nsec, "plain");
+        const opened = keytten.openAccount();
+        (await find("[data-switch]")).click();
+        (await find("[data-method=nip07]:not(:disabled)")).click();
+        await vi.waitFor(() => expect(answer).toBeDefined());
+        (await find("header [aria-label=Back]")).click();
+        await find("[data-switch]");
+        answer(second.pubkey);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(root().querySelector("[data-switch]")).not.toBeNull();
+        await expect(keytten.getPublicKey()).resolves.toBe(first.pubkey);
+        keytten.close();
+        await opened;
+    });
+
+    it("keeps the account on the page when the login cannot be loaded, and while it loads", async () => {
+        const logger = { debug: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as NonNullable<KeyttenOptions["logger"]>;
+        const keytten = create({ logger });
+        await keytten.core.loginWithNsec(account().nsec, "plain");
+        let opened = keytten.openAccount();
+        const button = await find("[data-switch]");
+        const screens = countScreens();
+        vi.doMock("../src/ui/mountDialog", () => { throw new Error("offline"); });
+        try {
+            button.click();
+            expect((await find("[role=alert]")).textContent).toBe("Could not log in. Try again");
+        } finally {
+            vi.doUnmock("../src/ui/mountDialog");
+        }
+        expect(logger.error).toHaveBeenCalledWith("the login dialog could not be shown", expect.any(Error));
+        (await find("[data-switch]")).click();
+        await find("[data-method=nsec]");
+        expect([...screens.seen]).toEqual([1]);
+        screens.stop();
+        keytten.close();
+        await opened;
+
+        // Closed right after the press: nothing stays, and nothing comes.
+        opened = keytten.openAccount();
+        (await find("[data-switch]")).click();
+        expect(hosts()).toHaveLength(1);
+        (await find("header button:last-child")).click();
+        expect(hosts()).toHaveLength(0);
+        await opened;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(hosts()).toHaveLength(0);
+    });
+
+    it("calls a secret key the same however it was entered, and says in the list what can be", async () => {
+        const [first, second] = [account(), account()];
+        const keytten = create();
+        await keytten.core.loginWithNsec(first.nsec, "plain");
+        await keytten.core.loginWithNsec(second.nsec, "encrypted", PASSWORD);
+        const opened = keytten.openAccount();
+        await find("[data-account]");
+        expect(root().textContent).toContain("Secret key");
+        expect(root().textContent).not.toMatch(/nsec|ncryptsec/);
+        (await find("[data-switch]")).click();
+        const method = await find("[data-method=nsec]");
+        expect(method.textContent).toContain("Secret key (nsec / ncryptsec)");
+        method.click();
+        await find("input[name=nsec]");
+        expect((await find("h1")).textContent).toBe("Secret key");
+        keytten.close();
+        await opened;
+    });
+
     it("logs one account out after a question, and leaves the others", async () => {
         const [first, second, third] = [account(), account(), account()];
         const keytten = create();
