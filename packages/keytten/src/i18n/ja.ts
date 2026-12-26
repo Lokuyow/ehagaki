@@ -16,7 +16,7 @@ export const ja = {
     otherAccounts: "この端末のほかのアカウント",
     unsavedKeyNotice: "秘密鍵を保存していないので、別のアカウントに切り替えるとログアウトになります",
     logout: "ログアウト",
-    logoutKeyNotice: "ログアウトすると、秘密鍵はこの端末から消えます。もう一度ログインするには nsec が必要です。先に控えがあるか確認してください",
+    logoutKeyNotice: "ログアウトすると、秘密鍵はこの端末から消えます。もう一度ログインするには、nsec か、ncryptsec とそのパスワードが必要です。先に控えがあるか確認してください",
 
     exportKey: "秘密鍵を書き出す",
     exportTitle: "秘密鍵を書き出す",

@@ -26,9 +26,12 @@ New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.
 - When the signer app wants an approval on a web page, keytten shows its domain and a button to open it. The login, signature or encryption goes on once the user approves.
 - An account made in the dialog can publish its name (kind 0) and a list of four relays (kind 10002), after asking the user. `publishNewAccount` changes the relays, in a `<script>` tag `data-publish-new-account`. A login with a key from before publishes nothing.
 - View-only logins: with `"npub"` in `methods`, the user can log in with a public key alone. Signing and encryption reject with `read_only`. It is no proof of who the user is, and it is not offered unless you add it.
+- During a secret key login, the account screen can export the key, encrypted with a password (ncryptsec, NIP-49) or as the nsec itself. Your site's code does not get it.
+- The secret key login takes an ncryptsec with its password.
 
 ### Changed
 
+- When a signer app refuses a `bunker://` URL with a `secret`, or does not answer, the dialog says that a connection used before may not work again and to make a new one.
 - Without `getProfile`, the account screen and the button show the name and picture found on relays, not only the npub.
 - Logging out the account of a remote signer also tells the signer app. If the same account is open in another tab, the app may refuse signatures there too.
 - After a `bunker://` login or a reload, keytten asks the signer app which relays to use, and moves to them if the app answers there.
@@ -48,6 +51,8 @@ New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.
 - With `Nip46Service`, a new login leaves the saved session as it is until you call `saveSession`.
 - `Nip46Service.reconnect` fails with `cancelled` when a newer login has taken its place.
 - Added view-only logins: pass `npub: true` to `createLoginSession` and call `loginWithNpub`. Asking for a signer then throws `ReadOnlySessionError` (`code: "read_only"`), a kind of `AuthenticationRequiredError`.
+- Added `keytten-core/secretKeyExport`. After the check that fits how the key is saved, `exportNcryptsec` returns it as an ncryptsec and `exportNsec` as the nsec.
+- Added `loginWithNcryptsec` to `createLoginSession`. By default it saves the ncryptsec as it is.
 - Stricter checks that a signer and a saved key belong to the account in use.
 
 ## 0.3.1 (2026-12-26)

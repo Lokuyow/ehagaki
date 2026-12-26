@@ -18,7 +18,7 @@ export const en: Messages = {
     otherAccounts: "Other accounts on this device",
     unsavedKeyNotice: "The secret key is not saved, so switching to another account logs you out",
     logout: "Log out",
-    logoutKeyNotice: "Logging out removes the secret key from this device. You need your nsec to log in again, so make sure you have a copy first",
+    logoutKeyNotice: "Logging out removes the secret key from this device. You need your nsec, or an ncryptsec and its password, to log in again, so make sure you have a copy first",
 
     exportKey: "Export the secret key",
     exportTitle: "Export the secret key",
@@ -134,7 +134,7 @@ export const en: Messages = {
     errorSwitchNosskey: "Another account is chosen in Nosskey. Switch to this one on nosskey.app, then choose it again",
     errorSwitchMissing: "Nothing is saved for this account any more. Log in again",
     errorNsecRequired: "Enter your secret key",
-    errorNsecInvalid: "This is not a valid secret key. Check the 63 characters starting with nsec1",
+    errorNsecInvalid: "This is not a valid secret key. Check the 63 characters starting with nsec1, or the text starting with ncryptsec1",
     errorNcryptsecInvalid: "This is not a valid ncryptsec. Check that it is not cut short",
     errorNcryptsecCost: "This ncryptsec takes too much computing to open here. Get the nsec from the app that made it and enter that",
     errorPasswordRequired: "Enter your password",

@@ -26,9 +26,12 @@
 - 署名アプリが Web ページでの承認を求めたとき、そのドメインと、開くボタンを出す。利用者が許可すると、ログイン、署名、暗号化が続く。
 - 新しく作ったアカウントの名前（kind 0）と、リレー 4 つの一覧（kind 10002）を、本人に聞いてから公開できる。リレーは `publishNewAccount` で変えられる。`<script>` では `data-publish-new-account`。前からある鍵でのログインでは、公開しない。
 - 見るだけのログイン：`methods` に `"npub"` を足すと、公開鍵だけでログインできる。署名と暗号化は `read_only` で失敗する。本人の確認にはならない。足さなければ出ない。
+- 秘密鍵でログインしているとき、アカウントの画面から秘密鍵を書き出せる。パスワードで暗号化した形（ncryptsec、NIP-49）か、元の nsec を選ぶ。サイトのコードには渡さない。
+- 秘密鍵のログインで、ncryptsec とそのパスワードを受け取る。
 
 ### 変更
 
+- `secret` のある `bunker://` の URL を署名アプリが断ったか、返事をしないとき、一度使った接続は使えないことがあると知らせ、新しい接続を作るよう案内する。
 - `getProfile` を渡さないとき、アカウントの画面とボタンに、npub だけでなく、リレーから取った名前と画像も出す。
 - リモートサイナーのアカウントをログアウトすると、署名アプリにも知らせる。同じアカウントを別のタブで開いていると、署名アプリがそのタブの署名も断ることがある。
 - `bunker://` のログインと再読み込みのあとに、使うリレーを署名アプリに聞く。そのリレーで返事があれば移る。
@@ -48,6 +51,8 @@
 - `Nip46Service` で新しくログインしても、`saveSession` を呼ぶまで、保存してあるセッションは変わらない。
 - `Nip46Service.reconnect` は、あとから始まったログインが代わりに入ると `cancelled` で失敗する。
 - 見るだけのログインを追加。`createLoginSession` に `npub: true` を渡し、`loginWithNpub` を呼ぶ。このログインで署名者を求めると `ReadOnlySessionError`（`code` は `read_only`。`AuthenticationRequiredError` の一種）になる。
+- `keytten-core/secretKeyExport` を追加。保存のしかたに合わせて確かめてから、保存した鍵を `exportNcryptsec` は ncryptsec、`exportNsec` は nsec として返す。
+- `createLoginSession` に `loginWithNcryptsec` を追加。既定では、受け取った ncryptsec をそのまま保存する。
 - 署名者と保存した鍵が、使っているアカウントのものかを、より厳しく確かめる。
 
 ## 0.3.1（2026-12-26）
