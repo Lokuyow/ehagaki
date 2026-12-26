@@ -65,6 +65,14 @@
                     note: "",
                     available: true,
                 };
+            case "npub":
+                return {
+                    method,
+                    icon: "eye",
+                    title: messages.npubTitle,
+                    note: "",
+                    available: true,
+                };
         }
     }));
 </script>

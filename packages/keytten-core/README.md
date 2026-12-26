@@ -95,7 +95,7 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 
 | Path | Contents |
 | --- | --- |
-| `loginSession` | `createLoginSession`, the session layer above, and `createStorageLoginSessionRecord` |
+| `loginSession` | `createLoginSession`, the session layer above (with `npub: true` also view-only logins by public key, `loginWithNpub`), and `createStorageLoginSessionRecord` |
 | `loginAccounts` | `createStorageLoginAccountRecord`, the record for [several accounts](#several-accounts) |
 | `sessionSigner` | `resolveSessionSigner`, which picks the signer for the current login |
 | `nostrAuthService` | `NostrAuthService`: signs for the session, checks every signed event against the request, and builds NIP-98 headers |
@@ -103,7 +103,7 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 | `nip42` | `createNip42Authenticator` for rx-nostr, and `validateAuthEvent` |
 | `secretKeySigner` | `createSecretKeySigner`, which signs and encrypts with an nsec |
 | `sessionSecretKey` | `readSessionSecretKey`, which reads an nsec only if it belongs to the session |
-| `sessionLiveness` | Checks that the session did not change during an operation |
+| `sessionLiveness` | Checks that the session did not change during an operation. Asking for a signer in a view-only login throws `ReadOnlySessionError` (`code: "read_only"`), a kind of `AuthenticationRequiredError` |
 | `signedEventResult` | Checks a signed event against what was asked for |
 | `session`, `authSessionSink`, `storedSecretKey` | Types for the session and saved keys |
 | `keyStorage` | `KeyStorage`, which saves and reads secret keys |

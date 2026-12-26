@@ -1,7 +1,7 @@
 import { isLowerHex64 } from "./hex";
 
-/** The login methods the session layer handles. */
-export type LoginSessionMethod = "nsec" | "nip07" | "nip46" | "nosskey";
+/** The login methods the session layer handles. `npub` is view-only: it has no key and cannot sign. */
+export type LoginSessionMethod = "nsec" | "nip07" | "nip46" | "nosskey" | "npub";
 
 /** The session kept across reloads. It holds no key. */
 export interface SavedLoginSession {
@@ -9,7 +9,7 @@ export interface SavedLoginSession {
     pubkey: string;
 }
 
-const METHODS: readonly string[] = ["nsec", "nip07", "nip46", "nosskey"] satisfies LoginSessionMethod[];
+const METHODS: readonly string[] = ["nsec", "nip07", "nip46", "nosskey", "npub"] satisfies LoginSessionMethod[];
 
 /** The method and account in a parsed value from the storage, or null for anything else. */
 export function asSavedLogin(value: unknown): SavedLoginSession | null {

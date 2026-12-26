@@ -70,7 +70,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 | `switchAccount(pubkey)` | 一覧のアカウントに切り替え、`open()` と同じ形の結果を返す。鍵がロック中なら、解除の画面を出す。0.3.0 から |
 | `removeAccount(pubkey)` | 一覧のアカウントを 1 つだけログアウトし、保存した鍵も消す。確認はしない。0.3.0 から |
 | `close()` | 画面を閉じる。進行中のログインもやめる |
-| `getPublicKey()`、`signEvent(event)` | 前回のログインが戻るのを待ってから答える。ログインしていなければ `not_logged_in` で失敗する |
+| `getPublicKey()`、`signEvent(event)` | 前回のログインが戻るのを待ってから答える。ログインしていなければ `not_logged_in` で失敗する。[見るだけのログイン](#見るだけのログインnpub)では、`signEvent` が `read_only` で失敗する |
 | `nip44.encrypt(pubkey, text)`、`nip44.decrypt(pubkey, payload)` | NIP-44 で暗号化、復号する（[下の説明](#暗号化と復号)） |
 | `logout()` | 今のアカウントをログアウトし、この端末に保存した鍵も消す。ほかのアカウントには自動で切り替わらない |
 | `destroy()` | 画面を閉じ、使うのをやめる。保存したログインは残る |
@@ -126,6 +126,29 @@ const keytten = createKeytten({
   },
 });
 ```
+
+### 見るだけのログイン（npub）
+
+0.4.0 から使えます。公開鍵（npub）だけでログインし、そのアカウントとしてサイトを見られます。署名と暗号化はできません。はじめは出ないので、使うなら `methods` に `"npub"` を足します。
+
+```ts
+const keytten = createKeytten({
+  appName: "My Client",
+  methods: ["nip07", "nosskey", "nip46", "nsec", "npub"],
+});
+
+keytten.session.subscribe(({ isAuthenticated, type }) => {
+  const canPost = isAuthenticated && type !== "npub";
+});
+```
+
+- **本人の確認にはなりません。** だれでも、ほかの人の npub を入れられます。`isAuthenticated` は `true` になるので、会員だけに見せるものの出し分けなどには使わないでください。
+- 見るだけかどうかは、`session` の `type` と、`accounts` の `method` が `"npub"` かで分かります。
+- `signEvent()` と `nip44` は、いつも `read_only` で失敗します。`window.nostr` では、`getPublicKey()` は答え、`signEvent()` は `read_only` で失敗します。
+- 入れられるのは `npub1…` と `nprofile1…` だけです（`nostr:` が付いていてもよい）。16 進数の鍵は、秘密鍵と見分けられないので断ります。秘密鍵（nsec）を入れると、その場で欄から消し、違うことを知らせます。保存もログへの出力もしません。
+- 署名できる方法でこの端末にあるアカウントは、見るだけに変えられません（`account_can_sign`）。保存した秘密鍵を消さないためです。`multipleAccounts: false` で別のアカウントの秘密鍵が保存されているときも断ります（`saved_key_exists`）。どちらも、先にログアウトすれば使えます。
+- 見るだけのアカウントに、あとから秘密鍵などでログインすると、そちらに置き換わります。
+- 0.3.1 までの版に戻すか、古い版のページを別のタブで開いていると、見るだけのアカウントは一覧から消えることがあります。ほかのアカウントと鍵はそのまま残ります。
 
 ### 暗号化と復号
 
@@ -226,7 +249,7 @@ createKeytten({
 | 名前 | 既定 | 内容 |
 | --- | --- | --- |
 | `appName` | （必須） | リモートサイナーとパスキーの管理画面に出す名前 |
-| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | 出す方式と順番。ブラウザー拡張機能、Nosskey、リモートサイナー、秘密鍵 |
+| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | 出す方式と順番。ブラウザー拡張機能、Nosskey、リモートサイナー、秘密鍵。[見るだけ](#見るだけのログインnpub)の `"npub"` は、書いたときだけ出す（0.4.0 から） |
 | `multipleAccounts` | `true` | `false` で、アカウントを 1 つだけにする。0.3.0 から（[上の説明](#複数のアカウント)） |
 | `permissions` | なし | リモートサイナーに先に求める許可。例：`["sign_event:1", "nip44_encrypt"]`。公開鍵の読み取りはいつも求める。求めなかったことは、そのつど署名アプリが確認する |
 | `relays` | 公開リレー数件 | リモートサイナーと待ち合わせるリレー（`wss://`。開発用に、同じ端末の中の `ws://localhost` なども使える） |

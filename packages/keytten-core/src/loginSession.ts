@@ -19,6 +19,7 @@ import { NosskeyError } from "./nosskey/nosskeyErrors";
 import { NostrAuthService, type NostrAuthContext } from "./nostrAuthService";
 import type { PasskeyUnlockRecord } from "./passkeyUnlock";
 import { removePasskeyUnlockRecord } from "./passkeyUnlockStorage";
+import { readNpub } from "./readNpub";
 import { asSavedLogin, type LoginSessionMethod, type SavedLoginSession } from "./savedLogin";
 import { SavedSecretKeys } from "./savedSecretKeys";
 import { createSecretKeySigner } from "./secretKeySigner";
@@ -186,6 +187,8 @@ export function createLoginSession(options: LoginSessionOptions) {
                 return !!nip07;
             case "nosskey":
                 return !!nosskey;
+            case "npub":
+                return !!options.npub;
         }
     }
 
@@ -244,10 +247,15 @@ export function createLoginSession(options: LoginSessionOptions) {
                 if (!removePasskeyUnlockRecord(storage, storageKeys, pubkey)) logger.error("passkey record removal failed");
             } else if (method === "nip46" && byUser && nip46?.logoutSavedSession) nip46.logoutSavedSession(storage, pubkey);
             else if (method === "nip46") nip46?.clearSavedSession(storage, pubkey);
-            // NIP-07 and Nosskey keep nothing here.
+            // NIP-07, Nosskey and a view-only login keep nothing here.
         } catch (error) {
             logger.error("saved credential removal failed", error);
         }
+    }
+
+    /** The account that is signed in, waits for its unlock, or comes back at the next restore. */
+    function accountInUse(): SavedLoginSession | null {
+        return store.currentLogin ?? (pending ? { method: "nsec", pubkey: pending.pubkey } : store.readRecord());
     }
 
     /** The other methods this account is on record with. A login by `next` replaces them. */
@@ -280,9 +288,7 @@ export function createLoginSession(options: LoginSessionOptions) {
      * method, or when `forgetPreviousAccount` is set and the account changes.
      */
     function leavePreviousSession(next: LoginSessionMethod, pubkey: string): void {
-        const saved = store.readRecord();
-        const previous = store.currentLogin
-            ?? (pending ? { method: "nsec" as const, pubkey: pending.pubkey } : saved);
+        const previous = accountInUse();
         if (previous) {
             // A new NIP-46 login has already replaced the service's connection.
             if (previous.method === "nip46" && next !== "nip46") void nip46?.disconnect();
@@ -479,6 +485,37 @@ export function createLoginSession(options: LoginSessionOptions) {
         return finishLogin("nosskey", pubkey);
     }
 
+    /**
+     * Signs in with a public key only, to look: nothing can be signed or
+     * encrypted. It proves nothing about who the user is. It never takes the
+     * place of a login that can sign, nor removes a saved secret key: it fails
+     * with `account_can_sign` or `saved_key_exists` instead. A later login of
+     * the same account by another method replaces it.
+     */
+    async function loginWithNpub(input: string): Promise<LoginResult> {
+        if (!options.npub) return { ok: false, error: "npub_unsupported" };
+        beginAttempt();
+        const entered = readNpub(input);
+        if ("error" in entered) return { ok: false, error: entered.error };
+        const { pubkey } = entered;
+        const isSignedIn = store.currentLogin?.pubkey === pubkey;
+        if (replacedMethods("npub", pubkey).some((method) => (
+            isSignedIn || (method === "nsec" ? mayKeepKey(pubkey) : canReturn({ method, pubkey }))
+        ))) {
+            return { ok: false, error: "account_can_sign" };
+        }
+        const inUse = accountInUse();
+        if (options.forgetPreviousAccount && inUse?.method === "nsec" && inUse.pubkey !== pubkey && mayKeepKey(inUse.pubkey)) {
+            return { ok: false, error: "saved_key_exists" };
+        }
+        return finishLogin("npub", pubkey);
+    }
+
+    /** Whether a secret key may be saved for the account: a client that offers no nsec logins cannot look. */
+    function mayKeepKey(pubkey: string): boolean {
+        return !secretKeys || secretKeys.has(pubkey);
+    }
+
     /*
      * Each of these brings a saved account back: after a reload, or when the
      * user switches to it (`switching`). A switch that fails changes nothing,
@@ -622,6 +659,11 @@ export function createLoginSession(options: LoginSessionOptions) {
                 return restoreNosskey(pubkey, attemptId, isCurrent, switching);
             case "nsec":
                 return restoreNsec(pubkey, switching);
+            case "npub":
+                // As for a version that does not know it: there is no login to bring back here.
+                if (!options.npub) return { status: "signed-out" };
+                finishLogin("npub", pubkey);
+                return { status: "restored", pubkey };
         }
     }
 
@@ -844,6 +886,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         startNostrConnect,
         cancelNostrConnect,
         loginWithNosskey,
+        loginWithNpub,
         restore,
         switchAccount,
         removeAccount,

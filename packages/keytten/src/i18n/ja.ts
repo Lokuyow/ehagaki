@@ -40,6 +40,7 @@ export const ja = {
     nosskeyTitle: "Nosskey",
     nosskeyWaiting: "Nosskey の画面で許可してください…",
     nsecTitle: "秘密鍵（nsec）",
+    npubTitle: "見るだけ（npub）",
 
     nostrConnectWay: "QR コードでつなぐ",
     nostrConnectQr: "署名アプリとつなぐための QR コード",
@@ -58,6 +59,11 @@ export const ja = {
     nosskeyDismiss: "Nosskey の確認をやめる",
     nosskeyTimedOut: "時間切れになりました。この画面を閉じてから、もう一度試してください",
     nosskeyQueued: "ほかにも確認待ちがあります",
+
+    npubNotice: "公開鍵だけで、見るだけのログインをします。投稿などの署名と暗号化はできません。自分以外の npub も入れられます",
+    npubLabel: "公開鍵（npub）",
+    npubSubmit: "見るだけでログイン",
+    viewOnly: "見るだけのログインです。署名と暗号化はできません",
 
     showSecret: "入力した秘密鍵を表示",
     showPassword: "入力したパスワードを表示",
@@ -119,6 +125,11 @@ export const ja = {
     errorNosskeyRateLimited: "Nosskey の失敗が続きました。1 分ほど待ってから試してください",
     errorNosskeyTimeout: "Nosskey の確認が時間切れになりました。もう一度試してください",
     errorNosskeyFailed: "Nosskey の処理に失敗しました。nosskey.app でアカウントとパスキーを確認してください",
+    errorNpubRequired: "公開鍵を入力してください",
+    errorNpubInvalid: "公開鍵の形が正しくありません。npub1 から始まる 63 文字を入れてください。16 進数の鍵は、秘密鍵と見分けられないので使えません",
+    errorNpubIsSecretKey: "それは秘密鍵です。入力は消しました。ここには公開鍵（npub1 から始まる文字）を入れてください",
+    errorAccountCanSign: "このアカウントは、署名できる方法でこの端末にログイン済みです。見るだけに変えるには、先にログアウトしてください",
+    errorSavedKeyExists: "この端末には、別のアカウントの秘密鍵が保存されています。見るだけのログインでは消さないので、先にログアウトしてください",
     errorStorage: "この端末に保存できませんでした。ブラウザーの設定と空き容量を確認してください",
 };
 

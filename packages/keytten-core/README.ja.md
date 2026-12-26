@@ -31,13 +31,13 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 
 | サブパス | 内容 |
 | --- | --- |
-| `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、NIP-07、bunker、nostrconnect、Nosskey）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、進行中のログインだけをやめる `cancelLogin`、画面に戻ったときにリモートサイナーへつなぎ直す `renewConnection`、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
+| `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、NIP-07、bunker、nostrconnect、Nosskey、`npub: true` を渡したときだけ、公開鍵で見るだけの `loginWithNpub`）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、進行中のログインだけをやめる `cancelLogin`、画面に戻ったときにリモートサイナーへつなぎ直す `renewConnection`、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
 | `loginAccounts` | 複数アカウントの記録 `createStorageLoginAccountRecord`。アカウントの一覧（方式と公開鍵だけで、鍵は持たない）、今のアカウント、タブごとのアカウントを保存する。`createLoginSession` の `record` に渡すと、`accounts`（一覧と変化の通知）、`switchAccount`（切り替え）、`removeAccount`（1 つだけのログアウト）が使える。`createStorageLoginSessionRecord` と同じ `sessionKey` を渡せば、それまでのログインを引き継ぐ。使い方は [複数アカウント](#複数アカウント) |
 | `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す。使わない方式は省略できる。Nosskey の署名者には、今のセッションが始めたときと違うもの（ログアウト、別の方式やアカウント、別の `nosskeySessionGeneration`）になると false になる `isActive` を渡す |
 | `secretKeySigner` | nsec で署名と NIP-44 の暗号化、復号をする既定の署名者 `createSecretKeySigner`（nostr-tools の `finalizeEvent` と `nip44`） |
 | `nip44` | 署名者の `nip44` の型 `Nip44Cipher`（`encrypt(pubkey, 文)`、`decrypt(pubkey, 暗号文)`）、エラー `Nip44Error`、NIP-44 の版 2 の形かを見る `isNip44Payload`。`NostrAuthService.getEventSigner()` の署名者は、ログインの方式が対応していれば `nip44` を持つ。持たないのは、`nip44` のない拡張機能と、使う側が渡した `nip44` のない署名者だけ。公開鍵、文、暗号文の形は署名者に頼む前に、返ってきたものは渡す前に確かめ、セッションが変わったあとに届いた結果は捨てる。拡張機能では、暗号化と復号の前にアカウントが同じかも確かめる。リモートサイナーに先に許可を求めるには、`permissions` に `nip44_encrypt` と `nip44_decrypt` を足す（ログインのときに求めるので、ログイン中の人には次のログインから効く） |
 | `sessionSecretKey` | セッションのアカウントのものだけを返す nsec の読み出し `readSessionSecretKey` |
-| `sessionLiveness` | 処理の途中でセッションが変わっていないかの確認 |
+| `sessionLiveness` | 処理の途中でセッションが変わっていないかの確認。見るだけのログインで署名者を求めると `ReadOnlySessionError`（`code` は `read_only`。`AuthenticationRequiredError` の一種）になる |
 | `signedEventResult` | 署名者が返したイベントが、頼んだ内容とセッションの公開鍵に合っているかの検証 |
 | `keys` | nsec の形式の確認、公開鍵（hex / npub / nprofile）の導出、新しい nsec の作成（`generateNsec`。0.3.0 から。どこにも保存しないので、控えと保存は呼ぶ側が受け持つ） |
 | `session` | パッケージが読む認証状態の型 `SessionAuthSnapshot` |
@@ -67,7 +67,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 
 import できるのは、上の表のモジュールだけです（`package.json` の `exports` に並べたもの。`test/packageBuild.test.ts` が表と合っているかを確かめます）。ほかのファイル（`nip46/nip46Runtime`、`nip46/relayTransport` など）は、パッケージ内で使うための部品です。あとから足すのは簡単ですが、公開したあとに外すと使う側が壊れるので、要るものだけを並べます。NIP-46 の構成は [NIP-46 の構成](../../docs/AUTH_ARCHITECTURE.md#nip-46-の構成) にあります。
 
-eHagaki のログインの指揮役（複数のアカウント、アカウントのデータの削除、旧形式の移行、parentClient、npub を含む）は `src/lib/authService.ts` にあり、このパッケージには入っていません。どのクライアントでも要るセッション管理（方式の記録、復元、切り替えの後始末、ログアウト）は `loginSession` にあります（[足す層：セッション管理](../../docs/AUTH_ARCHITECTURE.md#足す層セッション管理)）。
+eHagaki のログインの指揮役（複数のアカウント、アカウントのデータの削除、旧形式の移行、parentClient、eHagaki の npub のログインを含む）は `src/lib/authService.ts` にあり、このパッケージには入っていません。どのクライアントでも要るセッション管理（方式の記録、復元、切り替えの後始末、ログアウト）は `loginSession` にあります（[足す層：セッション管理](../../docs/AUTH_ARCHITECTURE.md#足す層セッション管理)）。
 
 ## 複数アカウント
 

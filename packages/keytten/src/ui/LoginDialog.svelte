@@ -12,6 +12,7 @@
     import DialogShell from "./DialogShell.svelte";
     import Icon from "./Icon.svelte";
     import MethodList from "./MethodList.svelte";
+    import NpubForm from "./NpubForm.svelte";
     import NsecForm from "./NsecForm.svelte";
     import RemovalConfirm from "./RemovalConfirm.svelte";
     import RemoteSigner from "./RemoteSigner.svelte";
@@ -24,7 +25,7 @@
         setKeyQuestion, onRemove, onFinish,
     }: DialogProps = $props();
 
-    let view = $state<"restoring" | "methods" | "nsec" | "nip46" | "unlock" | "create" | "save">("restoring");
+    let view = $state<"restoring" | "methods" | "nsec" | "nip46" | "npub" | "unlock" | "create" | "save">("restoring");
     let locked = $state.raw<LockedAccount | null>(null);
     let nip07Available = $state(false);
     let passkeySupported = $state(false);
@@ -55,6 +56,7 @@
         methods: start,
         nsec: messages.nsecTitle,
         nip46: messages.nip46Title,
+        npub: messages.npubTitle,
         unlock: messages.unlockTitle,
         create: messages.createAccount,
         save: messages.createAccount,
@@ -186,7 +188,7 @@
 
     async function select(method: KeyttenMethod): Promise<void> {
         error = null;
-        if (method === "nsec" || method === "nip46") {
+        if (method === "nsec" || method === "nip46" || method === "npub") {
             view = method;
             return;
         }
@@ -210,7 +212,7 @@
 
 <DialogShell open {locale} onCancel={close} {onBackdropClick}>
     <header>
-        {#if ["nsec", "nip46", "create", "save"].includes(view) && !replacing && !leaving}
+        {#if ["nsec", "nip46", "npub", "create", "save"].includes(view) && !replacing && !leaving}
             <button class="icon-button" type="button" aria-label={messages.back} onclick={onBack}>
                 <Icon name="back" />
             </button>
@@ -270,6 +272,8 @@
             <NsecForm {core} {messages} {passkeySupported} {allowPlainStorage} {onFinish} />
         {:else if view === "nip46"}
             <RemoteSigner {core} {messages} relays={nostrConnectRelays} {onFinish} />
+        {:else if view === "npub"}
+            <NpubForm {core} {messages} {onFinish} />
         {:else if locked}
             {@const { pubkey } = locked}
             <UnlockForm
