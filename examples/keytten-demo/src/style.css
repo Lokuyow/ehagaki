@@ -304,9 +304,19 @@ input {
   font-weight: 600;
 }
 
-#bar > :first-child,
-#applied {
+#unapplied {
   flex: 1 1 14rem;
+}
+
+#applied {
+  flex: 1 1 9rem;
+}
+
+/* The two buttons stay on one line. */
+@media (max-width: 480px) {
+  #applied {
+    flex-basis: 100%;
+  }
 }
 
 #unapplied-key {
