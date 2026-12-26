@@ -8,7 +8,11 @@
 
     interface Props {
         messages: Messages;
-        /** The key just made. It is in the page's elements only while the user looks at it. */
+        /**
+         * The key just made. It is in the page's elements only while it is
+         * shown, which is also so behind the question whether to leave, and
+         * after it could not be copied.
+         */
         nsec: string;
         /** The user says that they have a copy. */
         onNext: () => void;

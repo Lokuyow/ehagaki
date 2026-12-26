@@ -949,6 +949,71 @@ describe("createLoginSession", () => {
         Object.assign(storage, { getItem: blocked, setItem: blocked, removeItem: blocked });
         const session = create(storage);
         await expect(session.loginWithNsec(user.nsec, "none")).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+        // Nothing was saved, whatever the storage would say.
+        expect(session.accounts.value).toEqual([{ method: "nsec", pubkey: user.pubkey, kept: false }]);
+    });
+
+    it("fails when the key should be in memory only and the saved one can no longer be looked at", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const key = TEST_STORAGE_KEYS.secretKey(user.pubkey);
+        storage.setItem(key, user.nsec);
+        const getItem = storage.getItem.bind(storage);
+        const blocked = () => { throw new DOMException("blocked", "SecurityError"); };
+        storage.removeItem = () => {
+            storage.getItem = blocked;
+            blocked();
+        };
+        const session = create(storage);
+
+        await expect(session.loginWithNsec(user.nsec, "none")).resolves.toEqual({ ok: false, error: "storage" });
+        expect(session.session.value.isAuthenticated).toBe(false);
+        expect(getItem(key)).toBe(user.nsec);
+    });
+
+    it.each(["plain", "encrypted"] as const)("undoes a %s save when the passkey record cannot be removed", async (mode) => {
+        const storage = new MockStorage();
+        const user = account();
+        const keys = TEST_STORAGE_KEYS;
+        const saved = JSON.stringify({
+            version: 1, credentialId: "AQ", prfSalt: "A".repeat(43), iv: "A".repeat(16), ciphertext: "A".repeat(64),
+        });
+        storage.setItem(keys.passkeyUnlock(user.pubkey), saved);
+        const removeItem = storage.removeItem.bind(storage);
+        storage.removeItem = (key: string) => { if (key !== keys.passkeyUnlock(user.pubkey)) removeItem(key); };
+        const session = create(storage);
+        const login = () => session.loginWithNsec(user.nsec, mode, PASSWORD);
+
+        await expect(login()).resolves.toEqual({ ok: false, error: "storage" });
+        expect(session.session.value.isAuthenticated).toBe(false);
+        expect(storage.getItem(keys.secretKey(user.pubkey))).toBeNull();
+        expect(storage.getItem(keys.passkeyUnlock(user.pubkey))).toBe(saved);
+
+        // A key that was saved before is there again.
+        storage.setItem(keys.secretKey(user.pubkey), user.nsec);
+        await expect(login()).resolves.toEqual({ ok: false, error: "storage" });
+        expect(storage.getItem(keys.secretKey(user.pubkey))).toBe(user.nsec);
+    });
+
+    it("keeps the new passkey when its record cannot be taken back", async () => {
+        const storage = new MockStorage();
+        const user = account();
+        const passkeyUnlock = {
+            isSupported: async () => true,
+            register: vi.fn(async () => ({
+                ok: true as const,
+                record: { version: 1 as const, credentialId: "AQ", prfSalt: "A".repeat(43), iv: "A".repeat(16), ciphertext: "A".repeat(64) },
+            })),
+            unlock: vi.fn(),
+            forget: vi.fn(),
+        };
+        const session = create(storage, { nsec: { passkeyUnlock } });
+        await session.loginWithNsec(user.nsec, "plain");
+        storage.removeItem = () => {};
+
+        await expect(session.loginWithNsec(user.nsec, "passkey")).resolves.toEqual({ ok: false, error: "storage" });
+        expect(storage.getItem(TEST_STORAGE_KEYS.passkeyUnlock(user.pubkey))).not.toBeNull();
+        expect(passkeyUnlock.forget).not.toHaveBeenCalled();
     });
 
     it("keeps the record when the passkey record cannot be read", async () => {

@@ -19,10 +19,19 @@ function extensionBehind(value: unknown): unknown {
     return isKeyttenProvider(value) ? value[KEPT_EXTENSION]() : value;
 }
 
-/** Some scripts put an object of their own at `window.nostr` before the extension comes. */
+/**
+ * Some scripts put an object of their own at `window.nostr` before the
+ * extension comes. As `Nip07AuthService` decides, and one that cannot even be
+ * looked at is none.
+ */
 function isExtension(value: unknown): value is Nip07Extension {
-    const { getPublicKey, signEvent } = (value ?? {}) as Partial<Record<keyof Nip07Extension, unknown>>;
-    return typeof getPublicKey === "function" && typeof signEvent === "function";
+    if (typeof value !== "object" || value === null) return false;
+    try {
+        const { getPublicKey, signEvent } = value as Partial<Record<keyof Nip07Extension, unknown>>;
+        return typeof getPublicKey === "function" && typeof signEvent === "function";
+    } catch {
+        return false;
+    }
 }
 
 /** What `window.nostr` answers with: a NIP-07 provider for the public key and signatures only. */

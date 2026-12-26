@@ -1,4 +1,5 @@
 import type { LoginLogger } from "./logger";
+import { derivePublicKeyFromNsec } from "./keys";
 import { isNcryptsec, readNcryptsecParams } from "./nip49";
 import { assertLoginStorageKeys, type LoginStorageKeys } from "./storageKeys";
 import type { StoredSecretKeyReadResult } from "./storedSecretKey";
@@ -103,7 +104,9 @@ export class KeyStorage {
             if (!key || isNcryptsec(key)) {
                 return null;
             }
-            this.secretKeyStore.set(key);
+            // Another account's key under this one's name is not taken into memory.
+            const owner = pubkeyHex && derivePublicKeyFromNsec(key).hex;
+            if (!owner || owner === pubkeyHex) this.secretKeyStore.set(key);
             return key;
         } catch (error) {
             this.logger.error("secret key read failed:", error);
