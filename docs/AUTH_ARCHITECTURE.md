@@ -187,6 +187,17 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 
 最小クライアントの `createLoginClient` を元に、`packages/keytten-core/src/loginSession.ts` の `createLoginSession` を置きました。最小クライアントはこれを使う形に置き換えました。
 
+中は次のファイルに分けています。公開しているのは `loginSession.ts` だけです。
+
+| ファイル | 受け持つこと |
+|---|---|
+| `loginSession.ts` | 方式ごとのログイン、復元、切り替え、解除、ログアウト。どの操作が最新かの番号（`attempt`）はここだけが持つ |
+| `loginSessionTypes.ts` | 受け取るものと返すものの型 |
+| `loginSessionStore.ts` | 今のセッションとアカウントの一覧。記録に書き、変化を知らせる。鍵にも接続にも触らない |
+| `savedSecretKeys.ts` | nsec の保存と削除（平文、NIP-49、パスキー）。失敗したら前のものに戻す |
+| `nip46ConnectionOwner.ts` | `Nip46Service` の 1 つの接続が、今のセッションのものか、途中のログインのものか。やめたログインから接続と保存を取り戻す |
+| `nip07SessionSigner.ts` | 拡張機能の鍵の確認と、セッションの署名者の形 |
+
 - **受け取るもの**：保存先（`Storage`）、セッションの記録（`LoginSessionRecord`。`createStorageLoginSessionRecord` は `Storage` の 1 つのキーに置く）、方式ごとの部品（`nsec`：`KeyStorage` と NIP-49 の codec と `PasskeyUnlock` と nsec の署名者、`nip07`：`Nip07AuthService`、`nip46`：`Nip46Service`、`nosskey`：Nosskey のサービス）、ログの出力先。どれも省略でき、渡した方式だけを使える。渡していない方式のログインは `nsec_unsupported` などで断る。認証状態は層が持ち、変化は `session.subscribe` で知らせる。
 - **受け持つこと**
   - 方式ごとのログイン：nsec（平文、NIP-49、パスキー、保存しない）、NIP-07、bunker、nostrconnect（`ready` を待ってから、答えたリレーに絞った URI を返す）、Nosskey。
