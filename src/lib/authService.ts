@@ -33,7 +33,7 @@ import {
     removePasskeyUnlockRecord,
     writePasskeyUnlockRecord,
 } from 'keytten-core/passkeyUnlockStorage';
-import { exportNcryptsec } from 'keytten-core/ncryptsecExport';
+import { exportNcryptsec } from 'keytten-core/secretKeyExport';
 import { withPasskeyErrorDetail } from 'keytten-core/passkeyErrorDetail';
 import { AUTH_SUPERSEDED_ERROR } from './constants';
 import type { PublicKeyData, StoredAccount } from './types';
@@ -70,7 +70,7 @@ const NIP49_AUTH_ERRORS: Record<Nip49ErrorCode, string> = {
     'codec-failed': 'nip49_failed',
 };
 
-/** The codes of `keytten-core/ncryptsecExport` that have another name here. */
+/** The codes of `keytten-core/secretKeyExport` that have another name here. */
 const NCRYPTSEC_EXPORT_ERRORS: Record<string, string | undefined> = {
     ...NIP49_AUTH_ERRORS,
     storage: 'credential_read_failed',

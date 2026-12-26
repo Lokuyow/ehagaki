@@ -1,7 +1,7 @@
 import { generateSecretKey, getPublicKey } from "nostr-tools";
 import { nsecEncode } from "nostr-tools/nip19";
 import { describe, expect, it, vi } from "vitest";
-import { exportNcryptsec, type NcryptsecExportSource } from "keytten-core/ncryptsecExport";
+import { exportNcryptsec, exportNsec, type SecretKeyExportSource } from "keytten-core/secretKeyExport";
 import { createInlineNip49Codec, decryptNcryptsec, readNcryptsecParams, type Nip49Codec, type Nip49KeySecurityByte } from "keytten-core/nip49";
 import type { PasskeyUnlock, PasskeyUnlockRecord } from "keytten-core/passkeyUnlock";
 
@@ -81,7 +81,7 @@ describe("exportNcryptsec", () => {
         const unlock = vi.fn<PasskeyUnlock["unlock"]>()
             .mockResolvedValueOnce({ ok: false, error: "passkey_cancelled", detail: "get:NotAllowedError" })
             .mockResolvedValueOnce({ ok: true, secretKey: unlocked });
-        const source: NcryptsecExportSource = {
+        const source: SecretKeyExportSource = {
             pubkey: user.pubkey, saved: { mode: "passkey", record: RECORD }, nip49Codec: codec, passkeyUnlock: { unlock },
         };
         // Not before there is a password to encrypt with.
@@ -102,7 +102,7 @@ describe("exportNcryptsec", () => {
     it("needs the nsec again for a key that is not saved", async () => {
         const user = account();
         const { codec, given } = createCodec();
-        const source: NcryptsecExportSource = { pubkey: user.pubkey, saved: { mode: "none" }, nip49Codec: codec };
+        const source: SecretKeyExportSource = { pubkey: user.pubkey, saved: { mode: "none" }, nip49Codec: codec };
         for (const [nsec, error] of [
             [undefined, "nsec_required"],
             [" ", "nsec_required"],
@@ -121,7 +121,7 @@ describe("exportNcryptsec", () => {
     it("encrypts a plain saved key, and only the account's own", async () => {
         const user = account();
         const { codec } = createCodec();
-        const source: NcryptsecExportSource = { pubkey: user.pubkey, saved: { mode: "plain", secretKey: user.nsec }, nip49Codec: codec };
+        const source: SecretKeyExportSource = { pubkey: user.pubkey, saved: { mode: "plain", secretKey: user.nsec }, nip49Codec: codec };
         await expect(exportNcryptsec(source, {})).resolves.toEqual({ ok: false, error: "password_too_short" });
         await expect(keyOf(await exportNcryptsec(source, { password: PASSWORD }), PASSWORD)).resolves.toBe(user.nsec);
         await expect(exportNcryptsec({ ...source, pubkey: account().pubkey }, { password: PASSWORD }))
@@ -148,9 +148,63 @@ describe("exportNcryptsec", () => {
     it("never passes on what a part threw, which may name the key", async () => {
         const user = account();
         const encrypt = vi.fn(async () => { throw new Error(`cannot encrypt ${user.nsec} with ${PASSWORD}`); });
-        const source: NcryptsecExportSource = {
+        const source: SecretKeyExportSource = {
             pubkey: user.pubkey, saved: { mode: "plain", secretKey: user.nsec }, nip49Codec: { ...inline, encrypt },
         };
         await expect(exportNcryptsec(source, { password: PASSWORD })).resolves.toEqual({ ok: false, error: "codec-failed" });
+    });
+});
+
+describe("exportNsec", () => {
+    it("gives an encrypted key only for its password", async () => {
+        const user = account();
+        const { codec, given } = createCodec();
+        const source = { pubkey: user.pubkey, saved: await encrypted(user.key), nip49Codec: codec };
+        for (const currentPassword of [undefined, "", OTHER_PASSWORD]) {
+            await expect(exportNsec(source, { currentPassword })).resolves.toEqual({ ok: false, error: "wrong-password" });
+        }
+        // The nsec typed again, or a new password, is not what protects the key.
+        await expect(exportNsec(source, { password: PASSWORD, nsec: user.nsec } as object)).resolves.toEqual({ ok: false, error: "wrong-password" });
+        await expect(exportNsec(source, { currentPassword: PASSWORD })).resolves.toEqual({ ok: true, nsec: user.nsec });
+        await expect(exportNsec({ ...source, nip49Codec: undefined }, { currentPassword: PASSWORD }))
+            .resolves.toEqual({ ok: false, error: "nip49_unsupported" });
+        expect(given).toHaveLength(1);
+        expect(given.every(isWiped)).toBe(true);
+    });
+
+    it("gives a key that a passkey protects only after the passkey", async () => {
+        const user = account();
+        const unlocked = Uint8Array.from(user.key);
+        const unlock = vi.fn<PasskeyUnlock["unlock"]>()
+            .mockResolvedValueOnce({ ok: false, error: "passkey_cancelled" })
+            .mockResolvedValueOnce({ ok: true, secretKey: unlocked });
+        const source: SecretKeyExportSource = { pubkey: user.pubkey, saved: { mode: "passkey", record: RECORD }, passkeyUnlock: { unlock } };
+        await expect(exportNsec(source, { currentPassword: PASSWORD })).resolves.toEqual({ ok: false, error: "passkey_cancelled" });
+        await expect(exportNsec(source, {})).resolves.toEqual({ ok: true, nsec: user.nsec });
+        expect(unlock).toHaveBeenCalledTimes(2);
+        expect(isWiped(unlocked)).toBe(true);
+        await expect(exportNsec({ ...source, passkeyUnlock: undefined }, {})).resolves.toEqual({ ok: false, error: "passkey_unsupported" });
+    });
+
+    it("gives a plain saved key, and none that is not saved or cannot be read", async () => {
+        const user = account();
+        await expect(exportNsec({ pubkey: user.pubkey, saved: { mode: "plain", secretKey: user.nsec } }, {})).resolves.toEqual({ ok: true, nsec: user.nsec });
+        await expect(exportNsec({ pubkey: user.pubkey, saved: { mode: "none" } }, { nsec: user.nsec } as object))
+            .resolves.toEqual({ ok: false, error: "nsec_not_saved" });
+        await expect(exportNsec({ pubkey: user.pubkey, saved: { mode: "unavailable" } }, {})).resolves.toEqual({ ok: false, error: "storage" });
+    });
+
+    it("never gives the key of another account, or what a part threw", async () => {
+        const user = account();
+        const other = account();
+        const { codec, given } = createCodec();
+        await expect(exportNsec({ pubkey: other.pubkey, saved: { mode: "plain", secretKey: user.nsec } }, {}))
+            .resolves.toEqual({ ok: false, error: "identity_mismatch" });
+        await expect(exportNsec({ pubkey: other.pubkey, saved: await encrypted(user.key), nip49Codec: codec }, { currentPassword: PASSWORD }))
+            .resolves.toEqual({ ok: false, error: "identity_mismatch" });
+        expect(given.every(isWiped)).toBe(true);
+        const decrypt = vi.fn(async () => { throw new Error(`cannot open ${user.nsec} with ${PASSWORD}`); });
+        await expect(exportNsec({ pubkey: user.pubkey, saved: await encrypted(user.key), nip49Codec: { ...inline, decrypt } }, { currentPassword: PASSWORD }))
+            .resolves.toEqual({ ok: false, error: "codec-failed" });
     });
 });

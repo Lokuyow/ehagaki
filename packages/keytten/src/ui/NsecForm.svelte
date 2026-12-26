@@ -123,7 +123,7 @@
         </div>
     {/if}
 
-    <fieldset disabled={busy}>
+    <fieldset class="choices" disabled={busy}>
         <legend>{messages.storageLabel}</legend>
         {#each choices as choice (choice.mode)}
             <label class="choice">
@@ -191,41 +191,3 @@
         {busy ? messages.working : messages.submit}
     </button>
 </form>
-
-<style>
-    fieldset {
-        display: grid;
-        min-width: 0;
-        margin: 0;
-        padding: 0;
-        border: 0;
-    }
-
-    legend {
-        padding: 0 0 4px;
-        font-size: 0.875rem;
-        font-weight: 600;
-    }
-
-    .choice {
-        display: flex;
-        align-items: flex-start;
-        gap: 8px;
-        padding: 6px 0;
-        cursor: pointer;
-    }
-
-    .choice input {
-        flex: none;
-        width: 18px;
-        height: 18px;
-        margin: 3px 0 0;
-        accent-color: var(--accent);
-    }
-
-    small {
-        display: block;
-        color: var(--text-soft);
-        font-size: 0.8125rem;
-    }
-</style>

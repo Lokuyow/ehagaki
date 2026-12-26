@@ -109,7 +109,7 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 | `keyStorage` | `KeyStorage`, which saves and reads secret keys |
 | `storageKeys` | `createLoginStorageKeys`, the `localStorage` keys made from your prefix |
 | `nip49` | ncryptsec encryption and decryption. Use `decryptNcryptsec` for pasted or saved values; it refuses a scrypt cost that is too high |
-| `ncryptsecExport` | From 0.4.0. `exportNcryptsec`, which encrypts a saved key for a backup. It first asks for the password, passkey or nsec that the way the key is saved calls for. Show the result to the user only: it can be opened offline by anyone who guesses the password |
+| `secretKeyExport` | From 0.4.0. `exportNcryptsec`, which encrypts a saved key for a backup, and `exportNsec`, which gives the nsec itself. Both first ask for the password, passkey or nsec that the way the key is saved calls for (`exportNsec` refuses a key that is not saved). Show the result to the user only, and do not save or log it: an ncryptsec can be opened offline by anyone who guesses the password, and whoever learns the nsec has the account for good |
 | `passkeyUnlock`, `passkeyUnlockStorage`, `passkeyErrorDetail` | Protect a saved key with a passkey (WebAuthn PRF) |
 | `nip07AuthService`, `nip07Types` | `Nip07AuthService`, which waits for an extension, reads its public key, signs and encrypts |
 | `nip46Service` | `Nip46Service` for `bunker://` and `nostrconnect://` |

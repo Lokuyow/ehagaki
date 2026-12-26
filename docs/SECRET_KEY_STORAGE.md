@@ -313,7 +313,7 @@ type SecretKeyStorageMode = 'encrypted' | 'plain' | 'passkey' | 'none';
 - `unlockAccount(pubkey, password)`：復号した鍵をこのタブに覚えるだけで、セッションは変えない。そのあと復元か切り替えをすると、その鍵でログインする。
 - `changeSecretKeyStorage(pubkey, { storage, password?, currentPassword?, displayName? })`：保護する、変更する、外す、保存しない、パスキーだけにするをまとめる。
 - `unlockAccountWithSecretKey(pubkey, nsec)`：パスキーだけで保護したアカウントに、入力した nsec を覚える。保存方式は変えない。
-- `exportNcryptsec(pubkey, { password?, currentPassword?, secretKey? })`：鍵を ncryptsec として返す。確かめ方と暗号化は、keytten と共通の `keytten-core/ncryptsecExport` にある。保存方式は変えない（[ncryptsec の書き出し](#ncryptsec-の書き出し)）。
+- `exportNcryptsec(pubkey, { password?, currentPassword?, secretKey? })`：鍵を ncryptsec として返す。確かめ方と暗号化は、keytten と共通の `keytten-core/secretKeyExport` にある。保存方式は変えない（[ncryptsec の書き出し](#ncryptsec-の書き出し)）。
 
 失敗の理由（`AuthResult.error`）は、`wrong_password`、`invalid_ncryptsec`、`ncryptsec_cost_too_high`、`identity_mismatch`、`nip49_failed`、`nip49_unavailable`、`password_too_short`、`secret_key_unavailable`、`not_locked`、`error_saving` です。
 
