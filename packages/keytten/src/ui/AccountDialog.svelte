@@ -5,9 +5,10 @@
     import { npubEncode } from "nostr-tools/nip19";
     import type { LoginAccount, LoginSession } from "keytten-core/loginSession";
     import type { KeyttenMethod } from "../createKeytten";
-    import type { KeyttenLocale, Messages } from "../i18n";
+    import { accountKind, type KeyttenLocale, type Messages } from "../i18n";
     import type { KeyExport } from "../keyExport";
     import type { KeyttenProfile } from "../profile";
+    import type { SavedKeyMode } from "../savedKeyMode";
     import AccountList from "./AccountList.svelte";
     import { copyText } from "./copyText";
     import DialogShell from "./DialogShell.svelte";
@@ -36,6 +37,8 @@
         known: KeyttenProfile;
         profile: Promise<KeyttenProfile>;
         loadProfile: (pubkey: string) => Promise<KeyttenProfile>;
+        /** How this device keeps an account's secret key now. */
+        savedKeyMode: (pubkey: string) => SavedKeyMode;
         /** Writes the account's saved secret key out. Null for an account without a secret key. */
         keyExport: KeyExport | null;
         /** Set when a login with another account led back here. */
@@ -46,7 +49,7 @@
     }
 
     let {
-        messages, locale, core, multipleAccounts, method, pubkey, known, profile, loadProfile,
+        messages, locale, core, multipleAccounts, method, pubkey, known, profile, loadProfile, savedKeyMode,
         keyExport, returned, onRemove, onUseAnotherAccount, onClose,
     }: Props = $props();
 
@@ -64,6 +67,7 @@
     /** The account is being looked up, for as long as that is worth showing. */
     let looking = $state(true);
     let loading = $derived(looking && !shown.name && !shown.picture);
+    let kind = $state(readKind());
     let copied = $state(false);
     let copyFailed = $state(false);
     let npub = $derived(npubEncode(pubkey));
@@ -87,6 +91,10 @@
     });
     // Closed while a key waited: the switch is given up.
     onDestroy(() => { if (locked && core.session.value.pubkey === pubkey) core.cancelLogin(); });
+
+    function readKind(): string {
+        return accountKind(messages, method, () => savedKeyMode(pubkey));
+    }
 
     function readKnown(): KeyttenProfile {
         return known;
@@ -141,6 +149,9 @@
     }
 </script>
 
+<!-- Another tab may save the key in another way. -->
+<svelte:window onstorage={() => { kind = readKind(); }} />
+
 {#snippet account({ name, picture }: KeyttenProfile)}
     <div class="account">
         <span class="picture">
@@ -158,7 +169,7 @@
                 <p class="name"><bdi>{name}</bdi></p>
             {/if}
             <p class={name || loading ? "soft" : "name"} title={npub}>{shortNpub(npub)}</p>
-            <p class="soft">{messages[`${method}Title`]}</p>
+            <p class="soft kind">{kind}</p>
         </div>
     </div>
 {/snippet}
@@ -224,6 +235,7 @@
                 {messages}
                 label={messages.otherAccounts}
                 accounts={others}
+                {savedKeyMode}
                 {loadProfile}
                 {focused}
                 onLocked={(waiting) => { locked = waiting; }}
@@ -276,6 +288,11 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    /* Wrapped where it is too long, rather than cut short. */
+    .names .kind {
+        white-space: normal;
     }
 
     h2 {

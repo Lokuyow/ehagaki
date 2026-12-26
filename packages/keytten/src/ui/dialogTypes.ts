@@ -3,6 +3,7 @@ import type { Nip07AuthService } from "keytten-core/nip07AuthService";
 import type { KeyttenMethod } from "../createKeytten";
 import type { KeyttenLocale, Messages } from "../i18n";
 import type { KeyttenProfile } from "../profile";
+import type { SavedKeyMode } from "../savedKeyMode";
 
 /** A saved key that waits for its password or passkey. */
 export interface LockedAccount {
@@ -32,6 +33,8 @@ export interface DialogProps {
     multipleAccounts: boolean;
     /** With one account: whether this device keeps a secret key that another login would remove. */
     hasSavedKey: () => boolean;
+    /** How this device keeps an account's secret key now. */
+    savedKeyMode: (pubkey: string) => SavedKeyMode;
     loadProfile: (pubkey: string) => Promise<KeyttenProfile>;
     nip07: Pick<Nip07AuthService, "isAvailable" | "waitForExtension"> | null;
     nosskeySupported: boolean;

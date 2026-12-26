@@ -25,6 +25,7 @@ import { createKeyttenNosskey, isNosskeySupported } from "./nosskey";
 import { loadProfile, type GetKeyttenProfile, type KeyttenProfile } from "./profile";
 import { createRelayProfiles, DEFAULT_PROFILE_RELAYS, RECENT_MS } from "./relayProfiles";
 import { readRelays } from "./relays";
+import { createSavedKeyModes } from "./savedKeyMode";
 import { hasHexKey, hasSecretKey } from "./secretKeyText";
 import { createSignerApprovals } from "./signerApproval";
 import type { ButtonAccount, DialogHandle, LockedAccount, ReturnReason } from "./ui/dialogTypes";
@@ -332,6 +333,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             : { record: createStorageLoginSessionRecord(localStorage, names.session), forgetPreviousAccount: true }),
     });
 
+    const savedKeyMode = createSavedKeyModes(localStorage, names.storageKeys, logger);
+
     let destroyed = false;
     /** The saved key waiting for an unlock, until any login or logout. */
     let locked: LockedAccount | null = null;
@@ -527,6 +530,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 core,
                 multipleAccounts,
                 hasSavedKey,
+                savedKeyMode,
                 loadProfile: findProfile,
                 nip07,
                 nosskeySupported: isNosskeySupported(),
@@ -656,6 +660,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 known: known?.pubkey === session.pubkey ? known.profile : {},
                 profile,
                 loadProfile: findProfile,
+                savedKeyMode,
                 keyExport: session.type === "nsec"
                     ? createKeyExport({
                         pubkey: session.pubkey,

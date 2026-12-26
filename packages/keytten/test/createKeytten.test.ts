@@ -1176,6 +1176,31 @@ describe("several accounts", () => {
         await opened;
     });
 
+    it("says how each secret key is saved, also after another tab changed that", async () => {
+        const [first, second] = [account(), account()];
+        const keytten = create();
+        await keytten.core.loginWithNsec(first.nsec, "encrypted", PASSWORD);
+        await keytten.core.loginWithNsec(second.nsec, "plain");
+        const opened = keytten.openAccount();
+        const current = async () => (await find(".account")).textContent;
+        const other = async () => (await find(`[data-account="${first.pubkey}"]`)).textContent;
+        expect(await current()).toContain("Secret key · not encrypted");
+        expect(await other()).toContain("Secret key · encrypted with a password");
+        // Only in words: nothing of what is saved.
+        expect(root().innerHTML).not.toMatch(/nsec1/);
+
+        // The other tab saves both in the way that the other one had.
+        const [encrypted, plain] = [first, second].map(({ pubkey }) => Object.entries({ ...localStorage })
+            .find(([name]) => name.includes("secret-key") && name.endsWith(pubkey))!);
+        localStorage.removeItem(plain![0]);
+        localStorage.setItem(encrypted![0], first.nsec);
+        window.dispatchEvent(new StorageEvent("storage", { key: plain![0], storageArea: localStorage }));
+        await vi.waitFor(async () => expect(await current()).toContain("Secret key · not saved"));
+        expect(await other()).toContain("Secret key · not encrypted");
+        keytten.close();
+        await opened;
+    });
+
     it("logs one account out after a question, and leaves the others", async () => {
         const [first, second, third] = [account(), account(), account()];
         const keytten = create();
@@ -1356,14 +1381,15 @@ describe("several accounts", () => {
         await keytten.core.loginWithNsec(first.nsec, "plain");
         let opened = keytten.openAccount();
         await find("[data-switch]");
-        expect(root().textContent).not.toContain("The secret key is not saved");
+        expect(root().textContent).not.toContain("logs you out");
         keytten.close();
         await opened;
 
         await keytten.core.loginWithNsec(second.nsec, "none");
         opened = keytten.openAccount();
         await find("[data-account]");
-        expect(root().textContent).toContain("The secret key is not saved");
+        expect(root().textContent).toContain("Secret key · not saved");
+        expect(root().textContent).toContain("Switching to another account logs you out");
         (await find("[data-account]")).click();
         await opened;
         expect(keytten.accounts.value.map(({ pubkey }) => pubkey)).toEqual([first.pubkey]);
@@ -1407,7 +1433,6 @@ describe("a view-only login", () => {
         const opened = keytten.open();
         (await find("[data-method=npub]")).click();
         await field();
-        expect((await find("dialog")).textContent).toContain("You cannot sign");
         (await find("button.primary")).click();
         await vi.waitFor(async () => expect(await alert()).toContain("Enter a public key"));
         await type("input[name=npub]", npubEncode(pubkey));

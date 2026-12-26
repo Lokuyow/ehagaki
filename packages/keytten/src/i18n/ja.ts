@@ -59,6 +59,11 @@ export const ja = {
     /** In the list of methods, where it says what can be entered. Once logged in, both are the same. */
     nsecMethod: "秘密鍵（nsec / ncryptsec）",
     npubTitle: "見るだけ（npub）",
+    /** How the secret key of an account is saved, after `nsecTitle`. */
+    keyPasskey: "パスキーで保護",
+    keyEncrypted: "パスワードで暗号化",
+    keyPlain: "暗号化していません",
+    keyNotSaved: "保存していません",
 
     nostrConnectWay: "QR コードでつなぐ",
     nostrConnectQr: "署名アプリとつなぐための QR コード",

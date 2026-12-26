@@ -58,6 +58,10 @@ export const en: Messages = {
     nsecTitle: "Secret key",
     nsecMethod: "Secret key (nsec / ncryptsec)",
     npubTitle: "View only (npub)",
+    keyPasskey: "protected with a passkey",
+    keyEncrypted: "encrypted with a password",
+    keyPlain: "not encrypted",
+    keyNotSaved: "not saved",
 
     nostrConnectWay: "Use a QR code",
     nostrConnectQr: "QR code for connecting a signer app",

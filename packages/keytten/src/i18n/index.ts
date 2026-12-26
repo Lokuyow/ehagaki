@@ -3,6 +3,7 @@ import type { NosskeyErrorCode } from "keytten-core/nosskey/nosskeyErrors";
 import { NIP49_MIN_PASSWORD_LENGTH } from "keytten-core/nip49";
 import { MAX_NAME_LENGTH } from "../accountName";
 import type { KeyttenMethod } from "../createKeytten";
+import type { SavedKeyMode } from "../savedKeyMode";
 import { en } from "./en";
 import { ja, type Messages } from "./ja";
 
@@ -21,6 +22,20 @@ export function getMessages(locale: KeyttenLocale): Messages {
 /** Fills `{name}` in a message. */
 export function format(message: string, values: Record<string, string | number>): string {
     return message.replace(/\{(\w+)\}/g, (whole, name: string) => (name in values ? String(values[name]) : whole));
+}
+
+const KEY_MODES: Partial<Record<SavedKeyMode, keyof Messages>> = {
+    passkey: "keyPasskey",
+    encrypted: "keyEncrypted",
+    plain: "keyPlain",
+    none: "keyNotSaved",
+};
+
+/** How an account logs in, and how its secret key is saved if it has one and that can be read. */
+export function accountKind(messages: Messages, method: KeyttenMethod, readKeyMode: () => SavedKeyMode): string {
+    const title = messages[`${method}Title`];
+    const saved = method === "nsec" && KEY_MODES[readKeyMode()];
+    return saved ? `${title} · ${messages[saved]}` : title;
 }
 
 /** The message for each error code of `keytten-core`'s session layer and of the dialog itself. */

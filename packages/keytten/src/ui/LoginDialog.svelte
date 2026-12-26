@@ -22,7 +22,7 @@
 
     let {
         methods, messages, locale, allowPlainStorage,
-        ready, core, multipleAccounts, hasSavedKey, loadProfile, nip07, nosskeySupported, nostrConnectRelays, passkeySupported: passkeyCheck,
+        ready, core, multipleAccounts, hasSavedKey, savedKeyMode, loadProfile, nip07, nosskeySupported, nostrConnectRelays, passkeySupported: passkeyCheck,
         setKeyQuestion, onRemove, onCreated, publish, onBackToAccount, onFinish,
     }: DialogProps = $props();
 
@@ -267,6 +267,7 @@
                     {messages}
                     label={messages.savedAccounts}
                     accounts={known}
+                    {savedKeyMode}
                     {loadProfile}
                     {focused}
                     disabled={running !== null}
