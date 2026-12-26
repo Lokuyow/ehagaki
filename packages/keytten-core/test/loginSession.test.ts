@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19, verifyEvent, type EventTemplate } from "nostr-tools";
+import { createStorageLoginAccountRecord } from "keytten-core/loginAccounts";
 import {
     createLoginSession,
     createStorageLoginSessionRecord,
@@ -16,7 +17,7 @@ import { clearNip46Session, loadNip46Session, writeNip46Session } from "keytten-
 import { createInlineNip49Codec, Nip49Error, type Nip49Codec } from "keytten-core/nip49";
 import type { PasskeyUnlock } from "keytten-core/passkeyUnlock";
 import { createLoginStorageKeys, type LoginStorageKeys } from "keytten-core/storageKeys";
-import { createDeferred, MockStorage, TEST_STORAGE_KEYS } from "./support";
+import { createDeferred, MockStorage, TEST_STORAGE_KEYS, withLogN } from "./support";
 import { AuthenticationRequiredError } from "keytten-core/sessionLiveness";
 
 const RECORD_KEY = "test:session";
@@ -500,6 +501,107 @@ describe("createLoginSession", () => {
         await expect(create(storage).restore()).resolves.toEqual({ status: "signed-out" });
         storage.setItem(RECORD_KEY, "{");
         await expect(create(storage).restore()).resolves.toEqual({ status: "signed-out" });
+    });
+
+    describe("a login with an ncryptsec", () => {
+        const codec = createInlineNip49Codec();
+        const encrypt = (key: Uint8Array, logN = 4) => codec.encrypt(key, PASSWORD, { logN, keySecurityByte: 0x01 });
+        const keyIn = (storage: Storage, pubkey: string) => storage.getItem(TEST_STORAGE_KEYS.secretKey(pubkey));
+
+        it("saves it as it is, and unlocks with the same password after a reload", async () => {
+            const storage = new MockStorage();
+            const user = account();
+            const ncryptsec = await encrypt(user.key);
+            const session = create(storage);
+            await expect(session.loginWithNcryptsec(` ${ncryptsec}\n`, PASSWORD)).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+            expect(keyIn(storage, user.pubkey)).toBe(ncryptsec);
+            expect((await signNote(session)).pubkey).toBe(user.pubkey);
+
+            const reloaded = create(storage);
+            await expect(reloaded.restore()).resolves.toMatchObject({ status: "locked", pubkey: user.pubkey });
+            await expect(reloaded.unlockWithPassword(PASSWORD)).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+        });
+
+        it("keeps it in memory only, or behind a passkey, when asked to", async () => {
+            const user = account();
+            const ncryptsec = await encrypt(user.key);
+            const storage = new MockStorage();
+            const session = create(storage);
+            await expect(session.loginWithNcryptsec(ncryptsec, PASSWORD, "none")).resolves.toMatchObject({ ok: true });
+            expect(keyIn(storage, user.pubkey)).toBeNull();
+            expect((await signNote(session)).pubkey).toBe(user.pubkey);
+
+            const given: Uint8Array[] = [];
+            const register = vi.fn<PasskeyUnlock["register"]>(async ({ secretKey }) => {
+                expect(getPublicKey(secretKey)).toBe(user.pubkey);
+                given.push(secretKey);
+                return { ok: false, error: "passkey_cancelled" };
+            });
+            const passkeyUnlock = { isSupported: async () => true, register, unlock: vi.fn(), forget: vi.fn() } as unknown as PasskeyUnlock;
+            const other = create(new MockStorage(), { nsec: { nip49Codec: codec, passkeyUnlock } });
+            await expect(other.loginWithNcryptsec(ncryptsec, PASSWORD, "passkey")).resolves.toEqual({ ok: false, error: "passkey_cancelled" });
+            expect(other.session.value.isAuthenticated).toBe(false);
+            // The key's bytes are wiped, also after a failure.
+            expect(given[0]!.every((byte) => byte === 0)).toBe(true);
+        });
+
+        it("changes nothing for a wrong password, a broken ncryptsec or one that is too costly", async () => {
+            const storage = new MockStorage();
+            const inUse = account();
+            const user = account();
+            const ncryptsec = await encrypt(user.key);
+            const decrypt = vi.fn(codec.decrypt);
+            const session = create(storage, { nsec: { nip49Codec: { ...codec, decrypt } } });
+            await session.loginWithNsec(inUse.nsec, "plain");
+            const before = JSON.stringify({ ...storage });
+
+            await expect(session.loginWithNcryptsec(ncryptsec, "wrong")).resolves.toEqual({ ok: false, error: "wrong-password" });
+            decrypt.mockClear();
+            for (const [input, error] of [
+                ["", "invalid-ncryptsec"],
+                [user.nsec, "invalid-ncryptsec"],
+                [ncryptsec.slice(0, -1), "invalid-ncryptsec"],
+                [`${ncryptsec.slice(0, -1)}${ncryptsec.endsWith("q") ? "p" : "q"}`, "invalid-ncryptsec"],
+                [withLogN(ncryptsec, 30), "cost-too-high"],
+            ] as const) {
+                await expect(session.loginWithNcryptsec(input, PASSWORD), error).resolves.toEqual({ ok: false, error });
+            }
+            // Refused before anything is computed.
+            expect(decrypt).not.toHaveBeenCalled();
+            expect(session.session.value).toMatchObject({ isAuthenticated: true, pubkey: inUse.pubkey });
+            expect(JSON.stringify({ ...storage })).toBe(before);
+            await expect(create(storage, { nsec: {} }).loginWithNcryptsec(ncryptsec, PASSWORD)).resolves.toEqual({ ok: false, error: "nip49_unsupported" });
+        });
+
+        it("adds an account beside the one in use, and is dropped when it is cancelled", async () => {
+            const storage = new MockStorage();
+            const [first, second] = [account(), account()];
+            const session = create(storage, {
+                record: createStorageLoginAccountRecord({ storage, sessionKey: RECORD_KEY, accountsKey: "test:accounts" }),
+            });
+            await session.loginWithNcryptsec(await encrypt(first.key), PASSWORD);
+
+            const ncryptsec = await encrypt(second.key);
+            const cancelled = session.loginWithNcryptsec(ncryptsec, PASSWORD);
+            session.cancelLogin();
+            await expect(cancelled).resolves.toEqual({ ok: false, error: "cancelled" });
+            expect(keyIn(storage, second.pubkey)).toBeNull();
+            expect(session.session.value.pubkey).toBe(first.pubkey);
+
+            await expect(session.loginWithNcryptsec(ncryptsec, PASSWORD)).resolves.toMatchObject({ ok: true });
+            expect(session.accounts.value.map(({ pubkey }) => pubkey).sort()).toEqual([first.pubkey, second.pubkey].sort());
+            expect(keyIn(storage, first.pubkey)).toMatch(/^ncryptsec1/);
+            expect(keyIn(storage, second.pubkey)).toBe(ncryptsec);
+        });
+
+        it("replaces a plain saved key of the account", async () => {
+            const storage = new MockStorage();
+            const user = account();
+            const session = create(storage);
+            await session.loginWithNsec(user.nsec, "plain");
+            await session.loginWithNcryptsec(await encrypt(user.key), PASSWORD);
+            expect(JSON.stringify({ ...storage })).not.toContain(user.nsec);
+        });
     });
 
     it("lets an unlock overtake a login that is still running", async () => {

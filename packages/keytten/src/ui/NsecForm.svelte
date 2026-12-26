@@ -3,7 +3,7 @@
 <script lang="ts">
     import { onDestroy } from "svelte";
     import type { LoginResult, LoginSession } from "keytten-core/loginSession";
-    import { isNip49PasswordLongEnough, NIP49_MIN_PASSWORD_LENGTH } from "keytten-core/nip49";
+    import { isNcryptsec, isNip49PasswordLongEnough, NIP49_MIN_PASSWORD_LENGTH, readNcryptsecParams } from "keytten-core/nip49";
     import type { SecretKeyStorageMode } from "keytten-core/storedSecretKey";
     import { errorMessage, format, type Messages } from "../i18n";
     import { afterPaint } from "./afterPaint";
@@ -25,7 +25,9 @@
 
     let { core, messages, passkeySupported, allowPlainStorage, newKey, held = false, onFinish }: Props = $props();
 
+    /** The key as typed: an nsec, or an ncryptsec, which needs its password. */
     let nsec = $state("");
+    let ncryptsecPassword = $state("");
     let password = $state("");
     let passwordConfirm = $state("");
     let showSecret = $state(false);
@@ -34,37 +36,56 @@
     let chosen = $state<SecretKeyStorageMode | null>(null);
     let error = $state<string | null>(null);
     let busy = $state(false);
+    /** What is wrong with the ncryptsec that was typed. The same codes speak of the saved one in an unlock. */
+    const NCRYPTSEC_ERRORS: Partial<Record<string, string>> = {
+        "invalid-ncryptsec": "invalid_ncryptsec",
+        "cost-too-high": "ncryptsec_too_costly",
+    };
     let left = false;
     onDestroy(() => { left = true; });
     /** The user was asked whether to leave after the last submit, which that gave up. */
     let interrupted = false;
     $effect.pre(() => { if (held) interrupted = true; });
 
-    let storage = $derived(chosen ?? (passkeySupported ? "passkey" : "encrypted"));
+    let isEncrypted = $derived(newKey === undefined && isNcryptsec(nsec));
+    // A password never outlives the key it was typed for, and starts hidden.
+    $effect.pre(() => {
+        if (!isEncrypted) ncryptsecPassword = "";
+        showPassword = false;
+    });
+
     let choices = $derived([
         ...(passkeySupported
             ? [{ mode: "passkey" as const, label: messages.storagePasskey, hint: messages.storagePasskeyHint }]
             : []),
-        { mode: "encrypted" as const, label: messages.storageEncrypted, hint: messages.storageEncryptedHint },
+        isEncrypted
+            ? { mode: "encrypted" as const, label: messages.storageNcryptsec, hint: messages.storageNcryptsecHint }
+            : { mode: "encrypted" as const, label: messages.storageEncrypted, hint: messages.storageEncryptedHint },
         { mode: "none" as const, label: messages.storageNone, hint: messages.storageNoneHint },
-        ...(allowPlainStorage
+        // Not for a key that the user keeps encrypted.
+        ...(allowPlainStorage && !isEncrypted
             ? [{ mode: "plain" as const, label: messages.storagePlain, hint: messages.storagePlainHint }]
             : []),
     ]);
-    let nsecError = $derived(error === "nsec_required" || error === "invalid_nsec" || error === "ncryptsec_unsupported");
+    let storage = $derived(
+        choices.some(({ mode }) => mode === chosen) ? chosen! : passkeySupported && !isEncrypted ? "passkey" : "encrypted",
+    );
+    let needsNew = $derived(storage === "encrypted" && !isEncrypted);
+    let nsecError = $derived(["nsec_required", "invalid_nsec", "invalid_ncryptsec", "ncryptsec_too_costly"].includes(error ?? ""));
 
     /** The first problem with what was typed, before anything is saved. */
     function findProblem(): string | null {
         const key = newKey ?? nsec.trim();
         if (!key) return "nsec_required";
-        if (/^ncryptsec1/i.test(key)) return "ncryptsec_unsupported";
-        if (storage !== "encrypted") return null;
+        if (isEncrypted) return !readNcryptsecParams(key) ? "invalid_ncryptsec" : ncryptsecPassword ? null : "password_required";
+        if (!needsNew) return null;
         if (!password.trim()) return "password_required";
         if (!isNip49PasswordLongEnough(password)) return "password_too_short";
         return password === passwordConfirm ? null : "password_mismatch";
     }
 
     const keepNsec = (event: Event) => keepValue(event, nsec, isNsecInput);
+    const keepNcryptsecPassword = (event: Event) => keepValue(event, ncryptsecPassword, isPasswordInput);
     const keepPassword = (event: Event) => keepValue(event, password, isPasswordInput);
     const keepPasswordConfirm = (event: Event) => keepValue(event, passwordConfirm, isPasswordInput);
 
@@ -78,16 +99,18 @@
         busy = true;
         interrupted = false;
         try {
-            // Encrypting blocks the page for a moment; a passkey prompt must follow the click at once.
-            if (storage === "encrypted") await afterPaint();
+            // Encrypting and opening a key block the page for a moment; a passkey prompt must follow the click at once.
+            if (needsNew || isEncrypted) await afterPaint();
             // Closed or left in the meantime, or asked about it: nothing may start any more.
             if (left || held || interrupted) return;
-            const result = await core.loginWithNsec(newKey ?? nsec, storage, storage === "encrypted" ? password : "");
+            const result = isEncrypted
+                ? await core.loginWithNcryptsec(nsec, ncryptsecPassword, storage)
+                : await core.loginWithNsec(newKey ?? nsec, storage, needsNew ? password : "");
             if (result.ok) {
-                nsec = password = passwordConfirm = "";
+                nsec = ncryptsecPassword = password = passwordConfirm = "";
                 onFinish(result);
             } else if (result.error !== "cancelled") {
-                error = result.error;
+                error = NCRYPTSEC_ERRORS[result.error] ?? result.error;
             }
         } catch {
             error = "unknown";
@@ -105,7 +128,7 @@
                 <input
                     name="nsec"
                     type={showSecret ? "text" : "password"}
-                    placeholder="nsec1…"
+                    placeholder="nsec1… / ncryptsec1…"
                     bind:value={nsec}
                     oninputcapture={keepNsec}
                     onchange={keepNsec}
@@ -118,6 +141,28 @@
                     aria-describedby={error ? "error" : undefined}
                     readonly={busy}
                     {@attach focusFirst}
+                />
+            </SecretBox>
+        </div>
+    {/if}
+
+    {#if isEncrypted}
+        <div class="field">
+            <label for="ncryptsec-password">{messages.ncryptsecPassword}</label>
+            <SecretBox label={messages.showPassword} shown={showPassword} onToggle={togglePassword}>
+                <input
+                    id="ncryptsec-password"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    bind:value={ncryptsecPassword}
+                    oninputcapture={keepNcryptsecPassword}
+                    onchange={keepNcryptsecPassword}
+                    autocomplete="current-password"
+                    autocapitalize="none"
+                    autocorrect="off"
+                    spellcheck="false"
+                    aria-describedby={error ? "error" : undefined}
+                    readonly={busy}
                 />
             </SecretBox>
         </div>
@@ -145,7 +190,7 @@
         {/each}
     </fieldset>
 
-    {#if storage === "encrypted"}
+    {#if needsNew}
         <!-- Both are shown at once, to compare them. -->
         <div class="field">
             <label for="new-password">{format(messages.passwordNew, { min: NIP49_MIN_PASSWORD_LENGTH })}</label>

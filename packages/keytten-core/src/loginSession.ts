@@ -22,7 +22,7 @@ import type { PasskeyUnlockRecord } from "./passkeyUnlock";
 import { removePasskeyUnlockRecord } from "./passkeyUnlockStorage";
 import { readNpub } from "./readNpub";
 import { asSavedLogin, type LoginSessionMethod, type SavedLoginSession } from "./savedLogin";
-import { SavedSecretKeys } from "./savedSecretKeys";
+import { SavedSecretKeys, type SecretKeyToSave } from "./savedSecretKeys";
 import { createSecretKeySigner } from "./secretKeySigner";
 import type { SessionAuthSnapshot } from "./session";
 import { isSameAuthSession } from "./sessionLiveness";
@@ -317,15 +317,57 @@ export function createLoginSession(options: LoginSessionOptions) {
         const nsec = input.trim();
         const secretKey = decodeNsec(nsec);
         if (!secretKey) return { ok: false, error: "invalid_nsec" };
-        const pubkey = derivePublicKeyHex(secretKey);
+        return saveAndSignIn({ nsec, secretKey, pubkey: derivePublicKeyHex(secretKey) }, mode, password, isCurrent);
+    }
+
+    /**
+     * Signs in with an ncryptsec (NIP-49) and its password. With `encrypted`,
+     * the ncryptsec is saved as it is, so its password also unlocks it after a
+     * reload; the other modes keep the key as `loginWithNsec` does. An
+     * ncryptsec that is malformed or too costly to open here is refused before
+     * its password is tried. Opening one takes a moment, so with `passkey` the
+     * browser may refuse the prompt on a slow device.
+     */
+    async function loginWithNcryptsec(
+        input: string,
+        password: string,
+        mode: SecretKeyStorageMode = "encrypted",
+    ): Promise<LoginResult> {
+        if (!secretKeys) return { ok: false, error: "nsec_unsupported" };
+        const codec = nsecOptions?.nip49Codec;
+        if (!codec) return { ok: false, error: "nip49_unsupported" };
+        const attemptId = beginAttempt();
+        const isCurrent = () => attemptId === attempt;
+        const ncryptsec = input.trim();
+        let secretKey: Uint8Array;
         try {
-            const error = await secretKeys.save({ nsec, secretKey, pubkey }, mode, password, isCurrent);
+            secretKey = await decryptNcryptsec(codec, ncryptsec, password);
+        } catch (error) {
+            return isCurrent() ? { ok: false, error: error instanceof Nip49Error ? error.code : "codec-failed" } : CANCELLED;
+        }
+        if (!isCurrent()) {
+            secretKey.fill(0);
+            return CANCELLED;
+        }
+        const key = { nsec: nsecEncode(secretKey), secretKey, pubkey: derivePublicKeyHex(secretKey), ncryptsec };
+        return saveAndSignIn(key, mode, password, isCurrent);
+    }
+
+    /** Wipes the key's bytes when it is done. */
+    async function saveAndSignIn(
+        key: SecretKeyToSave,
+        mode: SecretKeyStorageMode,
+        password: string,
+        isCurrent: () => boolean,
+    ): Promise<LoginResult> {
+        try {
+            const error = await secretKeys!.save(key, mode, password, isCurrent);
             if (error) return { ok: false, error };
         } finally {
-            secretKey.fill(0);
+            key.secretKey.fill(0);
         }
         if (!isCurrent()) return CANCELLED;
-        return finishNsecLogin(nsec, pubkey, mode === "none" ? false : undefined);
+        return finishNsecLogin(key.nsec, key.pubkey, mode === "none" ? false : undefined);
     }
 
     async function loginWithNip07(): Promise<LoginResult> {
@@ -870,6 +912,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         /** For `NostrAuthService`, `createNip42Authenticator` and `resolveSessionSigner`. */
         authContext,
         loginWithNsec,
+        loginWithNcryptsec,
         loginWithNip07,
         loginWithBunker,
         startNostrConnect,

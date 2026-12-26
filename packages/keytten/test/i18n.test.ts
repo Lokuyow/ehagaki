@@ -45,7 +45,7 @@ const NIP46_CODES = Object.keys({
     timeout: true,
 } satisfies Record<Nip46ErrorCode, true>);
 const SESSION_CODES = ["invalid_nsec", "password_too_short", "identity_mismatch", "nothing_to_unlock", "storage"];
-const DIALOG_CODES = ["nsec_required", "ncryptsec_unsupported", "password_required", "password_mismatch"];
+const DIALOG_CODES = ["nsec_required", "invalid_ncryptsec", "ncryptsec_too_costly", "password_required", "password_mismatch"];
 
 describe.each(["ja", "en"] as const)("%s messages", (locale) => {
     const messages = getMessages(locale);

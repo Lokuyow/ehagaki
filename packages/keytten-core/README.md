@@ -95,7 +95,7 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 
 | Path | Contents |
 | --- | --- |
-| `loginSession` | `createLoginSession`, the session layer above (with `npub: true` also view-only logins by public key, `loginWithNpub`), and `createStorageLoginSessionRecord` |
+| `loginSession` | `createLoginSession`, the session layer above (from 0.4.0 also with an ncryptsec, `loginWithNcryptsec`, which saves it as it is by default; with `npub: true` also view-only logins by public key, `loginWithNpub`), and `createStorageLoginSessionRecord` |
 | `loginAccounts` | `createStorageLoginAccountRecord`, the record for [several accounts](#several-accounts) |
 | `sessionSigner` | `resolveSessionSigner`, which picks the signer for the current login |
 | `nostrAuthService` | `NostrAuthService`: signs for the session, checks every signed event against the request, and builds NIP-98 headers |

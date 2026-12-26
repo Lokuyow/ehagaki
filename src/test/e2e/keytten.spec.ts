@@ -725,7 +725,7 @@ for (const width of [280, 320, 360]) {
     });
 }
 
-test("a key protected by a passkey is written out as an ncryptsec and as the nsec, after the passkey", async ({ page, browserName }) => {
+test("a key protected by a passkey is written out, and the ncryptsec logs in", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "The virtual authenticator is a Chromium DevTools feature.");
     await addPasskeys(page);
     const user = createAccount();
@@ -768,4 +768,21 @@ test("a key protected by a passkey is written out as an ncryptsec and as the nse
     await dialog.locator("[data-export-done]").click();
     await expect(nsec).toHaveCount(0);
     expect(await savedKeys(page)).toEqual(before);
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await logout(page);
+    await openDialog(page);
+    await dialog.locator("[data-method=nsec]").click();
+    await setValue(dialog.locator("input[name=nsec]"), ncryptsec);
+    await setValue(dialog.locator("input[name=password]"), PASSWORD);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, user.pubkey, "nsec");
+    const kept = await page.evaluate((key) => localStorage.getItem(key), `${PREFIX}secret-key-${user.pubkey}`);
+    expect(kept === ncryptsec).toBe(true);
+    await reload(page, "locked");
+    await openDialog(page);
+    await setValue(dialog.locator("input[name=password]"), PASSWORD);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, user.pubkey, "nsec");
 });
