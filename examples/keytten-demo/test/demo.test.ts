@@ -63,14 +63,24 @@ describe("keytten demo", () => {
                 decrypt: async (peer: string, payload: string) => nip44.v2.decrypt(payload, shared(peer)),
             },
         };
-        getProfile.mockResolvedValueOnce({ name: "  Kitten ", picture: 1 });
+        getProfile.mockResolvedValueOnce({ name: "  Kitten ", picture: "https://picture.keytten.test/kitten.png" });
         await import("../src/main");
+        await vi.waitFor(() => expect(document.body.dataset.ready).toBe("signed-out"));
         expect(getProfile).not.toHaveBeenCalled();
+        expect(byId("account").textContent!.trim()).toBe("ログイン");
+        expect(byId("account-icon").hidden).toBe(true);
 
         byId("open").click();
         (await find("[data-method=nip07]:not(:disabled)")).click();
         await signedIn(extensionPubkey);
-        await vi.waitFor(() => expect(byId("status").querySelector("strong")?.textContent).toBe("Kitten"));
+        await vi.waitFor(() => expect(byId("account-name").textContent).toBe("Kitten"));
+        // The person stands in until the picture is there.
+        const picture = byId("account-picture") as HTMLImageElement;
+        expect(byId("account-icon").hidden).toBe(false);
+        expect(picture.hidden).toBe(true);
+        expect(picture.src).toBe("https://picture.keytten.test/kitten.png");
+        picture.dispatchEvent(new Event("load"));
+        expect(picture.hidden).toBe(false);
         await encrypt();
         await encrypt();
 
@@ -86,6 +96,9 @@ describe("keytten demo", () => {
         (await find("button.primary")).click();
         await signedIn(getPublicKey(key));
         expect(byId("result").textContent).toBe("");
+        expect(byId("account-name").textContent).toMatch(/^npub1.{5}….{4}$/);
+        expect(picture.hidden).toBe(true);
+        expect(picture.hasAttribute("src")).toBe(false);
         await encrypt();
         await encrypt();
 
@@ -114,6 +127,8 @@ describe("keytten demo", () => {
         expect(byId("status").textContent).toContain("プロフィールは見つかりませんでした");
 
         byId("logout").click();
+        await signedIn("");
+        expect(byId("account").textContent!.trim()).toBe("ログイン");
         expect(byId("result").textContent).toBe("");
         expect(byId("event").textContent).toBe("");
         // Compiles the dialog and derives a key from the password three times.
@@ -137,17 +152,16 @@ describe("keytten demo", () => {
         expect(new URLSearchParams(location.search).get("methods")).toBe("nip07,nosskey,nsec");
         expect(document.documentElement.dataset.theme).toBe("auto");
         expect(byId("bar").hidden).toBe(false);
-        expect(byId("unapplied").hidden).toBe(false);
         expect(byId("unapplied-key").hidden).toBe(false);
         expect(byId("status").dataset.pubkey).toBe(getPublicKey(key));
 
         byId("apply").click();
         await signedIn("");
-        expect(byId("unapplied").hidden).toBe(true);
-        expect(byId("applied").hidden).toBe(false);
-        expect(document.documentElement.dataset.theme).toBe("dark");
-        byId("show").click();
+        // The bar goes, and no other one comes.
         expect(byId("bar").hidden).toBe(true);
+        await vi.waitFor(() => expect(byId("applied").textContent).toBe("設定を反映しました"));
+        expect(document.documentElement.dataset.theme).toBe("dark");
+        byId("open").click();
         await find("[data-method=nsec]");
         expect(document.querySelector<HTMLElement>("[data-keytten]")!.dataset.theme).toBe("dark");
         expect(document.querySelector("[data-keytten]")!.shadowRoot!.querySelector("[data-method=nip46]")).toBeNull();

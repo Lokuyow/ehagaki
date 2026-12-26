@@ -9,15 +9,19 @@ const COMMENTS = {
     ja: {
         profile: "名前と画像を取りに行くリレー",
         restore: "前回のログインを戻す。画面は出さない",
-        session: "ログインとログアウトのたびに呼ばれる",
-        login: '<button id="login"> を押したら、ログイン画面を出す',
+        login: '<button id="login"> に「ログイン」を、ログイン中はアイコンと名前を出す',
+        loginOnly: '<button id="login"> に「ログイン」を、ログイン中は「アカウント」を出す',
+        logIn: "ログイン",
+        account: "アカウント",
         sign: "署名する。リレーへ送るのはサイトの側",
     },
     en: {
         profile: "Where names and pictures come from",
         restore: "Brings back the last login. Shows nothing",
-        session: "Called at each login and logout",
-        login: 'Shows the dialog when <button id="login"> is pressed',
+        login: '<button id="login"> says "Log in", then shows the picture and name',
+        loginOnly: '<button id="login"> says "Log in", then "Account"',
+        logIn: "Log in",
+        account: "Account",
         sign: "Signs an event. Your site sends it to relays",
     },
 } as const satisfies Record<KeyttenLocale, Record<string, string>>;
@@ -47,13 +51,19 @@ const keytten = createKeytten({
 // ${comments.restore}
 await keytten.restore();
 
-// ${comments.session}
-keytten.session.subscribe((session) => {
-  console.log(session.isAuthenticated, session.pubkey);
+// ${hasProfile ? comments.login : comments.loginOnly}
+const button = document.getElementById("login");
+button.onclick = () => keytten.openAccount();
+keytten.session.subscribe(${hasProfile ? "async ({ isAuthenticated, pubkey })" : "({ isAuthenticated })"} => {
+  button.textContent = isAuthenticated ? "${comments.account}" : "${comments.logIn}";${hasProfile ? `
+  const profile = isAuthenticated && await getProfile(pubkey);
+  if (!profile || keytten.session.value.pubkey !== pubkey) return;
+  const icon = new Image(32, 32);
+  icon.style = "border-radius: 50%; object-fit: cover; vertical-align: middle";
+  icon.onerror = () => icon.remove();
+  icon.src = profile.picture ?? "";
+  button.replaceChildren(icon, " ", profile.name || "${comments.account}");` : ""}
 });
-
-// ${comments.login}
-document.getElementById("login").onclick = () => keytten.open();
 
 // ${comments.sign}
 const sign = (content) => keytten.signEvent({

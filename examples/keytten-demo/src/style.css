@@ -104,12 +104,75 @@ header {
 }
 
 .top {
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
 }
 
 .links {
+  align-items: center;
   gap: 4px 20px;
+}
+
+.languages {
+  margin-inline-start: auto;
+}
+
+@media (max-width: 480px) {
+  .languages {
+    margin-inline-start: -10px;
+  }
+}
+
+.top h1 {
+  flex: none;
+}
+
+#account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 16rem;
+}
+
+#account-icon {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-inline-start: -8px;
+  overflow: hidden;
+  color: var(--soft);
+  background: var(--panel);
+  border-radius: 50%;
+}
+
+#account-icon svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: 6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+/* Over the person, once it is loaded. */
+#account-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--bg);
+}
+
+#account-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 main,
@@ -182,18 +245,10 @@ button.primary {
   }
 }
 
-#status strong,
 #status small {
   display: block;
-}
-
-#status small {
   color: var(--soft);
   font-size: 0.875rem;
-}
-
-#status small:empty {
-  display: none;
 }
 
 #status code,
@@ -283,9 +338,11 @@ input {
   gap: 8px 12px;
   margin-top: 32px;
   padding: 12px 16px;
-  background: var(--panel);
-  border: 1px solid var(--line);
+  color: var(--on-accent);
+  background: var(--accent);
+  border: 1px solid var(--on-accent);
   border-radius: var(--corner);
+  animation: rise 0.2s ease-out;
 }
 
 /* keytten's own button stays clear of it. */
@@ -293,14 +350,7 @@ input {
   bottom: 76px;
 }
 
-#bar.changed {
-  color: var(--on-accent);
-  background: var(--accent);
-  border-color: var(--on-accent);
-  animation: rise 0.2s ease-out;
-}
-
-#bar.changed button {
+#bar button {
   font-weight: 600;
 }
 
@@ -309,14 +359,16 @@ input {
 }
 
 #applied {
-  flex: 1 1 9rem;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-/* The two buttons stay on one line. */
-@media (max-width: 480px) {
-  #applied {
-    flex-basis: 100%;
-  }
+/* It gets the focus only so that Tab goes on from there. */
+#settings:focus {
+  outline: none;
 }
 
 #unapplied-key {
@@ -330,7 +382,7 @@ input {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #bar.changed {
+  #bar {
     animation: none;
   }
 }

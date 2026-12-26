@@ -16,21 +16,29 @@
   <header>
     <div class="top">
       <h1>keytten</h1>
-      <p class="languages">
-        <button type="button" data-language="ja" lang="ja">日本語</button>
-        <button type="button" data-language="en" lang="en">English</button>
-      </p>
+      <!-- The way in, then who is logged in, as on any site. -->
+      <button id="account" type="button">
+        <span id="account-icon" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/></svg>
+          <img id="account-picture" alt="" referrerpolicy="no-referrer" hidden>
+        </span>
+        <span id="account-name" dir="auto"></span>
+      </button>
     </div>
     <p>
       <span lang="ja">Nostr のサイトに入れるログイン画面です。このページで試せます。</span>
       <span lang="en">A login dialog for Nostr sites. You can try it on this page.</span>
     </p>
-    <p class="links">
+    <div class="links">
       <a lang="ja" href="https://github.com/Lokuyow/ehagaki/blob/main/packages/keytten/README.ja.md" target="_blank" rel="noopener">説明書（README）</a>
       <a lang="en" href="https://github.com/Lokuyow/ehagaki/blob/main/packages/keytten/README.md" target="_blank" rel="noopener">README</a>
       <a href="https://www.npmjs.com/package/keytten" target="_blank" rel="noopener">npm</a>
       <a href="https://github.com/Lokuyow/ehagaki/tree/main/packages/keytten" target="_blank" rel="noopener">GitHub</a>
-    </p>
+      <p class="languages">
+        <button type="button" data-language="ja" lang="ja">日本語</button>
+        <button type="button" data-language="en" lang="en">English</button>
+      </p>
+    </div>
   </header>
 
   <main>
@@ -39,7 +47,6 @@
       <p id="status"></p>
       <div class="buttons">
         <button id="open" class="primary" type="button"><span lang="ja">ログイン</span><span lang="en">Log in</span></button>
-        <button id="account" type="button"><span lang="ja">アカウント</span><span lang="en">Account</span></button>
         <button id="sign" type="button" hidden><span lang="ja">テストの署名をする</span><span lang="en">Sign a test event</span></button>
         <button id="encrypt" type="button" hidden><span lang="ja">テストの文を暗号化する</span><span lang="en">Encrypt a test text</span></button>
         <button id="window-nostr" type="button" hidden><span lang="ja">window.nostr で公開鍵を読む</span><span lang="en">Read the public key from window.nostr</span></button>
@@ -70,7 +77,7 @@
     <section id="setup">
       <h2><span lang="ja">設定</span><span lang="en">Settings</span></h2>
       <!-- The names and values are those of the page's address, which settings.ts reads. -->
-      <form id="settings">
+      <form id="settings" tabindex="-1">
         <fieldset>
           <legend><span lang="ja">ログインの方法</span><span lang="en">Login methods</span> <code>methods</code></legend>
           <label><input type="checkbox" name="methods" value="nip07"> <span lang="ja">ブラウザー拡張機能</span><span lang="en">Browser extension</span></label>
@@ -171,10 +178,9 @@
       </p>
     </div>
     <button id="apply" type="submit" form="settings"><span lang="ja">設定を反映</span><span lang="en">Apply</span></button>
-    <p id="applied" role="status"><span lang="ja">設定を反映しました</span><span lang="en">Applied</span></p>
-    <button id="show" class="primary" type="button"><span lang="ja">開いて確かめる</span><span lang="en">See it</span></button>
-    <button id="close-bar" type="button"><span lang="ja">閉じる</span><span lang="en">Close</span></button>
   </div>
+  <!-- For screen readers: everyone else sees the page change and the bar go. -->
+  <p id="applied" role="status"></p>
   <script type="module" src="./src/main.ts"></script>
 </body>
 </html>
