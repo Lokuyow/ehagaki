@@ -20,7 +20,7 @@ const style = document.head.appendChild(document.createElement("style"));
 
 /** A drawing of this page's own, for the sample profile. */
 const SAMPLE_PICTURE = `data:image/svg+xml,${encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><path fill="#d8e6df" d="M0 0h44v44H0z"/><path fill="#1f7a55" d="M8 34 22 10l14 24z"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><path fill="#f3d9a4" d="M0 0h44v44H0z"/><circle cx="22" cy="20" r="9" fill="#d9663b"/><path fill="#2f6f8f" d="M0 28h44v16H0z"/></svg>',
 )}`;
 
 // The address holds the settings, so a reload and a shared link keep them.
@@ -156,6 +156,14 @@ function writeAddress(): void {
     history.replaceState(history.state, "", location.pathname + (written && `?${written}`));
 }
 
+async function trySettings(): Promise<void> {
+    if (applied !== wanted()) await start();
+    const before = keytten.session.value.pubkey;
+    await keytten.openAccount();
+    // Who is logged in shows above, out of sight on a phone.
+    if (keytten.session.value.pubkey !== before) element("try").scrollIntoView();
+}
+
 const reason = (error: unknown) => text().failed(error instanceof Error ? error.message : String(error));
 
 /** Does something with keytten when the button is pressed, and shows what comes of it unless keytten was replaced. */
@@ -186,6 +194,7 @@ onPress("sign", async (mine) => {
     event.textContent = signed.id;
     element("event-json").textContent = JSON.stringify(signed, null, 2);
     element("signed").hidden = false;
+    return "";
 });
 
 /** Encrypts a fixed text to the account itself, and opens it again. */
@@ -219,8 +228,7 @@ form.addEventListener("change", () => {
 
 form.addEventListener("submit", (submitted) => {
     submitted.preventDefault();
-    const ready = applied === wanted() ? Promise.resolve() : start();
-    ready.then(() => keytten.openAccount()).catch((error: unknown) => { result.textContent = reason(error); });
+    trySettings().catch((error: unknown) => { result.textContent = reason(error); });
 });
 
 ways.addEventListener("change", renderCode);

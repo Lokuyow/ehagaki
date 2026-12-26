@@ -235,6 +235,16 @@ label {
   flex-direction: column;
 }
 
+/* A long label has its box at the first line. */
+.rows label {
+  align-items: start;
+  padding-block: 6px;
+}
+
+.rows input {
+  margin-top: 4px;
+}
+
 .choices {
   display: flex;
   flex-wrap: wrap;
