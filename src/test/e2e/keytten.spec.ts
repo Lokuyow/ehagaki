@@ -603,8 +603,9 @@ test("a new account is made, saved with a password and unlocks after a reload @a
     // Pressing "Publish" would reach real relays.
     await expect(dialog.locator("[data-publish]")).toBeVisible();
     await dialog.locator("[data-skip-publish]").click();
-    await expectSignedIn(page, getPublicKey(decoded.data), "nsec");
+    // Before `expectSignedIn` presses a button, which clears the message.
     await expect(page.locator("#result")).toHaveText("アカウントを作りました");
+    await expectSignedIn(page, getPublicKey(decoded.data), "nsec");
 
     await reload(page, "locked");
     await page.locator("#open").click();
