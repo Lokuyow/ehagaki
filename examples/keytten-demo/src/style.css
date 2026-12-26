@@ -134,6 +134,8 @@ header {
   gap: 8px;
   min-width: 0;
   max-width: 16rem;
+  /* As high with the icon as without it. */
+  padding-block: 5px;
 }
 
 #account-icon {
