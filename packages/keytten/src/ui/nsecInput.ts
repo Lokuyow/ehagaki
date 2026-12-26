@@ -26,3 +26,42 @@ export function isNsecInput(value: string, event: InputEventLike): boolean {
 export function isPasswordInput(value: string, event: InputEventLike): boolean {
     return !SECRET_KEY.test(value) || isUserEdit(event);
 }
+
+/** Puts the current value back when a password manager filled in what belongs in another field. */
+export function keepValue(event: Event, current: string, accepts: typeof isNsecInput): void {
+    const field = event.currentTarget as HTMLInputElement;
+    if (field.value !== current && !accepts(field.value, event)) field.value = current;
+}
+
+/**
+ * Keeps the current password when a password manager writes a new one into its
+ * field too. It also fills in the saved current password there, and the two
+ * look the same until the same value reaches a field for the new password.
+ */
+export class CurrentPasswordGuard {
+    /** What a password manager replaced in the current password's field. */
+    private replaced = "";
+
+    /** A change of the current password's field, before it is taken. */
+    noteCurrent(event: Event, current: string, next: string): void {
+        const field = event.currentTarget as HTMLInputElement;
+        if (isUserEdit(event)) this.replaced = "";
+        else if (current && field.value !== current) {
+            if (field.value && field.value === next) field.value = current;
+            else this.replaced = current;
+        }
+    }
+
+    /** A change of the first field for the new password. The current password to go on with. */
+    afterNext(event: Event, current: string): string {
+        const { value } = event.currentTarget as HTMLInputElement;
+        const isSame = this.replaced !== "" && value === current && !isUserEdit(event);
+        const kept = isSame ? this.replaced : current;
+        this.replaced = "";
+        return kept;
+    }
+
+    reset(): void {
+        this.replaced = "";
+    }
+}

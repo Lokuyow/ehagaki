@@ -123,3 +123,10 @@ export function switchErrorMessage(messages: Messages, code: string, method: Key
     if (code === "account_not_found" || code === "nip46_session_missing") return messages.errorSwitchMissing;
     return errorMessage(messages, code, method);
 }
+
+/** What to show when the key could not be written out: nobody was logging in or saving. */
+export function exportErrorMessage(messages: Messages, code: string): string {
+    if (code === "identity_mismatch") return messages.errorExportOtherKey;
+    if (code === "storage" || !Object.hasOwn(ERROR_MESSAGES, code)) return messages.errorExportFailed;
+    return errorMessage(messages, code);
+}

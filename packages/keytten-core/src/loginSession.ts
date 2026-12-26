@@ -1,4 +1,5 @@
-import { decode, nsecEncode } from "nostr-tools/nip19";
+import { nsecEncode } from "nostr-tools/nip19";
+import { decodeNsec } from "./decodeNsec";
 import { derivePublicKeyFromNsec, derivePublicKeyHex, isValidNsec } from "./keys";
 import { KeyStorage } from "./keyStorage";
 import { LoginSessionStore } from "./loginSessionStore";
@@ -90,18 +91,6 @@ export function createStorageLoginSessionRecord(storage: Storage, key: string): 
 function failure(thrown: unknown, fallback: string): { error: string; cause: unknown } {
     const known = thrown instanceof NosskeyError || thrown instanceof Nip46Error;
     return { error: known ? thrown.code : fallback, cause: thrown };
-}
-
-/** The nsec's key bytes, or null for a malformed nsec or a bad checksum. */
-function decodeNsec(nsec: string): Uint8Array | null {
-    if (!isValidNsec(nsec)) return null;
-    try {
-        const decoded = decode(nsec);
-        return decoded.type === "nsec" ? decoded.data : null;
-    } catch {
-        // isValidNsec checks the form only; nip19 also checks the bech32 checksum.
-        return null;
-    }
 }
 
 type PendingUnlock =

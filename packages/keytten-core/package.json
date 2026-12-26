@@ -14,6 +14,7 @@
     "./logger": "./src/logger.ts",
     "./loginAccounts": "./src/loginAccounts.ts",
     "./loginSession": "./src/loginSession.ts",
+    "./ncryptsecExport": "./src/ncryptsecExport.ts",
     "./nip07AuthService": "./src/nip07AuthService.ts",
     "./nip07Types": "./src/nip07Types.ts",
     "./nip42": "./src/nip42.ts",

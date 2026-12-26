@@ -8,8 +8,8 @@
     import { errorMessage, format, type Messages } from "../i18n";
     import { afterPaint } from "./afterPaint";
     import { focusFirst } from "./focusFirst";
-    import Icon from "./Icon.svelte";
-    import { isNsecInput, isPasswordInput } from "./nsecInput";
+    import { isNsecInput, isPasswordInput, keepValue } from "./nsecInput";
+    import SecretBox from "./SecretBox.svelte";
 
     interface Props {
         core: LoginSession;
@@ -64,14 +64,9 @@
         return password === passwordConfirm ? null : "password_mismatch";
     }
 
-    /** Puts the current value back when a password manager filled in what belongs in another field. */
-    function keep(event: Event, current: string, accepts: typeof isNsecInput): void {
-        const field = event.currentTarget as HTMLInputElement;
-        if (field.value !== current && !accepts(field.value, event)) field.value = current;
-    }
-    const keepNsec = (event: Event) => keep(event, nsec, isNsecInput);
-    const keepPassword = (event: Event) => keep(event, password, isPasswordInput);
-    const keepPasswordConfirm = (event: Event) => keep(event, passwordConfirm, isPasswordInput);
+    const keepNsec = (event: Event) => keepValue(event, nsec, isNsecInput);
+    const keepPassword = (event: Event) => keepValue(event, password, isPasswordInput);
+    const keepPasswordConfirm = (event: Event) => keepValue(event, passwordConfirm, isPasswordInput);
 
     const togglePassword = () => { showPassword = !showPassword; };
 
@@ -102,35 +97,29 @@
     }
 </script>
 
-<!-- Beside the input of a `.secret`. -->
-{#snippet showButton(label: string, shown: boolean, toggle: () => void)}
-    <button class="icon-button" type="button" aria-label={label} aria-pressed={shown} onclick={toggle}>
-        <Icon name={shown ? "eyeOff" : "eye"} />
-    </button>
-{/snippet}
-
 <form class="form" novalidate onsubmit={submit}>
     {#if newKey === undefined}
-        <div class="field secret">
-            <!-- The dialog's title says what goes in here. `capture` puts the check ahead of `bind:value`. -->
-            <input
-                name="nsec"
-                type={showSecret ? "text" : "password"}
-                placeholder="nsec1…"
-                bind:value={nsec}
-                oninputcapture={keepNsec}
-                onchange={keepNsec}
-                autocomplete="off"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
-                aria-labelledby="title"
-                aria-invalid={nsecError}
-                aria-describedby={error ? "error" : undefined}
-                readonly={busy}
-                {@attach focusFirst}
-            />
-            {@render showButton(messages.showSecret, showSecret, () => { showSecret = !showSecret; })}
+        <div class="field">
+            <SecretBox label={messages.showSecret} shown={showSecret} onToggle={() => { showSecret = !showSecret; }}>
+                <!-- The dialog's title says what goes in here. `capture` puts the check ahead of `bind:value`. -->
+                <input
+                    name="nsec"
+                    type={showSecret ? "text" : "password"}
+                    placeholder="nsec1…"
+                    bind:value={nsec}
+                    oninputcapture={keepNsec}
+                    onchange={keepNsec}
+                    autocomplete="off"
+                    autocapitalize="none"
+                    autocorrect="off"
+                    spellcheck="false"
+                    aria-labelledby="title"
+                    aria-invalid={nsecError}
+                    aria-describedby={error ? "error" : undefined}
+                    readonly={busy}
+                    {@attach focusFirst}
+                />
+            </SecretBox>
         </div>
     {/if}
 
@@ -160,7 +149,7 @@
         <!-- Both are shown at once, to compare them. -->
         <div class="field">
             <label for="new-password">{format(messages.passwordNew, { min: NIP49_MIN_PASSWORD_LENGTH })}</label>
-            <div class="secret">
+            <SecretBox label={messages.showPassword} shown={showPassword} onToggle={togglePassword}>
                 <input
                     id="new-password"
                     name="new-password"
@@ -174,12 +163,11 @@
                     spellcheck="false"
                     readonly={busy}
                 />
-                {@render showButton(messages.showPassword, showPassword, togglePassword)}
-            </div>
+            </SecretBox>
         </div>
         <div class="field">
             <label for="confirm-password">{messages.passwordConfirm}</label>
-            <div class="secret">
+            <SecretBox label={messages.showPassword} shown={showPassword} onToggle={togglePassword}>
                 <input
                     id="confirm-password"
                     name="confirm-password"
@@ -193,8 +181,7 @@
                     spellcheck="false"
                     readonly={busy}
                 />
-                {@render showButton(messages.showPassword, showPassword, togglePassword)}
-            </div>
+            </SecretBox>
         </div>
     {/if}
 
@@ -206,36 +193,6 @@
 </form>
 
 <style>
-    .secret {
-        position: relative;
-    }
-
-    /* `.form` too, to win over the shared field and button styles. */
-    .form .secret input {
-        padding-inline-end: 48px;
-    }
-
-    /* Edge adds its own button to show a password. */
-    .form .secret input::-ms-reveal {
-        display: none;
-    }
-
-    .form .secret button {
-        position: absolute;
-        inset-block: 0;
-        inset-inline-end: 0;
-        /* Keeps the focus ring inside the field, off its border. */
-        outline-offset: -5px;
-    }
-
-    @media (hover: hover) {
-        /* A background would cover the field's border. */
-        .form .secret button:hover {
-            color: var(--text);
-            background: none;
-        }
-    }
-
     fieldset {
         display: grid;
         min-width: 0;

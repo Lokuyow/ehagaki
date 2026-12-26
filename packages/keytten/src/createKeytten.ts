@@ -287,6 +287,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             ? new Nip07AuthService(windowNostr.extensionHost, logger, windowNostr.waitForExtension)
             : new Nip07AuthService(window, logger)
         : null;
+    const nip49Codec = createInlineNip49Codec();
     const passkeyUnlock = createPasskeyUnlock({
         credentials: navigator.credentials,
         crypto,
@@ -302,7 +303,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         storage: localStorage,
         storageKeys: names.storageKeys,
         logger,
-        ...(methods.includes("nsec") ? { nsec: { nip49Codec: createInlineNip49Codec(), passkeyUnlock } } : {}),
+        ...(methods.includes("nsec") ? { nsec: { nip49Codec, passkeyUnlock } } : {}),
         ...(nip07 ? { nip07: { service: nip07 } } : {}),
         ...(nip46 ? { nip46 } : {}),
         ...(nosskey ? { nosskey: nosskey.port } : {}),
@@ -570,7 +571,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
 
     /** Shows the account that is signed in. True when the user wants to log in with another one. */
     async function showAccount(current: AccountCall): Promise<boolean> {
-        const { mountAccount } = await import("./ui/mountAccount");
+        const { mountAccount, createKeyExport } = await import("./ui/mountAccount");
         const session = core.session.value;
         if (current.closed || !session.isAuthenticated) return false;
         const profile = findProfile(session.pubkey, RECENT_MS);
@@ -586,6 +587,17 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 pubkey: session.pubkey,
                 profile,
                 loadProfile: findProfile,
+                keyExport: session.type === "nsec"
+                    ? createKeyExport({
+                        pubkey: session.pubkey,
+                        storage: localStorage,
+                        storageKeys: names.storageKeys,
+                        nip49Codec,
+                        passkeyUnlock,
+                        logger,
+                        isSignedIn: () => !destroyed && core.session.value === session,
+                    })
+                    : null,
                 onRemove: removeAccount,
                 onUseAnotherAccount: () => finish(true),
                 onClose: closeAccount,
