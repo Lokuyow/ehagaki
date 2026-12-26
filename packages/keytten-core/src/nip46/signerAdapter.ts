@@ -7,7 +7,9 @@ import type { BunkerSigner } from 'nostr-tools/nip46';
 import type { LoginLogger } from '../logger';
 import type { Nip44Cipher } from '../nip44';
 import { Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
+import { NIP46_AUTH_URL_WAIT_MS } from './constants';
 import type { Nip46LogFailureReason } from './logging';
+import type { Nip46RequestWatch } from './requestWatch';
 
 // --- rx-nostr EventSigner アダプタ ---
 export class Nip46SignerAdapter {
@@ -16,11 +18,14 @@ export class Nip46SignerAdapter {
     private drainPromise: Promise<void> | null = null;
     private resolveDrained: (() => void) | null = null;
     private limitTimer: ReturnType<typeof setTimeout> | undefined;
+    /** Takes the requests made from now on: the same account on the connection that replaced this one. */
+    private successor: Nip46SignerAdapter | null = null;
 
     constructor(
         private bunkerSigner: BunkerSigner,
         private fallbackPubkey: string | null = null,
         private logger: Pick<LoginLogger, 'debug' | 'error'> = globalThis.console,
+        private requestWatch?: Nip46RequestWatch,
     ) { }
 
     get hasPendingRequests(): boolean {
@@ -35,6 +40,12 @@ export class Nip46SignerAdapter {
             this.resolveDrained = resolve;
         });
         return this.drainPromise;
+    }
+
+    /** As `retire`, but new requests go to `successor`, so whoever holds this signer notices nothing. */
+    handOver(successor: Nip46SignerAdapter): Promise<void> {
+        this.successor = successor;
+        return this.retire();
     }
 
     cancelPendingRequests(): void {
@@ -56,14 +67,29 @@ export class Nip46SignerAdapter {
         this.limitTimer = setTimeout(() => this.failPendingRequests(requests), timeoutMs);
     }
 
-    private async runRequest<T>(request: () => Promise<T>): Promise<T> {
+    private async runRequest<T>(request: (signer: BunkerSigner) => Promise<T>): Promise<T> {
+        if (this.successor) return this.successor.runRequest(request);
         if (this.retired) throw new Nip46Error('signer_closed', NIP46_ERROR_MESSAGES.signerClosed);
         let cancel!: (reason: Error) => void;
         const cancellation = new Promise<never>((_, reject) => { cancel = reject; });
         this.pendingRequests.add(cancel);
+        const send = () => request(this.bunkerSigner);
+        let authUrlTimer: ReturnType<typeof setTimeout> | undefined;
+        /**
+         * There is no screen for the page to approve on. The user may still
+         * approve in the signer itself, and the answer then comes to the same
+         * request, so it ends only after a while.
+         */
+        const onAuthUrl = () => {
+            this.logger.debug('[NIP-46] request waits for an approval on a web page');
+            authUrlTimer ??= setTimeout(() => {
+                cancel(new Nip46Error('auth_challenge', NIP46_ERROR_MESSAGES.authChallenge));
+            }, NIP46_AUTH_URL_WAIT_MS);
+        };
         try {
-            return await Promise.race([request(), cancellation]);
+            return await Promise.race([this.requestWatch ? this.requestWatch.track(send, onAuthUrl) : send(), cancellation]);
         } finally {
+            clearTimeout(authUrlTimer);
             this.pendingRequests.delete(cancel);
             if (!this.hasPendingRequests) {
                 clearTimeout(this.limitTimer);
@@ -99,7 +125,7 @@ export class Nip46SignerAdapter {
         });
 
         try {
-            const signedEvent = await this.runRequest(() => this.bunkerSigner.signEvent(template));
+            const signedEvent = await this.runRequest((signer) => signer.signEvent(template));
             const durationMs = Date.now() - startedAt;
             this.logger.debug('[NIP-46] sign_event resolved', {
                 method: 'sign_event',
@@ -122,7 +148,7 @@ export class Nip46SignerAdapter {
     }
 
     async getPublicKey(): Promise<string> {
-        return await this.runRequest(() => this.bunkerSigner.getPublicKey());
+        return await this.runRequest((signer) => signer.getPublicKey());
     }
 
     /**
@@ -131,13 +157,16 @@ export class Nip46SignerAdapter {
      */
     readonly nip44: Nip44Cipher = {
         encrypt: (pubkey, plaintext) =>
-            this.runCipher('nip44_encrypt', () => this.bunkerSigner.nip44Encrypt(pubkey, plaintext)),
+            this.runCipher('nip44_encrypt', (signer) => signer.nip44Encrypt(pubkey, plaintext)),
         decrypt: (pubkey, payload) =>
-            this.runCipher('nip44_decrypt', () => this.bunkerSigner.nip44Decrypt(pubkey, payload)),
+            this.runCipher('nip44_decrypt', (signer) => signer.nip44Decrypt(pubkey, payload)),
     };
 
     /** Logs the method and the outcome only: the error can hold the signer's own text. */
-    private async runCipher(method: 'nip44_encrypt' | 'nip44_decrypt', request: () => Promise<string>): Promise<string> {
+    private async runCipher(
+        method: 'nip44_encrypt' | 'nip44_decrypt',
+        request: (signer: BunkerSigner) => Promise<string>,
+    ): Promise<string> {
         const startedAt = Date.now();
         this.logger.debug(`[NIP-46] ${method} start`, { method, stage: 'start' });
         try {

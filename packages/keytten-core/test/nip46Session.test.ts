@@ -1,0 +1,285 @@
+import { generateSecretKey, getPublicKey } from "nostr-tools";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { Nip46Service } from "keytten-core/nip46Service";
+import type { Nip46SessionData } from "keytten-core/nip46/types";
+import { createRemoteSigner, openPools, resetRelays, type Answer } from "./fakeSimplePool";
+import { createDeferred, MockStorage, TEST_STORAGE_KEYS } from "./support";
+
+vi.mock("nostr-tools/pool", () => import("./fakeSimplePool"));
+
+const RELAY = "wss://relay.example.com/";
+const FINAL_RELAY = "wss://final.example.com/";
+const AUTH_URL = "https://signer.example/approve?token=secret-token";
+const PEER = getPublicKey(generateSecretKey());
+
+describe("NIP-46 sessions over relays", () => {
+    let service: Nip46Service;
+    let storage: MockStorage;
+    let user: string;
+    let logger: Record<"debug" | "warn" | "error", Mock<(message: string, ...details: unknown[]) => void>>;
+    /** What the remote signer was asked, as `method@relay`. */
+    let asked: string[];
+
+    // Loading it takes real time, which the fake timers do not wait for.
+    beforeAll(() => import("../src/nip46/nip46Runtime"));
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        resetRelays();
+        storage = new MockStorage();
+        user = getPublicKey(generateSecretKey());
+        asked = [];
+        logger = { debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
+        service = new Nip46Service({
+            clientMetadata: { name: "Test", url: "https://app.example/" },
+            storageKeys: TEST_STORAGE_KEYS,
+            logger,
+        });
+    });
+
+    afterEach(async () => {
+        await service.disconnect();
+        vi.useRealTimers();
+    });
+
+    /** `answers` by method, or by `method@relay`. */
+    function createSigner(answers: Record<string, Answer | (() => Answer)> = {}) {
+        return createRemoteSigner(user, (method, [relay]) => {
+            asked.push(`${method}@${new URL(relay!).hostname.split(".")[0]}`);
+            const answer = `${method}@${relay}` in answers ? answers[`${method}@${relay}`] : answers[method];
+            return typeof answer === "function" ? answer() : answer;
+        });
+    }
+
+    /** Lets everything run that waits for no timer. */
+    const flush = () => vi.advanceTimersByTimeAsync(10);
+    const countOf = (request: string) => asked.filter((entry) => entry === request).length;
+    const savedRelays = () => JSON.parse(storage.getItem(TEST_STORAGE_KEYS.nip46Session(user))!).relays;
+
+    async function login(signer: ReturnType<typeof createSigner>): Promise<void> {
+        await service.connect(signer.bunkerUrl(RELAY));
+        await service.saveSession(storage, user);
+    }
+
+    function save(signer: ReturnType<typeof createSigner>): Nip46SessionData {
+        const session = {
+            clientSecretKeyHex: "11".repeat(32), remoteSignerPubkey: signer.pubkey, relays: [RELAY], userPubkey: user,
+        };
+        storage.setItem(TEST_STORAGE_KEYS.nip46Session(user), JSON.stringify(session));
+        return session;
+    }
+
+    describe("the public key after a bunker:// login", () => {
+        it("asks again while the signer does not answer, without another connect", async () => {
+            let count = 0;
+            const signer = createSigner({ get_public_key: () => (++count < 3 ? null : user) });
+            const login = service.connect(signer.bunkerUrl(RELAY));
+            await vi.advanceTimersByTimeAsync(11_900);
+            expect(countOf("get_public_key@relay")).toBe(2);
+            await vi.advanceTimersByTimeAsync(200);
+            await expect(login).resolves.toBe(user);
+            expect(countOf("connect@relay")).toBe(1);
+            await vi.advanceTimersByTimeAsync(60_000);
+            expect(countOf("get_public_key@relay")).toBe(3);
+        });
+
+        it("takes the answer to an earlier request", async () => {
+            const slow = () => new Promise<string>((resolve) => { setTimeout(() => resolve(user), 8_000); });
+            const login = service.connect(createSigner({ get_public_key: slow }).bunkerUrl(RELAY));
+            await vi.advanceTimersByTimeAsync(8_100);
+            await expect(login).resolves.toBe(user);
+        });
+
+        it("gives up after 40 seconds", async () => {
+            const login = service.connect(createSigner({ get_public_key: null }).bunkerUrl(RELAY));
+            const ended = vi.fn();
+            void login.catch(ended);
+            await vi.advanceTimersByTimeAsync(39_900);
+            expect(ended).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(200);
+            expect(ended).toHaveBeenCalledWith(expect.objectContaining({ code: "timeout" }));
+            const count = asked.length;
+            await vi.advanceTimersByTimeAsync(20_000);
+            expect(asked).toHaveLength(count);
+            expect(openPools()).toHaveLength(0);
+        });
+
+        it("ends at once when the signer refuses", async () => {
+            const signer = createSigner({ get_public_key: { error: "rejected by the user" } });
+            await expect(service.connect(signer.bunkerUrl(RELAY))).rejects.toBeDefined();
+            expect(countOf("get_public_key@relay")).toBe(1);
+            expect(openPools()).toHaveLength(0);
+        });
+    });
+
+    describe("an auth_url after the login", () => {
+        it("ends its own request with auth_challenge after a while, and no other", async () => {
+            const decrypted = createDeferred<string>();
+            await login(createSigner({
+                nip44_encrypt: { result: "auth_url", error: AUTH_URL },
+                nip44_decrypt: decrypted.promise,
+            }));
+            const { nip44 } = service.getSigner()!;
+            const waiting = vi.fn();
+            const other = nip44.decrypt(PEER, "x");
+            void nip44.encrypt(PEER, "x").catch(waiting);
+
+            await vi.advanceTimersByTimeAsync(59_000);
+            expect(waiting).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(2_000);
+            expect(waiting).toHaveBeenCalledWith(expect.objectContaining({ code: "auth_challenge" }));
+
+            decrypted.resolve("plain");
+            await flush();
+            await expect(other).resolves.toBe("plain");
+            expect(service.isConnected()).toBe(true);
+            const logged = JSON.stringify([logger.debug, logger.warn, logger.error].map(({ mock }) => mock.calls));
+            expect(logged).not.toContain("signer.example");
+        });
+
+        it("still takes the answer when the user approves in time", async () => {
+            const approved = createDeferred<string>();
+            await login(createSigner({ nip44_encrypt: [{ result: "auth_url", error: AUTH_URL }, approved.promise] }));
+            const encrypted = service.getSigner()!.nip44.encrypt(PEER, "x");
+            await vi.advanceTimersByTimeAsync(50_000);
+            approved.resolve("sealed");
+            await flush();
+            await expect(encrypted).resolves.toBe("sealed");
+        });
+    });
+
+    describe("the relays of the remote signer", () => {
+        const move = { switch_relays: JSON.stringify([FINAL_RELAY]) };
+
+        it("moves a bunker:// login there without holding it up", async () => {
+            const relays = createDeferred<string>();
+            await login(createSigner({ switch_relays: relays.promise }));
+            const signer = service.getSigner()!;
+            expect(savedRelays()).toEqual([RELAY]);
+
+            relays.resolve(JSON.stringify([FINAL_RELAY]));
+            await vi.waitFor(() => expect(savedRelays()).toEqual([FINAL_RELAY]));
+            await vi.waitFor(() => expect(openPools()).toHaveLength(1));
+            expect(service.getSigner()).not.toBe(signer);
+            // Whoever took the signer before the move can go on with it.
+            void signer.nip44.encrypt(PEER, "x").catch(() => {});
+            await flush();
+            expect(asked.at(-1)).toBe("nip44_encrypt@final");
+        });
+
+        it("lets an open request finish where it was made", async () => {
+            const relays = createDeferred<string>();
+            const approved = createDeferred<string>();
+            await login(createSigner({ switch_relays: relays.promise, nip44_encrypt: approved.promise }));
+            const encrypted = service.getSigner()!.nip44.encrypt(PEER, "x");
+            relays.resolve(JSON.stringify([FINAL_RELAY]));
+            await vi.waitFor(() => expect(savedRelays()).toEqual([FINAL_RELAY]));
+            await vi.advanceTimersByTimeAsync(90_000);
+            expect(openPools()).toHaveLength(2);
+            approved.resolve("sealed");
+            await flush();
+            await expect(encrypted).resolves.toBe("sealed");
+            await vi.waitFor(() => expect(openPools()).toHaveLength(1));
+        });
+
+        it.each<[string, Record<string, Answer | (() => Answer)>]>([
+            ["has none to propose", { switch_relays: "null" }],
+            ["names the same", { switch_relays: JSON.stringify([RELAY]) }],
+            ["does not know the method", { switch_relays: { error: "unknown method" } }],
+            ["fails", { switch_relays: { error: "internal error" } }],
+            ["does not answer", { switch_relays: null }],
+            ["answers nonsense", { switch_relays: "[" }],
+            ["names none that can be used", { switch_relays: '["https://a.example/"]' }],
+            ["is not reached there", { ...move, [`get_public_key@${FINAL_RELAY}`]: null }],
+            ["is another account there", { ...move, [`get_public_key@${FINAL_RELAY}`]: PEER }],
+        ])("stays where it is when the signer %s", async (_name, answers) => {
+            await login(createSigner(answers));
+            const signer = service.getSigner();
+            const [pool] = openPools();
+            await vi.advanceTimersByTimeAsync(15_000);
+            expect(countOf("switch_relays@relay")).toBe(1);
+            expect(savedRelays()).toEqual([RELAY]);
+            expect(service.getSigner()).toBe(signer);
+            expect(openPools()).toEqual([pool]);
+        });
+
+        it("asks once after a restore, not on every reconnect", async () => {
+            const session = save(createSigner(move));
+            await service.restoreSessionInBackground(session, { storage, pubkeyHex: user });
+            await expect(service.getSignerForSession(user)).resolves.not.toBeNull();
+            await vi.waitFor(() => expect(savedRelays()).toEqual([FINAL_RELAY]));
+            await service.ensureConnection();
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect(asked.filter((entry) => entry.startsWith("switch_relays"))).toEqual(["switch_relays@relay"]);
+            expect(openPools()).toHaveLength(1);
+        });
+
+        it("does not come back after a disconnect", async () => {
+            const live = createDeferred<string>();
+            await login(createSigner({ ...move, [`get_public_key@${FINAL_RELAY}`]: live.promise }));
+            await vi.waitFor(() => expect(countOf("get_public_key@final")).toBe(1));
+            service.clearSavedSession(storage, user);
+            await service.disconnect();
+            live.resolve(user);
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect(service.isConnected()).toBe(false);
+            expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(user))).toBeNull();
+            expect(openPools()).toHaveLength(0);
+        });
+    });
+
+    describe("logout", () => {
+        it("removes the saved session at once and then tells the signer", async () => {
+            await login(createSigner({ logout: "ack" }));
+            service.logoutSavedSession(storage, user);
+            void service.disconnect();
+            expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(user))).toBeNull();
+            expect(service.isConnected()).toBe(false);
+            await vi.waitFor(() => expect(countOf("logout@relay")).toBe(1));
+            await vi.waitFor(() => expect(openPools()).toHaveLength(0));
+        });
+
+        it("tells the signer of an account that is not connected, and leaves the one in use alone", async () => {
+            save(createSigner({ logout: "ack" }));
+            const other = user;
+            user = getPublicKey(generateSecretKey());
+            await login(createSigner());
+            const [pool] = openPools();
+            service.logoutSavedSession(storage, other);
+            await vi.waitFor(() => expect(countOf("logout@relay")).toBe(1));
+            await vi.waitFor(() => expect(openPools()).toEqual([pool]));
+            expect(service.getUserPubkey()).toBe(user);
+        });
+
+        it("gives up when the signer does not answer", async () => {
+            save(createSigner({ logout: null }));
+            service.logoutSavedSession(storage, user);
+            await vi.waitFor(() => expect(countOf("logout@relay")).toBe(1));
+            await vi.advanceTimersByTimeAsync(5_100);
+            expect(openPools()).toHaveLength(0);
+            expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(user))).toBeNull();
+        });
+
+        it("gives up quietly when the signer wants an approval for it", async () => {
+            const unhandled = vi.fn();
+            process.on("unhandledRejection", unhandled);
+            save(createSigner({ logout: { result: "auth_url", error: AUTH_URL } }));
+            service.logoutSavedSession(storage, user);
+            await vi.waitFor(() => expect(countOf("logout@relay")).toBe(1));
+            await vi.advanceTimersByTimeAsync(5_100);
+            process.off("unhandledRejection", unhandled);
+            expect(unhandled).not.toHaveBeenCalled();
+            expect(openPools()).toHaveLength(0);
+        });
+
+        it("does nothing without a saved session, nor for one that is cleared for another reason", async () => {
+            createSigner();
+            service.logoutSavedSession(storage, user);
+            save(createSigner());
+            service.clearSavedSession(storage, user);
+            await vi.advanceTimersByTimeAsync(1_000);
+            expect(asked).toEqual([]);
+            expect(openPools()).toHaveLength(0);
+        });
+    });
+});

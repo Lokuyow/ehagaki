@@ -9,6 +9,7 @@ import {
     NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS,
     NIP46_INITIAL_READINESS_RETRY_WINDOW_MS,
     NIP46_INITIAL_RELAY_COLLECTION_WINDOW_MS,
+    NIP46_LOGOUT_TIMEOUT_MS,
     NIP46_NOSTRCONNECT_TIMEOUT_MS,
     NIP46_RETIRED_RUNTIME_TIMEOUT_MS,
     NIP46_SESSION_SAVE_WAIT_MS,
@@ -28,8 +29,10 @@ import {
     NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE,
     type Nip46ClientMetadata,
     createBunkerSigner,
+    createNip46SignerAdapter,
     isValidNip46UserPubkey,
     readLiveNip46UserPubkey,
+    readNip46UserPubkeyAfterConnect,
     readSessionLiveNip46UserPubkey,
     createNostrConnectBunkerSigner,
     closeNostrConnectTemporarySigner,
@@ -37,7 +40,7 @@ import {
     isNostrConnectPublicKeyTimeoutError,
 } from './identity';
 import type { Nip46RelayPool } from './relayPool';
-import { Nip46SignerAdapter } from './signerAdapter';
+import type { Nip46SignerAdapter } from './signerAdapter';
 import { writeNip46Session } from './sessionStorage';
 import type { Nip46ClientKeyProtection } from './clientKeyProtection';
 import type { LoginStorageKeys } from '../storageKeys';
@@ -114,6 +117,8 @@ export class Nip46Runtime {
      * one, because restoring the same account again yields identical fields.
      */
     private sessionEpoch = 0;
+    /** Whether the remote signer was asked for its relays since the login or restore. */
+    private relaysAsked = false;
 
     constructor(options: Nip46ServiceOptions) {
         this.clientMetadata = options.clientMetadata;
@@ -199,6 +204,20 @@ export class Nip46Runtime {
         return writeNip46Session(storage, this.storageKeys, pubkeyHex, session, this.clientKeyProtection, this.logger);
     }
 
+    /** Brings the saved session up to date, if this one is saved. */
+    private updateSavedSession(session: Nip46SessionData): void {
+        const binding = this.persistenceBinding;
+        if (!binding) return;
+        try {
+            void this.writeSessionSnapshot(binding.storage, binding.pubkeyHex, session);
+        } catch {
+            // It stays as it was; the connection is good without it.
+            this.logger.warn('[NIP-46] session update failed', {
+                reason: 'unexpected' satisfies Nip46LogFailureReason,
+            });
+        }
+    }
+
     private async closeRuntimeResources(): Promise<void> {
         const runtime = this.snapshotRuntime();
         this.detachRuntimeIfCurrent(runtime);
@@ -219,6 +238,7 @@ export class Nip46Runtime {
     ): Promise<void> {
         // What still ran was for the session that ends here.
         this.operationPromise = null;
+        this.relaysAsked = false;
         const savedFor = this.persistenceBinding?.pubkeyHex;
         if (savedFor !== undefined && savedFor !== session.userPubkey) this.persistenceBinding = null;
         const closing = this.closeRuntimeResources();
@@ -298,15 +318,24 @@ export class Nip46Runtime {
         snapshot.pool?.destroy();
     }
 
-    private async retireRuntimeSnapshot(snapshot: Nip46RuntimeSnapshot): Promise<void> {
-        if (!snapshot.signerAdapter?.hasPendingRequests) {
+    /**
+     * Closes a replaced connection once its open requests are answered. One
+     * that was replaced because it may be dead waits for a while only. With a
+     * `successor`, it was good, and new requests go there.
+     */
+    private async retireRuntimeSnapshot(
+        snapshot: Nip46RuntimeSnapshot,
+        successor?: Nip46SignerAdapter,
+    ): Promise<void> {
+        const { signerAdapter } = snapshot;
+        const drained = successor ? signerAdapter?.handOver(successor) : signerAdapter?.retire();
+        if (!signerAdapter?.hasPendingRequests) {
             await this.closeRuntimeSnapshot(snapshot);
             return;
         }
 
-        const drained = snapshot.signerAdapter.retire();
         let closing: Promise<void> | null = null;
-        let timer: ReturnType<typeof setTimeout>;
+        let timer: ReturnType<typeof setTimeout> | undefined;
         const close = (): Promise<void> => {
             if (!closing) {
                 clearTimeout(timer);
@@ -316,12 +345,14 @@ export class Nip46Runtime {
             return closing;
         };
         this.retiredRuntimeClosers.add(close);
-        timer = setTimeout(() => {
-            void close().catch(() => {
-                this.logger.warn('[NIP-46] retired runtime cleanup failed');
-            });
-        }, NIP46_RETIRED_RUNTIME_TIMEOUT_MS);
-        void drained.then(close).catch(() => {
+        if (!successor) {
+            timer = setTimeout(() => {
+                void close().catch(() => {
+                    this.logger.warn('[NIP-46] retired runtime cleanup failed');
+                });
+            }, NIP46_RETIRED_RUNTIME_TIMEOUT_MS);
+        }
+        void drained?.then(close).catch(() => {
             this.logger.warn('[NIP-46] retired runtime cleanup failed');
         });
     }
@@ -418,7 +449,7 @@ export class Nip46Runtime {
                 secret: null,
             }, pool);
             candidateBunkerSigner = bunkerSigner;
-            const candidateSignerAdapter = new Nip46SignerAdapter(
+            const candidateSignerAdapter = createNip46SignerAdapter(
                 candidateBunkerSigner,
                 session.userPubkey,
                 this.logger,
@@ -453,20 +484,7 @@ export class Nip46Runtime {
                 return await failCandidate();
             }
 
-            if (binding) {
-                try {
-                    void this.writeSessionSnapshot(
-                        binding.storage,
-                        binding.pubkeyHex,
-                        nextSession,
-                    );
-                } catch {
-                    // The saved session stays as it was; the connection is good without it.
-                    this.logger.warn('[NIP-46] rebuildConnection: session write failed', {
-                        reason: 'unexpected' satisfies Nip46LogFailureReason,
-                    });
-                }
-            }
+            this.updateSavedSession(nextSession);
 
             this.adoptRuntime({
                 pool: candidatePool,
@@ -477,6 +495,7 @@ export class Nip46Runtime {
             }, nextSession);
             candidatePool = null;
             candidateBunkerSigner = null;
+            this.askForRelays();
             await this.retireRuntimeSnapshot(runtime);
             logNip46PhaseDuration(this.logger, 'rebuild', startedAt, 'success');
             this.logger.debug('[NIP-46] rebuildConnection: pool + BunkerSigner rebuilt');
@@ -494,6 +513,81 @@ export class Nip46Runtime {
                 this.notifyIdentityMismatch(session.userPubkey);
             }
             return false;
+        }
+    }
+
+    /**
+     * NIP-46 leaves the relays to the remote signer, and has the client ask for
+     * them when it connects. A nostrconnect login does so before it is done,
+     * since its first relays are the client's. Any other connection works
+     * already, so this happens beside it, once for each login or restore:
+     * nothing waits for it, and nothing fails by it.
+     */
+    private askForRelays(): void {
+        if (this.relaysAsked) return;
+        this.relaysAsked = true;
+        void this.moveToSignerRelays().catch(() => {
+            this.logger.debug('[NIP-46] the relays stay as they are');
+        });
+    }
+
+    /** Moves the session to the relays its remote signer names, once the signer has answered there. */
+    private async moveToSignerRelays(): Promise<void> {
+        const runtime = this.snapshotRuntime();
+        const session = this.currentSession;
+        const epoch = this.sessionEpoch;
+        if (!runtime.bunkerSigner || !session) return;
+
+        const { kind, finalRelays, sessionRelayResolution } = await resolveNostrConnectRelayResolution(
+            this.logger,
+            runtime.bunkerSigner,
+            session.relays,
+        );
+        const isSame = finalRelays.length === session.relays.length
+            && finalRelays.every((relay) => session.relays.includes(relay));
+        if (kind !== 'signer-negotiated' || isSame || epoch !== this.sessionEpoch) return;
+
+        const { pool } = await createConnectedPoolReadyOnFirstReachable(
+            this.transport,
+            finalRelays,
+            NEGOTIATED_FINAL_RELAY_CONNECTION_LOG_MESSAGES,
+        );
+        let bunkerSigner: BunkerSigner | null = null;
+        let adopted = false;
+        try {
+            if (epoch !== this.sessionEpoch) return;
+            const candidate = createBunkerSigner(hexToBytes(session.clientSecretKeyHex), {
+                pubkey: session.remoteSignerPubkey,
+                relays: finalRelays,
+                secret: null,
+            }, pool);
+            bunkerSigner = candidate.signer;
+            const userPubkey = await readLiveNip46UserPubkey(this.logger, bunkerSigner, candidate.authChallenge);
+            // A reconnect under way decides by itself, and would be dropped by this.
+            if (userPubkey !== session.userPubkey || epoch !== this.sessionEpoch || this.operationPromise) return;
+
+            const signerAdapter = createNip46SignerAdapter(bunkerSigner, userPubkey, this.logger);
+            const nextSession: Nip46SessionData = {
+                ...session,
+                relays: finalRelays,
+                relayResolution: sessionRelayResolution,
+            };
+            this.updateSavedSession(nextSession);
+            this.adoptRuntime({
+                pool,
+                clientSecretKeyHex: session.clientSecretKeyHex,
+                userPubkey,
+                bunkerSigner,
+                signerAdapter,
+            }, nextSession);
+            adopted = true;
+            this.logger.debug('[NIP-46] moved to the relays of the remote signer');
+            await this.retireRuntimeSnapshot(runtime, signerAdapter);
+        } finally {
+            if (!adopted) {
+                await closeNostrConnectTemporarySigner(bunkerSigner);
+                pool.destroy();
+            }
         }
     }
 
@@ -648,7 +742,7 @@ export class Nip46Runtime {
                     connectSucceeded = true;
 
                     try {
-                        resolvedUserPubkey = await readLiveNip46UserPubkey(
+                        resolvedUserPubkey = await readNip46UserPubkeyAfterConnect(
                             this.logger,
                             candidateBunkerSigner,
                             authChallenge,
@@ -701,7 +795,7 @@ export class Nip46Runtime {
                 throw connectError ?? new Nip46Error('user_pubkey_unresolved', NIP46_ERROR_MESSAGES.userPubkeyUnresolved);
             }
 
-            const candidateSignerAdapter = new Nip46SignerAdapter(
+            const candidateSignerAdapter = createNip46SignerAdapter(
                 candidateBunkerSigner,
                 resolvedUserPubkey,
                 this.logger,
@@ -723,6 +817,7 @@ export class Nip46Runtime {
             });
             candidatePool = null;
             candidateBunkerSigner = null;
+            this.askForRelays();
             await closingPreviousRuntime;
             logNip46PhaseDuration(this.logger, 'bunker-connect', startedAt, 'success');
             return resolvedUserPubkey;
@@ -1318,7 +1413,7 @@ export class Nip46Runtime {
                                     clientSecretKeyHex,
                                     userPubkey: resolvedUserPubkey,
                                     bunkerSigner: finalSigner,
-                                    signerAdapter: new Nip46SignerAdapter(
+                                    signerAdapter: createNip46SignerAdapter(
                                         finalSigner,
                                         resolvedUserPubkey,
                                         this.logger,
@@ -1331,6 +1426,7 @@ export class Nip46Runtime {
                                     relayResolution:
                                         relayResolution.sessionRelayResolution,
                                 });
+                                this.relaysAsked = true;
                                 await closingPreviousRuntime;
                                 // The adopted signer is owned by the service now; keep it out of cleanup.
                                 if (finalSigner === fallbackSigner) {
@@ -1461,7 +1557,7 @@ export class Nip46Runtime {
                 throw new Nip46Error('identity_mismatch', NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE);
             }
 
-            const candidateSignerAdapter = new Nip46SignerAdapter(
+            const candidateSignerAdapter = createNip46SignerAdapter(
                 candidateBunkerSigner,
                 sessionSnapshot.userPubkey,
                 this.logger,
@@ -1480,6 +1576,7 @@ export class Nip46Runtime {
             }, nextSession);
             candidatePool = null;
             candidateBunkerSigner = null;
+            this.askForRelays();
             await closingPreviousRuntime;
 
             logNip46PhaseDuration(this.logger, 'reconnect', startedAt, 'success');
@@ -1523,6 +1620,7 @@ export class Nip46Runtime {
         this.sessionEpoch += 1;
         const closingPreviousRuntime = this.closeRuntimeResources();
         this.setCurrentSession({ ...session, relays });
+        this.relaysAsked = false;
         this.persistenceBinding = persistence ? { ...persistence } : null;
 
         void this.runOperation(() => this.rebuildConnection()).catch(() => {
@@ -1540,6 +1638,33 @@ export class Nip46Runtime {
         this.setCurrentSession(null);
         this.persistenceBinding = null;
         await this.closeRuntimeResources();
+    }
+
+    /**
+     * Tells the remote signer that the session is over (NIP-46 `logout`), over
+     * a connection of its own: the session's is closed at once, and may be
+     * dead. It is a hint only, so a failure is not reported, and nothing waits
+     * for it. It never rejects.
+     */
+    async sendLogout(session: Nip46SessionData): Promise<void> {
+        let pool: Nip46RelayPool | null = null;
+        let bunkerSigner: BunkerSigner | null = null;
+        try {
+            const relays = sanitizeNip46NostrConnectRelays(session.relays);
+            ({ pool } = await createConnectedPoolReadyOnFirstReachable(this.transport, relays));
+            bunkerSigner = createBunkerSigner(hexToBytes(session.clientSecretKeyHex), {
+                pubkey: session.remoteSignerPubkey,
+                relays,
+                secret: null,
+            }, pool).signer;
+            await withTimeout(bunkerSigner.sendRequest('logout', []), NIP46_LOGOUT_TIMEOUT_MS, 'Timed out waiting for logout response');
+            this.logger.debug('[NIP-46] logout answered');
+        } catch {
+            this.logger.debug('[NIP-46] logout not answered');
+        } finally {
+            await closeNostrConnectTemporarySigner(bunkerSigner);
+            pool?.destroy();
+        }
     }
 
     isConnected(): boolean {

@@ -10,7 +10,7 @@ import {
 } from 'keytten-core/nip46/constants';
 import { normalizeSupportedNip46FinalRelay, sanitizeNip46NostrConnectRelays } from 'keytten-core/nip46/relayUrls';
 import { NIP46_DEFAULT_PERMISSIONS } from '../src/nip46/permissions';
-import { Nip46RelayPool, NIP46_RELAY_RETRY_MS } from '../src/nip46/relayPool';
+import { NIP46_RELAY_RETRY_MS } from '../src/nip46/relayPool';
 import { Nip46Error } from 'keytten-core/nip46ErrorMessages';
 import { createDeviceBoundClientKeyProtection } from 'keytten-core/nip46/clientKeyProtection';
 import { DECOMMISSIONED_RELAYS } from 'keytten-core/relayUrl';
@@ -888,7 +888,7 @@ describe('Nip46Service', () => {
                     secret: null,
                 },
                 expect.objectContaining({
-                    pool: expect.any(Nip46RelayPool),
+                    pool: { subscribe: expect.any(Function), publish: expect.any(Function) },
                 }),
             );
             expect(mockPool.destroy).not.toHaveBeenCalled();
@@ -3051,8 +3051,8 @@ describe('Nip46Service', () => {
             expect(service.isConnected()).toBe(true);
             expect(BunkerSigner.fromBunker).toHaveBeenCalled();
             // 復元は get_public_key の1往復だけで live identity を検証し、
-            // connect や追加の接続確認は送らない。
-            expect(mockSigner.sendRequest.mock.calls).toEqual([['get_public_key', []]]);
+            // connect や追加の接続確認は送らない。switch_relays は、復元の完了を待たせずに裏で送る。
+            expect(mockSigner.sendRequest.mock.calls).toEqual([['get_public_key', []], ['switch_relays', []]]);
             expect(mockSigner.getPublicKey).not.toHaveBeenCalled();
             service.saveSession(mockStorage, sessionData.userPubkey);
             expect(JSON.parse(mockStorage.getItem(`test:nip46-session-${TEST_RECONNECT_PUBKEY}`)!)).toEqual(sessionData);
@@ -3071,6 +3071,7 @@ describe('Nip46Service', () => {
                     'relay-connect',
                     'get_public_key',
                     'reconnect',
+                    'switch_relays',
                 ]);
                 for (const [, detail] of timingCalls) {
                     expect(Object.keys(detail).sort()).toEqual([
@@ -3167,6 +3168,7 @@ describe('Nip46Service', () => {
                 ],
                 ['connect', [sessionData.remoteSignerPubkey, '', DEFAULT_PERMS]],
                 ['get_public_key', []],
+                ['switch_relays', []],
             ]);
         });
 
@@ -3362,7 +3364,7 @@ describe('Nip46Service', () => {
             expect(verifiedSigner).not.toBeNull();
             expect(verifiedSigner).toBe(service.getSigner());
             expect(service.isConnected()).toBe(true);
-            expect(signer.sendRequest.mock.calls).toEqual([['get_public_key', []]]);
+            expect(signer.sendRequest.mock.calls).toEqual([['get_public_key', []], ['switch_relays', []]]);
             expect(await Nip46Service.loadSession(mockStorage, TEST_STORAGE_KEYS, session.userPubkey)).toEqual(session);
         });
 
@@ -3470,6 +3472,7 @@ describe('Nip46Service', () => {
             });
             const currentSigner = createMockNostrConnectSigner({
                 getPublicKeyResult: session.userPubkey,
+                sendRequestResult: 'null',
             });
             vi.mocked(BunkerSigner.fromBunker)
                 .mockReturnValueOnce(staleSigner as any)

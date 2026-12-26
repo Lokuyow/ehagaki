@@ -233,6 +233,8 @@ export type Nip46Port = Pick<
     | "setIdentityMismatchHandler"
     | "storageKeys"
 > & {
+    /** As `clearSavedSession`, for an account the user logs out: it also tells the remote signer. */
+    logoutSavedSession?(storage: Storage, pubkeyHex: string): void;
     /** The login is done once this settles, so the session is on record before a reload can come. */
     saveSession(storage: Storage, pubkeyHex?: string): void | Promise<void>;
 };
@@ -589,7 +591,7 @@ export function createLoginSession(options: LoginSessionOptions) {
     // A remote signer that answers for another account ends that NIP-46
     // session, and only while it is still the current one.
     nip46?.setIdentityMismatchHandler((sessionPubkey) => {
-        if (current.isAuthenticated && current.type === "nip46" && current.pubkey === sessionPubkey) logout();
+        if (current.isAuthenticated && current.type === "nip46" && current.pubkey === sessionPubkey) logOut(false);
     });
 
     /**
@@ -699,10 +701,11 @@ export function createLoginSession(options: LoginSessionOptions) {
         forgetPasskeyRecord(pubkey);
     }
 
-    /** Removes what this device keeps for the account's login by `method`. */
-    function forgetSaved(method: LoginSessionMethod, pubkey: string): void {
+    /** Removes what this device keeps for the account's login by `method`. `byUser` when the user logs it out. */
+    function forgetSaved(method: LoginSessionMethod, pubkey: string, byUser = false): void {
         try {
             if (method === "nsec") forgetSavedKey(pubkey);
+            else if (method === "nip46" && byUser && nip46?.logoutSavedSession) nip46.logoutSavedSession(storage, pubkey);
             else if (method === "nip46") nip46?.clearSavedSession(storage, pubkey);
             // NIP-07 and Nosskey keep nothing here.
         } catch (error) {
@@ -1272,8 +1275,13 @@ export function createLoginSession(options: LoginSessionOptions) {
      * accounts of the list stay, and none of them takes its place. What
      * another tab saved for the account by a login of its own stays too, as
      * when the key here is in memory only: then only this tab signs out.
+     * A remote signer is told that its session is over.
      */
     function logout(): void {
+        logOut(true);
+    }
+
+    function logOut(byUser: boolean): void {
         beginAttempt();
         switchPending = null;
         const saved = readRecord();
@@ -1285,7 +1293,7 @@ export function createLoginSession(options: LoginSessionOptions) {
             && ((current.isAuthenticated && !currentKept)
                 || (!!pubkey && !!method && changeElsewhere({ method, pubkey }) === "replaced"));
         if (pubkey && method && !isOthers) {
-            forgetSaved(method, pubkey);
+            forgetSaved(method, pubkey, byUser);
             takeOffList(pubkey);
         }
         endSession(method, isOthers);
@@ -1308,7 +1316,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         // A switch to it must not bring it back.
         beginAttempt();
         switchPending = null;
-        forgetSaved(account.method, pubkey);
+        forgetSaved(account.method, pubkey, true);
         takeOffList(pubkey);
         notifyAccounts();
     }

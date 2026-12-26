@@ -119,6 +119,7 @@ function fakeNip46(users: User[]) {
         loadSavedSession: vi.fn(async (storage: Storage, pubkey: string) =>
             JSON.parse(storage.getItem(TEST_STORAGE_KEYS.nip46Session(pubkey)) ?? "null") as { userPubkey: string } | null),
         clearSavedSession: vi.fn((storage: Storage, pubkey: string) => storage.removeItem(TEST_STORAGE_KEYS.nip46Session(pubkey))),
+        logoutSavedSession: vi.fn((storage: Storage, pubkey: string) => storage.removeItem(TEST_STORAGE_KEYS.nip46Session(pubkey))),
         restoreSessionInBackground: vi.fn(async (session: { userPubkey: string }) => {
             live = find(session.userPubkey);
             return session.userPubkey;
@@ -460,6 +461,35 @@ describe("createLoginSession with several accounts", () => {
         expect(session.accounts.value).toEqual([kept("nip46", first.pubkey)]);
         expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(first.pubkey))).not.toBeNull();
         await expect(signedBy(session)).resolves.toBe(first.pubkey);
+    });
+
+    it("tells the remote signer of a logout by the user, and of nothing else", async () => {
+        const { tab } = browser();
+        const [first, second, third] = [account(), account(), account()];
+        const nip46 = fakeNip46([first, second, third]);
+        const { logoutSavedSession } = nip46.calls;
+        const session = create(tab(), { nip46: nip46.port });
+        for (const { pubkey } of [first, second, third]) await session.loginWithBunker(`bunker://${pubkey}`);
+        await session.switchAccount(first.pubkey);
+        await create(tab(), { nip46: nip46.port }).restore();
+        // Another method takes the account over, here and in another tab.
+        await session.loginWithNsec(first.nsec, "plain");
+        await session.loginWithBunker(`bunker://${first.pubkey}`);
+        await create(tab()).loginWithNsec(first.nsec, "plain");
+        expect(session.session.value.isAuthenticated).toBe(false);
+        // The remote signer has another account now.
+        await session.switchAccount(third.pubkey);
+        const [onMismatch] = nip46.calls.setIdentityMismatchHandler.mock.calls[0] as [(pubkey: string) => void];
+        onMismatch(third.pubkey);
+        expect(session.session.value.isAuthenticated).toBe(false);
+        expect(logoutSavedSession).not.toHaveBeenCalled();
+
+        await session.loginWithBunker(`bunker://${third.pubkey}`);
+        session.removeAccount(second.pubkey);
+        expect(logoutSavedSession.mock.calls.map(([, pubkey]) => pubkey)).toEqual([second.pubkey]);
+        session.logout();
+        expect(logoutSavedSession.mock.calls.map(([, pubkey]) => pubkey)).toEqual([second.pubkey, third.pubkey]);
+        expect(session.accounts.value).toEqual([kept("nsec", first.pubkey)]);
     });
 
     it("keeps a listed account's saved session, and the current one's connection, when a new login of it is given up", async () => {

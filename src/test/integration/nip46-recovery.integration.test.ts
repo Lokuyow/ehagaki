@@ -134,6 +134,8 @@ describe('NIP-46 recovery with in-flight signatures', () => {
             const request: Request = { ...payload, clientPubkey: event.pubkey, transport: transportFor(this) };
             requests.push(request);
             if (request.method === 'connect') respond(request, 'ack');
+            // Its relays stay as they are.
+            if (request.method === 'switch_relays') respond(request, 'null');
             if (request.method === 'get_public_key') {
                 if (holdNextIdentityResponse) holdNextIdentityResponse = false;
                 else respond(request, identityResponse);

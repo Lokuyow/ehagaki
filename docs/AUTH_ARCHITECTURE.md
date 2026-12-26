@@ -84,13 +84,14 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 | ファイル | 内容 |
 | --- | --- |
 | `permissions.ts` | 権限を渡さないときに求める権限（`NIP46_DEFAULT_PERMISSIONS`）、渡された権限の確認（`readNip46Permissions`）、権限がないという応答の判定 |
-| `identity.ts` | `get_public_key` によるユーザー公開鍵の確認、保存済みセッションの `connect` による再確認、クライアントのメタデータの型（`Nip46ClientMetadata`）。`BunkerSigner` は、どの接続でもここの `createBunkerSigner` で作る。nostr-tools は 2.25.3 から、既定では 30 秒で要求をあきらめる。署名の承認には短いので、この上限を外す |
+| `identity.ts` | `get_public_key` によるユーザー公開鍵の確認、保存済みセッションの `connect` による再確認、クライアントのメタデータの型（`Nip46ClientMetadata`）。`BunkerSigner` は、どの接続でもここの `createBunkerSigner` で作る。nostr-tools は 2.25.3 から、既定では 30 秒で要求をあきらめる。署名の承認には短いので、この上限を外す。`bunker://` のログインでは、`connect` のあとの `get_public_key` を 40 秒まで聞き直す（URL の合い言葉は 1 回しか使えないことがあるので、`connect` は送り直さない） |
+| `requestWatch.ts` | どの要求が `auth_url`（署名アプリのページでの承認）を返されたかを見分ける。nostr-tools は要求を示さずに知らせるため、やりとりをここでも読む |
 | `relayUrls.ts` | セッションで使えるリレー URL の判定と正規化、ローカル（loopback）リレーに届かないときのヒント |
-| `relayTransport.ts` | リレープールへの接続と、`switch_relays` による最終リレーの取り決め |
+| `relayTransport.ts` | リレープールへの接続と、`switch_relays` による最終リレーの取り決め。nostrconnect はログインの中で、`bunker://` のログインと復元は、終わったあとに裏で 1 回だけ聞く（失敗しても今のリレーのまま） |
 | `relayPool.ts` | 1 つの接続が使うリレープール（`Nip46RelayPool`）。nostr-tools の `SimplePool` を包み、返事を待っている間に接続が切れたら、つなぎ直して購読し直す。購読し直すときは `limit: 0` を外し、直近 15 分の返事も受け取る。待っていなければ接続を手放し、次の要求でつなぐ |
 | `sessionStorage.ts` | アカウントごとのセッションの保存、読み込み、削除。`clientKeyProtection` があればクライアント鍵を封をして保存する |
 | `clientKeyProtection.ts` | クライアント鍵の封と開封。この端末だけにある鍵で AES-GCM をかける（[NIP-46 のクライアント鍵](SECRET_KEY_STORAGE.md#nip-46-のクライアント鍵)） |
-| `signerAdapter.ts` | `BunkerSigner` をアプリの署名者の形に合わせ、入れ替え前の接続が送信済みの要求を終えられるようにする |
+| `signerAdapter.ts` | `BunkerSigner` をアプリの署名者の形に合わせ、入れ替え前の接続が送信済みの要求を終えられるようにする。`auth_url` を返された要求は、署名アプリでの承認を 60 秒待ち、`auth_challenge` で終わらせる（承認ページを開く画面はない） |
 | `logging.ts` | タイムアウトと、フェーズごとの所要時間のログ（鍵や要求の本文は出さない） |
 | `constants.ts`, `types.ts` | 入口と `Nip46Runtime` が共有するタイムアウトの値、nostrconnect の既定のリレー（`NIP46_DEFAULT_NOSTRCONNECT_RELAYS`）と型（保存するセッションの型 `Nip46SessionData` を含む。起動時に読み込んでもプロトコルの処理を引き込まない） |
 
@@ -197,7 +198,7 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 - **受け持たないこと**：アカウントのデータの削除、旧形式からの移行、parentClient、npub、画面。eHagaki ではこれらを `AuthService` に残している。
 - **切り替えのとき**：「動いているものの後始末」と「保存した資格情報の消去」を分けている。
   - 後始末はいつも行う：NIP-46 の接続（次も NIP-46 なら、新しい接続がすでに入れ替わっているので切らない）、Nosskey の承認、メモリ上の nsec、解除を待っている鍵。
-  - 保存したもの（保存した鍵とパスキーの記録、NIP-46 の保存したセッション）は、同じアカウントで方式を差し替えたときと、ログアウトのときに消す。別のアカウントへの切り替えでは、`forgetPreviousAccount` を渡したときだけ消す。アカウントが 1 つの最小クライアントは渡し、eHagaki のように戻れるクライアントは渡さない（`appAccountSessionController.ts` と `cleanupReplacedAuthData` の分け方と同じ）。
+  - 保存したもの（保存した鍵とパスキーの記録、NIP-46 の保存したセッション）は、同じアカウントで方式を差し替えたときと、ログアウトのときに消す。利用者がログアウトしたときだけ、消したあとに署名アプリへ `logout` を送る（`Nip46Service.logoutSavedSession`。届かなくてもログアウトは終わっている）。別のアカウントへの切り替えでは、`forgetPreviousAccount` を渡したときだけ消す。アカウントが 1 つの最小クライアントは渡し、eHagaki のように戻れるクライアントは渡さない（`appAccountSessionController.ts` と `cleanupReplacedAuthData` の分け方と同じ）。
 - **世代の管理**：ログイン、復元、ロックの解除、ログアウトのたびに世代を進める。前の世代の結果は捨てて `cancelled` を返し、セッションを上書きしない。新しい世代は、nostrconnect の待ちを取り消し、開いている Nosskey の承認を閉じる。復元が NIP-07 の拡張機能や NIP-46 の復元を待つ間にログインが始まれば、復元は `{ status: "cancelled" }` で終わる。遅れてつながった NIP-46 は、今のセッションのものでなければ切る。解除は、待つ間にログアウトか別のログインがあれば鍵を使わずに終わり、解除の前に始まったログインが遅れて届いても解除したセッションを上書きしない。`cancelNostrConnect` は nostrconnect の試行だけを取り消す。
 
 進め方：

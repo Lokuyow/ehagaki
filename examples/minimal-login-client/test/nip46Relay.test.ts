@@ -225,6 +225,7 @@ describe.each(Object.entries(connections))("NIP-46 while the user is in a signer
         keepsEphemeral = true;
         const client = createClient(new MemoryStorage(), { nip46: newService() });
         await client.loginWithBunker(`bunker://${remotePubkey}?relay=${encodeURIComponent(RELAY)}`);
+        await vi.waitFor(() => expect(methods.at(-1)).toBe("switch_relays"));
 
         approvals = [];
         const waiting = approvals;
@@ -243,6 +244,7 @@ describe.each(Object.entries(connections))("NIP-46 while the user is in a signer
     it("signs on new connections when nothing was open", async () => {
         const client = createClient(new MemoryStorage(), { nip46: newService() });
         await client.loginWithBunker(`bunker://${remotePubkey}?relay=${encodeURIComponent(RELAY)}`);
+        await vi.waitFor(() => expect(methods.at(-1)).toBe("switch_relays"));
         const asked = methods.length;
 
         cut();
