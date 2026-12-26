@@ -38,6 +38,7 @@ Not on npm yet.
 - When a login with a remote signer or a switch of accounts fails or is given up, the connection in use and the saved login stay as they were in more cases.
 - When a key cannot be saved in the newly chosen way, the login fails with `storage` and what was saved before stays.
 - The unlock screen closes when its account is logged out elsewhere.
+- `relay.damus.io` is no longer left out as a closed relay. It now works in `relays` and with signer apps that use it.
 
 ### keytten-core
 
