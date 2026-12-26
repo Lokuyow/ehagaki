@@ -113,3 +113,42 @@ export function expectConsoleCallsNotToContain(
 
 /** Storage keys under a prefix of the tests' own, apart from any client's. */
 export const TEST_STORAGE_KEYS = createLoginStorageKeys("test:");
+
+const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+
+/** The same ncryptsec with another cost byte, re-encoded with a valid checksum (scrypt never runs on it). */
+export function withLogN(ncryptsec: string, logN: number): string {
+    const words = [...ncryptsec.slice('ncryptsec1'.length, -6)].map((char) => BECH32_CHARSET.indexOf(char));
+    const bytes: number[] = [];
+    let accumulator = 0;
+    let bits = 0;
+    for (const word of words) {
+        accumulator = (accumulator << 5) | word;
+        bits += 5;
+        if (bits >= 8) { bits -= 8; bytes.push((accumulator >> bits) & 0xff); }
+        accumulator &= (1 << bits) - 1;
+    }
+    bytes[1] = logN;
+    const data: number[] = [];
+    accumulator = 0;
+    bits = 0;
+    for (const byte of bytes) {
+        accumulator = (accumulator << 8) | byte;
+        bits += 8;
+        while (bits >= 5) { bits -= 5; data.push((accumulator >> bits) & 31); }
+        accumulator &= (1 << bits) - 1;
+    }
+    if (bits > 0) data.push((accumulator << (5 - bits)) & 31);
+    const generators = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+    const polymod = (values: number[]) => values.reduce((checksum, value) => {
+        const top = checksum >> 25;
+        let next = ((checksum & 0x1ffffff) << 5) ^ value;
+        generators.forEach((generator, index) => { if ((top >> index) & 1) next ^= generator; });
+        return next;
+    }, 1);
+    const prefix = [...'ncryptsec'];
+    const expanded = [...prefix.map((c) => c.charCodeAt(0) >> 5), 0, ...prefix.map((c) => c.charCodeAt(0) & 31)];
+    const mod = polymod([...expanded, ...data, 0, 0, 0, 0, 0, 0]) ^ 1;
+    const checksum = Array.from({ length: 6 }, (_, i) => (mod >> (5 * (5 - i))) & 31);
+    return 'ncryptsec1' + [...data, ...checksum].map((word) => BECH32_CHARSET[word]).join('');
+}

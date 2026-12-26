@@ -6,6 +6,8 @@ import { createHost } from "./createHost";
 import type { DialogHandle } from "./dialogTypes";
 import { keepFocus } from "./keepFocus";
 
+export { createKeyExport } from "../keyExport";
+
 export interface AccountHandle extends DialogHandle {
     /** Shows a newer answer about the account, if it is the one shown. */
     showProfile(pubkey: string, found: KeyttenProfile): void;

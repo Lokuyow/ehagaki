@@ -31,7 +31,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 
 | サブパス | 内容 |
 | --- | --- |
-| `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、NIP-07、bunker、nostrconnect、Nosskey、`npub: true` を渡したときだけ、公開鍵で見るだけの `loginWithNpub`）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、進行中のログインだけをやめる `cancelLogin`、画面に戻ったときにリモートサイナーへつなぎ直す `renewConnection`、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
+| `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、ncryptsec（`loginWithNcryptsec`。0.4.0 から。既定では、受け取った ncryptsec をそのまま保存する）、NIP-07、bunker、nostrconnect、Nosskey、`npub: true` を渡したときだけ、公開鍵で見るだけの `loginWithNpub`）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、進行中のログインだけをやめる `cancelLogin`、画面に戻ったときにリモートサイナーへつなぎ直す `renewConnection`、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
 | `loginAccounts` | 複数アカウントの記録 `createStorageLoginAccountRecord`。アカウントの一覧（方式と公開鍵だけで、鍵は持たない）、今のアカウント、タブごとのアカウントを保存する。`createLoginSession` の `record` に渡すと、`accounts`（一覧と変化の通知）、`switchAccount`（切り替え）、`removeAccount`（1 つだけのログアウト）が使える。`createStorageLoginSessionRecord` と同じ `sessionKey` を渡せば、それまでのログインを引き継ぐ。使い方は [複数アカウント](#複数アカウント) |
 | `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す。使わない方式は省略できる。Nosskey の署名者には、今のセッションが始めたときと違うもの（ログアウト、別の方式やアカウント、別の `nosskeySessionGeneration`）になると false になる `isActive` を渡す |
 | `secretKeySigner` | nsec で署名と NIP-44 の暗号化、復号をする既定の署名者 `createSecretKeySigner`（nostr-tools の `finalizeEvent` と `nip44`） |
@@ -46,6 +46,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `passkeyErrorDetail` | パスキーのエラーコードに、失敗した段階を添える書式と、コードと段階への分け方。画面にどう並べるかは使う側が決める（eHagaki は `src/lib/passkeyErrorMessage.ts`） |
 | `logger` | ログの出し先の型 `LoginLogger`（`debug`、`warn`、`error`）。`console` がそのまま当てはまる |
 | `nip49` | NIP-49（ncryptsec）の判定、パラメーターの読み取り、暗号化と復号の `Nip49Codec`。保存した値や貼り付けた値を解くときは `decryptNcryptsec(codec, …)` を使う（形式とコストの上限を scrypt の前に確かめる）。`Nip49Codec.decrypt` は codec を作る側が実装するもの。`createInlineNip49Codec` は同じスレッドで scrypt を動かし、その `decrypt` もコストが上限（`options.maxLogN`。既定は `NIP49_MAX_LOG_N`。`decryptNcryptsec` は自分の上限を渡す）を超える値を拒む。鍵の扱いを表す byte は `NIP49_KEY_SECURITY_BYTE_INSECURE`（平文で表示、貼り付け、保存したことがある鍵）、`_SECURE`（このクライアントのメモリの外で平文になったことがない鍵）、`_UNKNOWN`（わからない）から選ぶ |
+| `secretKeyExport` | 0.4.0 から。保存した秘密鍵を、控えのために暗号化して返す `exportNcryptsec` と、元の nsec を返す `exportNsec`。先に、保存の仕方に応じてパスワード、パスキー、nsec で確かめる（`exportNsec` は、保存していない鍵には使えない）。保存は変えない。結果は本人だけに見せ、保存もログへの記録もしない。ncryptsec はパスワードを当てられれば手元で開け、nsec は知られたらアカウントを取り戻せない |
 | `passkeyUnlock` | パスキー（WebAuthn PRF）で秘密鍵を包んで保存する仕組み。WebAuthn と WebCrypto は `PasskeyUnlockEnvironment` として渡す |
 | `passkeyUnlockStorage` | アカウントのパスキーの記録の読み書きと削除。書いたあと、消したあとに読み直して確かめ、消したときはパスキーの管理側に `forget` で知らせる。保存した鍵とパスキーの記録から、鍵の保存のしかた（平文、暗号化、パスキーだけ、保存しない）を決める `readSecretKeyStorageMode` と、解除に使う値も返す `readSavedSecretKey` |
 | `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す。ncryptsec は `saveEncryptedToStorage` で保存する（メモリ上の鍵は変えない） |

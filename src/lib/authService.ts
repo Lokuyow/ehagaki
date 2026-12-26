@@ -28,10 +28,12 @@ import {
 import type { PasskeyUnlockErrorCode, PasskeyUnlockRecord } from 'keytten-core/passkeyUnlock';
 import {
     readPasskeyUnlockRecord,
+    readSavedSecretKey,
     readSecretKeyStorageMode,
     removePasskeyUnlockRecord,
     writePasskeyUnlockRecord,
 } from 'keytten-core/passkeyUnlockStorage';
+import { exportNcryptsec } from 'keytten-core/secretKeyExport';
 import { withPasskeyErrorDetail } from 'keytten-core/passkeyErrorDetail';
 import { AUTH_SUPERSEDED_ERROR } from './constants';
 import type { PublicKeyData, StoredAccount } from './types';
@@ -66,6 +68,15 @@ const NIP49_AUTH_ERRORS: Record<Nip49ErrorCode, string> = {
     'invalid-ncryptsec': 'invalid_ncryptsec',
     'cost-too-high': 'ncryptsec_cost_too_high',
     'codec-failed': 'nip49_failed',
+};
+
+/** The codes of `keytten-core/secretKeyExport` that have another name here. */
+const NCRYPTSEC_EXPORT_ERRORS: Record<string, string | undefined> = {
+    ...NIP49_AUTH_ERRORS,
+    storage: 'credential_read_failed',
+    nip49_unsupported: 'nip49_unavailable',
+    nsec_required: 'secret_key_required',
+    invalid_nsec: 'invalid_secret',
 };
 
 /** Creating a passkey fails for its own reasons, told apart from unlocking. */
@@ -486,32 +497,22 @@ export class AuthService {
             if (!secretKey) return { success: false, error: 'secret_key_unavailable' };
 
             const stored = keyManager.readStoredKey(pubkeyHex);
-            if (stored.status === 'error') return { success: false, error: 'credential_read_failed' };
-            const current = this.storedKeyStorageMode(pubkeyHex, stored);
-
-            let keySecurityByte: Nip49KeySecurityByte = NIP49_KEY_SECURITY_BYTE_INSECURE;
-            if (stored.status === 'encrypted') {
-                const confirmed = await this.decryptForAccount(
-                    pubkeyHex,
-                    stored.ncryptsec,
-                    options.currentPassword ?? '',
-                );
-                if (!confirmed.ok) return { success: false, error: confirmed.error };
-                if (!options.password) return { success: true, ncryptsec: stored.ncryptsec };
-                const previous = readNcryptsecParams(stored.ncryptsec)?.keySecurityByte;
-                if (isKeySecurityByte(previous)) keySecurityByte = previous;
-            } else if (current === 'passkey') {
-                const confirmed = await this.confirmWithPasskey(pubkeyHex);
-                if (confirmed) return { success: false, error: confirmed };
-            } else if (current === 'none') {
-                const confirmed = this.confirmWithSecretKey(pubkeyHex, options.secretKey);
-                if (confirmed) return { success: false, error: confirmed };
-            }
-
-            const encrypted = await this.encryptSecretKey(secretKey, options.password, keySecurityByte);
-            return encrypted.ok
-                ? { success: true, ncryptsec: encrypted.ncryptsec }
-                : { success: false, error: encrypted.error };
+            const saved = readSavedSecretKey(this.runtime.localStorage, this.runtime.storageKeys, pubkeyHex, stored);
+            const exported = await exportNcryptsec(
+                {
+                    pubkey: pubkeyHex,
+                    saved: saved.mode === 'plain' ? { mode: 'plain', secretKey } : saved,
+                    nip49Codec: this.runtime.nip49Codec,
+                    passkeyUnlock: this.runtime.passkeyUnlock,
+                },
+                { password: options.password, currentPassword: options.currentPassword, nsec: options.secretKey },
+            );
+            return exported.ok
+                ? { success: true, ncryptsec: exported.ncryptsec }
+                : {
+                    success: false,
+                    error: withPasskeyErrorDetail(NCRYPTSEC_EXPORT_ERRORS[exported.error] ?? exported.error, exported.detail),
+                };
         } catch {
             this.runtime.console.error('ncryptsec の書き出し中にエラー', {
                 stage: 'export-ncryptsec',

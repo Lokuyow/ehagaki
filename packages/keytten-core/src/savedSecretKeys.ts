@@ -33,6 +33,8 @@ export interface SecretKeyToSave {
     nsec: string;
     secretKey: Uint8Array;
     pubkey: string;
+    /** The key as the user already has it encrypted. It is saved as it is then, not encrypted again. */
+    ncryptsec?: string;
 }
 
 /**
@@ -82,21 +84,24 @@ export class SavedSecretKeys {
     }
 
     private async saveEncrypted(
-        { secretKey, pubkey }: SecretKeyToSave,
+        key: SecretKeyToSave,
         password: string,
         isCurrent: () => boolean,
     ): Promise<string | null> {
         const { keyStorage, nip49Codec } = this.options;
+        const { pubkey } = key;
         if (!nip49Codec) return "nip49_unsupported";
-        if (!isNip49PasswordLongEnough(password)) return "password_too_short";
-        let ncryptsec: string;
-        try {
-            ncryptsec = await nip49Codec.encrypt(secretKey, password, {
-                logN: NIP49_ENCRYPT_LOG_N,
-                keySecurityByte: NIP49_KEY_SECURITY_BYTE_INSECURE,
-            });
-        } catch (error) {
-            return isCurrent() ? (error instanceof Nip49Error ? error.code : "codec-failed") : "cancelled";
+        let ncryptsec = key.ncryptsec;
+        if (ncryptsec === undefined) {
+            if (!isNip49PasswordLongEnough(password)) return "password_too_short";
+            try {
+                ncryptsec = await nip49Codec.encrypt(key.secretKey, password, {
+                    logN: NIP49_ENCRYPT_LOG_N,
+                    keySecurityByte: NIP49_KEY_SECURITY_BYTE_INSECURE,
+                });
+            } catch (error) {
+                return isCurrent() ? (error instanceof Nip49Error ? error.code : "codec-failed") : "cancelled";
+            }
         }
         if (!isCurrent()) return "cancelled";
         const before = keyStorage.readStoredKey(pubkey);

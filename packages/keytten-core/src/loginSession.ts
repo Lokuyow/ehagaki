@@ -1,4 +1,5 @@
-import { decode, nsecEncode } from "nostr-tools/nip19";
+import { nsecEncode } from "nostr-tools/nip19";
+import { decodeNsec } from "./decodeNsec";
 import { derivePublicKeyFromNsec, derivePublicKeyHex, isValidNsec } from "./keys";
 import { KeyStorage } from "./keyStorage";
 import { LoginSessionStore } from "./loginSessionStore";
@@ -21,7 +22,7 @@ import type { PasskeyUnlockRecord } from "./passkeyUnlock";
 import { removePasskeyUnlockRecord } from "./passkeyUnlockStorage";
 import { readNpub } from "./readNpub";
 import { asSavedLogin, type LoginSessionMethod, type SavedLoginSession } from "./savedLogin";
-import { SavedSecretKeys } from "./savedSecretKeys";
+import { SavedSecretKeys, type SecretKeyToSave } from "./savedSecretKeys";
 import { createSecretKeySigner } from "./secretKeySigner";
 import type { SessionAuthSnapshot } from "./session";
 import { isSameAuthSession } from "./sessionLiveness";
@@ -90,18 +91,6 @@ export function createStorageLoginSessionRecord(storage: Storage, key: string): 
 function failure(thrown: unknown, fallback: string): { error: string; cause: unknown } {
     const known = thrown instanceof NosskeyError || thrown instanceof Nip46Error;
     return { error: known ? thrown.code : fallback, cause: thrown };
-}
-
-/** The nsec's key bytes, or null for a malformed nsec or a bad checksum. */
-function decodeNsec(nsec: string): Uint8Array | null {
-    if (!isValidNsec(nsec)) return null;
-    try {
-        const decoded = decode(nsec);
-        return decoded.type === "nsec" ? decoded.data : null;
-    } catch {
-        // isValidNsec checks the form only; nip19 also checks the bech32 checksum.
-        return null;
-    }
 }
 
 type PendingUnlock =
@@ -328,15 +317,62 @@ export function createLoginSession(options: LoginSessionOptions) {
         const nsec = input.trim();
         const secretKey = decodeNsec(nsec);
         if (!secretKey) return { ok: false, error: "invalid_nsec" };
-        const pubkey = derivePublicKeyHex(secretKey);
+        return saveAndSignIn({ nsec, secretKey, pubkey: derivePublicKeyHex(secretKey) }, mode, password, isCurrent);
+    }
+
+    /**
+     * Signs in with an ncryptsec (NIP-49) and its password. With `encrypted`,
+     * the ncryptsec is saved as it is, so its password also unlocks it after a
+     * reload; the other modes keep the key as `loginWithNsec` does. An
+     * ncryptsec that is malformed or too costly to open here is refused before
+     * its password is tried. Opening one takes a moment, so with `passkey` the
+     * browser may refuse the prompt on a slow device.
+     */
+    async function loginWithNcryptsec(
+        input: string,
+        password: string,
+        mode: SecretKeyStorageMode = "encrypted",
+    ): Promise<LoginResult> {
+        if (!secretKeys) return { ok: false, error: "nsec_unsupported" };
+        const codec = nsecOptions?.nip49Codec;
+        if (!codec) return { ok: false, error: "nip49_unsupported" };
+        const attemptId = beginAttempt();
+        const isCurrent = () => attemptId === attempt;
+        const ncryptsec = input.trim();
+        let secretKey: Uint8Array;
         try {
-            const error = await secretKeys.save({ nsec, secretKey, pubkey }, mode, password, isCurrent);
+            secretKey = await decryptNcryptsec(codec, ncryptsec, password);
+        } catch (error) {
+            return isCurrent() ? { ok: false, error: error instanceof Nip49Error ? error.code : "codec-failed" } : CANCELLED;
+        }
+        let pubkey: string | null = null;
+        try {
+            if (isCurrent()) pubkey = derivePublicKeyHex(secretKey);
+        } catch {
+            // What was encrypted is no key, as 32 zeros. What was thrown may name it.
+            return { ok: false, error: "invalid-ncryptsec" };
+        } finally {
+            if (pubkey === null) secretKey.fill(0);
+        }
+        if (pubkey === null) return CANCELLED;
+        return saveAndSignIn({ nsec: nsecEncode(secretKey), secretKey, pubkey, ncryptsec }, mode, password, isCurrent);
+    }
+
+    /** Wipes the key's bytes when it is done. */
+    async function saveAndSignIn(
+        key: SecretKeyToSave,
+        mode: SecretKeyStorageMode,
+        password: string,
+        isCurrent: () => boolean,
+    ): Promise<LoginResult> {
+        try {
+            const error = await secretKeys!.save(key, mode, password, isCurrent);
             if (error) return { ok: false, error };
         } finally {
-            secretKey.fill(0);
+            key.secretKey.fill(0);
         }
         if (!isCurrent()) return CANCELLED;
-        return finishNsecLogin(nsec, pubkey, mode === "none" ? false : undefined);
+        return finishNsecLogin(key.nsec, key.pubkey, mode === "none" ? false : undefined);
     }
 
     async function loginWithNip07(): Promise<LoginResult> {
@@ -881,6 +917,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         /** For `NostrAuthService`, `createNip42Authenticator` and `resolveSessionSigner`. */
         authContext,
         loginWithNsec,
+        loginWithNcryptsec,
         loginWithNip07,
         loginWithBunker,
         startNostrConnect,

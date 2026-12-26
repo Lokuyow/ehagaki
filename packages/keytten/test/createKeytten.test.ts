@@ -1,5 +1,6 @@
 import { derivePublicKeyFromNsec } from "keytten-core/keys";
 import type { LoginResult } from "keytten-core/loginSession";
+import { createInlineNip49Codec } from "keytten-core/nip49";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip44, verifyEvent, type EventTemplate } from "nostr-tools";
 import { npubEncode, nsecEncode } from "nostr-tools/nip19";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -155,6 +156,37 @@ describe("createKeytten", () => {
         await expect(keytten.signEvent(NOTE)).rejects.toThrow("not_logged_in");
     });
 
+    it("logs in with an ncryptsec, adds another one, and unlocks with its password", async () => {
+        const [first, second] = [account(), account()];
+        const codec = createInlineNip49Codec();
+        const ncryptsecs = await Promise.all([first, second].map(({ key }) => codec.encrypt(key, PASSWORD, { logN: 4, keySecurityByte: 0x02 })));
+        const keytten = create();
+        let opened = keytten.open();
+        (await find("[data-method=nsec]")).click();
+        await type("input[name=nsec]", ncryptsecs[0]!);
+        await type("input[name=password]", "wrong password");
+        (await find("button.primary")).click();
+        await vi.waitFor(async () => expect((await find(".error")).textContent).toBe("Wrong password"), 10_000);
+        expect(localStorage).toHaveLength(0);
+        await type("input[name=password]", PASSWORD);
+        (await find("button.primary:not(:disabled)")).click();
+        await expect(opened).resolves.toEqual({ ok: true, pubkey: first.pubkey });
+
+        opened = keytten.open();
+        (await find("[data-method=nsec]")).click();
+        await type("input[name=nsec]", ncryptsecs[1]!);
+        await type("input[name=password]", PASSWORD);
+        (await find("button.primary")).click();
+        await expect(opened).resolves.toEqual({ ok: true, pubkey: second.pubkey });
+        const saved = Object.values({ ...localStorage });
+        for (const ncryptsec of ncryptsecs) expect(saved).toContain(ncryptsec);
+        for (const secret of [first.nsec, second.nsec, PASSWORD]) expect(JSON.stringify(saved)).not.toContain(secret);
+
+        const reloaded = create();
+        await expect(reloaded.restore()).resolves.toMatchObject({ status: "locked", pubkey: second.pubkey });
+        await expect(reloaded.core.unlockWithPassword(PASSWORD)).resolves.toEqual({ ok: true, pubkey: second.pubkey });
+    });
+
     it("encrypts and decrypts with the account that is signed in", async () => {
         const [user, other] = [account(), account()];
         const keytten = create();
@@ -196,7 +228,7 @@ describe("createKeytten", () => {
         };
         expect(await submit()).toBe("Enter your secret key");
         await type("input[name=nsec]", "ncryptsec1abc");
-        await vi.waitFor(async () => expect(await submit()).toContain("not supported yet"));
+        await vi.waitFor(async () => expect(await submit()).toContain("not a valid ncryptsec"));
         await type("input[name=nsec]", account().nsec);
         await vi.waitFor(async () => expect(await submit()).toBe("Enter your password"));
         await type("input[name=new-password]", "short");
