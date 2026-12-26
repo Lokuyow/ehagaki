@@ -1,0 +1,126 @@
+# Changelog
+
+[日本語](CHANGELOG.ja.md)
+
+What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for the sites that use them. Both always have the same version number. What matters only to code that uses `keytten-core` directly is under "keytten-core". Dates are in Japan time.
+
+**Before you upgrade** lists what may need a change in your site.
+
+## Unreleased
+
+<!-- How to add to this: docs/PACKAGE_RELEASE.md, 変更履歴の書き方 -->
+
+Not on npm yet.
+
+### Before you upgrade
+
+- **Relays learn the public key:** without `getProfile`, keytten now reads the name and picture of the account that is logged in from five public relays. They learn its public key and the user's IP address. If that is a problem, name other relays with `profileRelays`, or pass `false`.
+- **CSP:** names and pictures from relays need those relays in `connect-src` and `https:` in `img-src`. Without them, the npub is shown as before.
+
+### Added
+
+- `accountButton` can put the account button inside any element of your page (`target`) and show the name beside the picture (`showName`). In a `<script>` tag these are `data-account-button-target` and `data-account-button-show-name`.
+- CSS variables for the account button: `--keytten-button-size`, `--keytten-button-radius`, `--keytten-button-offset-x` and `--keytten-button-offset-y`.
+- The list of login methods and the account screen end with keytten's version in small text.
+- `profileRelays`: the relays to read the profile's name and picture from, or `false` for none. In a `<script>` tag this is `data-profile-relays`.
+- When the signer app wants an approval on a web page, keytten shows its domain and a button to open it. The login, signature or encryption goes on once the user approves.
+
+### Changed
+
+- Without `getProfile`, the account screen and the button show the name and picture found on relays, not only the npub.
+- Logging out the account of a remote signer also tells the signer app. If the same account is open in another tab, the app may refuse signatures there too.
+- After a `bunker://` login or a reload, keytten asks the signer app which relays to use, and moves to them if the app answers there.
+
+### Fixed
+
+- A `bunker://` login waits up to 40 seconds for the signer app to give the public key, and asks again meanwhile. It used to ask once, for 5 seconds.
+- When a login with a remote signer or a switch of accounts fails or is given up, the connection in use and the saved login stay as they were in more cases.
+- When a key cannot be saved in the newly chosen way, the login fails with `storage` and what was saved before stays.
+- The unlock screen closes when its account is logged out elsewhere.
+
+### keytten-core
+
+- Added `onApprovalNeeded` to `Nip46Service`, which gets the web page that a remote signer wants an approval on (`auth_url`). Without it, a login still fails with `auth_challenge`, and a signature or an encryption fails with the same code after 60 seconds. It used to wait forever.
+- Added `Nip46Service.logoutSavedSession`, which removes the saved session and then tells the signer app. Use it in place of `clearSavedSession` when the user logs out. `createLoginSession` does so by itself.
+- With `Nip46Service`, a new login leaves the saved session as it is until you call `saveSession`.
+- `Nip46Service.reconnect` fails with `cancelled` when a newer login has taken its place.
+- Stricter checks that a signer and a saved key belong to the account in use.
+
+## 0.3.1 (2026-12-26)
+
+Bug fixes. Logins saved by 0.3.0 and earlier carry over.
+
+### Before you upgrade
+
+- **`<script>` tag:** `data-window-nostr`, `data-allow-plain-storage` and `data-multiple-accounts` take only `"true"`, `"false"` or no value. With anything else, such as `data-window-nostr="1"`, keytten now stops with an error and does not start.
+- **Remote signers:** a login by QR code or link needs the signer app to send back the secret of the link, as NIP-46 says. An app that answers only `ack` can no longer log in this way.
+- **keytten-core:** `Nip46Service.connect` takes only a `bunker://` URL, not a NIP-05 name.
+- **keytten-core:** `KeyStorage.saveToStorage` refuses an ncryptsec. Save it with `saveEncryptedToStorage`.
+- **keytten-core:** if you wrote your own `LoginAccountRecord`, its `clear` now gets `{ thisTabOnly: true }` when other tabs must keep the account.
+
+### Changed
+
+- An account that another tab signs in to by another method is logged out in this tab.
+- With a browser extension, the account is checked before decrypting too, as it was before encrypting.
+
+### Fixed
+
+- The wait for a login by QR code or link ends after 5 minutes.
+- A login with a remote signer that is given up no longer closes the connection of the one in use.
+- When a remote signer is connected again, as after the page was in the background, the connection is kept even if the browser's storage is full.
+- A signer app works when its clock is up to a minute behind this device's.
+- An answer of a signer that arrives after the same account has logged in by another method is dropped, as it was after a change of account.
+- Closing the dialog while a new key is being saved stops the login before asking whether to leave.
+- `destroy()` also stops a restore in progress.
+- A password of spaces only is refused.
+- With `windowNostr`, keytten goes on waiting for the extension when another script has put something else at `window.nostr`.
+
+### keytten-core
+
+- `connect`, `startNostrConnect` and `restoreSessionInBackground` of `Nip46Service` take `claim`, which decides whether the new connection may take the place of the one in use.
+- `createNip42Authenticator` and `validateAuthEvent` refuse an event with more than one `relay` or `challenge` tag.
+
+## 0.3.0 (2026-12-25)
+
+Several accounts, and new accounts. Logins saved by 0.2.0 and earlier are in the list of accounts from the start.
+
+### Before you upgrade
+
+- **Several accounts are on by default.** Logging in with another account no longer removes the key saved for the one before, and `logout()` logs out only the current account. For one account at a time, as before, set `multipleAccounts: false` (`data-multiple-accounts="false"` in a `<script>` tag).
+- **The login dialog now offers "Create a new account"** when `methods` includes `"nsec"`, which it does by default.
+
+### Added
+
+- `accounts`, `switchAccount(pubkey)` and `removeAccount(pubkey)`. The dialog lists the accounts on the device, and switches between them or logs them out one by one.
+- An account can be made in the dialog. `onAccountCreated` gives your page its public key, so that it can publish a first profile; keytten publishes none.
+
+### Changed
+
+- Logging in to the same account by another method asks first when that removes its saved key.
+- `getProfile` is called for each account shown, not only for the current one.
+
+### keytten-core
+
+- Added `loginAccounts` with `createStorageLoginAccountRecord`. With that record, `createLoginSession` keeps several accounts (`accounts`, `switchAccount`, `removeAccount`, `stopWatching`). With the record you used before, there is one account, as before.
+- Added the option `confirmKeyRemoval`, asked before a login removes a saved key.
+- Added `generateNsec` in `keys`.
+
+## 0.2.0 (2026-12-25)
+
+### Added
+
+- `nip44.encrypt` and `nip44.decrypt`, which use the account that is logged in. To ask a remote signer for them in advance, add `"nip44_encrypt"` and `"nip44_decrypt"` to `permissions`.
+
+### Fixed
+
+- A login with a remote signer is done only once it is saved. Before, it could be lost by a reload right after the login.
+
+### keytten-core
+
+- The signer of `getEventSigner()` has `nip44` when the login can encrypt. Added the module `nip44`.
+- `Nip46Service.saveSession` returns a promise. Wait for it before you treat the login as done.
+- Added the Nosskey error code `cipher_failed`.
+
+## 0.1.0 (2026-12-25)
+
+The first version on npm: a login dialog for browser extensions (NIP-07), remote signers (NIP-46), Nosskey and secret keys (nsec), as a package and as one `<script>` file, and `keytten-core`, the same login without a dialog.

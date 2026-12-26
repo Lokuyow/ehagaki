@@ -22,8 +22,10 @@ import { detectLocale, getMessages, type KeyttenLocale } from "./i18n";
 import { createKeyttenNames } from "./names";
 import { createKeyttenNosskey, isNosskeySupported } from "./nosskey";
 import { loadProfile, type GetKeyttenProfile, type KeyttenProfile } from "./profile";
+import { createRelayProfiles, DEFAULT_PROFILE_RELAYS, readProfileRelays, RECENT_MS } from "./relayProfiles";
 import { createSignerApprovals } from "./signerApproval";
 import type { ButtonAccount, DialogHandle, LockedAccount } from "./ui/dialogTypes";
+import type { AccountHandle } from "./ui/mountAccount";
 import type { AccountButtonHandle } from "./ui/mountAccountButton";
 import { installWindowNostr } from "./windowNostr";
 
@@ -82,8 +84,16 @@ export interface KeyttenOptions {
      */
     accountButton?: boolean | KeyttenButtonPosition | KeyttenAccountButton;
     /**
+     * The relays to read the name and picture of the account from (kind 0),
+     * once it is signed in and a screen or the button shows it: `wss://`, or
+     * `ws://` on this device. They learn its public key. `false` asks none
+     * and shows the npub. Not used with `getProfile`. Default: five public
+     * ones that collect profiles.
+     */
+    profileRelays?: readonly string[] | false;
+    /**
      * The name and picture for the accounts on the screens and the button, from wherever the page
-     * keeps them. Default: none, which shows the npub; keytten itself asks no relay.
+     * keeps them. With it, keytten asks no relay for them.
      */
     getProfile?: GetKeyttenProfile;
     /**
@@ -175,6 +185,7 @@ interface AccountCall {
     closed: boolean;
     /** Takes the account screen away, while it is shown. */
     hide: (() => void) | null;
+    screen: AccountHandle | null;
 }
 
 /** Creates the login for a page. Call it in the browser, once per page. */
@@ -195,6 +206,12 @@ export function createKeytten(options: KeyttenOptions): Keytten {
 
     const nostrConnectRelays = sanitizeNip46NostrConnectRelays([...options.relays ?? NIP46_DEFAULT_NOSTRCONNECT_RELAYS]);
     if (nostrConnectRelays.length === 0) throw new TypeError("createKeytten needs at least one usable relay (wss://) in relays");
+    const { getProfile, profileRelays = DEFAULT_PROFILE_RELAYS } = options;
+    if (profileRelays !== false && !Array.isArray(profileRelays)) throw new TypeError("profileRelays must be a list of relays, or false");
+    const usableProfileRelays = getProfile || !profileRelays ? [] : readProfileRelays(profileRelays);
+    if (!getProfile && profileRelays && usableProfileRelays.length === 0) {
+        throw new TypeError("createKeytten needs at least one usable relay (wss://) in profileRelays, or false");
+    }
 
     const logger = options.logger ?? globalThis.console;
     const names = createKeyttenNames(options.storagePrefix);
@@ -282,6 +299,24 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     let buttonFailures = 0;
     let buttonRetry: ReturnType<typeof setTimeout> | undefined;
 
+    /** Names and pictures from relays, when the page does not give them. */
+    const relayProfiles = usableProfileRelays.length === 0 ? null : createRelayProfiles({
+        relays: usableProfileRelays,
+        storage: localStorage,
+        storageKey: names.profiles,
+        accounts: () => core.accounts.value,
+        current: () => core.session.value.isAuthenticated ? core.session.value.pubkey : null,
+        onFound: showProfile,
+    });
+    if (!relayProfiles) {
+        // What an earlier version of the page may have found.
+        try {
+            localStorage.removeItem(names.profiles);
+        } catch {
+            // Blocked, so there is nothing.
+        }
+    }
+
     const accountListeners = new Map<(accounts: readonly KeyttenAccount[]) => void, string>();
     const accounts: KeyttenAccounts = {
         get value() { return readAccounts(); },
@@ -312,13 +347,20 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         }
     }
 
-    const unsubscribeAccounts = core.accounts.subscribe(notifyAccounts);
+    const unsubscribeAccounts = core.accounts.subscribe(() => {
+        relayProfiles?.update();
+        notifyAccounts();
+    });
     const unsubscribe = core.session.subscribe(() => {
         // Any login or logout, also one through `core`, ends the wait for an unlock.
         locked = null;
         // The account shown is no longer the session's, also after its own logout.
         if (account?.hide) closeAccount();
         updateButton();
+        relayProfiles?.update();
+        // The button itself asks only when it shows someone else than before, so not after an unlock.
+        const { isAuthenticated, pubkey } = core.session.value;
+        if (button && isAuthenticated) void relayProfiles?.load(pubkey);
         // A switch between two accounts changes who is current, not the list.
         notifyAccounts();
     });
@@ -429,6 +471,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         const current: AccountCall = {
             closed: false,
             hide: null,
+            screen: null,
             promise: Promise.resolve().then(() => runAccount(current)).finally(() => {
                 if (account === current) account = null;
             }),
@@ -451,7 +494,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         const { mountAccount } = await import("./ui/mountAccount");
         const session = core.session.value;
         if (current.closed || !session.isAuthenticated) return false;
-        const profile = findProfile(session.pubkey);
+        const profile = findProfile(session.pubkey, RECENT_MS);
         // The page may know more by now than when the button asked.
         void profile.then((found) => { button?.showProfile(session.pubkey, found); });
         return new Promise((resolve) => {
@@ -468,10 +511,11 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 onUseAnotherAccount: () => finish(true),
                 onClose: closeAccount,
             });
+            current.screen = handle;
             current.hide = () => finish(false);
 
             function finish(useAnotherAccount: boolean): void {
-                current.hide = null;
+                current.hide = current.screen = null;
                 handle.destroy();
                 resolve(useAnotherAccount);
             }
@@ -487,8 +531,15 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         current.hide?.();
     }
 
-    function findProfile(pubkey: string): Promise<KeyttenProfile> {
-        return loadProfile(options.getProfile, pubkey, logger);
+    function findProfile(pubkey: string, maxAge?: number): Promise<KeyttenProfile> {
+        if (getProfile) return loadProfile(getProfile, pubkey, logger);
+        return relayProfiles?.load(pubkey, maxAge) ?? Promise.resolve({});
+    }
+
+    /** A relay had a newer profile than what is shown. */
+    function showProfile(pubkey: string, found: KeyttenProfile): void {
+        button?.showProfile(pubkey, found);
+        account?.screen?.showProfile(pubkey, found);
     }
 
     /** Whom the account button stands for now, if anyone. */
@@ -666,6 +717,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             core.stopWatching();
             document.removeEventListener("visibilitychange", onVisibilityChange);
             clearTimeout(buttonRetry);
+            relayProfiles?.stop();
             button?.destroy();
             windowNostr?.uninstall();
             nosskey?.destroy();

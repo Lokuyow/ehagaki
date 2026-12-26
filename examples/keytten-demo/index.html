@@ -3,25 +3,184 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>keytten デモ</title>
-  <style>
-    body { max-width: 40rem; margin: 0 auto; padding: 1rem; font-family: serif; line-height: 1.6; }
-    #status, #event { overflow-wrap: anywhere; }
-    [hidden] { display: none !important; }
-  </style>
+  <meta name="description" content="Nostr のサイトに入れるログイン画面 keytten のデモ。A demo of keytten, a login dialog for Nostr sites.">
+  <title>keytten</title>
+  <script>
+    // Before the first paint, so the page does not change its language in front of the reader.
+    document.documentElement.lang = /^ja\b/i.test(new URLSearchParams(location.search).get("lang") ?? navigator.language) ? "ja" : "en";
+  </script>
+  <link rel="stylesheet" href="./src/style.css">
 </head>
 <body>
-  <h1>keytten デモ</h1>
-  <p id="status">確認しています…</p>
-  <p>
-    <button id="open" type="button">ログイン</button>
-    <button id="account" type="button">アカウント</button>
-    <button id="sign" type="button" hidden>テストの署名をする</button>
-    <button id="encrypt" type="button" hidden>テストの文を暗号化する</button>
-    <button id="logout" type="button" hidden>ログアウト</button>
-  </p>
-  <p id="result" role="status"></p>
-  <p id="event"></p>
+  <!-- Every text is here in both languages; style.css hides the one that is not the page's. -->
+  <header>
+    <div class="top">
+      <h1>keytten</h1>
+      <!-- Who is logged in, unless keytten's own button in a corner shows it. -->
+      <button id="account" type="button" hidden>
+        <span id="account-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/></svg>
+          <img id="account-picture" alt="" referrerpolicy="no-referrer" hidden>
+        </span>
+        <span id="account-name" dir="auto"></span>
+      </button>
+    </div>
+    <p>
+      <span lang="ja">Nostr のサイトに入れるログイン画面です。このページで試せます。</span>
+      <span lang="en">A login dialog for Nostr sites. You can try it on this page.</span>
+    </p>
+    <div class="links">
+      <a lang="ja" href="https://github.com/Lokuyow/ehagaki/blob/main/packages/keytten/README.ja.md" target="_blank" rel="noopener">説明書（README）</a>
+      <a lang="en" href="https://github.com/Lokuyow/ehagaki/blob/main/packages/keytten/README.md" target="_blank" rel="noopener">README</a>
+      <a href="https://www.npmjs.com/package/keytten" target="_blank" rel="noopener">npm</a>
+      <a href="https://github.com/Lokuyow/ehagaki/tree/main/packages/keytten" target="_blank" rel="noopener">GitHub</a>
+      <p class="languages">
+        <button type="button" data-language="ja" lang="ja">日本語</button>
+        <button type="button" data-language="en" lang="en">English</button>
+      </p>
+    </div>
+  </header>
+
+  <main>
+    <section id="try">
+      <h2><span lang="ja">試す</span><span lang="en">Try it</span></h2>
+      <p id="status"></p>
+      <div class="buttons">
+        <button id="open" class="primary" type="button"><span lang="ja">ログイン</span><span lang="en">Log in</span></button>
+        <button id="sign" type="button" hidden><span lang="ja">テストの署名をする</span><span lang="en">Sign a test event</span></button>
+        <button id="encrypt" type="button" hidden><span lang="ja">テストの文を暗号化する</span><span lang="en">Encrypt a test text</span></button>
+        <button id="window-nostr" type="button" hidden><span lang="ja">window.nostr で公開鍵を読む</span><span lang="en">Read the public key from window.nostr</span></button>
+        <button id="logout" type="button" hidden><span lang="ja">ログアウト</span><span lang="en">Log out</span></button>
+      </div>
+      <p id="result" role="status"></p>
+      <div id="signed" hidden>
+        <p>
+          <span lang="ja">署名したイベントの ID（公開はしていません）</span>
+          <span lang="en">ID of the signed event (not published)</span>
+          <code id="event"></code>
+        </p>
+        <details>
+          <summary><span lang="ja">イベントの中身</span><span lang="en">The whole event</span></summary>
+          <pre id="event-json"></pre>
+        </details>
+      </div>
+      <p class="note">
+        <span lang="ja">テストの署名は、リレーに公開しません。秘密鍵で試すときは、ふだんの鍵ではなく、試す用に作った鍵を使ってください。</span>
+        <span lang="en">The test signature is not published to any relay. To try a secret key, use one made for testing, not your own.</span>
+      </p>
+      <p id="asks" class="note">
+        <span lang="ja">ログインすると、名前と画像を出すために、公開鍵をプロフィール用のリレーに送って問い合わせます。</span>
+        <span lang="en">After a login, the page sends the public key to profile relays to get the name and picture.</span>
+      </p>
+    </section>
+
+    <section id="setup">
+      <h2><span lang="ja">設定</span><span lang="en">Settings</span></h2>
+      <!-- The names and values are those of the page's address, which settings.ts reads. -->
+      <form id="settings" tabindex="-1">
+        <fieldset>
+          <legend><span lang="ja">ログインの方法</span><span lang="en">Login methods</span> <code>methods</code></legend>
+          <label><input type="checkbox" name="methods" value="nip07"> <span lang="ja">ブラウザー拡張機能</span><span lang="en">Browser extension</span></label>
+          <label><input type="checkbox" name="methods" value="nosskey"> Nosskey</label>
+          <label><input type="checkbox" name="methods" value="nip46"> <span lang="ja">リモートサイナー</span><span lang="en">Remote signer</span></label>
+          <label><input type="checkbox" name="methods" value="nsec"> <span lang="ja">秘密鍵（nsec）</span><span lang="en">Secret key (nsec)</span></label>
+        </fieldset>
+        <fieldset>
+          <legend><span lang="ja">明るさ</span><span lang="en">Theme</span> <code>theme</code></legend>
+          <label><input type="radio" name="theme" value="auto"> <span lang="ja">端末に合わせる</span><span lang="en">System</span></label>
+          <label><input type="radio" name="theme" value="light"> <span lang="ja">明るい</span><span lang="en">Light</span></label>
+          <label><input type="radio" name="theme" value="dark"> <span lang="ja">暗い</span><span lang="en">Dark</span></label>
+        </fieldset>
+        <fieldset>
+          <legend><span lang="ja">色</span><span lang="en">Color</span> <code>--keytten-accent</code></legend>
+          <label><input type="radio" name="accent" value="green"> <span lang="ja">緑（標準）</span><span lang="en">Green (default)</span></label>
+          <label><input type="radio" name="accent" value="purple"> <span lang="ja">紫</span><span lang="en">Purple</span></label>
+          <label><input type="radio" name="accent" value="blue"> <span lang="ja">青</span><span lang="en">Blue</span></label>
+          <label><input type="radio" name="accent" value="gray"> <span lang="ja">白黒</span><span lang="en">Black and white</span></label>
+        </fieldset>
+        <fieldset>
+          <legend><span lang="ja">角の丸み</span><span lang="en">Corners</span> <code>--keytten-radius</code></legend>
+          <label><input type="radio" name="radius" value="0"> <span lang="ja">なし</span><span lang="en">Square</span></label>
+          <label><input type="radio" name="radius" value="4"> <span lang="ja">小さい（標準）</span><span lang="en">Small (default)</span></label>
+          <label><input type="radio" name="radius" value="12"> <span lang="ja">大きい</span><span lang="en">Large</span></label>
+        </fieldset>
+        <fieldset>
+          <legend><span lang="ja">画面の言語</span><span lang="en">Language of the dialog</span> <code>locale</code></legend>
+          <label><input type="radio" name="locale" value="auto"> <span lang="ja">ブラウザーに合わせる</span><span lang="en">Browser's language</span></label>
+          <label><input type="radio" name="locale" value="ja"> <span lang="ja">日本語</span><span lang="en">Japanese</span></label>
+          <label><input type="radio" name="locale" value="en"> <span lang="ja">英語</span><span lang="en">English</span></label>
+        </fieldset>
+        <fieldset>
+          <legend><span lang="ja">隅のボタン（ログイン中に出ます）</span><span lang="en">Corner button (shown while logged in)</span> <code>accountButton</code></legend>
+          <label><input type="radio" name="button" value="none"> <span lang="ja">なし</span><span lang="en">None</span></label>
+          <label><input type="radio" name="button" value="bottom-right"> <span lang="ja">右下</span><span lang="en">Bottom right</span></label>
+          <label><input type="radio" name="button" value="bottom-left"> <span lang="ja">左下</span><span lang="en">Bottom left</span></label>
+          <label><input type="radio" name="button" value="top-right"> <span lang="ja">右上</span><span lang="en">Top right</span></label>
+          <label><input type="radio" name="button" value="top-left"> <span lang="ja">左上</span><span lang="en">Top left</span></label>
+        </fieldset>
+        <fieldset>
+          <legend><span lang="ja">名前と画像</span><span lang="en">Name and picture</span> <code>getProfile</code></legend>
+          <label><input type="radio" name="profile" value="relays"> <span lang="ja">リレーから取って出す</span><span lang="en">From relays</span></label>
+          <label><input type="radio" name="profile" value="none"> <span lang="ja">出さない</span><span lang="en">Do not show</span></label>
+        </fieldset>
+        <fieldset class="rows">
+          <legend><span lang="ja">そのほか</span><span lang="en">Other</span></legend>
+          <label><input type="checkbox" name="single"> <span><span lang="ja">アカウントを 1 つだけにする</span><span lang="en">One account at a time</span> <code>multipleAccounts</code></span></label>
+          <label><input type="checkbox" name="window-nostr"> <span><span lang="ja">拡張機能用のコードからも使えるようにする</span><span lang="en">Also answer code written for extensions</span> <code>windowNostr</code></span></label>
+          <label><input type="checkbox" name="plain"> <span><span lang="ja">秘密鍵を暗号化しない保存も選べるようにする（おすすめしません）</span><span lang="en">Also offer to save a secret key without encryption (not recommended)</span> <code>allowPlainStorage</code></span></label>
+        </fieldset>
+      </form>
+    </section>
+
+    <section id="install">
+      <h2><span lang="ja">サイトに入れる</span><span lang="en">Add it to your site</span></h2>
+      <p>
+        <span lang="ja">「設定」で選んだ内容が、そのまま入ります。</span>
+        <span lang="en">The code has what you choose in the settings.</span>
+      </p>
+      <form id="ways" class="choices">
+        <label><input type="radio" name="way" value="npm" checked> <span lang="ja">npm で入れる</span><span lang="en">With npm</span></label>
+        <label><input type="radio" name="way" value="script"> <span lang="ja">script タグで読み込む</span><span lang="en">With a script tag</span></label>
+      </form>
+      <figure id="npm-install">
+        <figcaption><span lang="ja">インストール</span><span lang="en">Install</span></figcaption>
+        <pre id="install-code"></pre>
+      </figure>
+      <figure>
+        <figcaption><span id="code-kind"></span> <span id="copied" role="status"></span> <button type="button" data-copy="code"><span lang="ja">コピー</span><span lang="en">Copy</span></button></figcaption>
+        <pre id="code"></pre>
+      </figure>
+      <figure id="css" hidden>
+        <figcaption>CSS <button type="button" data-copy="css-code"><span lang="ja">コピー</span><span lang="en">Copy</span></button></figcaption>
+        <pre id="css-code"></pre>
+      </figure>
+      <p id="no-profile" class="note" hidden>
+        <span lang="ja">名前と画像（<code>getProfile</code>）は、script タグでは指定できません。</span>
+        <span lang="en">Names and pictures (<code>getProfile</code>) cannot be set with a script tag.</span>
+      </p>
+      <p class="note">
+        <span lang="ja">まだ初期の版（0.x）で、API が変わることがあります。このデモは開発中のコードで動いているので、npm の版と少し違うことがあります。</span>
+        <span lang="en">This is an early version (0.x) and the API may change. The demo runs the code in development, which may differ a little from the version on npm.</span>
+      </p>
+    </section>
+  </main>
+
+  <!-- Stays at the bottom of the window, wherever the reader is. -->
+  <div id="bar" hidden>
+    <div id="unapplied" role="status">
+      <p>
+        <strong lang="ja">変えた設定は、まだ反映していません</strong>
+        <strong lang="en">Your changes are not applied yet</strong>
+      </p>
+      <p id="unapplied-key">
+        <span lang="ja">パスワードやパスキーで守った秘密鍵はもう一度解除が要り、保存していない秘密鍵はログアウトになります。</span>
+        <span lang="en">Applying them locks a key protected by a password or passkey, and logs you out if the key is not saved.</span>
+      </p>
+    </div>
+    <button id="apply" type="submit" form="settings"><span lang="ja">設定を反映</span><span lang="en">Apply</span></button>
+  </div>
+  <!-- For screen readers: everyone else sees the page change and the bar go. -->
+  <p id="applied" role="status"></p>
   <script type="module" src="./src/main.ts"></script>
 </body>
 </html>

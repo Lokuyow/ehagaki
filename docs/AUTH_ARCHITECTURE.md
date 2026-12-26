@@ -86,13 +86,14 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 | `permissions.ts` | 権限を渡さないときに求める権限（`NIP46_DEFAULT_PERMISSIONS`）、渡された権限の確認（`readNip46Permissions`）、権限がないという応答の判定 |
 | `identity.ts` | `get_public_key` によるユーザー公開鍵の確認、保存済みセッションの `connect` による再確認、クライアントのメタデータの型（`Nip46ClientMetadata`）。`BunkerSigner` は、どの接続でもここの `createBunkerSigner` で作る。nostr-tools は 2.25.3 から、既定では 30 秒で要求をあきらめる。署名の承認には短いので、この上限を外す。`bunker://` のログインでは、`connect` のあとの `get_public_key` を 40 秒まで聞き直す（URL の合い言葉は 1 回しか使えないことがあるので、`connect` は送り直さない） |
 | `nostrConnectLogin.ts` | nostrconnect のログイン 1 回分（`startNostrConnectLogin`）。URI を出して待ち、合い言葉を返した署名アプリの公開鍵を読み、リレーを取り決めて確かめ直すところまで。途中で開いた接続は、どこでやめても閉じる。使い始めるのは `Nip46Runtime` |
-| `requestWatch.ts` | どの要求が `auth_url`（署名アプリのページでの承認）を返されたかを見分ける。nostr-tools は要求を示さずに知らせるため、やりとりをここでも読む |
+| `requestWatch.ts` | どの要求が `auth_url`（署名アプリのページでの承認）を返されたかを見分ける。nostr-tools は要求を示さずに知らせるため、やりとりをここでも読む。同じ要求への 2 回目の `auth_url` は、nostr-tools が失敗として扱う（URL がエラーの文になる）ので、渡さない |
+| `approval.ts` | `auth_url` のページを、使う側（`onApprovalNeeded`）に渡す。`https:` で、ユーザー名の部分がない URL だけを通す。1 つの要求に 1 ページで、あとから別の URL が来ても替えない。5 分か、答え、中断で終わる。渡すのは利用者が待っているもの（ログインと、そのあとの署名、暗号化）だけで、復元の確認、`switch_relays`、`logout` では渡さない |
 | `relayUrls.ts` | セッションで使えるリレー URL の判定と正規化、ローカル（loopback）リレーに届かないときのヒント |
 | `relayTransport.ts` | リレープールへの接続と、`switch_relays` による最終リレーの取り決め。nostrconnect はログインの中で、`bunker://` のログインと復元は、終わったあとに裏で 1 回だけ聞く（失敗しても今のリレーのまま） |
 | `relayPool.ts` | 1 つの接続が使うリレープール（`Nip46RelayPool`）。nostr-tools の `SimplePool` を包み、返事を待っている間に接続が切れたら、つなぎ直して購読し直す。購読し直すときは `limit: 0` を外し、直近 15 分の返事も受け取る。待っていなければ接続を手放し、次の要求でつなぐ |
 | `sessionStorage.ts` | アカウントごとのセッションの保存、読み込み、削除。`clientKeyProtection` があればクライアント鍵を封をして保存する |
 | `clientKeyProtection.ts` | クライアント鍵の封と開封。この端末だけにある鍵で AES-GCM をかける（[NIP-46 のクライアント鍵](SECRET_KEY_STORAGE.md#nip-46-のクライアント鍵)） |
-| `signerAdapter.ts` | `BunkerSigner` をアプリの署名者の形に合わせ、入れ替え前の接続が送信済みの要求を終えられるようにする。`auth_url` を返された要求は、署名アプリでの承認を 60 秒待ち、`auth_challenge` で終わらせる（承認ページを開く画面はない）。`switch_relays` で移ったあとの前の接続は、返事を 10 分まで待ってから閉じる |
+| `signerAdapter.ts` | `BunkerSigner` をアプリの署名者の形に合わせ、入れ替え前の接続が送信済みの要求を終えられるようにする。`auth_url` を返された要求は、`onApprovalNeeded` がなければ、署名アプリでの承認を 60 秒待ち、`auth_challenge` で終わらせる。`switch_relays` で移ったあとの前の接続は、返事を 10 分まで待ってから閉じる |
 | `logging.ts` | タイムアウトと、フェーズごとの所要時間のログ（鍵や要求の本文は出さない） |
 | `constants.ts`, `types.ts` | 入口と `Nip46Runtime` が共有するタイムアウトの値、nostrconnect の既定のリレー（`NIP46_DEFAULT_NOSTRCONNECT_RELAYS`）と型（保存するセッションの型 `Nip46SessionData` を含む。起動時に読み込んでもプロトコルの処理を引き込まない） |
 
@@ -144,7 +145,8 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 
 - **役割の分け方**：セッションの判断は core の `createLoginSession` が持ち、`keytten` は組み立て（`createKeytten.ts`）と画面（`ui/`）だけを持つ。画面を閉じたときに進行中のログインをやめるため、core に `cancelLogin` を足した。今のセッション、保存したもの、解除を待っている鍵は変えない。
 - **画面**：Svelte 5 で書き、Shadow DOM の中の `<dialog>` に出す。スタイルは、どのコンポーネントも `<svelte:options css="injected" />` で Shadow DOM の中に入れる（ページの `<head>` に置くと届かない）。画面のコードは最初の `open()` で読み込む。
-- **アカウントの画面**（`openAccount()`、`ui/AccountDialog.svelte`）：今のアカウント、ログアウト、ほかのアカウントへの切り替えと 1 つだけのログアウト、追加。追加は今あるログイン画面で受ける。秘密鍵を消すログアウトだけ、先に確認する。名前と画像は、使う側が `getProfile` で渡したものだけを出し、keytten はリレーに接続しない（`profile.ts` が画像の URL を絞る）。
+- **アカウントの画面**（`openAccount()`、`ui/AccountDialog.svelte`）：今のアカウント、ログアウト、ほかのアカウントへの切り替えと 1 つだけのログアウト、追加。追加は今あるログイン画面で受ける。秘密鍵を消すログアウトだけ、先に確認する。名前と画像の URL は `profile.ts` が絞る。
+- **名前と画像**（`relayProfiles.ts`）：使う側が `getProfile` を渡せばそれだけを使い、なければ `profileRelays`（既定は公開リレー 5 件）に kind 0 を聞く。聞くのは、ログイン中のアカウントを画面かボタンに出すときの、その 1 件だけ。ロック中と一覧のアカウントは、前に見つけて `localStorage` に残したものを出す（まとめて聞くと、同じ人のアカウントだとリレーに分かるため）。接続は 1 件の答えか 8 秒で閉じ、リモートサイナーの接続とは共有しない。最初に届いたものを出し、あとから新しいものが届けば差し替える。保存しないログインのものは、メモリにだけ置く。
 - **複数アカウント**（`multipleAccounts`、`ui/AccountList.svelte`。既定でオン）：切り替えと一覧の判断は core が持ち、画面は一覧、ロックの解除、エラーの案内を出す。一覧はアカウントの画面と、ログアウト中のログイン画面で使う。ログイン画面が出ている間だけ、別の方式のログインで保存した鍵が消える前に確認する（core の `confirmKeyRemoval`）。確認の間も、待っているログインの画面は外さずに隠す（外すとログインをやめてしまうため）。オフにすると、0.2.0 までと同じ記録と `forgetPreviousAccount` を使う。
 - **アカウントの新規作成**（`ui/CreateAccount.svelte`）：鍵は core の `generateNsec` で作り、控えたと答えてもらってから、秘密鍵のログインと同じ画面（`NsecForm` の `newKey`）と同じ処理で保存する。それまではどこにも保存せず、閉じる前に確認する。鍵の文字は、表示にしている間だけ DOM に置く（コピーに失敗したときも、手で写せるように表示にする。やめるかを聞く画面の後ろにも残る）。保存の途中で閉じようとしたら、保存を止めてから聞く。プロフィールの公開は使う側に任せ、`onAccountCreated` で知らせる。
 - **アカウントのボタン**（`accountButton.ts`、`ui/AccountButton.svelte`。既定ではオフ）：ページの隅か、使う側が `target` で選んだ要素の中に置く。ログイン中とロック中に出し、アカウントの画面を開く。オンのときは keytten が自分で `restore()` を呼ぶ（初期化の 2 行だけのサイトでは、誰も呼ばないため）。部品は、出す相手が決まったときに初めて読み込む。`target` の要素は、あとから作られたり作り直されたりするので、出している間だけ `MutationObserver` で見て、次の描画の前に 1 回だけ置き直す（`ui/keepInTarget.ts`。すぐに置き直すと、知らない要素を消すページと無限に続くことがある）。形と大きさは CSS 変数で受け取る。
@@ -153,6 +155,7 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 - **保存の名前**：`names.ts` で、使う側の接頭辞（既定は `keytten:`）から作る。公開したあとで変えると、保存したログインが失われ、パスキーで守った鍵は解除できなくなる。値は `names.test.ts` で固定している。
 - **依存の境界**：`src/`（eHagaki）と `svelte-i18n`、`bits-ui` は import しない（`packageBoundary.test.ts`）。
 - **Nosskey の承認**：ログイン画面とは別の `<dialog>` に置き、最初の要求で作って、そのあとはページに残す（`nosskey.ts`、`ui/NosskeyApproval.svelte`）。署名でも承認が要るのと、iframe を動かすと読み込み直されるため。
+- **署名アプリの許可のページ**（`signerApproval.ts`、`ui/SignerApproval.svelte`）：ログイン中でも、そのあとの署名でも、ほかの画面の上に別の `<dialog>` で出す。行き先はホスト名だけを省略せずに見せる（似た文字は `xn--` の形になる）。一度に 1 つで、出ている間に別の依頼が来ても替えず、順番に出す。急に出るので、最初の 0.7 秒は押せず、ボタンにフォーカスも置かない。リンクにしないのは、押す前にブラウザーが行き先を調べたり読み込んだりすることがあるため。閉じると、同じページを待つ依頼をやめる。
 - **`window.nostr` の提供**（`windowNostr.ts`。既定ではオフ）：公開鍵と署名だけに答え、ログインしていなければ画面を出す。`Nip07AuthService` は既定でブラウザーの `window.nostr` を待つので、そのままでは keytten が自分を拡張機能だと思って呼び続ける。本物の拡張機能を別に取っておき、`Nip07Host` と `waitNostrFn` で渡す。拡張機能が定義し直した `window.nostr` は奪い返さない。
 - **エラーの文言**：core は失敗をコードで返し、コードは方式の間で重なる（`storage`、`identity_mismatch`、`timeout`、`cancelled`）。そのため `i18n/index.ts` は方式ごとの対応表を持つ。リモートサイナーが返した文は `cause` にだけ入り、画面に出さない。
 - **画面に戻ったとき**：`visibilitychange` で表示に戻るたびに `core.renewConnection()` を呼ぶ。同じスマートフォンの署名アプリで承認している間に切れた接続をつなぎ直し、ログインと署名の返事を受け取る。eHagaki は 30 秒以上隠れていたときに `ensureConnection()` で接続を作り直して身元も確かめる。返事を待っている署名の接続は、そのときも `Nip46RelayPool` が自分でつなぎ直す。

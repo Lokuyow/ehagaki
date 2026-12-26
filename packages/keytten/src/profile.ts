@@ -23,18 +23,22 @@ function safePicture(value: unknown): string | undefined {
     }
 }
 
+/** What of a profile can be shown. Whoever wrote it may have put anything there. */
+export function checkProfile(found: { name?: unknown; picture?: unknown } | null | undefined): KeyttenProfile {
+    return {
+        name: typeof found?.name === "string" ? found.name.trim() || undefined : undefined,
+        picture: safePicture(found?.picture),
+    };
+}
+
 /** Asks the page for the profile. A failure is logged and gives an empty one, which shows the npub. */
 export async function loadProfile(
-    getProfile: GetKeyttenProfile | undefined,
+    getProfile: GetKeyttenProfile,
     pubkey: string,
     logger: Pick<LoginLogger, "error">,
 ): Promise<KeyttenProfile> {
     try {
-        const found = await getProfile?.(pubkey);
-        return {
-            name: typeof found?.name === "string" ? found.name.trim() || undefined : undefined,
-            picture: safePicture(found?.picture),
-        };
+        return checkProfile(await getProfile(pubkey));
     } catch (error) {
         logger.error("getProfile failed", error);
         return {};

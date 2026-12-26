@@ -8,6 +8,8 @@ For a ready-made dialog, use [`keytten`](../keytten/README.md), which is built o
 
 This is an early version (0.x): a minor release may change the API. The Japanese README has more detail than this one on each module.
 
+The [changelog](../keytten/CHANGELOG.md) says what each version changed. If you find a security problem, please [report it privately](../../SECURITY.md).
+
 ## Install
 
 ```
@@ -196,7 +198,7 @@ Two clients on the same origin need different names.
 - The client key of a saved NIP-46 session is encrypted if you pass `clientKeyProtection` and the browser has IndexedDB and WebCrypto (https). Otherwise it is saved unencrypted.
 - A phone cuts a page's connections while another app is open. `renewConnection()` connects to the relays again and asks for the answer that came meanwhile. A relay that keeps NIP-46 events for a few minutes still has it; from any other relay it is lost, and the user has to approve again.
 - A remote signer or a `bunker://` URL can name a relay on the user's own device (`ws://127.0.0.1:4869` and the like). Chrome (147 and later) then asks whether the page can access other apps and services on this device. If the user blocks it, the signer's other relays are used. If there are none, the login fails with `final_local_relay_unreachable`, or with `relay_connection_failed` for a `bunker://` URL.
-- When a remote signer wants an approval on a web page (`auth_url`), the package has no way to show it. A login fails with `auth_challenge`. A signature or an encryption waits for 60 seconds, in case the user approves in the signer app, and then fails with the same code.
+- When a remote signer wants an approval on a web page (`auth_url`), `Nip46Service` calls `onApprovalNeeded` with `{ url, signal, cancel }`, and the login, signature or encryption waits up to 5 minutes for it. The URL comes from the signer and can hold a secret: show the user its host (`new URL(url).host`), open it only when they press something (with `noopener`), and do not load, save or log it. It is always `https:`, without a user name in it. Take your screen away when `signal` aborts, and call `cancel` when the user gives up. Without `onApprovalNeeded`, a login fails with `auth_challenge`, and a signature or an encryption waits for 60 seconds, in case the user approves in the signer app, and then fails with the same code.
 - After a `bunker://` login or a restore, the remote signer is asked for its relays (`switch_relays`) in the background, and the session moves there if it answers there.
 - A logout removes the saved session first and then tells the remote signer (`logout`). That may not arrive, so the signer app can still list the connection.
 - Relay URLs are always checked, and the check cannot be replaced.
