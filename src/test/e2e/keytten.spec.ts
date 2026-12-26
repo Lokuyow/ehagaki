@@ -324,6 +324,34 @@ test("a bunker URL logs in, after the QR code was left", async ({ page }) => {
     await logout(page);
 });
 
+test("a signer app's approval page opens only on a press, and the login goes on after it @android-chrome", async ({ page, context }) => {
+    test.setTimeout(90_000);
+    const user = createAccount();
+    const signer = await routeRelayWithSigner(page, user, RELAY);
+    const approve = signer.needApproval("connect", "https://signer.example/approve?token=secret-token");
+    await context.route("https://signer.example/**", (route) => route.fulfill({
+        contentType: "text/html", body: "<title>Approve</title><script>document.title = opener ? 'opener' : 'no opener'</script>",
+    }));
+    await openPage(page, `?relay=${encodeURIComponent(RELAY)}`);
+    const dialog = await openDialog(page);
+    await dialog.locator("[data-method=nip46]").click();
+    await dialog.locator("[data-way=bunker]").click();
+    await setValue(dialog.locator("input[name=bunker]"), signer.bunkerUrl);
+    await dialog.locator("button.primary").click();
+
+    await expect(page.locator("[data-host]")).toHaveText("signer.example", { timeout: 15_000 });
+    expect(context.pages()).toHaveLength(1);
+    const [approvalPage] = await Promise.all([context.waitForEvent("page"), page.locator("[data-approve]").click()]);
+    await expect(approvalPage).toHaveURL("https://signer.example/approve?token=secret-token");
+    await expect(approvalPage).toHaveTitle("no opener");
+    await approvalPage.close();
+
+    approve();
+    await expect(page.locator("[data-approve]")).toHaveCount(0);
+    await expectSignedIn(page, user.pubkey, "nip46");
+    await logout(page);
+});
+
 test("Nosskey asks above the login dialog, and again to sign after a reload @android-chrome", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "Nosskey needs WebAuthn in the page.");
     const user = createAccount();

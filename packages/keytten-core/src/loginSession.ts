@@ -411,6 +411,8 @@ export function createLoginSession(options: LoginSessionOptions) {
     let returning: { attemptId: number; account: SavedLoginSession } | null = null;
     /** Moves on with each login, restore, unlock and logout, so a late answer from an old attempt is dropped. */
     let attempt = 0;
+    /** Aborted when a newer attempt starts. */
+    let attemptEnd = new AbortController();
     /** The nostrconnect:// wait in progress; a newer attempt cancels it. */
     let waitingNostrConnect: { cancel: () => Promise<void> } | null = null;
     /** The attempt of the last `startNostrConnect`, so a cancel while it starts still counts. */
@@ -613,6 +615,8 @@ export function createLoginSession(options: LoginSessionOptions) {
      */
     function beginAttempt(): number {
         attempt++;
+        attemptEnd.abort();
+        attemptEnd = new AbortController();
         takeBackNip46();
         const waiting = waitingNostrConnect;
         waitingNostrConnect = null;
@@ -971,7 +975,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         const taken = createNip46Claim(attemptId);
         let pubkey: string;
         try {
-            pubkey = await nip46.connect(input.trim(), undefined, { claim: taken.claim });
+            pubkey = await nip46.connect(input.trim(), undefined, { claim: taken.claim, signal: attemptEnd.signal });
         } catch (error) {
             return attemptId === attempt ? { ok: false, ...failure(error, "nip46_connection_failed") } : CANCELLED;
         }

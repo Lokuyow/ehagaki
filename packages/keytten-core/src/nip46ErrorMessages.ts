@@ -62,7 +62,7 @@ export type Nip46ErrorCode =
     | 'identity_invalid'
     /** The signer returned another account's public key than the saved session's. */
     | 'identity_mismatch'
-    /** The signer answered with an auth_url challenge (approval on a web page) where the package cannot follow one. */
+    /** The signer wants an approval on a web page (`auth_url`) and did not get it: nobody could show the page (`onApprovalNeeded`), or the user did not approve. */
     | 'auth_challenge'
     /** A NIP-46 client key to seal or one just unsealed is not 32 bytes. */
     | 'client_key_invalid'

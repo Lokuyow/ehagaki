@@ -7,6 +7,7 @@ import type { BunkerSigner } from 'nostr-tools/nip46';
 import type { LoginLogger } from '../logger';
 import type { Nip44Cipher } from '../nip44';
 import { Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
+import { type ApprovalOptions, offerApproval } from './approval';
 import { NIP46_AUTH_URL_WAIT_MS } from './constants';
 import type { Nip46LogFailureReason } from './logging';
 import type { Nip46RelayPool } from './relayPool';
@@ -36,6 +37,8 @@ export class Nip46SignerAdapter {
         private fallbackPubkey: string | null = null,
         private logger: Pick<LoginLogger, 'debug' | 'error'> = globalThis.console,
         private requestWatch?: Nip46RequestWatch,
+        /** Shows the user a page to approve a request on. */
+        private approvals?: ApprovalOptions,
     ) { }
 
     get hasPendingRequests(): boolean {
@@ -84,17 +87,18 @@ export class Nip46SignerAdapter {
         const cancellation = new Promise<never>((_, reject) => { cancel = reject; });
         this.pendingRequests.add(cancel);
         const send = () => request(this.bunkerSigner);
-        let authUrlTimer: ReturnType<typeof setTimeout> | undefined;
-        /**
-         * There is no screen for the page to approve on. The user may still
-         * approve in the signer itself, and the answer then comes to the same
-         * request, so it ends only after a while.
-         */
-        const onAuthUrl = () => {
+        let endApproval: (() => void) | null = null;
+        const onAuthUrl = (url: unknown) => {
+            // The first page stays: another must not take its place while the user reads it.
+            if (endApproval) return;
+            const giveUp = () => cancel(new Nip46Error('auth_challenge', NIP46_ERROR_MESSAGES.authChallenge));
+            endApproval = this.approvals ? offerApproval(this.approvals, url, giveUp) : null;
+            if (endApproval) return;
+            // There is no page to show. The user may still approve in the signer itself,
+            // and the answer then comes to the same request, so it ends only after a while.
             this.logger.debug('[NIP-46] request waits for an approval on a web page');
-            authUrlTimer ??= setTimeout(() => {
-                cancel(new Nip46Error('auth_challenge', NIP46_ERROR_MESSAGES.authChallenge));
-            }, NIP46_AUTH_URL_WAIT_MS);
+            const timer = setTimeout(giveUp, NIP46_AUTH_URL_WAIT_MS);
+            endApproval = () => clearTimeout(timer);
         };
         let watched: { answer: Promise<T>; stop: () => void } | undefined;
         try {
@@ -102,7 +106,7 @@ export class Nip46SignerAdapter {
             return await Promise.race([watched ? watched.answer : send(), cancellation]);
         } finally {
             watched?.stop();
-            clearTimeout(authUrlTimer);
+            (endApproval as (() => void) | null)?.();
             this.pendingRequests.delete(cancel);
             if (!this.hasPendingRequests) {
                 clearTimeout(this.limitTimer);

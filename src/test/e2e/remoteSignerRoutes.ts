@@ -24,6 +24,8 @@ export function cipherAs(user: TestAccount, method: string, pubkey: string, text
 export async function routeRelayWithSigner(page: Page, user: TestAccount, relay: string) {
     const received: NostrEvent[] = [];
     const methods: string[] = [];
+    /** The page the user has to approve each of these methods on, and the answers that wait for it. */
+    const approvals = new Map<string, { url: string; approve: (() => void)[] }>();
     const remoteKey = generateSecretKey();
     const remotePubkey = getPublicKey(remoteKey);
     const sockets = new Set<{ send(data: string): void; subscriptions: Map<string, Filter[]> }>();
@@ -53,6 +55,15 @@ export async function routeRelayWithSigner(page: Page, user: TestAccount, relay:
             id: string; method: string; params: string[];
         };
         methods.push(method);
+        const approval = approvals.get(method);
+        if (approval) {
+            approval.approve.push(() => answerNow(request, id, method, params));
+            return reply(request.pubkey, { id, result: "auth_url", error: approval.url });
+        }
+        answerNow(request, id, method, params);
+    }
+
+    function answerNow(request: NostrEvent, id: string, method: string, params: string[]): void {
         switch (method) {
             case "connect": return reply(request.pubkey, { id, result: "ack" });
             case "get_public_key": return reply(request.pubkey, { id, result: user.pubkey });
@@ -101,6 +112,12 @@ export async function routeRelayWithSigner(page: Page, user: TestAccount, relay:
     return {
         received,
         methods,
+        /** From now on, the method waits for an approval on the page; the function returned gives it to what waits. */
+        needApproval(method: string, url: string): () => void {
+            const approval = { url, approve: [] as (() => void)[] };
+            approvals.set(method, approval);
+            return () => { for (const approve of approval.approve.splice(0)) approve(); };
+        },
         bunkerUrl: `bunker://${remotePubkey}?relay=${encodeURIComponent(relay)}`,
         /** Answers a nostrconnect:// URI as the signer app would after the user scans it. */
         async acceptNostrConnect(uri: string): Promise<void> {
