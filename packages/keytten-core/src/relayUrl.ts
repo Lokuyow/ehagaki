@@ -5,7 +5,6 @@ const ALLOWED_EXTERNAL_RELAY_PROTOCOLS = new Set(["ws:", "wss:"]);
 
 /** Relays confirmed shut down. Add them as normalized root URLs. */
 export const DECOMMISSIONED_RELAYS = [
-    "wss://relay.damus.io/",
     "wss://relay.nostr.band/",
     "wss://nrelay.c-stellar.net/",
     "wss://nrelay-jp.c-stellar.net/",
