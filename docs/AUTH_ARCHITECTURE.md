@@ -21,7 +21,7 @@ eHagaki のログイン処理を、将来ほかの Nostr クライアントで�
 | 方式 | 主なモジュール | 備考 |
 | --- | --- | --- |
 | nsec（秘密鍵） | `src/lib/keyManager.svelte.ts`, `packages/keytten-core/src/keyStorage.ts`, `packages/keytten-core/src/nip49.ts`, `src/lib/appNip49Codec.ts`, `packages/keytten-core/src/passkeyUnlock.ts`, `src/lib/legacyNsecMigration.ts` | Web Component では使えない（`localNsecAuthEnabled`）。保存とロック解除は[秘密鍵の保存方式の設計](SECRET_KEY_STORAGE.md) |
-| NIP-07（拡張機能） | `packages/keytten-core/src/nip07AuthService.ts`, `src/lib/delayedNip07Recovery.ts`, `src/lib/bootstrap/nip07AutoLoginBootstrap.ts` | `nip07-awaiter` で注入を待つ。拡張機能の検出、公開鍵の読み取り、署名はパッケージ、起動時の自動ログインと遅れて注入されたときの復元は eHagaki |
+| NIP-07（拡張機能） | `packages/keytten-core/src/nip07AuthService.ts`, `src/lib/delayedNip07Recovery.ts`, `src/lib/bootstrap/nip07AutoLoginBootstrap.ts` | 拡張機能の検出、注入の待機（`nip07Extension.ts`）、公開鍵の読み取り、署名はパッケージ、起動時の自動ログインと遅れて注入されたときの復元は eHagaki |
 | NIP-46（bunker / nostrconnect） | `packages/keytten-core/src/nip46Service.ts`, `packages/keytten-core/src/nip46/`, `src/lib/appNip46Service.ts`, `src/lib/nip46AuthFlowCoordinator.ts` | 通信は nostr-tools の `BunkerSigner`。再接続、復元、権限の扱いはパッケージ側の処理。`nip46/` の内訳は[NIP-46 の構成](#nip-46-の構成) |
 | Nosskey | `packages/keytten-core/src/nosskey/nosskeyService.ts`, `packages/keytten-core/src/nosskey/nosskeyErrors.ts`, `src/lib/nosskeyBridge.svelte.ts`, `src/lib/appNosskeyService.svelte.ts` | 単体版と PWA のみ。アプリは `nosskeyBridge.svelte.ts` だけを読み込み、サービス（`appNosskeyService.svelte.ts` とパッケージの `nosskeyService.ts`、`nosskey-iframe`）と承認画面は最初の要求のときに読み込む。iframe とのやり取り、承認の待ち行列、取り消しはパッケージ、画面の状態、モーダルの扱い、使えるかの判定は eHagaki |
 | npub（読み取り専用） | `src/lib/authService.ts`, `src/lib/utils/nostrUtils.ts` の `parsePublicKeyLogin` | 署名者を持たない |
@@ -134,7 +134,7 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 
 - リポジトリの中ではビルドしません。`exports` は公開するモジュールの `src/*.ts` を直接指し、eHagaki の Vite、Vitest、svelte-check がソースのまま読みます。npm に公開するときは `npm run build:keytten-core` が作る `dist/`（JavaScript と型定義。同じサブパス）を公開します。手順は [パッケージを npm に公開する手順](PACKAGE_RELEASE.md) にあります。
 - import はモジュールごとのサブパスです（例：`keytten-core/sessionSigner`）。入口を1つにまとめないので、遅延読み込みと Lite の依存の検査がモジュール単位で効きます。
-- パッケージのソースが import してよいのは、パッケージ内のファイルと `peerDependencies`（今は `nostr-tools`、`rx-nostr`、`nip07-awaiter`、`nosskey-iframe`）だけです。`nostr-tools` のほかは方式ごとの依存なので、`peerDependenciesMeta` で optional にし、それぞれ方式のモジュールだけが読みます（`rx-nostr` は `nip42.ts`、`nip07-awaiter` は `nip07AuthService.ts`、`nosskey-iframe` は `nosskey/nosskeyService.ts`）。eHagaki の `src/`、Svelte のルーン、`window` を使わないことは `packages/keytten-core/test/packageBoundary.test.ts` で確かめています。
+- パッケージのソースが import してよいのは、パッケージ内のファイルと `peerDependencies`（今は `nostr-tools`、`rx-nostr`、`nosskey-iframe`）だけです。`nostr-tools` のほかは方式ごとの依存なので、`peerDependenciesMeta` で optional にし、それぞれ方式のモジュールだけが読みます（`rx-nostr` は `nip42.ts`、`nosskey-iframe` は `nosskey/nosskeyService.ts`）。eHagaki の `src/`、Svelte のルーン、`window` を使わないことは `packages/keytten-core/test/packageBoundary.test.ts` で確かめています。
 - テストは `packages/keytten-core/test/` に置き、ルートの `npm test` で一緒に走ります。
 - 認証状態の型は、パッケージが読む部分だけを `SessionAuthSnapshot`（`session.ts`）として持ちます。eHagaki の `AuthState` はこれを含むので、そのまま渡せます。
 - 16 進数の判定（`src/lib/utils/nostrHexUtils.ts`）や npub の表示（`toNpub`）のように、アプリ全体で使う小さな関数は eHagaki に残します。投稿や表示のコードがログインのパッケージに依存しないようにするためです。パッケージが使う判定（`isLowerHex64`、`isHex64`）は、同じものをパッケージの `hex.ts` に置いています。
@@ -173,7 +173,7 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 
 - 変えたのは、初期化の 2 行（`createKeytten({ appName, windowNostr: true })`）だけ。`<script>` 版では、タグを 1 つ足して元の初期化を消した。公開鍵の取得、署名、閉じたときの失敗、再読み込み後のパスワードでの解除を、どちらの版も Chromium と Firefox で確かめた。ログインは nsec だけで、ほかの方式とリレーへの投稿は試していない。
 - 大きさ（gzip）：最初に読み込む JavaScript は、元が 252 KB、ESM 版が 95 KB（ログインなしなら 69 KB）。`<script>` 版は 69 KB と 114 KB。
-- **困った点**：サイトの `nip07-awaiter` が 0.3 で、`keytten-core` を直接の依存に入れると peer の版（1.1 以上）と衝突して npm が止まる。`keytten` だけを入れれば、npm が版を分けるので起きない。README に書いた。
+- **困った点**：サイトの `nip07-awaiter` が 0.3 で、`keytten-core` を直接の依存に入れると peer の版（1.1 以上）と衝突して npm が止まる。`keytten` だけを入れれば、npm が版を分けるので起きない。README に書いた。そのあと 0.4.0 で、`nip07-awaiter` を使うのをやめた。
 - **困った点**：サイトにログアウトの操作がないと、別のアカウントに切り替える手段がない。このあと `openAccount()` を足した。開くボタンのないサイトのために、keytten が出す隅のボタン（`accountButton`）も足した。
 - **アカウント表示を足したあとの再試用**（2026-12-24）：どちらの版も `accountButton` を足すだけで、切り替え、ロックの解除、ログアウト、再読み込み後の復元が、Chromium と Firefox で動いた。
 - **困った点**：サイトは切り替えに気づかない。表示は前の公開鍵のままで、署名は、サイトが前の公開鍵と比べて断った（`check your pubkey`）。公開鍵を取り直しても、比べる相手が古いままなので、ページを読み込み直すまで直らない。別のアカウントで署名してしまうことはなかったが、比べないサイトでは起こりうる。keytten は、書きかけの内容を消さないように自分では読み込み直さず、README に読み込み直すコードを書いた。
@@ -306,7 +306,7 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 
 ### 依存を減らす
 
-20. ~~**機能ごとの peer を optional にする**~~：直した。`nip07-awaiter`（NIP-07 だけ）と `nosskey-iframe`（Nosskey だけ）を、`rx-nostr` と同じく `peerDependenciesMeta` で optional にした。どちらも方式のモジュールだけが読むことを `packageBoundary.test.ts` で確かめる。`ipaddr.js` は 22 で使わなくなったので、peer から外した。
+20. ~~**機能ごとの peer を optional にする**~~：直した。`nip07-awaiter`（NIP-07 だけ）と `nosskey-iframe`（Nosskey だけ）を、`rx-nostr` と同じく `peerDependenciesMeta` で optional にした。どちらも方式のモジュールだけが読むことを `packageBoundary.test.ts` で確かめる。`nip07-awaiter` はそのあと外し、注入の待機を自前にした（`nip07Extension.ts`。決まった間隔で見に行くだけで、`window.nostr` には触らない）。`ipaddr.js` は 22 で使わなくなったので、peer から外した。
 21. ~~**`nosskey-iframe` の版の固定**~~：直した。パッケージの peer は `^0.2.1`（0.2 系）にした。eHagaki 自身は今までどおり `0.2.1` に固定している。
 22. ~~**最初に読むバンドルの大きさ**~~：直した。`Nip46Service` を使うだけで最初に読むほうに入っていた `ipaddr.js`（約 14 KB）を使わないようにした。`nip46/relayUrls.ts` の loopback の判定（`localhost`、IPv4 の 127.0.0.0/8、IPv6 の `::1`、127.0.0.0/8 の IPv4-mapped）をパッケージの中で書き、IPv6 は URL のパーサーで正規化してから見る。URL が返すホスト名については `ipaddr.js` と同じ答えになることを `nip46LoopbackHost.test.ts` で比べている。URL を通さずに直接呼ぶと、IPv6 を URL のパーサーと同じに読むので、`ipaddr.js` と答えが違う書き方がいくつかある。`ipaddr.js` は `::a.b.c.d` を IPv4-mapped として読んだので、`::127.0.0.1` は loopback、`::0.0.0.1` は loopback でないとしていたが、ここではそれぞれ `::7f00:1`（loopback でない）と `::1`（loopback）になる。URL のパーサーが受け付けない埋め込みの IPv4（`::ffff:0x7f.0.0.1`、`::ffff:127.0.0.01`）は loopback としない。どれも URL を通したときの答えは前と同じで、このパッケージは URL から得たホスト名しか渡さないので、許すリレーは変わらない。最小クライアントの最初に読む JavaScript は、合計 186 KB（gzip で 63 KB）から 174 KB（gzip で 60 KB）になった（`nostr-tools` の暗号の部分が別のチャンクに分かれたが、どれも最初に読む）。大半は `nostr-tools` のまま。eHagaki はほかの URL の確認でも `ipaddr.js` を使うので、eHagaki の依存は変わらない。
 23. ~~**ソースのまま配っている**~~：直した。`npm run build:keytten-core` が、公開用の JavaScript と型定義、`package.json` を `packages/keytten-core/dist/` に作る（[共通部品のパッケージ](#共通部品のパッケージ)）。リポジトリの中では今までどおりソースを読む。npm に公開する準備（0.1.0）も済んだ（[手順](PACKAGE_RELEASE.md)）。

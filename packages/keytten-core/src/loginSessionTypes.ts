@@ -102,8 +102,8 @@ export type SecretKeyStoragePort = Pick<
 
 /*
  * The NIP-07 and Nosskey ports name only the shape the layer uses, not the
- * services' modules: those load the optional peers `nip07-awaiter` and
- * `nosskey-iframe`, and a client without them still type-checks the layer.
+ * services' modules: Nosskey's loads the optional peer `nosskey-iframe`, and a
+ * client without it still type-checks the layer.
  * `Nip07AuthService` and `createNosskeyService(...)` fit them (checked in
  * `loginSession.test.ts`).
  */

@@ -109,8 +109,11 @@ describe("Web Component forbidden module patterns", () => {
         }
     });
 
-    it("rejects nip07-awaiter, which only NIP-07 login uses, from the Lite graph", () => {
-        for (const id of idsFor("node_modules/nip07-awaiter/dist/index.mjs")) {
+    it("rejects the wait for an extension, which only NIP-07 login uses, from the Lite graph", () => {
+        for (const id of [
+            ...idsFor("packages/keytten-core/src/nip07Extension.ts"),
+            ...idsFor("node_modules/keytten-core/src/nip07Extension.ts"),
+        ]) {
             expect(isLiteForbiddenModule(id), id).toBe(true);
         }
     });

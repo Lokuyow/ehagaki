@@ -2,13 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NIP07_GET_PUBLIC_KEY_TIMEOUT_MS, Nip07AuthService, type Nip07Host } from '../src/nip07AuthService';
 import { createMockConsole, type MockConsole } from './support';
 
-// nip07-awaiterをモック（waitNostrFn を渡さないテストで注入を待たない）
-vi.mock('nip07-awaiter', () => ({
-    waitNostr: vi.fn().mockResolvedValue(undefined),
-    getNostr: vi.fn().mockReturnValue(undefined),
-    isNostr: vi.fn().mockReturnValue(false),
-}));
-
 // --- Nip07AuthService テスト ---
 
 function createMockWindow(nostr?: any): Nip07Host {
@@ -108,6 +101,20 @@ describe('Nip07AuthService', () => {
             expect(mockWaitNostr).toHaveBeenCalledWith(Number.POSITIVE_INFINITY, {
                 signal: controller.signal,
             });
+        });
+
+        it('待つ関数を渡さなければ、渡された host に現れるのを待つ', async () => {
+            vi.useFakeTimers();
+            const host: { nostr?: unknown } = {};
+            const service = new Nip07AuthService(host, mockConsole);
+            const waiting = service.waitForExtension();
+            await vi.advanceTimersByTimeAsync(500);
+            expect(service.isAvailable()).toBe(false);
+
+            host.nostr = { getPublicKey: vi.fn().mockResolvedValue('ab'.repeat(32)), signEvent: vi.fn() };
+            await vi.advanceTimersByTimeAsync(20);
+            await expect(waiting).resolves.toBe(true);
+            await expect(service.getPublicKey()).resolves.toBe('ab'.repeat(32));
         });
 
         it('既に利用可能な場合は即座にtrueを返す', async () => {

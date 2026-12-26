@@ -6,10 +6,10 @@ const nip46Statics = vi.hoisted(() => ({
     clearSession: vi.fn(),
 }));
 
-vi.mock('nip07-awaiter', () => ({
-    waitNostr: vi.fn().mockResolvedValue(undefined),
-    getNostr: vi.fn().mockReturnValue(undefined),
-    isNostr: vi.fn().mockReturnValue(false),
+// No extension comes, and no test waits for one.
+vi.mock('../../../packages/keytten-core/src/nip07Extension', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../../../packages/keytten-core/src/nip07Extension')>(),
+    waitForNip07Extension: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../../lib/appNip46Service', async () => {

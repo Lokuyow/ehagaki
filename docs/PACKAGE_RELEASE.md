@@ -37,7 +37,7 @@ description: keytten-core と keytten を npm に公開するときの、版の�
    - 依存の新しい版を確かめます。使う側には、`package.json` の範囲（`^2.25.2` など）で一番新しい版が入り、このリポジトリで試した版とは限りません。次のコマンドに出たものは、変更履歴を読み、使っている部分の動きが変わっていないかを見ます。
 
      ```
-     npm outdated nostr-tools nip07-awaiter nosskey-iframe qrcode rx-nostr
+     npm outdated nostr-tools nosskey-iframe qrcode rx-nostr
      ```
 
    - [実機で試すこと](#実機で試すこと)のうち、前の版から変えた所に関わるものを試します。
