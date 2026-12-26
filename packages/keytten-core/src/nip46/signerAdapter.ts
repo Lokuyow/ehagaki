@@ -9,7 +9,17 @@ import type { Nip44Cipher } from '../nip44';
 import { Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import { NIP46_AUTH_URL_WAIT_MS } from './constants';
 import type { Nip46LogFailureReason } from './logging';
+import type { Nip46RelayPool } from './relayPool';
 import type { Nip46RequestWatch } from './requestWatch';
+
+/** A connection to a remote signer whose account was read over it, ready to be put in use. */
+export interface Nip46Connection {
+    pool: Nip46RelayPool;
+    clientSecretKeyHex: string;
+    userPubkey: string;
+    bunkerSigner: BunkerSigner;
+    signerAdapter: Nip46SignerAdapter;
+}
 
 // --- rx-nostr EventSigner アダプタ ---
 export class Nip46SignerAdapter {

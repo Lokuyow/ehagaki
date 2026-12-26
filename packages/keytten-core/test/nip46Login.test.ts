@@ -113,6 +113,79 @@ describe("NIP-46 login over relays", () => {
             await vi.waitFor(() => expect(openPools()).toHaveLength(0));
         });
 
+        it.each<[string, string[]]>([
+            ["the public key is asked for", ["get_public_key"]],
+            ["the signer is asked for its relays", ["get_public_key", "switch_relays"]],
+            ["the first relays are checked again", ["get_public_key", "switch_relays", "get_public_key"]],
+        ])("closes every connection when it is cancelled while %s", async (_, steps) => {
+            vi.useFakeTimers();
+            const { pending, clientPubkey, secret } = await startNostrConnect();
+            const user = newPubkey();
+            const asked: string[] = [];
+            // The last step is never answered, and neither is what comes before a check of the first relays.
+            createRemoteSigner(user, (method) => {
+                asked.push(method);
+                return asked.length === steps.length || method === "switch_relays" ? null : undefined;
+            }).send([RELAY], clientPubkey, JSON.stringify({ id: "1", result: secret }));
+            await vi.advanceTimersByTimeAsync(steps.length === 3 ? 6_000 : 100);
+            expect(asked).toEqual(steps);
+
+            await pending.cancel();
+            await expect(pending.completion).rejects.toMatchObject({ code: "cancelled" });
+            expect(openPools()).toHaveLength(0);
+            await vi.advanceTimersByTimeAsync(60_000);
+            expect(asked).toEqual(steps);
+            expect(service.getUserPubkey()).toBeNull();
+        });
+
+        it("fails when the first relays, checked again, have another account", async () => {
+            vi.useFakeTimers();
+            const { pending, clientPubkey, secret } = await startNostrConnect();
+            let count = 0;
+            createRemoteSigner(newPubkey(), (method) => {
+                if (method === "switch_relays") return null;
+                return method === "get_public_key" && ++count === 2 ? newPubkey() : undefined;
+            }).send([RELAY], clientPubkey, JSON.stringify({ id: "1", result: secret }));
+            await vi.advanceTimersByTimeAsync(6_000);
+            await expect(pending.completion).rejects.toMatchObject({ code: "final_relay_verification_failed" });
+            expect(openPools()).toHaveLength(0);
+            expect(service.getUserPubkey()).toBeNull();
+        });
+
+        it("goes on with the first signer that answers, and hears no other", async () => {
+            const [first, second] = [newPubkey(), newPubkey()];
+            const approved = createDeferred<string>();
+            const { pending, clientPubkey, secret } = await startNostrConnect();
+            const answer = JSON.stringify({ id: "1", result: secret });
+            createRemoteSigner(first, (method) => (method === "get_public_key" ? approved.promise : undefined))
+                .send([RELAY], clientPubkey, answer);
+            await pending.handshakeStarted;
+            const asked = vi.fn();
+            createRemoteSigner(second, asked).send([RELAY], clientPubkey, answer);
+            await settle();
+            approved.resolve(first);
+            await expect(pending.completion).resolves.toBe(first);
+            expect(asked).not.toHaveBeenCalled();
+        });
+
+        it("ends quietly when it is cancelled before its relays answer, and after it is done", async () => {
+            const early = await service.startNostrConnect([RELAY]);
+            await early.cancel();
+            await early.cancel();
+            for (const promise of [early.ready, early.handshakeStarted, early.completion]) {
+                await expect(promise).rejects.toMatchObject({ code: "cancelled" });
+            }
+            await vi.waitFor(() => expect(openPools()).toHaveLength(0));
+
+            const { pending, clientPubkey, secret } = await startNostrConnect();
+            const user = newPubkey();
+            createRemoteSigner(user).send([RELAY], clientPubkey, JSON.stringify({ id: "1", result: secret }));
+            await expect(pending.completion).resolves.toBe(user);
+            await pending.cancel();
+            expect(service.getUserPubkey()).toBe(user);
+            expect(openPools()).toHaveLength(1);
+        });
+
         it("leaves the connection in use alone when the login is not wanted any more", async () => {
             const inUse = newPubkey();
             await service.connect(createRemoteSigner(inUse).bunkerUrl(RELAY));
