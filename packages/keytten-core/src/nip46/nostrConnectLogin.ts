@@ -293,6 +293,8 @@ class NostrConnectLogin {
             this.handshakeSubscription = null;
 
             const verified = await this.verify(event.pubkey);
+            // A cancel can come between the last check in there and here.
+            this.ensureActive();
             if (this.options.claim && !this.options.claim(verified.userPubkey)) {
                 throw createCancellationError();
             }
