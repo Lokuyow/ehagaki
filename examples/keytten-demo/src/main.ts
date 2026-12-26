@@ -100,8 +100,14 @@ async function start(): Promise<void> {
         storagePrefix: "keytten-demo:",
         // Only `askProfile` asks relays: the other accounts on this device wait until they log in.
         getProfile: (pubkey) => givenProfile ?? (used.profile === "relays" ? profileOf(pubkey).answer : null),
-        // A client could ask for a name here and publish the first profile.
-        onAccountCreated: (pubkey) => { created = pubkey; },
+        // As without `onAccountCreated`, which the page has only for its own message and name.
+        publishNewAccount: true,
+        onAccountCreated: (pubkey) => {
+            created = pubkey;
+            // The relays were asked at the login, before a name could be published.
+            asked.delete(pubkey);
+            if (hasProfiles()) void askProfile(pubkey);
+        },
         relays,
     });
     keytten = mine;
@@ -258,7 +264,7 @@ onPress("account", async (mine) => {
 });
 
 onPress("sign", async (mine) => {
-    // Signed only; the demo publishes nothing.
+    // Signed only, not published.
     const signed = await mine.signEvent({ kind: 1, content: "keytten demo", tags: [], created_at: Math.floor(Date.now() / 1000) });
     if (keytten !== mine || mine.session.value.pubkey !== signed.pubkey) return;
     event.textContent = signed.id;

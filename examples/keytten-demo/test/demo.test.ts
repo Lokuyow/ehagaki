@@ -120,6 +120,9 @@ describe("keytten demo", () => {
         (await find("[data-next]:not(:disabled)")).click();
         (await find("input[value=none]")).click();
         (await find("button.primary[type=submit]")).click();
+        // Asked as on a site that sets nothing. Pressing "Publish" would reach real relays.
+        await find("[data-publish]");
+        (await find("[data-skip-publish]")).click();
         await vi.waitFor(() => expect(byId("status").dataset.pubkey).not.toBe(getPublicKey(key)), 10_000);
         await encrypt();
 
@@ -131,9 +134,9 @@ describe("keytten demo", () => {
         (await find("button.primary")).click();
         await signedIn(getPublicKey(key));
         await encrypt();
-        // Each account that logged in, once, and nobody else.
+        // Each account that logged in, once, and nobody else. The new one again after its dialog, for the name it may have published.
         expect(new Set(getProfile.mock.calls.flat()).size).toBe(3);
-        expect(getProfile).toHaveBeenCalledTimes(3);
+        expect(getProfile).toHaveBeenCalledTimes(4);
         expect(byId("status").textContent).toContain("プロフィールは見つかりませんでした");
 
         byId("logout").click();
