@@ -32,7 +32,7 @@
         pubkey: string;
         profile: Promise<KeyttenProfile>;
         loadProfile: (pubkey: string) => Promise<KeyttenProfile>;
-        /** Writes the account's secret key out. Null for an account without one. */
+        /** Writes the account's saved secret key out. Null for an account without a secret key. */
         keyExport: KeyExport | null;
         onRemove: (pubkey: string) => void;
         onUseAnotherAccount: () => void;
@@ -108,8 +108,17 @@
         locked = null;
     }
 
+    /**
+     * Only a saved key can be exported. Read each time the account is shown:
+     * another tab may have removed it. A storage that cannot be read just now
+     * still offers it, and the export says what went wrong.
+     */
+    function canExport(): boolean {
+        return keyExport !== null && keyExport.mode !== "none";
+    }
+
     function leaveExport(): void {
-        focused = "export";
+        focused = canExport() ? "export" : "switch";
         exporting = false;
     }
 </script>
@@ -172,7 +181,7 @@
                     <span role="status">{copied ? messages.copied : messages.copyNpub}</span>
                 </button>
             </li>
-            {#if keyExport}
+            {#if canExport()}
                 <li>
                     <button type="button" data-export onclick={() => { exporting = true; }} {@attach focused === "export" && focusFirst}>
                         <Icon name="export" />

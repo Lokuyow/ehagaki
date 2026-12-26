@@ -25,11 +25,12 @@ export const ja = {
     exportAsNsec: "元の秘密鍵（nsec）",
     exportHintEncrypted: "この端末に保存している、パスワードで暗号化した秘密鍵（ncryptsec）を書き出します",
     exportHintPasskey: "パスキーで確かめてから、秘密鍵をパスワードで暗号化して書き出します（ncryptsec）",
-    exportHintNone: "秘密鍵を入力し直すと、パスワードで暗号化して書き出します（ncryptsec）。この端末には保存しません",
     exportHintPlain: "秘密鍵をパスワードで暗号化して書き出します（ncryptsec）",
     exportNsecHintEncrypted: "この端末に保存したときのパスワードで確かめてから、元の秘密鍵を出します",
     exportNsecHintPasskey: "パスキーで確かめてから、元の秘密鍵を出します",
     exportNsecHintPlain: "この端末に暗号化せずに保存している秘密鍵を出します",
+    /** It was removed while the screen was open, as in another tab. */
+    exportNotSaved: "この端末に秘密鍵が保存されていないので、書き出せません",
     exportNsecWarning: "元の秘密鍵を知った人は、このアカウントを自由に使えます。秘密鍵は、あとから変えられません。だれにも見せず、安全な所に保管してください",
     exportCurrentPassword: "今のパスワード",
     exportOtherPassword: "別のパスワードで暗号化する",
