@@ -102,6 +102,10 @@ async function start(): Promise<void> {
         getProfile: (pubkey) => givenProfile ?? (used.profile === "relays" ? profileOf(pubkey).answer : null),
         // A client could ask for a name here and publish the first profile.
         onAccountCreated: (pubkey) => { created = pubkey; },
+        methods: ["nip07", "nsec", "npub"],
+        // Nothing listens there, so nothing is published.
+        publishNewAccount: ["wss://127.0.0.1:1"],
+        profileRelays: false,
         relays,
     });
     keytten = mine;
