@@ -744,6 +744,7 @@ test("a key protected by a passkey is written out, and the ncryptsec logs in", a
 
     await page.locator("#account").click();
     await dialog.locator("[data-export]").click();
+    await dialog.locator("input[value=ncryptsec]").check();
     for (const name of ["new-password", "confirm-password"]) await setValue(dialog.locator(`input[name=${name}]`), PASSWORD);
     await dialog.locator("button.primary").click();
     const exported = dialog.locator("[data-exported-key]");
@@ -762,7 +763,7 @@ test("a key protected by a passkey is written out, and the ncryptsec logs in", a
     await expect(dialog.locator("[data-export]")).toBeFocused();
 
     await dialog.locator("[data-export]").click();
-    await dialog.locator("input[value=nsec]").check();
+    await expect(dialog.locator("input[value=nsec]")).toBeChecked();
     await expect(dialog.locator("input[type=password]")).toHaveCount(0);
     await dialog.locator("button.primary").click();
     const nsec = dialog.locator("[data-exported-key=nsec]");

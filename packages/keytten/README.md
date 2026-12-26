@@ -300,7 +300,7 @@ It is called for each account shown, each time a screen opens, and when the butt
 ## Secret keys
 
 - The user chooses how a key is saved. The first choice is a passkey where passkeys work, and a password (NIP-49) otherwise.
-- Without that passkey or password, the saved key cannot be recovered. The dialog tells people to keep a copy of their nsec.
+- Without that passkey or password, the saved key cannot be recovered.
 - From 0.3.0, a key is saved for each account. Logging in to the same account another way removes its saved key, so the dialog asks first (a login started through `core` does not ask). With `multipleAccounts: false`, and up to 0.2.0, logging in with another account removes the key too; the list of methods says so first.
 - The list of accounts holds only their methods and public keys. The names and pictures found on relays are saved beside it. Other scripts of the same origin can read from it which public keys are logged in.
 - Logging out removes the account's saved key too. The account and unlock screens ask before they remove it; `logout()` does not.

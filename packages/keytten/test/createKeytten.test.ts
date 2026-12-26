@@ -1426,7 +1426,7 @@ describe("a view-only login", () => {
         expect(hosts()).toHaveLength(0);
 
         void keytten.openAccount();
-        expect((await find("[data-logout]")).closest("dialog")!.textContent).toMatch(/View only \(npub\).*This login is view only/s);
+        expect((await find("[data-logout]")).closest("dialog")!.textContent).toContain("View only (npub)");
         (await find("[data-logout]")).click();
         await vi.waitFor(() => expect(hosts()).toHaveLength(0));
         expect(keytten.accounts.value).toEqual([]);

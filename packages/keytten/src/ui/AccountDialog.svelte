@@ -186,9 +186,6 @@
         <ExportKey {messages} {pubkey} {keyExport} onDone={leaveExport} />
     {:else}
         {@render account(shown)}
-        {#if method === "npub"}
-            <p class="soft">{messages.viewOnly}</p>
-        {/if}
         {#if endsWhenLeft}
             <p class="soft">{messages.unsavedKeyNotice}</p>
         {/if}

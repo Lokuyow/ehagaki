@@ -81,7 +81,7 @@ describe("a new account", () => {
         // Focus is not on what publishes, and the button waits a moment.
         expect(root()!.activeElement).toBe(await find("[data-publish-notice]"));
         expect((await find<HTMLButtonElement>("[data-publish]")).disabled).toBe(true);
-        expect(root()!.textContent).toContain("Anyone can see");
+        expect(root()!.textContent).toContain("cannot be removed completely");
         expect(root()!.innerHTML).not.toContain("nsec1");
         await type("input[name=name]", "  Kitten ");
         expect(published()).toEqual([]);

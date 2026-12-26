@@ -3,6 +3,7 @@ import { createInlineNip49Codec, decryptNcryptsec } from "keytten-core/nip49";
 import { createLoginStorageKeys } from "keytten-core/storageKeys";
 import { generateSecretKey, getPublicKey } from "nostr-tools";
 import { npubEncode, nsecEncode } from "nostr-tools/nip19";
+import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createKeytten, type Keytten, type KeyttenOptions } from "../src";
 import { getMessages } from "../src/i18n";
@@ -84,10 +85,11 @@ describe("writing the secret key out from the account screen", () => {
     }
 
     /** `closed` settles once the account screen is gone. */
-    async function openExport(keytten: Keytten): Promise<{ closed: Promise<void> }> {
+    async function openExport(keytten: Keytten, kind: "nsec" | "ncryptsec" = "ncryptsec"): Promise<{ closed: Promise<void> }> {
         const closed = keytten.openAccount();
         (await find("[data-export]")).click();
         await find("button[type=submit]");
+        if (kind === "ncryptsec") (await find("input[name=kind][value=ncryptsec]")).click();
         return { closed };
     }
 
@@ -128,7 +130,7 @@ describe("writing the secret key out from the account screen", () => {
         await openExport(keytten);
         const field = await find<HTMLInputElement>("input[name=password]");
         expect(field.type).toBe("password");
-        expect(host()!.shadowRoot!.activeElement).toBe(await find("input[name=kind][value=ncryptsec]"));
+        expect(host()!.shadowRoot!.activeElement).toBe(await find("input[name=kind][value=nsec]"));
         expect(host()!.shadowRoot!.querySelector("input[name=new-password]")).toBeNull();
         await submit();
         expect(await error()).toBe("Enter your password");
@@ -235,12 +237,13 @@ describe("writing the secret key out from the account screen", () => {
         const tell = vi.fn();
         keytten.session.subscribe(tell);
         tell.mockClear();
-        await openExport(keytten);
+        await openExport(keytten, "nsec");
         const root = host()!.shadowRoot!;
         const page = () => document.documentElement.outerHTML + root.innerHTML;
-
-        (await find("input[name=kind][value=nsec]")).click();
-        await vi.waitFor(() => expect(root.textContent).toContain("Anyone who learns the secret key"));
+        // Offered first, and still nothing is taken out before the password.
+        expect((await find<HTMLInputElement>("input[name=kind]")).value).toBe("nsec");
+        expect((await find<HTMLInputElement>("input[name=kind][value=nsec]")).checked).toBe(true);
+        expect(page()).not.toContain(user.nsec);
         expect(root.querySelector("input[name=other-password]")).toBeNull();
         await submit();
         expect(await error()).toBe("Enter your password");
@@ -253,9 +256,9 @@ describe("writing the secret key out from the account screen", () => {
         await type("password", PASSWORD);
         await submit();
         const result = await find("[data-exported-key=nsec]");
-        expect(root.textContent).toContain("Anyone who learns the secret key");
-        // Hidden at first, also from the page's elements.
+        // Hidden at first, also from the page's elements, and a second Enter does not show it.
         expect(page()).not.toContain(user.nsec);
+        expect(root.activeElement?.textContent).toBe("Exported");
         await expect(copied()).resolves.toBe(user.nsec);
         expect(page()).not.toContain(user.nsec);
         (await find("[data-show-key]")).click();
@@ -269,9 +272,8 @@ describe("writing the secret key out from the account screen", () => {
         (await find("[data-export-done]")).click();
         await find("[data-export]");
         expect(page()).not.toContain(user.nsec);
-        // It asks again, and starts from the encrypted one.
+        // It asks again.
         (await find("[data-export]")).click();
-        expect((await find<HTMLInputElement>("input[name=kind][value=ncryptsec]")).checked).toBe(true);
         expect((await find<HTMLInputElement>("input[name=password]")).value).toBe("");
         keytten.close();
         await vi.waitFor(() => expect(host()).toBeNull());
@@ -288,10 +290,11 @@ describe("writing the secret key out from the account screen", () => {
         const keytten = create({ allowPlainStorage: true });
         await keytten.core.loginWithNsec(other.nsec, "plain");
         await keytten.core.loginWithNsec(user.nsec, "plain");
-        await openExport(keytten);
+        await openExport(keytten, "nsec");
         const root = host()!.shadowRoot!;
-        (await find("input[name=kind][value=nsec]")).click();
-        await vi.waitFor(() => expect(root.querySelector("input[name=new-password]")).toBeNull());
+        // Not even a key saved without encryption comes out by opening the form.
+        expect(root.innerHTML).not.toContain(user.nsec);
+        expect(root.querySelector("[data-exported-key], input[name=new-password]")).toBeNull();
         await submit();
         (await find("[data-exported-key=nsec] [data-show-key]")).click();
         await vi.waitFor(() => expect(root.innerHTML).toContain(user.nsec));
@@ -358,15 +361,28 @@ describe("writing out only what is saved", () => {
 });
 
 describe("the form for writing the key out", () => {
+    /** With the encrypted form chosen, as most of these are about it. */
     function setup(mode: KeyExport["mode"], run: KeyExport["run"] = async () => ({ ok: false, error: "cancelled" })) {
         const runNsec = vi.fn<KeyExport["runNsec"]>(async () => ({ ok: false, error: "cancelled" }));
         const keyExport = { mode, run: vi.fn(run), runNsec };
         const onDone = vi.fn();
         const { container, unmount } = render(ExportKey, { messages: getMessages("en"), pubkey: account().pubkey, keyExport, onDone });
+        const atFirst = [...container.querySelectorAll<HTMLInputElement>("input[name=kind]")].map(({ value, checked }) => [value, checked]);
+        container.querySelector<HTMLInputElement>("input[value=ncryptsec]")?.click();
+        flushSync();
         const field = (name: string) => container.querySelector<HTMLInputElement>(`input[name=${name}]`)!;
         const submit = () => container.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
-        return { container, keyExport, field, submit, unmount };
+        return { container, keyExport, atFirst, field, submit, unmount };
     }
+
+    it.each(["encrypted", "passkey", "plain"] as const)("offers the nsec first, and writes nothing out unasked, for a key saved as %s", async (mode) => {
+        const { container, keyExport, atFirst } = setup(mode);
+        expect(atFirst).toEqual([["nsec", true], ["ncryptsec", false]]);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(keyExport.run).not.toHaveBeenCalled();
+        expect(keyExport.runNsec).not.toHaveBeenCalled();
+        expect(container.querySelector("[data-exported-key]")).toBeNull();
+    });
 
     it("asks for the passkey right at the click, with only a password typed", async () => {
         const { container, keyExport, field, submit } = setup("passkey", async () => ({ ok: true, ncryptsec: NCRYPTSEC }));

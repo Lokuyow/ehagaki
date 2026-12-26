@@ -26,7 +26,7 @@
 
     /** How the key is saved, as far as the form knows. */
     let mode = $state(readMode());
-    let chosen = $state<Kind>("ncryptsec");
+    let chosen = $state<Kind>("nsec");
     let currentPassword = $state("");
     /** An encrypted key is written out as saved, unless it gets another password. */
     let withOtherPassword = $state(false);
@@ -50,15 +50,6 @@
     let kind = $derived<Kind>(offersNsec ? chosen : "ncryptsec");
     let needsCurrent = $derived(mode === "encrypted");
     let needsNew = $derived(kind === "ncryptsec" && (!needsCurrent || withOtherPassword));
-    let hint = $derived((kind === "nsec" ? {
-        encrypted: messages.exportNsecHintEncrypted,
-        passkey: messages.exportNsecHintPasskey,
-        plain: messages.exportNsecHintPlain,
-    } : {
-        encrypted: messages.exportHintEncrypted,
-        passkey: messages.exportHintPasskey,
-        plain: messages.exportHintPlain,
-    })[mode === "encrypted" || mode === "passkey" ? mode : "plain"]);
 
     function readMode(): KeyExport["mode"] {
         return keyExport.mode;
@@ -142,17 +133,16 @@
 </script>
 
 {#if exported}
-    <p>{messages.exportDone}</p>
+    <!-- Where the focus goes: it is read out, and an Enter that is held down does not show the key. -->
+    <p tabindex="-1" {@attach focusFirst}>{messages.exportDone}</p>
     {#if exported.kind === "nsec"}
-        <p class="danger">{messages.exportNsecWarning}</p>
         <div data-exported-key="nsec">
-            <KeyText {messages} value={exported.key} showLabel={messages.showNewKey} copyLabel={messages.copyNewKey} />
+            <KeyText {messages} value={exported.key} showLabel={messages.showNewKey} copyLabel={messages.copyNewKey} takesFocus={false} />
         </div>
     {:else}
         <div data-exported-key="ncryptsec">
-            <KeyText {messages} value={exported.key} showLabel={messages.showExported} copyLabel={messages.copyExported} />
+            <KeyText {messages} value={exported.key} showLabel={messages.showExported} copyLabel={messages.copyExported} takesFocus={false} />
         </div>
-        <p class="soft">{messages.exportWarning}</p>
     {/if}
     <button class="primary" type="button" data-export-done onclick={onDone}>{messages.exportClose}</button>
 {:else if mode === "none"}
@@ -164,7 +154,7 @@
         {#if offersNsec}
             <fieldset class="choices" disabled={busy}>
                 <legend>{messages.exportFormat}</legend>
-                {#each [["ncryptsec", messages.exportAsNcryptsec], ["nsec", messages.exportAsNsec]] as const as [value, label] (value)}
+                {#each [["nsec", messages.exportAsNsec], ["ncryptsec", messages.exportAsNcryptsec]] as const as [value, label] (value)}
                     <label class="choice">
                         <input
                             type="radio"
@@ -172,14 +162,13 @@
                             {value}
                             checked={chosen === value}
                             onchange={() => choose(value)}
-                            {@attach value === "ncryptsec" && focusFirst}
+                            {@attach value === "nsec" && focusFirst}
                         />
                         <span>{label}</span>
                     </label>
                 {/each}
             </fieldset>
         {/if}
-        <p>{hint}</p>
 
         {#if needsCurrent || needsNew}
             <!-- Tells a password manager which account the password belongs to. -->
@@ -259,11 +248,6 @@
                 </SecretBox>
             </div>
         {/if}
-        {#if kind === "nsec"}
-            <p class="danger">{messages.exportNsecWarning}</p>
-        {:else}
-            <p class="soft">{messages.exportWarning}</p>
-        {/if}
 
         <p class="error" id="error" role="alert">{error ? exportErrorMessage(messages, error) : ""}</p>
 
@@ -274,16 +258,8 @@
 {/if}
 
 <style>
-    .soft {
-        color: var(--text-soft);
-        font-size: 0.875rem;
-    }
-
-    .danger {
-        padding: 8px 12px;
-        font-size: 0.875rem;
-        background: var(--surface-raised);
-        border-inline-start: 3px solid var(--danger);
+    p:focus {
+        outline: none;
     }
 
     .username {
