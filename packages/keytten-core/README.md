@@ -8,6 +8,8 @@ For a ready-made dialog, use [`keytten`](../keytten/README.md), which is built o
 
 This is an early version (0.x): a minor release may change the API. The Japanese README has more detail than this one on each module.
 
+The [changelog](../keytten/CHANGELOG.md) says what each version changed. If you find a security problem, please [report it privately](../../SECURITY.md).
+
 ## Install
 
 ```

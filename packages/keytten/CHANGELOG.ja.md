@@ -1,0 +1,118 @@
+# 変更履歴
+
+[English](CHANGELOG.md)
+
+`keytten` と [`keytten-core`](../keytten-core/README.ja.md) の変更のうち、入れているサイトに関係するものを版ごとに書きます。2 つの番号はいつも同じです。`keytten-core` を直接使うコードだけに関係するものは「keytten-core」に分けています。日付は日本時間です。
+
+**上げる前に確かめること**には、サイトの側で直す必要があるかもしれないものを書きます。
+
+## 未公開
+
+<!-- 足し方：docs/PACKAGE_RELEASE.md の「変更履歴の書き方」 -->
+
+まだ npm にはありません。
+
+### 追加
+
+- `accountButton` で、アカウントのボタンをページの好きな要素の中に置き（`target`）、画像の横に名前を出せる（`showName`）。`<script>` では `data-account-button-target` と `data-account-button-show-name`。
+- アカウントのボタンの CSS 変数：`--keytten-button-size`、`--keytten-button-radius`、`--keytten-button-offset-x`、`--keytten-button-offset-y`。
+- ログイン方式の一覧とアカウントの画面の下に、keytten の版を小さく出す。
+
+### 変更
+
+- リモートサイナーのアカウントをログアウトすると、署名アプリにも知らせる。同じアカウントを別のタブで開いていると、署名アプリがそのタブの署名も断ることがある。
+- `bunker://` のログインと再読み込みのあとに、使うリレーを署名アプリに聞く。そのリレーで返事があれば移る。
+
+### 修正
+
+- `bunker://` のログインで、署名アプリが公開鍵を返すのを、聞き直しながら 40 秒まで待つ。前は 1 回、5 秒だけだった。
+- 署名アプリが Web ページでの承認を求めたとき、署名と暗号化は 60 秒で `auth_challenge` として失敗する。前は終わらなかった。
+- リモートサイナーのログインやアカウントの切り替えに失敗したときと、途中でやめたときに、使っている接続と保存したログインが元のまま残る場合を増やした。
+- 選び直した方法で鍵を保存できないときは、ログインが `storage` で失敗し、前に保存したものが残る。
+- ロック解除を待っているアカウントがほかの場所でログアウトしたら、解除の画面を閉じる。
+
+### keytten-core
+
+- `Nip46Service.logoutSavedSession` を追加。保存したセッションを消してから、署名アプリに知らせる。利用者がログアウトしたときに、`clearSavedSession` の代わりに使う。`createLoginSession` は自分で使う。
+- `Nip46Service` で新しくログインしても、`saveSession` を呼ぶまで、保存してあるセッションは変わらない。
+- `Nip46Service.reconnect` は、あとから始まったログインが代わりに入ると `cancelled` で失敗する。
+- 署名者と保存した鍵が、使っているアカウントのものかを、より厳しく確かめる。
+
+## 0.3.1（2026-12-26）
+
+不具合の修正です。0.3.0 までに保存したログインは、そのまま使えます。
+
+### 上げる前に確かめること
+
+- **`<script>` タグ：** `data-window-nostr`、`data-allow-plain-storage`、`data-multiple-accounts` に書けるのは、`"true"`、`"false"`、値なしだけ。`data-window-nostr="1"` のようなほかの値では、エラーになって keytten が始まらない。
+- **リモートサイナー：** QR コードかリンクでのログインには、NIP-46 のとおり、署名アプリがリンクの合い言葉（secret）を返すことが要る。`ack` とだけ返すアプリでは、この方法でログインできなくなった。
+- **keytten-core：** `Nip46Service.connect` が受け取るのは `bunker://` の URL だけ。NIP-05 の名前は受け取らない。
+- **keytten-core：** `KeyStorage.saveToStorage` は ncryptsec を断る。`saveEncryptedToStorage` で保存する。
+- **keytten-core：** `LoginAccountRecord` を自分で書いているなら、ほかのタブがそのアカウントを使い続けるときに、`clear` に `{ thisTabOnly: true }` が渡る。
+
+### 変更
+
+- 別のタブが同じアカウントに別の方式でログインしたら、このタブはログアウトする。
+- 拡張機能では、暗号化の前と同じように、復号の前にもアカウントを確かめる。
+
+### 修正
+
+- QR コードかリンクでのログインを待つのは 5 分まで。
+- 途中でやめたリモートサイナーのログインが、使っている接続を閉じない。
+- ほかのアプリを開いて戻ったあとなどにリモートサイナーへつなぎ直したとき、ブラウザの保存先がいっぱいでも、接続を続ける。
+- 署名アプリの時計がこの端末より 1 分まで遅れていても使える。
+- 同じアカウントに別の方式でログインし直したあとに届いた、前の署名者の返事は使わない（アカウントを替えたときは前から使わない）。
+- 新しい鍵の保存中に画面を閉じようとしたら、ログインを止めてから、離れるかを聞く。
+- `destroy()` は、進んでいる復元も止める。
+- 空白だけのパスワードを断る。
+- `windowNostr` で、ほかのスクリプトが `window.nostr` に別のものを置いていても、拡張機能を待ち続ける。
+
+### keytten-core
+
+- `Nip46Service` の `connect`、`startNostrConnect`、`restoreSessionInBackground` に `claim` を渡せる。新しい接続を、使っている接続と入れ替えてよいかを決める。
+- `createNip42Authenticator` と `validateAuthEvent` は、`relay` か `challenge` のタグが 2 つ以上あるイベントを断る。
+
+## 0.3.0（2026-12-25）
+
+複数のアカウントと、アカウントの新規作成です。0.2.0 までに保存したログインは、初めからアカウントの一覧に入ります。
+
+### 上げる前に確かめること
+
+- **複数のアカウントが、何も指定しなくても使える。** 別のアカウントでログインしても、前のアカウントの保存した鍵は消えない。`logout()` がログアウトするのは今のアカウントだけ。前と同じ 1 つだけの動きにするには、`multipleAccounts: false`（`<script>` では `data-multiple-accounts="false"`）にする。
+- **ログインの画面に「アカウントを新しく作る」が出る。** `methods` に `"nsec"` があるとき（何も指定しなければある）。
+
+### 追加
+
+- `accounts`、`switchAccount(pubkey)`、`removeAccount(pubkey)`。画面には端末のアカウントが並び、切り替えと、1 つずつのログアウトができる。
+- 画面でアカウントを新しく作れる。`onAccountCreated` で公開鍵を受け取り、最初のプロフィールを公開できる。keytten は公開しない。
+
+### 変更
+
+- 同じアカウントに別の方式でログインして、保存した鍵が消えるときは、先に聞く。
+- `getProfile` を、今のアカウントだけでなく、画面に出すアカウントごとに呼ぶ。
+
+### keytten-core
+
+- `loginAccounts` と、その `createStorageLoginAccountRecord` を追加。この記録を渡すと、`createLoginSession` が複数のアカウントを持つ（`accounts`、`switchAccount`、`removeAccount`、`stopWatching`）。前からの記録を渡せば、前と同じ 1 つだけ。
+- 保存した鍵がログインで消える前に聞く `confirmKeyRemoval` を追加。
+- `keys` に `generateNsec` を追加。
+
+## 0.2.0（2026-12-25）
+
+### 追加
+
+- `nip44.encrypt` と `nip44.decrypt`。ログイン中のアカウントで暗号化と復号をする。リモートサイナーに前もって許可を求めるには、`permissions` に `"nip44_encrypt"` と `"nip44_decrypt"` を足す。
+
+### 修正
+
+- リモートサイナーのログインは、保存が終わってから完了する。前は、ログインの直後に再読み込みすると、ログインが残らないことがあった。
+
+### keytten-core
+
+- `getEventSigner()` の署名者は、暗号化できるログインなら `nip44` を持つ。モジュール `nip44` を追加。
+- `Nip46Service.saveSession` が Promise を返す。待ってから、ログインを完了にする。
+- Nosskey のエラーのコード `cipher_failed` を追加。
+
+## 0.1.0（2026-12-25）
+
+npm での最初の版です。拡張機能（NIP-07）、リモートサイナー（NIP-46）、Nosskey、秘密鍵（nsec）でログインする画面を、パッケージと `<script>` 1 本の形で用意しました。画面なしの同じ処理が `keytten-core` です。
