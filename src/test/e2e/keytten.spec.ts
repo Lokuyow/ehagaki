@@ -55,6 +55,14 @@ test.afterAll(async () => {
     if (outputDirectory) await rm(outputDirectory, { recursive: true, force: true });
 });
 
+// The page asks these for the profile of the account that logs in. No test depends on them.
+test.beforeEach(async ({ page }) => {
+    await page.routeWebSocket(
+        /^wss:\/\/(directory\.yabu\.me|purplepag\.es|indexer\.coracle\.social|user\.kindpag\.es|profiles\.nostr1\.com)\//,
+        (socket) => socket.close(),
+    );
+});
+
 function createAccount() {
     const key = generateSecretKey();
     return { key, nsec: nip19.nsecEncode(key), pubkey: getPublicKey(key) };

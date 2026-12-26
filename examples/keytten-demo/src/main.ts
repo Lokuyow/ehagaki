@@ -1,6 +1,7 @@
 import { npubEncode } from "nostr-tools/nip19";
-import { createKeytten, type Keytten, type KeyttenLocale, type KeyttenMethod } from "keytten";
-import { npmCode, scriptCode } from "./code";
+import { createKeytten, type Keytten, type KeyttenLocale, type KeyttenMethod, type KeyttenProfile } from "keytten";
+import { installCode, npmCode, scriptCode } from "./code";
+import { getProfile } from "./profile";
 import { readSettings, toCss, toOptions, writeSettings } from "./settings";
 import { TEXT } from "./text";
 
@@ -18,11 +19,6 @@ const result = element("result");
 const event = element("event");
 const style = document.head.appendChild(document.createElement("style"));
 
-/** A drawing of this page's own, for the sample profile. */
-const SAMPLE_PICTURE = `data:image/svg+xml,${encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><path fill="#f3d9a4" d="M0 0h44v44H0z"/><circle cx="22" cy="20" r="9" fill="#d9663b"/><path fill="#2f6f8f" d="M0 28h44v16H0z"/></svg>',
-)}`;
-
 // The address holds the settings, so a reload and a shared link keep them.
 const query = new URLSearchParams(location.search);
 /** What the form has. */
@@ -32,7 +28,7 @@ let used = settings;
 // Only from the address, for tests: `?relay=wss://…` meets a remote signer there,
 // and `?name=…&picture=…` stands for what a site knows about the account.
 const relays = query.has("relay") ? query.getAll("relay") : undefined;
-const profile = query.has("name")
+const givenProfile = query.has("name")
     ? { name: query.get("name") ?? undefined, picture: query.get("picture") ?? undefined }
     : null;
 
@@ -42,13 +38,47 @@ let unsubscribe = () => {};
 let applied = "";
 let checking = true;
 let locked = false;
+/** Whether the settings were just applied, until the next press of a button. */
+let isDone = false;
 /** The account made in the dialog, if any. */
 let created = "";
+
+/** What the relays said about an account. The answer waits until they are asked. */
+interface Asked {
+    readonly answer: Promise<KeyttenProfile | null>;
+    give(found: KeyttenProfile | null): void;
+    state: "waiting" | "asking" | "answered";
+    name?: string;
+}
+const asked = new Map<string, Asked>();
 
 /** The page's language. index.html sets it first. */
 const language = (): KeyttenLocale => (page.lang === "ja" ? "ja" : "en");
 const text = () => TEXT[language()];
 const wanted = () => JSON.stringify([settings, language()]);
+
+function profileOf(pubkey: string): Asked {
+    const known = asked.get(pubkey);
+    if (known) return known;
+    let give!: Asked["give"];
+    const answer = new Promise<KeyttenProfile | null>((resolve) => { give = resolve; });
+    const entry: Asked = { answer, give, state: "waiting" };
+    asked.set(pubkey, entry);
+    return entry;
+}
+
+/** Asks the relays about the account that is logged in, once. Nothing waits for it but the name and picture. */
+async function askProfile(pubkey: string): Promise<void> {
+    const entry = profileOf(pubkey);
+    if (entry.state !== "waiting") return;
+    entry.state = "asking";
+    // The content is whatever its author wrote. keytten checks what it shows, the picture's address too.
+    const found = await getProfile(pubkey).catch(() => null) as KeyttenProfile | null;
+    entry.state = "answered";
+    if (typeof found?.name === "string") entry.name = [...found.name.trim()].slice(0, 60).join("");
+    entry.give(found);
+    render();
+}
 
 /** Makes keytten for the settings, in place of the one before, and brings the last login back. */
 async function start(): Promise<void> {
@@ -59,6 +89,7 @@ async function start(): Promise<void> {
     keytten?.destroy();
     used = settings;
     page.dataset.theme = used.theme;
+    page.dataset.button = used.button;
     style.textContent = toCss(used);
     render();
 
@@ -68,7 +99,8 @@ async function start(): Promise<void> {
         ...toOptions(used),
         appName: text().title,
         storagePrefix: "keytten-demo:",
-        getProfile: () => profile ?? (used.flags.includes("profile") ? { name: text().sampleName, picture: SAMPLE_PICTURE } : null),
+        // Only `askProfile` asks relays: the other accounts on this device wait until they log in.
+        getProfile: (pubkey) => givenProfile ?? (used.profile === "relays" ? profileOf(pubkey).answer : null),
         // A client could ask for a name here and publish the first profile.
         onAccountCreated: (pubkey) => { created = pubkey; },
         relays,
@@ -77,9 +109,10 @@ async function start(): Promise<void> {
     const restored = await mine.restore();
     if (keytten !== mine) return;
     checking = false;
-    unsubscribe = mine.session.subscribe(() => {
+    unsubscribe = mine.session.subscribe(({ isAuthenticated, pubkey }) => {
         // Any login or logout ends the wait for an unlock.
         locked = false;
+        if (isAuthenticated && asksRelays()) void askProfile(pubkey);
         render();
     });
     locked = restored.status === "locked";
@@ -88,6 +121,8 @@ async function start(): Promise<void> {
     document.body.dataset.ready = restored.status;
 }
 
+const asksRelays = () => used.profile === "relays" && !givenProfile;
+
 /** Shows the session, or that the last one is being looked for. */
 function render(): void {
     document.title = text().title;
@@ -95,7 +130,8 @@ function render(): void {
         button.setAttribute("aria-pressed", String(button.dataset.language === language()));
     }
     renderCode();
-    renderUnapplied();
+    renderBar();
+    element("asks").hidden = !asksRelays();
     if (checking) {
         status.textContent = text().checking;
         return;
@@ -105,7 +141,11 @@ function render(): void {
     if (isAuthenticated) {
         const npub = document.createElement("code");
         npub.textContent = npubEncode(pubkey);
-        status.replaceChildren(text().signedIn(text().methods[type as KeyttenMethod]), npub);
+        const { state, name } = asksRelays() ? profileOf(pubkey) : { state: "waiting", name: givenProfile?.name };
+        const profile = document.createElement(name ? "strong" : "small");
+        profile.dir = "auto";
+        profile.textContent = name || (state === "asking" ? text().asking : state === "answered" ? text().noProfile : "");
+        status.replaceChildren(text().signedIn(text().methods[type as KeyttenMethod]), profile, npub);
     } else {
         status.textContent = locked ? text().locked : text().signedOut;
     }
@@ -125,19 +165,29 @@ function renderCode(): void {
     const isNpm = new FormData(ways).get("way") === "npm";
     const css = toCss(settings);
     element("npm-install").hidden = !isNpm;
+    element("install-code").textContent = installCode(settings);
     element("code-kind").textContent = isNpm ? "JavaScript" : "HTML";
     element("code").textContent = (isNpm ? npmCode : scriptCode)(settings, language());
     element("css").hidden = css === "";
     element("css-code").textContent = css;
-    element("no-profile").hidden = isNpm || !settings.flags.includes("profile");
+    element("no-profile").hidden = isNpm || settings.profile === "none";
     element("copied").textContent = "";
 }
 
 /** Nothing changes until the button is pressed: it ends the login with a key that is not saved. */
-function renderUnapplied(): void {
+function renderBar(): void {
     const isChanged = applied !== wanted();
-    element("unapplied").hidden = !isChanged;
-    element("unapplied-key").hidden = !isChanged || keytten?.session.value.type !== "nsec";
+    const bar = element("bar");
+    bar.hidden = !isChanged && !isDone;
+    bar.classList.toggle("changed", isChanged);
+    for (const id of ["unapplied", "apply"]) element(id).hidden = !isChanged;
+    for (const id of ["applied", "show", "close-bar"]) element(id).hidden = isChanged;
+    element("unapplied-key").hidden = keytten?.session.value.type !== "nsec";
+}
+
+function closeBar(): void {
+    isDone = false;
+    renderBar();
 }
 
 function fillForm(): void {
@@ -156,10 +206,19 @@ function writeAddress(): void {
     history.replaceState(history.state, "", location.pathname + (written && `?${written}`));
 }
 
-async function trySettings(): Promise<void> {
-    if (applied !== wanted()) await start();
+async function applySettings(): Promise<void> {
+    if (applied === wanted()) return;
+    isDone = true;
+    await start();
+    element("show").focus();
+}
+
+/** Shows what the settings did, on whichever screen comes first. */
+async function showDialog(): Promise<void> {
     const before = keytten.session.value.pubkey;
     await keytten.openAccount();
+    // The button that opened it is gone.
+    element("account").focus({ preventScroll: true });
     // Who is logged in shows above, out of sight on a phone.
     if (keytten.session.value.pubkey !== before) element("try").scrollIntoView();
 }
@@ -170,6 +229,7 @@ const reason = (error: unknown) => text().failed(error instanceof Error ? error.
 function onPress(id: string, act: (mine: Keytten) => Promise<string | void>): void {
     element(id).addEventListener("click", () => {
         const mine = keytten;
+        closeBar();
         const show = (message: string | void) => {
             if (keytten === mine && message !== undefined) result.textContent = message;
         };
@@ -186,6 +246,10 @@ onPress("open", async (mine) => {
 });
 
 onPress("account", (mine) => mine.openAccount());
+
+onPress("show", showDialog);
+
+element("close-bar").addEventListener("click", closeBar);
 
 onPress("sign", async (mine) => {
     // Signed only; the demo publishes nothing.
@@ -223,24 +287,25 @@ form.addEventListener("change", () => {
     fillForm();
     writeAddress();
     renderCode();
-    renderUnapplied();
+    closeBar();
 });
 
 form.addEventListener("submit", (submitted) => {
     submitted.preventDefault();
-    trySettings().catch((error: unknown) => { result.textContent = reason(error); });
+    applySettings().catch((error: unknown) => { result.textContent = reason(error); });
 });
 
 ways.addEventListener("change", renderCode);
 
 for (const button of document.querySelectorAll<HTMLElement>("[data-language]")) {
     button.addEventListener("click", () => {
+        const wasChanged = applied !== wanted();
         page.lang = button.dataset.language ?? "";
         query.set("lang", language());
         writeAddress();
         result.textContent = "";
-        // The dialog follows, unless that could end a login.
-        if (applied === wanted() || checking || keytten.session.value.isAuthenticated) render();
+        // The dialog follows, unless that could end a login or would apply other changes too.
+        if (wasChanged || applied === wanted() || checking || keytten.session.value.isAuthenticated) render();
         else start().catch((error: unknown) => { result.textContent = reason(error); });
     });
 }

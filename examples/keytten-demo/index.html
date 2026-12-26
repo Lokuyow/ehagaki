@@ -61,6 +61,10 @@
         <span lang="ja">テストの署名は、リレーに公開しません。秘密鍵で試すときは、ふだんの鍵ではなく、試す用に作った鍵を使ってください。</span>
         <span lang="en">The test signature is not published to any relay. To try a secret key, use one made for testing, not your own.</span>
       </p>
+      <p id="asks" class="note">
+        <span lang="ja">ログインすると、名前と画像を出すために、公開鍵をプロフィール用のリレーに送って問い合わせます。</span>
+        <span lang="en">After a login, the page sends the public key to profile relays to get the name and picture.</span>
+      </p>
     </section>
 
     <section id="setup">
@@ -107,22 +111,17 @@
           <label><input type="radio" name="button" value="top-right"> <span lang="ja">右上</span><span lang="en">Top right</span></label>
           <label><input type="radio" name="button" value="top-left"> <span lang="ja">左上</span><span lang="en">Top left</span></label>
         </fieldset>
+        <fieldset>
+          <legend><span lang="ja">名前と画像</span><span lang="en">Name and picture</span> <code>getProfile</code></legend>
+          <label><input type="radio" name="profile" value="relays"> <span lang="ja">リレーから取って出す</span><span lang="en">From relays</span></label>
+          <label><input type="radio" name="profile" value="none"> <span lang="ja">出さない</span><span lang="en">Do not show</span></label>
+        </fieldset>
         <fieldset class="rows">
           <legend><span lang="ja">そのほか</span><span lang="en">Other</span></legend>
-          <label><input type="checkbox" name="profile"> <span><span lang="ja">アカウントに名前と画像を出す（見本を使います）</span><span lang="en">Show a name and picture for the account (samples)</span> <code>getProfile</code></span></label>
           <label><input type="checkbox" name="single"> <span><span lang="ja">アカウントを 1 つだけにする</span><span lang="en">One account at a time</span> <code>multipleAccounts</code></span></label>
           <label><input type="checkbox" name="window-nostr"> <span><span lang="ja">拡張機能用のコードからも使えるようにする</span><span lang="en">Also answer code written for extensions</span> <code>windowNostr</code></span></label>
           <label><input type="checkbox" name="plain"> <span><span lang="ja">秘密鍵を暗号化しない保存も選べるようにする（おすすめしません）</span><span lang="en">Also offer to save a secret key without encryption (not recommended)</span> <code>allowPlainStorage</code></span></label>
         </fieldset>
-        <button class="primary" type="submit"><span lang="ja">この設定で試す</span><span lang="en">Try these settings</span></button>
-        <p id="unapplied" class="note" hidden>
-          <span lang="ja">変えた設定は、ボタンを押すと反映します。</span>
-          <span lang="en">Your changes take effect when you press the button.</span>
-        </p>
-        <p id="unapplied-key" class="note" hidden>
-          <span lang="ja">今は秘密鍵でログインしています。反映すると、パスワードやパスキーで守った鍵はもう一度解除が要り、保存していない鍵はログアウトになります。</span>
-          <span lang="en">You are logged in with a secret key. Applying the changes locks a key protected by a password or passkey, and logs you out if the key is not saved.</span>
-        </p>
       </form>
     </section>
 
@@ -138,7 +137,7 @@
       </form>
       <figure id="npm-install">
         <figcaption><span lang="ja">インストール</span><span lang="en">Install</span></figcaption>
-        <pre id="install-code">npm install keytten</pre>
+        <pre id="install-code"></pre>
       </figure>
       <figure>
         <figcaption><span id="code-kind"></span> <span id="copied" role="status"></span> <button type="button" data-copy="code"><span lang="ja">コピー</span><span lang="en">Copy</span></button></figcaption>
@@ -158,6 +157,24 @@
       </p>
     </section>
   </main>
+
+  <!-- Stays at the bottom of the window, wherever the reader is. -->
+  <div id="bar" hidden>
+    <div id="unapplied" role="status">
+      <p>
+        <strong lang="ja">変えた設定は、まだ反映していません</strong>
+        <strong lang="en">Your changes are not applied yet</strong>
+      </p>
+      <p id="unapplied-key">
+        <span lang="ja">パスワードやパスキーで守った秘密鍵はもう一度解除が要り、保存していない秘密鍵はログアウトになります。</span>
+        <span lang="en">Applying them locks a key protected by a password or passkey, and logs you out if the key is not saved.</span>
+      </p>
+    </div>
+    <button id="apply" type="submit" form="settings"><span lang="ja">設定を反映</span><span lang="en">Apply</span></button>
+    <p id="applied" role="status"><span lang="ja">設定を反映しました</span><span lang="en">Applied</span></p>
+    <button id="show" class="primary" type="button"><span lang="ja">開いて確かめる</span><span lang="en">See it</span></button>
+    <button id="close-bar" type="button"><span lang="ja">閉じる</span><span lang="en">Close</span></button>
+  </div>
   <script type="module" src="./src/main.ts"></script>
 </body>
 </html>

@@ -3,6 +3,10 @@ import { finalizeEvent, generateSecretKey, getPublicKey, nip44, type EventTempla
 import { nsecEncode } from "nostr-tools/nip19";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+/** Who the page asks relays about, and what they answer. */
+const getProfile = vi.hoisted(() => vi.fn(async (_pubkey: string): Promise<unknown> => null));
+vi.mock("../src/profile", () => ({ getProfile }));
+
 const PASSWORD = "correct horse battery";
 
 const byId = (id: string) => document.getElementById(id)!;
@@ -59,11 +63,14 @@ describe("keytten demo", () => {
                 decrypt: async (peer: string, payload: string) => nip44.v2.decrypt(payload, shared(peer)),
             },
         };
+        getProfile.mockResolvedValueOnce({ name: "  Kitten ", picture: 1 });
         await import("../src/main");
+        expect(getProfile).not.toHaveBeenCalled();
 
         byId("open").click();
         (await find("[data-method=nip07]:not(:disabled)")).click();
         await signedIn(extensionPubkey);
+        await vi.waitFor(() => expect(byId("status").querySelector("strong")?.textContent).toBe("Kitten"));
         await encrypt();
         await encrypt();
 
@@ -95,11 +102,16 @@ describe("keytten demo", () => {
 
         // Back to the nsec, unlocked with its password.
         byId("account").click();
+        await find(`[data-account="${extensionPubkey}"]`);
         (await find(`[data-account="${getPublicKey(key)}"]`)).click();
         await type("input[name=password]", PASSWORD);
         (await find("button.primary")).click();
         await signedIn(getPublicKey(key));
         await encrypt();
+        // Each account that logged in, once, and nobody else.
+        expect(new Set(getProfile.mock.calls.flat()).size).toBe(3);
+        expect(getProfile).toHaveBeenCalledTimes(3);
+        expect(byId("status").textContent).toContain("プロフィールは見つかりませんでした");
 
         byId("logout").click();
         expect(byId("result").textContent).toBe("");
@@ -124,15 +136,21 @@ describe("keytten demo", () => {
         expect(byId("css-code").textContent).toContain("--keytten-accent: ");
         expect(new URLSearchParams(location.search).get("methods")).toBe("nip07,nosskey,nsec");
         expect(document.documentElement.dataset.theme).toBe("auto");
+        expect(byId("bar").hidden).toBe(false);
+        expect(byId("unapplied").hidden).toBe(false);
         expect(byId("unapplied-key").hidden).toBe(false);
         expect(byId("status").dataset.pubkey).toBe(getPublicKey(key));
 
-        document.querySelector<HTMLButtonElement>("#settings [type=submit]")!.click();
+        byId("apply").click();
+        await signedIn("");
+        expect(byId("unapplied").hidden).toBe(true);
+        expect(byId("applied").hidden).toBe(false);
+        expect(document.documentElement.dataset.theme).toBe("dark");
+        byId("show").click();
+        expect(byId("bar").hidden).toBe(true);
         await find("[data-method=nsec]");
-        expect(byId("status").dataset.pubkey).toBe("");
         expect(document.querySelector<HTMLElement>("[data-keytten]")!.dataset.theme).toBe("dark");
         expect(document.querySelector("[data-keytten]")!.shadowRoot!.querySelector("[data-method=nip46]")).toBeNull();
-        expect(byId("unapplied").hidden).toBe(true);
         (await find("header button:last-child")).click();
 
         document.querySelector<HTMLElement>("[data-language=en]")!.click();

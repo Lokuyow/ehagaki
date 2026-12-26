@@ -1,43 +1,47 @@
 import type { KeyttenLocale } from "keytten";
 import { version } from "keytten/package.json";
+import profileSource from "./profile.ts?raw";
 import { toOptions, type Settings } from "./settings";
 
 // The code to copy, for the chosen settings.
 
 const COMMENTS = {
     ja: {
+        profile: "名前と画像を取りに行くリレー",
         restore: "前回のログインを戻す。画面は出さない",
         session: "ログインとログアウトのたびに呼ばれる",
-        login: "loginButton は、サイトのログインボタン",
+        login: '<button id="login"> を押したら、ログイン画面を出す',
         sign: "署名する。リレーへ送るのはサイトの側",
-        profile: "myProfiles は、サイトが持っているプロフィール",
     },
     en: {
+        profile: "Where names and pictures come from",
         restore: "Brings back the last login. Shows nothing",
         session: "Called at each login and logout",
-        login: "loginButton is your site's own button",
+        login: 'Shows the dialog when <button id="login"> is pressed',
         sign: "Signs an event. Your site sends it to relays",
-        profile: "myProfiles stands for the profiles your site has",
     },
 } as const satisfies Record<KeyttenLocale, Record<string, string>>;
 
+/** profile.ts as JavaScript, without its own comment: the import, and the rest. */
+const [profileImport, profileCode] = (() => {
+    const source = profileSource.replaceAll("\r", "");
+    const [first, ...rest] = source.slice(source.indexOf("\nimport ") + 1).split("\n");
+    return [first, rest.join("\n").replace("export ", "").replace("pubkey: string", "pubkey").trim()];
+})();
+
 const literal = (value: unknown) => (Array.isArray(value) ? `[${value.map((item) => JSON.stringify(item)).join(", ")}]` : JSON.stringify(value));
+
+/** What the npm code imports. */
+export const installCode = ({ profile }: Settings) => `npm install keytten${profile === "relays" ? " nostr-tools" : ""}`;
 
 export function npmCode(settings: Settings, language: KeyttenLocale): string {
     const comments = COMMENTS[language];
-    const profile = settings.flags.includes("profile")
-        ? `
-  // ${comments.profile}
-  getProfile: async (pubkey) => {
-    const profile = await myProfiles.get(pubkey);
-    return profile && { name: profile.name, picture: profile.picture };
-  },`
-        : "";
+    const hasProfile = settings.profile === "relays";
     const options = Object.entries(toOptions(settings)).map(([name, value]) => `\n  ${name}: ${literal(value)},`).join("");
     return `import { createKeytten } from "keytten";
-
+${hasProfile ? `${profileImport}\n\n// ${comments.profile}\n${profileCode}\n` : ""}
 const keytten = createKeytten({
-  appName: "My Client",${options}${profile}
+  appName: "My Client",${options}${hasProfile ? "\n  getProfile," : ""}
 });
 
 // ${comments.restore}
@@ -49,7 +53,7 @@ keytten.session.subscribe((session) => {
 });
 
 // ${comments.login}
-loginButton.onclick = () => keytten.open();
+document.getElementById("login").onclick = () => keytten.open();
 
 // ${comments.sign}
 const sign = (content) => keytten.signEvent({

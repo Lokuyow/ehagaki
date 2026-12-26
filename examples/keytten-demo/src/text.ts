@@ -20,7 +20,8 @@ const ja = {
     failed: (reason: string) => `失敗しました：${reason}`,
     copied: "コピーしました",
     notCopied: "コピーできませんでした。コードを選んでコピーしてください",
-    sampleName: "見本の名前",
+    asking: "プロフィールを探しています…",
+    noProfile: "プロフィールは見つかりませんでした",
 };
 
 const en: typeof ja = {
@@ -42,7 +43,8 @@ const en: typeof ja = {
     failed: (reason) => `Failed: ${reason}`,
     copied: "Copied",
     notCopied: "Could not copy. Select the code and copy it",
-    sampleName: "Sample name",
+    asking: "Looking for the profile…",
+    noProfile: "No profile was found",
 };
 
 export const TEXT: Record<KeyttenLocale, typeof ja> = { ja, en };

@@ -9,7 +9,8 @@ const LOCALES = ["auto", "ja", "en"] as const satisfies readonly (KeyttenLocale 
 const BUTTONS = ["none", "bottom-right", "bottom-left", "top-right", "top-left"] as const satisfies readonly (KeyttenButtonPosition | "none")[];
 const ACCENTS = ["green", "purple", "blue", "gray"] as const;
 const RADII = ["4", "0", "12"] as const;
-const FLAGS = ["profile", "single", "window-nostr", "plain"] as const;
+const PROFILES = ["relays", "none"] as const;
+const FLAGS = ["single", "window-nostr", "plain"] as const;
 
 export interface Settings {
     methods: readonly KeyttenMethod[];
@@ -18,6 +19,8 @@ export interface Settings {
     button: (typeof BUTTONS)[number];
     accent: (typeof ACCENTS)[number];
     radius: (typeof RADII)[number];
+    /** Where names and pictures come from: `getProfile` in profile.ts, or nowhere. */
+    profile: (typeof PROFILES)[number];
     /** Those that are on. */
     flags: readonly (typeof FLAGS)[number][];
 }
@@ -39,6 +42,7 @@ export function readSettings(params: URLSearchParams): Settings {
         button: params.get("button") === "" ? "bottom-right" : readChoice(params, "button", BUTTONS),
         accent: readChoice(params, "accent", ACCENTS),
         radius: readChoice(params, "radius", RADII),
+        profile: readChoice(params, "profile", PROFILES),
         flags: FLAGS.filter((flag) => params.has(flag)),
     };
 }
@@ -52,6 +56,7 @@ export function writeSettings(settings: Settings, params: URLSearchParams): void
         button: settings.button === BUTTONS[0] ? "" : settings.button,
         accent: settings.accent === ACCENTS[0] ? "" : settings.accent,
         radius: settings.radius === RADII[0] ? "" : settings.radius,
+        profile: settings.profile === PROFILES[0] ? "" : settings.profile,
     };
     for (const [name, value] of Object.entries(values)) {
         if (value) params.set(name, value);
@@ -63,7 +68,7 @@ export function writeSettings(settings: Settings, params: URLSearchParams): void
     }
 }
 
-/** The options of keytten that differ from its defaults, for the demo itself and for the code it shows. */
+/** The options of keytten that differ from its defaults, for the demo itself and for the code it shows. `getProfile` is not here. */
 export function toOptions({ methods, theme, locale, button, flags }: Settings): Omit<KeyttenOptions, "appName"> {
     return {
         ...(methods.length < METHODS.length && { methods }),

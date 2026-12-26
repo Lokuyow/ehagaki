@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readScriptOptions } from "../../../packages/keytten/src/scriptOptions";
-import { npmCode, scriptCode } from "../src/code";
+import profileSource from "../src/profile.ts?raw";
+import { installCode, npmCode, scriptCode } from "../src/code";
 import { readSettings, toCss, toOptions, writeSettings } from "../src/settings";
 
 const read = (query: string) => readSettings(new URLSearchParams(query));
 
-const EVERYTHING = "methods=nip46,nsec&theme=dark&locale=en&button=top-left&accent=purple&radius=12&profile&single&window-nostr&plain";
+const EVERYTHING = "methods=nip46,nsec&theme=dark&locale=en&button=top-left&accent=purple&radius=12&profile=none&single&window-nostr&plain";
 
 describe("keytten demo settings", () => {
     it.each(["", EVERYTHING, "button", "methods=nip07"])("come back from the address they are written to: %s", (query) => {
@@ -34,10 +35,25 @@ describe("keytten demo settings", () => {
         expect(options).toEqual({ ...off, ...toOptions(settings) });
     });
 
+    it("show the demo's own way to get a profile, as JavaScript", () => {
+        const code = npmCode(read(""), "en");
+        const relays = profileSource.match(/wss:\/\/[^"]+/g)!;
+        expect(relays).toHaveLength(5);
+        for (const relay of relays) expect(code).toContain(`\n  "${relay}",`);
+        expect(code).toContain('\nimport { SimplePool } from "nostr-tools/pool";\n');
+        expect(code).toContain("\nasync function getProfile(pubkey) {\n");
+        expect(code).toContain("\n  getProfile,\n});");
+        expect(code).not.toMatch(/export|: string|\*/);
+        expect(installCode(read(""))).toBe("npm install keytten nostr-tools");
+
+        expect(npmCode(read("profile=none"), "en")).not.toMatch(/getProfile|nostr-tools/);
+        expect(installCode(read("profile=none"))).toBe("npm install keytten");
+    });
+
     it("name every option that differs from keytten's default in the npm code", () => {
         const code = npmCode(read(EVERYTHING), "en");
-        for (const name of [...Object.keys(toOptions(read(EVERYTHING))), "getProfile"]) expect(code).toContain(`\n  ${name}: `);
-        expect(npmCode(read(""), "en")).not.toMatch(/theme|locale|methods|getProfile/);
+        for (const name of Object.keys(toOptions(read(EVERYTHING)))) expect(code).toContain(`\n  ${name}: `);
+        expect(npmCode(read(""), "en")).not.toMatch(/theme:|locale:|methods:/);
     });
 
     it("give CSS only for a look that is not keytten's own", () => {
