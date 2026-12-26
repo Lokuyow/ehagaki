@@ -9,6 +9,8 @@ export interface KeyttenNames {
     session: string;
     /** The `localStorage` key of the list of accounts (method and public key each, no key). */
     accounts: string;
+    /** The `localStorage` key of the names and pictures found on relays for the accounts of the list. */
+    profiles: string;
     /** The `sessionStorage` key of the account this tab uses (public key). */
     tabAccount: string;
     /** The HKDF info that a passkey's wrapping key is derived with. */
@@ -28,6 +30,7 @@ export function createKeyttenNames(prefix: string = DEFAULT_STORAGE_PREFIX): Key
         storageKeys: createLoginStorageKeys(prefix),
         session: `${prefix}session`,
         accounts: `${prefix}accounts`,
+        profiles: `${prefix}profiles`,
         tabAccount: `${prefix}tab-account`,
         passkeyHkdfInfo: `${prefix}passkey-unlock:v1`,
         nip46ClientKeyProtection: {

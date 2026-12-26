@@ -53,11 +53,11 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 `data-account-button` を足すと、ログイン中に[隅のボタン](#隅にボタンを出す)も出ます。`data-account-button-target="#account"` なら、[ページの好きな場所](#ボタンを好きな場所に置く)に出ます。
 
 - 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。関数の `getProfile` と `onAccountCreated`、それに `logger` は渡せません。
-- `methods`、`permissions`、`relays` は、カンマか空白で区切ります。`windowNostr` と `allowPlainStorage` は、属性だけか `"true"` で有効、`"false"` で無効です。ほかの値は間違いとしてエラーになり、keytten は動きません。`accountButton` は、属性だけか `"true"`、`"false"`、または `data-account-button="top-left"` のように場所を書きます。`accountButton` の `target` と `showName` は、`data-account-button-target="#account"` と `data-account-button-show-name` で渡します。どちらかを書けば、`data-account-button` は省けます。
+- `methods`、`permissions`、`relays`、`profileRelays` は、カンマか空白で区切ります。`data-profile-relays="false"` で、[名前と画像](#名前と画像を出す)をリレーに聞かなくなります。`windowNostr` と `allowPlainStorage` は、属性だけか `"true"` で有効、`"false"` で無効です。ほかの値は間違いとしてエラーになり、keytten は動きません。`accountButton` は、属性だけか `"true"`、`"false"`、または `data-account-button="top-left"` のように場所を書きます。`accountButton` の `target` と `showName` は、`data-account-button-target="#account"` と `data-account-button-show-name` で渡します。どちらかを書けば、`data-account-button` は省けます。
 - アカウントを 1 つだけにするには `data-multiple-accounts="false"` と書きます。ほかに書けるのは `"true"` だけで、書かないときと同じです。
 - `data-app-name` を省くと、ページのタイトルを使います。
 - `window.keytten` や `window.nostr` を使うスクリプトより前に置きます。`async` と `type="module"` は付けません。
-- すべての方式が 1 つのファイルに入るので、gzip で約 118 KB あります。バンドラーがあるなら、`import` のほうが最初の読み込みは軽くなります（画面や方式ごとの部品を、使うときに読むため）。
+- すべての方式が 1 つのファイルに入るので、gzip で約 120 KB あります。バンドラーがあるなら、`import` のほうが最初の読み込みは軽くなります（画面や方式ごとの部品を、使うときに読むため）。
 
 | メソッド | 動き |
 | --- | --- |
@@ -185,7 +185,27 @@ createKeytten({
 
 ### 名前と画像を出す
 
-アカウントの画面とボタンは、公開鍵を短い npub で表します（ボタンでは、`showName` がなければ読み上げ用の名前だけ）。プロフィールの名前と画像も出すには、`getProfile` で渡します。keytten が自分でリレーへ取りに行くことはありません。
+アカウントの画面とボタンには、プロフィールの名前と画像が出ます（ボタンの名前は、`showName` がなければ読み上げ用だけ）。見つかるまでと、見つからないときは短い npub です。0.4.0 からは、何も設定しなくても、プロフィールを集めている次の公開リレーから取ります。0.3.1 までは、下の `getProfile` で渡したときだけです。
+
+`wss://directory.yabu.me/`、`wss://purplepag.es/`、`wss://indexer.coracle.social/`、`wss://user.kindpag.es/`、`wss://profiles.nostr1.com/`
+
+**聞いたリレーには、ログイン中のアカウントの公開鍵と、使う人の IP アドレスが伝わります。** 困るときは、リレーを変えるか、`false` でやめてください。`false` なら npub だけを出します。
+
+```ts
+createKeytten({
+  appName: "My Client",
+  profileRelays: ["wss://relay.example.com"], // または false
+});
+```
+
+- 聞くのは、ログイン中のアカウントを画面かボタンに出すときだけです。ボタンを使わず、アカウントの画面も開かなければ、聞きません。
+- ログインしていない人、ロック中のアカウント、一覧にあるだけのアカウントのことは聞きません。まとめて聞くと、同じ人のアカウントだとリレーに分かってしまうためです。ログインしたときに見つけた名前と画像を、この端末（`localStorage`）に残しておいて出します。ログアウトすると消えます。
+- それでも、続けて使ったアカウントは、同じ IP アドレスから聞くことになるので、リレーに推測されることはあります。
+- 一度見つけたら、1 時間は聞き直しません（アカウントの画面を開いたときは 1 分）。名前を変えても、すぐには変わらないことがあります。
+- 署名を確かめ、一番新しいものを使います。画像は `https:` だけです。画像の配信元にも、画像を読むときに IP アドレスが伝わります。
+- `relays`（リモートサイナー用）とは別の設定です。
+
+サイトがもうプロフィールを持っているなら、`getProfile` で渡せます。渡したときはそれだけを使い、keytten はリレーに聞きません。
 
 ```ts
 createKeytten({
@@ -214,7 +234,8 @@ createKeytten({
 | `theme` | `"auto"` | `"light"`、`"dark"`、OS に合わせる `"auto"` |
 | `allowPlainStorage` | `false` | nsec を暗号化せずに保存する選択肢も出す |
 | `accountButton` | `false` | アカウントの画面を開くボタンを出す。`true` か場所の名前で[ページの隅](#隅にボタンを出す)に、`{ target }` で[好きな場所](#ボタンを好きな場所に置く)に出す |
-| `getProfile` | なし | アカウントの画面とボタンに出す名前と画像を返す関数（[上の説明](#名前と画像を出す)） |
+| `profileRelays` | [公開リレー 5 件](#名前と画像を出す) | ログイン中のアカウントの名前と画像を聞くリレー。`false` で聞かない。0.4.0 から |
+| `getProfile` | なし | アカウントの画面とボタンに出す名前と画像を返す関数。渡すと `profileRelays` は使わない（[上の説明](#名前と画像を出す)） |
 | `onAccountCreated` | なし | 画面で作ったアカウントのログインが終わったときに、公開鍵を渡して 1 回呼ぶ。0.3.0 から（[上の説明](#アカウントの新規作成)） |
 | `logger` | `console` | ログの出し先 |
 
@@ -223,7 +244,7 @@ createKeytten({
 - 保存のしかたは使う人が選びます。最初に選ばれているのは、パスキーが使えるならパスキー、使えなければパスワード（NIP-49）です。
 - パスキーかパスワードをなくすと、保存した鍵は取り戻せません。画面でも、nsec を別に控えるよう案内します。
 - 0.3.0 からは、鍵をアカウントごとに保存します。同じアカウントに別の方法でログインすると、保存した鍵は消えるので、画面で先に確認します（`core` を直接呼んだログインでは確認しません）。`multipleAccounts: false` のときと 0.2.0 までは、別のアカウントでログインしたときも消えます。該当するときは、方式の一覧で先に知らせます。
-- アカウントの一覧に入るのは、方式と公開鍵だけです。同じオリジンのほかのスクリプトからは、どの公開鍵でログインしているかが読めます。
+- アカウントの一覧に入るのは、方式と公開鍵だけです。リレーで見つけた名前と画像は、その隣に残します。同じオリジンのほかのスクリプトからは、どの公開鍵でログインしているかが読めます。
 - ログアウトすると、そのアカウントの保存した鍵も消えます。アカウントの画面とロック解除の画面では、消す前に確認します。`logout()` は確認しません。
 - 暗号化した nsec（ncryptsec）の入力には対応していません。
 - nsec でログインしている間は、鍵がページのメモリにあります。同じページで動くほかのスクリプトから守るものではありません。
@@ -280,7 +301,8 @@ CSP を使うページでは、次の指定が要ります。
 
 - `style-src` に `'unsafe-inline'`（画面のスタイルを `<style>` で入れるため）
 - リモートサイナーを使うなら、`connect-src` に `wss:`（リレーは署名アプリの側が決めることもあるため）
-- `getProfile` で画像を返すなら、`img-src` にその画像の配信元
+- 名前をリレーから取るなら、`connect-src` にそのリレー（上の `wss:` があれば足ります）。なければ npub を出します
+- 画像も出すなら、`img-src` に `https:`（リレーから取る画像の配信元は、人によって違うため）。`getProfile` で渡すなら、その画像の配信元だけで足ります
 - Nosskey を使うなら、`frame-src` に `https://nosskey.app`
 - `keytten.min.js` を jsDelivr から読むなら、`script-src` に `https://cdn.jsdelivr.net`
 

@@ -5,8 +5,7 @@ const logger = { error: vi.fn() };
 const load = (found: unknown) => loadProfile(() => found as never, "ab", logger);
 
 describe("loadProfile", () => {
-    it("is empty without a lookup or a result", async () => {
-        expect(await loadProfile(undefined, "ab", logger)).toEqual({});
+    it("is empty without a result", async () => {
         expect(await load(null)).toEqual({});
         expect(await load(undefined)).toEqual({});
         expect(await load({ name: "  ", picture: 1 })).toEqual({});
