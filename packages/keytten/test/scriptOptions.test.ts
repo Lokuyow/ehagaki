@@ -35,10 +35,24 @@ describe("readScriptOptions", () => {
         expect(readScriptOptions({ accountButton: value }, "x").accountButton).toBe(expected);
     });
 
+    it.each([
+        [{ accountButtonTarget: "#account" }, { target: "#account", showName: false }],
+        [{ accountButtonTarget: "#account", accountButton: "", accountButtonShowName: "" }, { target: "#account", showName: true }],
+        [{ accountButtonShowName: "true" }, { showName: true }],
+        [{ accountButton: "top-left", accountButtonShowName: "" }, { position: "top-left", showName: true }],
+        [{ accountButton: "false", accountButtonTarget: "#account", accountButtonShowName: "" }, false],
+        [{ accountButton: "top-left", accountButtonShowName: "false" }, "top-left"],
+        // Refused later, as the same option of createKeytten.
+        [{ accountButton: "top-left", accountButtonTarget: "#account" }, { position: "top-left", target: "#account", showName: false }],
+    ])("reads the account button's attributes %j", (data, expected) => {
+        expect(readScriptOptions(data, "x").accountButton).toEqual(expected);
+    });
+
     it.each(["FALSE", "0", "no", "false ", "off"])("refuses %j where only true and false are known", (value) => {
         expect(() => readScriptOptions({ windowNostr: value }, "x")).toThrow("data-window-nostr must be true or false");
         expect(() => readScriptOptions({ allowPlainStorage: value }, "x")).toThrow("data-allow-plain-storage must be true or false");
         expect(() => readScriptOptions({ multipleAccounts: value }, "x")).toThrow("data-multiple-accounts must be true or false");
+        expect(() => readScriptOptions({ accountButtonShowName: value }, "x")).toThrow("data-account-button-show-name must be true or false");
     });
 
     it("refuses a choice it does not know", () => {

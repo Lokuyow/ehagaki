@@ -4,6 +4,7 @@ import type { KeyttenProfile } from "../profile";
 import AccountButton from "./AccountButton.svelte";
 import { createHost } from "./createHost";
 import type { ButtonAccount } from "./dialogTypes";
+import { keepInTarget } from "./keepInTarget";
 
 export interface AccountButtonHandle {
     show(account: ButtonAccount | null): void;
@@ -12,16 +13,41 @@ export interface AccountButtonHandle {
     destroy(): void;
 }
 
-/** Puts the account button on the page, not shown until it is given an account. */
-export function mountAccountButton(theme: KeyttenTheme, props: ComponentProps<typeof AccountButton>): AccountButtonHandle {
-    const { host, root } = createHost(theme);
+/**
+ * Puts the account button on the page, not shown until it is given an account:
+ * in the page's own element with `target`, and in a corner without.
+ */
+export function mountAccountButton(
+    theme: KeyttenTheme,
+    target: string | Element | null,
+    props: ComponentProps<typeof AccountButton>,
+): AccountButtonHandle {
+    const { host, root } = createHost(theme, target === null ? document.body : null);
     const button = mount(AccountButton, { target: root, props });
     flushSync();
+    const placed = target === null ? null : keepInTarget(host, target);
+    if (placed) {
+        // Without an account it takes no room, not even the gap of a flex container.
+        host.style.display = "none";
+        host.style.verticalAlign = "middle";
+        if (props.showName) {
+            // A long name is cut short before it widens the page's element.
+            host.style.minWidth = "0";
+            host.style.maxWidth = "100%";
+        }
+    }
 
     return {
-        show: button.show,
+        show(account) {
+            button.show(account);
+            if (!placed) return;
+            host.style.display = account ? "inline-block" : "none";
+            if (account) placed.start();
+            else placed.stop();
+        },
         showProfile: button.showProfile,
         destroy() {
+            placed?.stop();
             void unmount(button);
             host.remove();
         },

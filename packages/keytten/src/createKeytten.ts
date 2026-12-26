@@ -17,6 +17,7 @@ import { sanitizeNip46NostrConnectRelays } from "keytten-core/nip46/relayUrls";
 import { Nip46Service } from "keytten-core/nip46Service";
 import { createInlineNip49Codec } from "keytten-core/nip49";
 import { createPasskeyUnlock } from "keytten-core/passkeyUnlock";
+import { readAccountButton, type AccountButtonPlace, type KeyttenAccountButton, type KeyttenButtonPosition } from "./accountButton";
 import { detectLocale, getMessages, type KeyttenLocale } from "./i18n";
 import { createKeyttenNames } from "./names";
 import { createKeyttenNosskey, isNosskeySupported } from "./nosskey";
@@ -25,12 +26,12 @@ import type { ButtonAccount, DialogHandle, LockedAccount } from "./ui/dialogType
 import type { AccountButtonHandle } from "./ui/mountAccountButton";
 import { installWindowNostr } from "./windowNostr";
 
+export type { KeyttenAccountButton, KeyttenButtonPosition } from "./accountButton";
 export type { KeyttenLocale } from "./i18n";
 
 /** The login methods the dialog can offer. */
 export type KeyttenMethod = "nip07" | "nosskey" | "nip46" | "nsec";
 export type KeyttenTheme = "auto" | "light" | "dark";
-export type KeyttenButtonPosition = "bottom-right" | "bottom-left" | "top-right" | "top-left";
 
 export interface KeyttenOptions {
     /** The client's name, for the remote signer and the passkey manager. */
@@ -73,11 +74,12 @@ export interface KeyttenOptions {
     /** Also offers to save an nsec without encryption. Default: false. */
     allowPlainStorage?: boolean;
     /**
-     * Shows a button in a corner of the page while signed in or locked, which
-     * opens the account screen, and brings back the last login by itself.
-     * `true` is `"bottom-right"`. Default: false.
+     * Shows a button while signed in or locked, which opens the account
+     * screen, and brings back the last login by itself: in a corner of the
+     * page, where `true` is `"bottom-right"`, or with `{ target }` in an
+     * element of the page. Default: false.
      */
-    accountButton?: boolean | KeyttenButtonPosition;
+    accountButton?: boolean | KeyttenButtonPosition | KeyttenAccountButton;
     /**
      * The name and picture for the accounts on the screens and the button, from wherever the page
      * keeps them. Default: none, which shows the npub; keytten itself asks no relay.
@@ -163,7 +165,6 @@ export interface Keytten {
 }
 
 const METHODS: readonly KeyttenMethod[] = ["nip07", "nosskey", "nip46", "nsec"];
-const BUTTON_POSITIONS: readonly KeyttenButtonPosition[] = ["bottom-right", "bottom-left", "top-right", "top-left"];
 /** How long to wait before the button's code is loaded again, after each failure in turn. */
 const BUTTON_RETRY_MS: readonly number[] = [2_000, 10_000, 60_000];
 
@@ -188,10 +189,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     if (options.onAccountCreated !== undefined && typeof options.onAccountCreated !== "function") {
         throw new TypeError("createKeytten needs a function in onAccountCreated");
     }
-    const buttonPosition = options.accountButton === true ? "bottom-right" : options.accountButton || null;
-    if (buttonPosition && !BUTTON_POSITIONS.includes(buttonPosition)) {
-        throw new TypeError(`accountButton must be true, false or one of ${BUTTON_POSITIONS.join(", ")}`);
-    }
+    const buttonPlace = readAccountButton(options.accountButton);
     if (methods.length === 0) throw new TypeError("createKeytten needs at least one method");
 
     const nostrConnectRelays = sanitizeNip46NostrConnectRelays([...options.relays ?? NIP46_DEFAULT_NOSTRCONNECT_RELAYS]);
@@ -502,9 +500,9 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     function updateButton(): void {
         const shown = buttonAccount();
         button?.show(shown);
-        if (!buttonPosition || !shown || buttonRequested) return;
+        if (!buttonPlace || !shown || buttonRequested) return;
         buttonRequested = true;
-        mountButton(buttonPosition).catch((error: unknown) => {
+        mountButton(buttonPlace).catch((error: unknown) => {
             logger.error("the account button could not be shown", error);
         });
     }
@@ -517,20 +515,21 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         if (wait !== undefined && !destroyed) buttonRetry = setTimeout(updateButton, wait);
     }
 
-    async function mountButton(position: KeyttenButtonPosition): Promise<void> {
+    async function mountButton({ position, target, showName }: AccountButtonPlace): Promise<void> {
         const { mountAccountButton } = await import("./ui/mountAccountButton").catch((error: unknown) => {
             retryButton();
             throw error;
         });
-        // A script in the page's head gets here before there is a body.
-        if (!document.body) {
+        // A script in the page's head gets here before there is a body for the corner.
+        if (target === null && !document.body) {
             await new Promise((resolve) => { document.addEventListener("DOMContentLoaded", resolve, { once: true }); });
         }
         if (destroyed) return;
-        button = mountAccountButton(theme, {
+        button = mountAccountButton(theme, target, {
             messages,
             locale,
             position,
+            showName,
             loadProfile: findProfile,
             onOpen: () => {
                 openAccount().catch((error: unknown) => { logger.error("the account could not be shown", error); });
@@ -635,7 +634,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     };
     if (nip46) document.addEventListener("visibilitychange", onVisibilityChange);
 
-    if (buttonPosition) {
+    if (buttonPlace) {
         // A page that only creates this object would never get its button back after a reload.
         restore().catch((error: unknown) => { logger.error("the last login could not be restored", error); });
     }

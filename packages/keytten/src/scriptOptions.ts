@@ -1,4 +1,4 @@
-import type { KeyttenButtonPosition, KeyttenMethod, KeyttenOptions } from "./createKeytten";
+import type { KeyttenAccountButton, KeyttenButtonPosition, KeyttenMethod, KeyttenOptions } from "./createKeytten";
 
 const LOCALES = ["ja", "en"] as const;
 const THEMES = ["auto", "light", "dark"] as const;
@@ -22,11 +22,16 @@ function readChoice<T extends string>(name: string, value: string | undefined, c
     return found;
 }
 
-/** A flag, or the name of a corner. */
-function readAccountButton(value: string | undefined): boolean | KeyttenButtonPosition {
-    return value === undefined || value === "" || value === "true" || value === "false"
-        ? readFlag("data-account-button", value)
+/** A flag or the name of a corner. A target or a name shown turns the button on too, unless it is `"false"`. */
+function readAccountButton(data: DOMStringMap): boolean | KeyttenButtonPosition | KeyttenAccountButton {
+    const { accountButton: value, accountButtonTarget: target } = data;
+    const showName = readFlag("data-account-button-show-name", data.accountButtonShowName);
+    const isFlag = value === undefined || value === "" || value === "true" || value === "false";
+    const place = isFlag
+        ? readFlag("data-account-button", value, target !== undefined || showName)
         : value as KeyttenButtonPosition;
+    if (place === false || (target === undefined && !showName)) return place;
+    return { position: place === true ? undefined : place, target, showName };
 }
 
 /** The options in a script tag's `data-*` attributes. `createKeytten` checks the rest. */
@@ -43,6 +48,6 @@ export function readScriptOptions(data: DOMStringMap, defaultAppName: string): K
         locale: readChoice("data-locale", data.locale, LOCALES),
         theme: readChoice("data-theme", data.theme, THEMES),
         allowPlainStorage: readFlag("data-allow-plain-storage", data.allowPlainStorage),
-        accountButton: readAccountButton(data.accountButton),
+        accountButton: readAccountButton(data),
     };
 }

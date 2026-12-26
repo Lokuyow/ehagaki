@@ -50,10 +50,10 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 
 秘密鍵を扱うスクリプトなので、版はいつも最後の桁まで書きます。npm のパッケージからファイルを取り出し、自分のサーバーに置いてもかまいません。
 
-`data-account-button` を足すと、ログイン中に[隅のボタン](#隅にボタンを出す)も出ます。
+`data-account-button` を足すと、ログイン中に[隅のボタン](#隅にボタンを出す)も出ます。`data-account-button-target="#account"` なら、[ページの好きな場所](#ボタンを好きな場所に置く)に出ます。
 
 - 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。関数の `getProfile` と `onAccountCreated`、それに `logger` は渡せません。
-- `methods`、`permissions`、`relays` は、カンマか空白で区切ります。`windowNostr` と `allowPlainStorage` は、属性だけか `"true"` で有効、`"false"` で無効です。ほかの値は間違いとしてエラーになり、keytten は動きません。`accountButton` は、属性だけか `"true"`、`"false"`、または `data-account-button="top-left"` のように場所を書きます。
+- `methods`、`permissions`、`relays` は、カンマか空白で区切ります。`windowNostr` と `allowPlainStorage` は、属性だけか `"true"` で有効、`"false"` で無効です。ほかの値は間違いとしてエラーになり、keytten は動きません。`accountButton` は、属性だけか `"true"`、`"false"`、または `data-account-button="top-left"` のように場所を書きます。`accountButton` の `target` と `showName` は、`data-account-button-target="#account"` と `data-account-button-show-name` で渡します。どちらかを書けば、`data-account-button` は省けます。
 - アカウントを 1 つだけにするには `data-multiple-accounts="false"` と書きます。ほかに書けるのは `"true"` だけで、書かないときと同じです。
 - `data-app-name` を省くと、ページのタイトルを使います。
 - `window.keytten` や `window.nostr` を使うスクリプトより前に置きます。`async` と `type="module"` は付けません。
@@ -148,14 +148,44 @@ const text = await keytten.nip44.decrypt(otherPubkey, payload);
 
 `accountButton: true` にすると、ログイン中とロック中に、ページの右下へ丸いボタンを出します。押すと `openAccount()` と同じ画面が開きます。サイトに手を入れなくても、ログアウトとアカウントの切り替えができます。
 
-- 場所は `"bottom-right"`、`"bottom-left"`、`"top-right"`、`"top-left"` から選べます。端からの距離は、CSS 変数の `--keytten-button-offset`（既定は `16px`）で変えます。端に付けるときも、`0` ではなく `0px` と単位を付けます（単位がないと、位置の指定がすべて無効になります）。
+- 場所は `"bottom-right"`、`"bottom-left"`、`"top-right"`、`"top-left"` から選べます。端からの距離は、CSS 変数の `--keytten-button-offset`（既定は `16px`）で変えます。横と縦を分けるときは、`--keytten-button-offset-x` と `--keytten-button-offset-y` を使います（0.4.0 から）。端に付けるときも、`0` ではなく `0px` と単位を付けます（単位がないと、その向きの位置の指定が無効になります）。
 - 前回のログインは、`restore()` を呼ばなくても自動で戻します。
 - ログアウト中は出しません。ログインの入口は、使う側が `open()` を呼ぶか、[`window.nostr`](#windownostr-として使う) の呼び出しで作ります。
 - ボタンを出すときに、画面の部品を先に読み込みます（gzip で約 18 KB）。読み込めなかったときは、間を空けて 3 回まで読み直します。一度失敗した `import` を読み直さないブラウザーでは、ページの読み込み直しが要ります。
 
+### ボタンを好きな場所に置く
+
+0.4.0 からは、`target` で選んだ要素の中に置けます。サイトのヘッダーなどに、空の要素を 1 つ用意してください。
+
+```html
+<header>My Client <span id="account"></span></header>
+```
+
+```ts
+createKeytten({
+  appName: "My Client",
+  accountButton: { target: "#account", showName: true },
+});
+```
+
+`<script>` タグなら、`data-account-button-target="#account" data-account-button-show-name` を足します。
+
+- `target` は CSS セレクターか要素です。セレクターなら、最初に合った要素の最後に置きます。その要素があとから作られても、画面の切り替えで作り直されても、出し直します。ない間は出しません。
+- `showName: true` で、名前を画像の横に出します（名前がなければ短い npub）。長い名前は途中で切ります。隅のボタンでも、`{ position: "top-right", showName: true }` のように使えます。
+- 形と大きさは CSS 変数で変えます。隅のボタンにも効きます。
+
+```css
+#account {
+  --keytten-button-size: 32px;  /* 既定は 44px */
+  --keytten-button-radius: 6px; /* 角の丸み。0 で四角。書かなければ丸 */
+}
+```
+
+隅のボタンの変数は、`#account` の代わりに `:root` に書きます。指で押しやすいように、スマートフォンでは 44px くらいを勧めます。
+
 ### 名前と画像を出す
 
-アカウントの画面と隅のボタンは、公開鍵を短い npub で表します（ボタンでは読み上げ用の名前）。プロフィールの名前と画像も出すには、`getProfile` で渡します。keytten が自分でリレーへ取りに行くことはありません。
+アカウントの画面とボタンは、公開鍵を短い npub で表します（ボタンでは、`showName` がなければ読み上げ用の名前だけ）。プロフィールの名前と画像も出すには、`getProfile` で渡します。keytten が自分でリレーへ取りに行くことはありません。
 
 ```ts
 createKeytten({
@@ -167,7 +197,7 @@ createKeytten({
 });
 ```
 
-画面を開くたびに、出すアカウントごとに呼びます。隅のボタンのアカウントが変わったときにも呼びます。待っている間と、失敗したときや見つからないとき（`null`）は npub を出します。画面を開いたときに見つかった名前と画像は、隅のボタンにも出します。プロフィールをまだ取りに行っている途中なら、`null` ではなく、届くまで待つ Promise を返してください。届きしだいボタンに出ます。画像は `https:`、`data:image/`、`blob:` だけを使います。
+画面を開くたびに、出すアカウントごとに呼びます。ボタンのアカウントが変わったときにも呼びます。待っている間と、失敗したときや見つからないとき（`null`）は npub を出します。画面を開いたときに見つかった名前と画像は、ボタンにも出します。プロフィールをまだ取りに行っている途中なら、`null` ではなく、届くまで待つ Promise を返してください。届きしだいボタンに出ます。画像は `https:`、`data:image/`、`blob:` だけを使います。
 
 ## オプション
 
@@ -183,7 +213,7 @@ createKeytten({
 | `locale` | ブラウザーの言語 | `"ja"` か `"en"` |
 | `theme` | `"auto"` | `"light"`、`"dark"`、OS に合わせる `"auto"` |
 | `allowPlainStorage` | `false` | nsec を暗号化せずに保存する選択肢も出す |
-| `accountButton` | `false` | アカウントの画面を開くボタンを、ページの隅に出す。`true` か場所の名前（[上の説明](#隅にボタンを出す)） |
+| `accountButton` | `false` | アカウントの画面を開くボタンを出す。`true` か場所の名前で[ページの隅](#隅にボタンを出す)に、`{ target }` で[好きな場所](#ボタンを好きな場所に置く)に出す |
 | `getProfile` | なし | アカウントの画面とボタンに出す名前と画像を返す関数（[上の説明](#名前と画像を出す)） |
 | `onAccountCreated` | なし | 画面で作ったアカウントのログインが終わったときに、公開鍵を渡して 1 回呼ぶ。0.3.0 から（[上の説明](#アカウントの新規作成)） |
 | `logger` | `console` | ログの出し先 |
@@ -244,7 +274,7 @@ const pubkey = await window.nostr.getPublicKey(); // ログインしていなけ
 }
 ```
 
-色と形に使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（文字リンクと枠の強調）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。隅のボタンの位置は `--keytten-button-offset` で変えます。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。
+色と形に使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（文字リンクと枠の強調）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。アカウントのボタンには、`--keytten-button-size`、`-button-radius` と、隅からの距離の `-button-offset`、`-button-offset-x`、`-button-offset-y` があります。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。
 
 CSP を使うページでは、次の指定が要ります。
 
