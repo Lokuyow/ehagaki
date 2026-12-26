@@ -36,14 +36,18 @@ export class AuthenticationRequiredError extends Error {
     }
 }
 
+/** The account is signed in to look only (`npub`): there is no key to sign or encrypt with. */
+export class ReadOnlySessionError extends AuthenticationRequiredError {
+    readonly code = "read_only";
+}
+
 export function assertActiveSession(
     authStateStore: AuthStateSource,
     sessionPubkey: string,
 ): void {
     const current = authStateStore.value;
-    if (!current.isAuthenticated || current.type === "npub" || current.pubkey !== sessionPubkey) {
-        throw new AuthenticationRequiredError();
-    }
+    if (!current.isAuthenticated || current.pubkey !== sessionPubkey) throw new AuthenticationRequiredError();
+    if (current.type === "npub") throw new ReadOnlySessionError();
 }
 
 export function captureActiveSessionPubkey(authStateStore: AuthStateSource): string {

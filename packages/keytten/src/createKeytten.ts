@@ -33,13 +33,18 @@ export type { KeyttenAccountButton, KeyttenButtonPosition } from "./accountButto
 export type { KeyttenLocale } from "./i18n";
 
 /** The login methods the dialog can offer. */
-export type KeyttenMethod = "nip07" | "nosskey" | "nip46" | "nsec";
+export type KeyttenMethod = "nip07" | "nosskey" | "nip46" | "nsec" | "npub";
 export type KeyttenTheme = "auto" | "light" | "dark";
 
 export interface KeyttenOptions {
     /** The client's name, for the remote signer and the passkey manager. */
     appName: string;
-    /** The methods to offer, in the order to show them. Default: every one. */
+    /**
+     * The methods to offer, in the order to show them. Default: every one
+     * that can sign. `"npub"` is view-only: the user enters any public key,
+     * so it proves nothing about who they are, and `signEvent` and `nip44`
+     * reject with `read_only`.
+     */
     methods?: readonly KeyttenMethod[];
     /**
      * Keeps every account the user logs in with on this device until its
@@ -158,12 +163,12 @@ export interface Keytten {
     close(): void;
     /** The session's public key; rejects when signed out. */
     getPublicKey(): Promise<string>;
-    /** Signs with the session's account; rejects when signed out. */
+    /** Signs with the session's account; rejects with `not_logged_in` when signed out, and with `read_only` for a view-only login. */
     signEvent(event: EventTemplate): Promise<Event>;
     /**
      * Encrypts and decrypts (NIP-44) with the session's account. The first
      * argument is the other side's public key in hex; it may be the account's
-     * own. Rejects when signed out, and with `nip44_unsupported` when the
+     * own. Rejects as `signEvent` does, and with `nip44_unsupported` when the
      * extension cannot encrypt.
      */
     readonly nip44: Nip44Cipher;
@@ -175,7 +180,9 @@ export interface Keytten {
     readonly core: LoginSession;
 }
 
-const METHODS: readonly KeyttenMethod[] = ["nip07", "nosskey", "nip46", "nsec"];
+const DEFAULT_METHODS: readonly KeyttenMethod[] = ["nip07", "nosskey", "nip46", "nsec"];
+/** With the view-only one, which a page has to ask for: it must be ready for an account that cannot sign. */
+const METHODS: readonly KeyttenMethod[] = [...DEFAULT_METHODS, "npub"];
 /** How long to wait before the button's code is loaded again, after each failure in turn. */
 const BUTTON_RETRY_MS: readonly number[] = [2_000, 10_000, 60_000];
 
@@ -192,7 +199,7 @@ interface AccountCall {
 export function createKeytten(options: KeyttenOptions): Keytten {
     const appName = options.appName?.trim();
     if (!appName) throw new TypeError("createKeytten needs an appName");
-    const methods = [...new Set(options.methods ?? METHODS)];
+    const methods = [...new Set(options.methods ?? DEFAULT_METHODS)];
     const unknown = methods.find((method) => !METHODS.includes(method));
     if (unknown !== undefined) throw new TypeError(`createKeytten does not know the method "${unknown}"`);
     if (options.getProfile !== undefined && typeof options.getProfile !== "function") {
@@ -271,6 +278,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         ...(nip07 ? { nip07: { service: nip07 } } : {}),
         ...(nip46 ? { nip46 } : {}),
         ...(nosskey ? { nosskey: nosskey.port } : {}),
+        npub: methods.includes("npub"),
         ...(multipleAccounts
             ? {
                 record: createStorageLoginAccountRecord({
@@ -656,15 +664,21 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         return core.session.value.pubkey;
     }
 
-    async function signEvent(event: EventTemplate): Promise<Event> {
+    /** As `requireSession`, for what needs a key. */
+    async function requireSigningSession(): Promise<void> {
         await requireSession();
+        if (core.session.value.type === "npub") throw new Error("read_only");
+    }
+
+    async function signEvent(event: EventTemplate): Promise<Event> {
+        await requireSigningSession();
         const signer = await core.createAuthService().getEventSigner();
         return signer.signEvent(event);
     }
 
     /** The session's NIP-44, once the last login is back. */
     async function requireCipher(): Promise<Nip44Cipher> {
-        await requireSession();
+        await requireSigningSession();
         const { nip44 } = await core.createAuthService().getEventSigner();
         if (!nip44) throw new Nip44Error("unsupported");
         return nip44;

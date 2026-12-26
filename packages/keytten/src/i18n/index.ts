@@ -44,6 +44,11 @@ const ERROR_MESSAGES: Record<string, keyof Messages> = {
     passkey_cancelled: "errorPasskeyCancelled",
     passkey_prf_unavailable: "errorPasskeyPrf",
     passkey_failed: "errorPasskeyFailed",
+    npub_required: "errorNpubRequired",
+    invalid_npub: "errorNpubInvalid",
+    npub_is_secret_key: "errorNpubIsSecretKey",
+    account_can_sign: "errorAccountCanSign",
+    saved_key_exists: "errorSavedKeyExists",
     storage: "errorStorage",
 };
 

@@ -24,6 +24,7 @@ Not on npm yet.
 - The list of login methods and the account screen end with keytten's version in small text.
 - `profileRelays`: the relays to read the profile's name and picture from, or `false` for none. In a `<script>` tag this is `data-profile-relays`.
 - When the signer app wants an approval on a web page, keytten shows its domain and a button to open it. The login, signature or encryption goes on once the user approves.
+- View-only logins: with `"npub"` in `methods`, the user can log in with a public key alone. Signing and encryption reject with `read_only`. It is no proof of who the user is, and it is not offered unless you add it.
 
 ### Changed
 

@@ -196,6 +196,11 @@ export interface LoginSessionOptions {
     /** Enables Nosskey logins (`createNosskeyService(...)`). */
     nosskey?: NosskeyPort;
     /**
+     * Enables view-only logins with a public key (`loginWithNpub`). They
+     * prove nothing: anyone can enter any public key.
+     */
+    npub?: boolean;
+    /**
      * Whether switching to another account also removes what this device
      * keeps for the previous one (its saved key, passkey record or NIP-46
      * session). A client with one account at a time sets it; a client that

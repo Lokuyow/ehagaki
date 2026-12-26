@@ -76,7 +76,7 @@ Always name an exact version, since this script handles secret keys. You can als
 | `switchAccount(pubkey)` | Switches to one of `accounts` and gives a result like that of `open()`. Shows the unlock screen when the key is locked. From 0.3.0 |
 | `removeAccount(pubkey)` | Logs one of `accounts` out and removes its saved key, without asking. From 0.3.0 |
 | `close()` | Closes the dialog and gives up a login in progress |
-| `getPublicKey()`, `signEvent(event)` | Wait for the last login to come back, then answer. They reject with `not_logged_in` when nobody is logged in |
+| `getPublicKey()`, `signEvent(event)` | Wait for the last login to come back, then answer. They reject with `not_logged_in` when nobody is logged in. For a [view-only login](#view-only-logins-npub), `signEvent` rejects with `read_only` |
 | `nip44.encrypt(pubkey, text)`, `nip44.decrypt(pubkey, payload)` | Encrypt and decrypt with NIP-44 ([below](#encryption)) |
 | `logout()` | Logs the current account out and removes its key saved on this device. No other account takes its place |
 | `destroy()` | Closes the dialog and stops using the page. The saved login stays |
@@ -132,6 +132,29 @@ const keytten = createKeytten({
   },
 });
 ```
+
+### View-only logins (npub)
+
+From 0.4.0. The user logs in with a public key (npub) alone and looks at the site as that account. Nothing can be signed or encrypted. It is not offered by default; add `"npub"` to `methods` to use it.
+
+```ts
+const keytten = createKeytten({
+  appName: "My Client",
+  methods: ["nip07", "nosskey", "nip46", "nsec", "npub"],
+});
+
+keytten.session.subscribe(({ isAuthenticated, type }) => {
+  const canPost = isAuthenticated && type !== "npub";
+});
+```
+
+- **It proves nothing about who the user is.** Anyone can enter someone else's npub. `isAuthenticated` is `true`, so do not use it to decide who may see something private.
+- A view-only login has `"npub"` as the `type` of `session` and the `method` in `accounts`.
+- `signEvent()` and `nip44` always reject with `read_only`. At `window.nostr`, `getPublicKey()` answers and `signEvent()` rejects with `read_only`.
+- The field takes `npub1…` and `nprofile1…`, also with `nostr:` in front. A key in hex is refused, because a secret key looks the same. A secret key (nsec) is removed from the field at once and the user is told. It is neither saved nor logged.
+- An account that is on this device in a way that can sign cannot be made view-only (`account_can_sign`), so that no saved secret key is lost. With `multipleAccounts: false`, a saved secret key of another account also stops it (`saved_key_exists`). Both work after a logout.
+- Logging in later to the same account with a key, or any other way that can sign, takes its place.
+- Going back to 0.3.1 or earlier, or having such a page open in another tab, can drop view-only accounts from the list. Other accounts and their keys stay.
 
 ### Encryption
 
@@ -232,7 +255,7 @@ It is called for each account shown, each time a screen opens, and when the butt
 | Name | Default | Meaning |
 | --- | --- | --- |
 | `appName` | (required) | The name shown by a remote signer and in the passkey manager |
-| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | The methods to offer, in order: browser extension, Nosskey, remote signer, secret key |
+| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | The methods to offer, in order: browser extension, Nosskey, remote signer, secret key. [View-only](#view-only-logins-npub) `"npub"` is offered only when you name it (from 0.4.0) |
 | `multipleAccounts` | `true` | `false` is one account at a time. From 0.3.0 ([see above](#several-accounts)) |
 | `permissions` | none | What to ask a remote signer for in advance, such as `["sign_event:1", "nip44_encrypt"]`. Reading the public key is always asked for. The signer app asks the user about anything else as it comes |
 | `relays` | a few public relays | The relays to meet a remote signer on (`wss://`, or `ws://` on the same device, such as `ws://localhost`, for development) |

@@ -42,6 +42,7 @@ export const en: Messages = {
     nosskeyTitle: "Nosskey",
     nosskeyWaiting: "Approve the request in Nosskey…",
     nsecTitle: "Secret key (nsec)",
+    npubTitle: "View only (npub)",
 
     nostrConnectWay: "Use a QR code",
     nostrConnectQr: "QR code for connecting a signer app",
@@ -60,6 +61,11 @@ export const en: Messages = {
     nosskeyDismiss: "Dismiss the Nosskey request",
     nosskeyTimedOut: "The request timed out. Close this and try again",
     nosskeyQueued: "More requests are waiting",
+
+    npubNotice: "Logs in to look only, with a public key. You cannot sign, such as to post, or encrypt. You can also enter someone else's npub",
+    npubLabel: "Public key (npub)",
+    npubSubmit: "Log in to view",
+    viewOnly: "This login is view only. It cannot sign or encrypt",
 
     showSecret: "Show the secret key",
     showPassword: "Show the password",
@@ -120,5 +126,10 @@ export const en: Messages = {
     errorNosskeyRateLimited: "Nosskey failed several times. Wait about a minute and try again",
     errorNosskeyTimeout: "The Nosskey request timed out. Try again",
     errorNosskeyFailed: "The Nosskey request failed. Check your account and passkey on nosskey.app",
+    errorNpubRequired: "Enter a public key",
+    errorNpubInvalid: "This is not a valid public key. Enter the 63 characters starting with npub1. A key in hex cannot be used, since a secret key looks the same",
+    errorNpubIsSecretKey: "That is a secret key, so it was removed from here. Enter a public key, which starts with npub1",
+    errorAccountCanSign: "This account is already logged in on this device in a way that can sign. Log it out first to make it view only",
+    errorSavedKeyExists: "This device keeps the secret key of another account. A view-only login does not remove it, so log that account out first",
     errorStorage: "Could not save on this device. Check your browser's settings and free space",
 };

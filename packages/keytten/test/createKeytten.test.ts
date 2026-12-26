@@ -1135,6 +1135,81 @@ describe("several accounts", () => {
     });
 });
 
+describe("a view-only login", () => {
+    const field = () => find<HTMLInputElement>("input[name=npub]");
+    const alert = async () => (await find("[role=alert]")).textContent;
+
+    it("is offered only when the page asks for it, and cannot sign or encrypt", async () => {
+        const { pubkey } = account();
+        const keytten = create({ methods: ["nsec", "npub"], windowNostr: true });
+        const opened = keytten.open();
+        (await find("[data-method=npub]")).click();
+        await field();
+        expect((await find("dialog")).textContent).toContain("You cannot sign");
+        (await find("button.primary")).click();
+        await vi.waitFor(async () => expect(await alert()).toContain("Enter a public key"));
+        await type("input[name=npub]", npubEncode(pubkey));
+        (await find("button.primary")).click();
+        await expect(opened).resolves.toEqual({ ok: true, pubkey });
+
+        expect(keytten.session.value).toMatchObject({ type: "npub", isAuthenticated: true });
+        expect(keytten.accounts.value).toEqual([{ pubkey, method: "npub", current: true, kept: true }]);
+        await expect(keytten.getPublicKey()).resolves.toBe(pubkey);
+        await expect(keytten.signEvent(NOTE)).rejects.toThrow("read_only");
+        await expect(keytten.nip44.encrypt(pubkey, "x")).rejects.toThrow("read_only");
+        await expect(keytten.nip44.decrypt(pubkey, "x")).rejects.toThrow("read_only");
+        const page = window as unknown as { nostr: { getPublicKey(): Promise<string>; signEvent(event: EventTemplate): Promise<unknown> } };
+        await expect(page.nostr.getPublicKey()).resolves.toBe(pubkey);
+        await expect(page.nostr.signEvent(NOTE)).rejects.toThrow("read_only");
+        expect(hosts()).toHaveLength(0);
+
+        void keytten.openAccount();
+        expect((await find("[data-logout]")).closest("dialog")!.textContent).toMatch(/View only \(npub\).*This login is view only/s);
+        (await find("[data-logout]")).click();
+        await vi.waitFor(() => expect(hosts()).toHaveLength(0));
+        expect(keytten.accounts.value).toEqual([]);
+    });
+
+    it("drops a secret key from the field at once, and says so", async () => {
+        const { nsec, key, pubkey } = account();
+        const keytten = create({ methods: ["npub"] });
+        const opened = keytten.open();
+        (await find("[data-method=npub]")).click();
+        const input = await field();
+        expect(input.autocomplete).toBe("off");
+        const hex = Array.from(key, (byte) => byte.toString(16).padStart(2, "0")).join("");
+        for (const [entered, message] of [[nsec, "secret key, so it was removed"], [` ${nsec.slice(0, 9)}`, "secret key, so it was removed"], [hex, "A key in hex"]] as const) {
+            await type("input[name=npub]", entered);
+            expect(input.value).toBe("");
+            await vi.waitFor(async () => expect(await alert()).toContain(message));
+        }
+        expect(hosts()[0]!.shadowRoot!.innerHTML).not.toMatch(/nsec1\w|[0-9a-f]{64}/);
+        expect(localStorage).toHaveLength(0);
+
+        // Another try takes the message away.
+        await type("input[name=npub]", npubEncode(pubkey));
+        await vi.waitFor(async () => expect(await alert()).toBe(""));
+        expect(input.value).toBe(npubEncode(pubkey));
+        keytten.close();
+        await opened;
+        expect(keytten.session.value.isAuthenticated).toBe(false);
+    });
+
+    it("leaves the saved key of the account alone, and says why it does not go on", async () => {
+        const { nsec, pubkey } = account();
+        const keytten = create({ methods: ["nsec", "npub"] });
+        await keytten.core.loginWithNsec(nsec, "plain");
+        const opened = keytten.open();
+        (await find("[data-method=npub]")).click();
+        await type("input[name=npub]", npubEncode(pubkey));
+        (await find("button.primary")).click();
+        await vi.waitFor(async () => expect(await alert()).toContain("already logged in"));
+        keytten.close();
+        await expect(opened).resolves.toEqual(CANCELLED);
+        expect((await keytten.signEvent(NOTE)).pubkey).toBe(pubkey);
+    });
+});
+
 describe("a new account", () => {
     const root = () => hosts()[0]!.shadowRoot!;
     const shownKey = async () => {
