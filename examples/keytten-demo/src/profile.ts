@@ -15,6 +15,7 @@ const relays = [
 const pool = new SimplePool();
 
 export async function getProfile(pubkey: string) {
-  const event = await pool.get(relays, { kinds: [0], authors: [pubkey] }, { maxWait: 3000 });
+  const filter = { kinds: [0], authors: [pubkey] };
+  const event = await pool.get(relays, filter, { maxWait: 3000 });
   return event && JSON.parse(event.content);
 }
