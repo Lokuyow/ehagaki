@@ -70,6 +70,15 @@ describe("readScriptOptions", () => {
         expect(() => readScriptOptions({ accountButtonShowName: value }, "x")).toThrow("data-account-button-show-name must be true or false");
     });
 
+    it.each(["FALSE", "0", "no", "false ", "off", "true wss://a.example", "relay.example", "https://a.example"])("refuses %j where relays or false are known", (value) => {
+        expect(() => readScriptOptions({ publishNewAccount: value }, "x")).toThrow("data-publish-new-account must be false or relays");
+        expect(() => readScriptOptions({ profileRelays: value }, "x")).toThrow("data-profile-relays must be false or relays");
+    });
+
+    it("does not take data-profile-relays=\"true\" for a relay", () => {
+        expect(() => readScriptOptions({ profileRelays: "true" }, "x")).toThrow("data-profile-relays must be false or relays");
+    });
+
     it("refuses a choice it does not know", () => {
         expect(() => readScriptOptions({ locale: "fr" }, "x")).toThrow("data-locale must be one of ja, en");
         expect(() => readScriptOptions({ theme: "blue" }, "x")).toThrow("data-theme must be one of");

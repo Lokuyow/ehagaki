@@ -317,7 +317,15 @@ export function createLoginSession(options: LoginSessionOptions) {
         const nsec = input.trim();
         const secretKey = decodeNsec(nsec);
         if (!secretKey) return { ok: false, error: "invalid_nsec" };
-        return saveAndSignIn({ nsec, secretKey, pubkey: derivePublicKeyHex(secretKey) }, mode, password, isCurrent);
+        let pubkey: string;
+        try {
+            pubkey = derivePublicKeyHex(secretKey);
+        } catch {
+            // Well formed, but no key, as 32 zeros. What was thrown may name it.
+            secretKey.fill(0);
+            return { ok: false, error: "invalid_nsec" };
+        }
+        return saveAndSignIn({ nsec, secretKey, pubkey }, mode, password, isCurrent);
     }
 
     /**

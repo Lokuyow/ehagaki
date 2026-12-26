@@ -97,7 +97,13 @@
     const keepNsec = (event: Event) => keepValue(event, nsec, isNsecInput);
     const keepPassword = (event: Event) => keepValue(event, password, isPasswordInput);
     const keepPasswordConfirm = (event: Event) => keepValue(event, passwordConfirm, isPasswordInput);
+    const keepCurrent = (event: Event) => keepValue(event, currentPassword, isPasswordInput);
     const togglePassword = () => { showPassword = !showPassword; };
+
+    function onCurrentPassword(event: Event): void {
+        keepCurrent(event);
+        guard.noteCurrent(event, currentPassword, password);
+    }
 
     function onNewPassword(event: Event): void {
         currentPassword = guard.afterNext(event, currentPassword);
@@ -215,7 +221,8 @@
                         name="password"
                         type={showPassword ? "text" : "password"}
                         bind:value={currentPassword}
-                        oninputcapture={(event) => guard.noteCurrent(event, currentPassword, password)}
+                        oninputcapture={onCurrentPassword}
+                        onchange={keepCurrent}
                         autocomplete="current-password"
                         autocapitalize="none"
                         autocorrect="off"

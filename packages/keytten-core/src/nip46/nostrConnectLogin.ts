@@ -489,8 +489,14 @@ class NostrConnectLogin {
             });
             warnOfFailure();
             await this.closeSigner(signer);
-        } catch {
-            // Reported below, like another account.
+        } catch (error) {
+            // Not a fault of the relays: the user has to know that an approval is missing.
+            if (error instanceof Nip46Error && error.code === 'auth_challenge') {
+                this.ensureActive();
+                pool.destroy();
+                throw error;
+            }
+            // Anything else is reported below, like another account.
         }
         this.ensureActive();
         pool.destroy();

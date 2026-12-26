@@ -1,6 +1,7 @@
 import type { Nip46ErrorCode } from "keytten-core/nip46ErrorMessages";
 import type { NosskeyErrorCode } from "keytten-core/nosskey/nosskeyErrors";
 import { NIP49_MIN_PASSWORD_LENGTH } from "keytten-core/nip49";
+import { MAX_NAME_LENGTH } from "../accountName";
 import type { KeyttenMethod } from "../createKeytten";
 import { en } from "./en";
 import { ja, type Messages } from "./ja";
@@ -51,6 +52,7 @@ const ERROR_MESSAGES: Record<string, keyof Messages> = {
     account_can_sign: "errorAccountCanSign",
     saved_key_exists: "errorSavedKeyExists",
     name_is_key: "errorNameIsKey",
+    name_too_long: "errorNameTooLong",
     publish_failed: "errorPublishFailed",
     storage: "errorStorage",
 };
@@ -114,7 +116,7 @@ const METHOD_MESSAGES: Partial<Record<KeyttenMethod, [Record<string, keyof Messa
 export function errorMessage(messages: Messages, code: string, method?: KeyttenMethod): string {
     const [table, fallback] = (method && METHOD_MESSAGES[method]) ?? [ERROR_MESSAGES, "errorUnknown" as const];
     const key = Object.hasOwn(table, code) ? table[code] : fallback;
-    return format(messages[key], { min: NIP49_MIN_PASSWORD_LENGTH });
+    return format(messages[key], { min: NIP49_MIN_PASSWORD_LENGTH, max: MAX_NAME_LENGTH });
 }
 
 /** Whether a `bunker://` URL has a secret, which many remote signers take only once. */
