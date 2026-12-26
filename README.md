@@ -263,6 +263,10 @@ eHagakiのログイン処理をもとにした、Nostrクライアント向け�
 
 デモ: https://keytten-demo.vercel.app/
 
+版ごとの変更: [変更履歴](packages/keytten/CHANGELOG.ja.md)
+
+セキュリティの問題を見つけたとき: [SECURITY.md](SECURITY.md#セキュリティの問題の知らせ方)（eHagakiも同じ窓口です）
+
 ## ドキュメント
 
 ### 仕様・利用者向け

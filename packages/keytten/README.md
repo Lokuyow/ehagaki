@@ -8,6 +8,8 @@ A login dialog for Nostr clients. Add it to a page and people can log in with a 
 
 This is an early version (0.x): a minor release may change the API. See [what has not been tested](#not-tested-yet) before you rely on it.
 
+The [changelog](../keytten/CHANGELOG.md) says what each version changed. If you find a security problem, please [report it privately](../../SECURITY.md).
+
 ## Install
 
 ```
