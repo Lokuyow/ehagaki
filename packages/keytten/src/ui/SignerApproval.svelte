@@ -55,7 +55,8 @@
 </DialogShell>
 
 <style>
-    h1:focus {
+    /* Nothing to press; `header` puts this before the rule of the dialog. */
+    header h1:focus {
         outline: none;
     }
 
