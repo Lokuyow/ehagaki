@@ -57,6 +57,7 @@ Always name an exact version, since this script handles secret keys. You can als
 
 - Attribute names are the [options](#options) below in kebab case, such as `data-app-name`, `data-storage-prefix` and `data-window-nostr`. `getProfile`, `onAccountCreated` and `logger` cannot be given this way.
 - Separate the items of `methods`, `permissions` and `relays` with commas or spaces. `windowNostr` and `allowPlainStorage` are on with the attribute alone or `"true"`, and off with `"false"`. Any other value is an error, and keytten does not start. `accountButton` takes the attribute alone, `"true"`, `"false"` or a place, as in `data-account-button="top-left"`.
+- `data-account-button-target="#account"` and `data-account-button-show-name` are the `target` and `showName` of `accountButton`, which put the button [anywhere in the page](#a-button-anywhere). With either of them, `data-account-button` can be left out.
 - For one account at a time, write `data-multiple-accounts="false"`. The only other value is `"true"`, which is the same as leaving it out.
 - Without `data-app-name`, the page's title is used.
 - Put the tag before any script that uses `window.keytten` or `window.nostr`, without `async` or `type="module"`.
@@ -153,14 +154,44 @@ const text = await keytten.nip44.decrypt(otherPubkey, payload);
 
 With `accountButton: true`, a round button appears at the bottom right while someone is logged in or their key is locked. It opens the same screen as `openAccount()`, so people can log out and switch accounts on a site that has no such controls.
 
-- The place is `"bottom-right"`, `"bottom-left"`, `"top-right"` or `"top-left"`. The CSS variable `--keytten-button-offset` (default `16px`) sets the distance from the edges. It needs a unit: write `0px`, not `0`, or the whole position is ignored.
+- The place is `"bottom-right"`, `"bottom-left"`, `"top-right"` or `"top-left"`. The CSS variable `--keytten-button-offset` (default `16px`) sets the distance from the edges, and `--keytten-button-offset-x` and `--keytten-button-offset-y` set one direction only (from 0.4.0). They need a unit: write `0px`, not `0`, or the position is ignored.
 - The last login comes back without a call to `restore()`.
 - It is not shown while logged out. Your page calls `open()`, or code calls [`window.nostr`](#as-windownostr), to start a login.
 - Showing the button loads the dialog's code early (about 18 KB with gzip). If that fails, it is tried up to three more times. Some browsers do not retry a failed `import` until the page reloads.
 
+### A button anywhere
+
+From 0.4.0, `target` puts the button inside an element of your page, such as an empty one in the header.
+
+```html
+<header>My Client <span id="account"></span></header>
+```
+
+```ts
+createKeytten({
+  appName: "My Client",
+  accountButton: { target: "#account", showName: true },
+});
+```
+
+With a `<script>` tag, add `data-account-button-target="#account" data-account-button-show-name`.
+
+- `target` is a CSS selector or an element. With a selector, the button goes at the end of the first match, also when your page makes that element later or makes it again with each screen. While there is none, the button is not shown.
+- `showName: true` shows the name beside the picture, or a short npub when there is no name. A long one is cut short. It works in a corner too: `{ position: "top-right", showName: true }`.
+- CSS variables set the shape and size, also of the corner button.
+
+```css
+#account {
+  --keytten-button-size: 32px;  /* default 44px */
+  --keytten-button-radius: 6px; /* the corners: 0 is square, and without this it is round */
+}
+```
+
+For the corner button, set them on `:root`. About 44px is easier to press on a phone.
+
 ### Names and pictures
 
-The account screen and the button show a short npub (the button as its accessible name). To show a profile's name and picture as well, pass `getProfile`. keytten never asks relays for them.
+The account screen and the button show a short npub (the button only as its accessible name, unless `showName` is on). To show a profile's name and picture as well, pass `getProfile`. keytten never asks relays for them.
 
 ```ts
 createKeytten({
@@ -188,7 +219,7 @@ It is called for each account shown, each time a screen opens, and when the butt
 | `locale` | the browser's language | `"ja"` or `"en"` |
 | `theme` | `"auto"` | `"light"`, `"dark"`, or `"auto"` to follow the system |
 | `allowPlainStorage` | `false` | Also offers to save an nsec without encryption |
-| `accountButton` | `false` | Shows a button that opens the account screen: `true` or a place ([see above](#a-button-in-the-corner)) |
+| `accountButton` | `false` | Shows a button that opens the account screen: `true` or a place for [a corner](#a-button-in-the-corner), or `{ target }` for [anywhere in the page](#a-button-anywhere) |
 | `getProfile` | none | A function that gives the name and picture to show ([see above](#names-and-pictures)) |
 | `onAccountCreated` | none | Called once with the public key when the login of an account made in the dialog is done. From 0.3.0 ([see above](#new-accounts)) |
 | `logger` | `console` | Where logs go |
@@ -249,7 +280,7 @@ The page's CSS does not reach the dialog, which is in a Shadow DOM. These CSS va
 }
 ```
 
-The variables for colors and shapes are `--keytten-accent` (buttons), `-on-accent` (text on buttons), `-accent-text` (text links and highlighted borders), `-surface`, `-surface-raised`, `-text`, `-text-soft`, `-line`, `-danger`, `-radius` and `-font`. `--keytten-button-offset` places the corner button. A color applies to both the light and the dark theme, so switch it in your page if they should differ.
+The variables for colors and shapes are `--keytten-accent` (buttons), `-on-accent` (text on buttons), `-accent-text` (text links and highlighted borders), `-surface`, `-surface-raised`, `-text`, `-text-soft`, `-line`, `-danger`, `-radius` and `-font`. The account button has `--keytten-button-size` and `-button-radius`, and `-button-offset`, `-button-offset-x` and `-button-offset-y` for its distance from the corner. A color applies to both the light and the dark theme, so switch it in your page if they should differ.
 
 A page with a Content Security Policy needs:
 

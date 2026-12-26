@@ -1,8 +1,11 @@
 import type { KeyttenTheme } from "../createKeytten";
 import { THEME_CSS } from "./theme";
 
-/** An element of ours at the end of the page, with a shadow root the page's styles do not reach. */
-export function createHost(theme: KeyttenTheme): { host: HTMLElement; root: ShadowRoot } {
+/**
+ * An element of ours at the end of the page, with a shadow root the page's
+ * styles do not reach. With `parent: null`, the caller puts it in the page.
+ */
+export function createHost(theme: KeyttenTheme, parent: Element | null = document.body): { host: HTMLElement; root: ShadowRoot } {
     const host = document.createElement("div");
     host.dataset.keytten = "";
     host.dataset.theme = theme;
@@ -17,6 +20,6 @@ export function createHost(theme: KeyttenTheme): { host: HTMLElement; root: Shad
     const style = document.createElement("style");
     style.textContent = THEME_CSS;
     root.append(style);
-    document.body.append(host);
+    parent?.append(host);
     return { host, root };
 }

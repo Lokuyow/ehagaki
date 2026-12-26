@@ -64,6 +64,7 @@ describe("createKeytten", () => {
         expect(() => create({ methods: ["other" as "nsec"] })).toThrow(TypeError);
         expect(() => create({ storagePrefix: "" })).toThrow(TypeError);
         expect(() => create({ accountButton: "middle" as "top-left" })).toThrow(TypeError);
+        expect(() => create({ accountButton: { target: "#" } })).toThrow(TypeError);
         expect(() => create({ getProfile: "x" as unknown as KeyttenOptions["getProfile"] })).toThrow(TypeError);
         expect(() => create({ onAccountCreated: "x" as unknown as KeyttenOptions["onAccountCreated"] })).toThrow(TypeError);
         expect(() => create({ relays: ["ws://relay.example.com"] })).toThrow(TypeError);
@@ -741,6 +742,62 @@ describe("createKeytten", () => {
         await vi.waitFor(() => expect(accountButton()?.getAttribute("aria-label")).toBe("Account: Kitten"));
         // Still the same account: not asked again.
         expect(getProfile).toHaveBeenCalledOnce();
+    });
+
+    it("shows the button in the page's own element, also when the page makes it later or again", async () => {
+        const placed = () => document.querySelector<HTMLElement>("#account > [data-keytten]");
+        const inside = () => placed()?.shadowRoot?.querySelector<HTMLElement>("button");
+        const name = "Kitten <b>cat</b>";
+        const getProfile = vi.fn(() => ({ name, picture: "javascript:alert(1)" }));
+        const keytten = create({ accountButton: { target: "#account", showName: true }, getProfile });
+        try {
+            await keytten.core.loginWithNsec(account().nsec, "none");
+            await vi.waitFor(() => expect(getProfile).toHaveBeenCalled(), 10_000);
+            expect(hosts()).toHaveLength(0);
+
+            document.body.insertAdjacentHTML("beforeend", '<header><span id="account"></span></header>');
+            const button = await vi.waitFor(() => {
+                expect(inside()?.getAttribute("aria-label")).toBe(`Account: ${name}`);
+                return inside()!;
+            });
+            expect(button.dataset.position).toBeUndefined();
+            // Someone else's text and address: shown as text, and not used.
+            expect(button.textContent?.trim()).toBe(name);
+            expect(button.querySelector("b, img")).toBeNull();
+
+            document.querySelector("header")!.innerHTML = '<div id="account"></div>';
+            await vi.waitFor(() => expect(inside()).toBe(button));
+            // Not looked up again.
+            expect(getProfile).toHaveBeenCalledOnce();
+
+            button.click();
+            await vi.waitFor(() => expect(hosts()).toHaveLength(2), 10_000);
+            keytten.close();
+            await vi.waitFor(() => expect(hosts()).toHaveLength(1));
+
+            // Signed out, it takes no room and does not move any more.
+            keytten.logout();
+            await vi.waitFor(() => expect(inside()).toBeFalsy());
+            expect(placed()?.style.display).toBe("none");
+            await keytten.core.loginWithNsec(account().nsec, "none");
+            await vi.waitFor(() => expect(inside()).toBeTruthy());
+            expect(placed()?.style.display).toBe("inline-block");
+
+            keytten.destroy();
+            expect(hosts()).toHaveLength(0);
+            document.querySelector("header")!.innerHTML = '<div id="account"></div>';
+            await new Promise((resolve) => setTimeout(resolve, 60));
+            expect(hosts()).toHaveLength(0);
+        } finally {
+            document.querySelector("header")?.remove();
+        }
+    });
+
+    it("shows the npub beside the picture while there is no name", async () => {
+        const keytten = create({ accountButton: { position: "top-right", showName: true } });
+        await keytten.core.loginWithNsec(account().nsec, "none");
+        await vi.waitFor(() => expect(accountButton()?.textContent?.trim()).toMatch(/^npub1.+…/), 10_000);
+        expect(accountButton()?.dataset.position).toBe("top-right");
     });
 
     it("waits for the page's body before it adds the button", async () => {
