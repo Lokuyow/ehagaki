@@ -52,6 +52,18 @@ vi.mock('../lib/debug', () => ({
 // テスト環境の識別子を設定
 (globalThis as any).__VITEST__ = true;
 
+// keytten が既定でプロフィールを聞くリレーに、テストからはつながない
+const PROFILE_RELAY = /^wss:\/\/(directory\.yabu\.me|purplepag\.es|indexer\.coracle\.social|user\.kindpag\.es|profiles\.nostr1\.com)\//;
+const RealWebSocket = globalThis.WebSocket;
+if (RealWebSocket) {
+    globalThis.WebSocket = class extends RealWebSocket {
+        constructor(url: string | URL, protocols?: string | string[]) {
+            if (PROFILE_RELAY.test(String(url))) throw new Error(`テストから ${url} にはつなぎません`);
+            super(url, protocols);
+        }
+    };
+}
+
 // Svelte runesのモック（テスト環境でのみ必要）
 (globalThis as any).$state = vi.fn((initialValue: any) => {
     if (typeof initialValue === 'object' && initialValue !== null) {

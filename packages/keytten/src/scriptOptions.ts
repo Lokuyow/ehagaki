@@ -44,6 +44,8 @@ export function readScriptOptions(data: DOMStringMap, defaultAppName: string): K
         storagePrefix: data.storagePrefix,
         permissions: readList(data.permissions),
         relays: readList(data.relays),
+        // `createKeytten` refuses an empty list, so leaving out the value is not taken for `"false"`.
+        profileRelays: data.profileRelays === "false" ? false : readList(data.profileRelays),
         windowNostr: readFlag("data-window-nostr", data.windowNostr),
         locale: readChoice("data-locale", data.locale, LOCALES),
         theme: readChoice("data-theme", data.theme, THEMES),

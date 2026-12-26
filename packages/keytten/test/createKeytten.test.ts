@@ -13,7 +13,7 @@ const CANCELLED = { ok: false, error: "cancelled" };
 let created: Keytten[] = [];
 
 function create(options: Partial<KeyttenOptions> = {}): Keytten {
-    const keytten = createKeytten({ appName: "Test", locale: "en", methods: ["nsec"], ...options });
+    const keytten = createKeytten({ appName: "Test", locale: "en", methods: ["nsec"], profileRelays: false, ...options });
     created.push(keytten);
     return keytten;
 }
@@ -68,6 +68,9 @@ describe("createKeytten", () => {
         expect(() => create({ getProfile: "x" as unknown as KeyttenOptions["getProfile"] })).toThrow(TypeError);
         expect(() => create({ onAccountCreated: "x" as unknown as KeyttenOptions["onAccountCreated"] })).toThrow(TypeError);
         expect(() => create({ relays: ["ws://relay.example.com"] })).toThrow(TypeError);
+        for (const profileRelays of [[], ["ws://relay.example.com"], true, "wss://relay.example.com"]) {
+            expect(() => create({ profileRelays: profileRelays as string[] })).toThrow(TypeError);
+        }
         expect(() => create({ methods: ["nip46"], permissions: ["sign_event:1,sign_event:3"] })).toThrow(TypeError);
     });
 

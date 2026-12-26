@@ -58,12 +58,12 @@ A page without a bundler can load `keytten.min.js`, which contains everything. O
 Always name an exact version, since this script handles secret keys. You can also copy the file from the npm package to your own server.
 
 - Attribute names are the [options](#options) below in kebab case, such as `data-app-name`, `data-storage-prefix` and `data-window-nostr`. `getProfile`, `onAccountCreated` and `logger` cannot be given this way.
-- Separate the items of `methods`, `permissions` and `relays` with commas or spaces. `windowNostr` and `allowPlainStorage` are on with the attribute alone or `"true"`, and off with `"false"`. Any other value is an error, and keytten does not start. `accountButton` takes the attribute alone, `"true"`, `"false"` or a place, as in `data-account-button="top-left"`.
+- Separate the items of `methods`, `permissions`, `relays` and `profileRelays` with commas or spaces. `data-profile-relays="false"` stops asking relays for [names and pictures](#names-and-pictures). `windowNostr` and `allowPlainStorage` are on with the attribute alone or `"true"`, and off with `"false"`. Any other value is an error, and keytten does not start. `accountButton` takes the attribute alone, `"true"`, `"false"` or a place, as in `data-account-button="top-left"`.
 - `data-account-button-target="#account"` and `data-account-button-show-name` are the `target` and `showName` of `accountButton`, which put the button [anywhere in the page](#a-button-anywhere). With either of them, `data-account-button` can be left out.
 - For one account at a time, write `data-multiple-accounts="false"`. The only other value is `"true"`, which is the same as leaving it out.
 - Without `data-app-name`, the page's title is used.
 - Put the tag before any script that uses `window.keytten` or `window.nostr`, without `async` or `type="module"`.
-- The file is about 118 KB with gzip. If you have a bundler, `import` makes the first load lighter, because the dialog and some methods are loaded when they are used.
+- The file is about 120 KB with gzip. If you have a bundler, `import` makes the first load lighter, because the dialog and some methods are loaded when they are used.
 
 ## Methods
 
@@ -193,7 +193,27 @@ For the corner button, set them on `:root`. About 44px is easier to press on a p
 
 ### Names and pictures
 
-The account screen and the button show a short npub (the button only as its accessible name, unless `showName` is on). To show a profile's name and picture as well, pass `getProfile`. keytten never asks relays for them.
+The account screen and the button show the name and picture of the profile (the button has the name only as its accessible name, unless `showName` is on), and a short npub until they are found or when there are none. From 0.4.0 this needs no setup: keytten reads them from these public relays, which collect profiles. Up to 0.3.1 there are only those that you give with `getProfile`, below.
+
+`wss://directory.yabu.me/`, `wss://purplepag.es/`, `wss://indexer.coracle.social/`, `wss://user.kindpag.es/`, `wss://profiles.nostr1.com/`
+
+**The relays learn the public key of the account that is logged in, and the user's IP address.** If that is a problem, name other relays, or turn it off with `false`, which shows only the npub.
+
+```ts
+createKeytten({
+  appName: "My Client",
+  profileRelays: ["wss://relay.example.com"], // or false
+});
+```
+
+- They are asked only when a screen or the button shows the account that is logged in. Without the button, and until the account screen opens, nothing is asked.
+- Nobody is asked about before logging in, and neither is a locked account or one that is only in the list: a relay that is asked about several at once learns that they are one person's. Their names and pictures are the ones found while they were logged in, which stay on this device (`localStorage`) until they log out.
+- A relay can still guess it from accounts used one after another, since the questions come from the same IP address.
+- What was found is not asked for again for an hour, or for a minute when the account screen opens. A changed name can take that long to show.
+- Signatures are checked, and the newest profile is used. Pictures must be `https:`. The host of a picture sees the user's IP address too, when it loads.
+- This is separate from `relays`, which are for remote signers.
+
+If your site already has the profiles, pass `getProfile`. keytten then uses only that and asks no relay.
 
 ```ts
 createKeytten({
@@ -222,7 +242,8 @@ It is called for each account shown, each time a screen opens, and when the butt
 | `theme` | `"auto"` | `"light"`, `"dark"`, or `"auto"` to follow the system |
 | `allowPlainStorage` | `false` | Also offers to save an nsec without encryption |
 | `accountButton` | `false` | Shows a button that opens the account screen: `true` or a place for [a corner](#a-button-in-the-corner), or `{ target }` for [anywhere in the page](#a-button-anywhere) |
-| `getProfile` | none | A function that gives the name and picture to show ([see above](#names-and-pictures)) |
+| `profileRelays` | [five public relays](#names-and-pictures) | The relays to ask for the name and picture of the account that is logged in, or `false` for none. From 0.4.0 |
+| `getProfile` | none | A function that gives the name and picture to show, used instead of `profileRelays` ([see above](#names-and-pictures)) |
 | `onAccountCreated` | none | Called once with the public key when the login of an account made in the dialog is done. From 0.3.0 ([see above](#new-accounts)) |
 | `logger` | `console` | Where logs go |
 
@@ -231,7 +252,7 @@ It is called for each account shown, each time a screen opens, and when the butt
 - The user chooses how a key is saved. The first choice is a passkey where passkeys work, and a password (NIP-49) otherwise.
 - Without that passkey or password, the saved key cannot be recovered. The dialog tells people to keep a copy of their nsec.
 - From 0.3.0, a key is saved for each account. Logging in to the same account another way removes its saved key, so the dialog asks first (a login started through `core` does not ask). With `multipleAccounts: false`, and up to 0.2.0, logging in with another account removes the key too; the list of methods says so first.
-- The list of accounts holds only their methods and public keys. Other scripts of the same origin can read from it which public keys are logged in.
+- The list of accounts holds only their methods and public keys. The names and pictures found on relays are saved beside it. Other scripts of the same origin can read from it which public keys are logged in.
 - Logging out removes the account's saved key too. The account and unlock screens ask before they remove it; `logout()` does not.
 - An encrypted key (ncryptsec) cannot be entered.
 - During an nsec login the key is in the page's memory. It is not protected from other scripts in the same page.
@@ -288,7 +309,8 @@ A page with a Content Security Policy needs:
 
 - `'unsafe-inline'` in `style-src`, for the dialog's `<style>` elements
 - `wss:` in `connect-src` for remote signers, since the signer app may choose the relay
-- the pictures' host in `img-src`, if `getProfile` gives pictures
+- the profile relays in `connect-src`, for names (the `wss:` above covers them). Without them, the npub is shown
+- `https:` in `img-src`, for pictures, since everyone's is somewhere else. If you pass `getProfile`, the host of its pictures is enough
 - `https://nosskey.app` in `frame-src` for Nosskey
 - `https://cdn.jsdelivr.net` in `script-src`, if you load the script from there
 

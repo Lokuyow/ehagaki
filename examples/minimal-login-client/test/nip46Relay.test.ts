@@ -25,6 +25,9 @@ let approvals: (() => void)[] | null = null;
 /** While set, the signer's answer to `switch_relays`; it does not know the method otherwise. */
 let switchRelaysAnswer: { result: string | null } | null = null;
 
+/** The file is done. A logout still tells the signer in the background, and jsdom is gone by the time it is answered. */
+let ended = false;
+
 /** Whether some socket listens for kind 24133 events addressed to the pubkey. */
 function isListeningFor(pubkey: string): boolean {
     return [...sockets].some((socket) => [...socket.subscriptions.values()].some((filters) => filters.some((filter) =>
@@ -107,6 +110,7 @@ class FakeRelaySocket extends EventTarget {
     }
 
     private fire<E extends Event>(event: E, handler: ((event: E) => void) | null): void {
+        if (ended) return;
         this.dispatchEvent(event);
         handler?.(event);
     }
@@ -166,6 +170,7 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
+    ended = true;
     vi.unstubAllGlobals();
     useWebSocketImplementation(originalWebSocket);
 });

@@ -5,7 +5,7 @@ describe("readScriptOptions", () => {
     it("leaves everything at its default without attributes", () => {
         const options = readScriptOptions({}, "Page title");
         expect(options).toMatchObject({ appName: "Page title", windowNostr: false, allowPlainStorage: false, multipleAccounts: true });
-        for (const name of ["methods", "storagePrefix", "permissions", "relays", "locale", "theme"] as const) {
+        for (const name of ["methods", "storagePrefix", "permissions", "relays", "profileRelays", "locale", "theme"] as const) {
             expect(options[name]).toBeUndefined();
         }
     });
@@ -46,6 +46,15 @@ describe("readScriptOptions", () => {
         [{ accountButton: "top-left", accountButtonTarget: "#account" }, { position: "top-left", target: "#account", showName: false }],
     ])("reads the account button's attributes %j", (data, expected) => {
         expect(readScriptOptions(data, "x").accountButton).toEqual(expected);
+    });
+
+    it.each([
+        ["wss://a.example, wss://b.example", ["wss://a.example", "wss://b.example"]],
+        ["false", false],
+        // Refused later, as the same option of createKeytten.
+        ["", []],
+    ])("reads data-profile-relays=%j", (value, expected) => {
+        expect(readScriptOptions({ profileRelays: value }, "x").profileRelays).toEqual(expected);
     });
 
     it.each(["FALSE", "0", "no", "false ", "off"])("refuses %j where only true and false are known", (value) => {

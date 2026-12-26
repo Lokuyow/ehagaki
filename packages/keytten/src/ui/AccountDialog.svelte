@@ -47,6 +47,8 @@
     let locked = $state.raw<LockedAccount | null>(null);
     /** The button that gets the focus when the account is shown again. */
     let focused = $state<string | null>(null);
+    /** Nothing until the first answer, which later ones may replace. */
+    let shown = $state.raw<KeyttenProfile>({});
     let copied = $state(false);
     let copyFailed = $state(false);
     let npub = $derived(npubEncode(pubkey));
@@ -60,8 +62,13 @@
         // It was logged out elsewhere, so there is nothing to unlock.
         if (locked && !next.some((account) => account.pubkey === locked?.pubkey)) giveUpSwitch();
     }));
+    onMount(() => { void profile.then((found) => showProfile(pubkey, found)); });
     // Closed while a key waited: the switch is given up.
     onDestroy(() => { if (locked && core.session.value.pubkey === pubkey) core.cancelLogin(); });
+
+    export function showProfile(of: string, found: KeyttenProfile): void {
+        if (of === pubkey) shown = found;
+    }
 
     async function copy(): Promise<void> {
         copied = await copyText(npub);
@@ -130,11 +137,7 @@
         <!-- An unlock changes the session, which closes this screen. -->
         <UnlockForm {core} {messages} {locked} onFinish={() => {}} />
     {:else}
-        {#await profile}
-            {@render account({})}
-        {:then found}
-            {@render account(found)}
-        {/await}
+        {@render account(shown)}
         {#if endsWhenLeft}
             <p class="soft">{messages.unsavedKeyNotice}</p>
         {/if}
