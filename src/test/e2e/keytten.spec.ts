@@ -55,6 +55,14 @@ test.afterAll(async () => {
     if (outputDirectory) await rm(outputDirectory, { recursive: true, force: true });
 });
 
+// The page asks these for the profile of the account that logs in. No test depends on them.
+test.beforeEach(async ({ page }) => {
+    await page.routeWebSocket(
+        /^wss:\/\/(directory\.yabu\.me|purplepag\.es|indexer\.coracle\.social|user\.kindpag\.es|profiles\.nostr1\.com)\//,
+        (socket) => socket.close(),
+    );
+});
+
 function createAccount() {
     const key = generateSecretKey();
     return { key, nsec: nip19.nsecEncode(key), pubkey: getPublicKey(key) };
@@ -418,9 +426,7 @@ async function loginWithPassword(page: Page, dialog: Locator, nsec: string) {
 test("the account screen adds an account, switches back and logs out one by one @android-chrome", async ({ page }) => {
     const [first, second] = [createAccount(), createAccount()];
     await openPage(page, "?name=Kitten&picture=https://picture.keytten.test/missing.png");
-    // Signed out, it is the login dialog.
-    await page.locator("#account").click();
-    const dialog = dialogOf(page);
+    const dialog = await openDialog(page);
     await loginWithPassword(page, dialog, first.nsec);
     await expectSignedIn(page, first.pubkey, "nsec");
 
@@ -577,8 +583,7 @@ test("a locked key can be removed without its password", async ({ page }) => {
     await expectSignedIn(page, user.pubkey, "nsec");
     await reload(page, "locked");
 
-    await page.locator("#account").click();
-    const dialog = dialogOf(page);
+    const dialog = await openDialog(page);
     await dialog.locator("[data-logout]").click();
     await dialog.locator(".link").click();
     await expect(dialog.locator("input[name=password]")).toBeFocused();

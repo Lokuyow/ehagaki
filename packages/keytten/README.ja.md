@@ -305,6 +305,6 @@ CSP を使うページでは、次の指定が要ります。
 npm run dev:keytten-demo
 ```
 
-`http://localhost:5181/` で [デモ](../../examples/keytten-demo/) が開きます。`?theme=dark`、`?locale=en`、`?plain`、`?single`、`?window-nostr`、`?button`、`?name=…&picture=…`、`?relay=wss://…` を付けると設定を試せます。テストは `packages/keytten/test/` と `src/test/e2e/keytten.spec.ts` です。
+`http://localhost:5181/` で [デモ](../../examples/keytten-demo/) が開きます。画面で選んだ設定はアドレスに入り、`?theme=dark&single` のように直接書いても試せます。`?name=…&picture=…` と `?relay=wss://…` は、アドレスからだけ指定できます。テストは `packages/keytten/test/` と `src/test/e2e/keytten.spec.ts` です。
 
 公開用の形は `npm run build:keytten` が `packages/keytten/dist/` に作ります。npm への公開の手順は [パッケージを npm に公開する手順](../../docs/PACKAGE_RELEASE.md) にあります。
