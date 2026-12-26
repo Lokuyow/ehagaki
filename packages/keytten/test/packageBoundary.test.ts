@@ -17,6 +17,8 @@ function importSpecifiers(file: string, source: string): string[] {
 }
 
 function isAllowed(file: string, specifier: string): boolean {
+    // Vite takes only the names imported from it, such as the version.
+    if (specifier.startsWith(".") && join(SOURCE_ROOT, file, "..", specifier) === resolve(SOURCE_ROOT, "../package.json")) return true;
     if (specifier.startsWith(".")) return !relative(SOURCE_ROOT, join(SOURCE_ROOT, file, "..", specifier)).startsWith("..");
     return DEPENDENCIES.some((name) => specifier === name || specifier.startsWith(`${name}/`));
 }
@@ -37,6 +39,8 @@ describe("keytten package boundary", () => {
         const source = '<script lang="ts" module>\nimport "a";\n</script>\n<script lang="ts">\nimport b from "../b";\n</script>';
         expect(importSpecifiers("x.svelte", source)).toEqual(["a", "../b"]);
         expect(isAllowed("ui/x.svelte", "../b")).toBe(true);
+        expect(isAllowed("ui/x.svelte", "../../package.json")).toBe(true);
+        expect(isAllowed("ui/x.svelte", "../../../keytten-core/package.json")).toBe(false);
         expect(isAllowed("ui/x.svelte", "../../../../src/lib/authService")).toBe(false);
         expect(isAllowed("ui/x.svelte", "bits-ui")).toBe(false);
     });
