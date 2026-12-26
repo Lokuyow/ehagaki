@@ -18,8 +18,10 @@
     import Picture from "./Picture.svelte";
     import RemovalConfirm from "./RemovalConfirm.svelte";
     import { shortNpub } from "./shortNpub";
+    import Skeleton from "./Skeleton.svelte";
     import UnlockForm from "./UnlockForm.svelte";
     import Version from "./Version.svelte";
+    import { waitForLookup } from "./waitForLookup";
 
     interface Props {
         messages: Messages;
@@ -30,7 +32,7 @@
         method: KeyttenMethod;
         /** Who is signed in. When that changes, the screen goes away. */
         pubkey: string;
-        /** What was found before, to show until `profile` has an answer. */
+        /** What was found before, to show unless `profile` finds something. */
         known: KeyttenProfile;
         profile: Promise<KeyttenProfile>;
         loadProfile: (pubkey: string) => Promise<KeyttenProfile>;
@@ -59,6 +61,9 @@
     let focused = $state<string | null>(null);
     /** What is known until the first answer, which later ones may replace. */
     let shown = $state.raw<KeyttenProfile>(readKnown());
+    /** The account is being looked up, for as long as that is worth showing. */
+    let looking = $state(true);
+    let loading = $derived(looking && !shown.name && !shown.picture);
     let copied = $state(false);
     let copyFailed = $state(false);
     let npub = $derived(npubEncode(pubkey));
@@ -76,7 +81,10 @@
     }));
     // Not before the dialog is open, which moves the focus itself.
     onMount(() => { if (returned) focused = "switch"; });
-    onMount(() => { void profile.then((found) => showProfile(pubkey, found)); });
+    onMount(() => {
+        void profile.then((found) => { if (found.name || found.picture) showProfile(pubkey, found); });
+        return waitForLookup(profile, () => { looking = false; });
+    });
     // Closed while a key waited: the switch is given up.
     onDestroy(() => { if (locked && core.session.value.pubkey === pubkey) core.cancelLogin(); });
 
@@ -136,14 +144,20 @@
 {#snippet account({ name, picture }: KeyttenProfile)}
     <div class="account">
         <span class="picture">
-            <Picture {picture} />
+            {#if loading}
+                <Skeleton />
+            {:else}
+                <Picture {picture} />
+            {/if}
         </span>
         <div class="names">
-            {#if name}
+            {#if loading}
+                <p class="name bar"><Skeleton /></p>
+            {:else if name}
                 <!-- Someone else's text: its direction must not turn the rest around. -->
                 <p class="name"><bdi>{name}</bdi></p>
             {/if}
-            <p class={name ? "soft" : "name"} title={npub}>{shortNpub(npub)}</p>
+            <p class={name || loading ? "soft" : "name"} title={npub}>{shortNpub(npub)}</p>
             <p class="soft">{messages[`${method}Title`]}</p>
         </div>
     </div>
@@ -240,6 +254,8 @@
         display: flex;
         align-items: center;
         gap: 12px;
+        /* The three lines with a name, so that nothing below moves when it comes or does not. */
+        min-height: 4.125rem;
     }
 
     .picture {
@@ -255,6 +271,7 @@
     }
 
     .names {
+        flex: 1;
         min-width: 0;
     }
 
@@ -271,6 +288,16 @@
 
     .name {
         font-weight: 600;
+    }
+
+    /* As high as the line of the name, with a lower shape in it. */
+    .bar {
+        box-sizing: border-box;
+        display: grid;
+        width: min(10em, 100%);
+        height: 1.5em;
+        padding-block: 0.3em;
+        border-radius: var(--radius);
     }
 
     .soft {

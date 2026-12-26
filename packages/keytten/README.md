@@ -242,7 +242,7 @@ For the corner button, set them on `:root`. About 44px is easier to press on a p
 
 ### Names and pictures
 
-The account screen and the button show the name and picture of the profile (the button has the name only as its accessible name, unless `showName` is on), and a short npub until they are found or when there are none. From 0.4.0 this needs no setup: keytten reads them from these public relays, which collect profiles. Up to 0.3.1 there are only those that you give with `getProfile`, below.
+The account screen and the button show the name and picture of the profile (the button has the name only as its accessible name, unless `showName` is on). A gray shape stands in while they are looked up, and a short npub when there are none. On the account screen the npub can be read all along. From 0.4.0 this needs no setup: keytten reads them from these public relays, which collect profiles. Up to 0.3.1 there are only those that you give with `getProfile`, below.
 
 `wss://directory.yabu.me/`, `wss://purplepag.es/`, `wss://indexer.coracle.social/`, `wss://user.kindpag.es/`, `wss://profiles.nostr1.com/`
 
@@ -274,7 +274,7 @@ createKeytten({
 });
 ```
 
-It is called for each account shown, each time a screen opens, and when the button's account changes. The npub is shown while it waits, when it fails and when it gives `null`. A profile found for the screen also reaches the button. If you are still fetching the profile, return a promise that waits for it, not `null`. Pictures must be `https:`, `data:image/` or `blob:`.
+It is called for each account shown, each time a screen opens, and when the button's account changes. A gray shape is shown while it waits, and the npub when it fails, gives `null` or takes more than 8 seconds. A name and picture found before stay. A profile found for the screen also reaches the button. If you are still fetching the profile, return a promise that waits for it, not `null`. Pictures must be `https:`, `data:image/` or `blob:`.
 
 ## Options
 

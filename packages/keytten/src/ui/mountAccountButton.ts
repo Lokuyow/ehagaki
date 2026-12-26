@@ -8,6 +8,8 @@ import { keepInTarget } from "./keepInTarget";
 
 export interface AccountButtonHandle {
     show(account: ButtonAccount | null): void;
+    /** Shows what a lookup of the account finds, and that it goes on, if it is the one shown. */
+    follow(pubkey: string, lookup: Promise<KeyttenProfile>): void;
     /** Shows a newer answer about the account, if it is still the one shown. */
     showProfile(pubkey: string, found: KeyttenProfile): void;
     destroy(): void;
@@ -45,6 +47,7 @@ export function mountAccountButton(
             if (account) placed.start();
             else placed.stop();
         },
+        follow: button.follow,
         showProfile: button.showProfile,
         destroy() {
             placed?.stop();

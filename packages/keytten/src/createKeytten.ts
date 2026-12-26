@@ -223,8 +223,6 @@ interface AccountCall {
     screen: AccountHandle | null;
     /** Why the login with another account led back to the account screen, if it did. */
     returned: ReturnReason | null;
-    /** What was found last, to show at once when the screen comes back. */
-    known: { pubkey: string; profile: KeyttenProfile } | null;
 }
 
 /** Creates the login for a page. Call it in the browser, once per page. */
@@ -345,6 +343,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     let account: AccountCall | null = null;
     /** The screen before, until another one takes its place: without it, the page behind would flash up. */
     let outgoing: DialogHandle | null = null;
+    /** What was found last about the account of the screen and the button, to show at once the next time. */
+    let known: { pubkey: string; profile: KeyttenProfile } | null = null;
     let button: AccountButtonHandle | null = null;
     let buttonRequested = false;
     let buttonFailures = 0;
@@ -408,6 +408,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         // The account shown is no longer the session's, also after its own logout.
         if (account?.hide) closeAccount();
         removeOutgoing();
+        if (known?.pubkey !== buttonAccount()?.pubkey) known = null;
         updateButton();
         relayProfiles?.update();
         const { isAuthenticated, pubkey } = core.session.value;
@@ -416,7 +417,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         if (publishing && !isSignedIn(publishing.pubkey)) publishing.abort.abort();
         if (opened?.created && !isSignedIn(opened.created)) close();
         // The button itself asks only when it shows someone else than before, so not after an unlock.
-        if (button && isAuthenticated) void relayProfiles?.load(pubkey);
+        if (button && isAuthenticated && relayProfiles) button.follow(pubkey, relayProfiles.load(pubkey));
         // A switch between two accounts changes who is current, not the list.
         notifyAccounts();
     });
@@ -606,7 +607,6 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             hide: null,
             screen: null,
             returned: null,
-            known: null,
             promise: Promise.resolve().then(() => runAccount(current)).finally(() => {
                 if (account === current) account = null;
             }),
@@ -641,7 +641,6 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         if (current.closed || !session.isAuthenticated) return false;
         const profile = findProfile(session.pubkey, RECENT_MS);
         void profile.then((found) => {
-            current.known = { pubkey: session.pubkey, profile: found };
             // The page may know more by now than when the button asked.
             button?.showProfile(session.pubkey, found);
         });
@@ -654,7 +653,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 multipleAccounts,
                 method: session.type as KeyttenMethod,
                 pubkey: session.pubkey,
-                known: current.known?.pubkey === session.pubkey ? current.known.profile : {},
+                known: known?.pubkey === session.pubkey ? known.profile : {},
                 profile,
                 loadProfile: findProfile,
                 keyExport: session.type === "nsec"
@@ -696,17 +695,22 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         current.hide?.(isReplaced);
     }
 
-    function findProfile(pubkey: string, maxAge?: number): Promise<KeyttenProfile> {
-        if (getProfile) return loadProfile(getProfile, pubkey, logger);
-        return relayProfiles?.load(pubkey, maxAge) ?? Promise.resolve({});
+    async function findProfile(pubkey: string, maxAge?: number): Promise<KeyttenProfile> {
+        const found = await (getProfile ? loadProfile(getProfile, pubkey, logger) : relayProfiles?.load(pubkey, maxAge)) ?? {};
+        if (found.name || found.picture) remember(pubkey, found);
+        return found;
+    }
+
+    /** Not for the other accounts of a list, nor for one that has left in the meantime. */
+    function remember(pubkey: string, profile: KeyttenProfile): void {
+        if (buttonAccount()?.pubkey === pubkey) known = { pubkey, profile };
     }
 
     /** A relay had a newer profile than what is shown. */
     function showProfile(pubkey: string, found: KeyttenProfile): void {
+        remember(pubkey, found);
         button?.showProfile(pubkey, found);
-        if (!account?.screen) return;
-        account.screen.showProfile(pubkey, found);
-        if (account.known?.pubkey === pubkey) account.known = { pubkey, profile: found };
+        account?.screen?.showProfile(pubkey, found);
     }
 
     /** Whom the account button stands for now, if anyone. */

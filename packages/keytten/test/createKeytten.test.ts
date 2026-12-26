@@ -565,6 +565,54 @@ describe("createKeytten", () => {
         await opened;
     });
 
+    it("shows that the account is looked up, until there is an answer, and what was found at once the next time", async () => {
+        const user = account();
+        const answers: ((profile: { name: string } | null) => void)[] = [];
+        const keytten = create({ getProfile: () => new Promise((resolve) => { answers.push(resolve); }) });
+        await keytten.core.loginWithNsec(user.nsec, "none");
+        const shapes = () => hosts()[0]!.shadowRoot!.querySelectorAll(".skeleton").length;
+        const text = () => hosts()[0]!.shadowRoot!.querySelector(".account")!.textContent;
+
+        // Nothing found: the npub, which could be read all along.
+        void keytten.openAccount();
+        await find(".account");
+        expect(shapes()).toBe(2);
+        expect(text()).toContain("npub1");
+        answers[0]!(null);
+        await vi.waitFor(() => expect(shapes()).toBe(0));
+        expect(text()).toContain("npub1");
+        expect((await find(".account")).querySelector("svg")).not.toBeNull();
+        keytten.close();
+
+        void keytten.openAccount();
+        await vi.waitFor(() => expect(answers).toHaveLength(2));
+        await find(".account");
+        expect(shapes()).toBe(2);
+        answers[1]!({ name: "Kitten" });
+        await vi.waitFor(() => expect(text()).toContain("Kitten"));
+        expect(shapes()).toBe(0);
+        keytten.close();
+
+        // It is asked again, but what is known stays, also when nothing is found this time.
+        void keytten.openAccount();
+        await vi.waitFor(() => expect(answers).toHaveLength(3));
+        await find(".account");
+        expect(text()).toContain("Kitten");
+        expect(shapes()).toBe(0);
+        answers[2]!(null);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(text()).toContain("Kitten");
+        keytten.close();
+
+        // Nobody else's name for the next account.
+        await keytten.core.loginWithNsec(account().nsec, "none");
+        void keytten.openAccount();
+        await find(".account");
+        expect(text()).not.toContain("Kitten");
+        expect(shapes()).toBe(2);
+        keytten.close();
+    });
+
     it("asks before a logout that removes a key, and closes when the session ends", async () => {
         const keytten = create();
         await keytten.core.loginWithNsec(account().nsec, "encrypted", PASSWORD);
@@ -758,6 +806,24 @@ describe("createKeytten", () => {
         expect(accountButton()?.getAttribute("aria-label")).toBe("Account: Kitten");
         keytten.close();
         await opened;
+    });
+
+    it("shows on the button that the account is looked up, but not while it is locked", async () => {
+        const user = account();
+        await create().core.loginWithNsec(user.nsec, "encrypted", PASSWORD);
+        let answer!: (profile: { name: string }) => void;
+        const getProfile = vi.fn(() => new Promise<{ name: string }>((resolve) => { answer = resolve; }));
+        const keytten = create({ accountButton: { showName: true }, getProfile });
+        await vi.waitFor(() => expect(accountButton()?.getAttribute("aria-label")).toMatch(/^Unlock: npub1/), 10_000);
+        expect(accountButton()!.querySelector(".skeleton")).toBeNull();
+
+        await keytten.core.unlockWithPassword(PASSWORD);
+        await vi.waitFor(() => expect(accountButton()!.querySelectorAll(".skeleton")).toHaveLength(2));
+        expect(accountButton()!.getAttribute("aria-label")).toMatch(/^Account: npub1/);
+        answer({ name: "Kitten" });
+        await vi.waitFor(() => expect(accountButton()!.textContent?.trim()).toBe("Kitten"));
+        expect(accountButton()!.querySelector(".skeleton")).toBeNull();
+        expect(getProfile).toHaveBeenCalledOnce();
     });
 
     it("loads the button's code again after a failure", async () => {
