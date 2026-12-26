@@ -53,8 +53,8 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 `data-account-button` を足すと、ログイン中に[隅のボタン](#隅にボタンを出す)も出ます。
 
 - 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。関数の `getProfile` と `onAccountCreated`、それに `logger` は渡せません。
-- `methods`、`permissions`、`relays` は、カンマか空白で区切ります。`windowNostr` と `allowPlainStorage` は、属性だけか `"true"` で有効、`"false"` で無効です。ほかの値は間違いとしてエラーになり、keytten は動きません。`accountButton` は、属性だけか、`data-account-button="top-left"` のように場所を書きます。
-- アカウントを 1 つだけにするには `data-multiple-accounts="false"` と書きます。
+- `methods`、`permissions`、`relays` は、カンマか空白で区切ります。`windowNostr` と `allowPlainStorage` は、属性だけか `"true"` で有効、`"false"` で無効です。ほかの値は間違いとしてエラーになり、keytten は動きません。`accountButton` は、属性だけか `"true"`、`"false"`、または `data-account-button="top-left"` のように場所を書きます。
+- アカウントを 1 つだけにするには `data-multiple-accounts="false"` と書きます。ほかに書けるのは `"true"` だけで、書かないときと同じです。
 - `data-app-name` を省くと、ページのタイトルを使います。
 - `window.keytten` や `window.nostr` を使うスクリプトより前に置きます。`async` と `type="module"` は付けません。
 - すべての方式が 1 つのファイルに入るので、gzip で約 118 KB あります。バンドラーがあるなら、`import` のほうが最初の読み込みは軽くなります（画面や方式ごとの部品を、使うときに読むため）。

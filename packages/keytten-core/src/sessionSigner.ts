@@ -10,6 +10,7 @@ import type { SessionAuthSnapshot } from "./session";
  * docs/AUTH_ARCHITECTURE.md): it imports no store, singleton or window, and
  * every login-specific lookup comes in through `providers`.
  *
+ * - A snapshot of nobody signed in, or of another account, has no signer.
  * - NIP-07 signs with the extension; without `signEvent` it fails instead of
  *   falling back to a stored secret key.
  * - NIP-46 waits for the provider, then re-checks that the same NIP-46 session
@@ -58,6 +59,17 @@ export type SessionSignerError =
 export type SessionSignerResolution =
     | { ok: true; source: SessionSignerSource; signer: SessionSigner }
     | { ok: false; error: SessionSignerError };
+
+/** What a login method without a signer resolves as. */
+const MISSING_SIGNER_ERRORS: Record<SessionAuthSnapshot["type"], SessionSignerError> = {
+    nip07: "nostr_sign_event_not_supported",
+    nip46: "nip46_signer_not_available",
+    parentClient: "parent_client_signer_not_available",
+    nosskey: "nosskey_signer_not_available",
+    nsec: "key_not_found",
+    npub: "key_not_found",
+    none: "key_not_found",
+};
 
 type MaybeSigner = SessionSignerCandidate | null | undefined;
 
@@ -126,6 +138,8 @@ export function resolveSessionSigner(
 ): SessionSignerResolution | Promise<SessionSignerResolution> {
     const { auth, pubkey, providers } = params;
     const isActive = params.isActive ?? (() => true);
+    // The signer would be another account's, or nobody's.
+    if (!auth.isAuthenticated || auth.pubkey !== pubkey) return { ok: false, error: MISSING_SIGNER_ERRORS[auth.type] };
 
     switch (auth.type) {
         case "nip07":

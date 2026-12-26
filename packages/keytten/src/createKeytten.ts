@@ -190,7 +190,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     }
     const buttonPosition = options.accountButton === true ? "bottom-right" : options.accountButton || null;
     if (buttonPosition && !BUTTON_POSITIONS.includes(buttonPosition)) {
-        throw new TypeError(`accountButton must be true or one of ${BUTTON_POSITIONS.join(", ")}`);
+        throw new TypeError(`accountButton must be true, false or one of ${BUTTON_POSITIONS.join(", ")}`);
     }
     if (methods.length === 0) throw new TypeError("createKeytten needs at least one method");
 

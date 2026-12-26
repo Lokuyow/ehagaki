@@ -202,6 +202,39 @@ describe('createPasskeyUnlock', () => {
             .resolves.toEqual({ ok: false, error: 'passkey_failed', detail: 'unwrap:prf-changed' });
     });
 
+    it('says so when the passkey no longer gives a whole PRF output', async () => {
+        const account = createAccount();
+        const { credentials } = createAuthenticator('on-create');
+        const passkey = createPasskeyUnlock(createEnv(credentials).env);
+        const registered = await passkey.register({ ...account, userName: 'npub1', displayName: 'npub1' });
+        if (!registered.ok) throw new Error('registration failed');
+        for (const length of [0, 16, 64]) {
+            credentials.get.mockResolvedValueOnce({
+                getClientExtensionResults: () => ({ prf: { results: { first: new ArrayBuffer(length) } } }),
+            } as unknown as Credential);
+            await expect(passkey.unlock(registered.record, account.pubkeyHex))
+                .resolves.toEqual({ ok: false, error: 'passkey_prf_unavailable', detail: 'get:prf-length' });
+        }
+        await expect(passkey.unlock(registered.record, account.pubkeyHex)).resolves.toMatchObject({ ok: true });
+    });
+
+    it('leaves the browser\'s own PRF output as it was', async () => {
+        const account = createAccount();
+        const first = crypto.getRandomValues(new Uint8Array(32)).buffer;
+        const before = Array.from(new Uint8Array(first));
+        const answer = { rawId: new ArrayBuffer(16), getClientExtensionResults: () => ({ prf: { enabled: true, results: { first } } }) };
+        const credentials = {
+            create: vi.fn(async () => answer as unknown as Credential),
+            get: vi.fn(async () => answer as unknown as Credential),
+        };
+        const passkey = createPasskeyUnlock(createEnv(credentials).env);
+        const registered = await passkey.register({ ...account, userName: 'npub1', displayName: 'npub1' });
+        if (!registered.ok) throw new Error('registration failed');
+        const unlocked = await passkey.unlock(registered.record, account.pubkeyHex);
+        expect(unlocked.ok && Array.from(unlocked.secretKey)).toEqual(Array.from(account.secretKey));
+        expect(Array.from(new Uint8Array(first))).toEqual(before);
+    });
+
     it('fails to unwrap a record wrapped under another HKDF info', async () => {
         const account = createAccount();
         const { credentials } = createAuthenticator('on-create');

@@ -56,8 +56,8 @@ A page without a bundler can load `keytten.min.js`, which contains everything. O
 Always name an exact version, since this script handles secret keys. You can also copy the file from the npm package to your own server.
 
 - Attribute names are the [options](#options) below in kebab case, such as `data-app-name`, `data-storage-prefix` and `data-window-nostr`. `getProfile`, `onAccountCreated` and `logger` cannot be given this way.
-- Separate the items of `methods`, `permissions` and `relays` with commas or spaces. `windowNostr` and `allowPlainStorage` are on with the attribute alone or `"true"`, and off with `"false"`. Any other value is an error, and keytten does not start. `accountButton` takes the attribute alone or a place, as in `data-account-button="top-left"`.
-- For one account at a time, write `data-multiple-accounts="false"`.
+- Separate the items of `methods`, `permissions` and `relays` with commas or spaces. `windowNostr` and `allowPlainStorage` are on with the attribute alone or `"true"`, and off with `"false"`. Any other value is an error, and keytten does not start. `accountButton` takes the attribute alone, `"true"`, `"false"` or a place, as in `data-account-button="top-left"`.
+- For one account at a time, write `data-multiple-accounts="false"`. The only other value is `"true"`, which is the same as leaving it out.
 - Without `data-app-name`, the page's title is used.
 - Put the tag before any script that uses `window.keytten` or `window.nostr`, without `async` or `type="module"`.
 - The file is about 118 KB with gzip. If you have a bundler, `import` makes the first load lighter, because the dialog and some methods are loaded when they are used.

@@ -86,9 +86,12 @@ export class Nip46SignerAdapter {
                 cancel(new Nip46Error('auth_challenge', NIP46_ERROR_MESSAGES.authChallenge));
             }, NIP46_AUTH_URL_WAIT_MS);
         };
+        let watched: { answer: Promise<T>; stop: () => void } | undefined;
         try {
-            return await Promise.race([this.requestWatch ? this.requestWatch.track(send, onAuthUrl) : send(), cancellation]);
+            watched = this.requestWatch?.track(send, onAuthUrl);
+            return await Promise.race([watched ? watched.answer : send(), cancellation]);
         } finally {
+            watched?.stop();
             clearTimeout(authUrlTimer);
             this.pendingRequests.delete(cancel);
             if (!this.hasPendingRequests) {

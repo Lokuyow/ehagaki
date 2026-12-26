@@ -54,24 +54,25 @@ export class Nip46RequestWatch {
         };
     }
 
-    /** Makes the request, and calls `onAuthUrl` when it is the one that gets an `auth_url`. */
-    async track<T>(request: () => Promise<T>, onAuthUrl: () => void): Promise<T> {
+    /**
+     * Makes the request, and calls `onAuthUrl` when it is the one that gets an
+     * `auth_url`. Call `stop` when nobody waits for the answer any more, since
+     * nostr-tools does not settle a request that is never answered.
+     */
+    track<T>(request: () => Promise<T>, onAuthUrl: () => void): { answer: Promise<T>; stop: () => void } {
         let sent: string | null = null;
         // nostr-tools sends the message before it first waits for anything.
         this.onSend = (id) => {
             sent = id;
             this.requests.set(id, onAuthUrl);
         };
-        let answer: Promise<T>;
         try {
-            answer = request();
+            return {
+                answer: request(),
+                stop: () => { if (sent !== null) this.requests.delete(sent); },
+            };
         } finally {
             this.onSend = null;
-        }
-        try {
-            return await answer;
-        } finally {
-            if (sent !== null) this.requests.delete(sent);
         }
     }
 }

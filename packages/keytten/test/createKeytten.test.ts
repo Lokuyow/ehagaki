@@ -916,6 +916,34 @@ describe("several accounts", () => {
         expect(keysOf(first.pubkey)).not.toEqual([]);
     });
 
+    it("leaves the unlock screen when its account is logged out elsewhere", async () => {
+        const [first, second] = [account(), account()];
+        await create().core.loginWithNsec(first.nsec, "plain");
+        await create().core.loginWithNsec(second.nsec, "encrypted", PASSWORD);
+        const keytten = create();
+        const opened = keytten.open();
+        await find("input[name=password]");
+        keytten.core.removeAccount(second.pubkey);
+        await find("[data-method=nsec]");
+        expect(root().querySelector("input[name=password]")).toBeNull();
+        (await find("[data-account]")).click();
+        await expect(opened).resolves.toEqual({ ok: true, pubkey: first.pubkey });
+
+        // The same from the account's own screen, where the login goes on.
+        await create().core.loginWithNsec(second.nsec, "encrypted", PASSWORD);
+        const shown = create();
+        await shown.core.loginWithNsec(first.nsec, "plain");
+        const closed = shown.openAccount();
+        (await find("[data-account]")).click();
+        await find("input[name=password]");
+        shown.core.removeAccount(second.pubkey);
+        await find("[data-copy]");
+        expect(root().querySelector("input[name=password]")).toBeNull();
+        await expect(shown.getPublicKey()).resolves.toBe(first.pubkey);
+        shown.close();
+        await closed;
+    });
+
     it("switches from the page's own list, with the unlock screen when it is needed", async () => {
         const [first, second] = [account(), account()];
         const keytten = create();
@@ -1155,6 +1183,18 @@ describe("a new account", () => {
         root().querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true }));
         await vi.waitFor(() => expect(root().querySelector("[data-discard]")).toBeNull());
         expect((await find<HTMLInputElement>("input[name=new-password]")).value).toBe(PASSWORD);
+
+        // Back at the form before the encryption began: what was given up stays so.
+        (await find("form button.primary:not(:disabled)")).click();
+        close();
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(root().querySelector("[data-discard]")).not.toBeNull();
+        root().querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true }));
+        await vi.waitFor(() => expect(root().querySelector("[data-discard]")).toBeNull());
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        expect(keytten.session.value.isAuthenticated).toBe(false);
+        expect(localStorage).toHaveLength(0);
+
         (await find("form button.primary:not(:disabled)")).click();
         await expect(opened).resolves.toMatchObject({ ok: true });
         expect(onAccountCreated).toHaveBeenCalledOnce();

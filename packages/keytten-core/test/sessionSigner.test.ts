@@ -47,6 +47,28 @@ function params(
 }
 
 describe("resolveSessionSigner", () => {
+    it.each([
+        ["nip07", "nostr_sign_event_not_supported"],
+        ["nip46", "nip46_signer_not_available"],
+        ["parentClient", "parent_client_signer_not_available"],
+        ["nosskey", "nosskey_signer_not_available"],
+        ["nsec", "key_not_found"],
+    ] as const)("asks no %s signer for a snapshot that is signed out or another account's", async (type, error) => {
+        const signer = { signEvent: vi.fn() };
+        const all = {
+            nip07: vi.fn(() => signer),
+            nip46: vi.fn(async () => signer),
+            parentClient: vi.fn(() => signer),
+            nosskey: vi.fn(() => signer),
+            getSecretKey: vi.fn(() => "nsec1example"),
+            createSecretKeySigner: vi.fn(() => signer),
+        } as unknown as SessionSignerProviders;
+        const signedOut = { ...authOf(type), isAuthenticated: false };
+        await expect(resolveSessionSigner(params(type, all, { auth: signedOut }))).resolves.toEqual({ ok: false, error });
+        await expect(resolveSessionSigner(params(type, all, { pubkey: "b".repeat(64) }))).resolves.toEqual({ ok: false, error });
+        for (const provider of Object.values(all)) expect(provider).not.toHaveBeenCalled();
+    });
+
     it("signs NIP-07 logins with the extension, bound to it", async () => {
         const nostr = {
             marker: "extension",

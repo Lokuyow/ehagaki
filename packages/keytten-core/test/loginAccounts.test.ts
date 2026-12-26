@@ -463,6 +463,129 @@ describe("createLoginSession with several accounts", () => {
         await expect(signedBy(session)).resolves.toBe(first.pubkey);
     });
 
+    describe("when a new NIP-46 login of a saved account is given up while it is saved", () => {
+        /** `first` is saved; a second login of the account waits for its key to be sealed. */
+        async function savingAgain(beforeSecond: (storage: Storage, key: string) => void = () => {}) {
+            const { tab } = browser();
+            // This tab does not hear of the other one.
+            const { events: _events, ...own } = tab();
+            const { storage } = own;
+            const user = account();
+            const key = TEST_STORAGE_KEYS.nip46Session(user.pubkey);
+            const nip46 = fakeNip46([user]);
+            const sealed = createDeferred<void>();
+            let saves = 0;
+            nip46.calls.saveSession.mockImplementation(async () => {
+                const save = ++saves;
+                if (save === 1) return storage.setItem(key, "first");
+                await sealed.promise;
+                if (save === saves) storage.setItem(key, "second");
+            });
+            nip46.calls.clearSavedSession.mockImplementation(() => {
+                saves++;
+                storage.removeItem(key);
+            });
+            const session = create(own, { nip46: nip46.port });
+            await session.loginWithBunker(`bunker://${user.pubkey}`);
+            beforeSecond(storage, key);
+            const login = session.loginWithBunker(`bunker://${user.pubkey}`);
+            await vi.waitFor(() => expect(saves).toBe(2));
+            const giveUp = async () => {
+                session.cancelLogin();
+                sealed.resolve();
+                await expect(login).resolves.toEqual({ ok: false, error: "cancelled" });
+                await new Promise((resolve) => setTimeout(resolve));
+                expect(nip46.connected()).toBeNull();
+            };
+            return { tab, user, storage, key, giveUp };
+        }
+
+        it("keeps what another tab saved for the account meanwhile", async () => {
+            const { storage, key, giveUp } = await savingAgain();
+            storage.setItem(key, "another tab's");
+            await giveUp();
+            expect(storage.getItem(key)).toBe("another tab's");
+        });
+
+        it("does not bring back an account that another tab removed meanwhile", async () => {
+            const { tab, user, storage, key, giveUp } = await savingAgain();
+            create(tab(), { nip46: fakeNip46([user]).port }).removeAccount(user.pubkey);
+            expect(storage.getItem(key)).toBeNull();
+            await giveUp();
+            expect(storage.getItem(key)).toBeNull();
+        });
+
+        it("keeps the saved session when it could not be read as the save started", async () => {
+            const { storage, key, giveUp } = await savingAgain((target, saved) => {
+                const read = target.getItem.bind(target);
+                let isBlocked = true;
+                target.getItem = (name) => {
+                    if (name !== saved || !isBlocked) return read(name);
+                    isBlocked = false;
+                    throw new DOMException("blocked", "SecurityError");
+                };
+            });
+            await giveUp();
+            expect(storage.getItem(key)).toBe("first");
+        });
+    });
+
+    it("leaves the connection to the account that the user switched to last", async () => {
+        const [first, second, third] = [account(), account(), account()];
+        const nip46 = fakeNip46([first, second, third]);
+        const session = create({ storage: new MockStorage(), tabStorage: new MockStorage() }, { nip46: nip46.port });
+        for (const { pubkey } of [second, third, first]) await session.loginWithBunker(`bunker://${pubkey}`);
+
+        // The service has taken the second account's session, and still closes the connection before.
+        const closed = createDeferred<void>();
+        nip46.calls.restoreSessionInBackground.mockImplementationOnce(async ({ userPubkey }) => {
+            await closed.promise;
+            return userPubkey;
+        });
+        const slow = session.switchAccount(second.pubkey);
+        await vi.waitFor(() => expect(nip46.calls.restoreSessionInBackground).toHaveBeenCalledOnce());
+        await expect(session.switchAccount(third.pubkey)).resolves.toEqual({ status: "restored", pubkey: third.pubkey });
+        closed.resolve();
+        await expect(slow).resolves.toEqual({ status: "cancelled" });
+        expect(nip46.connected()).toBe(third.pubkey);
+        await expect(signedBy(session)).resolves.toBe(third.pubkey);
+    });
+
+    it("does not take the connection back for the current account while the user switches to another one", async () => {
+        const [first, second] = [account(), account()];
+        const nip46 = fakeNip46([first, second]);
+        const claims: { claim: (pubkey: string) => boolean }[] = [];
+        const closed = createDeferred<void>();
+        const restore = nip46.calls.restoreSessionInBackground.getMockImplementation()!;
+        (nip46.calls.restoreSessionInBackground as unknown as ReturnType<typeof vi.fn>).mockImplementation(async (saved, _persistence, options) => {
+            if (!options.claim(saved.userPubkey)) throw new Error("cancelled");
+            claims.push(options);
+            await restore(saved);
+            if (saved.userPubkey === second.pubkey) await closed.promise;
+            return saved.userPubkey;
+        });
+        const session = create({ storage: new MockStorage(), tabStorage: new MockStorage() }, { nip46: nip46.port });
+        for (const { pubkey } of [second, first]) await session.loginWithBunker(`bunker://${pubkey}`);
+        // A login that was given up took the connection, so the next signature asks for it back.
+        nip46.calls.saveSession.mockImplementationOnce(() => new Promise(() => {}));
+        void session.loginWithBunker(`bunker://${first.pubkey}`);
+        await vi.waitFor(() => expect(nip46.calls.saveSession).toHaveBeenCalledTimes(3));
+        session.cancelLogin();
+        const saved = createDeferred<{ userPubkey: string }>();
+        nip46.calls.loadSavedSession.mockImplementationOnce(() => saved.promise);
+        const signing = signedBy(session).catch(() => "refused");
+
+        await vi.waitFor(() => expect(nip46.calls.loadSavedSession).toHaveBeenCalledOnce());
+        const switching = session.switchAccount(second.pubkey);
+        await vi.waitFor(() => expect(claims).toHaveLength(1));
+        saved.resolve({ userPubkey: first.pubkey });
+        await expect(signing).resolves.toBe("refused");
+        closed.resolve();
+        await expect(switching).resolves.toEqual({ status: "restored", pubkey: second.pubkey });
+        expect(nip46.connected()).toBe(second.pubkey);
+        await expect(signedBy(session)).resolves.toBe(second.pubkey);
+    });
+
     it("tells the remote signer of a logout by the user, and of nothing else", async () => {
         const { tab } = browser();
         const [first, second, third] = [account(), account(), account()];

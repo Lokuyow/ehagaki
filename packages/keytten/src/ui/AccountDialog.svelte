@@ -55,7 +55,11 @@
     let endsWhenLeft = $derived(multipleAccounts && accounts.some((account) => account.pubkey === pubkey && !account.kept));
     let title = $derived(removing ? messages.logout : locked ? messages.unlockTitle : messages.accountTitle);
 
-    onMount(() => core.accounts.subscribe((next) => { accounts = next; }));
+    onMount(() => core.accounts.subscribe((next) => {
+        accounts = next;
+        // It was logged out elsewhere, so there is nothing to unlock.
+        if (locked && !next.some((account) => account.pubkey === locked?.pubkey)) giveUpSwitch();
+    }));
     // Closed while a key waited: the switch is given up.
     onDestroy(() => { if (locked && core.session.value.pubkey === pubkey) core.cancelLogin(); });
 

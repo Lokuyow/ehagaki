@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { generateSecretKey, getPublicKey, nip19 } from "nostr-tools";
 import { KeyStorage } from "keytten-core/keyStorage";
 import { createMockConsole, type MockConsole, MockStorage, TEST_STORAGE_KEYS } from "./support";
 
@@ -119,6 +120,18 @@ describe('KeyStorage', () => {
 
         expect(storage.loadFromStorage('pubkey')).toBe('saved-key');
         expect(mockSecretKeyStore.set).toHaveBeenCalledWith('saved-key');
+    });
+
+    it('別のアカウントの鍵が入っていたときは、読めてもメモリには入れない', () => {
+        const [key, other] = [generateSecretKey(), generateSecretKey()];
+        const pubkey = getPublicKey(key);
+        mockLocalStorage.setItem(`test:secret-key-${pubkey}`, nip19.nsecEncode(other));
+        expect(storage.loadFromStorage(pubkey)).toBe(nip19.nsecEncode(other));
+        expect(mockSecretKeyStore.set).not.toHaveBeenCalled();
+
+        mockLocalStorage.setItem(`test:secret-key-${pubkey}`, nip19.nsecEncode(key));
+        storage.loadFromStorage(pubkey);
+        expect(mockSecretKeyStore.set).toHaveBeenCalledWith(nip19.nsecEncode(key));
     });
 
     describe('removeFromStorage', () => {

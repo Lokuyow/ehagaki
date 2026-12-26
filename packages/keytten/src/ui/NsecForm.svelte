@@ -36,6 +36,9 @@
     let busy = $state(false);
     let left = false;
     onDestroy(() => { left = true; });
+    /** The user was asked whether to leave after the last submit, which that gave up. */
+    let interrupted = false;
+    $effect.pre(() => { if (held) interrupted = true; });
 
     let storage = $derived(chosen ?? (passkeySupported ? "passkey" : "encrypted"));
     let choices = $derived([
@@ -78,11 +81,12 @@
         error = findProblem();
         if (error) return;
         busy = true;
+        interrupted = false;
         try {
             // Encrypting blocks the page for a moment; a passkey prompt must follow the click at once.
             if (storage === "encrypted") await afterPaint();
-            // Closed or left in the meantime, or about to be: nothing may start any more.
-            if (left || held) return;
+            // Closed or left in the meantime, or asked about it: nothing may start any more.
+            if (left || held || interrupted) return;
             const result = await core.loginWithNsec(newKey ?? nsec, storage, storage === "encrypted" ? password : "");
             if (result.ok) {
                 nsec = password = passwordConfirm = "";
