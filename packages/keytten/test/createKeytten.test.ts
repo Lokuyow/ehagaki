@@ -448,6 +448,15 @@ describe("createKeytten", () => {
         await errorAfterSubmit("Enter a bunker URL");
         await type("input[name=bunker]", "https://example.com");
         await errorAfterSubmit("not a valid bunker URL");
+
+        // As when the signer refuses a secret that was used before.
+        const login = vi.spyOn(keytten.core, "loginWithBunker").mockResolvedValue({ ok: false, error: "nip46_connection_failed" });
+        await type("input[name=bunker]", "bunker://signer?relay=wss%3A%2F%2Frelay.example");
+        await errorAfterSubmit("Check your signer app");
+        await type("input[name=bunker]", "bunker://signer?relay=wss%3A%2F%2Frelay.example&secret=used-before");
+        await errorAfterSubmit("used before may not work again");
+        expect(login).toHaveBeenCalledTimes(2);
+        expect((await find(".error")).textContent).not.toContain("used-before");
         keytten.close();
     });
 

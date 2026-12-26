@@ -2,7 +2,7 @@
 
 <script lang="ts">
     import type { LoginResult, LoginSession } from "keytten-core/loginSession";
-    import { errorMessage, type Messages } from "../i18n";
+    import { bunkerErrorMessage, hasBunkerSecret, type Messages } from "../i18n";
     import { focusFirst } from "./focusFirst";
 
     interface Props {
@@ -16,6 +16,8 @@
 
     let bunkerUrl = $state("");
     let error = $state<string | null>(null);
+    /** Whether the URL that failed had a secret; the field may hold another one by now. */
+    let hadSecret = $state(false);
     let busy = $state(false);
 
     async function submit(event: SubmitEvent): Promise<void> {
@@ -24,6 +26,7 @@
         error = bunkerUrl.trim() ? null : "bunker_required";
         if (error) return;
         busy = true;
+        hadSecret = hasBunkerSecret(bunkerUrl);
         try {
             const result = await core.loginWithBunker(bunkerUrl);
             if (result.ok) onFinish(result);
@@ -56,7 +59,7 @@
     </label>
     <p class="hint" role="status">{busy ? messages.bunkerWaiting : ""}</p>
 
-    <p class="error" id="error" role="alert">{error ? errorMessage(messages, error, "nip46") : ""}</p>
+    <p class="error" id="error" role="alert">{error ? bunkerErrorMessage(messages, error, hadSecret) : ""}</p>
 
     <button class="primary" type="submit" disabled={busy} aria-busy={busy}>
         {busy ? messages.bunkerConnecting : messages.bunkerConnect}

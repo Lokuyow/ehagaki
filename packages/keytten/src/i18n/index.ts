@@ -116,6 +116,21 @@ export function errorMessage(messages: Messages, code: string, method?: KeyttenM
     return format(messages[key], { min: NIP49_MIN_PASSWORD_LENGTH });
 }
 
+/** Whether a `bunker://` URL has a secret, which many remote signers take only once. */
+export function hasBunkerSecret(bunkerUrl: string): boolean {
+    return /[?&]secret=[^&#]/.test(bunkerUrl);
+}
+
+/**
+ * What to show for a failed `bunker://` login. A signer refuses a used secret
+ * in words of its own or does not answer, so that it was used is only said to
+ * be possible.
+ */
+export function bunkerErrorMessage(messages: Messages, code: string, hadSecret: boolean): string {
+    if (hadSecret && (code === "nip46_connection_failed" || code === "timeout")) return messages.errorSignerUsedUrl;
+    return errorMessage(messages, code, "nip46");
+}
+
 /** What to show when an account that is kept here could not be brought back. */
 export function switchErrorMessage(messages: Messages, code: string, method: KeyttenMethod): string {
     if (code === "identity_mismatch" && method === "nip07") return messages.errorSwitchNip07;
