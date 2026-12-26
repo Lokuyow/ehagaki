@@ -29,12 +29,15 @@ New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.
 - During a login with a saved secret key, the account screen can export the key, encrypted with a password (ncryptsec, NIP-49) or as the nsec itself. Your site's code does not get it.
 - The secret key login takes an ncryptsec with its password.
 - A back button to the account screen from the one that adds an account.
+- An account with a secret key says how the key is saved, such as "protected with a passkey".
+- A gray shape stands in for the name and picture while they are looked up.
 
 ### Changed
 
 - When a signer app refuses a `bunker://` URL with a `secret`, or does not answer, the dialog says that a connection used before may not work again and to make a new one.
 - Without `getProfile`, the account screen and the button show the name and picture found on relays, not only the npub.
 - The secret key login is called "Secret key (nsec / ncryptsec)" in the list of methods and "Secret key" elsewhere.
+- The dialog has fewer and shorter notices.
 - Dropped the dependency on `nip07-awaiter`. `keytten-core` waits for a browser extension by itself, and logging in with one works as before.
 - Logging out the account of a remote signer also tells the signer app. If the same account is open in another tab, the app may refuse signatures there too.
 - After a `bunker://` login or a reload, keytten asks the signer app which relays to use, and moves to them if the app answers there.
