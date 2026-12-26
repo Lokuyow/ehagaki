@@ -55,7 +55,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 `data-account-button` を足すと、ログイン中に[隅のボタン](#隅にボタンを出す)も出ます。`data-account-button-target="#account"` なら、[ページの好きな場所](#ボタンを好きな場所に置く)に出ます。
 
 - 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。関数の `getProfile` と `onAccountCreated`、それに `logger` は渡せません。
-- `methods`、`permissions`、`relays`、`profileRelays` は、カンマか空白で区切ります。`data-profile-relays="false"` で、[名前と画像](#名前と画像を出す)をリレーに聞かなくなります。`data-publish-new-account` は、リレーの一覧か、`"true"`、`"false"` です（[説明](#新しいアカウントの公開)）。`windowNostr` と `allowPlainStorage` は、属性だけか `"true"` で有効、`"false"` で無効です。ほかの値は間違いとしてエラーになり、keytten は動きません。`accountButton` は、属性だけか `"true"`、`"false"`、または `data-account-button="top-left"` のように場所を書きます。`accountButton` の `target` と `showName` は、`data-account-button-target="#account"` と `data-account-button-show-name` で渡します。どちらかを書けば、`data-account-button` は省けます。
+- `methods`、`permissions`、`relays`、`profileRelays` は、カンマか空白で区切ります。`data-profile-relays="false"` で、[名前と画像](#名前と画像を出す)をリレーに聞かなくなります。`data-publish-new-account` は、リレーの一覧か、`"true"`（属性だけでも同じ）、`"false"` です（[説明](#新しいアカウントの公開)）。この 2 つのリレーは、`wss://` から（この端末のリレーなら `ws://` から）書きます。ほかの書き方はエラーになります。`windowNostr` と `allowPlainStorage` は、属性だけか `"true"` で有効、`"false"` で無効です。ほかの値は間違いとしてエラーになり、keytten は動きません。`accountButton` は、属性だけか `"true"`、`"false"`、または `data-account-button="top-left"` のように場所を書きます。`accountButton` の `target` と `showName` は、`data-account-button-target="#account"` と `data-account-button-show-name` で渡します。どちらかを書けば、`data-account-button` は省けます。
 - アカウントを 1 つだけにするには `data-multiple-accounts="false"` と書きます。ほかに書けるのは `"true"` だけで、書かないときと同じです。
 - `data-app-name` を省くと、ページのタイトルを使います。
 - `window.keytten` や `window.nostr` を使うスクリプトより前に置きます。`async` と `type="module"` は付けません。
@@ -120,7 +120,7 @@ if (!result.ok && result.error === "identity_mismatch") {
 - リレーは、下の候補からでたらめに 4 つ選びます。日本語のブラウザーでは、日本と世界から 2 つずつです。つながらないか、受け取りを断ったリレーは一覧に入れず、別の候補に替えます。
   - 世界：`nos.lol`、`relay.damus.io`、`relay.primal.net`、`nostr.mom`、`offchain.pub`
   - 日本：`yabu.me`、`relay.nostr.wirednet.jp`、`x.kojira.io`
-- 名前と一覧は、選んだリレーと、`profileRelays` のリレー（プロフィールを集めているところ）に送ります。`profileRelays: false` なら、選んだリレーだけに送ります。
+- 名前と一覧は、選んだリレーと、`profileRelays` のリレー（プロフィールを集めているところ）に送ります。`profileRelays: false` なら、選んだリレーだけに送ります。`getProfile` を渡していても同じです。
 - 1 つも受け取られなかったときは、画面で知らせ、もう一度試せます。送っている途中で画面を閉じても、続きは裏で送ります。ログアウトするとやめます。
 
 `publishNewAccount` で変えられます。
@@ -256,7 +256,7 @@ createKeytten({
 - 署名を確かめ、一番新しいものを使います。画像は `https:` だけです。画像の配信元にも、画像を読むときに IP アドレスが伝わります。
 - `relays`（リモートサイナー用）とは別の設定です。
 
-サイトがもうプロフィールを持っているなら、`getProfile` で渡せます。渡したときはそれだけを使い、keytten はリレーに聞きません。
+サイトがもうプロフィールを持っているなら、`getProfile` で渡せます。渡したときはそれだけを使い、keytten はリレーに聞きません。本人が[公開した新しいアカウント](#新しいアカウントの公開)は、`profileRelays` にも送ります。これも止めるなら `profileRelays: false` を渡してください。
 
 ```ts
 createKeytten({

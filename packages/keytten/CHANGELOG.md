@@ -6,7 +6,7 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 **Before you upgrade** lists what may need a change in your site.
 
-## 0.4.0 (2026-12-26)
+## 0.4.0 (2026-12-27)
 
 New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.
 
@@ -41,6 +41,7 @@ New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.
 - A `bunker://` login waits up to 40 seconds for the signer app to give the public key, and asks again meanwhile. It used to ask once, for 5 seconds.
 - When a login with a remote signer or a switch of accounts fails or is given up, the connection in use and the saved login stay as they were in more cases.
 - When a key cannot be saved in the newly chosen way, the login fails with `storage` and what was saved before stays.
+- The password field of the unlock screen no longer takes a secret key that a password manager fills in.
 - The unlock screen closes when its account is logged out elsewhere.
 - `relay.damus.io` is no longer left out as a closed relay. It now works in `relays` and with signer apps that use it.
 
@@ -53,6 +54,8 @@ New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.
 - Added view-only logins: pass `npub: true` to `createLoginSession` and call `loginWithNpub`. Asking for a signer then throws `ReadOnlySessionError` (`code: "read_only"`), a kind of `AuthenticationRequiredError`.
 - Added `keytten-core/secretKeyExport`. After the check that fits how the key is saved, `exportNcryptsec` returns it as an ncryptsec and `exportNsec` as the nsec.
 - Added `loginWithNcryptsec` to `createLoginSession`. By default it saves the ncryptsec as it is.
+- `loginWithNsec` returns `invalid_nsec`, instead of throwing, for an nsec that is well formed but holds no valid key.
+- When a `nostrconnect://` login moves to relays that the signer app chose and an approval is not given there, it fails with `auth_challenge`, not `final_relay_verification_failed`.
 - Stricter checks that a signer and a saved key belong to the account in use.
 
 ## 0.3.1 (2026-12-26)

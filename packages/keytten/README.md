@@ -58,7 +58,7 @@ A page without a bundler can load `keytten.min.js`, which contains everything. O
 Always name an exact version, since this script handles secret keys. You can also copy the file from the npm package to your own server.
 
 - Attribute names are the [options](#options) below in kebab case, such as `data-app-name`, `data-storage-prefix` and `data-window-nostr`. `getProfile`, `onAccountCreated` and `logger` cannot be given this way.
-- Separate the items of `methods`, `permissions`, `relays` and `profileRelays` with commas or spaces. `data-profile-relays="false"` stops asking relays for [names and pictures](#names-and-pictures). `windowNostr` and `allowPlainStorage` are on with the attribute alone or `"true"`, and off with `"false"`. Any other value is an error, and keytten does not start. `accountButton` takes the attribute alone, `"true"`, `"false"` or a place, as in `data-account-button="top-left"`.
+- Separate the items of `methods`, `permissions`, `relays` and `profileRelays` with commas or spaces. `data-profile-relays="false"` stops asking relays for [names and pictures](#names-and-pictures). `data-publish-new-account` takes relays, `"true"` (also the attribute alone) or `"false"` ([see below](#publishing-a-new-account)). In these two, each relay starts with `wss://`, or `ws://` on this device; anything else is an error. `windowNostr` and `allowPlainStorage` are on with the attribute alone or `"true"`, and off with `"false"`. Any other value is an error, and keytten does not start. `accountButton` takes the attribute alone, `"true"`, `"false"` or a place, as in `data-account-button="top-left"`.
 - `data-account-button-target="#account"` and `data-account-button-show-name` are the `target` and `showName` of `accountButton`, which put the button [anywhere in the page](#a-button-anywhere). With either of them, `data-account-button` can be left out.
 - For one account at a time, write `data-multiple-accounts="false"`. The only other value is `"true"`, which is the same as leaving it out.
 - Without `data-app-name`, the page's title is used.
@@ -126,7 +126,7 @@ Nothing says yet what a new account is called, or on which relays to look for it
 - The account gets four relays at random from these, for a Japanese browser two of each kind. One that cannot be reached, or refuses the events, is left out of the list and another takes its place.
   - World: `nos.lol`, `relay.damus.io`, `relay.primal.net`, `nostr.mom`, `offchain.pub`
   - Japan: `yabu.me`, `relay.nostr.wirednet.jp`, `x.kojira.io`
-- The name and the list go to those relays and to the `profileRelays`, which collect profiles. With `profileRelays: false`, they go to the account's own relays only.
+- The name and the list go to those relays and to the `profileRelays`, which collect profiles. With `profileRelays: false`, they go to the account's own relays only. This is so with `getProfile` too.
 - When no relay takes them, the dialog says so and the user can try again. Closing the dialog while they are sent does not stop it; a logout does.
 
 `publishNewAccount` changes this:
@@ -262,7 +262,7 @@ createKeytten({
 - Signatures are checked, and the newest profile is used. Pictures must be `https:`. The host of a picture sees the user's IP address too, when it loads.
 - This is separate from `relays`, which are for remote signers.
 
-If your site already has the profiles, pass `getProfile`. keytten then uses only that and asks no relay.
+If your site already has the profiles, pass `getProfile`. keytten then uses only that and asks no relay. A [new account](#publishing-a-new-account) that the user publishes still goes to the `profileRelays`; `profileRelays: false` stops that too.
 
 ```ts
 createKeytten({
