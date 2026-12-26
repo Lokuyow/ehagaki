@@ -157,6 +157,43 @@
         border-color: var(--danger);
     }
 
+    /* A `fieldset` of radio buttons, and each of them. */
+    dialog :global(.choices) {
+        display: grid;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+    }
+
+    dialog :global(.choices legend) {
+        padding: 0 0 4px;
+        font-size: 0.875rem;
+        font-weight: 600;
+    }
+
+    dialog :global(.choice) {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 6px 0;
+        cursor: pointer;
+    }
+
+    dialog :global(.choice input) {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        margin: 3px 0 0;
+        accent-color: var(--accent);
+    }
+
+    dialog :global(.choice small) {
+        display: block;
+        color: var(--text-soft);
+        font-size: 0.8125rem;
+    }
+
     dialog :global(.error) {
         margin: 0;
         color: var(--danger);

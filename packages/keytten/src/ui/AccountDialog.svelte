@@ -6,11 +6,13 @@
     import type { LoginAccount, LoginSession } from "keytten-core/loginSession";
     import type { KeyttenMethod } from "../createKeytten";
     import type { KeyttenLocale, Messages } from "../i18n";
+    import type { KeyExport } from "../keyExport";
     import type { KeyttenProfile } from "../profile";
     import AccountList from "./AccountList.svelte";
     import { copyText } from "./copyText";
     import DialogShell from "./DialogShell.svelte";
     import type { LockedAccount } from "./dialogTypes";
+    import ExportKey from "./ExportKey.svelte";
     import { focusFirst } from "./focusFirst";
     import Icon from "./Icon.svelte";
     import Picture from "./Picture.svelte";
@@ -30,6 +32,8 @@
         pubkey: string;
         profile: Promise<KeyttenProfile>;
         loadProfile: (pubkey: string) => Promise<KeyttenProfile>;
+        /** Writes the account's secret key out. Null for an account without one. */
+        keyExport: KeyExport | null;
         onRemove: (pubkey: string) => void;
         onUseAnotherAccount: () => void;
         onClose: () => void;
@@ -37,7 +41,7 @@
 
     let {
         messages, locale, core, multipleAccounts, method, pubkey, profile, loadProfile,
-        onRemove, onUseAnotherAccount, onClose,
+        keyExport, onRemove, onUseAnotherAccount, onClose,
     }: Props = $props();
 
     let accounts = $state.raw<readonly LoginAccount[]>([]);
@@ -45,6 +49,8 @@
     let removing = $state<string | null>(null);
     /** The account to switch to, whose key waits for an unlock. */
     let locked = $state.raw<LockedAccount | null>(null);
+    /** The secret key is being written out. */
+    let exporting = $state(false);
     /** The button that gets the focus when the account is shown again. */
     let focused = $state<string | null>(null);
     /** Nothing until the first answer, which later ones may replace. */
@@ -55,7 +61,9 @@
     let others = $derived(multipleAccounts ? accounts.filter((account) => account.pubkey !== pubkey) : []);
     /** Its key is in memory only, so leaving the account ends its login. */
     let endsWhenLeft = $derived(multipleAccounts && accounts.some((account) => account.pubkey === pubkey && !account.kept));
-    let title = $derived(removing ? messages.logout : locked ? messages.unlockTitle : messages.accountTitle);
+    let title = $derived(
+        removing ? messages.logout : locked ? messages.unlockTitle : exporting ? messages.exportTitle : messages.accountTitle,
+    );
 
     onMount(() => core.accounts.subscribe((next) => {
         accounts = next;
@@ -99,6 +107,11 @@
         focused = "switch";
         locked = null;
     }
+
+    function leaveExport(): void {
+        focused = "export";
+        exporting = false;
+    }
 </script>
 
 {#snippet account({ name, picture }: KeyttenProfile)}
@@ -117,10 +130,10 @@
     </div>
 {/snippet}
 
-<DialogShell open {locale} onCancel={onClose} onBackdropClick={locked ? undefined : onClose}>
+<DialogShell open {locale} onCancel={onClose} onBackdropClick={locked || exporting ? undefined : onClose}>
     <header>
-        {#if locked}
-            <button class="icon-button" type="button" aria-label={messages.back} onclick={giveUpSwitch}>
+        {#if locked || exporting}
+            <button class="icon-button" type="button" aria-label={messages.back} onclick={locked ? giveUpSwitch : leaveExport}>
                 <Icon name="back" />
             </button>
         {/if}
@@ -136,6 +149,8 @@
     {:else if locked}
         <!-- An unlock changes the session, which closes this screen. -->
         <UnlockForm {core} {messages} {locked} onFinish={() => {}} />
+    {:else if exporting && keyExport}
+        <ExportKey {messages} {pubkey} {keyExport} onDone={leaveExport} />
     {:else}
         {@render account(shown)}
         {#if method === "npub"}
@@ -157,6 +172,14 @@
                     <span role="status">{copied ? messages.copied : messages.copyNpub}</span>
                 </button>
             </li>
+            {#if keyExport}
+                <li>
+                    <button type="button" data-export onclick={() => { exporting = true; }} {@attach focused === "export" && focusFirst}>
+                        <Icon name="export" />
+                        <span>{messages.exportKey}</span>
+                    </button>
+                </li>
+            {/if}
             <li>
                 <button type="button" data-logout onclick={() => remove({ pubkey, method })} {@attach focused === pubkey && focusFirst}>
                     <Icon name="logout" />

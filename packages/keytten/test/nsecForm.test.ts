@@ -1,6 +1,8 @@
 import { render } from "@testing-library/svelte";
 import type { LoginSession } from "keytten-core/loginSession";
-import { describe, expect, it, vi } from "vitest";
+import { createInlineNip49Codec } from "keytten-core/nip49";
+import type { ComponentProps } from "svelte";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { getMessages } from "../src/i18n";
 import NsecForm from "../src/ui/NsecForm.svelte";
 import { isNsecInput, isPasswordInput } from "../src/ui/nsecInput";
@@ -8,17 +10,21 @@ import { isNsecInput, isPasswordInput } from "../src/ui/nsecInput";
 const NSEC = `nsec1${"q".repeat(58)}`;
 const GENERATED = "Xk7#pV2!mQ9$tL4z";
 
-function setup() {
+function setup(props: Partial<ComponentProps<typeof NsecForm>> = {}) {
     const loginWithNsec = vi.fn().mockResolvedValue({ ok: false, error: "cancelled" });
+    const loginWithNcryptsec = vi.fn().mockResolvedValue({ ok: false, error: "cancelled" });
     const { container } = render(NsecForm, {
-        core: { loginWithNsec } as unknown as LoginSession,
+        core: { loginWithNsec, loginWithNcryptsec } as unknown as LoginSession,
         messages: getMessages("en"),
         passkeySupported: false,
         allowPlainStorage: false,
         onFinish: vi.fn(),
+        ...props,
     });
     const field = (name: string) => container.querySelector<HTMLInputElement>(`input[name=${name}]`)!;
-    return { container, loginWithNsec, field };
+    const submit = () => container.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
+    const error = () => container.querySelector("#error")!.textContent;
+    return { container, loginWithNsec, loginWithNcryptsec, field, submit, error };
 }
 
 /** The order of events of Bitwarden's extension, which fills every password field of the form. */
@@ -67,8 +73,9 @@ describe("nsec form with a password manager", () => {
         expect(fields()).toHaveLength(3);
         for (const input of fields()) fill(input, key);
         expect(field("nsec").value).toBe(key);
-        expect(field("new-password").value).toBe("");
-        expect(field("confirm-password").value).toBe("");
+        for (const input of [...fields()].slice(1)) expect(input.value).toBe("");
+        // An ncryptsec has another password field from here on; see below.
+        if (key !== NSEC) return;
 
         // A password that is already there stays.
         for (const name of ["new-password", "confirm-password"]) fill(field(name), GENERATED);
@@ -93,6 +100,103 @@ describe("nsec form with a password manager", () => {
         expect(field("nsec").getAttribute("autocomplete")).toBe("off");
         expect(container.innerHTML).not.toContain(NSEC);
         expect(container.innerHTML).not.toContain(GENERATED);
+    });
+});
+
+describe("the form with an ncryptsec", () => {
+    const messages = getMessages("en");
+    const PASSWORD = "correct horse battery";
+    let ncryptsec: string;
+    beforeAll(async () => {
+        ncryptsec = await createInlineNip49Codec().encrypt(new Uint8Array(32).fill(7), PASSWORD, { logN: 1, keySecurityByte: 0x02 });
+    });
+    const modes = (container: HTMLElement) => [...container.querySelectorAll<HTMLInputElement>("input[name=storage]")].map(({ value }) => value);
+    const checked = (container: HTMLElement) => container.querySelector<HTMLInputElement>("input[name=storage]:checked")!.value;
+
+    it("asks for its password only, and saves it as it is unless the user chooses another way", async () => {
+        const { container, field, submit, error, loginWithNsec, loginWithNcryptsec } = setup({ passkeySupported: true, allowPlainStorage: true });
+        expect(checked(container)).toBe("passkey");
+        fill(field("nsec"), ncryptsec);
+        await vi.waitFor(() => expect(field("password")).not.toBeNull());
+        expect(field("password").type).toBe("password");
+        expect(field("password").autocomplete).toBe("current-password");
+        expect(field("new-password")).toBeNull();
+        expect(checked(container)).toBe("encrypted");
+        // Never without the encryption that the user has on it.
+        expect(modes(container)).toEqual(["passkey", "encrypted", "none"]);
+
+        submit();
+        await vi.waitFor(() => expect(error()).toBe(messages.errorPasswordRequired));
+        fill(field("password"), PASSWORD);
+        submit();
+        await vi.waitFor(() => expect(loginWithNcryptsec).toHaveBeenCalledWith(ncryptsec, PASSWORD, "encrypted"));
+        for (const mode of ["none", "passkey"]) {
+            container.querySelector<HTMLInputElement>(`input[value=${mode}]`)!.click();
+            await vi.waitFor(() => expect(container.querySelector<HTMLButtonElement>("button[type=submit]")!.disabled).toBe(false));
+            submit();
+            await vi.waitFor(() => expect(loginWithNcryptsec).toHaveBeenLastCalledWith(ncryptsec, PASSWORD, mode));
+        }
+        expect(loginWithNsec).not.toHaveBeenCalled();
+        expect(container.innerHTML).not.toContain(ncryptsec);
+        expect(container.innerHTML).not.toContain(PASSWORD);
+    });
+
+    it("goes back to a new password for an nsec, and forgets the other password", async () => {
+        const { container, field, submit, loginWithNsec } = setup({ allowPlainStorage: true });
+        container.querySelector<HTMLInputElement>("input[value=plain]")!.click();
+        await vi.waitFor(() => expect(field("new-password")).toBeNull());
+        fill(field("nsec"), ncryptsec);
+        await vi.waitFor(() => expect(checked(container)).toBe("encrypted"));
+        fill(field("password"), PASSWORD);
+        fill(field("nsec"), NSEC);
+        await vi.waitFor(() => expect(field("password")).toBeNull());
+        expect(checked(container)).toBe("plain");
+        submit();
+        await vi.waitFor(() => expect(loginWithNsec).toHaveBeenCalledWith(NSEC, "plain", ""));
+        fill(field("nsec"), ncryptsec);
+        await vi.waitFor(() => expect(field("password")?.value).toBe(""));
+    });
+
+    it("keeps the key and its password apart when a password manager fills every field", async () => {
+        const { container, field } = setup();
+        const fields = () => container.querySelectorAll<HTMLInputElement>("input[type=password]");
+        fill(field("nsec"), ncryptsec);
+        await vi.waitFor(() => expect(fields()).toHaveLength(2));
+        for (const input of fields()) fill(input, GENERATED);
+        expect(field("nsec").value).toBe(ncryptsec);
+        expect(field("password").value).toBe(GENERATED);
+        for (const input of fields()) fill(input, ncryptsec);
+        expect(field("nsec").value).toBe(ncryptsec);
+        expect(field("password").value).toBe(GENERATED);
+        for (const input of fields()) fill(input, NSEC);
+        expect(field("password")?.value).not.toBe(NSEC);
+    });
+
+    it("says what is wrong with it, and tries no password on a broken one", async () => {
+        const { field, submit, error, loginWithNcryptsec } = setup();
+        fill(field("nsec"), ncryptsec.slice(0, -1));
+        await vi.waitFor(() => expect(field("password")).not.toBeNull());
+        fill(field("password"), PASSWORD);
+        submit();
+        await vi.waitFor(() => expect(error()).toBe(messages.errorNcryptsecInvalid));
+        expect(field("nsec").getAttribute("aria-invalid")).toBe("true");
+        expect(loginWithNcryptsec).not.toHaveBeenCalled();
+
+        fill(field("nsec"), ncryptsec);
+        for (const [code, text] of [["cost-too-high", messages.errorNcryptsecCost], ["wrong-password", messages.errorPasswordWrong]]) {
+            loginWithNcryptsec.mockResolvedValueOnce({ ok: false, error: code });
+            submit();
+            await vi.waitFor(() => expect(error()).toBe(text));
+        }
+        expect(field("nsec").value).toBe(ncryptsec);
+    });
+
+    it("asks a new key only where to save it", () => {
+        const { container, field } = setup({ newKey: NSEC });
+        expect(field("nsec")).toBeNull();
+        expect(field("password")).toBeNull();
+        expect(checked(container)).toBe("encrypted");
+        expect(field("new-password")).not.toBeNull();
     });
 });
 

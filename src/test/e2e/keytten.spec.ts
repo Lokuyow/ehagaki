@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19, type EventTemplate } from "nostr-tools";
+import { decrypt } from "nostr-tools/nip49";
 import { build } from "vite";
 import { cipherAs, routeNosskey, routeRelayWithSigner } from "./remoteSignerRoutes";
 
@@ -148,8 +149,8 @@ test("an nsec saved with a password unlocks after a reload @android-chrome", asy
     await logout(page);
 });
 
-test("an nsec protected by a passkey unlocks with it after a reload", async ({ page, browserName }) => {
-    test.skip(browserName !== "chromium", "The virtual authenticator is a Chromium DevTools feature.");
+/** A passkey provider that says yes to every request. Chromium only. */
+async function addPasskeys(page: Page): Promise<void> {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("WebAuthn.enable");
     await cdp.send("WebAuthn.addVirtualAuthenticator", {
@@ -163,6 +164,11 @@ test("an nsec protected by a passkey unlocks with it after a reload", async ({ p
             automaticPresenceSimulation: true,
         },
     });
+}
+
+test("an nsec protected by a passkey unlocks with it after a reload", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "The virtual authenticator is a Chromium DevTools feature.");
+    await addPasskeys(page);
     const user = createAccount();
     await openPage(page);
     let dialog = await openDialog(page);
@@ -597,8 +603,9 @@ test("a new account is made, saved with a password and unlocks after a reload @a
     // Pressing "Publish" would reach real relays.
     await expect(dialog.locator("[data-publish]")).toBeVisible();
     await dialog.locator("[data-skip-publish]").click();
-    await expectSignedIn(page, getPublicKey(decoded.data), "nsec");
+    // Before `expectSignedIn` presses a button, which clears the message.
     await expect(page.locator("#result")).toHaveText("アカウントを作りました");
+    await expectSignedIn(page, getPublicKey(decoded.data), "nsec");
 
     await reload(page, "locked");
     await page.locator("#open").click();
@@ -717,3 +724,65 @@ for (const width of [280, 320, 360]) {
         await expectFits();
     });
 }
+
+test("a key protected by a passkey is written out, and the ncryptsec logs in", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "The virtual authenticator is a Chromium DevTools feature.");
+    await addPasskeys(page);
+    const user = createAccount();
+    await openPage(page);
+    const dialog = await openDialog(page);
+    await dialog.locator("[data-method=nsec]").click();
+    await setValue(dialog.locator("input[name=nsec]"), user.nsec);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, user.pubkey, "nsec");
+    const before = await savedKeys(page);
+
+    await page.locator("#account").click();
+    await dialog.locator("[data-export]").click();
+    for (const name of ["new-password", "confirm-password"]) await setValue(dialog.locator(`input[name=${name}]`), PASSWORD);
+    await dialog.locator("button.primary").click();
+    const exported = dialog.locator("[data-exported-key]");
+    await expect(exported).toBeVisible({ timeout: 15_000 });
+    await expect(exported.locator("code")).toHaveCount(0);
+    // Showing it moves nothing, and nothing sticks out of the dialog.
+    const height = (await exported.boundingBox())?.height;
+    await exported.locator("[data-show-key]").click();
+    const ncryptsec = (await exported.locator("code").textContent()) ?? "";
+    expect((await exported.boundingBox())?.height).toBe(height);
+    expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    // Compared here, so that a failure does not print the key.
+    expect(nip19.nsecEncode(decrypt(ncryptsec, PASSWORD)) === user.nsec).toBe(true);
+
+    await dialog.locator("[data-export-done]").click();
+    await expect(dialog.locator("[data-export]")).toBeFocused();
+
+    await dialog.locator("[data-export]").click();
+    await dialog.locator("input[value=nsec]").check();
+    await expect(dialog.locator("input[type=password]")).toHaveCount(0);
+    await dialog.locator("button.primary").click();
+    const nsec = dialog.locator("[data-exported-key=nsec]");
+    await expect(nsec).toBeVisible();
+    await expect(nsec.locator("code")).toHaveCount(0);
+    await nsec.locator("[data-show-key]").click();
+    expect((await nsec.locator("code").textContent()) === user.nsec).toBe(true);
+    await dialog.locator("[data-export-done]").click();
+    await expect(nsec).toHaveCount(0);
+    expect(await savedKeys(page)).toEqual(before);
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await logout(page);
+    await openDialog(page);
+    await dialog.locator("[data-method=nsec]").click();
+    await setValue(dialog.locator("input[name=nsec]"), ncryptsec);
+    await setValue(dialog.locator("input[name=password]"), PASSWORD);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, user.pubkey, "nsec");
+    const kept = await page.evaluate((key) => localStorage.getItem(key), `${PREFIX}secret-key-${user.pubkey}`);
+    expect(kept === ncryptsec).toBe(true);
+    await reload(page, "locked");
+    await openDialog(page);
+    await setValue(dialog.locator("input[name=password]"), PASSWORD);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, user.pubkey, "nsec");
+});

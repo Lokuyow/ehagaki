@@ -3,7 +3,7 @@ import type { Nip46ErrorCode } from "keytten-core/nip46ErrorMessages";
 import type { Nip49ErrorCode } from "keytten-core/nip49";
 import type { PasskeyUnlockErrorCode } from "keytten-core/passkeyUnlock";
 import { describe, expect, it } from "vitest";
-import { detectLocale, errorMessage, format, getMessages } from "../src/i18n";
+import { bunkerErrorMessage, detectLocale, errorMessage, format, getMessages, hasBunkerSecret } from "../src/i18n";
 import { en } from "../src/i18n/en";
 import { ja } from "../src/i18n/ja";
 
@@ -45,7 +45,7 @@ const NIP46_CODES = Object.keys({
     timeout: true,
 } satisfies Record<Nip46ErrorCode, true>);
 const SESSION_CODES = ["invalid_nsec", "password_too_short", "identity_mismatch", "nothing_to_unlock", "storage"];
-const DIALOG_CODES = ["nsec_required", "ncryptsec_unsupported", "password_required", "password_mismatch"];
+const DIALOG_CODES = ["nsec_required", "invalid_ncryptsec", "ncryptsec_too_costly", "password_required", "password_mismatch"];
 
 describe.each(["ja", "en"] as const)("%s messages", (locale) => {
     const messages = getMessages(locale);
@@ -72,12 +72,31 @@ describe.each(["ja", "en"] as const)("%s messages", (locale) => {
         expect(errorMessage(messages, "toString", "nip46")).toBe(messages.errorSigner);
     });
 
+    it("tell of a used connection only when the URL had a secret and the signer refused it or did not answer", () => {
+        for (const code of ["nip46_connection_failed", "timeout"]) {
+            expect(bunkerErrorMessage(messages, code, true)).toBe(messages.errorSignerUsedUrl);
+            expect(bunkerErrorMessage(messages, code, false)).toBe(errorMessage(messages, code, "nip46"));
+        }
+        for (const code of ["relay_connection_failed", "invalid_bunker_url", "auth_challenge", "storage", "bunker_required"]) {
+            expect(bunkerErrorMessage(messages, code, true)).toBe(errorMessage(messages, code, "nip46"));
+        }
+    });
+
     it.each(["something_new", "toString", "__proto__"])("do not show the unknown code %s", (code) => {
         expect(errorMessage(messages, code)).toBe(messages.errorUnknown);
     });
 });
 
 describe("i18n", () => {
+    it("knows a bunker URL with a secret", () => {
+        for (const url of ["bunker://ab?secret=1", " bunker://ab?relay=wss%3A%2F%2Fr.example&secret=1 "]) {
+            expect(hasBunkerSecret(url)).toBe(true);
+        }
+        for (const url of ["bunker://ab?relay=wss%3A%2F%2Fr.example", "bunker://ab?secret=&relay=r", "bunker://ab?nosecret=1", ""]) {
+            expect(hasBunkerSecret(url)).toBe(false);
+        }
+    });
+
     it("fills the same places in both languages", () => {
         const places = (message: string) => [...message.matchAll(/\{\w+\}/g)].map(([place]) => place).sort();
         for (const key of Object.keys(ja) as (keyof typeof ja)[]) {

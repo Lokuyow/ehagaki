@@ -33,6 +33,7 @@
     "./passkeyUnlock": "./src/passkeyUnlock.ts",
     "./passkeyUnlockStorage": "./src/passkeyUnlockStorage.ts",
     "./relayUrl": "./src/relayUrl.ts",
+    "./secretKeyExport": "./src/secretKeyExport.ts",
     "./secretKeySigner": "./src/secretKeySigner.ts",
     "./session": "./src/session.ts",
     "./sessionLiveness": "./src/sessionLiveness.ts",

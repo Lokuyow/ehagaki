@@ -79,7 +79,7 @@ export type Answer = AnswerValue | Promise<AnswerValue> | (AnswerValue | Promise
 /** A remote signer for `userPubkey`. `answer` may give another answer than the usual one, or null for none. */
 export function createRemoteSigner(
     userPubkey: string,
-    answer: (method: string, relays: string[]) => Answer | undefined = () => undefined,
+    answer: (method: string, relays: string[], params: string[]) => Answer | undefined = () => undefined,
 ) {
     const key = generateSecretKey();
     const pubkey = getPublicKey(key);
@@ -101,7 +101,7 @@ export function createRemoteSigner(
             const content = typeof value === "string" ? { result: value } : value;
             send(relays, event.pubkey, JSON.stringify({ id: request.id, ...content }));
         };
-        const other = answer(request.method, relays);
+        const other = answer(request.method, relays, request.params);
         if (other === undefined) reply(usual[request.method]);
         else for (const value of Array.isArray(other) ? other : [other]) reply(await value);
     });
