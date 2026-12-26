@@ -31,7 +31,7 @@ import type { SessionAuthSnapshot } from "./session";
 import { AuthenticationRequiredError, isSameAuthSession } from "./sessionLiveness";
 import { readSessionSecretKey } from "./sessionSecretKey";
 import type { SessionSignerCandidate, SessionSignerProviders } from "./sessionSigner";
-import type { SecretKeyStorageMode } from "./storedSecretKey";
+import type { SecretKeyStorageMode, StoredSecretKeyReadResult } from "./storedSecretKey";
 import { assertLoginStorageKeys, isSameLoginStorageKeys, type LoginStorageKeys } from "./storageKeys";
 
 /**
@@ -66,7 +66,11 @@ export interface LoginSessionRecord {
  * (`createStorageLoginAccountRecord`). An account has one method at a time.
  */
 export interface LoginAccountRecord extends LoginSessionRecord {
-    /** Every listed account, in the order they were added. */
+    /**
+     * Every listed account, in the order they were added. It throws when the
+     * storage cannot be read, since an empty list would mean that every
+     * account was removed.
+     */
     list(): SavedLoginSession[];
     /**
      * Puts the account in use and lists it. With `listed: false` it is taken
@@ -435,8 +439,9 @@ export function createLoginSession(options: LoginSessionOptions) {
         notifyAccounts();
     }
 
-    function signIn(method: LoginSessionMethod, pubkey: string): void {
-        currentKept = method !== "nsec" || hasSavedKey(pubkey);
+    /** `kept` when the caller knows whether the key is saved: one that cannot be read counts otherwise. */
+    function signIn(method: LoginSessionMethod, pubkey: string, kept = method !== "nsec" || hasSavedKey(pubkey)): void {
+        currentKept = kept;
         try {
             if (accountRecord) accountRecord.write({ method, pubkey }, { listed: currentKept });
             else record.write({ method, pubkey });
@@ -782,11 +787,27 @@ export function createLoginSession(options: LoginSessionOptions) {
         return { ok: true, pubkey };
     }
 
-    function finishNsecLogin(nsec: string, pubkey: string): LoginResult {
+    function finishNsecLogin(nsec: string, pubkey: string, kept?: boolean): LoginResult {
         leavePreviousSession("nsec", pubkey);
         keyStorage!.setCurrentSecretKey(nsec);
-        signIn("nsec", pubkey);
+        signIn("nsec", pubkey, kept);
         return { ok: true, pubkey };
+    }
+
+    /**
+     * Removes the passkey record after the key was saved another way. One that
+     * stays would still open the account later, so the save is undone then.
+     * An error code, or null when the record is gone.
+     */
+    function dropPasskeyRecord(pubkey: string, before: StoredSecretKeyReadResult, inMemory: string | null): string | null {
+        if (removePasskeyUnlockRecord(storage, storageKeys, pubkey, passkeyUnlock)) return null;
+        logger.error("passkey record removal failed");
+        const store = keyStorage!;
+        if (before.status === "found") store.saveToStorage(before.secretKey, pubkey);
+        else if (before.status === "encrypted") store.saveEncryptedToStorage(before.ncryptsec, pubkey);
+        else if (before.status === "missing") store.removeFromStorage(pubkey);
+        store.setCurrentSecretKey(inMemory);
+        return "storage";
     }
 
     /** Saves the key as `mode` says. An error code, or null when it is saved. */
@@ -812,10 +833,10 @@ export function createLoginSession(options: LoginSessionOptions) {
                 return isCurrent() ? (error instanceof Nip49Error ? error.code : "codec-failed") : "cancelled";
             }
             if (!isCurrent()) return "cancelled";
+            const before = store.readStoredKey(pubkey);
             // Replaces a saved nsec, so a failure keeps the old key.
             if (!store.saveEncryptedToStorage(ncryptsec, pubkey).success) return "storage";
-            forgetPasskeyRecord(pubkey);
-            return null;
+            return dropPasskeyRecord(pubkey, before, store.getFromStore());
         }
         if (mode === "passkey") {
             if (!passkeyUnlock) return "passkey_unsupported";
@@ -841,23 +862,29 @@ export function createLoginSession(options: LoginSessionOptions) {
             if (store.readStoredKey(pubkey).status !== "missing") {
                 // A saved key read first on reload would bypass the passkey,
                 // so the old state is put back and the new passkey let go.
-                if (previous) writePasskeyUnlockRecord(storage, storageKeys, pubkey, previous);
-                else removePasskeyUnlockRecord(storage, storageKeys, pubkey);
-                passkeyUnlock.forget(registered.record);
+                const isUndone = previous
+                    ? writePasskeyUnlockRecord(storage, storageKeys, pubkey, previous)
+                    : removePasskeyUnlockRecord(storage, storageKeys, pubkey);
+                // A record that stays needs its passkey.
+                if (isUndone) passkeyUnlock.forget(registered.record);
+                else logger.error("passkey record could not be put back");
                 return "storage";
             }
             if (previous && previous.credentialId !== registered.record.credentialId) passkeyUnlock.forget(previous);
             return null;
         }
         if (mode === "plain") {
+            const before = store.readStoredKey(pubkey);
+            const inMemory = store.getFromStore();
             if (!store.saveToStorage(nsec, pubkey).success) return "storage";
-            forgetPasskeyRecord(pubkey);
-            return null;
+            return dropPasskeyRecord(pubkey, before, inMemory);
         }
+        const readMode = () => readSavedSecretKey(storage, storageKeys, pubkey, store.readStoredKey(pubkey)).mode;
+        const before = readMode();
         forgetSavedKey(pubkey);
+        const left = readMode();
         // A storage that cannot be read at all keeps nobody from signing in without it.
-        const left = readSavedSecretKey(storage, storageKeys, pubkey, store.readStoredKey(pubkey)).mode;
-        return left === "none" || left === "unavailable" ? null : "storage";
+        return left === "none" || (left === "unavailable" && before === "unavailable") ? null : "storage";
     }
 
     /**
@@ -881,7 +908,7 @@ export function createLoginSession(options: LoginSessionOptions) {
             secretKey.fill(0);
         }
         if (!isCurrent()) return CANCELLED;
-        return finishNsecLogin(nsec, pubkey);
+        return finishNsecLogin(nsec, pubkey, mode === "none" ? false : undefined);
     }
 
     async function loginWithNip07(): Promise<LoginResult> {

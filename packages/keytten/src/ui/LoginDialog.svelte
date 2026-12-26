@@ -63,7 +63,11 @@
     onMount(() => {
         let mounted = true;
         const closed = new AbortController();
-        const unsubscribe = core.accounts.subscribe((next) => { accounts = next; });
+        const unsubscribe = core.accounts.subscribe((next) => {
+            accounts = next;
+            // Its account was logged out elsewhere, so there is nothing to unlock.
+            if (view === "unlock" && !removing && !next.some(({ pubkey }) => pubkey === locked?.pubkey)) goBack();
+        });
         setKeyQuestion((pubkey) => new Promise((resolve) => {
             replacing = pubkey;
             answerQuestion = resolve;
@@ -139,8 +143,8 @@
     }
 
     function confirmRemoval(pubkey: string): void {
-        removing = null;
         onRemove(pubkey);
+        removing = null;
         // The key that waited for an unlock is gone, and nobody asked for another login.
         if (view === "unlock") cancel();
     }

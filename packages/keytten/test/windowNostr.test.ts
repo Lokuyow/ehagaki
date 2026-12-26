@@ -67,6 +67,18 @@ describe("installWindowNostr", () => {
         await expect(waiting).resolves.toBe(extension);
     });
 
+    it("takes no function for an extension, nor something that cannot be looked at", async () => {
+        const page = fakePage(Object.assign(() => {}, fakeProvider()));
+        const installed = installWindowNostr(page, provider);
+        await expect(installed.waitForExtension(60)).resolves.toBeUndefined();
+        page.nostr = { get getPublicKey(): never { throw new Error("not yet"); } } as unknown as WindowNostrProvider;
+        await expect(installed.waitForExtension(60)).resolves.toBeUndefined();
+        const extension = fakeProvider();
+        const waiting = installed.waitForExtension(1_000);
+        page.nostr = extension;
+        await expect(waiting).resolves.toBe(extension);
+    });
+
     it("lets an extension that redefines the property have it", async () => {
         const page = fakePage();
         const installed = installWindowNostr(page, provider);

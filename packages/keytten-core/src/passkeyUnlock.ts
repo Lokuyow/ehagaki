@@ -135,6 +135,7 @@ export function parsePasskeyUnlockRecord(raw: string | null): PasskeyUnlockRecor
     }
 }
 
+/** A copy of the PRF output, for the caller to wipe. */
 function readPrfOutput(credential: Credential | null): Uint8Array<ArrayBuffer> | null | 'disabled' {
     const results = (credential as PublicKeyCredential | null)?.getClientExtensionResults?.() as
         | { prf?: { enabled?: boolean; results?: { first?: BufferSource } } }
@@ -145,7 +146,7 @@ function readPrfOutput(credential: Credential | null): Uint8Array<ArrayBuffer> |
         // A view or a bare ArrayBuffer; `instanceof` would miss buffers from another realm.
         return ArrayBuffer.isView(first)
             ? new Uint8Array(first.buffer.slice(first.byteOffset, first.byteOffset + first.byteLength) as ArrayBuffer)
-            : new Uint8Array(first as ArrayBuffer);
+            : new Uint8Array((first as ArrayBuffer).slice(0));
     }
     return prf?.enabled === false ? 'disabled' : null;
 }
@@ -303,6 +304,8 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
             } catch {
                 forget({ ...record, iv: '', ciphertext: '' });
                 return { ok: false, error: 'passkey_failed', detail: 'wrap:encrypt' };
+            } finally {
+                prfOutput.fill(0);
             }
         },
 
@@ -338,13 +341,20 @@ export function createPasskeyUnlock(env: PasskeyUnlockEnvironment): PasskeyUnloc
                     ciphertext,
                 );
                 const secretKey = new Uint8Array(plain);
-                return secretKey.length === SECRET_KEY_LENGTH
-                    ? { ok: true, secretKey }
-                    : { ok: false, error: 'passkey_failed' };
+                if (secretKey.length === SECRET_KEY_LENGTH) return { ok: true, secretKey };
+                secretKey.fill(0);
+                return { ok: false, error: 'passkey_failed' };
             } catch {
+                // `register` takes 32 bytes only, but earlier versions did not
+                // look, so one of another length is still tried first.
+                if (!isWholePrfOutput(prfOutput)) {
+                    return { ok: false, error: 'passkey_prf_unavailable', detail: 'get:prf-length' };
+                }
                 // The tag did not match: another passkey, its PRF output changed,
                 // or the record was wrapped by a client with another hkdfInfo.
                 return { ok: false, error: 'passkey_failed', detail: 'unwrap:prf-changed' };
+            } finally {
+                prfOutput.fill(0);
             }
         },
 
