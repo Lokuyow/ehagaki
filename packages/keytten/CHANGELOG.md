@@ -26,13 +26,16 @@ New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.
 - When the signer app wants an approval on a web page, keytten shows its domain and a button to open it. The login, signature or encryption goes on once the user approves.
 - An account made in the dialog can publish its name (kind 0) and a list of four relays (kind 10002), after asking the user. `publishNewAccount` changes the relays, in a `<script>` tag `data-publish-new-account`. A login with a key from before publishes nothing.
 - View-only logins: with `"npub"` in `methods`, the user can log in with a public key alone. Signing and encryption reject with `read_only`. It is no proof of who the user is, and it is not offered unless you add it.
-- During a secret key login, the account screen can export the key, encrypted with a password (ncryptsec, NIP-49) or as the nsec itself. Your site's code does not get it.
+- During a login with a saved secret key, the account screen can export the key, encrypted with a password (ncryptsec, NIP-49) or as the nsec itself. Your site's code does not get it.
 - The secret key login takes an ncryptsec with its password.
+- A back button to the account screen from the one that adds an account.
 
 ### Changed
 
 - When a signer app refuses a `bunker://` URL with a `secret`, or does not answer, the dialog says that a connection used before may not work again and to make a new one.
 - Without `getProfile`, the account screen and the button show the name and picture found on relays, not only the npub.
+- The secret key login is called "Secret key (nsec / ncryptsec)" in the list of methods and "Secret key" elsewhere.
+- Dropped the dependency on `nip07-awaiter`. `keytten-core` waits for a browser extension by itself, and logging in with one works as before.
 - Logging out the account of a remote signer also tells the signer app. If the same account is open in another tab, the app may refuse signatures there too.
 - After a `bunker://` login or a reload, keytten asks the signer app which relays to use, and moves to them if the app answers there.
 
@@ -41,6 +44,7 @@ New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.
 - A `bunker://` login waits up to 40 seconds for the signer app to give the public key, and asks again meanwhile. It used to ask once, for 5 seconds.
 - When a login with a remote signer or a switch of accounts fails or is given up, the connection in use and the saved login stay as they were in more cases.
 - When a key cannot be saved in the newly chosen way, the login fails with `storage` and what was saved before stays.
+- The page behind the dialog no longer flashes when the user goes from the account screen to adding an account.
 - The password field of the unlock screen no longer takes a secret key that a password manager fills in.
 - The unlock screen closes when its account is logged out elsewhere.
 - `relay.damus.io` is no longer left out as a closed relay. It now works in `relays` and with signer apps that use it.
@@ -56,6 +60,8 @@ New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.
 - Added `loginWithNcryptsec` to `createLoginSession`. By default it saves the ncryptsec as it is.
 - `loginWithNsec` returns `invalid_nsec`, instead of throwing, for an nsec that is well formed but holds no valid key.
 - When a `nostrconnect://` login moves to relays that the signer app chose and an approval is not given there, it fails with `auth_challenge`, not `final_relay_verification_failed`.
+- `nip07-awaiter` is no longer a peer dependency. If you installed it for logins with a browser extension, you can remove it.
+- Without `waitNostrFn`, `Nip07AuthService.waitForExtension` waits for `nostr` on the `host` given to the constructor. It used to wait for the browser's `window.nostr` whatever the host. Nothing changes if you pass `window`. With a `signal` that is already aborted, it ends at once.
 - Stricter checks that a signer and a saved key belong to the account in use.
 
 ## 0.3.1 (2026-12-26)
