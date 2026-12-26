@@ -126,6 +126,7 @@ export const ja = {
     errorSignerNoAnswer: "リモートサイナーから応答がありません。署名アプリで新しい接続を作って、もう一度試してください",
     errorSignerWebApproval: "リモートサイナーの Web ページで許可されませんでした。もう一度試して、許可のページを開いてください",
     errorSignerRelay: "リモートサイナーが選んだリレーで通信できませんでした。署名アプリのリレーの設定を確認してください",
+    errorSignerUsedUrl: "リモートサイナーと接続できませんでした。一度使った接続は、使えないことがあります。署名アプリで新しい接続を作って、もう一度試してください",
     errorNosskeyUnavailable: "パスキーに対応したブラウザーと、安全な接続（https）が必要です",
     errorNosskeyLoad: "Nosskey を読み込めませんでした。通信の状態を確認して、もう一度試してください",
     errorNosskeyNoKey: "アカウントを取得できませんでした。nosskey.app でパスキーを作るか、ストレージへのアクセスを許可してください",

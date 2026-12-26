@@ -127,6 +127,7 @@ export const en: Messages = {
     errorSignerNoAnswer: "The remote signer did not answer. Make a new connection in your signer app and try again",
     errorSignerWebApproval: "It was not approved on the remote signer's web page. Try again and open the approval page",
     errorSignerRelay: "Could not communicate on the relay the remote signer chose. Check the relay settings in your signer app",
+    errorSignerUsedUrl: "Could not connect to the remote signer. A connection that was used before may not work again. Make a new one in your signer app and try again",
     errorNosskeyUnavailable: "Needs a browser with passkeys and a secure connection (https)",
     errorNosskeyLoad: "Could not load Nosskey. Check your connection and try again",
     errorNosskeyNoKey: "Could not get an account. Create a passkey on nosskey.app or allow storage access",
