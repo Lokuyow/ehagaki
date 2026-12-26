@@ -117,16 +117,39 @@ function parseSavedSession(data: string): SavedNip46Session | null {
 }
 
 /**
- * Reads the account's session. A sealed client key needs `protection`, and
- * the browser key it was sealed with: without them the session reads as none.
- * A key that cannot be unsealed is reported to `logger`.
+ * Reads the account's session and leaves what is stored as it is. A sealed
+ * client key needs `protection`, and the browser key it was sealed with:
+ * without them the session reads as none. A key that cannot be unsealed is
+ * reported to `logger`.
  */
-export async function loadNip46Session(
+export function readNip46Session(
     storage: Storage,
     storageKeys: LoginStorageKeys,
     pubkeyHex?: string,
     protection?: Nip46ClientKeyProtection,
+    logger?: Pick<LoginLogger, 'warn'>,
+): Promise<Nip46SessionData | null> {
+    return openNip46Session(storage, storageKeys, pubkeyHex, protection, logger, false);
+}
+
+/** As {@link readNip46Session}, and seals a client key that is still saved in the clear. */
+export function loadNip46Session(
+    storage: Storage,
+    storageKeys: LoginStorageKeys,
+    pubkeyHex?: string,
+    protection?: Nip46ClientKeyProtection,
+    logger?: Pick<LoginLogger, 'warn'>,
+): Promise<Nip46SessionData | null> {
+    return openNip46Session(storage, storageKeys, pubkeyHex, protection, logger, true);
+}
+
+async function openNip46Session(
+    storage: Storage,
+    storageKeys: LoginStorageKeys,
+    pubkeyHex: string | undefined,
+    protection: Nip46ClientKeyProtection | undefined,
     logger: Pick<LoginLogger, 'warn'> = globalThis.console,
+    seals: boolean,
 ): Promise<Nip46SessionData | null> {
     const storageKey = storageKeys.nip46Session(pubkeyHex);
     const data = storage.getItem(storageKey);
@@ -136,7 +159,7 @@ export async function loadNip46Session(
 
     if (saved.clientSecretKeyHex !== undefined) {
         const session: Nip46SessionData = { ...saved, clientSecretKeyHex: saved.clientSecretKeyHex };
-        if (protection) await sealInPlace(storage, storageKey, data, session, protection);
+        if (protection && seals) await sealInPlace(storage, storageKey, data, session, protection);
         return session;
     }
 

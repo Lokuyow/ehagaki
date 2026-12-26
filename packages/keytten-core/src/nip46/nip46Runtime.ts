@@ -9,6 +9,7 @@ import {
     NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS,
     NIP46_INITIAL_READINESS_RETRY_WINDOW_MS,
     NIP46_INITIAL_RELAY_COLLECTION_WINDOW_MS,
+    NIP46_HANDED_OVER_TIMEOUT_MS,
     NIP46_LOGOUT_TIMEOUT_MS,
     NIP46_NOSTRCONNECT_TIMEOUT_MS,
     NIP46_RETIRED_RUNTIME_TIMEOUT_MS,
@@ -119,6 +120,12 @@ export class Nip46Runtime {
     private sessionEpoch = 0;
     /** Whether the remote signer was asked for its relays since the login or restore. */
     private relaysAsked = false;
+    /** The last save the login waits for. */
+    private saving: Promise<void> = Promise.resolve();
+    /** Numbers what takes or ends the session, in the order it started. */
+    private changesStarted = 0;
+    /** The number of the last one that took effect. */
+    private lastChange = 0;
 
     constructor(options: Nip46ServiceOptions) {
         this.clientMetadata = options.clientMetadata;
@@ -207,7 +214,7 @@ export class Nip46Runtime {
     /** Brings the saved session up to date, if this one is saved. */
     private updateSavedSession(session: Nip46SessionData): void {
         const binding = this.persistenceBinding;
-        if (!binding) return;
+        if (!binding || (binding.pubkeyHex !== undefined && binding.pubkeyHex !== session.userPubkey)) return;
         try {
             void this.writeSessionSnapshot(binding.storage, binding.pubkeyHex, session);
         } catch {
@@ -230,17 +237,22 @@ export class Nip46Runtime {
     /**
      * Puts a verified runtime in the place of the one in use. The two are
      * swapped without a pause between them, so that nothing else can be adopted
-     * in between and stay open; the promise is for closing the old one.
+     * in between and stay open; the promise is for closing the old one. A new
+     * login is not saved before `saveSession` is called for it: until then the
+     * user may give it up, and what is saved belongs to the login before.
      */
     private replaceRuntime(
         runtime: Parameters<Nip46Runtime['adoptRuntime']>[0],
         session: Nip46SessionData,
+        change: number,
+        isNewLogin: boolean,
     ): Promise<void> {
+        this.lastChange = Math.max(this.lastChange, change);
         // What still ran was for the session that ends here.
         this.operationPromise = null;
         this.relaysAsked = false;
         const savedFor = this.persistenceBinding?.pubkeyHex;
-        if (savedFor !== undefined && savedFor !== session.userPubkey) this.persistenceBinding = null;
+        if (isNewLogin || (savedFor !== undefined && savedFor !== session.userPubkey)) this.persistenceBinding = null;
         const closing = this.closeRuntimeResources();
         this.adoptRuntime(runtime, session);
         return closing;
@@ -319,9 +331,9 @@ export class Nip46Runtime {
     }
 
     /**
-     * Closes a replaced connection once its open requests are answered. One
-     * that was replaced because it may be dead waits for a while only. With a
-     * `successor`, it was good, and new requests go there.
+     * Closes a replaced connection once its open requests are answered, or
+     * after a while. That is short for one that was replaced because it may be
+     * dead. With a `successor`, it was good, and new requests go there.
      */
     private async retireRuntimeSnapshot(
         snapshot: Nip46RuntimeSnapshot,
@@ -345,13 +357,11 @@ export class Nip46Runtime {
             return closing;
         };
         this.retiredRuntimeClosers.add(close);
-        if (!successor) {
-            timer = setTimeout(() => {
-                void close().catch(() => {
-                    this.logger.warn('[NIP-46] retired runtime cleanup failed');
-                });
-            }, NIP46_RETIRED_RUNTIME_TIMEOUT_MS);
-        }
+        timer = setTimeout(() => {
+            void close().catch(() => {
+                this.logger.warn('[NIP-46] retired runtime cleanup failed');
+            });
+        }, successor ? NIP46_HANDED_OVER_TIMEOUT_MS : NIP46_RETIRED_RUNTIME_TIMEOUT_MS);
         void drained?.then(close).catch(() => {
             this.logger.warn('[NIP-46] retired runtime cleanup failed');
         });
@@ -563,6 +573,8 @@ export class Nip46Runtime {
             }, pool);
             bunkerSigner = candidate.signer;
             const userPubkey = await readLiveNip46UserPubkey(this.logger, bunkerSigner, candidate.authChallenge);
+            // The login waits for its own save, which a newer one would drop.
+            await this.saving;
             // A reconnect under way decides by itself, and would be dropped by this.
             if (userPubkey !== session.userPubkey || epoch !== this.sessionEpoch || this.operationPromise) return;
 
@@ -674,6 +686,7 @@ export class Nip46Runtime {
             throw new Nip46Error('bunker_url_no_relays', NIP46_ERROR_MESSAGES.bunkerUrlNoRelays);
         }
 
+        const change = ++this.changesStarted;
         const startedAt = Date.now();
         let candidatePool: Nip46RelayPool | null = null;
         let candidateBunkerSigner: BunkerSigner | null = null;
@@ -814,7 +827,7 @@ export class Nip46Runtime {
                 remoteSignerPubkey: bunkerPointer.pubkey,
                 relays: [...supportedRelays],
                 userPubkey: resolvedUserPubkey,
-            });
+            }, change, true);
             candidatePool = null;
             candidateBunkerSigner = null;
             this.askForRelays();
@@ -838,6 +851,7 @@ export class Nip46Runtime {
             throw new Nip46Error('nostrconnect_relay_required', NIP46_ERROR_MESSAGES.nostrConnectRelayRequired);
         }
 
+        const change = ++this.changesStarted;
         const clientSecretKey = generateSecretKey();
         const clientSecretKeyHex = bytesToHex(clientSecretKey);
         const clientPubkey = getPublicKey(clientSecretKey);
@@ -1425,7 +1439,7 @@ export class Nip46Runtime {
                                     userPubkey: resolvedUserPubkey,
                                     relayResolution:
                                         relayResolution.sessionRelayResolution,
-                                });
+                                }, change, true);
                                 this.relaysAsked = true;
                                 await closingPreviousRuntime;
                                 // The adopted signer is owned by the service now; keep it out of cleanup.
@@ -1504,7 +1518,9 @@ export class Nip46Runtime {
         return pendingSession;
     }
 
+    /** Ends with `cancelled` when another login, restore or `disconnect` that started later is done first. */
     async reconnect(session: Nip46SessionData): Promise<string> {
+        const change = ++this.changesStarted;
         const sessionSnapshot: Nip46SessionData = {
             ...session,
             relays: [...session.relays],
@@ -1567,13 +1583,16 @@ export class Nip46Runtime {
                 relays: supportedRelays,
             };
 
+            if (this.lastChange > change) {
+                throw new Nip46Error('cancelled', NIP46_ERROR_MESSAGES.nostrConnectCancelled);
+            }
             const closingPreviousRuntime = this.replaceRuntime({
                 pool: candidatePool,
                 clientSecretKeyHex: sessionSnapshot.clientSecretKeyHex,
                 userPubkey: sessionSnapshot.userPubkey,
                 bunkerSigner: candidateBunkerSigner,
                 signerAdapter: candidateSignerAdapter,
-            }, nextSession);
+            }, nextSession, change, false);
             candidatePool = null;
             candidateBunkerSigner = null;
             this.askForRelays();
@@ -1616,6 +1635,7 @@ export class Nip46Runtime {
         // Detach the previous runtime, swap the session and start verifying in
         // one synchronous step, so no caller can observe the new session paired
         // with the previous runtime or persistence binding.
+        this.lastChange = ++this.changesStarted;
         this.operationPromise = null;
         this.sessionEpoch += 1;
         const closingPreviousRuntime = this.closeRuntimeResources();
@@ -1633,6 +1653,7 @@ export class Nip46Runtime {
     }
 
     async disconnect(): Promise<void> {
+        this.lastChange = ++this.changesStarted;
         this.operationPromise = null;
         this.sessionEpoch += 1;
         this.setCurrentSession(null);
@@ -1783,12 +1804,13 @@ export class Nip46Runtime {
             return written;
         }
 
-        return new Promise((resolve) => {
+        this.saving = new Promise((resolve) => {
             const timer = setTimeout(resolve, NIP46_SESSION_SAVE_WAIT_MS);
             void written.then(() => {
                 clearTimeout(timer);
                 resolve();
             });
         });
+        return this.saving;
     }
 }

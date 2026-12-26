@@ -90,6 +90,17 @@ describe("NIP-46 sessions over relays", () => {
             await expect(login).resolves.toBe(user);
         });
 
+        it("ends with the refusal of a later request when nothing better comes", async () => {
+            let count = 0;
+            const signer = createSigner({ get_public_key: () => (++count === 1 ? null : { error: "no permission" }) });
+            const ended = vi.fn();
+            void service.connect(signer.bunkerUrl(RELAY)).catch(ended);
+            await vi.advanceTimersByTimeAsync(39_900);
+            expect(ended).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(200);
+            expect(String(ended.mock.calls[0][0])).toContain("no permission");
+        });
+
         it("gives up after 40 seconds", async () => {
             const login = service.connect(createSigner({ get_public_key: null }).bunkerUrl(RELAY));
             const ended = vi.fn();
@@ -148,6 +159,91 @@ describe("NIP-46 sessions over relays", () => {
         });
     });
 
+    it("hears no auth_url for a request that has ended", async () => {
+        const late = createDeferred<{ result: string; error: string }>();
+        await login(createSigner({ nip44_encrypt: late.promise }));
+        const signer = service.getSigner()!;
+        const ended = vi.fn();
+        void signer.nip44.encrypt(PEER, "x").catch(ended);
+        signer.limitPendingRequests(1_000);
+        await vi.advanceTimersByTimeAsync(1_100);
+        expect(ended).toHaveBeenCalledOnce();
+        logger.debug.mockClear();
+
+        late.resolve({ result: "auth_url", error: AUTH_URL });
+        await flush();
+        expect(logger.debug).not.toHaveBeenCalledWith("[NIP-46] request waits for an approval on a web page");
+    });
+
+    describe("a new login of an account that is saved already", () => {
+        it("leaves what is saved alone until it is saved itself, also when its signer names other relays", async () => {
+            const first = createSigner();
+            await login(first);
+            const before = storage.getItem(TEST_STORAGE_KEYS.nip46Session(user));
+
+            const second = createSigner({ switch_relays: JSON.stringify([FINAL_RELAY]) });
+            await service.connect(second.bunkerUrl(RELAY));
+            await vi.waitFor(() => expect(countOf("get_public_key@final")).toBe(1));
+            await flush();
+            await service.ensureConnection();
+            expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(user))).toBe(before);
+
+            await service.saveSession(storage, user);
+            expect(JSON.parse(storage.getItem(TEST_STORAGE_KEYS.nip46Session(user))!)).toMatchObject({
+                remoteSignerPubkey: second.pubkey, relays: [FINAL_RELAY],
+            });
+        });
+    });
+
+    it("saves nothing under another account than the connected one, now or later", async () => {
+        const relays = createDeferred<string>();
+        const other = getPublicKey(generateSecretKey());
+        await service.connect(createSigner({ switch_relays: relays.promise }).bunkerUrl(RELAY));
+        await service.saveSession(storage, other);
+        relays.resolve(JSON.stringify([FINAL_RELAY]));
+        await vi.waitFor(() => expect(countOf("get_public_key@final")).toBe(1));
+        await flush();
+        expect(storage.length).toBe(0);
+    });
+
+    describe("reconnect", () => {
+        it.each<[string, () => Promise<unknown>]>([
+            ["disconnect", () => service.disconnect()],
+            ["login", async () => {
+                user = getPublicKey(generateSecretKey());
+                await service.connect(createSigner().bunkerUrl(RELAY));
+            }],
+        ])("does not undo a %s made while it runs", async (_name, change) => {
+            const live = createDeferred<string>();
+            const session = save(createSigner({ get_public_key: live.promise }));
+            const reconnecting = service.reconnect(session);
+            void reconnecting.catch(() => {});
+            await vi.waitFor(() => expect(countOf("get_public_key@relay")).toBe(1));
+            await change();
+            const [connected, pools] = [service.getUserPubkey(), openPools().length];
+
+            live.resolve(session.userPubkey);
+            await expect(reconnecting).rejects.toMatchObject({ code: "cancelled" });
+            expect(service.getUserPubkey()).toBe(connected);
+            expect(openPools()).toHaveLength(pools - 1);
+        });
+
+        it("goes on when what was started before it is done meanwhile", async () => {
+            const live = createDeferred<string>();
+            const first = service.reconnect(save(createSigner({ get_public_key: live.promise })));
+            const firstUser = user;
+            user = getPublicKey(generateSecretKey());
+            const secondLive = createDeferred<string>();
+            const second = service.reconnect(save(createSigner({ get_public_key: secondLive.promise })));
+            live.resolve(firstUser);
+            await expect(first).resolves.toBe(firstUser);
+            secondLive.resolve(user);
+            await expect(second).resolves.toBe(user);
+            expect(service.getUserPubkey()).toBe(user);
+            await vi.waitFor(() => expect(openPools()).toHaveLength(1));
+        });
+    });
+
     describe("the relays of the remote signer", () => {
         const move = { switch_relays: JSON.stringify([FINAL_RELAY]) };
 
@@ -180,6 +276,20 @@ describe("NIP-46 sessions over relays", () => {
             await flush();
             await expect(encrypted).resolves.toBe("sealed");
             await vi.waitFor(() => expect(openPools()).toHaveLength(1));
+        });
+
+        it("closes the old connection in the end, with a request that is never answered", async () => {
+            const relays = createDeferred<string>();
+            await login(createSigner({ switch_relays: relays.promise, nip44_encrypt: null }));
+            const ended = vi.fn();
+            void service.getSigner()!.nip44.encrypt(PEER, "x").catch(ended);
+            relays.resolve(JSON.stringify([FINAL_RELAY]));
+            await vi.waitFor(() => expect(savedRelays()).toEqual([FINAL_RELAY]));
+            await vi.advanceTimersByTimeAsync(599_000);
+            expect(ended).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(2_000);
+            expect(ended).toHaveBeenCalledWith(expect.objectContaining({ code: "signer_closed" }));
+            expect(openPools()).toHaveLength(1);
         });
 
         it.each<[string, Record<string, Answer | (() => Answer)>]>([
@@ -270,6 +380,19 @@ describe("NIP-46 sessions over relays", () => {
             process.off("unhandledRejection", unhandled);
             expect(unhandled).not.toHaveBeenCalled();
             expect(openPools()).toHaveLength(0);
+        });
+
+        it("does not seal a client key that it removes", async () => {
+            const seal = vi.fn();
+            service = new Nip46Service({
+                clientMetadata: { name: "Test" }, storageKeys: TEST_STORAGE_KEYS, logger,
+                clientKeyProtection: { seal, unseal: vi.fn() },
+            });
+            save(createSigner({ logout: "ack" }));
+            service.logoutSavedSession(storage, user);
+            await vi.waitFor(() => expect(countOf("logout@relay")).toBe(1));
+            expect(seal).not.toHaveBeenCalled();
+            expect(storage.getItem(TEST_STORAGE_KEYS.nip46Session(user))).toBeNull();
         });
 
         it("does nothing without a saved session, nor for one that is cleared for another reason", async () => {

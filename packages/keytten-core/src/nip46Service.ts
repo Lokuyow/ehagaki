@@ -3,7 +3,7 @@ import { NIP46_NOSTRCONNECT_TIMEOUT_MS } from './nip46/constants';
 import type { Nip46ClientMetadata } from './nip46/identity';
 import type { Nip46LoginOptions, Nip46Runtime } from './nip46/nip46Runtime';
 import type { Nip46SignerAdapter } from './nip46/signerAdapter';
-import { clearNip46Session, loadNip46Session } from './nip46/sessionStorage';
+import { clearNip46Session, loadNip46Session, readNip46Session } from './nip46/sessionStorage';
 import type { Nip46PendingNostrConnectSession, Nip46ServiceOptions, Nip46SessionData } from './nip46/types';
 import type { Nip46ClientKeyProtection } from './nip46/clientKeyProtection';
 import type { LoginLogger } from './logger';
@@ -194,8 +194,9 @@ export class Nip46Service {
      * account than `pubkeyHex` is not written.
      */
     saveSession(storage: Storage, pubkeyHex?: string): Promise<void> {
+        if (this.runtime) return this.runtime.saveSession(storage, pubkeyHex);
         this.bindSessionPersistence(storage, pubkeyHex);
-        return this.runtime?.saveSession(storage, pubkeyHex) ?? Promise.resolve();
+        return Promise.resolve();
     }
 
     /** How saved sessions seal the client key; pass it to {@link Nip46Service.loadSession}. */
@@ -231,14 +232,14 @@ export class Nip46Service {
      * the user did not log out.
      */
     logoutSavedSession(storage: Storage, pubkeyHex: string): void {
-        // Reads the storage before it returns.
-        const saved = this.loadSavedSession(storage, pubkeyHex);
-        this.clearSavedSession(storage, pubkeyHex);
-        void saved.then(async (session) => {
+        // Reads the storage before it returns, and leaves it as it is.
+        const { storageKeys, clientKeyProtection, logger } = this.options;
+        void readNip46Session(storage, storageKeys, pubkeyHex, clientKeyProtection, logger).then(async (session) => {
             if (session?.userPubkey === pubkeyHex) await (await this.getOrCreateRuntime()).sendLogout(session);
         }).catch(() => {
-            this.options.logger?.debug('[NIP-46] logout not sent');
+            logger?.debug('[NIP-46] logout not sent');
         });
+        this.clearSavedSession(storage, pubkeyHex);
     }
 
     /** The keys this service saves sessions under. */
