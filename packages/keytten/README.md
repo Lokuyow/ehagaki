@@ -374,7 +374,6 @@ If your site also lists `keytten-core` as a direct dependency, npm stops when th
 
 - Signer apps on iPhone.
 - A real signer app that wants an approval on a web page (`auth_url`).
-- Whether the real relays take a new account.
 - Names and pictures read from the real relays by keytten itself, without `getProfile`.
 - Making a new account on iPhone.
 - Whether the keyboard covers the fields on iPhone.
