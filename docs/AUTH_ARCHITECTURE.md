@@ -85,6 +85,7 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 | --- | --- |
 | `permissions.ts` | 権限を渡さないときに求める権限（`NIP46_DEFAULT_PERMISSIONS`）、渡された権限の確認（`readNip46Permissions`）、権限がないという応答の判定 |
 | `identity.ts` | `get_public_key` によるユーザー公開鍵の確認、保存済みセッションの `connect` による再確認、クライアントのメタデータの型（`Nip46ClientMetadata`）。`BunkerSigner` は、どの接続でもここの `createBunkerSigner` で作る。nostr-tools は 2.25.3 から、既定では 30 秒で要求をあきらめる。署名の承認には短いので、この上限を外す。`bunker://` のログインでは、`connect` のあとの `get_public_key` を 40 秒まで聞き直す（URL の合い言葉は 1 回しか使えないことがあるので、`connect` は送り直さない） |
+| `nostrConnectLogin.ts` | nostrconnect のログイン 1 回分（`startNostrConnectLogin`）。URI を出して待ち、合い言葉を返した署名アプリの公開鍵を読み、リレーを取り決めて確かめ直すところまで。途中で開いた接続は、どこでやめても閉じる。使い始めるのは `Nip46Runtime` |
 | `requestWatch.ts` | どの要求が `auth_url`（署名アプリのページでの承認）を返されたかを見分ける。nostr-tools は要求を示さずに知らせるため、やりとりをここでも読む |
 | `relayUrls.ts` | セッションで使えるリレー URL の判定と正規化、ローカル（loopback）リレーに届かないときのヒント |
 | `relayTransport.ts` | リレープールへの接続と、`switch_relays` による最終リレーの取り決め。nostrconnect はログインの中で、`bunker://` のログインと復元は、終わったあとに裏で 1 回だけ聞く（失敗しても今のリレーのまま） |
