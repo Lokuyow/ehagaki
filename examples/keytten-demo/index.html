@@ -3,31 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>keytten button look</title>
+  <title>keytten デモ</title>
   <style>
-    body { margin: 0; font-family: sans-serif; line-height: 1.5; }
-    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-bottom: 1px solid #ccc; }
-    header b { flex: none; }
-    p { margin: 4px 16px 14px; font-size: 13px; color: #555; }
-    .dark { background: #15191a; color: #fff; }
-    .narrow { width: 220px; }
-    #round-small { --keytten-button-size: 32px; }
-    #square { --keytten-button-radius: 0; }
-    #soft { --keytten-button-size: 36px; --keytten-button-radius: 8px; }
-    #name-soft { --keytten-button-size: 36px; --keytten-button-radius: 8px; }
-    :root { --keytten-button-offset-y: 40px; }
+    body { max-width: 40rem; margin: 0 auto; padding: 1rem; font-family: serif; line-height: 1.6; }
+    #status, #event { overflow-wrap: anywhere; }
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
-  <header><b>My Client</b><span id="round"></span></header><p>target（何も変えない）</p>
-  <header><b>My Client</b><span id="round-small"></span></header><p>32px</p>
-  <header><b>My Client</b><span id="square"></span></header><p>角の丸み 0</p>
-  <header><b>My Client</b><span id="soft"></span></header><p>36px、角の丸み 8px</p>
-  <header><b>My Client</b><span id="name"></span></header><p>showName</p>
-  <header><b>My Client</b><span id="name-soft"></span></header><p>showName、36px、角の丸み 8px</p>
-  <header class="narrow"><b>My Client</b><span id="long" style="min-width:0"></span></header><p>狭い所の長い名前</p>
-  <header class="dark"><b>My Client</b><span id="dark"></span></header><p>theme: dark、名前なし</p>
-  <p>文の中 <span id="inline"></span> にも置ける</p>
+  <h1>keytten デモ</h1>
+  <p id="status">確認しています…</p>
+  <p>
+    <button id="open" type="button">ログイン</button>
+    <button id="account" type="button">アカウント</button>
+    <button id="sign" type="button" hidden>テストの署名をする</button>
+    <button id="encrypt" type="button" hidden>テストの文を暗号化する</button>
+    <button id="logout" type="button" hidden>ログアウト</button>
+  </p>
+  <p id="result" role="status"></p>
+  <p id="event"></p>
   <script type="module" src="./src/main.ts"></script>
 </body>
 </html>
