@@ -70,19 +70,20 @@ describe("chooseRelays", () => {
 
 describe("publishAccount", () => {
     it("publishes the name and the relays, and nothing else, to them and to the collectors", async () => {
-        const profile = await publish("Kitten");
+        // Without the mark that nostr-tools leaves on what it signed.
+        const profile = JSON.parse(JSON.stringify(await publish("Kitten"))) as Event;
         const [first] = COLLECTORS;
         const list = took(first!, 10002);
         expect(profile).toEqual(took(first!, 0));
-        expect(JSON.parse(profile!.content)).toEqual({ name: "Kitten" });
-        expect(profile!.tags).toEqual([]);
+        expect(JSON.parse(profile.content)).toEqual({ name: "Kitten" });
+        expect(profile.tags).toEqual([]);
         expect(list!.content).toBe("");
         expect(relaysOf(list)).toHaveLength(4);
         for (const url of [...COLLECTORS, ...relaysOf(list)!]) {
             expect(took(url!, 0)).toEqual(profile);
             expect(took(url!, 10002)).toEqual(list);
         }
-        for (const event of [profile!, list!]) expect(verifyEvent(event)).toBe(true);
+        for (const event of [profile, list!]) expect(verifyEvent(event)).toBe(true);
         expect(FakeRelay.all).toHaveLength(6);
         expect(sign).toHaveBeenCalledTimes(2);
     });
