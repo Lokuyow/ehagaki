@@ -4,7 +4,6 @@
     import { onMount } from "svelte";
     import type { KeyttenLocale, Messages } from "../i18n";
     import DialogShell from "./DialogShell.svelte";
-    import { focusFirst } from "./focusFirst";
     import Icon from "./Icon.svelte";
 
     interface Props {
@@ -39,8 +38,9 @@
 
 <DialogShell open {locale} {onCancel}>
     <header>
-        <!-- Focused first, so that a second Enter opens nothing. -->
-        <h1 id="title" tabindex="-1" {@attach focusFirst}>{messages.approvalTitle}</h1>
+        <!-- Where the focus starts, so that a second Enter opens nothing. -->
+        <!-- svelte-ignore a11y_autofocus -->
+        <h1 id="title" tabindex="-1" autofocus>{messages.approvalTitle}</h1>
         <button class="icon-button" type="button" aria-label={messages.close} onclick={onCancel}>
             <Icon name="close" />
         </button>
