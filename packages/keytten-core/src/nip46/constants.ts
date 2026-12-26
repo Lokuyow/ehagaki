@@ -13,6 +13,8 @@ export const NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS = 1000;
 export const NIP46_INITIAL_RELAY_COLLECTION_WINDOW_MS = 1500;
 /** How long a request that got an `auth_url` still waits for its answer. */
 export const NIP46_AUTH_URL_WAIT_MS = 60_000;
+/** The same when the client shows the page to the user (`onApprovalNeeded`), also during a login. */
+export const NIP46_APPROVAL_WAIT_MS = 5 * 60_000;
 /**
  * How long a connection that was replaced while it was good may wait for the
  * answers to its open requests. The user may still be approving them.

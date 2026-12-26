@@ -11,8 +11,10 @@ type SignerPool = Pick<Nip46RelayPool, 'subscribe' | 'publish'>;
 
 export class Nip46RequestWatch {
     private conversationKey: Uint8Array | null = null;
-    /** What to call for each open request, by its id. */
-    private readonly requests = new Map<string, () => void>();
+    /** What to call for each open request, by its id, with what the signer sent as the address. */
+    private readonly requests = new Map<string, (url: unknown) => void>();
+    /** The requests that got an `auth_url` already. */
+    private readonly challenged = new Set<unknown>();
     /** Takes the id of the request that is being sent. */
     private onSend: ((id: string) => void) | null = null;
 
@@ -22,24 +24,30 @@ export class Nip46RequestWatch {
     ) { }
 
     /** Null for a message that cannot be read, which nostr-tools skips as well. */
-    private read(content: string): { id?: unknown; result?: unknown } | null {
+    private read(content: string): { id?: unknown; result?: unknown; error?: unknown } | null {
         try {
             this.conversationKey ??= nip44.getConversationKey(this.clientSecretKey, this.remoteSignerPubkey);
-            return JSON.parse(nip44.decrypt(content, this.conversationKey)) as { id?: unknown; result?: unknown } | null;
+            return JSON.parse(nip44.decrypt(content, this.conversationKey));
         } catch {
             return null;
         }
     }
 
-    /** The pool to give to nostr-tools' signer. Everything passes through unchanged. */
+    /**
+     * The pool to give to nostr-tools' signer. Everything passes through
+     * unchanged, except an `auth_url` that is sent again for the same request:
+     * nostr-tools would take that for a failure, with the address as its text.
+     */
     wrap(pool: Nip46RelayPool): SignerPool {
         return {
             subscribe: (relays, filter, params) => pool.subscribe(relays, filter, {
                 ...params,
                 onevent: (event) => {
-                    if (this.requests.size > 0) {
-                        const answer = this.read(event.content);
-                        if (answer?.result === 'auth_url' && typeof answer.id === 'string') this.requests.get(answer.id)?.();
+                    const answer = this.read(event.content);
+                    if (answer?.result === 'auth_url') {
+                        if (this.challenged.has(answer.id)) return;
+                        this.challenged.add(answer.id);
+                        if (typeof answer.id === 'string') this.requests.get(answer.id)?.(answer.error);
                     }
                     return params.onevent?.(event);
                 },
@@ -59,7 +67,7 @@ export class Nip46RequestWatch {
      * `auth_url`. Call `stop` when nobody waits for the answer any more, since
      * nostr-tools does not settle a request that is never answered.
      */
-    track<T>(request: () => Promise<T>, onAuthUrl: () => void): { answer: Promise<T>; stop: () => void } {
+    track<T>(request: () => Promise<T>, onAuthUrl: (url: unknown) => void): { answer: Promise<T>; stop: () => void } {
         let sent: string | null = null;
         // nostr-tools sends the message before it first waits for anything.
         this.onSend = (id) => {

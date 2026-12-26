@@ -23,6 +23,7 @@ import { createKeyttenNames } from "./names";
 import { createKeyttenNosskey, isNosskeySupported } from "./nosskey";
 import { loadProfile, type GetKeyttenProfile, type KeyttenProfile } from "./profile";
 import { createRelayProfiles, DEFAULT_PROFILE_RELAYS, readProfileRelays, RECENT_MS } from "./relayProfiles";
+import { createSignerApprovals } from "./signerApproval";
 import type { ButtonAccount, DialogHandle, LockedAccount } from "./ui/dialogTypes";
 import type { AccountHandle } from "./ui/mountAccount";
 import type { AccountButtonHandle } from "./ui/mountAccountButton";
@@ -220,11 +221,13 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     const multipleAccounts = options.multipleAccounts ?? true;
 
     const nosskey = methods.includes("nosskey") ? createKeyttenNosskey({ messages, locale, theme, logger }) : null;
-    const nip46 = methods.includes("nip46")
+    const signerApprovals = methods.includes("nip46") ? createSignerApprovals({ messages, locale, theme, logger }) : null;
+    const nip46 = signerApprovals
         ? new Nip46Service({
             clientMetadata: { name: appName, url: location.origin },
             // Every login reads the public key, so a client cannot leave it out.
             permissions: ["get_public_key", ...options.permissions ?? []],
+            onApprovalNeeded: signerApprovals.ask,
             // A saved session keeps the client key sealed with a key that stays in this browser.
             clientKeyProtection: createBrowserClientKeyProtection(names.nip46ClientKeyProtection),
             storageKeys: names.storageKeys,
@@ -718,6 +721,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             button?.destroy();
             windowNostr?.uninstall();
             nosskey?.destroy();
+            signerApprovals?.destroy();
             // Closes the connection to the signer; the saved session stays.
             void nip46?.disconnect();
         },

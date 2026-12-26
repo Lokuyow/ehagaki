@@ -14,7 +14,7 @@ describe("NIP-46 login", () => {
         const client = createClient(storage, { nip46: nip46.service });
 
         await expect(client.loginWithBunker(`  ${BUNKER}  `)).resolves.toEqual({ ok: true, pubkey: user.pubkey });
-        expect(nip46.calls.connect).toHaveBeenCalledWith(BUNKER, undefined, { claim: expect.any(Function) });
+        expect(nip46.calls.connect).toHaveBeenCalledWith(BUNKER, undefined, { claim: expect.any(Function), signal: expect.any(AbortSignal) });
         expect(client.session.value).toMatchObject({ type: "nip46", pubkey: user.pubkey });
         expect(verifyEvent(await signNote(client))).toBe(true);
         expect(nip46.signer.signEvent).toHaveBeenCalledOnce();

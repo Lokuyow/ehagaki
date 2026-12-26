@@ -261,7 +261,8 @@ It is called for each account shown, each time a screen opens, and when the butt
 
 - A remote signer connects with a QR code, or with a link that opens a signer app on the same device. A `bunker://` URL works too. The secret of the connection is saved encrypted, with a key that stays in this browser. Where that is not possible, as on a plain `http` site or when the browser's storage for it (IndexedDB) does not work, it is saved unencrypted.
 - A phone cuts the page's connections while the signer app on it is open. keytten connects again when the page is back, and picks up the approval if a relay kept it. If none did, the user approves once more: the same link still works for a login, and a signature fails within two minutes of the return, so that your page can ask again.
-- When the signer app wants an approval on a web page, keytten does not open that page. A login fails. A signature or an encryption waits 60 seconds for an approval in the signer app, and then fails.
+- When the signer app wants an approval on a web page (`auth_url`), as signers that run on the web do, keytten shows that page's domain and a button to open it, from 0.4.0. It never opens the page by itself. Once the user approves there, the login, signature or encryption goes on. It fails after 5 minutes, or when the user gives up. Only `https:` pages are offered. Up to 0.3.1 the page cannot be opened, and the request fails.
+- This is not offered while a saved login is checked in the background after a reload. If that check needs an approval, signatures fail, and the user has to log in again.
 - Logging a remote signer's account out removes the saved connection and then tells the signer app. That may not arrive, so the app can still list the connection.
 - Chrome (147 and later) may ask whether the page can access other apps and services on this device. It asks when the signer app, or a `bunker://` URL, names a relay that runs on the device itself, such as `ws://127.0.0.1:4869`, and keytten connects to it. keytten does not look for other apps. If the user allows it, that relay is used too. If the user blocks it, logging in and signing still work over the signer's other relays. If the signer names only relays on the device, blocking makes the login fail, and so can an answer that takes more than about five seconds; after allowing it, the user can log in again.
 - Nosskey shows its confirmation from nosskey.app for the login and for each signature, encryption and decryption. keytten puts it in the page, so there is nothing for you to prepare.
@@ -321,6 +322,7 @@ If your site also lists `keytten-core` as a direct dependency, npm stops when th
 ## Not tested yet
 
 - Signer apps on iPhone.
+- A real signer app that wants an approval on a web page (`auth_url`).
 - Making a new account on iPhone.
 - Whether the keyboard covers the fields on iPhone.
 - Autofill from password managers other than Bitwarden. Some do not support fields inside a Shadow DOM.

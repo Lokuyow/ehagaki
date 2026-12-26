@@ -4,6 +4,7 @@ import { kinds, nip44 } from 'nostr-tools';
 import { type BunkerSigner, createNostrConnectURI } from 'nostr-tools/nip46';
 import { bytesToHex } from 'nostr-tools/utils';
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure';
+import type { ApprovalOptions } from './approval';
 import {
     NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS,
     NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS,
@@ -41,6 +42,8 @@ export interface NostrConnectLoginOptions {
     logger: LoginLogger;
     clientMetadata: Nip46ClientMetadata;
     permissions: readonly string[];
+    /** Shows the user a page to approve on. */
+    approvals?: ApprovalOptions;
     /** See `Nip46LoginOptions`. */
     claim?: (userPubkey: string) => boolean;
     /** Puts the verified connection in use, at once; the promise is for closing the one before. */
@@ -119,6 +122,8 @@ class NostrConnectLogin {
     /** Everything opened to ask the remote signer that is not closed yet. */
     private readonly signers = new Set<BunkerSigner>();
     private stopRetryDelay: (() => void) | null = null;
+    /** Takes back a page that the user should approve on. */
+    private readonly ended = new AbortController();
 
     constructor(private readonly options: NostrConnectLoginOptions) {
         this.logger = options.logger;
@@ -176,6 +181,7 @@ class NostrConnectLogin {
         this.negotiatedPool?.destroy();
         this.negotiatedPool = null;
         this.stopRetryDelay?.();
+        this.ended.abort();
         for (const signer of [...this.signers]) {
             await this.closeSigner(signer);
         }
@@ -287,6 +293,8 @@ class NostrConnectLogin {
             this.handshakeSubscription = null;
 
             const verified = await this.verify(event.pubkey);
+            // A cancel can come between the last check in there and here.
+            this.ensureActive();
             if (this.options.claim && !this.options.claim(verified.userPubkey)) {
                 throw createCancellationError();
             }
@@ -319,7 +327,7 @@ class NostrConnectLogin {
             clientSecretKeyHex,
             userPubkey,
             bunkerSigner: signer,
-            signerAdapter: createNip46SignerAdapter(signer, userPubkey, this.logger),
+            signerAdapter: createNip46SignerAdapter(signer, userPubkey, this.logger, this.options.approvals),
         }, { clientSecretKeyHex, remoteSignerPubkey, relays, userPubkey, relayResolution });
         this.signers.delete(signer);
     }
@@ -367,6 +375,7 @@ class NostrConnectLogin {
             relays,
             this.sharedSecret,
             pool,
+            this.options.approvals && { ...this.options.approvals, signal: this.ended.signal },
         );
         this.signers.add(opened.signer);
         return opened;

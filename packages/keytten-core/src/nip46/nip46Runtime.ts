@@ -3,6 +3,7 @@ import { createNip46RelayConnectionFailure, Nip46Error, NIP46_ERROR_MESSAGES } f
 import { type BunkerSigner, parseBunkerInput } from 'nostr-tools/nip46';
 import { bytesToHex, hexToBytes } from 'nostr-tools/utils';
 import { generateSecretKey } from 'nostr-tools/pure';
+import type { ApprovalOptions } from './approval';
 import {
     NIP46_HANDED_OVER_TIMEOUT_MS,
     NIP46_LOGOUT_TIMEOUT_MS,
@@ -23,6 +24,7 @@ import {
     NIP46_LIVE_IDENTITY_INVALID_MESSAGE,
     NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE,
     type Nip46ClientMetadata,
+    askRemoteSigner,
     createBunkerSigner,
     createNip46SignerAdapter,
     isValidNip46UserPubkey,
@@ -87,6 +89,12 @@ export interface Nip46LoginOptions {
      * leaves the other as it is and fails with `cancelled`.
      */
     claim?: (userPubkey: string) => boolean;
+    /**
+     * For `connect`: aborted when the login is not wanted any more. It then
+     * stops waiting for an approval on a web page (`onApprovalNeeded`). The
+     * other two do so by themselves.
+     */
+    signal?: AbortSignal;
 }
 
 type Nip46SessionIdentity = Pick<
@@ -103,6 +111,7 @@ export class Nip46Runtime {
     private readonly clientKeyProtection: Nip46ClientKeyProtection | undefined;
     private readonly storageKeys: LoginStorageKeys;
     private readonly logger: LoginLogger;
+    private readonly approvals: ApprovalOptions | undefined;
     /** What the remote signer is asked for, as a list and as `connect`'s comma-separated parameter. */
     private readonly permissions: readonly string[];
     private readonly perms: string;
@@ -140,6 +149,7 @@ export class Nip46Runtime {
         this.clientKeyProtection = options.clientKeyProtection;
         this.storageKeys = options.storageKeys;
         this.logger = options.logger ?? globalThis.console;
+        this.approvals = options.onApprovalNeeded && { onApprovalNeeded: options.onApprovalNeeded, logger: this.logger };
         this.transport = { logger: this.logger, pools: new Set() };
         this.permissions = readNip46Permissions(options.permissions);
         this.perms = this.permissions.join(',');
@@ -425,7 +435,7 @@ export class Nip46Runtime {
             throw new Nip46Error('identity_mismatch', NIP46_LIVE_IDENTITY_MISMATCH_MESSAGE);
         }
 
-        const signerAdapter = createNip46SignerAdapter(bunkerSigner, userPubkey, this.logger);
+        const signerAdapter = createNip46SignerAdapter(bunkerSigner, userPubkey, this.logger, this.approvals);
         return { pool, clientSecretKeyHex, userPubkey, bunkerSigner, signerAdapter, relays };
     }
 
@@ -561,7 +571,7 @@ export class Nip46Runtime {
             // A reconnect under way decides by itself, and would be dropped by this.
             if (userPubkey !== session.userPubkey || epoch !== this.sessionEpoch || this.operationPromise) return;
 
-            const signerAdapter = createNip46SignerAdapter(bunkerSigner, userPubkey, this.logger);
+            const signerAdapter = createNip46SignerAdapter(bunkerSigner, userPubkey, this.logger, this.approvals);
             const nextSession: Nip46SessionData = {
                 ...session,
                 relays: finalRelays,
@@ -650,7 +660,7 @@ export class Nip46Runtime {
     async connect(
         bunkerUrl: string,
         timeoutMs: number = 30000,
-        { claim }: Nip46LoginOptions = {},
+        { claim, signal }: Nip46LoginOptions = {},
     ): Promise<string> {
         this.logger.debug('[NIP-46] bunker connect parsing', {
             stage: 'start',
@@ -686,7 +696,12 @@ export class Nip46Runtime {
             };
             const clientSecretKey = generateSecretKey();
             const clientSecretKeyHex = bytesToHex(clientSecretKey);
-            const { signer: bunkerSigner, authChallenge } = createBunkerSigner(clientSecretKey, bunkerPointer, pool);
+            const { signer: bunkerSigner, authChallenge } = createBunkerSigner(
+                clientSecretKey,
+                bunkerPointer,
+                pool,
+                this.approvals && { ...this.approvals, signal },
+            );
             candidate.signer = bunkerSigner;
 
             const originalSecret = bunkerPointer.secret || '';
@@ -712,13 +727,12 @@ export class Nip46Runtime {
             for (const params of connectParamCandidates) {
                 let connectSucceeded = false;
                 try {
-                    await withTimeout(
-                        Promise.race([
-                            bunkerSigner.sendRequest('connect', params),
-                            authChallenge.promise,
-                        ]),
+                    await askRemoteSigner(
+                        bunkerSigner,
+                        authChallenge,
                         timeoutMs,
                         NIP46_ERROR_MESSAGES.bunkerNoResponse,
+                        (send) => send(() => bunkerSigner.sendRequest('connect', params)),
                     );
                     connectSucceeded = true;
 
@@ -736,18 +750,17 @@ export class Nip46Runtime {
                             isNoPermissionError(error)
                             && (this.permissions.includes('sign_event:1') || this.permissions.includes('sign_event'))
                         ) {
-                            const signedProbe = await withTimeout(
-                                Promise.race([
-                                    bunkerSigner.signEvent({
-                                        kind: 1,
-                                        content: '',
-                                        tags: [],
-                                        created_at: Math.floor(Date.now() / 1000),
-                                    }),
-                                    authChallenge.promise,
-                                ]),
+                            const signedProbe = await askRemoteSigner(
+                                bunkerSigner,
+                                authChallenge,
                                 timeoutMs,
                                 NIP46_ERROR_MESSAGES.signEventFallbackTimeout,
+                                (send) => send(() => bunkerSigner.signEvent({
+                                    kind: 1,
+                                    content: '',
+                                    tags: [],
+                                    created_at: Math.floor(Date.now() / 1000),
+                                })),
                             ) as { pubkey?: unknown };
 
                             if (!isValidNip46UserPubkey(signedProbe.pubkey)) {
@@ -766,7 +779,11 @@ export class Nip46Runtime {
                     connectError = error;
                     // A signer that does not answer will not answer another
                     // parameter form either; each would cost a full timeout.
-                    if (connectSucceeded || (error instanceof Nip46Error && error.code === 'timeout')) {
+                    // One that wants an approval has understood this form.
+                    if (
+                        connectSucceeded
+                        || (error instanceof Nip46Error && (error.code === 'timeout' || error.code === 'auth_challenge'))
+                    ) {
                         break;
                     }
                 }
@@ -780,6 +797,7 @@ export class Nip46Runtime {
                 bunkerSigner,
                 resolvedUserPubkey,
                 this.logger,
+                this.approvals,
             );
             if (claim && !claim(resolvedUserPubkey)) {
                 throw new Nip46Error('cancelled', NIP46_ERROR_MESSAGES.nostrConnectCancelled);
@@ -826,6 +844,7 @@ export class Nip46Runtime {
             logger: this.logger,
             clientMetadata: this.clientMetadata,
             permissions: this.permissions,
+            approvals: this.approvals,
             claim,
             adopt: (connection, session) => {
                 const closingPreviousRuntime = this.replaceRuntime(connection, session, change, true);

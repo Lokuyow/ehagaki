@@ -1,7 +1,7 @@
 import { generateSecretKey, getPublicKey } from "nostr-tools";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { Nip46Service } from "keytten-core/nip46Service";
-import type { Nip46SessionData } from "keytten-core/nip46/types";
+import type { Nip46Approval, Nip46SessionData } from "keytten-core/nip46/types";
 import { createRemoteSigner, openPools, resetRelays, type Answer } from "./fakeSimplePool";
 import { createDeferred, MockStorage, TEST_STORAGE_KEYS } from "./support";
 
@@ -148,14 +148,177 @@ describe("NIP-46 sessions over relays", () => {
             expect(logged).not.toContain("signer.example");
         });
 
-        it("still takes the answer when the user approves in time", async () => {
+        it.each([1, 3])("still takes the answer when the user approves in time, after %d auth_url", async (count) => {
             const approved = createDeferred<string>();
-            await login(createSigner({ nip44_encrypt: [{ result: "auth_url", error: AUTH_URL }, approved.promise] }));
+            const challenges = Array.from({ length: count }, () => ({ result: "auth_url", error: AUTH_URL }));
+            await login(createSigner({ nip44_encrypt: [...challenges, approved.promise] }));
             const encrypted = service.getSigner()!.nip44.encrypt(PEER, "x");
             await vi.advanceTimersByTimeAsync(50_000);
             approved.resolve("sealed");
             await flush();
             await expect(encrypted).resolves.toBe("sealed");
+        });
+    });
+
+    describe("an approval on a web page", () => {
+        let approvals: Nip46Approval[];
+        let onApprovalNeeded: Mock<(approval: Nip46Approval) => void>;
+        const approve = (url: unknown = AUTH_URL): Answer => ({ result: "auth_url", error: url as string });
+        const event = { kind: 1, content: "", tags: [] };
+
+        beforeEach(() => {
+            approvals = [];
+            onApprovalNeeded = vi.fn((approval) => { approvals.push(approval); });
+            service = new Nip46Service({
+                clientMetadata: { name: "Test" }, storageKeys: TEST_STORAGE_KEYS, logger, onApprovalNeeded, permissions: ["sign_event:1"],
+            });
+        });
+
+        afterEach(() => {
+            // Whatever happened, the address is in no log.
+            expect(JSON.stringify([logger.debug, logger.warn, logger.error].map((log) => log.mock.calls))).not.toContain("secret-token");
+        });
+
+        it("lets a bunker:// login go on, past its usual limit", async () => {
+            const approved = createDeferred<string>();
+            const signer = createSigner({ connect: () => [approve(), approved.promise] as Answer });
+            const login = service.connect(signer.bunkerUrl(RELAY));
+            await flush();
+            expect(approvals.map(({ url }) => url)).toEqual([AUTH_URL]);
+
+            await vi.advanceTimersByTimeAsync(4 * 60_000);
+            expect(approvals[0]!.signal.aborted).toBe(false);
+            approved.resolve("ack");
+            await flush();
+            await expect(login).resolves.toBe(user);
+            expect(approvals[0]!.signal.aborted).toBe(true);
+            // Too late to give up.
+            approvals[0]!.cancel();
+            expect(service.getUserPubkey()).toBe(user);
+        });
+
+        it("asks for the public key once while the user approves that", async () => {
+            const approved = createDeferred<string>();
+            const signer = createSigner({ get_public_key: () => [approve(), approve(`${AUTH_URL}&second`), approved.promise] as Answer });
+            const login = service.connect(signer.bunkerUrl(RELAY));
+            await vi.advanceTimersByTimeAsync(60_000);
+            expect(countOf("get_public_key@relay")).toBe(1);
+            // The first page stays.
+            expect(approvals.map(({ url }) => url)).toEqual([AUTH_URL]);
+            approved.resolve(user);
+            await flush();
+            await expect(login).resolves.toBe(user);
+        });
+
+        it("lets a nostrconnect login go on, and takes the page back when that is cancelled", async () => {
+            const approved = createDeferred<string>();
+            const start = async () => {
+                const pending = await service.startNostrConnect([RELAY]);
+                await flush();
+                const uri = new URL(pending.connectionUri);
+                createSigner({ get_public_key: () => [approve(), approved.promise] as Answer })
+                    .send([RELAY], uri.hostname, JSON.stringify({ id: "1", result: uri.searchParams.get("secret") }));
+                await flush();
+                return pending;
+            };
+            const cancelled = await start();
+            await cancelled.cancel();
+            expect(approvals[0]!.signal.aborted).toBe(true);
+            await expect(cancelled.completion).rejects.toMatchObject({ code: "cancelled" });
+
+            const pending = await start();
+            await vi.advanceTimersByTimeAsync(60_000);
+            expect(approvals[1]!.signal.aborted).toBe(false);
+            approved.resolve(user);
+            await flush();
+            await expect(pending.completion).resolves.toBe(user);
+        });
+
+        it.each<[string, () => void]>([
+            ["the user gives up", () => approvals[0]!.cancel()],
+            ["the time is up", () => { vi.advanceTimersByTime(5 * 60_000); }],
+        ])("fails a login when %s, without another connect", async (_, end) => {
+            const login = service.connect(createSigner({ connect: approve() }).bunkerUrl(RELAY));
+            login.catch(() => {});
+            await flush();
+            end();
+            await expect(login).rejects.toMatchObject({ code: "auth_challenge" });
+            expect(countOf("connect@relay")).toBe(1);
+            expect(approvals[0]!.signal.aborted).toBe(true);
+            expect(openPools()).toHaveLength(0);
+        });
+
+        it("takes the page back when the login is not wanted any more", async () => {
+            const attempt = new AbortController();
+            const login = service.connect(createSigner({ connect: approve() }).bunkerUrl(RELAY), undefined, { signal: attempt.signal });
+            login.catch(() => {});
+            await flush();
+            attempt.abort();
+            expect(approvals[0]!.signal.aborted).toBe(true);
+            await expect(login).rejects.toMatchObject({ code: "auth_challenge" });
+        });
+
+        it.each([
+            "http://signer.example/", "http://localhost/", "javascript:alert(1)", "data:text/html,x", "/approve", "", "x", null, 1, {},
+            "https://signer.example@evil.example/", "https://a:b@evil.example/", `https://signer.example/${"a".repeat(5_000)}`,
+        ])("offers no page for %j", async (url) => {
+            const login = service.connect(createSigner({ connect: approve(url) }).bunkerUrl(RELAY));
+            await expect(Promise.all([expect(login).rejects.toMatchObject({ code: "auth_challenge" }), flush()])).resolves.toBeDefined();
+            expect(onApprovalNeeded).not.toHaveBeenCalled();
+        });
+
+        it("fails the login when the page's own code does", async () => {
+            onApprovalNeeded.mockImplementation(({ url }) => { throw new Error(url); });
+            const login = service.connect(createSigner({ connect: approve() }).bunkerUrl(RELAY));
+            await Promise.all([expect(login).rejects.toMatchObject({ code: "auth_challenge" }), flush()]);
+        });
+
+        it("offers it for a signature and an encryption, each on its own", async () => {
+            const approved = createDeferred<string>();
+            await login(createSigner({
+                nip44_encrypt: () => [approve(), approved.promise] as Answer,
+                sign_event: () => approve(`${AUTH_URL}&sign`),
+            }));
+            const session = (await service.getSignerForSession(user))!;
+            const encrypted = session.nip44.encrypt(PEER, "x");
+            const signed = session.signEvent(event);
+            signed.catch(() => {});
+            await vi.advanceTimersByTimeAsync(2 * 60_000);
+            expect(approvals.map(({ url }) => url)).toEqual([AUTH_URL, `${AUTH_URL}&sign`]);
+
+            approvals[1]!.cancel();
+            await expect(signed).rejects.toMatchObject({ code: "auth_challenge" });
+            expect(approvals.map(({ signal }) => signal.aborted)).toEqual([false, true]);
+            approved.resolve("encrypted");
+            await flush();
+            await expect(encrypted).resolves.toBe("encrypted");
+            expect(approvals[0]!.signal.aborted).toBe(true);
+        });
+
+        it("takes it back when the session ends", async () => {
+            await login(createSigner({ nip44_encrypt: approve() }));
+            const encrypted = (await service.getSignerForSession(user))!.nip44.encrypt(PEER, "x");
+            encrypted.catch(() => {});
+            await flush();
+            await service.disconnect();
+            await expect(encrypted).rejects.toMatchObject({ code: "signer_closed" });
+            expect(approvals[0]!.signal.aborted).toBe(true);
+        });
+
+        it("offers nothing for what runs in the background", async () => {
+            const signer = createSigner({ switch_relays: approve(), logout: approve() });
+            await login(signer);
+            await vi.advanceTimersByTimeAsync(10_000);
+            service.logoutSavedSession(storage, user);
+            await vi.advanceTimersByTimeAsync(10_000);
+            await service.disconnect();
+
+            // A check of a saved session has no user who waits for it.
+            const checked = createSigner({ get_public_key: approve() });
+            await service.restoreSessionInBackground(save(checked));
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect(asked).toEqual(expect.arrayContaining(["switch_relays@relay", "logout@relay"]));
+            expect(onApprovalNeeded).not.toHaveBeenCalled();
         });
     });
 

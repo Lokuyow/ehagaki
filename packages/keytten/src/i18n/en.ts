@@ -83,6 +83,11 @@ export const en: Messages = {
     unlockWithPasskey: "Unlock with passkey",
     useAnotherMethod: "Log in another way",
 
+    approvalTitle: "Your signer app needs your approval",
+    approvalNotice: "Your signer app asks you to approve on this site. Before you open it, check that it is the site of the signer app you use",
+    approvalOpen: "Open the approval page",
+    approvalWaiting: "This goes on by itself once you approve",
+
     errorUnknown: "Could not log in. Try again",
     errorNip07: "Could not log in with the extension. Check its account and permission settings",
     errorSwitchNip07: "Another account is chosen in the extension. Switch to this one there, then choose it again",
@@ -106,7 +111,7 @@ export const en: Messages = {
     errorRelayConnection: "Could not connect to a relay. Check your connection and try again",
     errorSigner: "Could not connect to the remote signer. Check your signer app and try again",
     errorSignerNoAnswer: "The remote signer did not answer. Make a new connection in your signer app and try again",
-    errorSignerWebApproval: "The remote signer asks for approval on a web page, which cannot be opened here. Approve it in your signer app first",
+    errorSignerWebApproval: "It was not approved on the remote signer's web page. Try again and open the approval page",
     errorSignerRelay: "Could not communicate on the relay the remote signer chose. Check the relay settings in your signer app",
     errorNosskeyUnavailable: "Needs a browser with passkeys and a secure connection (https)",
     errorNosskeyLoad: "Could not load Nosskey. Check your connection and try again",

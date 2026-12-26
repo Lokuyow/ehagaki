@@ -7,6 +7,7 @@ import { Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
 import type { LoginLogger } from '../logger';
 import { BunkerSigner } from 'nostr-tools/nip46';
 import type { SimplePool } from 'nostr-tools/pool';
+import { type ApprovalOptions, offerApproval } from './approval';
 import { withTimeout, logNip46PhaseDuration } from './logging';
 import {
     NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS,
@@ -38,12 +39,16 @@ export interface Nip46ClientMetadata {
     readonly image?: string;
 }
 
+/** What an `auth_url` does to a connection that is being checked. */
 export type LiveIdentityAuthChallenge = {
+    /** Rejects with the first one, when there is nobody to show the page to. */
     promise: Promise<never>;
     reject: () => void;
+    /** Shows the user the page, so that the login can go on. */
+    approvals?: ApprovalOptions;
 };
 
-export function createLiveIdentityAuthChallenge(): LiveIdentityAuthChallenge {
+export function createLiveIdentityAuthChallenge(approvals?: ApprovalOptions): LiveIdentityAuthChallenge {
     let rejected = false;
     let rejectChallenge: ((reason?: unknown) => void) | null = null;
 
@@ -63,7 +68,62 @@ export function createLiveIdentityAuthChallenge(): LiveIdentityAuthChallenge {
             rejected = true;
             rejectChallenge?.(new Nip46Error('auth_challenge', NIP46_LIVE_IDENTITY_AUTH_CHALLENGE_MESSAGE));
         },
+        approvals,
     };
+}
+
+/** Makes one request of an `askRemoteSigner`. */
+type SendRequest = <R>(request: () => Promise<R>) => Promise<R>;
+
+/**
+ * One step of a login: what `ask` requests, within `timeoutMs`. When the
+ * remote signer wants an approval on a web page for one of these requests,
+ * the user's time to give it takes the place of that limit.
+ */
+export async function askRemoteSigner<T>(
+    signer: BunkerSigner,
+    authChallenge: LiveIdentityAuthChallenge,
+    timeoutMs: number,
+    timeoutMessage: string,
+    ask: (send: SendRequest, isWaitingForApproval: () => boolean) => Promise<T>,
+): Promise<T> {
+    const { approvals } = authChallenge;
+    const requestWatch = requestWatches.get(signer);
+    if (!approvals || !requestWatch) {
+        return await withTimeout(
+            Promise.race([ask((request) => request(), () => false), authChallenge.promise]),
+            timeoutMs,
+            timeoutMessage,
+        );
+    }
+
+    let fail!: (reason: Error) => void;
+    const failed = new Promise<never>((_, reject) => { fail = reject; });
+    const giveUp = (): void => fail(new Nip46Error('auth_challenge', NIP46_LIVE_IDENTITY_AUTH_CHALLENGE_MESSAGE));
+    const timer = setTimeout(() => fail(new Nip46Error('timeout', timeoutMessage)), timeoutMs);
+    let endApproval: (() => void) | null = null;
+    const onAuthUrl = (url: unknown): void => {
+        // The first page stays: another must not take its place while the user reads it.
+        if (endApproval) return;
+        clearTimeout(timer);
+        endApproval = offerApproval(approvals, url, giveUp);
+        if (!endApproval) giveUp();
+    };
+    const stops: (() => void)[] = [];
+    try {
+        return await Promise.race([
+            ask((request) => {
+                const { answer, stop } = requestWatch.track(request, onAuthUrl);
+                stops.push(stop);
+                return answer;
+            }, () => endApproval !== null),
+            failed,
+        ]);
+    } finally {
+        clearTimeout(timer);
+        for (const stop of stops) stop();
+        (endApproval as (() => void) | null)?.();
+    }
 }
 
 export function isValidNip46UserPubkey(value: unknown): value is string {
@@ -75,19 +135,12 @@ export async function readLiveNip46UserPubkey(
     signer: BunkerSigner,
     authChallenge: LiveIdentityAuthChallenge,
     timeoutMs: number = NIP46_LIVE_IDENTITY_TIMEOUT_MS,
-    ask: () => Promise<string> = () => signer.sendRequest('get_public_key', []),
+    ask: Parameters<typeof askRemoteSigner<string>>[4] = (send) => send(() => signer.sendRequest('get_public_key', [])),
 ): Promise<string> {
     const startedAt = Date.now();
     let response: string;
     try {
-        response = await withTimeout(
-            Promise.race([
-                ask(),
-                authChallenge.promise,
-            ]),
-            timeoutMs,
-            NIP46_GET_PUBLIC_KEY_TIMEOUT_MESSAGE,
-        );
+        response = await askRemoteSigner(signer, authChallenge, timeoutMs, NIP46_GET_PUBLIC_KEY_TIMEOUT_MESSAGE, ask);
     } catch (error) {
         logNip46PhaseDuration(
             logger,
@@ -124,18 +177,20 @@ export async function readNip46UserPubkeyAfterConnect(
 ): Promise<string> {
     let timer: ReturnType<typeof setInterval> | undefined;
     let refusal: unknown = null;
-    const ask = async (): Promise<string> => await signer.sendRequest('get_public_key', []);
+    const ask = async (send: SendRequest): Promise<string> => await send(() => signer.sendRequest('get_public_key', []));
     try {
         return await readLiveNip46UserPubkey(
             logger,
             signer,
             authChallenge,
             NIP46_INITIAL_READINESS_RETRY_WINDOW_MS,
-            () => new Promise((resolve, reject) => {
-                ask().then(resolve, reject);
+            (send, isWaitingForApproval) => new Promise((resolve, reject) => {
+                ask(send).then(resolve, reject);
                 timer = setInterval(() => {
+                    // Asking again would only open another approval.
+                    if (isWaitingForApproval()) return;
                     logger.debug('[NIP-46] get_public_key not answered yet; asking again');
-                    ask().then(resolve, (error: unknown) => { refusal = error; });
+                    ask(send).then(resolve, (error: unknown) => { refusal = error; });
                 }, NIP46_INITIAL_READINESS_ATTEMPT_TIMEOUT_MS + NIP46_INITIAL_READINESS_RETRY_INTERVAL_MS);
             }),
         );
@@ -180,13 +235,12 @@ export async function sendSessionConnectRequest(
     let connectError: unknown = null;
     for (const params of connectParamCandidates) {
         try {
-            await withTimeout(
-                Promise.race([
-                    signer.sendRequest('connect', params),
-                    authChallenge.promise,
-                ]),
+            await askRemoteSigner(
+                signer,
+                authChallenge,
                 NIP46_LIVE_IDENTITY_TIMEOUT_MS,
                 'Timed out waiting for reconnect connect response',
+                (send) => send(() => signer.sendRequest('connect', params)),
             );
             return;
         } catch (error) {
@@ -229,10 +283,11 @@ export async function readSessionLiveNip46UserPubkey(
  * gives up after 30 seconds by default, too soon for a user who has to open
  * the signer app to approve a signature. The requests of a login have limits
  * of their own here (`withTimeout`), which must run out first: an error of
- * nostr-tools would not be recognised as a timeout. Older versions, which the
- * peer range also allows, do not know the option and never give up.
+ * nostr-tools would not be recognised as a timeout. The same goes for its
+ * limit of 5 minutes for an approval on a web page. Older versions, which the
+ * peer range also allows, do not know the options and never give up.
  */
-const NO_REQUEST_TIMEOUT = { timeout: 0 };
+const NO_REQUEST_TIMEOUT = { timeout: 0, authTimeout: 0 };
 
 const requestWatches = new WeakMap<BunkerSigner, Nip46RequestWatch>();
 
@@ -241,18 +296,23 @@ export function createNip46SignerAdapter(
     signer: BunkerSigner,
     userPubkey: string,
     logger: Pick<LoginLogger, 'debug' | 'error'>,
+    approvals?: ApprovalOptions,
 ): Nip46SignerAdapter {
-    return new Nip46SignerAdapter(signer, userPubkey, logger, requestWatches.get(signer));
+    return new Nip46SignerAdapter(signer, userPubkey, logger, requestWatches.get(signer), approvals);
 }
 
-/** The only place that opens a connection to a remote signer. */
+/**
+ * The only place that opens a connection to a remote signer. `approvals` is
+ * for a login only: its user is there, while a check in the background fails.
+ */
 export function createBunkerSigner(
     clientSecretKey: Uint8Array,
     pointer: { pubkey: string; relays: string[]; secret: string | null },
     pool: Nip46RelayPool,
+    approvals?: ApprovalOptions,
 ): { signer: BunkerSigner; authChallenge: LiveIdentityAuthChallenge } {
-    // Ends a login. The requests of a session go by `requestWatch`.
-    const authChallenge = createLiveIdentityAuthChallenge();
+    // Ends a check that shows nobody the page. Everything else goes by `requestWatch`.
+    const authChallenge = createLiveIdentityAuthChallenge(approvals);
     const requestWatch = new Nip46RequestWatch(clientSecretKey, pointer.pubkey);
     const signer = BunkerSigner.fromBunker(clientSecretKey, pointer, {
         // BunkerSigner only subscribes and publishes.
@@ -270,8 +330,9 @@ export function createNostrConnectBunkerSigner(
     relays: string[],
     sharedSecret: string,
     pool: Nip46RelayPool,
+    approvals?: ApprovalOptions,
 ): { signer: BunkerSigner; authChallenge: LiveIdentityAuthChallenge } {
-    return createBunkerSigner(clientSecretKey, { pubkey: remoteSignerPubkey, relays, secret: sharedSecret }, pool);
+    return createBunkerSigner(clientSecretKey, { pubkey: remoteSignerPubkey, relays, secret: sharedSecret }, pool, approvals);
 }
 
 export async function closeNostrConnectTemporarySigner(

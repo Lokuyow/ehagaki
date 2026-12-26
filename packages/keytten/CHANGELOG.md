@@ -12,27 +12,35 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 Not on npm yet.
 
+### Before you upgrade
+
+- **Relays learn the public key:** without `getProfile`, keytten now reads the name and picture of the account that is logged in from five public relays. They learn its public key and the user's IP address. If that is a problem, name other relays with `profileRelays`, or pass `false`.
+- **CSP:** names and pictures from relays need those relays in `connect-src` and `https:` in `img-src`. Without them, the npub is shown as before.
+
 ### Added
 
 - `accountButton` can put the account button inside any element of your page (`target`) and show the name beside the picture (`showName`). In a `<script>` tag these are `data-account-button-target` and `data-account-button-show-name`.
 - CSS variables for the account button: `--keytten-button-size`, `--keytten-button-radius`, `--keytten-button-offset-x` and `--keytten-button-offset-y`.
 - The list of login methods and the account screen end with keytten's version in small text.
+- `profileRelays`: the relays to read the profile's name and picture from, or `false` for none. In a `<script>` tag this is `data-profile-relays`.
+- When the signer app wants an approval on a web page, keytten shows its domain and a button to open it. The login, signature or encryption goes on once the user approves.
 
 ### Changed
 
+- Without `getProfile`, the account screen and the button show the name and picture found on relays, not only the npub.
 - Logging out the account of a remote signer also tells the signer app. If the same account is open in another tab, the app may refuse signatures there too.
 - After a `bunker://` login or a reload, keytten asks the signer app which relays to use, and moves to them if the app answers there.
 
 ### Fixed
 
 - A `bunker://` login waits up to 40 seconds for the signer app to give the public key, and asks again meanwhile. It used to ask once, for 5 seconds.
-- When the signer app wants an approval on a web page, a signature or an encryption fails after 60 seconds with `auth_challenge`. It used to wait forever.
 - When a login with a remote signer or a switch of accounts fails or is given up, the connection in use and the saved login stay as they were in more cases.
 - When a key cannot be saved in the newly chosen way, the login fails with `storage` and what was saved before stays.
 - The unlock screen closes when its account is logged out elsewhere.
 
 ### keytten-core
 
+- Added `onApprovalNeeded` to `Nip46Service`, which gets the web page that a remote signer wants an approval on (`auth_url`). Without it, a login still fails with `auth_challenge`, and a signature or an encryption fails with the same code after 60 seconds. It used to wait forever.
 - Added `Nip46Service.logoutSavedSession`, which removes the saved session and then tells the signer app. Use it in place of `clearSavedSession` when the user logs out. `createLoginSession` does so by itself.
 - With `Nip46Service`, a new login leaves the saved session as it is until you call `saveSession`.
 - `Nip46Service.reconnect` fails with `cancelled` when a newer login has taken its place.

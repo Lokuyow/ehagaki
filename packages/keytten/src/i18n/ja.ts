@@ -82,6 +82,11 @@ export const ja = {
     unlockWithPasskey: "パスキーで解除",
     useAnotherMethod: "別の方法でログイン",
 
+    approvalTitle: "署名アプリの許可が必要です",
+    approvalNotice: "署名アプリが、次のサイトで許可するよう求めています。使っている署名アプリのサイトか確かめてから、開いてください",
+    approvalOpen: "許可のページを開く",
+    approvalWaiting: "許可すると、自動で続きます",
+
     errorUnknown: "ログインできませんでした。もう一度試してください",
     errorNip07: "拡張機能でログインできませんでした。拡張機能でアカウントと許可の設定を確認してください",
     errorSwitchNip07: "拡張機能で別のアカウントが選ばれています。拡張機能でこのアカウントに切り替えてから、もう一度選んでください",
@@ -105,7 +110,7 @@ export const ja = {
     errorRelayConnection: "リレーに接続できませんでした。通信の状態を確認して、もう一度試してください",
     errorSigner: "リモートサイナーと接続できませんでした。署名アプリを確認して、もう一度試してください",
     errorSignerNoAnswer: "リモートサイナーから応答がありません。署名アプリで新しい接続を作って、もう一度試してください",
-    errorSignerWebApproval: "リモートサイナーが Web ページでの承認を求めていますが、ここからは開けません。署名アプリで先に承認してください",
+    errorSignerWebApproval: "リモートサイナーの Web ページで許可されませんでした。もう一度試して、許可のページを開いてください",
     errorSignerRelay: "リモートサイナーが選んだリレーで通信できませんでした。署名アプリのリレーの設定を確認してください",
     errorNosskeyUnavailable: "パスキーに対応したブラウザーと、安全な接続（https）が必要です",
     errorNosskeyLoad: "Nosskey を読み込めませんでした。通信の状態を確認して、もう一度試してください",
