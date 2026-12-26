@@ -1,38 +1,33 @@
-import type { Event, EventTemplate } from "nostr-tools";
-import { decode, npubEncode, nsecEncode } from "nostr-tools/nip19";
-import { isHex64 } from "./hex";
+import { decode, nsecEncode } from "nostr-tools/nip19";
 import { derivePublicKeyFromNsec, derivePublicKeyHex, isValidNsec } from "./keys";
 import { KeyStorage } from "./keyStorage";
-import type { LoginLogger } from "./logger";
-import type { Nip07AuthResult } from "./nip07Types";
-import type { Nip44Cipher } from "./nip44";
+import { LoginSessionStore } from "./loginSessionStore";
+import type {
+    LoginFailure,
+    LoginResult,
+    LoginSessionOptions,
+    LoginSessionRecord,
+    PendingNostrConnect,
+    RestoreResult,
+    SecretKeyStoragePort,
+} from "./loginSessionTypes";
+import { nip07Key, nip07Signer } from "./nip07SessionSigner";
+import { Nip46ConnectionOwner } from "./nip46ConnectionOwner";
 import { Nip46Error } from "./nip46ErrorMessages";
-import type { Nip46Service } from "./nip46Service";
-import {
-    NIP49_ENCRYPT_LOG_N,
-    NIP49_KEY_SECURITY_BYTE_INSECURE,
-    Nip49Error,
-    decryptNcryptsec,
-    isNip49PasswordLongEnough,
-    type Nip49Codec,
-} from "./nip49";
+import { Nip49Error, decryptNcryptsec } from "./nip49";
 import { NosskeyError } from "./nosskey/nosskeyErrors";
 import { NostrAuthService, type NostrAuthContext } from "./nostrAuthService";
-import type { PasskeyUnlock, PasskeyUnlockRecord } from "./passkeyUnlock";
-import {
-    readPasskeyUnlockRecord,
-    readSavedSecretKey,
-    removePasskeyUnlockRecord,
-    writePasskeyUnlockRecord,
-} from "./passkeyUnlockStorage";
+import type { PasskeyUnlockRecord } from "./passkeyUnlock";
+import { removePasskeyUnlockRecord } from "./passkeyUnlockStorage";
 import { asSavedLogin, type LoginSessionMethod, type SavedLoginSession } from "./savedLogin";
+import { SavedSecretKeys } from "./savedSecretKeys";
 import { createSecretKeySigner } from "./secretKeySigner";
 import type { SessionAuthSnapshot } from "./session";
-import { AuthenticationRequiredError, isSameAuthSession } from "./sessionLiveness";
+import { isSameAuthSession } from "./sessionLiveness";
 import { readSessionSecretKey } from "./sessionSecretKey";
-import type { SessionSignerCandidate, SessionSignerProviders } from "./sessionSigner";
-import type { SecretKeyStorageMode, StoredSecretKeyReadResult } from "./storedSecretKey";
-import { assertLoginStorageKeys, isSameLoginStorageKeys, type LoginStorageKeys } from "./storageKeys";
+import type { SessionSignerProviders } from "./sessionSigner";
+import type { SecretKeyStorageMode } from "./storedSecretKey";
+import { assertLoginStorageKeys, isSameLoginStorageKeys } from "./storageKeys";
 
 /**
  * The session layer every client ends up writing: login per method, the
@@ -52,54 +47,23 @@ import { assertLoginStorageKeys, isSameLoginStorageKeys, type LoginStorageKeys }
  * `"cancelled"`, so a slow answer never replaces a newer session.
  */
 
+export type {
+    LoginAccount,
+    LoginAccountRecord,
+    LoginAccountsState,
+    LoginFailure,
+    LoginResult,
+    LoginSessionOptions,
+    LoginSessionRecord,
+    LoginSessionState,
+    Nip07Port,
+    Nip46Port,
+    NosskeyPort,
+    PendingNostrConnect,
+    RestoreResult,
+    SecretKeyStoragePort,
+} from "./loginSessionTypes";
 export type { LoginSessionMethod, SavedLoginSession } from "./savedLogin";
-
-/** Where the session is kept across reloads. `write` and `clear` may throw; the layer logs it. */
-export interface LoginSessionRecord {
-    read(): SavedLoginSession | null;
-    write(saved: SavedLoginSession): void;
-    clear(): void;
-}
-
-/**
- * A record that also keeps the accounts the user can come back to
- * (`createStorageLoginAccountRecord`). An account has one method at a time.
- */
-export interface LoginAccountRecord extends LoginSessionRecord {
-    /**
-     * Every listed account, in the order they were added. It throws when the
-     * storage cannot be read, since an empty list would mean that every
-     * account was removed.
-     */
-    list(): SavedLoginSession[];
-    /**
-     * Puts the account in use and lists it. With `listed: false` it is taken
-     * off the list: its key is in memory only, so it cannot come back.
-     */
-    write(saved: SavedLoginSession, options?: { listed?: boolean }): void;
-    /**
-     * Leaves no account in use. The list stays. With `thisTabOnly`, neither
-     * does what other tabs keep change: they may use the same account.
-     */
-    clear(options?: { thisTabOnly?: boolean }): void;
-    /** Takes the account off the list, and out of use. */
-    remove(pubkey: string): void;
-    /** Calls the listener when another tab changed the list; returns how to stop. */
-    watch?(listener: () => void): () => void;
-}
-
-/** An account of `LoginSession.accounts`. */
-export interface LoginAccount extends SavedLoginSession {
-    /** Whether the user can come back to it. False for the current account when its nsec is in memory only. */
-    kept: boolean;
-}
-
-/** The accounts on this device. */
-export interface LoginAccountsState {
-    readonly value: readonly LoginAccount[];
-    /** Calls the listener now and whenever the accounts change, also in another tab; returns the unsubscribe. */
-    subscribe(listener: (accounts: readonly LoginAccount[]) => void): () => void;
-}
 
 /** A record kept as `{ version: 1, method, pubkey }` under one storage key. */
 export function createStorageLoginSessionRecord(storage: Storage, key: string): LoginSessionRecord {
@@ -121,206 +85,6 @@ export function createStorageLoginSessionRecord(storage: Storage, key: string): 
     };
 }
 
-/**
- * `error` is a code for the client to word. `cause` is what was thrown, if
- * anything was; it is for logs, not for the screen, since it can hold a remote
- * signer's own text.
- */
-export type LoginFailure = { ok: false; error: string; cause?: unknown };
-export type LoginResult = { ok: true; pubkey: string } | LoginFailure;
-
-/** What the last reload left: nothing, a session, or a saved key that waits to be unlocked. */
-export type RestoreResult =
-    | { status: "signed-out" }
-    | { status: "restored"; pubkey: string }
-    | { status: "locked"; pubkey: string; unlock: "password" | "passkey" }
-    /** `error` and `cause` as in `LoginFailure`. */
-    | { status: "failed"; error: string; cause?: unknown }
-    /** A login or logout started before the restore finished; that one decides. */
-    | { status: "cancelled" };
-
-/** A nostrconnect:// login waiting for the remote signer. */
-export interface PendingNostrConnect {
-    /** The URI to show the user (as text or a QR code), narrowed to the relays that answered. */
-    uri: string;
-    /** Settles when the signer answers, the wait times out or it is cancelled. */
-    completion: Promise<LoginResult>;
-    cancel: () => Promise<void>;
-}
-
-/** The parts of `KeyStorage` the layer uses. */
-export type SecretKeyStoragePort = Pick<
-    KeyStorage,
-    | "saveToStorage"
-    | "saveEncryptedToStorage"
-    | "readStoredKey"
-    | "removeFromStorage"
-    | "setCurrentSecretKey"
-    | "getFromStore"
-    | "loadFromStorage"
-    | "storageKeys"
->;
-
-/*
- * The NIP-07 and Nosskey ports name only the shape the layer uses, not the
- * services' modules: those load the optional peers `nip07-awaiter` and
- * `nosskey-iframe`, and a client without them still type-checks the layer.
- * `Nip07AuthService` and `createNosskeyService(...)` fit them (checked in
- * `loginSession.test.ts`).
- */
-
-/** The parts of `Nip07AuthService` the layer uses. */
-export interface Nip07Port {
-    isAvailable(): boolean;
-    waitForExtension(maxWaitMs?: number, options?: { signal?: AbortSignal }): Promise<boolean>;
-    authenticate(options?: { timeoutMs?: number }): Promise<Nip07AuthResult>;
-    /**
-     * The extension's checked key; the session's signer compares it with the
-     * session's. Without it, the signer answers with the session's key.
-     */
-    getPublicKey?(): Promise<string>;
-    signEvent(event: EventTemplate): Promise<Event>;
-    /** The extension's encryption; left out when it has none. */
-    readonly nip44?: Nip44Cipher;
-}
-
-/**
- * A NIP-07 key as the session uses it: 64 hex characters, in lowercase (as
- * `Nip07AuthService` returns it), or null for anything else.
- */
-function nip07Key(value: unknown): string | null {
-    return isHex64(value) ? value.toLowerCase() : null;
-}
-
-/**
- * The NIP-07 port as a session signer. A failed key read (no answer, a
- * refusal, no key or a malformed one) becomes `AuthenticationRequiredError`
- * with the failure as its `cause`, as when the key belongs to another
- * account. A method the port lacks is left out, so the resolver refuses a
- * port without `signEvent` before anything is signed.
- */
-function nip07Signer(port: Nip07Port): Pick<SessionSignerCandidate, "getPublicKey" | "nip44"> & { signEvent?: Nip07Port["signEvent"] } {
-    const { getPublicKey, signEvent, nip44 } = port as Partial<Nip07Port>;
-    return {
-        ...(typeof getPublicKey === "function"
-            ? {
-                getPublicKey: async () => {
-                    let read: unknown;
-                    try {
-                        read = await getPublicKey.call(port);
-                    } catch (error) {
-                        throw new AuthenticationRequiredError({ cause: error });
-                    }
-                    const key = nip07Key(read);
-                    if (!key) throw new AuthenticationRequiredError({ cause: new Error("nip07_invalid_pubkey") });
-                    return key;
-                },
-            }
-            : {}),
-        ...(typeof signEvent === "function" ? { signEvent: signEvent.bind(port) } : {}),
-        ...(nip44 ? { nip44 } : {}),
-    };
-}
-
-/** The parts of `Nip46Service` the layer uses. */
-export type Nip46Port = Pick<
-    Nip46Service,
-    | "connect"
-    | "startNostrConnect"
-    | "loadSavedSession"
-    | "clearSavedSession"
-    | "restoreSessionInBackground"
-    | "bindSessionPersistence"
-    | "disconnect"
-    | "getSignerForSession"
-    | "renewConnection"
-    | "setIdentityMismatchHandler"
-    | "storageKeys"
-> & {
-    /** As `clearSavedSession`, for an account the user logs out: it also tells the remote signer. */
-    logoutSavedSession?(storage: Storage, pubkeyHex: string): void;
-    /** The login is done once this settles, so the session is on record before a reload can come. */
-    saveSession(storage: Storage, pubkeyHex?: string): void | Promise<void>;
-};
-
-/** The parts of the Nosskey service (`createNosskeyService(...)`) the layer uses. */
-export interface NosskeyPort {
-    readPublicKey(isCurrent: () => boolean, expected?: string): Promise<string>;
-    signer(pubkey: string, isCurrent: () => boolean): {
-        getPublicKey(): Promise<string>;
-        signEvent(event: EventTemplate): Promise<Event>;
-        nip44?: Nip44Cipher;
-    };
-    dismissApproval(): void;
-}
-
-export interface LoginSessionOptions {
-    /** Where passkey records and NIP-46 sessions are saved, and the default `KeyStorage`'s storage. */
-    storage: Storage;
-    /**
-     * The keys secret keys and passkey records are saved under
-     * (`createLoginStorageKeys`). NIP-46 sessions use the `Nip46Service`'s own
-     * `storageKeys`, which must have the same prefix.
-     */
-    storageKeys: LoginStorageKeys;
-    /**
-     * Where the session is kept across reloads (`createStorageLoginSessionRecord`).
-     * One that keeps a list (`createStorageLoginAccountRecord`) lets the user
-     * have several accounts: `accounts`, `switchAccount` and `removeAccount`.
-     */
-    record: LoginSessionRecord | LoginAccountRecord;
-    /** Receives failed writes. Defaults to `globalThis.console`. */
-    logger?: Pick<LoginLogger, "error">;
-    /** Enables nsec logins. */
-    nsec?: {
-        /** Defaults to a `KeyStorage` over `storage` and `storageKeys` with the in-memory key kept here. One passed in must save under the same prefix. */
-        keyStorage?: SecretKeyStoragePort;
-        /** Encrypts and decrypts ncryptsec keys; without it, password storage is refused. */
-        nip49Codec?: Nip49Codec;
-        /** Wraps a key with a passkey; without it, passkey storage is refused. */
-        passkeyUnlock?: PasskeyUnlock;
-        /** Signs with the nsec. Defaults to `createSecretKeySigner` (nostr-tools). */
-        createSigner?: (nsec: string) => SessionSignerCandidate;
-    };
-    /** Enables NIP-07 logins. */
-    nip07?: {
-        service: Nip07Port;
-        /** How long a login or restore waits for the extension to be injected, in milliseconds (3000). */
-        waitMs?: number;
-        /** How long a restore waits for the extension's public key, in milliseconds (3000). */
-        restoreTimeoutMs?: number;
-    };
-    /** Enables NIP-46 logins (`new Nip46Service(...)`). */
-    nip46?: Nip46Port;
-    /** Enables Nosskey logins (`createNosskeyService(...)`). */
-    nosskey?: NosskeyPort;
-    /**
-     * Whether switching to another account also removes what this device
-     * keeps for the previous one (its saved key, passkey record or NIP-46
-     * session). A client with one account at a time sets it; a client that
-     * lets the user come back to an account leaves it off. Replacing the
-     * method of the same account always removes the old method's data.
-     * It cannot be set with a record that keeps a list of accounts.
-     */
-    forgetPreviousAccount?: boolean;
-    /**
-     * Asked before a login by another method removes the secret key saved for
-     * the same account, which may be the only copy. False, or a failure,
-     * gives up the login (`"cancelled"`) and keeps the key. Default: it is
-     * removed without asking.
-     */
-    confirmKeyRemoval?: (pubkey: string) => boolean | Promise<boolean>;
-}
-
-/** The session state. Each change is a new snapshot, so a signer started for an old session sees the change. */
-export interface LoginSessionState {
-    readonly value: SessionAuthSnapshot;
-    /** Calls the listener now and on every change; returns the unsubscribe. */
-    subscribe(listener: (session: SessionAuthSnapshot) => void): () => void;
-}
-
-const SIGNED_OUT: SessionAuthSnapshot = { type: "none", isAuthenticated: false, pubkey: "" };
-
 /** What a part threw, as a failure: the package's own errors have a code, and any other gets `fallback`. */
 function failure(thrown: unknown, fallback: string): { error: string; cause: unknown } {
     const known = thrown instanceof NosskeyError || thrown instanceof Nip46Error;
@@ -339,13 +103,6 @@ function decodeNsec(nsec: string): Uint8Array | null {
     }
 }
 
-/**
- * The save of a NIP-46 login in progress. `before` is what was stored for the
- * account when it started: null for nothing, undefined when it could not be
- * read. `written` is what the save has put in its place, when that is known.
- */
-type Nip46Save = { before: string | null | undefined; written?: string };
-
 type PendingUnlock =
     | { pubkey: string; unlock: "password"; ncryptsec: string }
     | { pubkey: string; unlock: "passkey"; record: PasskeyUnlockRecord };
@@ -354,9 +111,7 @@ const CANCELLED: LoginFailure = { ok: false, error: "cancelled" };
 
 export function createLoginSession(options: LoginSessionOptions) {
     const { storage, storageKeys, record, nip46, nosskey } = options;
-    /** The record, when it keeps a list of accounts. */
-    const accountRecord = "list" in record ? record : null;
-    if (accountRecord && options.forgetPreviousAccount) {
+    if ("list" in record && options.forgetPreviousAccount) {
         throw new TypeError("createLoginSession cannot forget the previous account with a record that keeps a list of accounts");
     }
     assertLoginStorageKeys(storageKeys, "createLoginSession");
@@ -387,20 +142,16 @@ export function createLoginSession(options: LoginSessionOptions) {
         })
         : null;
     const passkeyUnlock = nsecOptions?.passkeyUnlock;
+    const secretKeys = keyStorage && new SavedSecretKeys({
+        storage, storageKeys, keyStorage, nip49Codec: nsecOptions?.nip49Codec, passkeyUnlock, logger,
+    });
 
-    let current: SessionAuthSnapshot = SIGNED_OUT;
-    const listeners = new Set<(session: SessionAuthSnapshot) => void>();
-    const state: LoginSessionState = {
-        get value() { return current; },
-        subscribe(listener) {
-            listeners.add(listener);
-            listener(current);
-            return () => { listeners.delete(listener); };
-        },
-    };
+    const store = new LoginSessionStore({ record, canReturn, logger });
+    const nip46Connection = nip46 && new Nip46ConnectionOwner({
+        nip46, storage, store, forgetSaved: (pubkey) => forgetSaved("nip46", pubkey), logger,
+    });
 
-    /** Whether the current account can come back after a reload; see `LoginAccount.kept`. */
-    let currentKept = false;
+    /** The key that the last reload left locked. */
     let pending: PendingUnlock | null = null;
     /**
      * The key of an account the user is switching to. Apart from `pending`:
@@ -419,98 +170,12 @@ export function createLoginSession(options: LoginSessionOptions) {
     let nostrConnectAttempt: number | null = null;
     /** The attempt whose Nosskey approval is open; a newer attempt closes it. */
     let nosskeyAttempt: number | null = null;
-    /**
-     * The NIP-46 login, restore or switch that has the service's connection
-     * but is not the session yet, as while it waits for a question or its
-     * save. The current session has the connection only while this is null.
-     */
-    let nip46Taken: { pubkey: string; save?: Nip46Save } | null = null;
-    /**
-     * Whether a login that was given up after it connected took the current
-     * NIP-46 session's connection. The next signer request gets it back.
-     */
-    let nip46ConnectionLost = false;
-    let nip46Returning: Promise<void> | null = null;
-    /** Counts Nosskey sessions; see `SessionAuthSnapshot.nosskeySessionGeneration`. */
-    let nosskeySessionGeneration = 0;
-
-    function setState(next: SessionAuthSnapshot): void {
-        current = next;
-        nip46ConnectionLost = false;
-        for (const listener of listeners) listener(current);
-        notifyAccounts();
-    }
-
-    /** `kept` when the caller knows whether the key is saved: one that cannot be read counts otherwise. */
-    function signIn(method: LoginSessionMethod, pubkey: string, kept = method !== "nsec" || hasSavedKey(pubkey)): void {
-        currentKept = kept;
-        try {
-            if (accountRecord) accountRecord.write({ method, pubkey }, { listed: currentKept });
-            else record.write({ method, pubkey });
-        } catch (error) {
-            // A full or blocked storage keeps the session for this page only.
-            logger.error("session record write failed", error);
-        }
-        // A new Nosskey session gets its own generation, so a signature
-        // waiting from an earlier session of the same account stops.
-        setState(method === "nosskey"
-            ? { type: method, isAuthenticated: true, pubkey, nosskeySessionGeneration: ++nosskeySessionGeneration }
-            : { type: method, isAuthenticated: true, pubkey });
-    }
-
-    function signOut(thisTabOnly = false): void {
-        try {
-            if (thisTabOnly && accountRecord) accountRecord.clear({ thisTabOnly });
-            else record.clear();
-        } catch (error) {
-            logger.error("session record removal failed", error);
-        }
-        setState(SIGNED_OUT);
-    }
-
-    function readRecord(): SavedLoginSession | null {
-        try {
-            return record.read();
-        } catch {
-            return null;
-        }
-    }
-
-    /** Every account on record, whether or not it can come back. Null when the list cannot be read. */
-    function readList(): SavedLoginSession[] | null {
-        try {
-            if (accountRecord) return accountRecord.list();
-        } catch {
-            return null;
-        }
-        const saved = readRecord();
-        return saved ? [saved] : [];
-    }
-
-    /**
-     * What another tab did to a login of this one that is in the list:
-     * removed the account, or replaced the method. Null for neither, and
-     * without a list that can be read.
-     */
-    function changeElsewhere({ method, pubkey }: SavedLoginSession): "removed" | "replaced" | null {
-        const listed = accountRecord ? readList() : null;
-        if (!listed) return null;
-        const account = listed.find((login) => login.pubkey === pubkey);
-        if (!account) return "removed";
-        return account.method === method ? null : "replaced";
-    }
-
-    /** Whether this device keeps a secret key for the account. One that cannot be read counts. */
-    function hasSavedKey(pubkey: string): boolean {
-        return keyStorage !== null
-            && readSavedSecretKey(storage, storageKeys, pubkey, keyStorage.readStoredKey(pubkey)).mode !== "none";
-    }
 
     /** Whether the account can come back: its method is offered and what it needs is still saved. */
     function canReturn({ method, pubkey }: SavedLoginSession): boolean {
         switch (method) {
             case "nsec":
-                return hasSavedKey(pubkey);
+                return secretKeys?.has(pubkey) ?? false;
             case "nip46":
                 try {
                     return !!nip46 && storage.getItem(nip46.storageKeys.nip46Session(pubkey)) !== null;
@@ -524,72 +189,14 @@ export function createLoginSession(options: LoginSessionOptions) {
         }
     }
 
-    function readAccounts(): LoginAccount[] {
-        const accounts = (readList() ?? []).filter(canReturn)
-            .map(({ method, pubkey }): LoginAccount => ({ method, pubkey, kept: true }));
-        if (!current.isAuthenticated || accounts.some(({ pubkey }) => pubkey === current.pubkey)) return accounts;
-        return [...accounts, { method: current.type as LoginSessionMethod, pubkey: current.pubkey, kept: false }];
-    }
-
-    const accountListeners = new Map<(accounts: readonly LoginAccount[]) => void, string>();
-    const accounts: LoginAccountsState = {
-        get value() { return readAccounts(); },
-        subscribe(listener) {
-            const value = readAccounts();
-            accountListeners.set(listener, JSON.stringify(value));
-            listener(value);
-            return () => { accountListeners.delete(listener); };
-        },
-    };
-
-    /** Tells each listener whose last list differs from the accounts now. */
-    function notifyAccounts(): void {
-        if (accountListeners.size === 0) return;
-        const value = readAccounts();
-        const seen = JSON.stringify(value);
-        for (const [listener, last] of [...accountListeners]) {
-            if (last === seen || !accountListeners.has(listener)) continue;
-            accountListeners.set(listener, seen);
-            listener(value);
-        }
-    }
-
-    /**
-     * Gives the current NIP-46 session its connection back, from what is
-     * saved for it, unless a newer attempt has taken the connection.
-     */
-    async function returnNip46Connection(pubkey: string): Promise<void> {
-        const session = current;
-        const isWanted = () => current === session && nip46Taken === null;
-        if (!nip46 || session.type !== "nip46" || session.pubkey !== pubkey || !isWanted()) return;
-        try {
-            const saved = await nip46.loadSavedSession(storage, pubkey);
-            if (!isWanted() || saved?.userPubkey !== pubkey) return;
-            nip46ConnectionLost = false;
-            await nip46.restoreSessionInBackground(saved, { storage, pubkeyHex: pubkey }, { claim: isWanted });
-        } catch (error) {
-            // Not a failure when a login took the connection meanwhile.
-            if (isWanted()) logger.error("nip46 connection could not be brought back", error);
-            if (current === session) nip46ConnectionLost = true;
-        }
-    }
-
-    async function getNip46Signer(service: Nip46Port, pubkey: string) {
-        if (nip46ConnectionLost) {
-            nip46Returning ??= returnNip46Connection(pubkey).finally(() => { nip46Returning = null; });
-        }
-        await nip46Returning;
-        return service.getSignerForSession(pubkey);
-    }
-
     const signerProviders: SessionSignerProviders = {
         ...(nip07 ? { nip07: () => (nip07.isAvailable() ? nip07Signer(nip07) : null) } : {}),
-        ...(nip46 ? { nip46: (pubkey: string) => getNip46Signer(nip46, pubkey) } : {}),
+        ...(nip46Connection ? { nip46: (pubkey: string) => nip46Connection.getSigner(pubkey) } : {}),
         ...(nosskey
             ? {
                 nosskey: (auth: SessionAuthSnapshot, isActive: () => boolean) => {
                     if (auth.type !== "nosskey" || !auth.isAuthenticated) return null;
-                    return nosskey.signer(auth.pubkey, () => isSameAuthSession(current, auth) && isActive());
+                    return nosskey.signer(auth.pubkey, () => isSameAuthSession(store.current, auth) && isActive());
                 },
             }
             : {}),
@@ -600,12 +207,12 @@ export function createLoginSession(options: LoginSessionOptions) {
             }
             : {}),
     };
-    const authContext: NostrAuthContext = { authState: state, signerProviders };
+    const authContext: NostrAuthContext = { authState: store.state, signerProviders };
 
     // A remote signer that answers for another account ends that NIP-46
     // session, and only while it is still the current one.
     nip46?.setIdentityMismatchHandler((sessionPubkey) => {
-        if (current.isAuthenticated && current.type === "nip46" && current.pubkey === sessionPubkey) logOut(false);
+        if (store.current.type === "nip46" && store.current.pubkey === sessionPubkey) logOut(false);
     });
 
     /**
@@ -617,7 +224,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         attempt++;
         attemptEnd.abort();
         attemptEnd = new AbortController();
-        takeBackNip46();
+        nip46Connection?.takeBack();
         const waiting = waitingNostrConnect;
         waitingNostrConnect = null;
         void waiting?.cancel();
@@ -628,108 +235,14 @@ export function createLoginSession(options: LoginSessionOptions) {
         return attempt;
     }
 
-    /**
-     * Lets a NIP-46 login, restore or switch take the service's connection
-     * only while it is the attempt in progress. It owns the connection from
-     * that moment until it is the session, so a newer attempt takes it back
-     * (`takeBackNip46`), whenever it starts.
-     */
-    function createNip46Claim(attemptId: number) {
-        const taken = {
-            done: false,
-            claim(pubkey: string): boolean {
-                if (attemptId !== attempt) return false;
-                nip46Taken = { pubkey };
-                taken.done = true;
-                return true;
-            },
-        };
-        return taken;
-    }
-
-    /**
-     * For a service that does not ask the claim: a NIP-46 connection for
-     * `pubkey` that finished after another attempt started. The service keeps
-     * it, so it is closed unless it is the current session's own, or a newer
-     * one has already taken its place. `before` is the session it started from.
-     */
-    function dropLateNip46Connection(pubkey: string, before: SessionAuthSnapshot): LoginFailure {
-        if (nip46Taken) return CANCELLED;
-        if (current.type !== "nip46" || (current.pubkey !== pubkey && current === before)) {
-            void nip46?.disconnect();
-            nip46ConnectionLost = current.type === "nip46";
-        }
-        return CANCELLED;
-    }
-
-    /**
-     * Takes back a NIP-46 connection that is not the session's yet: closes it,
-     * and cancels or removes the save of its login. It runs as the newer
-     * attempt starts, so it never touches that attempt's connection or save.
-     * What was saved for the account before is put back when its NIP-46
-     * session is the one in use, on record or in the list, which needs it to
-     * come back. What another tab saved or removed meanwhile stays that way.
-     */
-    function takeBackNip46(): void {
-        if (!nip46 || !nip46Taken) return;
-        const { pubkey, save } = nip46Taken;
-        nip46Taken = null;
-        const now = readSavedNip46(pubkey);
-        const isOwnSave = save?.written !== undefined && now === save.written;
-        const saved = isOwnSave ? save.before : now;
-        // A session in use that could not come back from storage keeps this
-        // connection, which is for the same account. One that had something
-        // saved until another tab removed it does not.
-        if (saved == null && !save?.before && current.type === "nip46" && current.pubkey === pubkey) return;
-        void nip46.disconnect();
-        nip46ConnectionLost = current.type === "nip46";
-        // Nothing was replaced, and no write is on its way.
-        if (!save) return;
-
-        const isKept = (login: { method: SessionAuthSnapshot["type"]; pubkey: string } | null) =>
-            login?.method === "nip46" && login.pubkey === pubkey;
-        const inUse = current.isAuthenticated ? { method: current.type, pubkey: current.pubkey } : readRecord();
-        // A list that cannot be read may hold the account.
-        const listed = accountRecord ? readList() : [];
-        const mustStay = isKept(inUse) || !listed || listed.some(isKept);
-        // What cannot be read could not be put back.
-        if (mustStay && saved === undefined) return;
-        // Also cancels a write that still waits for its key to be sealed.
-        forgetSaved("nip46", pubkey);
-        if (!mustStay || !saved) return;
-        try {
-            storage.setItem(nip46.storageKeys.nip46Session(pubkey), saved);
-        } catch (error) {
-            logger.error("nip46 session could not be put back", error);
-        }
-    }
-
-    /** The account's saved NIP-46 session as it is stored, null for none, or undefined when it cannot be read. */
-    function readSavedNip46(pubkey: string): string | null | undefined {
-        try {
-            return nip46 ? storage.getItem(nip46.storageKeys.nip46Session(pubkey)) : null;
-        } catch {
-            return undefined;
-        }
-    }
-
-    /** Removes the account's passkey record, and logs when it stays. */
-    function forgetPasskeyRecord(pubkey: string): void {
-        if (!removePasskeyUnlockRecord(storage, storageKeys, pubkey, passkeyUnlock)) {
-            logger.error("passkey record removal failed");
-        }
-    }
-
-    function forgetSavedKey(pubkey: string): void {
-        keyStorage?.removeFromStorage(pubkey);
-        forgetPasskeyRecord(pubkey);
-    }
-
     /** Removes what this device keeps for the account's login by `method`. `byUser` when the user logs it out. */
     function forgetSaved(method: LoginSessionMethod, pubkey: string, byUser = false): void {
         try {
-            if (method === "nsec") forgetSavedKey(pubkey);
-            else if (method === "nip46" && byUser && nip46?.logoutSavedSession) nip46.logoutSavedSession(storage, pubkey);
+            if (method === "nsec" && secretKeys) secretKeys.forget(pubkey);
+            else if (method === "nsec") {
+                // A client that no longer offers nsec logins cannot tell a passkey manager.
+                if (!removePasskeyUnlockRecord(storage, storageKeys, pubkey)) logger.error("passkey record removal failed");
+            } else if (method === "nip46" && byUser && nip46?.logoutSavedSession) nip46.logoutSavedSession(storage, pubkey);
             else if (method === "nip46") nip46?.clearSavedSession(storage, pubkey);
             // NIP-07 and Nosskey keep nothing here.
         } catch (error) {
@@ -740,9 +253,9 @@ export function createLoginSession(options: LoginSessionOptions) {
     /** The other methods this account is on record with. A login by `next` replaces them. */
     function replacedMethods(next: LoginSessionMethod, pubkey: string): LoginSessionMethod[] {
         const known = [
-            ...(current.isAuthenticated ? [{ method: current.type as LoginSessionMethod, pubkey: current.pubkey }] : []),
+            ...(store.currentLogin ? [store.currentLogin] : []),
             ...(pending ? [{ method: "nsec" as const, pubkey: pending.pubkey }] : []),
-            ...(readList() ?? []),
+            ...(store.readList() ?? []),
         ];
         const methods = known.filter((login) => login.pubkey === pubkey && login.method !== next).map(({ method }) => method);
         return [...new Set(methods)];
@@ -751,7 +264,7 @@ export function createLoginSession(options: LoginSessionOptions) {
     /** Asks before a login by `next` removes the account's saved secret key. False when the login must not go on. */
     async function mayReplaceKey(next: LoginSessionMethod, pubkey: string): Promise<boolean> {
         const { confirmKeyRemoval } = options;
-        if (!confirmKeyRemoval || !hasSavedKey(pubkey) || !replacedMethods(next, pubkey).includes("nsec")) return true;
+        if (!confirmKeyRemoval || !secretKeys?.has(pubkey) || !replacedMethods(next, pubkey).includes("nsec")) return true;
         try {
             return await confirmKeyRemoval(pubkey) === true;
         } catch (error) {
@@ -767,12 +280,9 @@ export function createLoginSession(options: LoginSessionOptions) {
      * method, or when `forgetPreviousAccount` is set and the account changes.
      */
     function leavePreviousSession(next: LoginSessionMethod, pubkey: string): void {
-        const saved = readRecord();
-        const previous = current.isAuthenticated
-            ? { method: current.type as LoginSessionMethod, pubkey: current.pubkey }
-            : pending
-                ? { method: "nsec" as const, pubkey: pending.pubkey }
-                : saved;
+        const saved = store.readRecord();
+        const previous = store.currentLogin
+            ?? (pending ? { method: "nsec" as const, pubkey: pending.pubkey } : saved);
         if (previous) {
             // A new NIP-46 login has already replaced the service's connection.
             if (previous.method === "nip46" && next !== "nip46") void nip46?.disconnect();
@@ -785,110 +295,18 @@ export function createLoginSession(options: LoginSessionOptions) {
         switchPending = null;
     }
 
-    function finishLogin(method: LoginSessionMethod, pubkey: string): LoginResult {
+    function finishLogin(method: Exclude<LoginSessionMethod, "nsec">, pubkey: string): LoginResult {
         leavePreviousSession(method, pubkey);
-        signIn(method, pubkey);
+        store.signIn(method, pubkey, true);
         return { ok: true, pubkey };
     }
 
+    /** `kept` when the caller knows whether the key is saved: one that cannot be read counts otherwise. */
     function finishNsecLogin(nsec: string, pubkey: string, kept?: boolean): LoginResult {
         leavePreviousSession("nsec", pubkey);
         keyStorage!.setCurrentSecretKey(nsec);
-        signIn("nsec", pubkey, kept);
+        store.signIn("nsec", pubkey, kept ?? secretKeys!.has(pubkey));
         return { ok: true, pubkey };
-    }
-
-    /**
-     * Removes the passkey record after the key was saved another way. One that
-     * stays would still open the account later, so the save is undone then.
-     * An error code, or null when the record is gone.
-     */
-    function dropPasskeyRecord(pubkey: string, before: StoredSecretKeyReadResult, inMemory: string | null): string | null {
-        if (removePasskeyUnlockRecord(storage, storageKeys, pubkey, passkeyUnlock)) return null;
-        logger.error("passkey record removal failed");
-        const store = keyStorage!;
-        if (before.status === "found") store.saveToStorage(before.secretKey, pubkey);
-        else if (before.status === "encrypted") store.saveEncryptedToStorage(before.ncryptsec, pubkey);
-        else if (before.status === "missing") store.removeFromStorage(pubkey);
-        store.setCurrentSecretKey(inMemory);
-        return "storage";
-    }
-
-    /** Saves the key as `mode` says. An error code, or null when it is saved. */
-    async function saveSecretKey(
-        nsec: string,
-        secretKey: Uint8Array,
-        pubkey: string,
-        mode: SecretKeyStorageMode,
-        password: string,
-        isCurrent: () => boolean,
-    ): Promise<string | null> {
-        const store = keyStorage!;
-        if (mode === "encrypted") {
-            if (!nsecOptions?.nip49Codec) return "nip49_unsupported";
-            if (!isNip49PasswordLongEnough(password)) return "password_too_short";
-            let ncryptsec: string;
-            try {
-                ncryptsec = await nsecOptions.nip49Codec.encrypt(secretKey, password, {
-                    logN: NIP49_ENCRYPT_LOG_N,
-                    keySecurityByte: NIP49_KEY_SECURITY_BYTE_INSECURE,
-                });
-            } catch (error) {
-                return isCurrent() ? (error instanceof Nip49Error ? error.code : "codec-failed") : "cancelled";
-            }
-            if (!isCurrent()) return "cancelled";
-            const before = store.readStoredKey(pubkey);
-            // Replaces a saved nsec, so a failure keeps the old key.
-            if (!store.saveEncryptedToStorage(ncryptsec, pubkey).success) return "storage";
-            return dropPasskeyRecord(pubkey, before, store.getFromStore());
-        }
-        if (mode === "passkey") {
-            if (!passkeyUnlock) return "passkey_unsupported";
-            const npub = npubEncode(pubkey);
-            const registered = await passkeyUnlock.register({
-                pubkeyHex: pubkey,
-                userName: npub,
-                displayName: npub,
-                secretKey,
-            });
-            if (!registered.ok) return isCurrent() ? registered.error : "cancelled";
-            if (!isCurrent()) {
-                passkeyUnlock.forget(registered.record);
-                return "cancelled";
-            }
-            const previous = readPasskeyUnlockRecord(storage, storageKeys, pubkey);
-            if (!writePasskeyUnlockRecord(storage, storageKeys, pubkey, registered.record)) {
-                // The new passkey protects nothing, so the passkey manager may drop it.
-                passkeyUnlock.forget(registered.record);
-                return "storage";
-            }
-            store.removeFromStorage(pubkey);
-            if (store.readStoredKey(pubkey).status !== "missing") {
-                // A saved key read first on reload would bypass the passkey,
-                // so the old state is put back and the new passkey let go.
-                const isUndone = previous
-                    ? writePasskeyUnlockRecord(storage, storageKeys, pubkey, previous)
-                    : removePasskeyUnlockRecord(storage, storageKeys, pubkey);
-                // A record that stays needs its passkey.
-                if (isUndone) passkeyUnlock.forget(registered.record);
-                else logger.error("passkey record could not be put back");
-                return "storage";
-            }
-            if (previous && previous.credentialId !== registered.record.credentialId) passkeyUnlock.forget(previous);
-            return null;
-        }
-        if (mode === "plain") {
-            const before = store.readStoredKey(pubkey);
-            const inMemory = store.getFromStore();
-            if (!store.saveToStorage(nsec, pubkey).success) return "storage";
-            return dropPasskeyRecord(pubkey, before, inMemory);
-        }
-        const readMode = () => readSavedSecretKey(storage, storageKeys, pubkey, store.readStoredKey(pubkey)).mode;
-        const before = readMode();
-        forgetSavedKey(pubkey);
-        const left = readMode();
-        // A storage that cannot be read at all keeps nobody from signing in without it.
-        return left === "none" || (left === "unavailable" && before === "unavailable") ? null : "storage";
     }
 
     /**
@@ -898,7 +316,7 @@ export function createLoginSession(options: LoginSessionOptions) {
      * memory only while the saved one cannot be removed: both fail.
      */
     async function loginWithNsec(input: string, mode: SecretKeyStorageMode, password = ""): Promise<LoginResult> {
-        if (!keyStorage) return { ok: false, error: "nsec_unsupported" };
+        if (!secretKeys) return { ok: false, error: "nsec_unsupported" };
         const attemptId = beginAttempt();
         const isCurrent = () => attemptId === attempt;
         const nsec = input.trim();
@@ -906,7 +324,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         if (!secretKey) return { ok: false, error: "invalid_nsec" };
         const pubkey = derivePublicKeyHex(secretKey);
         try {
-            const error = await saveSecretKey(nsec, secretKey, pubkey, mode, password, isCurrent);
+            const error = await secretKeys.save({ nsec, secretKey, pubkey }, mode, password, isCurrent);
             if (error) return { ok: false, error };
         } finally {
             secretKey.fill(0);
@@ -939,40 +357,27 @@ export function createLoginSession(options: LoginSessionOptions) {
      * then, for a login that is cancelled or overtaken while it is saved.
      */
     async function finishNip46Login(pubkey: string, attemptId: number): Promise<LoginResult> {
-        const taken: NonNullable<typeof nip46Taken> = { pubkey };
-        nip46Taken = taken;
+        const connection = nip46Connection!;
+        connection.take(pubkey);
         const mayReplace = await mayReplaceKey("nip46", pubkey);
         // The newer attempt has already taken this login back.
         if (attemptId !== attempt) return CANCELLED;
         if (!mayReplace) {
-            takeBackNip46();
+            connection.takeBack();
             return CANCELLED;
         }
-        const save: Nip46Save = { before: readSavedNip46(pubkey) };
-        taken.save = save;
-        try {
-            const saving = nip46!.saveSession(storage, pubkey);
-            // Without a key to seal, it is already written.
-            const now = readSavedNip46(pubkey);
-            if (now && save.before !== undefined && now !== save.before) save.written = now;
-            await saving;
-        } catch (error) {
-            // A full or blocked storage keeps the session for this page only.
-            logger.error("nip46 session save failed", error);
-        }
+        await connection.save();
         // The newer attempt has already taken this login back.
         if (attemptId !== attempt) return CANCELLED;
-        nip46Taken = null;
-        leavePreviousSession("nip46", pubkey);
-        signIn("nip46", pubkey);
-        return { ok: true, pubkey };
+        connection.release();
+        return finishLogin("nip46", pubkey);
     }
 
     async function loginWithBunker(input: string): Promise<LoginResult> {
-        if (!nip46) return { ok: false, error: "nip46_unsupported" };
+        if (!nip46 || !nip46Connection) return { ok: false, error: "nip46_unsupported" };
         const attemptId = beginAttempt();
-        const before = current;
-        const taken = createNip46Claim(attemptId);
+        const before = store.current;
+        const taken = nip46Connection.createClaim(() => attemptId === attempt);
         let pubkey: string;
         try {
             pubkey = await nip46.connect(input.trim(), undefined, { claim: taken.claim, signal: attemptEnd.signal });
@@ -980,7 +385,10 @@ export function createLoginSession(options: LoginSessionOptions) {
             return attemptId === attempt ? { ok: false, ...failure(error, "nip46_connection_failed") } : CANCELLED;
         }
         // The newer attempt has already taken back what this login had claimed.
-        if (attemptId !== attempt) return taken.done ? CANCELLED : dropLateNip46Connection(pubkey, before);
+        if (attemptId !== attempt) {
+            if (!taken.done) nip46Connection.dropLate(pubkey, before);
+            return CANCELLED;
+        }
         return finishNip46Login(pubkey, attemptId);
     }
 
@@ -990,11 +398,11 @@ export function createLoginSession(options: LoginSessionOptions) {
      * narrowed to them, so the signer is not shown relays that are down.
      */
     async function startNostrConnect(relays: string[]): Promise<PendingNostrConnect | LoginFailure> {
-        if (!nip46) return { ok: false, error: "nip46_unsupported" };
+        if (!nip46 || !nip46Connection) return { ok: false, error: "nip46_unsupported" };
         const attemptId = beginAttempt();
         nostrConnectAttempt = attemptId;
-        const before = current;
-        const taken = createNip46Claim(attemptId);
+        const before = store.current;
+        const taken = nip46Connection.createClaim(() => attemptId === attempt);
         let started;
         try {
             started = await nip46.startNostrConnect(relays, undefined, { claim: taken.claim });
@@ -1014,7 +422,8 @@ export function createLoginSession(options: LoginSessionOptions) {
             (pubkey): LoginResult | Promise<LoginResult> => {
                 stopWaiting();
                 if (attemptId === attempt) return finishNip46Login(pubkey, attemptId);
-                return taken.done ? CANCELLED : dropLateNip46Connection(pubkey, before);
+                if (!taken.done) nip46Connection.dropLate(pubkey, before);
+                return CANCELLED;
             },
             (error: unknown): LoginResult => {
                 stopWaiting();
@@ -1032,7 +441,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         if (attemptId !== attempt) return CANCELLED;
         // A handle from a wait that another attempt already replaced cancels nothing.
         const cancel = async () => {
-            const saving = attemptId === attempt && nip46Taken !== null;
+            const saving = attemptId === attempt && nip46Connection.isTaken;
             if (waitingNostrConnect === waiting || saving) await cancelNostrConnect();
         };
         return { uri: waiting.connectionUri, completion, cancel };
@@ -1048,7 +457,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         waitingNostrConnect = null;
         nostrConnectAttempt = null;
         attempt++;
-        takeBackNip46();
+        nip46Connection?.takeBack();
         await waiting?.cancel();
     }
 
@@ -1090,7 +499,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         const key = nip07Key(result.pubkeyHex);
         if (!key) return { status: "failed", error: "nip07_invalid_pubkey" };
         if (key !== pubkey) {
-            if (!switching) signOut();
+            if (!switching) store.signOut();
             return { status: "failed", error: "identity_mismatch" };
         }
         finishLogin("nip07", pubkey);
@@ -1103,9 +512,9 @@ export function createLoginSession(options: LoginSessionOptions) {
         isCurrent: () => boolean,
         switching: boolean,
     ): Promise<RestoreResult> {
-        if (!nip46) return { status: "failed", error: "nip46_unsupported" };
-        const before = current;
-        const taken = createNip46Claim(attemptId);
+        if (!nip46 || !nip46Connection) return { status: "failed", error: "nip46_unsupported" };
+        const before = store.current;
+        const taken = nip46Connection.createClaim(() => attemptId === attempt);
         let saved;
         try {
             // A sealed client key opens only with the browser key it was sealed with.
@@ -1116,7 +525,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         }
         if (!isCurrent()) return { status: "cancelled" };
         if (!saved || saved.userPubkey !== pubkey) {
-            if (!switching) signOut();
+            if (!switching) store.signOut();
             return { status: "failed", error: "nip46_session_missing" };
         }
         try {
@@ -1125,19 +534,19 @@ export function createLoginSession(options: LoginSessionOptions) {
             await nip46.restoreSessionInBackground(saved, { storage, pubkeyHex: pubkey }, { claim: taken.claim });
         } catch (error) {
             if (!isCurrent()) return { status: "cancelled" };
-            takeBackNip46();
+            nip46Connection.takeBack();
             return { status: "failed", ...failure(error, "nip46_restore_failed") };
         }
         // The newer attempt has already taken back what this one had claimed.
         if (!isCurrent()) {
-            if (!taken.done) dropLateNip46Connection(pubkey, before);
+            if (!taken.done) nip46Connection.dropLate(pubkey, before);
             return { status: "cancelled" };
         }
-        nip46Taken = null;
+        nip46Connection.release();
         // The restored connection is kept: the next method is NIP-46 too.
         leavePreviousSession("nip46", pubkey);
         nip46.bindSessionPersistence(storage, pubkey);
-        signIn("nip46", pubkey);
+        store.signIn("nip46", pubkey, true);
         return { status: "restored", pubkey };
     }
 
@@ -1167,14 +576,14 @@ export function createLoginSession(options: LoginSessionOptions) {
     }
 
     function restoreNsec(pubkey: string, switching: boolean): RestoreResult {
-        if (!keyStorage) return { status: "failed", error: "nsec_unsupported" };
-        const saved = readSavedSecretKey(storage, storageKeys, pubkey, keyStorage.readStoredKey(pubkey));
+        if (!secretKeys) return { status: "failed", error: "nsec_unsupported" };
+        const saved = secretKeys.read(pubkey);
         switch (saved.mode) {
             case "unavailable":
                 return { status: "failed", error: "storage" };
             case "plain":
                 if (!isValidNsec(saved.secretKey) || derivePublicKeyFromNsec(saved.secretKey).hex !== pubkey) {
-                    if (!switching) signOut();
+                    if (!switching) store.signOut();
                     return { status: "failed", error: "identity_mismatch" };
                 }
                 finishNsecLogin(saved.secretKey, pubkey);
@@ -1186,7 +595,7 @@ export function createLoginSession(options: LoginSessionOptions) {
             case "none":
                 if (switching) return { status: "failed", error: "account_not_found" };
                 // The key was kept in memory only, so the session ended with the page.
-                signOut();
+                store.signOut();
                 return { status: "signed-out" };
         }
     }
@@ -1232,7 +641,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         // A lock from an earlier restore does not carry over.
         pending = null;
         switchPending = null;
-        const saved = readRecord();
+        const saved = store.readRecord();
         return saved ? bringBack(saved, attemptId, false) : { status: "signed-out" };
     }
 
@@ -1245,11 +654,11 @@ export function createLoginSession(options: LoginSessionOptions) {
      * once the user has left it.
      */
     async function switchAccount(pubkey: string): Promise<RestoreResult> {
-        const account = readAccounts().find((known) => known.pubkey === pubkey);
+        const account = store.readAccounts().find((known) => known.pubkey === pubkey);
         if (!account) return { status: "failed", error: "account_not_found" };
         const attemptId = beginAttempt();
         switchPending = null;
-        if (current.isAuthenticated && current.pubkey === pubkey) return { status: "restored", pubkey };
+        if (store.currentLogin?.pubkey === pubkey) return { status: "restored", pubkey };
         // The key left locked by the reload: the same lock, so that a logout still ends it.
         if (pending?.pubkey === pubkey) return { status: "locked", pubkey, unlock: pending.unlock };
         return bringBack(account, attemptId, true);
@@ -1270,7 +679,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         secretKey.fill(0);
         if (derivePublicKeyFromNsec(nsec).hex !== pubkey) return { ok: false, error: "identity_mismatch" };
         // Another tab replaced or removed the key, and this one has not heard of it yet.
-        if (changeElsewhere({ method: "nsec", pubkey })) {
+        if (store.changeElsewhere({ method: "nsec", pubkey })) {
             followOtherTab();
             return { ok: false, error: "nothing_to_unlock" };
         }
@@ -1318,20 +727,11 @@ export function createLoginSession(options: LoginSessionOptions) {
      */
     function endSession(method: LoginSessionMethod | undefined, thisTabOnly = false): void {
         // A login of another account that is not done yet owns them now.
-        if (method === "nip46" && nip46Taken === null) void nip46?.disconnect();
+        if (method === "nip46" && !nip46Connection?.isTaken) void nip46?.disconnect();
         if (method === "nosskey" && nosskeyAttempt === null) nosskey?.dismissApproval();
         keyStorage?.setCurrentSecretKey(null);
         pending = null;
-        signOut(thisTabOnly);
-    }
-
-    /** Takes the account off the list, when there is one. */
-    function takeOffList(pubkey: string): void {
-        try {
-            accountRecord?.remove(pubkey);
-        } catch (error) {
-            logger.error("account removal failed", error);
-        }
+        store.signOut(thisTabOnly);
     }
 
     /**
@@ -1348,17 +748,16 @@ export function createLoginSession(options: LoginSessionOptions) {
     function logOut(byUser: boolean): void {
         beginAttempt();
         switchPending = null;
-        const saved = readRecord();
-        const pubkey = current.pubkey || pending?.pubkey || saved?.pubkey;
-        const method: LoginSessionMethod | undefined = current.isAuthenticated
-            ? (current.type as LoginSessionMethod)
-            : pending ? "nsec" : saved?.method;
-        const isOthers = accountRecord !== null
-            && ((current.isAuthenticated && !currentKept)
-                || (!!pubkey && !!method && changeElsewhere({ method, pubkey }) === "replaced"));
+        const saved = store.readRecord();
+        const current = store.currentLogin;
+        const pubkey = current?.pubkey || pending?.pubkey || saved?.pubkey;
+        const method = current?.method ?? (pending ? "nsec" : saved?.method);
+        const isOthers = store.accountRecord !== null
+            && ((current !== null && !store.isCurrentKept)
+                || (!!pubkey && !!method && store.changeElsewhere({ method, pubkey }) === "replaced"));
         if (pubkey && method && !isOthers) {
             forgetSaved(method, pubkey, byUser);
-            takeOffList(pubkey);
+            store.takeOffList(pubkey);
         }
         endSession(method, isOthers);
     }
@@ -1370,19 +769,19 @@ export function createLoginSession(options: LoginSessionOptions) {
      * account that is not in `accounts` is left alone.
      */
     function removeAccount(pubkey: string): void {
-        const inUse = current.isAuthenticated ? current.pubkey : pending?.pubkey ?? readRecord()?.pubkey;
+        const inUse = store.currentLogin?.pubkey ?? pending?.pubkey ?? store.readRecord()?.pubkey;
         if (inUse === pubkey) {
             logout();
             return;
         }
-        const account = readAccounts().find((known) => known.pubkey === pubkey);
+        const account = store.readAccounts().find((known) => known.pubkey === pubkey);
         if (!account) return;
         // A switch to it must not bring it back.
         beginAttempt();
         switchPending = null;
         forgetSaved(account.method, pubkey, true);
-        takeOffList(pubkey);
-        notifyAccounts();
+        store.takeOffList(pubkey);
+        store.notifyAccounts();
     }
 
     /**
@@ -1391,19 +790,19 @@ export function createLoginSession(options: LoginSessionOptions) {
      * is this tab's own, and stays.
      */
     function followOtherTab(): void {
-        if (switchPending && changeElsewhere({ method: "nsec", pubkey: switchPending.pubkey })) switchPending = null;
-        if (returning?.attemptId === attempt && changeElsewhere(returning.account)) beginAttempt();
-        const own = current.isAuthenticated
-            ? currentKept ? { method: current.type as LoginSessionMethod, pubkey: current.pubkey } : null
+        if (switchPending && store.changeElsewhere({ method: "nsec", pubkey: switchPending.pubkey })) switchPending = null;
+        if (returning?.attemptId === attempt && store.changeElsewhere(returning.account)) beginAttempt();
+        const own = store.currentLogin
+            ? store.isCurrentKept ? store.currentLogin : null
             : pending && { method: "nsec" as const, pubkey: pending.pubkey };
-        if (own && changeElsewhere(own)) {
+        if (own && store.changeElsewhere(own)) {
             // A switch that waited for an unlock was made from here.
             switchPending = null;
             endSession(own.method, true);
         }
-        notifyAccounts();
+        store.notifyAccounts();
     }
-    const stopWatching = accountRecord?.watch?.(followOtherTab);
+    const stopWatching = store.accountRecord?.watch?.(followOtherTab);
 
     /**
      * Gives up a login, restore, switch or unlock still running, as when the
@@ -1429,14 +828,14 @@ export function createLoginSession(options: LoginSessionOptions) {
 
     /** A signer bound to the session's account; it refuses once the session changes. */
     function createAuthService(signal?: AbortSignal): NostrAuthService {
-        return new NostrAuthService(authContext, { signal, expectedPubkey: current.pubkey });
+        return new NostrAuthService(authContext, { signal, expectedPubkey: store.current.pubkey });
     }
 
     return {
         /** The current session. */
-        session: state,
+        session: store.state,
         /** The accounts the user can come back to, and the current one. */
-        accounts,
+        accounts: store.accounts,
         /** For `NostrAuthService`, `createNip42Authenticator` and `resolveSessionSigner`. */
         authContext,
         loginWithNsec,
@@ -1455,7 +854,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         renewConnection,
         createAuthService,
         /** The session record as last saved, without changing anything. */
-        readSaved: readRecord,
+        readSaved: () => store.readRecord(),
         /** Stops following other tabs, for a client that goes away before the page. The session stays. */
         stopWatching: () => { stopWatching?.(); },
     };
