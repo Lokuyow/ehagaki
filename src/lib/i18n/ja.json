@@ -1289,6 +1289,7 @@
     "preview": "宛先プレビュー",
     "creator": "作成者",
     "clearInput": "入力内容を消去",
+    "openMenu": "宛先指定メニューを開く",
     "copyLink": "リンクをコピー",
     "shareLink": "リンクを共有",
     "shareFailed": "共有に失敗しました"

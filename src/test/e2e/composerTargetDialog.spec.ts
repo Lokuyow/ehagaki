@@ -821,6 +821,60 @@ test.describe("composer target dialog fixture", () => {
         }
     });
 
+    test("右上のメニューから宛先のリンクをコピー・共有する", async ({ page }) => {
+        await page.addInitScript(() => {
+            const calls: string[] = [];
+            Object.assign(window, { __linkCalls: calls });
+            Object.defineProperty(navigator, "clipboard", {
+                configurable: true,
+                value: { writeText: async (text: string) => { calls.push(`copy ${text}`); } },
+            });
+            Object.defineProperty(navigator, "canShare", { configurable: true, value: () => true });
+            Object.defineProperty(navigator, "share", {
+                configurable: true,
+                value: async ({ url }: ShareData) => { calls.push(`share ${url}`); },
+            });
+        });
+        const harness = await gotoHarness(page);
+        await page.setViewportSize({ width: 320, height: 720 });
+        await openDialog(page);
+        const menuButton = page.getByRole("button", { name: "宛先指定メニューを開く" });
+
+        await menuButton.click();
+        await expect(page.getByRole("menuitem", { name: "リンクをコピー" })).toBeDisabled();
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("menu")).toHaveCount(0);
+        await expect(menuButton).toBeFocused();
+
+        await page.getByLabel("イベントID").fill(harness.inputs.kind1);
+        await expect(page.getByRole("button", { name: "返信", exact: true })).toBeVisible();
+        await menuButton.click();
+        await page.getByRole("menuitem", { name: "リンクをコピー" }).click();
+        await expect(page.getByRole("menu")).toHaveCount(0);
+        await expect(page.getByText("コピーしました", { exact: true })).toBeVisible();
+        await menuButton.click();
+        await page.getByRole("menuitem", { name: "リンクを共有" }).click();
+        const link = new URL(`?target=${harness.inputs.kind1}`, new URL(".", page.url())).href;
+        expect(await page.evaluate(() => (window as unknown as { __linkCalls: string[] }).__linkCalls))
+            .toEqual([`copy ${link}`, `share ${link}`]);
+
+        const geometry = await page.getByRole("dialog").evaluate((dialog) => {
+            const title = dialog.querySelector(".target-heading h2")!.getBoundingClientRect();
+            const button = dialog.querySelector(".target-heading-menu button")!.getBoundingClientRect();
+            const bounds = dialog.getBoundingClientRect();
+            return {
+                gap: button.left - title.right,
+                insideRight: bounds.right - button.right,
+                insideTop: button.top - bounds.top,
+                overflow: dialog.scrollWidth - dialog.clientWidth,
+            };
+        });
+        expect(geometry.gap).toBeGreaterThanOrEqual(0);
+        expect(geometry.insideRight).toBeGreaterThanOrEqual(0);
+        expect(geometry.insideTop).toBeGreaterThanOrEqual(0);
+        expect(geometry.overflow).toBe(0);
+    });
+
     test("長文末尾の4画像と動画を共通配置で表示し、狭幅でもはみ出さない", async ({
         page,
     }) => {
