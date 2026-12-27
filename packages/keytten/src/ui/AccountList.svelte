@@ -4,8 +4,9 @@
     import { onDestroy } from "svelte";
     import { npubEncode } from "nostr-tools/nip19";
     import type { LoginAccount, LoginSession } from "keytten-core/loginSession";
-    import { switchErrorMessage, type Messages } from "../i18n";
+    import { accountKind, switchErrorMessage, type Messages } from "../i18n";
     import type { KeyttenProfile } from "../profile";
+    import type { SavedKeyMode } from "../savedKeyMode";
     import type { LockedAccount } from "./dialogTypes";
     import { focusFirst } from "./focusFirst";
     import Icon from "./Icon.svelte";
@@ -18,6 +19,8 @@
         /** What the list is, for a screen reader. */
         label: string;
         accounts: readonly LoginAccount[];
+        /** How this device keeps an account's secret key now. */
+        savedKeyMode: (pubkey: string) => SavedKeyMode;
         loadProfile: (pubkey: string) => Promise<KeyttenProfile>;
         /** The account whose logout button gets the focus, back from the question about it. */
         focused: string | null;
@@ -29,12 +32,14 @@
     }
 
     let {
-        core, messages, label, accounts, loadProfile, focused, disabled = false,
+        core, messages, label, accounts, savedKeyMode, loadProfile, focused, disabled = false,
         onLocked, onSwitched, onRemove,
     }: Props = $props();
 
     /** The account that is being switched to. */
     let running = $state<string | null>(null);
+    /** Counts the changes that other tabs made to what is saved. */
+    let savedElsewhere = $state(0);
     let failed = $state.raw<{ account: LoginAccount; code: string } | null>(null);
 
     /** The same as `running`, for the teardown, where `running` still has its value from before the last change. */
@@ -54,7 +59,9 @@
     }
 
     function note({ method, pubkey }: LoginAccount): string {
-        if (running !== pubkey) return messages[`${method}Title`];
+        // Read again when another tab saved something.
+        void savedElsewhere;
+        if (running !== pubkey) return accountKind(messages, method, () => savedKeyMode(pubkey));
         if (method === "nip07") return messages.nip07Waiting;
         return method === "nosskey" ? messages.nosskeyWaiting : messages.working;
     }
@@ -78,6 +85,8 @@
     }
 </script>
 
+<svelte:window onstorage={() => { savedElsewhere += 1; }} />
+
 {#snippet content(account: LoginAccount, { name, picture }: KeyttenProfile)}
     {@const npub = shortNpub(npubEncode(account.pubkey))}
     <button
@@ -93,7 +102,7 @@
             <!-- Someone else's text: its direction must not turn the rest around. -->
             <span class="name"><bdi>{name ?? npub}</bdi></span>
             {#if name}<span class="soft">{npub}</span>{/if}
-            <span class="soft">{note(account)}</span>
+            <span class={["soft", { kind: running !== account.pubkey }]}>{note(account)}</span>
         </span>
     </button>
     <button
@@ -199,6 +208,11 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    /* Wrapped where it is too long, rather than cut short. */
+    .names > .kind {
+        white-space: normal;
     }
 
     .soft {

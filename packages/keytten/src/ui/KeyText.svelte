@@ -15,9 +15,11 @@
         value: string;
         showLabel: string;
         copyLabel: string;
+        /** Whether the focus starts on the button that shows the key. */
+        takesFocus?: boolean;
     }
 
-    let { messages, value, showLabel, copyLabel }: Props = $props();
+    let { messages, value, showLabel, copyLabel, takesFocus = true }: Props = $props();
 
     let shown = $state(false);
     let copied = $state(false);
@@ -43,7 +45,7 @@
 
     <ul class="options">
         <li>
-            <button type="button" data-show-key aria-pressed={shown} onclick={() => { shown = !shown; }} {@attach focusFirst}>
+            <button type="button" data-show-key aria-pressed={shown} onclick={() => { shown = !shown; }} {@attach takesFocus && focusFirst}>
                 <Icon name={shown ? "eyeOff" : "eye"} />
                 <span>{showLabel}</span>
             </button>
@@ -55,7 +57,7 @@
             </button>
         </li>
     </ul>
-    <p class="note" role="status">{copied ? messages.copiedNewKey : copyFailed ? messages.copyByHand : ""}</p>
+    <p class="note" role="status">{copied ? messages.copied : copyFailed ? messages.copyByHand : ""}</p>
 </div>
 
 <style>

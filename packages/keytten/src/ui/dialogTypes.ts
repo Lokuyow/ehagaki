@@ -3,6 +3,7 @@ import type { Nip07AuthService } from "keytten-core/nip07AuthService";
 import type { KeyttenMethod } from "../createKeytten";
 import type { KeyttenLocale, Messages } from "../i18n";
 import type { KeyttenProfile } from "../profile";
+import type { SavedKeyMode } from "../savedKeyMode";
 
 /** A saved key that waits for its password or passkey. */
 export interface LockedAccount {
@@ -17,6 +18,9 @@ export interface ButtonAccount {
     locked: boolean;
 }
 
+/** What led from the login back to the account screen: the user, or a dialog that could not be loaded. */
+export type ReturnReason = "back" | "failed";
+
 export interface DialogProps {
     methods: readonly KeyttenMethod[];
     messages: Messages;
@@ -29,12 +33,14 @@ export interface DialogProps {
     multipleAccounts: boolean;
     /** With one account: whether this device keeps a secret key that another login would remove. */
     hasSavedKey: () => boolean;
+    /** How this device keeps an account's secret key now. */
+    savedKeyMode: (pubkey: string) => SavedKeyMode;
     loadProfile: (pubkey: string) => Promise<KeyttenProfile>;
     nip07: Pick<Nip07AuthService, "isAvailable" | "waitForExtension"> | null;
     nosskeySupported: boolean;
     /** The relays offered in a nostrconnect:// URI. */
     nostrConnectRelays: readonly string[];
-    isPasskeySupported: () => Promise<boolean>;
+    passkeySupported: Promise<boolean>;
     /** Says how to ask before a login removes the account's saved secret key, while the dialog is shown. */
     setKeyQuestion: (ask: ((pubkey: string) => Promise<boolean>) | null) => void;
     /** Logs the account out and removes what is saved for it. */
@@ -43,6 +49,8 @@ export interface DialogProps {
     onCreated: (pubkey: string) => void;
     /** Publishes the name and the relays of the account made here. Null when keytten is not to do so. */
     publish: ((name: string) => Promise<void>) | null;
+    /** Goes back to the account screen, which led here. Null when nothing did. */
+    onBackToAccount: (() => void) | null;
     /** Called once, with the login's result or `cancelled` when the user closes the dialog. */
     onFinish: (result: LoginResult) => void;
 }

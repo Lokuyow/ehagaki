@@ -79,8 +79,15 @@ describe("the screen for an approval on a signer app's page", () => {
         expect(roots()).toHaveLength(1);
         expect(host()).toBe("signer.example");
 
+        // One takes the other's place in one go.
+        const seen = new Set<number>();
+        const observer = new MutationObserver(() => { seen.add(roots().length); });
+        observer.observe(document.body, { childList: true });
         first.end();
         await shown("other.example");
+        await Promise.resolve();
+        observer.disconnect();
+        expect([...seen]).toEqual([1]);
         // A new screen waits again before it can be pressed.
         expect(query<HTMLButtonElement>("[data-approve]")!.disabled).toBe(true);
     });

@@ -61,7 +61,7 @@
                 return {
                     method,
                     icon: "key",
-                    title: messages.nsecTitle,
+                    title: messages.nsecMethod,
                     note: "",
                     available: true,
                 };

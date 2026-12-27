@@ -87,9 +87,8 @@ describe("keytten-core package boundary", () => {
         const optional = Object.entries(manifest.peerDependenciesMeta ?? {})
             .filter(([, meta]) => (meta as { optional?: boolean }).optional)
             .map(([name]) => name);
-        expect(optional.sort()).toEqual(["nip07-awaiter", "nosskey-iframe", "rx-nostr"]);
+        expect(optional.sort()).toEqual(["nosskey-iframe", "rx-nostr"]);
         const allowed: Record<string, string[]> = {
-            "nip07-awaiter": ["nip07AuthService.ts"],
             "nosskey-iframe": ["nosskey/nosskeyService.ts"],
             "rx-nostr": ["nip42.ts"],
         };
@@ -108,7 +107,6 @@ describe("keytten-core package boundary", () => {
     // reaches may load only the optional peer of its own method.
     it("reaches from each module no optional peer but that of its own method", () => {
         const ownPeer: Record<string, string> = {
-            "nip07AuthService.ts": "nip07-awaiter",
             "nosskey/nosskeyService.ts": "nosskey-iframe",
             "nip42.ts": "rx-nostr",
         };

@@ -119,7 +119,7 @@ From 0.3.0, the login dialog has "Create a new account" below the methods, when 
 
 #### Publishing a new account
 
-Nothing says yet what a new account is called, or on which relays to look for its posts. So the dialog asks whether to publish a name (kind 0) and a list of relays (kind 10002, NIP-65). It says beforehand that anyone can see them and that they cannot be removed completely.
+Nothing says yet what a new account is called, or on which relays to look for its posts. So the dialog asks whether to publish a name (kind 0) and a list of relays (kind 10002, NIP-65). It says beforehand that they cannot be removed completely.
 
 - **Only an account made in this dialog is published.** A login with a key from before (secret key, extension, signer app, Nosskey or npub), an unlock or a switch never publishes anything, since that would replace what the account has.
 - With an empty name, only the list of relays is published. "Start without publishing", or closing the dialog, publishes nothing. The user is logged in either way.
@@ -242,7 +242,7 @@ For the corner button, set them on `:root`. About 44px is easier to press on a p
 
 ### Names and pictures
 
-The account screen and the button show the name and picture of the profile (the button has the name only as its accessible name, unless `showName` is on), and a short npub until they are found or when there are none. From 0.4.0 this needs no setup: keytten reads them from these public relays, which collect profiles. Up to 0.3.1 there are only those that you give with `getProfile`, below.
+The account screen and the button show the name and picture of the profile (the button has the name only as its accessible name, unless `showName` is on). A gray shape stands in while they are looked up, and a short npub when there are none. On the account screen the npub can be read all along. From 0.4.0 this needs no setup: keytten reads them from these public relays, which collect profiles. Up to 0.3.1 there are only those that you give with `getProfile`, below.
 
 `wss://directory.yabu.me/`, `wss://purplepag.es/`, `wss://indexer.coracle.social/`, `wss://user.kindpag.es/`, `wss://profiles.nostr1.com/`
 
@@ -269,12 +269,12 @@ createKeytten({
   appName: "My Client",
   getProfile: async (pubkey) => {
     const profile = await myProfiles.get(pubkey);
-    return profile && { name: profile.name, picture: profile.picture };
+    return profile && { name: profile.display_name || profile.name, picture: profile.picture };
   },
 });
 ```
 
-It is called for each account shown, each time a screen opens, and when the button's account changes. The npub is shown while it waits, when it fails and when it gives `null`. A profile found for the screen also reaches the button. If you are still fetching the profile, return a promise that waits for it, not `null`. Pictures must be `https:`, `data:image/` or `blob:`.
+It is called for each account shown, each time a screen opens, and when the button's account changes. A gray shape is shown while it waits, and the npub when it fails, gives `null` or takes more than 8 seconds. A name and picture found before stay. A profile found for the screen also reaches the button. If you are still fetching the profile, return a promise that waits for it, not `null`. Pictures must be `https:`, `data:image/` or `blob:`.
 
 ## Options
 
@@ -300,7 +300,7 @@ It is called for each account shown, each time a screen opens, and when the butt
 ## Secret keys
 
 - The user chooses how a key is saved. The first choice is a passkey where passkeys work, and a password (NIP-49) otherwise.
-- Without that passkey or password, the saved key cannot be recovered. The dialog tells people to keep a copy of their nsec.
+- Without that passkey or password, the saved key cannot be recovered.
 - From 0.3.0, a key is saved for each account. Logging in to the same account another way removes its saved key, so the dialog asks first (a login started through `core` does not ask). With `multipleAccounts: false`, and up to 0.2.0, logging in with another account removes the key too; the list of methods says so first.
 - The list of accounts holds only their methods and public keys. The names and pictures found on relays are saved beside it. Other scripts of the same origin can read from it which public keys are logged in.
 - Logging out removes the account's saved key too. The account and unlock screens ask before they remove it; `logout()` does not.
@@ -369,7 +369,7 @@ A page with a Content Security Policy needs:
 
 ## Installing next to `keytten-core`
 
-If your site also lists `keytten-core` as a direct dependency, npm stops when the site's own `nostr-tools` is older than 2.25.2 or its `nip07-awaiter` is older than 1.1. Install only `keytten`, or update the older package. With `keytten` alone, npm adds its own copy of the newer version, which makes your bundle larger.
+If your site also lists `keytten-core` as a direct dependency, npm stops when the site's own `nostr-tools` is older than 2.25.2. Install only `keytten`, or update `nostr-tools`. With `keytten` alone, npm adds its own copy of the newer version, which makes your bundle larger.
 
 ## Not tested yet
 

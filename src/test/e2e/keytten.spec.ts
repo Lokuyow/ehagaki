@@ -471,7 +471,12 @@ test("the account screen adds an account, switches back and logs out one by one 
     await expect(dialog.locator("img")).toHaveCount(0);
     await dialog.locator("[data-switch]").click();
     await expect(dialog.locator("[data-method=nsec]")).toBeVisible();
-    await expect(dialog).not.toContainText("この端末に保存した秘密鍵は消えます");
+    await expect(dialog).not.toContainText("この端末から秘密鍵が消えます");
+    // Back to the account, and to the same list again.
+    await dialog.getByRole("button", { name: "戻る" }).click();
+    await expect(dialog.locator("[data-switch]")).toBeFocused();
+    await dialog.locator("[data-switch]").click();
+    await expect(dialog.locator("[data-method=nsec]")).toBeVisible();
     await dialog.locator("header button").last().click();
     await expectSignedIn(page, first.pubkey, "nsec");
 
@@ -739,6 +744,7 @@ test("a key protected by a passkey is written out, and the ncryptsec logs in", a
 
     await page.locator("#account").click();
     await dialog.locator("[data-export]").click();
+    await dialog.locator("input[value=ncryptsec]").check();
     for (const name of ["new-password", "confirm-password"]) await setValue(dialog.locator(`input[name=${name}]`), PASSWORD);
     await dialog.locator("button.primary").click();
     const exported = dialog.locator("[data-exported-key]");
@@ -757,7 +763,7 @@ test("a key protected by a passkey is written out, and the ncryptsec logs in", a
     await expect(dialog.locator("[data-export]")).toBeFocused();
 
     await dialog.locator("[data-export]").click();
-    await dialog.locator("input[value=nsec]").check();
+    await expect(dialog.locator("input[value=nsec]")).toBeChecked();
     await expect(dialog.locator("input[type=password]")).toHaveCount(0);
     await dialog.locator("button.primary").click();
     const nsec = dialog.locator("[data-exported-key=nsec]");
