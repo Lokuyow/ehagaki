@@ -86,8 +86,20 @@
 
     const keepNsec = (event: Event) => keepValue(event, nsec, isNsecInput);
     const keepNcryptsecPassword = (event: Event) => keepValue(event, ncryptsecPassword, isPasswordInput);
-    const keepPassword = (event: Event) => keepValue(event, password, isPasswordInput);
-    const keepPasswordConfirm = (event: Event) => keepValue(event, passwordConfirm, isPasswordInput);
+    /** A passkey may turn out to be possible only now: the choice stays with the password that is being typed. */
+    function keepChoice(): void {
+        chosen ??= storage;
+    }
+
+    function keepPassword(event: Event): void {
+        keepChoice();
+        keepValue(event, password, isPasswordInput);
+    }
+
+    function keepPasswordConfirm(event: Event): void {
+        keepChoice();
+        keepValue(event, passwordConfirm, isPasswordInput);
+    }
 
     const togglePassword = () => { showPassword = !showPassword; };
 
@@ -200,6 +212,7 @@
                     name="new-password"
                     type={showPassword ? "text" : "password"}
                     bind:value={password}
+                    onfocus={keepChoice}
                     oninputcapture={keepPassword}
                     onchange={keepPassword}
                     autocomplete="new-password"
@@ -218,6 +231,7 @@
                     name="confirm-password"
                     type={showPassword ? "text" : "password"}
                     bind:value={passwordConfirm}
+                    onfocus={keepChoice}
                     oninputcapture={keepPasswordConfirm}
                     onchange={keepPasswordConfirm}
                     autocomplete="new-password"
