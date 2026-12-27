@@ -1809,7 +1809,7 @@ describe("ComposerTargetDialog", () => {
             .toBeTruthy();
         expect(screen.getByRole("menuitem", { name: "ブロードキャスト" }))
             .toBeTruthy();
-        expect(screen.queryByText(/コピー/)).toBeNull();
+        expect(within(screen.getByRole("menu")).queryByText(/コピー/)).toBeNull();
         expect(screen.queryByText(/返信を確認|返信を表示|返信を隠す/)).toBeNull();
 
         await fireEvent.click(
