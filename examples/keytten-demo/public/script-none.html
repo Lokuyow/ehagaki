@@ -1,0 +1,28 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>sample</title><script>window.nostr = { getPublicKey: async () => 'ec42c765418b3db9c85abff3a88f4a3bbe57535eebbdc54522041fa5328c0600', signEvent: async () => { throw new Error("read only"); } };</script>
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.4.0/keytten.min.js"
+  data-app-name="My Client"
+  data-permissions="sign_event:1"
+  data-theme="dark"
+  data-account-button-target="#account"
+  data-account-button-show-name
+  data-profile-relays="false"></script>
+
+<div id="account">
+  <button id="login" type="button" hidden>ログイン</button>
+</div>
+
+<script type="module">
+  const { keytten } = window;
+
+  // 前回のログインを戻す。画面は出さない
+  const { status } = await keytten.restore();
+
+  // ログインすると、keytten のボタンが代わりに出る
+  const login = document.getElementById("login");
+  login.onclick = () => keytten.open();
+  keytten.session.subscribe(({ isAuthenticated }) => {
+    login.hidden = isAuthenticated;
+  });
+  // 保存した秘密鍵がロック中のときも
+  if (status === "locked") login.hidden = true;
+</script>
