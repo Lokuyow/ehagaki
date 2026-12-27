@@ -108,6 +108,9 @@
     import { writeRelaysStore } from "../stores/relayStore.svelte";
     import { calculateContextMenuPosition } from "../lib/utils/appUtils";
     import { sanitizePlainText } from "../lib/utils/domSanitizer";
+    import { tryCopyToClipboard } from "../lib/utils/clipboardUtils";
+    import { canShareUrl, shareUrl } from "../lib/utils/shareUtils";
+    import { buildComposerTargetUrl } from "../lib/urlQueryHandler";
     import { shortenMiddle } from "../lib/utils/textDisplayUtils";
     import { formatShortNpub } from "../lib/utils/nostrUtils";
     import { profileMetadataCache } from "../lib/profileMetadataCache.svelte";
@@ -226,6 +229,8 @@
     let inputValue = $state("");
     let inputElement: HTMLInputElement | null = $state(null);
     let targetPreviewElement: HTMLElement | null = $state(null);
+    const targetUrl = $derived(buildComposerTargetUrl(inputValue));
+    let targetUrlCopyFailed = $state(false);
     let phase = $state<DialogPhase>("empty");
     let errorReason = $state<ErrorReason | null>(null);
     let target = $state<ComposerResolvedTarget | null>(null);
@@ -963,6 +968,10 @@
         inputElement?.focus({ preventScroll: true });
     }
 
+    async function handleCopyTargetUrl(url: string): Promise<void> {
+        targetUrlCopyFailed = !(await tryCopyToClipboard(url, "URL", navigator, window));
+    }
+
     function handleOpenAutoFocus(event: Event): void {
         event.preventDefault();
         inputElement?.focus({ preventScroll: true });
@@ -1282,6 +1291,36 @@
                 </Button>
             {/if}
         </div>
+
+        {#if targetUrl}
+            <div class="target-link-actions">
+                <Button
+                    variant="outline"
+                    shape="rounded"
+                    contentLayout="iconText"
+                    className="composer-target-link-button"
+                    onClick={() => handleCopyTargetUrl(targetUrl)}
+                    floatingMessage={$_(targetUrlCopyFailed ? "postHistory.copyFailed" : "common.copySuccess")}
+                >
+                    <span class="copy-link-icon svg-icon" aria-hidden="true"></span>
+                    <span class="btn-text">{$_("composerTarget.copyLink")}</span>
+                </Button>
+                {#if canShareUrl(targetUrl)}
+                    <!-- The share sheet reports its own success, so the message appears only on failure. -->
+                    <Button
+                        variant="outline"
+                        shape="rounded"
+                        contentLayout="iconText"
+                        className="composer-target-link-button"
+                        onClick={async () => !(await shareUrl(targetUrl))}
+                        floatingMessage={$_("composerTarget.shareFailed")}
+                    >
+                        <span class="share-link-icon svg-icon" aria-hidden="true"></span>
+                        <span class="btn-text">{$_("composerTarget.shareLink")}</span>
+                    </Button>
+                {/if}
+            </div>
+        {/if}
 
         {#if profileTarget && !previewEvent}
             <section bind:this={targetPreviewElement} class="target-preview" aria-label={$_("composerTarget.preview")}>
@@ -1854,6 +1893,36 @@
 
     .clear-input-icon {
         mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+    }
+
+    .target-link-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    :global(.ehagaki-app-root button.composer-target-link-button) {
+        height: auto;
+        min-height: 44px;
+        gap: 6px;
+        padding: 6px 12px 6px 10px;
+        font-size: 0.875rem;
+        white-space: nowrap;
+    }
+
+    .copy-link-icon,
+    .share-link-icon {
+        width: 20px;
+        height: 20px;
+        --svg: currentColor;
+    }
+
+    .copy-link-icon {
+        mask-image: url("/icons/file_copy_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+    }
+
+    .share-link-icon {
+        mask-image: url("/icons/ios_share_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
     .target-status p,

@@ -1288,7 +1288,10 @@
     "channelUnavailable": "チャンネルを確認できませんでした",
     "preview": "宛先プレビュー",
     "creator": "作成者",
-    "clearInput": "入力内容を消去"
+    "clearInput": "入力内容を消去",
+    "copyLink": "リンクをコピー",
+    "shareLink": "リンクを共有",
+    "shareFailed": "共有に失敗しました"
   },
   "replyQuote": {
     "reply_label": "返信",

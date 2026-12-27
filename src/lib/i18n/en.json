@@ -1288,7 +1288,10 @@
     "channelUnavailable": "Could not verify the public chat",
     "preview": "Target preview",
     "creator": "Creator",
-    "clearInput": "Clear input"
+    "clearInput": "Clear input",
+    "copyLink": "Copy link",
+    "shareLink": "Share link",
+    "shareFailed": "Share failed"
   },
   "replyQuote": {
     "reply_label": "Reply",

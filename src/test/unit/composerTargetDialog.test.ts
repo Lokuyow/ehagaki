@@ -89,6 +89,11 @@ const translations: Record<string, string> = {
     "composerTarget.secretKey": "秘密鍵は入力できません。",
     "composerTarget.mismatch": "ヒントとイベントが一致しません。",
     "composerTarget.clearInput": "入力内容を消去",
+    "composerTarget.copyLink": "リンクをコピー",
+    "composerTarget.shareLink": "リンクを共有",
+    "composerTarget.shareFailed": "共有に失敗しました",
+    "common.copySuccess": "コピーしました",
+    "postHistory.copyFailed": "コピーに失敗しました",
     "composerTarget.deleted": "このイベントは削除済みです。",
     "composerTarget.channelUnavailable": "チャンネルを確認できませんでした。",
     "composerTarget.preview": "イベントのプレビュー",
@@ -922,6 +927,114 @@ describe("ComposerTargetDialog", () => {
         expect(screen.queryByRole("region", { name: "イベントのプレビュー" })).toBeNull();
         expect(screen.queryByText("入力形式が正しくありません")).toBeNull();
         expect(onClose).not.toHaveBeenCalled();
+    });
+
+    describe("宛先のリンク", () => {
+        const nevent = nip19.neventEncode({ id: "1".repeat(64), kind: 1068 });
+        const targetUrl = new URL(`?target=${nevent}`, new URL(".", window.location.href)).href;
+
+        function stubNavigator(overrides: Record<string, unknown>) {
+            vi.stubGlobal("navigator", Object.assign(Object.create(window.navigator), {
+                share: undefined, canShare: undefined, ...overrides,
+            }));
+        }
+
+        async function renderWithInput(value: string, props: Record<string, unknown> = {}) {
+            render(ComposerTargetDialog, {
+                show: true,
+                onClose: vi.fn(),
+                onApply: vi.fn(() => true),
+                onApplyMention: vi.fn(() => true),
+                rxNostr: {} as never,
+                resolver: createResolver({ status: "resolved", target: resolvedTarget(1) }),
+                ...props,
+            });
+            await fireEvent.input(screen.getByLabelText("Nostrイベント"), { target: { value } });
+        }
+
+        const copyButton = () => screen.queryByRole("button", { name: "リンクをコピー" });
+        const shareButton = () => screen.queryByRole("button", { name: "リンクを共有" });
+
+        it("IDを入れた状態で開くリンクをコピーする", async () => {
+            const writeText = vi.fn(async () => undefined);
+            stubNavigator({ clipboard: { writeText } });
+            await renderWithInput(`nostr:${nevent}`);
+
+            await fireEvent.click(copyButton()!);
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(writeText).toHaveBeenCalledWith(targetUrl);
+            expect(screen.getByText("コピーしました")).toBeTruthy();
+        });
+
+        it("コピーできなければ失敗を伝える", async () => {
+            vi.spyOn(console, "warn").mockImplementation(() => undefined);
+            vi.spyOn(console, "error").mockImplementation(() => undefined);
+            stubNavigator({ clipboard: { writeText: vi.fn(async () => { throw new Error("denied"); }) } });
+            await renderWithInput(nevent);
+
+            await fireEvent.click(copyButton()!);
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(screen.getByText("コピーに失敗しました")).toBeTruthy();
+            expect(screen.queryByText("コピーしました")).toBeNull();
+        });
+
+        it("押したときだけ共有を開き、閉じても失敗とは表示しない", async () => {
+            const share = vi.fn(async () => { throw new DOMException("closed", "AbortError"); });
+            stubNavigator({ share, canShare: () => true });
+            await renderWithInput(nevent);
+            expect(share).not.toHaveBeenCalled();
+
+            await fireEvent.click(shareButton()!);
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(share).toHaveBeenCalledWith({ url: targetUrl });
+            expect(screen.queryByText("共有に失敗しました")).toBeNull();
+        });
+
+        it("共有できなければ失敗を伝える", async () => {
+            vi.spyOn(console, "warn").mockImplementation(() => undefined);
+            stubNavigator({ share: vi.fn(async () => { throw new DOMException("denied", "NotAllowedError"); }) });
+            await renderWithInput(nevent);
+
+            await fireEvent.click(shareButton()!);
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(screen.getByText("共有に失敗しました")).toBeTruthy();
+        });
+
+        it.each([
+            ["共有に対応していない", {}],
+            ["埋め込み先が共有を許可していない", { share: vi.fn(), canShare: () => false }],
+        ])("%sときはコピーだけを表示する", async (_label, overrides) => {
+            stubNavigator(overrides);
+            await renderWithInput(nevent);
+
+            expect(copyButton()).not.toBeNull();
+            expect(shareButton()).toBeNull();
+        });
+
+        it("公開鍵でも、閲覧だけのログインでも表示する", async () => {
+            stubNavigator({ share: vi.fn() });
+            await renderWithInput(nip19.npubEncode("2".repeat(64)), { readOnly: true });
+
+            expect(copyButton()).not.toBeNull();
+            expect(shareButton()).not.toBeNull();
+        });
+
+        it.each([
+            ["空", ""],
+            ["不正な値", "invalid"],
+            ["秘密鍵", nip19.nsecEncode(new Uint8Array(32).fill(1))],
+            ["未対応のnaddr", nip19.naddrEncode({ kind: 30023, pubkey: "2".repeat(64), identifier: "a" })],
+        ])("%sでは表示しない", async (_label, value) => {
+            stubNavigator({ share: vi.fn() });
+            await renderWithInput(value);
+
+            expect(copyButton()).toBeNull();
+            expect(shareButton()).toBeNull();
+        });
     });
 
     it("開いた時に入力へフォーカスし、操作前はcomposer callbackを呼ばない", async () => {

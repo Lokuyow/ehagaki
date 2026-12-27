@@ -10,9 +10,11 @@ import {
   getReplyQuoteFromEmbedPayload,
   getReplyQuoteFromUrlQuery,
   hasReplyQuoteQueryParam,
+  buildComposerTargetUrl,
   getComposerTargetInputFromUrlQuery,
   hasComposerTargetQueryParam,
 } from '../../lib/urlQueryHandler';
+import { configureAppRuntimeEnvironment, getAppRuntimeEnvironment } from '../../lib/appRuntimeEnvironment';
 
 describe('urlQueryHandler', () => {
   let originalLocation: Location;
@@ -342,6 +344,52 @@ describe('urlQueryHandler', () => {
     ])('%s は null を返す', (_label, search) => {
       setSearch(search);
       expect(getComposerTargetInputFromUrlQuery()).toBeNull();
+    });
+  });
+
+  describe('buildComposerTargetUrl', () => {
+    const eventId = 'a'.repeat(64);
+    const pubkey = 'b'.repeat(64);
+    const note = nip19.noteEncode(eventId);
+    const nevent = nip19.neventEncode({ id: eventId, relays: ['wss://relay.example.com'], kind: 1068 });
+    const previousEnvironment = getAppRuntimeEnvironment();
+
+    beforeEach(() => {
+      configureAppRuntimeEnvironment({
+        runtimeKind: 'standalone',
+        assetBase: new URL('https://app.example/ehagaki/'),
+      });
+    });
+
+    afterEach(() => {
+      configureAppRuntimeEnvironment(previousEnvironment);
+    });
+
+    it.each([
+      ['note', note, note],
+      ['nevent', nevent, nevent],
+      ['前後の空白と nostr: 付き nevent', ` nostr:${nevent}\n`, nevent],
+      ['npub', nip19.npubEncode(pubkey), nip19.npubEncode(pubkey)],
+      ['nprofile', nip19.nprofileEncode({ pubkey }), nip19.nprofileEncode({ pubkey })],
+      ['プロフィールの naddr', nip19.naddrEncode({ kind: 0, pubkey, identifier: '' }), nip19.naddrEncode({ kind: 0, pubkey, identifier: '' })],
+    ])('%s のリンクを作り、開くと同じ ID を読み取れる', (_label, input, id) => {
+      const url = buildComposerTargetUrl(input);
+      expect(url).toBe(`https://app.example/ehagaki/?target=${id}`);
+
+      // @ts-ignore
+      window.location = { search: new URL(url!).search } as Location;
+      expect(getComposerTargetInputFromUrlQuery()).toBe(id);
+    });
+
+    it.each([
+      ['空', ''],
+      ['不正な文字列', 'hello'],
+      ['64桁hex', eventId],
+      ['未対応の naddr', nip19.naddrEncode({ kind: 30023, pubkey, identifier: 'a' })],
+      ['秘密鍵', nip19.nsecEncode(new Uint8Array(32).fill(1))],
+      ['nostr: 付き秘密鍵', `nostr:${nip19.nsecEncode(new Uint8Array(32).fill(1))}`],
+    ])('%s はリンクにしない', (_label, input) => {
+      expect(buildComposerTargetUrl(input)).toBeNull();
     });
   });
 
