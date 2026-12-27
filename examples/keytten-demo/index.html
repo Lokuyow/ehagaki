@@ -16,16 +16,10 @@
   <header>
     <div class="top">
       <h1>keytten</h1>
-      <!-- The way in, then who is logged in, unless keytten's own button in a corner shows that. -->
-      <button id="open" class="primary" type="button" hidden><span lang="ja">ログイン</span><span lang="en">Log in</span></button>
-      <button id="account" type="button" hidden>
-        <span id="account-icon">
-          <!-- "person" of Material Symbols by Google, as in keytten: https://github.com/google/material-design-icons, Apache-2.0. -->
-          <svg viewBox="0 -960 960 960" aria-hidden="true"><path d="M480-480q-66 0-113-47t-47-113q0-66 47-113t113-47q66 0 113 47t47 113q0 66-47 113t-113 47ZM160-160v-112q0-34 17.5-62.5T224-378q62-31 126-46.5T480-440q66 0 130 15.5T736-378q29 15 46.5 43.5T800-272v112H160Zm80-80h480v-32q0-11-5.5-20T700-306q-54-27-109-40.5T480-360q-56 0-111 13.5T260-306q-9 5-14.5 14t-5.5 20v32Zm240-320q33 0 56.5-23.5T560-640q0-33-23.5-56.5T480-720q-33 0-56.5 23.5T400-640q0 33 23.5 56.5T480-560Zm0-80Zm0 400Z"/></svg>
-          <img id="account-picture" alt="" referrerpolicy="no-referrer" hidden>
-        </span>
-        <span id="account-name" dir="auto"></span>
-      </button>
+      <!-- The way in. keytten puts its account button in the same place after a login. -->
+      <div id="account">
+        <button id="open" class="primary" type="button" hidden><span lang="ja">ログイン</span><span lang="en">Log in</span></button>
+      </div>
     </div>
     <p>
       <span lang="ja">Nostr のサイトに入れるログイン画面です。このページで試せます。</span>
@@ -112,15 +106,15 @@
           <label><input type="radio" name="locale" value="en"> <span lang="ja">英語</span><span lang="en">English</span></label>
         </fieldset>
         <fieldset>
-          <legend><span lang="ja">隅のボタン（ログイン中に出ます）</span><span lang="en">Corner button (shown while logged in)</span> <code>accountButton</code></legend>
-          <label><input type="radio" name="button" value="none"> <span lang="ja">なし</span><span lang="en">None</span></label>
-          <label><input type="radio" name="button" value="bottom-right"> <span lang="ja">右下</span><span lang="en">Bottom right</span></label>
-          <label><input type="radio" name="button" value="bottom-left"> <span lang="ja">左下</span><span lang="en">Bottom left</span></label>
-          <label><input type="radio" name="button" value="top-right"> <span lang="ja">右上</span><span lang="en">Top right</span></label>
-          <label><input type="radio" name="button" value="top-left"> <span lang="ja">左上</span><span lang="en">Top left</span></label>
+          <legend><span lang="ja">アカウントのボタン（ログイン中に出ます）</span><span lang="en">Account button (shown while logged in)</span> <code>accountButton</code></legend>
+          <label><input type="radio" name="button" value="page"> <span lang="ja">ページの中</span><span lang="en">In the page</span></label>
+          <label><input type="radio" name="button" value="bottom-right"> <span lang="ja">右下の隅</span><span lang="en">Bottom right corner</span></label>
+          <label><input type="radio" name="button" value="bottom-left"> <span lang="ja">左下の隅</span><span lang="en">Bottom left corner</span></label>
+          <label><input type="radio" name="button" value="top-right"> <span lang="ja">右上の隅</span><span lang="en">Top right corner</span></label>
+          <label><input type="radio" name="button" value="top-left"> <span lang="ja">左上の隅</span><span lang="en">Top left corner</span></label>
         </fieldset>
         <fieldset>
-          <legend><span lang="ja">名前と画像</span><span lang="en">Name and picture</span> <code>getProfile</code></legend>
+          <legend><span lang="ja">名前と画像</span><span lang="en">Name and picture</span> <code>profileRelays</code></legend>
           <label><input type="radio" name="profile" value="relays"> <span lang="ja">リレーから取って出す</span><span lang="en">From relays</span></label>
           <label><input type="radio" name="profile" value="none"> <span lang="ja">出さない</span><span lang="en">Do not show</span></label>
         </fieldset>
@@ -145,7 +139,11 @@
       </form>
       <figure id="npm-install">
         <figcaption><span lang="ja">インストール</span><span lang="en">Install</span></figcaption>
-        <pre id="install-code"></pre>
+        <pre>npm install keytten</pre>
+      </figure>
+      <figure id="html">
+        <figcaption>HTML <button type="button" data-copy="html-code"><span lang="ja">コピー</span><span lang="en">Copy</span></button></figcaption>
+        <pre id="html-code"></pre>
       </figure>
       <figure>
         <figcaption><span id="code-kind"></span> <span id="copied" role="status"></span> <button type="button" data-copy="code"><span lang="ja">コピー</span><span lang="en">Copy</span></button></figcaption>
@@ -155,10 +153,6 @@
         <figcaption>CSS <button type="button" data-copy="css-code"><span lang="ja">コピー</span><span lang="en">Copy</span></button></figcaption>
         <pre id="css-code"></pre>
       </figure>
-      <p id="no-profile" class="note" hidden>
-        <span lang="ja">名前と画像（<code>getProfile</code>）は、script タグでは指定できません。</span>
-        <span lang="en">Names and pictures (<code>getProfile</code>) cannot be set with a script tag.</span>
-      </p>
       <p class="note">
         <span lang="ja">まだ初期の版（0.x）で、API が変わることがあります。このデモは開発中のコードで動いているので、npm の版と少し違うことがあります。</span>
         <span lang="en">This is an early version (0.x) and the API may change. The demo runs the code in development, which may differ a little from the version on npm.</span>

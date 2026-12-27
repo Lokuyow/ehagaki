@@ -20,10 +20,7 @@ const ja = {
     failed: (reason: string) => `失敗しました：${reason}`,
     copied: "コピーしました",
     notCopied: "コピーできませんでした。コードを選んでコピーしてください",
-    account: "アカウント",
-    accountOf: (name: string) => `アカウント：${name}`,
     applied: "設定を反映しました",
-    noProfile: "プロフィールは見つかりませんでした",
 };
 
 const en: typeof ja = {
@@ -45,10 +42,7 @@ const en: typeof ja = {
     failed: (reason) => `Failed: ${reason}`,
     copied: "Copied",
     notCopied: "Could not copy. Select the code and copy it",
-    account: "Account",
-    accountOf: (name) => `Account: ${name}`,
     applied: "The settings are applied",
-    noProfile: "No profile was found",
 };
 
 export const TEXT: Record<KeyttenLocale, typeof ja> = { ja, en };
