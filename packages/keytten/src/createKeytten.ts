@@ -672,6 +672,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                         isSignedIn: () => !destroyed && core.session.value === session,
                     })
                     : null,
+                passkeySupported: passkeyUnlock.isSupported().catch(() => false),
+                allowPlainStorage: options.allowPlainStorage ?? false,
                 onRemove: removeAccount,
                 returned: current.returned,
                 onUseAnotherAccount: () => finish(true, true),

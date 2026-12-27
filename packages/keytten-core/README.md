@@ -94,7 +94,7 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 
 | Path | Contents |
 | --- | --- |
-| `loginSession` | `createLoginSession`, the session layer above (from 0.4.0 also with an ncryptsec, `loginWithNcryptsec`, which saves it as it is by default; with `npub: true` also view-only logins by public key, `loginWithNpub`), and `createStorageLoginSessionRecord` |
+| `loginSession` | `createLoginSession`, the session layer above (from 0.4.0 also with an ncryptsec, `loginWithNcryptsec`, which saves it as it is by default, and from 0.5.0 [`changeSecretKeyStorage`](#changing-how-a-key-is-saved); with `npub: true` also view-only logins by public key, `loginWithNpub`), and `createStorageLoginSessionRecord` |
 | `loginAccounts` | `createStorageLoginAccountRecord`, the record for [several accounts](#several-accounts) |
 | `sessionSigner` | `resolveSessionSigner`, which picks the signer for the current login |
 | `nostrAuthService` | `NostrAuthService`: signs for the session, checks every signed event against the request, and builds NIP-98 headers |
@@ -159,6 +159,19 @@ login.removeAccount(pubkey); // Logs one account out and removes what is saved f
 - An extension and Nosskey choose the account themselves. When another one is chosen there, `switchAccount` fails with `identity_mismatch`, and the current session stays.
 - An nsec that is not saved (`kept: false`) is gone once the user leaves the account.
 - Any script in the page can read the list, so it can tell which accounts belong to the same person.
+
+## Changing how a key is saved
+
+From 0.5.0. This saves the key of the account that is signed in with an nsec another way, or with another password.
+
+```ts
+const result = await login.changeSecretKeyStorage("passkey", { currentPassword });
+```
+
+- The user first shows that the key is theirs. A key encrypted with a password needs `currentPassword`, one behind a passkey asks for the passkey, and one that is not saved needs the `nsec` again. A plain key needs nothing.
+- `encrypted` needs the new `password`. `none` removes the saved key, so make sure that the user has a copy.
+- The new form is saved before the old one goes. After a failure, `cancelLogin` or a logout, nothing has changed. It fails with `changed_elsewhere` when another tab saved the key anew meanwhile.
+- The session stays the same. `kept` in `accounts` changes when `none` is chosen or left.
 
 ## Encryption
 

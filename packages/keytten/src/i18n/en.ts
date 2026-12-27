@@ -35,6 +35,14 @@ export const en: Messages = {
     copyExported: "Copy the ncryptsec",
     exportClose: "Close",
 
+    changeStorage: "Change how the key is saved",
+    changeStorageTitle: "Saving the secret key",
+    storageOtherPassword: "Change the password",
+    storageCurrentKey: "Secret key (nsec)",
+    storageNewPassword: "New password ({min} characters or more)",
+    storageSubmit: "Change",
+    storageChanged: "Changed",
+
     replaceKeyTitle: "The saved key will be removed",
     replaceKeyNotice: "Make sure you have a copy of the secret key",
     replaceKey: "Remove the key and log in",
@@ -141,6 +149,8 @@ export const en: Messages = {
     errorPasskeyFailed: "The passkey request failed. Try again",
     errorExportOtherKey: "This is not the secret key of this account",
     errorExportFailed: "Could not export the key. Try again",
+    errorStorageNsec: "Enter the secret key: 63 characters that start with nsec1",
+    errorStorageFailed: "Could not change it. Try again",
     errorBunkerRequired: "Enter a bunker URL",
     errorBunkerInvalid: "This is not a valid bunker URL. Check that it starts with bunker:// and names a relay",
     errorRelayConnection: "Could not connect to a relay. Check your connection and try again",

@@ -303,6 +303,7 @@ It is called for each account shown, each time a screen opens, and when the butt
 - Without that passkey or password, the saved key cannot be recovered.
 - From 0.3.0, a key is saved for each account. Logging in to the same account another way removes its saved key, so the dialog asks first (a login started through `core` does not ask). With `multipleAccounts: false`, and up to 0.2.0, logging in with another account removes the key too; the list of methods says so first.
 - The list of accounts holds only their methods and public keys. The names and pictures found on relays are saved beside it. Other scripts of the same origin can read from it which public keys are logged in.
+- From 0.5.0, the account screen can change how the key is saved, or its password. As for an export, the user first gives the current password or uses the passkey. A key that is not saved can be saved by entering the nsec again. After a failure, a cancel or a closed page, what was saved before stays. Your site sees `kept` change in `accounts`, and no change of `session`.
 - Logging out removes the account's saved key too. The account and unlock screens ask before they remove it; `logout()` does not.
 - From 0.4.0, the account screen can export the key, encrypted with a password (ncryptsec, NIP-49) or as the nsec itself. The user first gives the current password or uses the passkey, as the key is saved. A key saved without encryption is exported without a check. One that is not saved cannot be exported, and has no button for it. What is exported stays hidden until the user presses the show button. Your site's code cannot start an export and is not told about one.
 - From 0.4.0, the user can also log in with an ncryptsec and its password. The first choice is to save it as it is, and saving it without encryption is not offered. One that takes too much computing to open (a scrypt `LOG_N` above 18) is refused.
@@ -378,6 +379,7 @@ If your site also lists `keytten-core` as a direct dependency, npm stops when th
 - Names and pictures read from the real relays by keytten itself, without `getProfile`.
 - Making a new account on iPhone.
 - Exporting a secret key and logging in with an ncryptsec on a phone.
+- Changing how a secret key is saved, on a real device.
 - Whether the keyboard covers the fields on iPhone.
 - Autofill from password managers other than Bitwarden. Some do not support fields inside a Shadow DOM.
 
