@@ -48,7 +48,14 @@ export async function withOpenedSecretKey<T>(
         const opened = await openKey(source, proof);
         if (!opened.ok) return opened;
         secretKey = opened.secretKey;
-        if (derivePublicKeyHex(secretKey) !== source.pubkey) return { ok: false, error: "identity_mismatch" };
+        let pubkey: string;
+        try {
+            pubkey = derivePublicKeyHex(secretKey);
+        } catch {
+            // Well formed, but no key, as 32 zeros.
+            return { ok: false, error: "invalid_nsec" };
+        }
+        if (pubkey !== source.pubkey) return { ok: false, error: "identity_mismatch" };
         return await use(secretKey);
     } catch (error) {
         // Never the message: what threw may have had the key or the password.

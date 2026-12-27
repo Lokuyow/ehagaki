@@ -36,7 +36,7 @@ describe("the form for saving the key another way", () => {
         const now = { mode };
         const core = { changeSecretKeyStorage: vi.fn(change), cancelLogin: vi.fn(), session: { value: { pubkey: user.pubkey } } };
         const onDone = vi.fn();
-        const { container, unmount } = render(ChangeStorage, {
+        const { container, unmount, rerender } = render(ChangeStorage, {
             core: core as unknown as LoginSession,
             messages: getMessages("en"),
             pubkey: user.pubkey,
@@ -55,7 +55,7 @@ describe("the form for saving the key another way", () => {
         const secrets = () => [...container.querySelectorAll<HTMLInputElement>(".field input")].map(({ name, type }) => `${name}:${type}`);
         const submit = () => container.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
         const error = () => container.querySelector("#error")!.textContent;
-        return { container, unmount, user, now, core, onDone, field, choose, choices, secrets, submit, error };
+        return { container, unmount, rerender, user, now, core, onDone, field, choose, choices, secrets, submit, error };
     }
 
     it.each([
@@ -75,6 +75,18 @@ describe("the form for saving the key another way", () => {
         expect(setup("encrypted", { passkeySupported: false }).choices()).toEqual(["*encrypted", "none"]);
         expect(setup("encrypted", { allowPlainStorage: true }).choices()).toEqual(["*passkey", "encrypted", "none", "plain"]);
         expect(setup("plain", { allowPlainStorage: true }).choices()).toEqual(["*passkey", "encrypted", "none"]);
+    });
+
+    it("stays with the choice when a passkey turns out to be possible while a password is typed", async () => {
+        const { rerender, choices, field } = setup("plain", { passkeySupported: false });
+        const password = field("new-password");
+        password.focus();
+        input(password, OTHER_PASSWORD);
+        await rerender({ passkeySupported: true });
+        expect(choices()).toEqual(["passkey", "*encrypted", "none"]);
+        expect(field("new-password")).toBe(password);
+        expect(password.value).toBe(OTHER_PASSWORD);
+        expect(document.activeElement).toBe(password);
     });
 
     it("says that the key goes only when that is chosen", () => {
@@ -185,7 +197,7 @@ describe("the form for saving the key another way", () => {
         now.mode = "encrypted";
         submit();
         await vi.waitFor(() => expect(secrets()).toEqual(["password:password"]));
-        expect(error()).toBe("Could not change it. Try again");
+        expect(error()).toBe("This was changed in another tab");
         expect(core.changeSecretKeyStorage).not.toHaveBeenCalled();
     });
 
@@ -193,7 +205,7 @@ describe("the form for saving the key another way", () => {
         for (const [code, text] of [
             ["wrong-password", "Wrong password"], ["passkey_cancelled", "cancelled"], ["storage", "Could not save"],
             ["identity_mismatch", "not the secret key of this account"], ["invalid_nsec", "63 characters"],
-            ["changed_elsewhere", "Could not change it"], ["something-new", "Could not change it"],
+            ["changed_elsewhere", "changed in another tab"], ["something-new", "Could not change it"],
         ]) {
             const { submit, error, unmount } = setup("plain", {}, async () => ({ ok: false, error: code! }));
             submit();
@@ -290,6 +302,17 @@ describe("changing how the key is saved from the account screen", () => {
         await type("confirm-password", PASSWORD);
         await submitted();
         expect(saved()).toMatch(/^ncryptsec1/);
+        await find("[data-export]");
+
+        // Another tab removes the key, and saves it again.
+        const encrypted = saved()!;
+        const key = `keytten:secret-key-${user.pubkey}`;
+        const tell = () => window.dispatchEvent(new StorageEvent("storage", { storageArea: localStorage, key }));
+        localStorage.removeItem(key);
+        tell();
+        await vi.waitFor(() => expect(root().querySelector("[data-export]")).toBeNull());
+        localStorage.setItem(key, encrypted);
+        tell();
         await find("[data-export]");
 
         expect(kept).toEqual([true, false, true]);

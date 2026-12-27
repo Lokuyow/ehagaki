@@ -369,6 +369,26 @@ describe("NIP-46 sessions over relays", () => {
                 await expect(again).rejects.toMatchObject({ code: "auth_challenge" });
             });
 
+            it("shows nothing for an auth_url that comes just as the site stops", async () => {
+                const { Nip46SignerAdapter } = await import("../src/nip46/signerAdapter");
+                let askForApproval!: (url: unknown) => void;
+                const watch = {
+                    track: (request: () => Promise<unknown>, onAuthUrl: (url: unknown) => void) => {
+                        askForApproval = onAuthUrl;
+                        return { answer: request(), stop: () => {} };
+                    },
+                };
+                const signer = new Nip46SignerAdapter(
+                    { signEvent: () => new Promise(() => {}) } as never, user, logger, watch as never, { onApprovalNeeded, logger },
+                );
+                const stop = new AbortController();
+                const signed = signer.withSignal(stop.signal).signEvent({ ...event, created_at: 1 });
+                stop.signal.addEventListener("abort", () => { askForApproval(AUTH_URL); });
+                stop.abort();
+                await expect(signed).rejects.toMatchObject({ name: "AbortError" });
+                expect(onApprovalNeeded).not.toHaveBeenCalled();
+            });
+
             it.each(["before", "after"])("also when the connection was replaced %s the request", async (when) => {
                 await login(createSigner({ sign_event: approve() }));
                 const old = service.getSigner()!;

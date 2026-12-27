@@ -30,6 +30,7 @@ import {
     readPasskeyUnlockRecord,
     readSavedSecretKey,
     readSecretKeyStorageMode,
+    readStoredPasskeyUnlockRecord,
     removePasskeyUnlockRecord,
     writePasskeyUnlockRecord,
 } from 'keytten-core/passkeyUnlockStorage';
@@ -752,11 +753,14 @@ export class AuthService {
         return writePasskeyUnlockRecord(this.runtime.localStorage, this.runtime.storageKeys, pubkeyHex, record);
     }
 
-    /** Puts back the record that was there before a failed change, without telling the passkey manager. */
-    private restorePasskeyUnlockRecord(pubkeyHex: string, previous: PasskeyUnlockRecord | null): void {
-        // Best effort: a stale record cannot unwrap anything without its passkey.
-        if (previous) this.writePasskeyUnlockRecord(pubkeyHex, previous);
-        else removePasskeyUnlockRecord(this.runtime.localStorage, this.runtime.storageKeys, pubkeyHex);
+    /**
+     * Puts back the record that was there before a failed change, without
+     * telling the passkey manager. Whether it is seen to be back.
+     */
+    private restorePasskeyUnlockRecord(pubkeyHex: string, previous: PasskeyUnlockRecord | null): boolean {
+        return previous
+            ? this.writePasskeyUnlockRecord(pubkeyHex, previous)
+            : removePasskeyUnlockRecord(this.runtime.localStorage, this.runtime.storageKeys, pubkeyHex);
     }
 
     /** Removes the account's passkey record, if any; false when it could not be removed. */
@@ -781,18 +785,27 @@ export class AuthService {
             return { success: false, error: 'error_saving' };
         }
 
-        // The passkey record is written first, so a failure below never leaves
-        // the key unsaved with nothing to unwrap it.
-        const previousRecord = this.readPasskeyUnlockRecord(derived.hex);
-        if (persisted.kind === 'passkey' && !this.writePasskeyUnlockRecord(derived.hex, persisted.record)) {
-            this.runtime.passkeyUnlock?.forget(persisted.record);
+        const storedRecord = readStoredPasskeyUnlockRecord(this.runtime.localStorage, this.runtime.storageKeys, derived.hex);
+        if (storedRecord.status === 'error') {
+            // The record that cannot be read may be all there is of the key.
+            if (persisted.kind === 'passkey') this.runtime.passkeyUnlock?.forget(persisted.record);
             return { success: false, error: 'error_saving' };
         }
+
+        // The passkey record is written first, so a failure below never leaves
+        // the key unsaved with nothing to unwrap it.
+        const previousRecord = storedRecord.status === 'found' ? storedRecord.record : null;
         const rollBackPasskey = () => {
             if (persisted.kind !== 'passkey') return;
-            this.restorePasskeyUnlockRecord(derived.hex, previousRecord);
-            this.runtime.passkeyUnlock?.forget(persisted.record);
+            // A record that may still be there needs its passkey.
+            if (this.restorePasskeyUnlockRecord(derived.hex, previousRecord)) {
+                this.runtime.passkeyUnlock?.forget(persisted.record);
+            }
         };
+        if (persisted.kind === 'passkey' && !this.writePasskeyUnlockRecord(derived.hex, persisted.record)) {
+            rollBackPasskey();
+            return { success: false, error: 'error_saving' };
+        }
 
         const valueToStore = persisted.kind === 'plain'
             ? secretKey
@@ -809,11 +822,13 @@ export class AuthService {
                 wroteKey = true;
             }
         } else if (existingKey.status !== 'missing') {
+            const existingValue = existingKey.status === 'found' ? existingKey.secretKey : existingKey.ncryptsec;
             if (keyManager.removeStoredKeyForMigration(derived.hex).status !== 'removed') {
-                rollBackPasskey();
+                // It may be gone all the same: the new passkey goes only once the old key is back.
+                if (keyManager.writeStoredKeyForMigration(derived.hex, existingValue).status === 'saved') rollBackPasskey();
                 return { success: false, error: 'error_saving' };
             }
-            removedKey = existingKey.status === 'found' ? existingKey.secretKey : existingKey.ncryptsec;
+            removedKey = existingValue;
         }
 
         let previousType: StoredAccount['type'] | null;
@@ -824,8 +839,9 @@ export class AuthService {
             if (existingKey.status === 'missing' && wroteKey) {
                 keyManager.removeStoredKeyForMigration(derived.hex);
             }
-            if (removedKey !== null) keyManager.writeStoredKeyForMigration(derived.hex, removedKey);
-            rollBackPasskey();
+            const isKeyBack = removedKey === null
+                || keyManager.writeStoredKeyForMigration(derived.hex, removedKey).status === 'saved';
+            if (isKeyBack) rollBackPasskey();
             this.runtime.console.error('nsec認証処理中にエラー', {
                 stage: 'account-record',
                 reason: 'unexpected',

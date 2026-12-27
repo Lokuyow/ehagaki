@@ -16,8 +16,15 @@ Not on npm yet.
 
 - The account screen can change how the secret key is saved: with a passkey, with a password or not at all. It can also change the password. The user first gives the current password or uses the passkey.
 
+### Changed
+
+- A `theme` other than `auto`, `light` or `dark` throws a `TypeError`. So does a `profileRelays` without any usable relay, also with `getProfile`.
+
 ### Fixed
 
+- The secret key is no longer lost when the browser's storage fails while the key is being saved anew.
+- No login screen comes up when the user logs out or switches accounts right after pressing "Add an account".
+- The export button follows when another tab saves the secret key or removes it.
 - When a site aborts a signature or an encryption that it asked for through `createAuthService(signal)`, the request to the remote signer ends too. An approval that is asked for afterwards shows nothing, and one that is shown closes.
 
 ### keytten-core

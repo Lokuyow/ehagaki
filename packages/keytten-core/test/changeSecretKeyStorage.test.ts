@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { generateSecretKey, getPublicKey, nip19, verifyEvent } from "nostr-tools";
+import { KeyStorage } from "keytten-core/keyStorage";
 import { createStorageLoginAccountRecord } from "keytten-core/loginAccounts";
 import { createLoginSession, createStorageLoginSessionRecord, type SecretKeyStorageChange } from "keytten-core/loginSession";
 import { createInlineNip49Codec, readNcryptsecParams, type Nip49Codec } from "keytten-core/nip49";
@@ -220,6 +221,76 @@ describe("changeSecretKeyStorage", () => {
         for (const [message] of logger.error.mock.calls) expect(message).not.toContain(user.nsec);
     });
 
+    const ways = ["throws", "throws afterwards", "does nothing", "only reads throw"] as const;
+
+    /** Reads and writes of what is saved for the account that go wrong, from the `from`th on. Counts those that did. */
+    function breakStorage(storage: Storage, pubkey: string, { from, times, how }: { from: number; times: number; how: (typeof ways)[number] }) {
+        const names: string[] = [TEST_STORAGE_KEYS.secretKey(pubkey), TEST_STORAGE_KEYS.passkeyUnlock(pubkey)];
+        const { getItem, setItem, removeItem } = storage;
+        const state = { failed: 0, isOn: true };
+        let count = 0;
+        const run = <T>(name: string, isRead: boolean, call: () => T): T => {
+            if (!state.isOn || !names.includes(name) || (!isRead && how === "only reads throw") || ++count < from || state.failed === times) return call();
+            state.failed++;
+            if (how === "throws afterwards" && !isRead) call();
+            if (how === "does nothing" && !isRead) return undefined as T;
+            throw new DOMException("blocked", "SecurityError");
+        };
+        storage.getItem = (name) => run(name, true, () => getItem.call(storage, name));
+        storage.setItem = (name, value) => run(name, false, () => setItem.call(storage, name, value));
+        storage.removeItem = (name) => run(name, false, () => removeItem.call(storage, name));
+        return state;
+    }
+
+    const actions = ["change", "login"] as const;
+    const breakages = actions.flatMap((action) => MODES.flatMap((from) => MODES.map((to) => [action, from, to] as const)))
+        .filter(([action, from, to]) => !(action === "change" && from === "none" && to === "none"));
+
+    /** One step at a time goes wrong: once, twice in a row, or from then on. */
+    it.each(breakages)("never loses the key or leaves it less safe when the storage fails: %s from %s to %s", async (action, from, to) => {
+        for (const how of ways) {
+            for (const times of [1, 2, Infinity]) {
+                for (let step = 1; ; step++) {
+                    const { storage, session, passkeyUnlock } = setUp();
+                    const user = account();
+                    await session.loginWithNsec(user.nsec, from, PASSWORD);
+                    const before = [savedKey(storage, user.pubkey), savedRecord(storage, user.pubkey)];
+                    passkeyUnlock.forget.mockClear();
+                    const broken = breakStorage(storage, user.pubkey, { from: step, times, how });
+
+                    const result = action === "change"
+                        ? await session.changeSecretKeyStorage(to, { ...proof(from, user.nsec), password: NEW_PASSWORD })
+                        : await session.loginWithNsec(user.nsec, to, NEW_PASSWORD);
+                    broken.isOn = false;
+
+                    const where = `${how} ${times}x at ${step}`;
+                    const after = [savedKey(storage, user.pubkey) || null, savedRecord(storage, user.pubkey)];
+                    const passkey = after[1] && (JSON.parse(after[1]) as { credentialId: string }).credentialId;
+                    // The passkey that a saved record needs is never let go.
+                    expect(passkeyUnlock.forget.mock.calls.map(([record]) => record.credentialId), where).not.toContain(passkey);
+                    if (result.ok) {
+                        // Unless the storage could not be read at all, which keeps nobody from a login without it.
+                        if (action === "change" || to !== "none" || times === 1) {
+                            expect(modeOf(storage, user.pubkey), where).toBe(to);
+                            if (to !== "passkey") expect(passkey, where).toBeNull();
+                        }
+                    } else {
+                        expect(result, where).toEqual({ ok: false, error: "storage" });
+                        // Once the storage takes nothing at all, what went as the user asked cannot come back, nor what was added go.
+                        const isStuck = times === Infinity && how !== "only reads throw";
+                        if (from !== "none" && !(isStuck && to === "none")) expect(modeOf(storage, user.pubkey), where).not.toBe("none");
+                        // With no read to show that the passkey's record is back, the plain key may be the only copy.
+                        const isUnseen = times === Infinity && from === "passkey";
+                        if (from !== "plain" && !isStuck && !isUnseen) expect(modeOf(storage, user.pubkey), where).not.toBe("plain");
+                        if (times === 1) expect(after, where).toEqual(before);
+                    }
+                    await expect(signs(session), where).resolves.toBe(true);
+                    if (broken.failed === 0) break;
+                }
+            }
+        }
+    });
+
     it("keeps the passkey when the storage drops the plain key without a word", async () => {
         const { storage, session } = setUp();
         const user = account();
@@ -333,6 +404,88 @@ describe("changeSecretKeyStorage", () => {
             expect(copyOf(storage)).toEqual(saved);
             expect(session.session.value.isAuthenticated).toBe(meanwhile !== "logout");
         }
+    });
+
+    it("leaves the key out of memory when the user logs out just as it was saved", async () => {
+        const { storage, passkeyUnlock } = setUp();
+        const memory = { value: null as string | null, set(value: string | null) { this.value = value; } };
+        const session = createLoginSession({
+            storage,
+            storageKeys: TEST_STORAGE_KEYS,
+            record: createStorageLoginAccountRecord({ storage, sessionKey: "test:session", accountsKey: "test:accounts" }),
+            logger: { error: vi.fn() },
+            nsec: { keyStorage: new KeyStorage(storage, TEST_STORAGE_KEYS, { error: vi.fn() }, memory), nip49Codec: codec, passkeyUnlock },
+        });
+        const user = account();
+        await session.loginWithNsec(user.nsec, "passkey");
+        // The last thing that a change from a passkey does.
+        passkeyUnlock.forget.mockImplementationOnce(() => { session.logout(); });
+
+        await expect(session.changeSecretKeyStorage("plain")).resolves.toEqual({ ok: false, error: "cancelled" });
+        expect(session.session.value.isAuthenticated).toBe(false);
+        expect(memory.value).toBeNull();
+        expect(modeOf(storage, user.pubkey)).toBe("none");
+    });
+
+    it.each([
+        ["none", "nip07", "changed_elsewhere"],
+        ["plain", "unreadable", "storage"],
+    ] as const)("saves nothing over a key saved as %s once it is %s meanwhile", async (from, meanwhile, error) => {
+        const storage = new MockStorage();
+        const encrypting = createDeferred<void>();
+        const session = createLoginSession({
+            storage,
+            storageKeys: TEST_STORAGE_KEYS,
+            record: createStorageLoginAccountRecord({ storage, sessionKey: "test:session", accountsKey: "test:accounts" }),
+            logger: { error: vi.fn() },
+            nsec: { nip49Codec: { ...codec, encrypt: async (...given) => { await encrypting.promise; return codec.encrypt(...given); } } },
+        });
+        const user = account();
+        await session.loginWithNsec(user.nsec, from);
+        const change = session.changeSecretKeyStorage("encrypted", { ...proof(from, user.nsec), password: NEW_PASSWORD });
+        await Promise.resolve();
+        const { getItem } = storage;
+        if (meanwhile === "nip07") {
+            // Another tab signs the account in with an extension.
+            const login = { method: "nip07", pubkey: user.pubkey };
+            storage.setItem("test:accounts", JSON.stringify({ version: 1, accounts: [login] }));
+            storage.setItem("test:session", JSON.stringify({ version: 1, ...login }));
+        }
+        const saved = copyOf(storage);
+        if (meanwhile === "unreadable") {
+            storage.getItem = (name) => {
+                if (name === TEST_STORAGE_KEYS.secretKey(user.pubkey)) throw new DOMException("blocked", "SecurityError");
+                return getItem.call(storage, name);
+            };
+        }
+        encrypting.resolve();
+
+        await expect(change).resolves.toEqual({ ok: false, error });
+        storage.getItem = getItem;
+        expect(copyOf(storage)).toEqual(saved);
+    });
+
+    it("refuses an nsec that is well formed but no key", async () => {
+        const { session } = setUp();
+        await session.loginWithNsec(account().nsec, "none");
+        const zeros = nip19.nsecEncode(new Uint8Array(32));
+        await expect(session.changeSecretKeyStorage("plain", { nsec: zeros })).resolves.toEqual({ ok: false, error: "invalid_nsec" });
+    });
+
+    it("takes the account off the list at the logout when that failed as the key went", async () => {
+        const { storage, session } = setUp();
+        const user = account();
+        await session.loginWithNsec(user.nsec, "encrypted", PASSWORD);
+        const { setItem, removeItem } = storage;
+        const refuse = (name: string) => { if (name === "test:accounts") throw new DOMException("full", "QuotaExceededError"); };
+        storage.setItem = (name, value) => { refuse(name); setItem.call(storage, name, value); };
+        storage.removeItem = (name) => { refuse(name); removeItem.call(storage, name); };
+        await expect(session.changeSecretKeyStorage("none", { currentPassword: PASSWORD })).resolves.toEqual({ ok: true });
+        expect(session.accounts.value).toEqual([{ method: "nsec", pubkey: user.pubkey, kept: false }]);
+
+        Object.assign(storage, { setItem, removeItem });
+        session.logout();
+        expect(copyOf(storage)).toEqual({});
     });
 
     it("keeps what is known of how an encrypted key was handled when its password changes", async () => {

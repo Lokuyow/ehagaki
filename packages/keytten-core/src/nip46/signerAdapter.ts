@@ -103,7 +103,7 @@ export class Nip46SignerAdapter {
         let endApproval: (() => void) | null = null;
         const onAuthUrl = (url: unknown) => {
             // The first page stays: another must not take its place while the user reads it.
-            if (endApproval) return;
+            if (endApproval || signal?.aborted) return;
             const giveUp = () => cancel(new Nip46Error('auth_challenge', NIP46_ERROR_MESSAGES.authChallenge));
             endApproval = this.approvals ? offerApproval(this.approvals, url, giveUp) : null;
             if (endApproval) return;

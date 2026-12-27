@@ -1,7 +1,7 @@
 import type { KeyttenAccountButton, KeyttenButtonPosition, KeyttenMethod, KeyttenOptions } from "./createKeytten";
+import { THEMES } from "./themes";
 
 const LOCALES = ["ja", "en"] as const;
-const THEMES = ["auto", "light", "dark"] as const;
 
 /** `"a, b"` as a list; undefined when the attribute is missing. */
 function readList(value: string | undefined): string[] | undefined {

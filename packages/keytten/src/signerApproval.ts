@@ -57,6 +57,8 @@ export function createSignerApprovals(options: {
             screen = mountSignerApproval(theme, { messages, locale, url: approval.url, onCancel: () => giveUp(approval) });
         } catch (error) {
             logger.error("the approval screen could not be shown", error);
+            // Over by now, and the next one tries for itself.
+            if (shown !== approval) return;
             giveUp(approval);
         }
     }

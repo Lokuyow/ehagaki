@@ -70,6 +70,7 @@ const ERROR_MESSAGES: Record<string, keyof Messages> = {
     name_too_long: "errorNameTooLong",
     publish_failed: "errorPublishFailed",
     storage: "errorStorage",
+    changed_elsewhere: "errorChangedElsewhere",
 };
 
 /** Any other failure of a remote signer, as when the user refuses there, gets `errorSigner`. */

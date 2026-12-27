@@ -385,7 +385,8 @@ export function createLoginSession(options: LoginSessionOptions) {
         isCurrent: () => boolean,
     ): Promise<LoginResult> {
         try {
-            const error = await secretKeys!.save(key, mode, password, isCurrent);
+            const isUnread = mode === "none" && secretKeys!.read(key.pubkey).mode === "unavailable";
+            const error = isUnread ? secretKeys!.removeUnread(key.pubkey) : await secretKeys!.save(key, mode, password, isCurrent);
             if (error) return { ok: false, error };
         } finally {
             key.secretKey.fill(0);
@@ -397,7 +398,7 @@ export function createLoginSession(options: LoginSessionOptions) {
     async function loginWithNip07(): Promise<LoginResult> {
         if (!nip07) return { ok: false, error: "nip07_unsupported" };
         const attemptId = beginAttempt();
-        if (!nip07.isAvailable() && !(await nip07.waitForExtension(nip07WaitMs))) {
+        if (!nip07.isAvailable() && !(await nip07.waitForExtension(nip07WaitMs, { signal: attemptEnd.signal }))) {
             return attemptId === attempt ? { ok: false, error: "nip07_not_available" } : CANCELLED;
         }
         // Another attempt started while the extension was awaited: do not open its prompt.
@@ -580,7 +581,7 @@ export function createLoginSession(options: LoginSessionOptions) {
     async function restoreNip07(pubkey: string, isCurrent: () => boolean, switching: boolean): Promise<RestoreResult> {
         if (!nip07) return { status: "failed", error: "nip07_unsupported" };
         // The extension may be injected after the page starts.
-        if (!nip07.isAvailable() && !(await nip07.waitForExtension(nip07WaitMs))) {
+        if (!nip07.isAvailable() && !(await nip07.waitForExtension(nip07WaitMs, { signal: attemptEnd.signal }))) {
             return isCurrent() ? { status: "failed", error: "nip07_not_available" } : { status: "cancelled" };
         }
         if (!isCurrent()) return { status: "cancelled" };
@@ -829,7 +830,8 @@ export function createLoginSession(options: LoginSessionOptions) {
      *
      * The new form is saved before the old one goes, and a change that fails
      * or is given up (`cancelLogin`) leaves what was saved. When another tab
-     * saved the key anew meanwhile, it fails with `changed_elsewhere`.
+     * saved the key anew meanwhile, or signed the account in by another method,
+     * it fails with `changed_elsewhere`.
      */
     async function changeSecretKeyStorage(
         mode: SecretKeyStorageMode,
@@ -845,8 +847,15 @@ export function createLoginSession(options: LoginSessionOptions) {
         if (mode === "encrypted" && !isNip49PasswordLongEnough(password)) return { ok: false, error: "password_too_short" };
         const attemptId = beginAttempt();
         const isWanted = () => attemptId === attempt && isSameAuthSession(store.current, session);
-        const isCurrent = () => isWanted() && isSameSavedKey(secretKeys.read(pubkey), saved);
-        const stopped = (): LoginFailure => (isWanted() ? { ok: false, error: "changed_elsewhere" } : CANCELLED);
+        let reason = "changed_elsewhere";
+        const isCurrent = () => {
+            if (!isWanted()) return false;
+            const now = secretKeys.read(pubkey);
+            if (now.mode === "unavailable") reason = "storage";
+            // The account may also sign in by another method by now, which a key that is not saved does not show.
+            return isSameSavedKey(now, saved) && store.changeElsewhere({ method: "nsec", pubkey }) !== "replaced";
+        };
+        const stopped = (): LoginFailure => (isWanted() ? { ok: false, error: reason } : CANCELLED);
         const result = await withOpenedSecretKey(
             { pubkey, saved, nip49Codec: nsecOptions?.nip49Codec, passkeyUnlock },
             { currentPassword, nsec },
@@ -855,6 +864,8 @@ export function createLoginSession(options: LoginSessionOptions) {
                 const key = { nsec: nsecEncode(secretKey), secretKey, pubkey, keySecurityByte: keySecurityByteOf(saved) };
                 const error = await secretKeys.save(key, mode, password, isCurrent);
                 if (error) return error === "cancelled" ? stopped() : { ok: false, error };
+                // A logout meanwhile has taken the key out of memory.
+                if (!isWanted()) return CANCELLED;
                 keyStorage.setCurrentSecretKey(key.nsec);
                 store.setCurrentKept(mode !== "none");
                 return { ok: true };

@@ -69,6 +69,9 @@ describe("createKeytten", () => {
         expect(() => create({ getProfile: "x" as unknown as KeyttenOptions["getProfile"] })).toThrow(TypeError);
         expect(() => create({ onAccountCreated: "x" as unknown as KeyttenOptions["onAccountCreated"] })).toThrow(TypeError);
         expect(() => create({ relays: ["ws://relay.example.com"] })).toThrow(TypeError);
+        expect(() => create({ theme: "blue" as "dark" })).toThrow(TypeError);
+        // A new account is sent to them, also with `getProfile`.
+        expect(() => create({ getProfile: async () => null, profileRelays: ["ws://relay.example.com"] })).toThrow(TypeError);
         for (const profileRelays of [[], ["ws://relay.example.com"], true, "wss://relay.example.com"]) {
             expect(() => create({ profileRelays: profileRelays as string[] })).toThrow(TypeError);
         }
@@ -1155,6 +1158,27 @@ describe("several accounts", () => {
         await opened;
         await new Promise((resolve) => setTimeout(resolve, 50));
         expect(hosts()).toHaveLength(0);
+    });
+
+    it.each([0, 5])("shows no login when the user logs out or switches while it still loads (%i turns later)", async (turns) => {
+        const [first, second] = [account(), account()];
+        for (const press of ["[data-logout]", `[data-account="${first.pubkey}"]`]) {
+            const keytten = create({ methods: ["nip07", "nsec"] });
+            await keytten.core.loginWithNsec(first.nsec, "plain");
+            (window as { nostr?: unknown }).nostr = { getPublicKey: async () => second.pubkey, signEvent: vi.fn() };
+            await keytten.core.loginWithNip07();
+            const opened = keytten.openAccount();
+            const button = await find(press);
+            (await find("[data-switch]")).click();
+            for (let i = 0; i < turns; i += 1) await Promise.resolve();
+            button.click();
+            await opened;
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            expect(hosts(), press).toHaveLength(0);
+            expect(keytten.session.value.pubkey).toBe(press === "[data-logout]" ? "" : first.pubkey);
+            keytten.core.logout();
+            keytten.destroy();
+        }
     });
 
     it("calls a secret key the same however it was entered, and says in the list what can be", async () => {
