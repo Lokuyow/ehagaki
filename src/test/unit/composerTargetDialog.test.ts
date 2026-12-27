@@ -954,10 +954,13 @@ describe("ComposerTargetDialog", () => {
         }
 
         const menuButton = () => screen.getByRole("button", { name: "宛先指定メニューを開く" });
-        // jsdom has no layout, so bits-ui hides a positioned menu as if its button were gone.
+        // jsdom has no layout, so bits-ui hides a positioned menu as if its button were gone,
+        // and a hidden item has no accessible name.
         const menu = () => screen.queryByRole("menu", { hidden: true });
-        const copyItem = () => screen.queryByRole("menuitem", { name: "リンクをコピー", hidden: true });
-        const shareItem = () => screen.queryByRole("menuitem", { name: "リンクを共有", hidden: true });
+        const menuItem = (text: string) =>
+            screen.queryByText(text)?.closest<HTMLElement>("[role='menuitem']") ?? null;
+        const copyItem = () => menuItem("リンクをコピー");
+        const shareItem = () => menuItem("リンクを共有");
 
         async function openTargetMenu() {
             await fireEvent.click(menuButton());
