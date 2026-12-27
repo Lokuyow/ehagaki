@@ -1,4 +1,11 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true,
+      "preview/**": true
+    }
+  },
   "rewrites": [
     {
       "source": "/((?!assets/|web-component(?:/|$)|playground(?:/|$)|embed-parent-client-example\\.html$|web-component-parent-client-example\\.html$|host-owned-composer-lite-example\\.html$).*)",

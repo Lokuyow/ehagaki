@@ -4,6 +4,7 @@
  */
 import type { VerifiedEvent } from 'nostr-tools';
 import type { BunkerSigner } from 'nostr-tools/nip46';
+import { createAbortError } from '../abortError';
 import type { LoginLogger } from '../logger';
 import type { Nip44Cipher } from '../nip44';
 import { Nip46Error, NIP46_ERROR_MESSAGES } from '../nip46ErrorMessages';
@@ -21,6 +22,14 @@ export interface Nip46Connection {
     bunkerSigner: BunkerSigner;
     signerAdapter: Nip46SignerAdapter;
 }
+
+type Nip46SignEventParams<K extends number> = {
+    kind: K;
+    content: string;
+    tags?: string[][];
+    created_at?: number;
+    pubkey?: string;
+};
 
 // --- rx-nostr EventSigner アダプタ ---
 export class Nip46SignerAdapter {
@@ -80,17 +89,21 @@ export class Nip46SignerAdapter {
         this.limitTimer = setTimeout(() => this.failPendingRequests(requests), timeoutMs);
     }
 
-    private async runRequest<T>(request: (signer: BunkerSigner) => Promise<T>): Promise<T> {
-        if (this.successor) return this.successor.runRequest(request);
+    /** `signal` ends this request alone: nobody waits for its answer any more, so no page to approve it on is shown either. */
+    private async runRequest<T>(request: (signer: BunkerSigner) => Promise<T>, signal?: AbortSignal): Promise<T> {
+        if (this.successor) return this.successor.runRequest(request, signal);
+        if (signal?.aborted) throw createAbortError();
         if (this.retired) throw new Nip46Error('signer_closed', NIP46_ERROR_MESSAGES.signerClosed);
         let cancel!: (reason: Error) => void;
         const cancellation = new Promise<never>((_, reject) => { cancel = reject; });
         this.pendingRequests.add(cancel);
+        const onAbort = () => cancel(createAbortError());
+        signal?.addEventListener('abort', onAbort, { once: true });
         const send = () => request(this.bunkerSigner);
         let endApproval: (() => void) | null = null;
         const onAuthUrl = (url: unknown) => {
             // The first page stays: another must not take its place while the user reads it.
-            if (endApproval) return;
+            if (endApproval || signal?.aborted) return;
             const giveUp = () => cancel(new Nip46Error('auth_challenge', NIP46_ERROR_MESSAGES.authChallenge));
             endApproval = this.approvals ? offerApproval(this.approvals, url, giveUp) : null;
             if (endApproval) return;
@@ -105,6 +118,7 @@ export class Nip46SignerAdapter {
             watched = this.requestWatch?.track(send, onAuthUrl);
             return await Promise.race([watched ? watched.answer : send(), cancellation]);
         } finally {
+            signal?.removeEventListener('abort', onAbort);
             watched?.stop();
             (endApproval as (() => void) | null)?.();
             this.pendingRequests.delete(cancel);
@@ -116,13 +130,23 @@ export class Nip46SignerAdapter {
         }
     }
 
-    async signEvent<K extends number>(params: {
-        kind: K;
-        content: string;
-        tags?: string[][];
-        created_at?: number;
-        pubkey?: string;
-    }): Promise<VerifiedEvent> {
+    /** This signer for someone who may stop waiting. An abort leaves the requests of everyone else alone. */
+    withSignal(signal: AbortSignal): Pick<Nip46SignerAdapter, 'getPublicKey' | 'signEvent' | 'nip44'> {
+        return {
+            getPublicKey: () => this.runRequest((signer) => signer.getPublicKey(), signal),
+            signEvent: (params) => this.runSignEvent(params, signal),
+            nip44: this.createCipher(signal),
+        };
+    }
+
+    async signEvent<K extends number>(params: Nip46SignEventParams<K>): Promise<VerifiedEvent> {
+        return await this.runSignEvent(params);
+    }
+
+    private async runSignEvent<K extends number>(
+        params: Nip46SignEventParams<K>,
+        signal?: AbortSignal,
+    ): Promise<VerifiedEvent> {
         const effectivePubkey =
             typeof params.pubkey === 'string' && params.pubkey.length > 0
                 ? params.pubkey
@@ -142,7 +166,7 @@ export class Nip46SignerAdapter {
         });
 
         try {
-            const signedEvent = await this.runRequest((signer) => signer.signEvent(template));
+            const signedEvent = await this.runRequest((signer) => signer.signEvent(template), signal);
             const durationMs = Date.now() - startedAt;
             this.logger.debug('[NIP-46] sign_event resolved', {
                 method: 'sign_event',
@@ -153,13 +177,7 @@ export class Nip46SignerAdapter {
             return signedEvent;
         } catch (error) {
             const durationMs = Date.now() - startedAt;
-            this.logger.error('[NIP-46] sign_event failed', {
-                method: 'sign_event',
-                stage: 'failure',
-                kind: template.kind,
-                durationMs,
-                reason: 'unexpected' satisfies Nip46LogFailureReason,
-            });
+            this.logFailure('sign_event', { kind: template.kind, durationMs }, signal);
             throw error;
         }
     }
@@ -172,22 +190,42 @@ export class Nip46SignerAdapter {
      * NIP-44 through the remote signer. A signer that was not given the
      * `nip44_encrypt` or `nip44_decrypt` permission asks its user, or refuses.
      */
-    readonly nip44: Nip44Cipher = {
-        encrypt: (pubkey, plaintext) =>
-            this.runCipher('nip44_encrypt', (signer) => signer.nip44Encrypt(pubkey, plaintext)),
-        decrypt: (pubkey, payload) =>
-            this.runCipher('nip44_decrypt', (signer) => signer.nip44Decrypt(pubkey, payload)),
-    };
+    readonly nip44: Nip44Cipher = this.createCipher();
+
+    private createCipher(signal?: AbortSignal): Nip44Cipher {
+        return {
+            encrypt: (pubkey, plaintext) =>
+                this.runCipher('nip44_encrypt', (signer) => signer.nip44Encrypt(pubkey, plaintext), signal),
+            decrypt: (pubkey, payload) =>
+                this.runCipher('nip44_decrypt', (signer) => signer.nip44Decrypt(pubkey, payload), signal),
+        };
+    }
+
+    /** One that was given up is no error. */
+    private logFailure(
+        method: 'sign_event' | 'nip44_encrypt' | 'nip44_decrypt',
+        details: { kind?: number; durationMs: number },
+        signal?: AbortSignal,
+    ): void {
+        const isCancelled = signal?.aborted === true;
+        this.logger[isCancelled ? 'debug' : 'error'](`[NIP-46] ${method} failed`, {
+            method,
+            stage: 'failure',
+            ...details,
+            reason: (isCancelled ? 'cancelled' : 'unexpected') satisfies Nip46LogFailureReason,
+        });
+    }
 
     /** Logs the method and the outcome only: the error can hold the signer's own text. */
     private async runCipher(
         method: 'nip44_encrypt' | 'nip44_decrypt',
         request: (signer: BunkerSigner) => Promise<string>,
+        signal?: AbortSignal,
     ): Promise<string> {
         const startedAt = Date.now();
         this.logger.debug(`[NIP-46] ${method} start`, { method, stage: 'start' });
         try {
-            const result = await this.runRequest(request);
+            const result = await this.runRequest(request, signal);
             this.logger.debug(`[NIP-46] ${method} resolved`, {
                 method,
                 stage: 'success',
@@ -195,12 +233,7 @@ export class Nip46SignerAdapter {
             });
             return result;
         } catch (error) {
-            this.logger.error(`[NIP-46] ${method} failed`, {
-                method,
-                stage: 'failure',
-                durationMs: Date.now() - startedAt,
-                reason: 'unexpected' satisfies Nip46LogFailureReason,
-            });
+            this.logFailure(method, { durationMs: Date.now() - startedAt }, signal);
             throw error;
         }
     }

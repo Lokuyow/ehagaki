@@ -384,6 +384,14 @@ describe("the form for writing the key out", () => {
         expect(container.querySelector("[data-exported-key]")).toBeNull();
     });
 
+    it.each(["nsec1", "nostr:nsec1", " ncryptsec1", "nostr:ncryptsec1"])("takes no %s that a password manager fills in as a password", (start) => {
+        const { field } = setup("encrypted");
+        input(field("password"), PASSWORD);
+        input(field("password"), `${start}${"q".repeat(58)}`);
+        expect(field("password").value).toBe(PASSWORD);
+        expect(field("password").type).toBe("password");
+    });
+
     it("asks for the passkey right at the click, with only a password typed", async () => {
         const { container, keyExport, field, submit } = setup("passkey", async () => ({ ok: true, ncryptsec: NCRYPTSEC }));
         expect(field("password")).toBeNull();

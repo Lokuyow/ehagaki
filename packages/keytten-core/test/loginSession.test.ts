@@ -1400,6 +1400,25 @@ describe("createLoginSession", () => {
             expect(memoryOnly.readSaved()).toBeNull();
         });
 
+        it("stops waiting for an extension once the login or the restore is given up", async () => {
+            const storage = new MockStorage();
+            const nip07 = fakeNip07(account().key);
+            const session = create(storage, { nip07: { service: nip07.port } });
+            await session.loginWithNip07();
+            nip07.calls.isAvailable.mockReturnValue(false);
+            nip07.calls.waitForExtension.mockImplementation(((_ms: number, { signal }: { signal: AbortSignal }) => (
+                new Promise<boolean>((resolve) => { signal.addEventListener("abort", () => resolve(false)); })
+            )) as never);
+
+            const login = session.loginWithNip07();
+            session.cancelLogin();
+            await expect(login).resolves.toEqual({ ok: false, error: "cancelled" });
+            const restored = session.restore();
+            await Promise.resolve();
+            session.cancelLogin();
+            await expect(restored).resolves.toEqual({ status: "cancelled" });
+        });
+
         it("keeps a NIP-07 session on record when the extension is missing or does not answer", async () => {
             const storage = new MockStorage();
             const user = account();

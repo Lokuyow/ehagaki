@@ -163,6 +163,13 @@ describe('Nip07AuthService', () => {
             await expect(service.authenticate()).resolves.toEqual({ success: false, error: 'nip07_not_available' });
         });
 
+        it('待った結果が、見るだけで例外を投げるものなら false を返す', async () => {
+            const broken = { get getPublicKey(): never { throw new Error('not yet'); }, signEvent: vi.fn() };
+            const service = new Nip07AuthService({}, { error: vi.fn() }, async () => broken as never);
+            await expect(service.waitForExtension(50)).resolves.toBe(false);
+            expect(service.isAvailable()).toBe(false);
+        });
+
         it('awaiterが例外を投げた場合はfalseを返し、利用不可のままにする', async () => {
             const mockWaitNostr = vi.fn().mockRejectedValue(new Error('window is not defined'));
             const service = new Nip07AuthService(createMockWindow(), mockConsole, mockWaitNostr);

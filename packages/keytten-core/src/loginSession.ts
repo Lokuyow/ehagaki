@@ -10,16 +10,18 @@ import type {
     LoginSessionRecord,
     PendingNostrConnect,
     RestoreResult,
+    SecretKeyStorageChange,
     SecretKeyStoragePort,
 } from "./loginSessionTypes";
 import { nip07Key, nip07Signer } from "./nip07SessionSigner";
 import { Nip46ConnectionOwner } from "./nip46ConnectionOwner";
 import { Nip46Error } from "./nip46ErrorMessages";
-import { Nip49Error, decryptNcryptsec } from "./nip49";
+import { Nip49Error, decryptNcryptsec, isNip49PasswordLongEnough } from "./nip49";
 import { NosskeyError } from "./nosskey/nosskeyErrors";
 import { NostrAuthService, type NostrAuthContext } from "./nostrAuthService";
+import { keySecurityByteOf, withOpenedSecretKey } from "./openSecretKey";
 import type { PasskeyUnlockRecord } from "./passkeyUnlock";
-import { removePasskeyUnlockRecord } from "./passkeyUnlockStorage";
+import { removePasskeyUnlockRecord, type SavedSecretKey } from "./passkeyUnlockStorage";
 import { readNpub } from "./readNpub";
 import { asSavedLogin, type LoginSessionMethod, type SavedLoginSession } from "./savedLogin";
 import { SavedSecretKeys, type SecretKeyToSave } from "./savedSecretKeys";
@@ -63,6 +65,7 @@ export type {
     NosskeyPort,
     PendingNostrConnect,
     RestoreResult,
+    SecretKeyStorageChange,
     SecretKeyStoragePort,
 } from "./loginSessionTypes";
 export type { LoginSessionMethod, SavedLoginSession } from "./savedLogin";
@@ -98,6 +101,14 @@ type PendingUnlock =
     | { pubkey: string; unlock: "passkey"; record: PasskeyUnlockRecord };
 
 const CANCELLED: LoginFailure = { ok: false, error: "cancelled" };
+
+/** Whether nobody saved the key anew between the two reads. */
+function isSameSavedKey(a: SavedSecretKey, b: SavedSecretKey): boolean {
+    if (a.mode === "plain" && b.mode === "plain") return a.secretKey === b.secretKey;
+    if (a.mode === "encrypted" && b.mode === "encrypted") return a.ncryptsec === b.ncryptsec;
+    if (a.mode === "passkey" && b.mode === "passkey") return a.record.ciphertext === b.record.ciphertext;
+    return a.mode === b.mode;
+}
 
 export function createLoginSession(options: LoginSessionOptions) {
     const { storage, storageKeys, record, nip46, nosskey } = options;
@@ -374,7 +385,8 @@ export function createLoginSession(options: LoginSessionOptions) {
         isCurrent: () => boolean,
     ): Promise<LoginResult> {
         try {
-            const error = await secretKeys!.save(key, mode, password, isCurrent);
+            const isUnread = mode === "none" && secretKeys!.read(key.pubkey).mode === "unavailable";
+            const error = isUnread ? secretKeys!.removeUnread(key.pubkey) : await secretKeys!.save(key, mode, password, isCurrent);
             if (error) return { ok: false, error };
         } finally {
             key.secretKey.fill(0);
@@ -386,7 +398,7 @@ export function createLoginSession(options: LoginSessionOptions) {
     async function loginWithNip07(): Promise<LoginResult> {
         if (!nip07) return { ok: false, error: "nip07_unsupported" };
         const attemptId = beginAttempt();
-        if (!nip07.isAvailable() && !(await nip07.waitForExtension(nip07WaitMs))) {
+        if (!nip07.isAvailable() && !(await nip07.waitForExtension(nip07WaitMs, { signal: attemptEnd.signal }))) {
             return attemptId === attempt ? { ok: false, error: "nip07_not_available" } : CANCELLED;
         }
         // Another attempt started while the extension was awaited: do not open its prompt.
@@ -569,7 +581,7 @@ export function createLoginSession(options: LoginSessionOptions) {
     async function restoreNip07(pubkey: string, isCurrent: () => boolean, switching: boolean): Promise<RestoreResult> {
         if (!nip07) return { status: "failed", error: "nip07_unsupported" };
         // The extension may be injected after the page starts.
-        if (!nip07.isAvailable() && !(await nip07.waitForExtension(nip07WaitMs))) {
+        if (!nip07.isAvailable() && !(await nip07.waitForExtension(nip07WaitMs, { signal: attemptEnd.signal }))) {
             return isCurrent() ? { status: "failed", error: "nip07_not_available" } : { status: "cancelled" };
         }
         if (!isCurrent()) return { status: "cancelled" };
@@ -808,6 +820,62 @@ export function createLoginSession(options: LoginSessionOptions) {
     }
 
     /**
+     * Changes how this device keeps the secret key of the account that is
+     * signed in. The session stays. First the user shows that the key is
+     * theirs: a key encrypted with a password needs `currentPassword`, one
+     * wrapped by a passkey asks for the passkey, and one that is not saved
+     * needs the nsec typed again. `encrypted` needs the new `password`, also
+     * to replace one. With `none`, the saved key is removed, and the user
+     * needs a copy of it to log in again.
+     *
+     * The new form is saved before the old one goes, and a change that fails
+     * or is given up (`cancelLogin`) leaves what was saved. When another tab
+     * saved the key anew meanwhile, or signed the account in by another method,
+     * it fails with `changed_elsewhere`.
+     */
+    async function changeSecretKeyStorage(
+        mode: SecretKeyStorageMode,
+        { password = "", currentPassword, nsec }: SecretKeyStorageChange = {},
+    ): Promise<{ ok: true } | LoginFailure> {
+        if (!secretKeys || !keyStorage) return { ok: false, error: "nsec_unsupported" };
+        const session = store.current;
+        if (session.type !== "nsec" || !session.isAuthenticated) return { ok: false, error: "no_secret_key" };
+        const { pubkey } = session;
+        const saved = secretKeys.read(pubkey);
+        if (saved.mode === "none" && mode === "none") return { ok: true };
+        // Before anything is asked for.
+        if (mode === "encrypted" && !isNip49PasswordLongEnough(password)) return { ok: false, error: "password_too_short" };
+        const attemptId = beginAttempt();
+        const isWanted = () => attemptId === attempt && isSameAuthSession(store.current, session);
+        let reason = "changed_elsewhere";
+        const isCurrent = () => {
+            if (!isWanted()) return false;
+            const now = secretKeys.read(pubkey);
+            if (now.mode === "unavailable") reason = "storage";
+            // The account may also sign in by another method by now, which a key that is not saved does not show.
+            return isSameSavedKey(now, saved) && store.changeElsewhere({ method: "nsec", pubkey }) !== "replaced";
+        };
+        const stopped = (): LoginFailure => (isWanted() ? { ok: false, error: reason } : CANCELLED);
+        const result = await withOpenedSecretKey(
+            { pubkey, saved, nip49Codec: nsecOptions?.nip49Codec, passkeyUnlock },
+            { currentPassword, nsec },
+            async (secretKey): Promise<{ ok: true } | LoginFailure> => {
+                if (!isCurrent()) return stopped();
+                const key = { nsec: nsecEncode(secretKey), secretKey, pubkey, keySecurityByte: keySecurityByteOf(saved) };
+                const error = await secretKeys.save(key, mode, password, isCurrent);
+                if (error) return error === "cancelled" ? stopped() : { ok: false, error };
+                // A logout meanwhile has taken the key out of memory.
+                if (!isWanted()) return CANCELLED;
+                keyStorage.setCurrentSecretKey(key.nsec);
+                store.setCurrentKept(mode !== "none");
+                return { ok: true };
+            },
+        );
+        if (result.ok) return result;
+        return isWanted() ? { ok: false, error: result.error } : CANCELLED;
+    }
+
+    /**
      * Stops what the current session runs and signs out. Nothing saved is
      * removed. With `thisTabOnly`, other tabs keep the account in use.
      */
@@ -937,6 +1005,7 @@ export function createLoginSession(options: LoginSessionOptions) {
         removeAccount,
         unlockWithPassword,
         unlockWithPasskey,
+        changeSecretKeyStorage,
         cancelLogin,
         logout,
         renewConnection,

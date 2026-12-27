@@ -85,19 +85,35 @@ export class LoginSessionStore {
     }
 
     signIn(method: LoginSessionMethod, pubkey: string, kept: boolean): void {
-        this.isKept = kept;
-        try {
-            if (this.accountRecord) this.accountRecord.write({ method, pubkey }, { listed: kept });
-            else this.record.write({ method, pubkey });
-        } catch (error) {
-            // A full or blocked storage keeps the session for this page only.
-            this.logger.error("session record write failed", error);
-        }
+        this.write({ method, pubkey }, kept);
         // A new Nosskey session gets its own generation, so a signature
         // waiting from an earlier session of the same account stops.
         this.set(method === "nosskey"
             ? { type: method, isAuthenticated: true, pubkey, nosskeySessionGeneration: ++this.nosskeySessionGeneration }
             : { type: method, isAuthenticated: true, pubkey });
+    }
+
+    /** Whether the current account can come back has changed. The session itself stays, with its signatures in progress. */
+    setCurrentKept(kept: boolean): void {
+        const login = this.currentLogin;
+        if (!login || kept === this.isKept) return;
+        // Still on record as kept, so that a logout takes it off.
+        if (!this.write(login, kept)) this.isKept = true;
+        this.notifyAccounts();
+    }
+
+    /** Whether the record took it. */
+    private write(login: SavedLoginSession, kept: boolean): boolean {
+        this.isKept = kept;
+        try {
+            if (this.accountRecord) this.accountRecord.write(login, { listed: kept });
+            else this.record.write(login);
+            return true;
+        } catch (error) {
+            // A full or blocked storage keeps the session for this page only.
+            this.logger.error("session record write failed", error);
+            return false;
+        }
     }
 
     signOut(thisTabOnly = false): void {

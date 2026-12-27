@@ -35,6 +35,16 @@ export const ja = {
     copyExported: "ncryptsec をコピー",
     exportClose: "閉じる",
 
+    changeStorage: "秘密鍵の保存方法を変える",
+    changeStorageTitle: "秘密鍵の保存方法",
+    /** For a key that is encrypted with a password already. */
+    storageOtherPassword: "パスワードを変える",
+    storageCurrentKey: "秘密鍵（nsec）",
+    /** `{min}` is the shortest length allowed. */
+    storageNewPassword: "新しいパスワード（{min} 文字以上）",
+    storageSubmit: "変更する",
+    storageChanged: "変更しました",
+
     replaceKeyTitle: "保存した秘密鍵が消えます",
     replaceKeyNotice: "秘密鍵の控えがあるか確認してください",
     replaceKey: "秘密鍵を消してログイン",
@@ -145,6 +155,9 @@ export const ja = {
     errorPasskeyFailed: "パスキーの処理に失敗しました。もう一度試してください",
     errorExportOtherKey: "このアカウントの秘密鍵ではありません",
     errorExportFailed: "書き出せませんでした。もう一度試してください",
+    errorStorageNsec: "nsec1 から始まる 63 文字の秘密鍵を入力してください",
+    errorStorageFailed: "変更できませんでした。もう一度試してください",
+    errorChangedElsewhere: "別のタブで変更されました",
     errorBunkerRequired: "bunker URL を入力してください",
     errorBunkerInvalid: "bunker URL の形が正しくありません。リレーを含む bunker:// の URL か確認してください",
     errorRelayConnection: "リレーに接続できませんでした。通信の状態を確認して、もう一度試してください",

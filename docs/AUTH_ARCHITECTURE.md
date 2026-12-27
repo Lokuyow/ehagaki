@@ -66,7 +66,7 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 セッションでの署名と NIP-98 の認可を担う `packages/keytten-core/src/nostrAuthService.ts` の `NostrAuthService` と、NIP-42 AUTH に答える `packages/keytten-core/src/nip42.ts` の `createNip42Authenticator` は、`NostrAuthContext` を受け取って動きます。
 
 - `NostrAuthContext` は、今のセッション（`authState`）と、方式ごとの署名者の取得処理（`signerProviders`。`resolveSessionSigner` に渡すもの）からなります。
-- `NostrAuthService` が返す署名者は、await のたびにセッション（アカウントと方式）、操作のアカウント（`expectedPubkey`）、中断（`signal`）を確かめ、署名結果を頼んだ内容とセッションの公開鍵に照らします。中断されたときは `AbortError` を投げます。
+- `NostrAuthService` が返す署名者は、await のたびにセッション（アカウントと方式）、操作のアカウント（`expectedPubkey`）、中断（`signal`）を確かめ、署名結果を頼んだ内容とセッションの公開鍵に照らします。中断されたときは `AbortError` を投げます。リモートサイナーへの依頼はそこで終わり、承認の画面も閉じます。拡張機能と Nosskey の画面は閉じません。
 - `createNip42Authenticator` は、challenge が接続中のリレーに結び付いていることを確かめてから署名し、署名結果も `validateAuthEvent` で確かめます。リレー URL の比較には `relayUrl.ts` の正規化を使います。
 - Blossom（BUD-11）の認可ヘッダーは eHagaki のアップロードの仕組みに合わせたものなので、`src/lib/upload/uploadAuthService.ts` の `UploadAuthService` に残しています。`NostrAuthService` を継承し、同じ署名者と確認を使います。
 - eHagaki では `src/lib/appNostrAuth.ts` が `authStore`、`keyManager`、`nip46Service`、`parentClientAuthService`、Nosskey をつないだ `appNostrAuthContext` を作り、`createAppNostrAuthService`（`UploadAuthService` を返す）/ `createAppNip42Authenticator` を提供します。アプリ内では `new UploadAuthService` や `new NostrAuthService` を直接呼ばず、これらを使います。
@@ -161,7 +161,7 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 - **依存の境界**：`src/`（eHagaki）と `svelte-i18n`、`bits-ui` は import しない（`packageBoundary.test.ts`）。
 - **Nosskey の承認**：ログイン画面とは別の `<dialog>` に置き、最初の要求で作って、そのあとはページに残す（`nosskey.ts`、`ui/NosskeyApproval.svelte`）。署名でも承認が要るのと、iframe を動かすと読み込み直されるため。
 - **署名アプリの許可のページ**（`signerApproval.ts`、`ui/SignerApproval.svelte`）：ログイン中でも、そのあとの署名でも、ほかの画面の上に別の `<dialog>` で出す。行き先はホスト名だけを省略せずに見せる（似た文字は `xn--` の形になる）。一度に 1 つで、出ている間に別の依頼が来ても替えず、順番に出す。急に出るので、最初の 0.7 秒は押せず、ボタンにフォーカスも置かない。リンクにしないのは、押す前にブラウザーが行き先を調べたり読み込んだりすることがあるため。閉じると、同じページを待つ依頼をやめる。
-- **`window.nostr` の提供**（`windowNostr.ts`。既定ではオフ）：公開鍵と署名だけに答え、ログインしていなければ画面を出す。`Nip07AuthService` は既定でブラウザーの `window.nostr` を待つので、そのままでは keytten が自分を拡張機能だと思って呼び続ける。本物の拡張機能を別に取っておき、`Nip07Host` と `waitNostrFn` で渡す。拡張機能が定義し直した `window.nostr` は奪い返さない。
+- **`window.nostr` の提供**（`windowNostr.ts`。既定ではオフ）：公開鍵と署名だけに答え、ログインしていなければ画面を出す。`Nip07AuthService` は既定でブラウザーの `window.nostr` を待つので、そのままでは keytten が自分を拡張機能だと思って呼び続ける。本物の拡張機能を別に取っておき、`Nip07Host` で渡す。拡張機能が定義し直した `window.nostr` は奪い返さない。
 - **エラーの文言**：core は失敗をコードで返し、コードは方式の間で重なる（`storage`、`identity_mismatch`、`timeout`、`cancelled`）。そのため `i18n/index.ts` は方式ごとの対応表を持つ。リモートサイナーが返した文は `cause` にだけ入り、画面に出さない。
 - **画面に戻ったとき**：`visibilitychange` で表示に戻るたびに `core.renewConnection()` を呼ぶ。同じスマートフォンの署名アプリで承認している間に切れた接続をつなぎ直し、ログインと署名の返事を受け取る。eHagaki は 30 秒以上隠れていたときに `ensureConnection()` で接続を作り直して身元も確かめる。返事を待っている署名の接続は、そのときも `Nip46RelayPool` が自分でつなぎ直す。
 - **今ある方式**：NIP-07、Nosskey、NIP-46（nostrconnect と bunker）、nsec（パスキー、NIP-49、保存しない。平文は許したときだけ）。
@@ -230,10 +230,17 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
   - eHagaki は `AuthService` の `authenticateWithNcryptsec` を使う。復号（`decryptNcryptsec`）は共通で、保存とセッションはそれぞれの層にある。
 - **秘密鍵の書き出し**（`secretKeyExport.ts`）：保存した鍵を、`exportNcryptsec` は ncryptsec、`exportNsec` は元の nsec として返す。keytten のアカウントの画面は両方、eHagaki の `AuthService` は `exportNcryptsec` だけを使う。セッションの層には入れていない。
   - 書き出しを、守っているものの回り道にしない。暗号化した鍵はそのパスワード、パスキーで守った鍵はパスキー、保存していない鍵は nsec の入力し直しを求める。平文で保存した鍵だけは、新しいパスワードだけで書き出せる（同じ端末ですでに読めるため）。
-  - 鍵を開けて確かめるのは `withOpenedKey` の 1 か所だけで、外からは呼べない。確かめずに鍵を受け取る方法はない。
+  - 鍵を開けて確かめるのは `openSecretKey.ts` の `withOpenedSecretKey` の 1 か所だけで（次の「保存のしかたを変える」も使う）、パッケージの外からは呼べない。確かめずに鍵を受け取る方法はない。
   - `exportNsec` は、保存していない鍵には使えない（`nsec_not_saved`）。出すために nsec を入力してもらうことになるため。平文で保存した鍵は、確かめずに返す。
   - 部品が投げたエラーの文は渡さない（鍵やパスワードが入っているかもしれないため）。
   - keytten は、画面にだけ渡す（`keyExport.ts`）。`createKeytten` が返すものや `core` からは呼べない。書き出す形は nsec が先で、はじめに選んである。画面を開いただけでは、鍵を取り出さない。書き出したものは画面の部品だけが持ち、押すまでは伏せ、閉じるか、セッションが変わると消える。「秘密鍵を書き出す」は、鍵を保存しているアカウントにだけ出す。保存していない鍵は、書き出すために nsec を入力してもらうことになるため。nsec の入力し直しを使うのは、今は eHagaki だけ。
+- **保存のしかたを変える**（`changeSecretKeyStorage`）：ログイン中のアカウントの鍵を、パスワード、パスキー、保存しない、平文のどれかで保存し直す。eHagaki の `AuthService` の `changeSecretKeyStorage` をもとにしていて、次の 2 つが違う。「保存しない」に変えるときも、先に今のパスワードかパスキーで確かめる。パスワードで暗号化したときは、パスキーの記録を残さない（守り方はいつも 1 つ）。
+  - 確かめ方は、書き出しと同じ。保存していない鍵は nsec の入力し直しを求める。確かめる相手がない状態から保存できると、離席中の画面で、ほかの人が自分のパスワードで保存し直して鍵を持ち出せるため。
+  - 新しい形で書いて読み直してから、古い方を消す。消せなければ、新しい方を取り消して元に戻す。どの書き込みの直後にタブが閉じても、前か後のどちらかのしかたで開ける（テストで、書き込みごとの保存の中身を見ている）。
+  - パスキーに変えるとき、作った直後の PRF の出力で包み、もう一度パスキーを求めて開けるかまでは確かめない。ログインのときと同じ。作った直後のパスキーが見つからない環境があるため。
+  - 待っている間にログアウト、別のログイン、`cancelLogin` があれば、何も保存しない。別のタブが保存し直すか、別の方式でログインしていたら `changed_elsewhere` で失敗する。書き込みの直前にもう一度読んで比べる。
+  - 読み取りの失敗は「ない」とも「書けなかった」とも見なさない（`savedSecretKeys.ts`）。始める前に全部を読めなければ何も変えない。鍵の写しを消すのと、パスキーを `forget` するのは、別の写しを読み直せたあとだけ。
+  - セッションは同じものが続くので、途中の署名は止まらない。`accounts` の `kept` だけが変わる。「保存しない」にすると一覧から外れるので、同じアカウントを開いているほかのタブはログアウトする。
 - **切り替えのとき**：「動いているものの後始末」と「保存した資格情報の消去」を分けている。
   - 後始末はいつも行う：NIP-46 の接続（次も NIP-46 なら、新しい接続がすでに入れ替わっているので切らない）、Nosskey の承認、メモリ上の nsec、解除を待っている鍵。
   - 保存したもの（保存した鍵とパスキーの記録、NIP-46 の保存したセッション）は、同じアカウントで方式を差し替えたときと、ログアウトのときに消す。利用者がログアウトしたときだけ、消したあとに署名アプリへ `logout` を送る（`Nip46Service.logoutSavedSession`。届かなくてもログアウトは終わっている）。別のアカウントへの切り替えでは、`forgetPreviousAccount` を渡したときだけ消す。アカウントが 1 つの最小クライアントは渡し、eHagaki のように戻れるクライアントは渡さない（`appAccountSessionController.ts` と `cleanupReplacedAuthData` の分け方と同じ）。

@@ -1,6 +1,7 @@
 import { generateSecretKey, getPublicKey } from "nostr-tools";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { Nip46Service } from "keytten-core/nip46Service";
+import { NostrAuthService } from "keytten-core/nostrAuthService";
 import type { Nip46Approval, Nip46SessionData } from "keytten-core/nip46/types";
 import { createRemoteSigner, openPools, resetRelays, type Answer } from "./fakeSimplePool";
 import { createDeferred, MockStorage, TEST_STORAGE_KEYS } from "./support";
@@ -303,6 +304,117 @@ describe("NIP-46 sessions over relays", () => {
             await service.disconnect();
             await expect(encrypted).rejects.toMatchObject({ code: "signer_closed" });
             expect(approvals[0]!.signal.aborted).toBe(true);
+        });
+
+        describe("for a site that stops waiting", () => {
+            const signerFor = (signal?: AbortSignal) => new NostrAuthService({
+                authState: { value: { isAuthenticated: true, isInitialized: true, pubkey: user, type: "nip46" } as never },
+                signerProviders: { nip46: (pubkey) => service.getSignerForSession(pubkey) },
+            }, { signal }).getEventSigner();
+            type SiteSigner = Awaited<ReturnType<typeof signerFor>>;
+            const requests: [string, (signer: SiteSigner) => Promise<unknown>][] = [
+                ["sign_event", (signer) => signer.signEvent({ ...event, created_at: 1 })],
+                ["nip44_encrypt", (signer) => signer.nip44!.encrypt(PEER, "x")],
+                ["nip44_decrypt", (signer) => signer.nip44!.decrypt(PEER, `Ag${"A".repeat(130)}`)],
+                ["get_public_key", (signer) => signer.getPublicKey()],
+            ];
+
+            it.each(requests)("shows nothing for an auth_url to %s that comes later", async (method, request) => {
+                const late = createDeferred<Answer>();
+                let isLate = false;
+                await login(createSigner({ [method]: () => (isLate ? late.promise as unknown as Answer : user) }));
+                isLate = true;
+                const stop = new AbortController();
+                const asking = request(await signerFor(stop.signal));
+                asking.catch(() => {});
+                await flush();
+                expect(service.getSigner()!.hasPendingRequests).toBe(true);
+                stop.abort();
+                await expect(asking).rejects.toMatchObject({ name: "AbortError" });
+                await flush();
+                expect(service.getSigner()!.hasPendingRequests).toBe(false);
+
+                late.resolve(approve());
+                await flush();
+                expect(onApprovalNeeded).not.toHaveBeenCalled();
+                expect(logger.error).not.toHaveBeenCalled();
+            });
+
+            it("takes back the page that is shown for it, and leaves the other requests alone", async () => {
+                const approved = createDeferred<string>();
+                await login(createSigner({
+                    nip44_encrypt: () => [approve(), approved.promise] as Answer,
+                    sign_event: () => approve(`${AUTH_URL}&sign`),
+                }));
+                const stop = new AbortController();
+                const encrypted = (await service.getSignerForSession(user))!.nip44.encrypt(PEER, "x");
+                const signed = (await signerFor(stop.signal)).signEvent({ ...event, created_at: 1 });
+                signed.catch(() => {});
+                await flush();
+                expect(approvals).toHaveLength(2);
+
+                stop.abort();
+                await flush();
+                await expect(signed).rejects.toMatchObject({ name: "AbortError" });
+                expect(approvals.map(({ signal }) => signal.aborted)).toEqual([false, true]);
+                approved.resolve("encrypted");
+                await flush();
+                await expect(encrypted).resolves.toBe("encrypted");
+                // Nor is a later request of the same connection.
+                const again = (await signerFor(new AbortController().signal)).signEvent({ ...event, created_at: 1 });
+                again.catch(() => {});
+                await flush();
+                expect(approvals).toHaveLength(3);
+                approvals[2]!.cancel();
+                await expect(again).rejects.toMatchObject({ code: "auth_challenge" });
+            });
+
+            it("shows nothing for an auth_url that comes just as the site stops", async () => {
+                const { Nip46SignerAdapter } = await import("../src/nip46/signerAdapter");
+                let askForApproval!: (url: unknown) => void;
+                const watch = {
+                    track: (request: () => Promise<unknown>, onAuthUrl: (url: unknown) => void) => {
+                        askForApproval = onAuthUrl;
+                        return { answer: request(), stop: () => {} };
+                    },
+                };
+                const signer = new Nip46SignerAdapter(
+                    { signEvent: () => new Promise(() => {}) } as never, user, logger, watch as never, { onApprovalNeeded, logger },
+                );
+                const stop = new AbortController();
+                const signed = signer.withSignal(stop.signal).signEvent({ ...event, created_at: 1 });
+                stop.signal.addEventListener("abort", () => { askForApproval(AUTH_URL); });
+                stop.abort();
+                await expect(signed).rejects.toMatchObject({ name: "AbortError" });
+                expect(onApprovalNeeded).not.toHaveBeenCalled();
+            });
+
+            it.each(["before", "after"])("also when the connection was replaced %s the request", async (when) => {
+                await login(createSigner({ sign_event: approve() }));
+                const old = service.getSigner()!;
+                const stop = new AbortController();
+                const signer = await signerFor(stop.signal);
+                const { Nip46SignerAdapter } = await import("../src/nip46/signerAdapter");
+                const sent = createDeferred<never>();
+                const next = new Nip46SignerAdapter({ signEvent: () => sent.promise } as never, user, logger);
+                if (when === "before") void old.handOver(next);
+                const signed = signer.signEvent({ ...event, created_at: 1 });
+                signed.catch(() => {});
+                await flush();
+                const drained = vi.fn();
+                if (when === "after") void old.handOver(next).then(drained);
+                const holder = when === "before" ? next : old;
+                expect(holder.hasPendingRequests).toBe(true);
+                stop.abort();
+                await flush();
+                expect(holder.hasPendingRequests).toBe(false);
+                await expect(signed).rejects.toMatchObject({ name: "AbortError" });
+                if (when === "after") {
+                    // The old connection can close now.
+                    expect(drained).toHaveBeenCalledOnce();
+                    expect(approvals[0]!.signal.aborted).toBe(true);
+                }
+            });
         });
 
         it("offers nothing for what runs in the background", async () => {

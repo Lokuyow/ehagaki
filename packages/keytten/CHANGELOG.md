@@ -6,6 +6,32 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 **Before you upgrade** lists what may need a change in your site.
 
+## Unreleased
+
+<!-- How to add to this: docs/PACKAGE_RELEASE.md, 変更履歴の書き方 -->
+
+Not on npm yet.
+
+### Added
+
+- The account screen can change how the secret key is saved: with a passkey, with a password or not at all. It can also change the password. The user first gives the current password or uses the passkey.
+
+### Changed
+
+- A `theme` other than `auto`, `light` or `dark` throws a `TypeError`. So does a `profileRelays` without any usable relay, also with `getProfile`.
+
+### Fixed
+
+- The secret key is no longer lost when the browser's storage fails while the key is being saved anew.
+- No login screen comes up when the user logs out or switches accounts right after pressing "Add an account".
+- The export button follows when another tab saves the secret key or removes it.
+- When a site aborts a signature or an encryption that it asked for through `createAuthService(signal)`, the request to the remote signer ends too. An approval that is asked for afterwards shows nothing, and one that is shown closes.
+
+### keytten-core
+
+- Added `changeSecretKeyStorage` to `createLoginSession`. It saves the secret key of the account that is signed in another way.
+- `loginWithNsec` with `plain` reads the saved key back, and fails with `storage` if it was not kept.
+
 ## 0.4.0 (2026-12-27)
 
 New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.

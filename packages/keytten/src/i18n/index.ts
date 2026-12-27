@@ -70,6 +70,7 @@ const ERROR_MESSAGES: Record<string, keyof Messages> = {
     name_too_long: "errorNameTooLong",
     publish_failed: "errorPublishFailed",
     storage: "errorStorage",
+    changed_elsewhere: "errorChangedElsewhere",
 };
 
 /** Any other failure of a remote signer, as when the user refuses there, gets `errorSigner`. */
@@ -162,4 +163,11 @@ export function exportErrorMessage(messages: Messages, code: string): string {
     if (code === "identity_mismatch") return messages.errorExportOtherKey;
     if (code === "storage" || !Object.hasOwn(ERROR_MESSAGES, code)) return messages.errorExportFailed;
     return errorMessage(messages, code);
+}
+
+/** What to show when the key could not be saved in another way: nobody was logging in. */
+export function storageErrorMessage(messages: Messages, code: string): string {
+    if (code === "identity_mismatch") return messages.errorExportOtherKey;
+    if (code === "invalid_nsec") return messages.errorStorageNsec;
+    return Object.hasOwn(ERROR_MESSAGES, code) ? errorMessage(messages, code) : messages.errorStorageFailed;
 }

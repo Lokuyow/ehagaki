@@ -1,7 +1,7 @@
 <svelte:options css="injected" />
 
 <script lang="ts" module>
-    export type IconName = "extension" | "key" | "remote" | "passkey" | "eye" | "eyeOff" | "back" | "close" | "user" | "copy" | "switch" | "logout" | "add" | "export";
+    export type IconName = "extension" | "key" | "remote" | "passkey" | "eye" | "eyeOff" | "back" | "close" | "user" | "copy" | "switch" | "logout" | "add" | "export" | "lock";
 
     /**
      * Material Symbols by Google in the Sharp style (weight 400, grade 0, size 24), unchanged:
@@ -33,6 +33,8 @@
         logout: "M120-120v-720h360v80H200v560h280v80H120Zm520-160-55-58 102-102H360v-80h327L585-622l55-58 200 200-200 200Z",
         // upload
         export: "M440-320v-326L336-542l-56-58 200-200 200 200-56 58-104-104v326h-80ZM160-160v-200h80v120h480v-120h80v200H160Z",
+        // lock
+        lock: "M160-80v-560h120v-80q0-83 58.5-141.5T480-920q83 0 141.5 58.5T680-720v80h120v560H160Zm80-80h480v-400H240v400Zm240-120q33 0 56.5-23.5T560-360q0-33-23.5-56.5T480-440q-33 0-56.5 23.5T400-360q0 33 23.5 56.5T480-280ZM360-640h240v-80q0-50-35-85t-85-35q-50 0-85 35t-35 85v80ZM240-160v-400 400Z",
         // add
         add: "M440-440H200v-80h240v-240h80v240h240v80H520v240h-80v-240Z",
         // close

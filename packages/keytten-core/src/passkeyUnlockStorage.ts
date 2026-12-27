@@ -13,6 +13,27 @@ import type { SecretKeyStorageMode, StoredSecretKeyReadResult } from "./storedSe
  * afterwards, so a write or removal that did not stick reports a failure.
  */
 
+/** What is saved as the account's record. `record` is null for one that is malformed, which `raw` puts back as it was. */
+export type StoredPasskeyUnlockRecord =
+    | { status: "found"; raw: string; record: PasskeyUnlockRecord | null }
+    | { status: "missing" }
+    | { status: "error" };
+
+/** Reads the account's record. Before a change, `error` must not pass for `missing`: the record may be all there is of the key. */
+export function readStoredPasskeyUnlockRecord(
+    storage: Storage,
+    storageKeys: LoginStorageKeys,
+    pubkeyHex: string,
+): StoredPasskeyUnlockRecord {
+    assertLoginStorageKeys(storageKeys, "readStoredPasskeyUnlockRecord");
+    try {
+        const raw = storage.getItem(storageKeys.passkeyUnlock(pubkeyHex));
+        return raw === null ? { status: "missing" } : { status: "found", raw, record: parsePasskeyUnlockRecord(raw) };
+    } catch {
+        return { status: "error" };
+    }
+}
+
 /** The account's saved record, or null when there is none or it cannot be read. */
 export function readPasskeyUnlockRecord(
     storage: Storage,
@@ -20,14 +41,15 @@ export function readPasskeyUnlockRecord(
     pubkeyHex: string,
 ): PasskeyUnlockRecord | null {
     assertLoginStorageKeys(storageKeys, "readPasskeyUnlockRecord");
-    try {
-        return parsePasskeyUnlockRecord(storage.getItem(storageKeys.passkeyUnlock(pubkeyHex)));
-    } catch {
-        return null;
-    }
+    const stored = readStoredPasskeyUnlockRecord(storage, storageKeys, pubkeyHex);
+    return stored.status === "found" ? stored.record : null;
 }
 
-/** Saves the record; false when the storage refused it or kept another value. */
+/**
+ * Saves the record. False when the storage refused it or kept another value,
+ * and when it cannot be read back: it may be saved then, so its passkey is
+ * still needed until the old record is back.
+ */
 export function writePasskeyUnlockRecord(
     storage: Storage,
     storageKeys: LoginStorageKeys,
@@ -100,14 +122,9 @@ export function readSavedSecretKey(
         case "error":
             return { mode: "unavailable" };
         case "missing": {
-            let raw: string | null;
-            try {
-                raw = storage.getItem(storageKeys.passkeyUnlock(pubkeyHex));
-            } catch {
-                return { mode: "unavailable" };
-            }
-            const record = parsePasskeyUnlockRecord(raw);
-            return record ? { mode: "passkey", record } : { mode: "none" };
+            const kept = readStoredPasskeyUnlockRecord(storage, storageKeys, pubkeyHex);
+            if (kept.status === "error") return { mode: "unavailable" };
+            return kept.status === "found" && kept.record ? { mode: "passkey", record: kept.record } : { mode: "none" };
         }
     }
 }

@@ -31,7 +31,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 
 | サブパス | 内容 |
 | --- | --- |
-| `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、ncryptsec（`loginWithNcryptsec`。0.4.0 から。既定では、受け取った ncryptsec をそのまま保存する）、NIP-07、bunker、nostrconnect、Nosskey、`npub: true` を渡したときだけ、公開鍵で見るだけの `loginWithNpub`）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、進行中のログインだけをやめる `cancelLogin`、画面に戻ったときにリモートサイナーへつなぎ直す `renewConnection`、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
+| `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、ncryptsec（`loginWithNcryptsec`。0.4.0 から。既定では、受け取った ncryptsec をそのまま保存する）、NIP-07、bunker、nostrconnect、Nosskey、`npub: true` を渡したときだけ、公開鍵で見るだけの `loginWithNpub`）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、保存した秘密鍵の保存のしかたを変える `changeSecretKeyStorage`（0.5.0 から。使い方は [保存のしかたを変える](#保存のしかたを変える)）、進行中のログインだけをやめる `cancelLogin`、画面に戻ったときにリモートサイナーへつなぎ直す `renewConnection`、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
 | `loginAccounts` | 複数アカウントの記録 `createStorageLoginAccountRecord`。アカウントの一覧（方式と公開鍵だけで、鍵は持たない）、今のアカウント、タブごとのアカウントを保存する。`createLoginSession` の `record` に渡すと、`accounts`（一覧と変化の通知）、`switchAccount`（切り替え）、`removeAccount`（1 つだけのログアウト）が使える。`createStorageLoginSessionRecord` と同じ `sessionKey` を渡せば、それまでのログインを引き継ぐ。使い方は [複数アカウント](#複数アカウント) |
 | `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す。使わない方式は省略できる。Nosskey の署名者には、今のセッションが始めたときと違うもの（ログアウト、別の方式やアカウント、別の `nosskeySessionGeneration`）になると false になる `isActive` を渡す |
 | `secretKeySigner` | nsec で署名と NIP-44 の暗号化、復号をする既定の署名者 `createSecretKeySigner`（nostr-tools の `finalizeEvent` と `nip44`） |
@@ -48,7 +48,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `nip49` | NIP-49（ncryptsec）の判定、パラメーターの読み取り、暗号化と復号の `Nip49Codec`。保存した値や貼り付けた値を解くときは `decryptNcryptsec(codec, …)` を使う（形式とコストの上限を scrypt の前に確かめる）。`Nip49Codec.decrypt` は codec を作る側が実装するもの。`createInlineNip49Codec` は同じスレッドで scrypt を動かし、その `decrypt` もコストが上限（`options.maxLogN`。既定は `NIP49_MAX_LOG_N`。`decryptNcryptsec` は自分の上限を渡す）を超える値を拒む。鍵の扱いを表す byte は `NIP49_KEY_SECURITY_BYTE_INSECURE`（平文で表示、貼り付け、保存したことがある鍵）、`_SECURE`（このクライアントのメモリの外で平文になったことがない鍵）、`_UNKNOWN`（わからない）から選ぶ |
 | `secretKeyExport` | 0.4.0 から。保存した秘密鍵を、控えのために暗号化して返す `exportNcryptsec` と、元の nsec を返す `exportNsec`。先に、保存の仕方に応じてパスワード、パスキー、nsec で確かめる（`exportNsec` は、保存していない鍵には使えない）。保存は変えない。結果は本人だけに見せ、保存もログへの記録もしない。ncryptsec はパスワードを当てられれば手元で開け、nsec は知られたらアカウントを取り戻せない |
 | `passkeyUnlock` | パスキー（WebAuthn PRF）で秘密鍵を包んで保存する仕組み。WebAuthn と WebCrypto は `PasskeyUnlockEnvironment` として渡す |
-| `passkeyUnlockStorage` | アカウントのパスキーの記録の読み書きと削除。書いたあと、消したあとに読み直して確かめ、消したときはパスキーの管理側に `forget` で知らせる。保存した鍵とパスキーの記録から、鍵の保存のしかた（平文、暗号化、パスキーだけ、保存しない）を決める `readSecretKeyStorageMode` と、解除に使う値も返す `readSavedSecretKey` |
+| `passkeyUnlockStorage` | アカウントのパスキーの記録の読み書きと削除。書いたあと、消したあとに読み直して確かめ、消したときはパスキーの管理側に `forget` で知らせる。保存した鍵とパスキーの記録から、鍵の保存のしかた（平文、暗号化、パスキーだけ、保存しない）を決める `readSecretKeyStorageMode` と、解除に使う値も返す `readSavedSecretKey`。記録がないことと読めなかったことを分ける `readStoredPasskeyUnlockRecord`（0.5.0 から） |
 | `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す。ncryptsec は `saveEncryptedToStorage` で保存する（メモリ上の鍵は変えない） |
 | `storageKeys` | 秘密鍵、パスキーの記録、NIP-46 のセッションを保存する `localStorage` のキーを、使う側が決めた接頭辞から作る `createLoginStorageKeys` |
 | `nip07Types` | NIP-07 の型（`Nip07Extension`、`Nip07Host`、`Nip07AuthResult`、`Nip07AuthError`）。型だけが要るモジュールはこちらを使う |
@@ -63,7 +63,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `nip46/clientKeyProtection` | 保存するクライアント鍵の守り方 `createBrowserClientKeyProtection`（ブラウザの IndexedDB と WebCrypto）と `createDeviceBoundClientKeyProtection` |
 | `nip46/sessionStorage` | 保存したセッションの読み書きと削除。`Nip46Service` を作らずに消すときに使う（`clearNip46Session`、書き込み待ちを取り消す `cancelPendingNip46SessionWrites`） |
 | `nip46ErrorMessages` | NIP-46 の失敗 `Nip46Error`。`code`（`Nip46ErrorCode`。`invalid_bunker_url`、`nostrconnect_timeout`、`cancelled`、`relay_connection_failed` など）で見分ける。ログインのあとの署名や暗号化で、リモートサイナーが Web ページでの承認（`auth_url`）を求めたときは、`Nip46Service` に `onApprovalNeeded` を渡していなければ、60 秒待っても答えがないと `auth_challenge` で終わる（ログインはすぐに終わる）。`message` は前と同じ英語の文で、多くは `NIP46_ERROR_MESSAGES` の定数（`timeout` は待っていた要求ごとの文）。翻訳するときは `code` で見分けられる（エラーを文字列でしか渡せない画面は、`NIP46_ERROR_MESSAGES` の文で見分けてもよい。eHagaki のログイン画面はそうしている）。リモートサイナー自身が返したエラーは、そのまま渡す |
-| `nostrAuthService` | セッションでの署名と NIP-98 の認可ヘッダー `NostrAuthService`。今のセッションと方式ごとの署名者の取得処理を `NostrAuthContext` として渡す。`signal` で中断でき、`expectedPubkey` で操作をアカウントに結び付ける |
+| `nostrAuthService` | セッションでの署名と NIP-98 の認可ヘッダー `NostrAuthService`。今のセッションと方式ごとの署名者の取得処理を `NostrAuthContext` として渡す。`signal` で中断でき（リモートサイナーへの依頼も終わる）、`expectedPubkey` で操作をアカウントに結び付ける |
 | `nip42` | NIP-42 AUTH に答える rx-nostr の `Authenticator` を作る `createNip42Authenticator` と、AUTH イベントが relay・challenge・公開鍵に結び付いているかの確認 `validateAuthEvent`（暗号署名の `id` / `sig` は確かめないので、別に検証する）。`waitForDemand` で、リレーが認証を求めるまで署名を待てる |
 
 import できるのは、上の表のモジュールだけです（`package.json` の `exports` に並べたもの。`test/packageBuild.test.ts` が表と合っているかを確かめます）。ほかのファイル（`nip46/nip46Runtime`、`nip46/relayTransport` など）は、パッケージ内で使うための部品です。あとから足すのは簡単ですが、公開したあとに外すと使う側が壊れるので、要るものだけを並べます。NIP-46 の構成は [NIP-46 の構成](../../docs/AUTH_ARCHITECTURE.md#nip-46-の構成) にあります。
@@ -99,6 +99,19 @@ const login = createLoginSession({
 - **ログアウト**：`logout()` は今のアカウントだけを、`removeAccount(pubkey)` は選んだアカウントだけをログアウトし、保存したものを消す。残りのアカウントへ勝手に切り替えることはない。
 - **タブ**：別のタブで切り替えても、このタブのアカウントは変わらない。別のタブでログアウトしたアカウントを使っていれば、このタブもログアウトする。同じアカウントに別のタブで別の方式からログインしたときも、このタブはログアウトし、新しいログインの保存には触れない。メモリだけに置いた鍵（`none`）のログアウトも、このタブだけに効く。使うのをやめるときは `stopWatching()` を呼ぶ。
 - **一覧が見える範囲**：同じページのスクリプトは一覧を読めるので、どのアカウントが同じ人のものかがわかる。
+
+## 保存のしかたを変える
+
+0.5.0 から。nsec でログイン中のアカウントの鍵を、別のしかたで保存し直します。パスワードを変えるのにも使えます。
+
+```ts
+const result = await login.changeSecretKeyStorage("passkey", { currentPassword });
+```
+
+- **先に確かめる**：今の保存がパスワードなら `currentPassword`、保存していないなら `nsec` が要る。パスキーなら、パスキーを求める。平文なら、何も要らない。
+- **新しい保存**：`encrypted` には新しい `password` が要る。`none` は保存した鍵を消すので、控えがあるかを先に確かめてもらう。
+- **途中で終わったとき**：新しい形で保存できてから、古い方を消す。失敗、`cancelLogin`、ログアウトのときは、前の保存が残る。保存先を読めないときは、何も変えずに `storage` で失敗する。待っている間に別のタブが鍵を保存し直すか、同じアカウントで別の方式のログインをしていたら、`changed_elsewhere` で失敗する。
+- **セッション**：変わらない。`none` にしたときと `none` から変えたときは、`accounts` の `kept` が変わる。
 
 ## 使う側が渡すもの
 

@@ -52,8 +52,9 @@ describe("waiting for a NIP-07 extension", () => {
         controller.abort();
         await expect(waiting).resolves.toBeUndefined();
         expect(removed).toHaveBeenCalled();
-        // Aborted before it began.
+        // Aborted before it began, also with an extension there.
         await expect(waitForNip07Extension(host, 3_000, { signal: controller.signal })).resolves.toBeUndefined();
+        await expect(waitForNip07Extension({ nostr: extension() }, 3_000, { signal: controller.signal })).resolves.toBeUndefined();
     });
 
     it("has no limit when none is given as a positive number", async () => {

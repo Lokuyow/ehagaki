@@ -8,6 +8,8 @@
 type InputEventLike = Pick<Event, "isTrusted"> & { inputType?: string };
 
 const SECRET_KEY = /^\s*(nsec|ncryptsec)1/i;
+/** Also as a link, which no field here takes as a key. */
+const SECRET_KEY_OR_LINK = /^\s*(nostr:)?(nsec|ncryptsec)1/i;
 
 /**
  * Typing and pasting come from the browser with an `inputType`; what a password
@@ -24,7 +26,7 @@ export function isNsecInput(value: string, event: InputEventLike): boolean {
 
 /** Whether a change of a password field is one to keep. A password may come from a password manager. */
 export function isPasswordInput(value: string, event: InputEventLike): boolean {
-    return !SECRET_KEY.test(value) || isUserEdit(event);
+    return !SECRET_KEY_OR_LINK.test(value) || isUserEdit(event);
 }
 
 /** Puts the current value back when a password manager filled in what belongs in another field. */

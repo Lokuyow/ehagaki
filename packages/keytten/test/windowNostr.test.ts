@@ -1,8 +1,9 @@
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent, type EventTemplate } from "nostr-tools";
 import { nsecEncode } from "nostr-tools/nip19";
+import { Nip07AuthService } from "keytten-core/nip07AuthService";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createKeytten, type Keytten, type KeyttenOptions } from "../src";
-import { installWindowNostr, type WindowNostrProvider } from "../src/windowNostr";
+import { installWindowNostr, type WindowNostr, type WindowNostrProvider } from "../src/windowNostr";
 
 type Page = { nostr?: WindowNostrProvider };
 const NOTE: EventTemplate = { kind: 1, content: "hello", tags: [], created_at: 1_700_000_000 };
@@ -25,6 +26,12 @@ function account() {
     };
 }
 
+/** The extension that a login finds, when it waits for one. */
+async function waitIn({ extensionHost }: WindowNostr, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
+    const found = await new Nip07AuthService(extensionHost).waitForExtension(timeoutMs, { signal });
+    return found ? extensionHost.nostr : undefined;
+}
+
 describe("installWindowNostr", () => {
     let provider: WindowNostrProvider;
     beforeEach(() => { provider = fakeProvider(); });
@@ -36,7 +43,7 @@ describe("installWindowNostr", () => {
         const installed = installWindowNostr(page, provider);
         expect(page.nostr).toBe(provider);
         expect(installed.extensionHost.nostr).toBe(extension);
-        await expect(installed.waitForExtension(0)).resolves.toBe(extension);
+        await expect(waitIn(installed, 60)).resolves.toBe(extension);
         installed.uninstall();
         expect(page.nostr).toBe(extension);
         page.nostr = undefined;
@@ -48,10 +55,10 @@ describe("installWindowNostr", () => {
         const installed = installWindowNostr(page, provider);
         expect(installed.extensionHost.nostr).toBeUndefined();
         page.nostr = page.nostr;
-        await expect(installed.waitForExtension(60)).resolves.toBeUndefined();
+        await expect(waitIn(installed, 60)).resolves.toBeUndefined();
 
         const extension = fakeProvider();
-        const waiting = installed.waitForExtension(1_000);
+        const waiting = waitIn(installed, 1_000);
         page.nostr = extension;
         await expect(waiting).resolves.toBe(extension);
         expect(page.nostr).toBe(provider);
@@ -60,9 +67,9 @@ describe("installWindowNostr", () => {
     it("goes on waiting while something else than an extension is there", async () => {
         const page = fakePage({});
         const installed = installWindowNostr(page, provider);
-        await expect(installed.waitForExtension(60)).resolves.toBeUndefined();
+        await expect(waitIn(installed, 60)).resolves.toBeUndefined();
         const extension = fakeProvider();
-        const waiting = installed.waitForExtension(1_000);
+        const waiting = waitIn(installed, 1_000);
         page.nostr = extension;
         await expect(waiting).resolves.toBe(extension);
     });
@@ -70,12 +77,28 @@ describe("installWindowNostr", () => {
     it("takes no function for an extension, nor something that cannot be looked at", async () => {
         const page = fakePage(Object.assign(() => {}, fakeProvider()));
         const installed = installWindowNostr(page, provider);
-        await expect(installed.waitForExtension(60)).resolves.toBeUndefined();
+        await expect(waitIn(installed, 60)).resolves.toBeUndefined();
         page.nostr = { get getPublicKey(): never { throw new Error("not yet"); } } as unknown as WindowNostrProvider;
-        await expect(installed.waitForExtension(60)).resolves.toBeUndefined();
+        await expect(waitIn(installed, 60)).resolves.toBeUndefined();
         const extension = fakeProvider();
-        const waiting = installed.waitForExtension(1_000);
+        const waiting = waitIn(installed, 1_000);
         page.nostr = extension;
+        await expect(waiting).resolves.toBe(extension);
+    });
+
+    it("goes on waiting while the property itself cannot be read", async () => {
+        const extension = fakeProvider();
+        let isReady = false;
+        const page = Object.defineProperty({}, "nostr", {
+            get() {
+                if (!isReady) throw new Error("not yet");
+                return extension;
+            },
+        });
+        const installed = installWindowNostr(page, provider);
+        const waiting = waitIn(installed, 1_000);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        isReady = true;
         await expect(waiting).resolves.toBe(extension);
     });
 
@@ -83,7 +106,7 @@ describe("installWindowNostr", () => {
         const page = fakePage();
         const installed = installWindowNostr(page, provider);
         const extension = fakeProvider();
-        const waiting = installed.waitForExtension(1_000);
+        const waiting = waitIn(installed, 1_000);
         Object.defineProperty(page, "nostr", { value: extension, writable: false, configurable: false });
         await expect(waiting).resolves.toBe(extension);
         expect(page.nostr).toBe(extension);
@@ -137,7 +160,7 @@ describe("installWindowNostr", () => {
         const page = fakePage();
         const installed = installWindowNostr(page, provider);
         const abort = new AbortController();
-        const waiting = installed.waitForExtension(60_000, { signal: abort.signal });
+        const waiting = waitIn(installed, 60_000, abort.signal);
         abort.abort();
         await expect(waiting).resolves.toBeUndefined();
         installed.uninstall();

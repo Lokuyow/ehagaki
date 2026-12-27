@@ -28,6 +28,7 @@ import { readRelays } from "./relays";
 import { createSavedKeyModes } from "./savedKeyMode";
 import { hasHexKey, hasSecretKey } from "./secretKeyText";
 import { createSignerApprovals } from "./signerApproval";
+import { THEMES, type KeyttenTheme } from "./themes";
 import type { ButtonAccount, DialogHandle, LockedAccount, ReturnReason } from "./ui/dialogTypes";
 import type { AccountHandle } from "./ui/mountAccount";
 import type { AccountButtonHandle } from "./ui/mountAccountButton";
@@ -36,10 +37,10 @@ import { installWindowNostr } from "./windowNostr";
 
 export type { KeyttenAccountButton, KeyttenButtonPosition } from "./accountButton";
 export type { KeyttenLocale } from "./i18n";
+export type { KeyttenTheme } from "./themes";
 
 /** The login methods the dialog can offer. */
 export type KeyttenMethod = "nip07" | "nosskey" | "nip46" | "nsec" | "npub";
-export type KeyttenTheme = "auto" | "light" | "dark";
 
 /** Each is `#rgb` or `#rrggbb`. Default: keytten's own. */
 export interface KeyttenColorPair {
@@ -229,6 +230,8 @@ const HAND_OVER_MS = 500;
 interface OpenCall {
     promise: Promise<LoginResult>;
     finish: (result: LoginResult) => void;
+    /** Whether it was opened from the account screen, to log in with another account. */
+    isAdding: boolean;
     /** The account made in the dialog, once it is logged in. */
     created: string | null;
 }
@@ -257,6 +260,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     if (options.onAccountCreated !== undefined && typeof options.onAccountCreated !== "function") {
         throw new TypeError("createKeytten needs a function in onAccountCreated");
     }
+    if (!THEMES.includes(options.theme ?? "auto")) throw new TypeError(`theme must be one of ${THEMES.join(", ")}`);
     const buttonPlace = readAccountButton(options.accountButton);
     const { publishNewAccount = options.onAccountCreated === undefined } = options;
     if (typeof publishNewAccount !== "boolean" && !Array.isArray(publishNewAccount)) {
@@ -270,8 +274,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     if (nostrConnectRelays.length === 0) throw new TypeError("createKeytten needs at least one usable relay (wss://) in relays");
     const { getProfile, profileRelays = DEFAULT_PROFILE_RELAYS } = options;
     if (profileRelays !== false && !Array.isArray(profileRelays)) throw new TypeError("profileRelays must be a list of relays, or false");
-    const usableProfileRelays = getProfile || !profileRelays ? [] : readRelays(profileRelays);
-    if (!getProfile && profileRelays && usableProfileRelays.length === 0) {
+    const usableProfileRelays = profileRelays ? readRelays(profileRelays) : [];
+    if (profileRelays && usableProfileRelays.length === 0) {
         throw new TypeError("createKeytten needs at least one usable relay (wss://) in profileRelays, or false");
     }
 
@@ -311,9 +315,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         })
         : null;
     const nip07 = methods.includes("nip07")
-        ? windowNostr
-            ? new Nip07AuthService(windowNostr.extensionHost, logger, windowNostr.waitForExtension)
-            : new Nip07AuthService(window, logger)
+        ? new Nip07AuthService(windowNostr?.extensionHost ?? window, logger)
         : null;
     const nip49Codec = createInlineNip49Codec();
     const passkeyUnlock = createPasskeyUnlock({
@@ -373,7 +375,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     let buttonRetry: ReturnType<typeof setTimeout> | undefined;
 
     /** Names and pictures from relays, when the page does not give them. */
-    const relayProfiles = usableProfileRelays.length === 0 ? null : createRelayProfiles({
+    const relayProfiles = getProfile || usableProfileRelays.length === 0 ? null : createRelayProfiles({
         relays: usableProfileRelays,
         storage: localStorage,
         storageKey: names.profiles,
@@ -428,7 +430,9 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         // Any login or logout, also one through `core`, ends the wait for an unlock.
         locked = null;
         // The account shown is no longer the session's, also after its own logout.
-        if (account?.hide) closeAccount();
+        // Nor is the login dialog wanted that it asked for, and that is about to load or still loads.
+        if (account?.hide || outgoing) closeAccount();
+        if (outgoing && opened?.isAdding) close();
         removeOutgoing();
         if (known?.pubkey !== buttonAccount()?.pubkey) known = null;
         updateButton();
@@ -496,6 +500,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         const passkeySupported = passkeyUnlock.isSupported().catch(() => false);
         const current: OpenCall = {
             promise,
+            isAdding: from !== null,
             created: null,
             finish(result) {
                 if (opened !== current) return;
@@ -603,7 +608,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             const profile = await publishAccount({
                 name,
                 relays: chooseRelays(newAccountRelays, detectLocale(navigator.language) === "ja"),
-                collectors: profileRelays ? readRelays(profileRelays) : [],
+                collectors: usableProfileRelays,
                 sign: (event) => signer.signEvent(event),
                 signal: mine.abort.signal,
             });
@@ -691,6 +696,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                         isSignedIn: () => !destroyed && core.session.value === session,
                     })
                     : null,
+                passkeySupported: passkeyUnlock.isSupported().catch(() => false),
+                allowPlainStorage: options.allowPlainStorage ?? false,
                 onRemove: removeAccount,
                 returned: current.returned,
                 onUseAnotherAccount: () => finish(true, true),
