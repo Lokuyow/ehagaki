@@ -411,8 +411,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         // Any login or logout, also one through `core`, ends the wait for an unlock.
         locked = null;
         // The account shown is no longer the session's, also after its own logout.
-        if (account?.hide) closeAccount();
-        // It logged out or switched while the login dialog that it asked for still loaded: none is wanted now.
+        // Nor is the login dialog wanted that it asked for, and that is about to load or still loads.
+        if (account?.hide || outgoing) closeAccount();
         if (outgoing && opened?.isAdding) close();
         removeOutgoing();
         if (known?.pubkey !== buttonAccount()?.pubkey) known = null;

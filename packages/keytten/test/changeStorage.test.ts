@@ -197,7 +197,7 @@ describe("the form for saving the key another way", () => {
         now.mode = "encrypted";
         submit();
         await vi.waitFor(() => expect(secrets()).toEqual(["password:password"]));
-        expect(error()).toBe("Could not change it. Try again");
+        expect(error()).toBe("This was changed in another tab");
         expect(core.changeSecretKeyStorage).not.toHaveBeenCalled();
     });
 
@@ -205,7 +205,7 @@ describe("the form for saving the key another way", () => {
         for (const [code, text] of [
             ["wrong-password", "Wrong password"], ["passkey_cancelled", "cancelled"], ["storage", "Could not save"],
             ["identity_mismatch", "not the secret key of this account"], ["invalid_nsec", "63 characters"],
-            ["changed_elsewhere", "Could not change it"], ["something-new", "Could not change it"],
+            ["changed_elsewhere", "changed in another tab"], ["something-new", "Could not change it"],
         ]) {
             const { submit, error, unmount } = setup("plain", {}, async () => ({ ok: false, error: code! }));
             submit();
@@ -306,11 +306,12 @@ describe("changing how the key is saved from the account screen", () => {
 
         // Another tab removes the key, and saves it again.
         const encrypted = saved()!;
-        const tell = () => window.dispatchEvent(new StorageEvent("storage", { storageArea: localStorage }));
-        localStorage.removeItem(`keytten:secret-key-${user.pubkey}`);
+        const key = `keytten:secret-key-${user.pubkey}`;
+        const tell = () => window.dispatchEvent(new StorageEvent("storage", { storageArea: localStorage, key }));
+        localStorage.removeItem(key);
         tell();
         await vi.waitFor(() => expect(root().querySelector("[data-export]")).toBeNull());
-        localStorage.setItem(`keytten:secret-key-${user.pubkey}`, encrypted);
+        localStorage.setItem(key, encrypted);
         tell();
         await find("[data-export]");
 
