@@ -16,7 +16,8 @@
   <header>
     <div class="top">
       <h1>keytten</h1>
-      <!-- Who is logged in, unless keytten's own button in a corner shows it. -->
+      <!-- The way in, then who is logged in, unless keytten's own button in a corner shows that. -->
+      <button id="open" class="primary" type="button" hidden><span lang="ja">ログイン</span><span lang="en">Log in</span></button>
       <button id="account" type="button" hidden>
         <span id="account-icon">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/></svg>
@@ -46,7 +47,6 @@
       <h2><span lang="ja">試す</span><span lang="en">Try it</span></h2>
       <p id="status"></p>
       <div class="buttons">
-        <button id="open" class="primary" type="button"><span lang="ja">ログイン</span><span lang="en">Log in</span></button>
         <button id="sign" type="button" hidden><span lang="ja">テストの署名をする</span><span lang="en">Sign a test event</span></button>
         <button id="encrypt" type="button" hidden><span lang="ja">テストの文を暗号化する</span><span lang="en">Encrypt a test text</span></button>
         <button id="window-nostr" type="button" hidden><span lang="ja">window.nostr で公開鍵を読む</span><span lang="en">Read the public key from window.nostr</span></button>

@@ -2,6 +2,8 @@ import { npubEncode } from "nostr-tools/nip19";
 import { createKeytten, type Keytten, type KeyttenLocale, type KeyttenMethod, type KeyttenProfile } from "keytten";
 // The same check of names and pictures as in the dialog.
 import { loadProfile } from "../../../packages/keytten/src/profile";
+// And the same limit for showing that it goes on.
+import { waitForLookup } from "../../../packages/keytten/src/ui/waitForLookup";
 import { installCode, npmCode, scriptCode } from "./code";
 import { getProfile } from "./profile";
 import { readSettings, toCss, toOptions, writeSettings } from "./settings";
@@ -49,6 +51,8 @@ interface Asked {
     readonly answer: Promise<KeyttenProfile>;
     give(found: KeyttenProfile): void;
     isAsked: boolean;
+    /** The relays are being asked, for as long as that is worth showing. */
+    isLooking: boolean;
     found?: KeyttenProfile;
 }
 const asked = new Map<string, Asked>();
@@ -63,7 +67,7 @@ function profileOf(pubkey: string): Asked {
     if (known) return known;
     let give!: Asked["give"];
     const answer = new Promise<KeyttenProfile>((resolve) => { give = resolve; });
-    const entry: Asked = { answer, give, isAsked: false };
+    const entry: Asked = { answer, give, isAsked: false, isLooking: false };
     asked.set(pubkey, entry);
     return entry;
 }
@@ -72,10 +76,15 @@ function profileOf(pubkey: string): Asked {
 async function askProfile(pubkey: string): Promise<void> {
     const entry = profileOf(pubkey);
     if (entry.isAsked) return;
-    entry.isAsked = true;
+    entry.isAsked = entry.isLooking = true;
+    waitForLookup(entry.answer, () => {
+        entry.isLooking = false;
+        render();
+    });
     // The content is whatever its author wrote.
     entry.found = await loadProfile(givenProfile ? () => givenProfile : getProfile, pubkey, console);
     entry.give(entry.found);
+    // Also when it comes after the limit.
     render();
 }
 
@@ -107,6 +116,7 @@ async function start(): Promise<void> {
             // The relays were asked at the login, before a name could be published.
             asked.delete(pubkey);
             if (hasProfiles()) void askProfile(pubkey);
+            render();
         },
         relays,
     });
@@ -138,9 +148,11 @@ function render(): void {
     renderCode();
     renderBar();
     element("asks").hidden = !asksRelays();
+    page.toggleAttribute("data-locked", locked);
     const account = element("account");
     if (checking) {
-        account.hidden = true;
+        // Not the way in before it is known whether anyone is logged in.
+        account.hidden = element("open").hidden = true;
         status.textContent = text().checking;
         return;
     }
@@ -151,14 +163,18 @@ function render(): void {
     if (isAuthenticated) {
         const npub = document.createElement("code");
         npub.textContent = npubEncode(pubkey);
-        const found = hasProfiles() ? profileOf(pubkey).found : undefined;
-        showAccount(found ?? {});
+        const profile = hasProfiles() ? profileOf(pubkey) : undefined;
+        const found = profile?.found;
+        const loading = !found && profile?.isLooking === true;
+        showAccount(found ?? {}, loading);
         status.replaceChildren(text().signedIn(text().methods[type as KeyttenMethod]), npub);
         // The button in the corner has no room for the name.
-        if (account.hidden && found?.name) {
+        if (account.hidden && (found?.name || loading)) {
             const name = document.createElement("strong");
             name.dir = "auto";
-            name.textContent = found.name;
+            // Keeps the line, so nothing moves when the name comes.
+            name.classList.toggle("loading", loading);
+            name.textContent = found?.name ?? "";
             npub.before(name);
         }
         if (asksRelays() && found && !found.name && !found.picture) {
@@ -167,7 +183,7 @@ function render(): void {
             npub.before(note);
         }
     } else {
-        showAccount({});
+        showAccount({}, false);
         status.textContent = locked ? text().locked : text().signedOut;
     }
     // What the account before did says nothing about this one.
@@ -183,12 +199,12 @@ function render(): void {
 }
 
 /** What the page's own account button shows. */
-function showAccount({ name, picture }: KeyttenProfile): void {
+function showAccount({ name, picture }: KeyttenProfile, loading: boolean): void {
+    element("account").classList.toggle("loading", loading);
     element("account-name").textContent = name || text().account;
     element("account").setAttribute("aria-label", name ? text().accountOf(name) : text().account);
     if (picture && accountPicture.getAttribute("src") === picture) return;
-    // The person shows until the picture is there.
-    accountPicture.hidden = true;
+    accountPicture.hidden = !picture;
     if (picture) accountPicture.src = picture;
     else accountPicture.removeAttribute("src");
 }
@@ -336,11 +352,13 @@ for (const button of document.querySelectorAll<HTMLElement>("[data-copy]")) {
     });
 }
 
-accountPicture.addEventListener("load", () => { accountPicture.hidden = false; });
+// The person shows in place of a picture that does not load.
+accountPicture.addEventListener("error", () => { accountPicture.hidden = true; });
 
 fillForm();
 start().catch((error: unknown) => {
     checking = false;
+    element("open").hidden = false;
     status.textContent = "";
     result.textContent = reason(error);
 });
