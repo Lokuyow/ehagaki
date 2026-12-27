@@ -13,7 +13,7 @@ const GENERATED = "Xk7#pV2!mQ9$tL4z";
 function setup(props: Partial<ComponentProps<typeof NsecForm>> = {}) {
     const loginWithNsec = vi.fn().mockResolvedValue({ ok: false, error: "cancelled" });
     const loginWithNcryptsec = vi.fn().mockResolvedValue({ ok: false, error: "cancelled" });
-    const { container } = render(NsecForm, {
+    const { container, rerender } = render(NsecForm, {
         core: { loginWithNsec, loginWithNcryptsec } as unknown as LoginSession,
         messages: getMessages("en"),
         passkeySupported: false,
@@ -24,7 +24,7 @@ function setup(props: Partial<ComponentProps<typeof NsecForm>> = {}) {
     const field = (name: string) => container.querySelector<HTMLInputElement>(`input[name=${name}]`)!;
     const submit = () => container.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
     const error = () => container.querySelector("#error")!.textContent;
-    return { container, loginWithNsec, loginWithNcryptsec, field, submit, error };
+    return { container, rerender, loginWithNsec, loginWithNcryptsec, field, submit, error };
 }
 
 /** The order of events of Bitwarden's extension, which fills every password field of the form. */
@@ -39,6 +39,31 @@ function fill(field: HTMLInputElement, value: string): void {
     pressKey();
     for (const type of ["input", "change"]) field.dispatchEvent(new Event(type, { bubbles: true }));
 }
+
+describe("where the key is saved, when a passkey turns out to be possible late", () => {
+    const checked = (container: Element) => container.querySelector<HTMLInputElement>("input[name=storage]:checked")!.value;
+
+    it("offers it first while nothing was typed as a password", async () => {
+        const { container, field, rerender } = setup();
+        fill(field("nsec"), NSEC);
+        expect(checked(container)).toBe("encrypted");
+        await rerender({ passkeySupported: true });
+        expect(checked(container)).toBe("passkey");
+    });
+
+    it.each(["new-password", "confirm-password"])("stays with the password once the user is at %s", async (name) => {
+        for (const typed of ["", "correct horse"]) {
+            const { container, field, rerender } = setup();
+            fill(field("nsec"), NSEC);
+            field(name).focus();
+            if (typed) fill(field(name), typed);
+            await rerender({ passkeySupported: true });
+            expect(checked(container)).toBe("encrypted");
+            expect(field(name).value).toBe(typed);
+            expect(field(name).type).toBe("password");
+        }
+    });
+});
 
 describe("nsec form with a password manager", () => {
     it("keeps the key when a new password is filled into every password field", async () => {

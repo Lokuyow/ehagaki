@@ -24,6 +24,7 @@ Not on npm yet.
 
 - The secret key is no longer lost when the browser's storage fails while the key is being saved anew.
 - No login screen comes up when the user logs out or switches accounts right after pressing "Add an account".
+- In the login screen, the way to save the key no longer changes to a passkey after the user has begun to enter a new password.
 - The export button follows when another tab saves the secret key or removes it.
 - When a site aborts a signature or an encryption that it asked for through `createAuthService(signal)`, the request to the remote signer ends too. An approval that is asked for afterwards shows nothing, and one that is shown closes.
 

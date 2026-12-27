@@ -32,11 +32,11 @@ import {
     readSecretKeyStorageMode,
     readStoredPasskeyUnlockRecord,
     removePasskeyUnlockRecord,
-    writePasskeyUnlockRecord,
 } from 'keytten-core/passkeyUnlockStorage';
 import { exportNcryptsec } from 'keytten-core/secretKeyExport';
 import { withPasskeyErrorDetail } from 'keytten-core/passkeyErrorDetail';
 import { AUTH_SUPERSEDED_ERROR } from './constants';
+import { SavedKeyChange } from './savedKeyChange';
 import type { PublicKeyData, StoredAccount } from './types';
 import { nip19 } from 'nostr-tools';
 import {
@@ -378,6 +378,8 @@ export class AuthService {
             const stored = keyManager.readStoredKey(pubkeyHex);
             if (stored.status === 'error') return { success: false, error: 'credential_read_failed' };
             const current = this.storedKeyStorageMode(pubkeyHex, stored);
+            // Not to be taken for a key that nothing protects.
+            if (current === 'unavailable') return { success: false, error: 'credential_read_failed' };
             if (current === 'passkey' && options.storage === 'passkey') return { success: true, pubkeyHex };
 
             if (stored.status === 'encrypted' && options.storage !== 'none') {
@@ -408,11 +410,9 @@ export class AuthService {
             if (options.storage === 'none') {
                 // The record goes first: with no saved key, a record left
                 // behind would still mean "protected by a passkey".
-                if (!this.removePasskeyUnlockRecord(pubkeyHex)) {
-                    return { success: false, error: 'error_saving' };
-                }
-                if (stored.status !== 'missing'
-                    && keyManager.removeStoredKeyForMigration(pubkeyHex).status !== 'removed') {
+                const isRemoved = this.changeSavedKey(pubkeyHex, change => change.removeRecord() && change.removeKey());
+                // When neither could be put back either, that is what was asked for.
+                if (!isRemoved && this.getSecretKeyStorageMode(pubkeyHex) !== 'none') {
                     return { success: false, error: 'error_saving' };
                 }
                 keyManager.rememberUnlockedKey(pubkeyHex, secretKey);
@@ -435,21 +435,13 @@ export class AuthService {
                 valueToStore = encrypted.ncryptsec;
             }
 
-            if (keyManager.writeStoredKeyForMigration(pubkeyHex, valueToStore).status !== 'saved') {
-                return { success: false, error: 'error_saving' };
-            }
-            // From passkey-only to encrypted, the passkey stays as a second way to unlock.
+            // From passkey-only to encrypted, the passkey stays as a second way
+            // to unlock. A record left next to a plain key would come back as
+            // one once the key is encrypted again, so the change is undone.
+            const isSaved = this.changeSavedKey(pubkeyHex, change => change.writeKey(valueToStore)
+                && (options.storage !== 'plain' || change.removeRecord()));
+            if (!isSaved) return { success: false, error: 'error_saving' };
             if (options.storage === 'plain') {
-                // A record left next to a plain key would come back as a way to
-                // unlock once the key is encrypted again, so the change is undone.
-                if (!this.removePasskeyUnlockRecord(pubkeyHex)) {
-                    if (stored.status === 'encrypted') {
-                        keyManager.writeStoredKeyForMigration(pubkeyHex, stored.ncryptsec);
-                    } else if (stored.status === 'missing') {
-                        keyManager.removeStoredKeyForMigration(pubkeyHex);
-                    }
-                    return { success: false, error: 'error_saving' };
-                }
                 keyManager.forgetUnlockedKey(pubkeyHex);
             } else {
                 keyManager.rememberUnlockedKey(pubkeyHex, secretKey);
@@ -574,15 +566,9 @@ export class AuthService {
             const registered = await this.registerPasskey(pubkeyHex, secretKey, options.displayName);
             if (!registered.ok) return { success: false, error: registered.error };
 
-            const previous = this.readPasskeyUnlockRecord(pubkeyHex);
-            if (!this.writePasskeyUnlockRecord(pubkeyHex, registered.record)) {
-                passkeyUnlock.forget(registered.record);
-                return { success: false, error: 'error_saving' };
-            }
-            if (previous && previous.credentialId !== registered.record.credentialId) {
-                passkeyUnlock.forget(previous);
-            }
-            return { success: true, pubkeyHex };
+            return this.changeSavedKey(pubkeyHex, change => change.writeRecord(registered.record), registered.record)
+                ? { success: true, pubkeyHex }
+                : { success: false, error: 'error_saving' };
         } catch {
             this.runtime.console.error('パスキーの登録中にエラー', {
                 stage: 'enable-passkey-unlock',
@@ -598,10 +584,11 @@ export class AuthService {
      * {@link changeSecretKeyStorage} instead.
      */
     disablePasskeyUnlock(pubkeyHex: string): AuthResult {
-        if (this.getSecretKeyStorageMode(pubkeyHex) === 'passkey') {
-            return { success: false, error: 'passkey_only' };
-        }
-        return this.removePasskeyUnlockRecord(pubkeyHex)
+        const storage = this.getSecretKeyStorageMode(pubkeyHex);
+        if (storage === 'passkey') return { success: false, error: 'passkey_only' };
+        // The passkey may be all that opens a key that cannot be read.
+        if (storage === 'unavailable') return { success: false, error: 'credential_read_failed' };
+        return this.changeSavedKey(pubkeyHex, change => change.removeRecord())
             ? { success: true, pubkeyHex }
             : { success: false, error: 'error_saving' };
     }
@@ -718,8 +705,10 @@ export class AuthService {
         const { keyManager, passkeyUnlock } = this.runtime;
         if (!passkeyUnlock) return { success: false, error: 'passkey_unsupported' };
 
-        let created: PasskeyUnlockRecord | null = null;
-        const existing = stored.status === 'encrypted' ? this.readPasskeyUnlockRecord(pubkeyHex) : null;
+        const saved = readStoredPasskeyUnlockRecord(this.runtime.localStorage, this.runtime.storageKeys, pubkeyHex);
+        if (saved.status === 'error') return { success: false, error: 'credential_read_failed' };
+        const existing = stored.status === 'encrypted' && saved.status === 'found' ? saved.record : null;
+        let created: PasskeyUnlockRecord | undefined;
         if (existing) {
             // The password is about to go: make sure the passkey still works.
             const confirmed = await this.confirmWithPasskey(pubkeyHex);
@@ -728,39 +717,46 @@ export class AuthService {
             const registered = await this.registerPasskey(pubkeyHex, secretKey, displayName);
             if (!registered.ok) return { success: false, error: registered.error };
             created = registered.record;
-            if (!this.writePasskeyUnlockRecord(pubkeyHex, created)) {
-                passkeyUnlock.forget(created);
-                return { success: false, error: 'error_saving' };
-            }
         }
 
-        if (stored.status !== 'missing' && keyManager.removeStoredKeyForMigration(pubkeyHex).status !== 'removed') {
-            if (created) {
-                this.restorePasskeyUnlockRecord(pubkeyHex, null);
-                passkeyUnlock.forget(created);
-            }
-            return { success: false, error: 'error_saving' };
-        }
+        const isSaved = this.changeSavedKey(
+            pubkeyHex,
+            // Without a new one, the passkey that was just used must still be there.
+            change => (created
+                ? change.writeRecord(created)
+                : change.previousPasskey?.credentialId === existing?.credentialId) && change.removeKey(),
+            created,
+        );
+        if (!isSaved) return { success: false, error: 'error_saving' };
         keyManager.rememberUnlockedKey(pubkeyHex, secretKey);
         return { success: true, pubkeyHex };
     }
 
+    /**
+     * Changes what is saved for the account's key, and undoes it when a step
+     * fails. `created` is a passkey made for the change, let go when nothing
+     * can be changed.
+     */
+    private changeSavedKey(
+        pubkeyHex: string,
+        steps: (change: SavedKeyChange) => boolean,
+        created?: PasskeyUnlockRecord,
+    ): boolean {
+        const change = SavedKeyChange.begin(this.runtime, pubkeyHex);
+        if (!change) {
+            if (created) this.runtime.passkeyUnlock?.forget(created);
+            return false;
+        }
+        if (steps(change)) {
+            change.finish();
+            return true;
+        }
+        change.undo();
+        return false;
+    }
+
     private readPasskeyUnlockRecord(pubkeyHex: string): PasskeyUnlockRecord | null {
         return readPasskeyUnlockRecord(this.runtime.localStorage, this.runtime.storageKeys, pubkeyHex);
-    }
-
-    private writePasskeyUnlockRecord(pubkeyHex: string, record: PasskeyUnlockRecord): boolean {
-        return writePasskeyUnlockRecord(this.runtime.localStorage, this.runtime.storageKeys, pubkeyHex, record);
-    }
-
-    /**
-     * Puts back the record that was there before a failed change, without
-     * telling the passkey manager. Whether it is seen to be back.
-     */
-    private restorePasskeyUnlockRecord(pubkeyHex: string, previous: PasskeyUnlockRecord | null): boolean {
-        return previous
-            ? this.writePasskeyUnlockRecord(pubkeyHex, previous)
-            : removePasskeyUnlockRecord(this.runtime.localStorage, this.runtime.storageKeys, pubkeyHex);
     }
 
     /** Removes the account's passkey record, if any; false when it could not be removed. */
@@ -779,56 +775,24 @@ export class AuthService {
         persisted: PersistedSecretKey,
     ): Promise<AuthResult> {
         const { keyManager } = this.runtime;
-        const existingKey = keyManager.readStoredKey(derived.hex);
-        if (existingKey.status === 'error') {
-            if (persisted.kind === 'passkey') this.runtime.passkeyUnlock?.forget(persisted.record);
-            return { success: false, error: 'error_saving' };
-        }
-
-        const storedRecord = readStoredPasskeyUnlockRecord(this.runtime.localStorage, this.runtime.storageKeys, derived.hex);
-        if (storedRecord.status === 'error') {
-            // The record that cannot be read may be all there is of the key.
-            if (persisted.kind === 'passkey') this.runtime.passkeyUnlock?.forget(persisted.record);
-            return { success: false, error: 'error_saving' };
-        }
-
-        // The passkey record is written first, so a failure below never leaves
-        // the key unsaved with nothing to unwrap it.
-        const previousRecord = storedRecord.status === 'found' ? storedRecord.record : null;
-        const rollBackPasskey = () => {
-            if (persisted.kind !== 'passkey') return;
-            // A record that may still be there needs its passkey.
-            if (this.restorePasskeyUnlockRecord(derived.hex, previousRecord)) {
-                this.runtime.passkeyUnlock?.forget(persisted.record);
-            }
-        };
-        if (persisted.kind === 'passkey' && !this.writePasskeyUnlockRecord(derived.hex, persisted.record)) {
-            rollBackPasskey();
+        const created = persisted.kind === 'passkey' ? persisted.record : null;
+        const change = SavedKeyChange.begin(this.runtime, derived.hex);
+        if (!change) {
+            // What cannot be read may be all there is of the key.
+            if (created) this.runtime.passkeyUnlock?.forget(created);
             return { success: false, error: 'error_saving' };
         }
 
         const valueToStore = persisted.kind === 'plain'
             ? secretKey
             : persisted.kind === 'encrypted' ? persisted.ncryptsec : null;
-        let wroteKey = false;
-        let removedKey: string | null = null;
-        if (valueToStore !== null) {
-            const keyAlreadyStored = (existingKey.status === 'found' && existingKey.secretKey === valueToStore)
-                || (existingKey.status === 'encrypted' && existingKey.ncryptsec === valueToStore);
-            if (!keyAlreadyStored) {
-                if (keyManager.writeStoredKeyForMigration(derived.hex, valueToStore).status !== 'saved') {
-                    return { success: false, error: 'error_saving' };
-                }
-                wroteKey = true;
-            }
-        } else if (existingKey.status !== 'missing') {
-            const existingValue = existingKey.status === 'found' ? existingKey.secretKey : existingKey.ncryptsec;
-            if (keyManager.removeStoredKeyForMigration(derived.hex).status !== 'removed') {
-                // It may be gone all the same: the new passkey goes only once the old key is back.
-                if (keyManager.writeStoredKeyForMigration(derived.hex, existingValue).status === 'saved') rollBackPasskey();
-                return { success: false, error: 'error_saving' };
-            }
-            removedKey = existingValue;
+        // The passkey record is written first, so a failure never leaves the
+        // key unsaved with nothing to unwrap it.
+        const isSaved = (!created || change.writeRecord(created))
+            && (valueToStore === null ? change.removeKey() : change.writeKey(valueToStore));
+        if (!isSaved) {
+            change.undo();
+            return { success: false, error: 'error_saving' };
         }
 
         let previousType: StoredAccount['type'] | null;
@@ -836,12 +800,7 @@ export class AuthService {
             previousType = this.recordAccount(derived.hex, 'nsec');
         } catch {
             // Never leave a secret key in storage without an account record.
-            if (existingKey.status === 'missing' && wroteKey) {
-                keyManager.removeStoredKeyForMigration(derived.hex);
-            }
-            const isKeyBack = removedKey === null
-                || keyManager.writeStoredKeyForMigration(derived.hex, removedKey).status === 'saved';
-            if (isKeyBack) rollBackPasskey();
+            change.undo();
             this.runtime.console.error('nsec認証処理中にエラー', {
                 stage: 'account-record',
                 reason: 'unexpected',
@@ -858,12 +817,8 @@ export class AuthService {
         // plain or unsaved key it is stale.
         if (persisted.kind === 'plain' || persisted.kind === 'none') {
             this.removePasskeyUnlockRecord(derived.hex);
-        } else if (
-            persisted.kind === 'passkey'
-            && previousRecord
-            && previousRecord.credentialId !== persisted.record.credentialId
-        ) {
-            this.runtime.passkeyUnlock?.forget(previousRecord);
+        } else {
+            change.finish();
         }
         keyManager.setCurrentSecretKey(secretKey);
         this.runtime.setNsecAuthFn(derived.hex, derived.npub, derived.nprofile);

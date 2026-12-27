@@ -377,37 +377,111 @@ describe('AuthService: passkey-only storage', () => {
         expect(tab.keyManager.getUnlockedKey(account.pubkey)).toBe(account.nsec);
     });
 
-    it.each(['passkey', 'encrypted'] as const)('keeps a way to the key when the storage fails during a login that moves it from %s to a passkey', async (from) => {
-        for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
-            for (let step = 1; ; step += 1) {
-                const passkeys = createFakePasskeys();
-                const tab = createTab(undefined, passkeys);
-                const account = createAccount();
-                await tab.service.authenticateWithNsec(account.nsec, { storage: from, password: PASSWORD });
-                const names: string[] = [
-                    EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey),
-                    EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(account.pubkey),
-                ];
-                const call = (tab.localStorage[method] as (...args: string[]) => unknown).bind(tab.localStorage);
-                let count = 0;
-                const spy = vi.spyOn(tab.localStorage, method).mockImplementation(((...args: string[]) => {
-                    if (names.includes(args[0]!) && (count += 1) === step) throw new DOMException('blocked', 'SecurityError');
-                    return call(...args);
-                }) as never);
+    describe('when the storage fails once on the way', () => {
+        const OTHER_PASSWORD = 'another horse';
+        type Tab = ReturnType<typeof createTab>;
+        type Account = ReturnType<typeof createAccount>;
 
-                await tab.service.authenticateWithNsec(account.nsec, { storage: 'passkey' });
-                spy.mockRestore();
+        const starts = {
+            plain: (tab: Tab, { nsec }: Account) => tab.service.authenticateWithNsec(nsec),
+            encrypted: (tab: Tab, { nsec }: Account) => tab.service.authenticateWithNsec(nsec, { storage: 'encrypted', password: PASSWORD }),
+            'encrypted beside a passkey': async (tab: Tab, account: Account) => {
+                await tab.service.authenticateWithNsec(account.nsec, { storage: 'encrypted', password: PASSWORD });
+                return tab.service.enablePasskeyUnlock(account.pubkey, { currentPassword: PASSWORD });
+            },
+            passkey: (tab: Tab, { nsec }: Account) => tab.service.authenticateWithNsec(nsec, { storage: 'passkey' }),
+            none: (tab: Tab, { nsec }: Account) => tab.service.authenticateWithNsec(nsec, { storage: 'none' }),
+        };
+        const modes = ['plain', 'encrypted', 'passkey', 'none'] as const;
+        const changes: [name: string, target: string | null, run: (tab: Tab, account: Account) => unknown][] = [
+            ...modes.map((storage) => [`a change to ${storage}`, storage, (tab: Tab, { nsec, pubkey }: Account) => (
+                tab.service.changeSecretKeyStorage(pubkey, { storage, password: OTHER_PASSWORD, currentPassword: PASSWORD, secretKey: nsec })
+            )] as (typeof changes)[number]),
+            ...modes.map((storage) => [`a login with ${storage}`, storage, (tab: Tab, { nsec }: Account) => (
+                tab.service.authenticateWithNsec(nsec, { storage, password: OTHER_PASSWORD })
+            )] as (typeof changes)[number]),
+            ['adding a passkey', null, (tab, { pubkey }) => tab.service.enablePasskeyUnlock(pubkey, { currentPassword: PASSWORD })],
+            ['removing the passkey', null, (tab, { pubkey }) => tab.service.disablePasskeyUnlock(pubkey)],
+        ];
 
-                // After a reload, what is left still opens the key.
-                const reloaded = createTab(tab.localStorage, passkeys);
-                await reloaded.service.initializeAuth();
-                const opened = reloaded.service.getSecretKeyStorageMode(account.pubkey) === 'encrypted'
-                    ? await reloaded.service.unlockAccount(account.pubkey, PASSWORD)
-                    : await reloaded.service.unlockAccountWithPasskey(account.pubkey);
-                expect(opened, `${method} ${step}`).toEqual({ success: true, pubkeyHex: account.pubkey });
-                if (count < step) break;
-            }
+        /** Makes the nth call for the account's key or passkey record fail, before or after it did its work. */
+        function breakStorage({ localStorage }: Tab, { pubkey }: Account, method: 'getItem' | 'setItem' | 'removeItem', step: number, isDone: boolean) {
+            const names: string[] = [EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(pubkey), EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(pubkey)];
+            const call = (localStorage[method] as (...args: string[]) => unknown).bind(localStorage);
+            let count = 0;
+            const spy = vi.spyOn(localStorage, method).mockImplementation(((...args: string[]) => {
+                const isBroken = names.includes(args[0]!) && (count += 1) === step;
+                const result = isBroken && !isDone ? null : call(...args);
+                if (isBroken) throw new DOMException('blocked', 'SecurityError');
+                return result;
+            }) as never);
+            return { restore: () => { spy.mockRestore(); }, isOver: () => count < step };
         }
+
+        it.each(Object.keys(starts) as (keyof typeof starts)[])('still opens a key saved as %s, whatever was asked for', async (from) => {
+            for (const [name, target, run] of changes) {
+                for (const [method, isDone] of [['getItem', false], ['setItem', false], ['setItem', true], ['removeItem', false], ['removeItem', true]] as const) {
+                    for (let step = 1, isOver = false; !isOver; step += 1) {
+                        const at = `${name}, ${method} ${step}${isDone ? ' (done)' : ''}`;
+                        const passkeys = createFakePasskeys();
+                        const tab = createTab(undefined, passkeys);
+                        const account = createAccount();
+                        await starts[from](tab, account);
+                        const saved = () => tab.localStorage.getItem(EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey));
+
+                        const broken = breakStorage(tab, account, method, step, isDone);
+                        const result = await run(tab, account) as { success: boolean };
+                        broken.restore();
+                        isOver = broken.isOver();
+
+                        const reloaded = createTab(tab.localStorage, passkeys);
+                        await reloaded.service.initializeAuth();
+                        const { service } = reloaded;
+                        const mode = service.getSecretKeyStorageMode(account.pubkey);
+                        if (result.success && target && isOver) expect(mode, at).toBe(target);
+                        // Not saved only when that was asked for, or as before.
+                        if (mode === 'none') expect(target === 'none' || from === 'none', at).toBe(true);
+                        if (mode === 'plain') expect(saved(), at).toBe(account.nsec);
+                        if (!result.success && from !== 'plain') expect(saved(), at).not.toBe(account.nsec);
+                        if (mode === 'encrypted') {
+                            const opened = await Promise.all([PASSWORD, OTHER_PASSWORD].map((password) => service.unlockAccount(account.pubkey, password)));
+                            expect(opened.filter(({ success }) => success), at).toHaveLength(1);
+                        }
+                        // A record that is left still has its passkey, also beside a password.
+                        if (service.hasPasskeyUnlock(account.pubkey)) {
+                            await expect(service.unlockAccountWithPasskey(account.pubkey), at).resolves.toEqual({ success: true, pubkeyHex: account.pubkey });
+                        } else {
+                            expect(mode, at).not.toBe('passkey');
+                        }
+                    }
+                }
+            }
+        }, 60_000);
+
+        it.each(['encrypted', 'passkey'] as const)('asks for no less when it cannot read how a key saved as %s is saved', async (from) => {
+            const tab = createTab();
+            const account = createAccount();
+            await starts[from](tab, account);
+            for (const step of [1, 2]) {
+                const broken = breakStorage(tab, account, 'getItem', step, false);
+                await expect(tab.service.changeSecretKeyStorage(account.pubkey, { storage: 'plain' }))
+                    .resolves.toMatchObject({ success: false });
+                broken.restore();
+                expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe(from);
+            }
+        });
+
+        it('keeps the only passkey when it cannot read that nothing else opens the key', async () => {
+            const tab = createTab();
+            const account = createAccount();
+            await starts.passkey(tab, account);
+            for (const step of [1, 2]) {
+                const broken = breakStorage(tab, account, 'getItem', step, false);
+                expect(tab.service.disablePasskeyUnlock(account.pubkey)).toEqual({ success: false, error: 'credential_read_failed' });
+                broken.restore();
+                expect(tab.service.getSecretKeyStorageMode(account.pubkey)).toBe('passkey');
+            }
+        });
     });
 
     it('does not report "not saved" when the passkey record cannot be removed', async () => {
