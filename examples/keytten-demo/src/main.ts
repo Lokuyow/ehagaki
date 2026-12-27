@@ -1,7 +1,7 @@
 import { npubEncode } from "nostr-tools/nip19";
 import { createKeytten, type Keytten, type KeyttenLocale, type KeyttenMethod } from "keytten";
 import { htmlCode, npmCode, scriptCode } from "./code";
-import { readSettings, toCss, toOptions, writeSettings } from "./settings";
+import { readSettings, toCss, toOptions, toPageCss, writeSettings } from "./settings";
 import { TEXT } from "./text";
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -55,7 +55,7 @@ async function start(): Promise<void> {
     used = settings;
     page.dataset.theme = used.theme;
     page.dataset.button = used.button;
-    style.textContent = toCss(used);
+    style.textContent = toCss(used) + toPageCss(used);
     render();
 
     const mine = createKeytten({

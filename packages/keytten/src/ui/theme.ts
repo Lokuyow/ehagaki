@@ -14,6 +14,9 @@ export interface Look {
 const LIGHT = "#ffffff";
 const DARK = "#202020";
 
+/** The browser's own grey for a placeholder is made for a white or a black field. */
+const PLACEHOLDER_CSS = "input::placeholder { color: var(--text-soft); opacity: 1; }";
+
 /** One color, or undefined. Throws for anything else: a mistyped color would go unnoticed. */
 function readColor(name: string, value: unknown): string | undefined {
     if (value === undefined || isHexColor(value)) return value;
@@ -37,6 +40,7 @@ export function createLook(theme: KeyttenTheme, colors: KeyttenColors = {}): Loo
     const dark = colors.dark === undefined ? {} : readPair("colors.dark", colors.dark);
     const lightBackground = light.background ?? LIGHT;
     const darkBackground = dark.background ?? light.background ?? DARK;
+    const isColored = [...Object.values(light), ...Object.values(dark)].some((color) => color !== undefined);
     const darkCss = toCss(darkBackground, dark.accent ?? light.accent);
     return {
         theme,
@@ -55,7 +59,7 @@ export function createLook(theme: KeyttenTheme, colors: KeyttenColors = {}): Loo
         ${darkCss}
     }
 }
-`,
+${isColored ? PLACEHOLDER_CSS : ""}`,
         isDark() {
             const isDarkTheme = theme === "dark" || (theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
             return isDarkBackground(isDarkTheme ? darkBackground : lightBackground);

@@ -5,7 +5,7 @@ describe("readScriptOptions", () => {
     it("leaves everything at its default without attributes", () => {
         const options = readScriptOptions({}, "Page title");
         expect(options).toMatchObject({ appName: "Page title", windowNostr: false, allowPlainStorage: false, multipleAccounts: true });
-        for (const name of ["methods", "storagePrefix", "permissions", "relays", "profileRelays", "publishNewAccount", "locale", "theme"] as const) {
+        for (const name of ["methods", "storagePrefix", "permissions", "relays", "profileRelays", "publishNewAccount", "locale", "theme", "colors"] as const) {
             expect(options[name]).toBeUndefined();
         }
     });
@@ -21,9 +21,10 @@ describe("readScriptOptions", () => {
     });
 
     it("reads the colors, for the dark theme too", () => {
-        expect(readScriptOptions({ background: "#fff8f0", accent: "#7a3fb5", darkAccent: "#b48ae0" }, "x").colors)
+        expect(readScriptOptions({ colorsBackground: "#fff8f0", colorsAccent: "#7a3fb5", colorsDarkAccent: "#b48ae0" }, "x").colors)
             .toEqual({ background: "#fff8f0", accent: "#7a3fb5", dark: { accent: "#b48ae0" } });
-        expect(readScriptOptions({}, "x").colors).toEqual({ dark: {} });
+        expect(readScriptOptions({ colorsAccent: "#7a3fb5" }, "x").colors).toEqual({ accent: "#7a3fb5" });
+        expect(readScriptOptions({ colorsDarkBackground: "#000" }, "x").colors).toEqual({ dark: { background: "#000" } });
     });
 
     it.each([["", true], ["true", true], ["false", false]])("reads the flag %j as %s", (value, expected) => {

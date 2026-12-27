@@ -182,7 +182,7 @@ describe("keytten demo", () => {
         choose("[name=methods][value=nip46]");
         choose("[name=accent][value=purple]");
         expect(byId("code").textContent).toContain('methods: ["nip07", "nosskey", "nsec"],\n  theme: "dark",');
-        expect(byId("css-code").textContent).toContain("--keytten-accent: ");
+        expect(byId("code").textContent).toContain('\n  colors: { accent: "#b48ae0" },\n');
         expect(new URLSearchParams(location.search).get("methods")).toBe("nip07,nosskey,nsec");
         expect(document.documentElement.dataset.theme).toBe("auto");
         expect(byId("bar").hidden).toBe(false);

@@ -355,8 +355,8 @@ createKeytten({
 
 - 色は `#rgb` か `#rrggbb` で書きます。片方だけでも使えます。
 - `dark` は、暗い表示のときの色です。書かなかった色は、明るい表示と同じものを使います。
-- 渡した 2 色は、そのまま使います。アクセントカラーが背景の上で読みにくいときは、リンクの文字だけを読める色に寄せます。
-- `<script>` で入れるときは、`data-background`、`data-accent`、`data-dark-background`、`data-dark-accent` に書きます。
+- 渡した 2 色は、そのまま使います。アクセントカラーが背景の上で読みにくいときは、リンクの文字だけを読める色に寄せます。ボタンが背景にまぎれるときは、枠を付けます。
+- `<script>` で入れるときは、`data-colors-background`、`data-colors-accent`、`data-colors-dark-background`、`data-colors-dark-accent` に書きます。
 
 ### CSS 変数
 

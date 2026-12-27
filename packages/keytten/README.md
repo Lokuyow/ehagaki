@@ -361,8 +361,8 @@ createKeytten({
 
 - Write a color as `#rgb` or `#rrggbb`. One of the two is enough.
 - `dark` is for the dark theme. A color it leaves out is the same as in the light theme.
-- The two are used as they are. Where the accent color is hard to read on the background, only the text of links moves to one that can be read.
-- With the `<script>` tag, use `data-background`, `data-accent`, `data-dark-background` and `data-dark-accent`.
+- The two are used as they are. Where the accent color is hard to read on the background, only the text of links moves to one that can be read. A button that would be lost in the background gets a line around it.
+- With the `<script>` tag, use `data-colors-background`, `data-colors-accent`, `data-colors-dark-background` and `data-colors-dark-accent`.
 
 ### CSS variables
 

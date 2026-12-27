@@ -1,4 +1,4 @@
-import type { KeyttenButtonPosition, KeyttenLocale, KeyttenMethod, KeyttenOptions, KeyttenTheme } from "keytten";
+import type { KeyttenButtonPosition, KeyttenColorPair, KeyttenLocale, KeyttenMethod, KeyttenOptions, KeyttenTheme } from "keytten";
 
 // What the page can be set to. The page's address and the form use the same
 // names and values, such as `?theme=dark&methods=nip07,nsec&single`.
@@ -8,6 +8,7 @@ const THEMES = ["auto", "light", "dark"] as const satisfies readonly KeyttenThem
 const LOCALES = ["auto", "ja", "en"] as const satisfies readonly (KeyttenLocale | "auto")[];
 const BUTTONS = ["page", "bottom-right", "bottom-left", "top-right", "top-left"] as const satisfies readonly (KeyttenButtonPosition | "page")[];
 const ACCENTS = ["green", "purple", "blue", "gray"] as const;
+const BACKGROUNDS = ["plain", "cream", "sky", "navy"] as const;
 const RADII = ["4", "0", "12"] as const;
 const PROFILES = ["relays", "none"] as const;
 const FLAGS = ["single", "window-nostr", "plain"] as const;
@@ -19,6 +20,7 @@ export interface Settings {
     /** Where keytten's account button goes: into the page's own element, or a corner. */
     button: (typeof BUTTONS)[number];
     accent: (typeof ACCENTS)[number];
+    background: (typeof BACKGROUNDS)[number];
     radius: (typeof RADII)[number];
     /** Where names and pictures come from: keytten's default relays, or nowhere. */
     profile: (typeof PROFILES)[number];
@@ -42,6 +44,7 @@ export function readSettings(params: URLSearchParams): Settings {
         // `?button` alone is keytten's default corner.
         button: params.get("button") === "" ? "bottom-right" : readChoice(params, "button", BUTTONS),
         accent: readChoice(params, "accent", ACCENTS),
+        background: readChoice(params, "background", BACKGROUNDS),
         radius: readChoice(params, "radius", RADII),
         profile: readChoice(params, "profile", PROFILES),
         flags: FLAGS.filter((flag) => params.has(flag)),
@@ -56,6 +59,7 @@ export function writeSettings(settings: Settings, params: URLSearchParams): void
         locale: settings.locale === LOCALES[0] ? "" : settings.locale,
         button: settings.button === BUTTONS[0] ? "" : settings.button,
         accent: settings.accent === ACCENTS[0] ? "" : settings.accent,
+        background: settings.background === BACKGROUNDS[0] ? "" : settings.background,
         radius: settings.radius === RADII[0] ? "" : settings.radius,
         profile: settings.profile === PROFILES[0] ? "" : settings.profile,
     };
@@ -70,12 +74,14 @@ export function writeSettings(settings: Settings, params: URLSearchParams): void
 }
 
 /** The options of keytten that differ from its defaults, for the demo itself and for the code it shows. */
-export function toOptions({ methods, theme, locale, button, profile, flags }: Settings): Omit<KeyttenOptions, "appName"> {
+export function toOptions(settings: Settings): Omit<KeyttenOptions, "appName"> {
+    const { methods, theme, locale, button, profile, flags } = settings;
     return {
         ...(methods.length < METHODS.length && { methods }),
         // What the demo signs; without it the signer app asks about each signature.
         ...(methods.includes("nip46") && { permissions: ["sign_event:1"] }),
         ...(theme !== "auto" && { theme }),
+        ...toColors(settings),
         ...(locale !== "auto" && { locale }),
         accountButton: button === "page" ? { target: "#account", showName: true } : button === "bottom-right" || button,
         ...(profile === "none" && { profileRelays: false }),
@@ -87,31 +93,48 @@ export function toOptions({ methods, theme, locale, button, profile, flags }: Se
 
 type Colors = readonly [accent: string, onAccent: string, accentText: string];
 
-/** For the light and the dark theme. Green is keytten's own. */
-const COLORS: Record<Exclude<Settings["accent"], "green">, { light: Colors; dark: Colors }> = {
+/** For the light and the dark theme. Green is keytten's own. The page's own buttons and links take all three. */
+const ACCENT_COLORS: Record<Exclude<Settings["accent"], "green">, { light: Colors; dark: Colors }> = {
     purple: { light: ["#7a3fb5", "#fff", "#7a3fb5"], dark: ["#b48ae0", "#1f0f33", "#c9a8ee"] },
     blue: { light: ["#1f5fae", "#fff", "#1f5fae"], dark: ["#7fb2f0", "#0b1d33", "#9cc4f5"] },
-    gray: { light: ["#222", "#fff", "#222"], dark: ["#e6e6e6", "#1a1a1a", "#e6e6e6"] },
+    gray: { light: ["#222222", "#fff", "#222222"], dark: ["#e6e6e6", "#1a1a1a", "#e6e6e6"] },
 };
 
-/** The CSS for the chosen look, or nothing for keytten's own. */
-export function toCss({ accent, radius, theme }: Settings): string {
-    const rule = (lines: readonly string[]) => [":root {", ...lines.map((line) => `  ${line}`), "}"];
-    const shape = radius === RADII[0] ? [] : [`--keytten-radius: ${radius}px;`];
-    if (accent === "green") return shape.length > 0 ? rule(shape).join("\n") : "";
+/** Navy is dark in both themes, so it goes with the accent colors of the dark one. */
+const BACKGROUND_COLORS: Record<Exclude<Settings["background"], "plain">, { light: string; dark: string }> = {
+    cream: { light: "#fff8ec", dark: "#26211a" },
+    sky: { light: "#eef6ff", dark: "#18222d" },
+    navy: { light: "#1f2a44", dark: "#1f2a44" },
+};
 
-    const colors = ([main, on, text]: Colors) => [
-        `--keytten-accent: ${main};`,
-        `--keytten-on-accent: ${on};`,
-        `--keytten-accent-text: ${text};`,
-    ];
-    const { light, dark } = COLORS[accent];
-    if (theme !== "auto") return rule([...colors(theme === "dark" ? dark : light), ...shape]).join("\n");
-    return [
-        ...rule([...colors(light), ...shape]),
-        "",
-        "@media (prefers-color-scheme: dark) {",
-        ...rule(colors(dark)).map((line) => `  ${line}`),
-        "}",
-    ].join("\n");
+/** The two colors that keytten works the others out from, or nothing for its own. */
+function toColors({ accent, background, theme }: Settings): Pick<KeyttenOptions, "colors"> {
+    const pair = (name: "light" | "dark"): KeyttenColorPair => ({
+        ...(background !== "plain" && { background: BACKGROUND_COLORS[background][name] }),
+        ...(accent !== "green" && { accent: ACCENT_COLORS[accent][background === "navy" ? "dark" : name][0] }),
+    });
+    const colors = pair(theme === "dark" ? "dark" : "light");
+    if (Object.keys(colors).length === 0) return {};
+    const dark = Object.fromEntries(Object.entries(pair("dark")).filter(([name, color]) => color !== colors[name as keyof KeyttenColorPair]));
+    return { colors: { ...colors, ...(theme === "auto" && Object.keys(dark).length > 0 && { dark }) } };
+}
+
+const rule = (lines: readonly string[]) => [":root {", ...lines.map((line) => `  ${line}`), "}"];
+
+/** The CSS for the chosen look, or nothing for keytten's own. */
+export function toCss({ radius }: Settings): string {
+    return radius === RADII[0] ? "" : rule([`--keytten-radius: ${radius}px;`]).join("\n");
+}
+
+/** The accent color for this page's own buttons and links, as on a site that has the color itself. */
+export function toPageCss({ accent, theme }: Settings): string {
+    if (accent === "green") return "";
+    const colors = ([main, on, text]: Colors) => rule([
+        `--page-accent: ${main};`,
+        `--page-on-accent: ${on};`,
+        `--page-accent-text: ${text};`,
+    ]);
+    const { light, dark } = ACCENT_COLORS[accent];
+    if (theme !== "auto") return colors(theme === "dark" ? dark : light).join("\n");
+    return [...colors(light), "@media (prefers-color-scheme: dark) {", ...colors(dark), "}"].join("\n");
 }

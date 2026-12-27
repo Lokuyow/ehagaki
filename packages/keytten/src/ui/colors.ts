@@ -9,12 +9,16 @@ const WHITE: Channels = [255, 255, 255];
 const TEXT_CONTRAST = 4.5;
 /** And for a part of the screen, like a button. */
 const PART_CONTRAST = 3;
+/** Below this, a button is taken for the background. */
+const LOST_CONTRAST = 1.5;
 
 /** The colors of a screen, by the name of their CSS variable. */
 export interface Palette {
     accent: HexColor;
     "on-accent": HexColor;
     "accent-text": HexColor;
+    /** Around a button in the accent color. */
+    "accent-line": HexColor | "transparent";
     surface: HexColor;
     "surface-raised": HexColor;
     text: HexColor;
@@ -111,6 +115,8 @@ export function createPalette(background: HexColor, accentColor?: HexColor): Pal
         accent: format(accent),
         "on-accent": format(onAccent),
         "accent-text": format(accentText),
+        // The site's own color stays, also where only a line can tell the button from the background.
+        "accent-line": contrast(accent, surface) < LOST_CONTRAST ? format(accentText) : "transparent",
         surface: format(surface),
         "surface-raised": format(raised),
         text: format(grey(own.text)),

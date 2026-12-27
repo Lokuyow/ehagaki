@@ -241,7 +241,7 @@
         padding: 8px 16px;
         font: inherit;
         font-weight: 600;
-        border: 1px solid transparent;
+        border: 1px solid var(--accent-line);
         border-radius: var(--radius);
         cursor: pointer;
         display: grid;

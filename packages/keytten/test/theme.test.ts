@@ -47,19 +47,20 @@ describe("the colors of the dialog", () => {
     it("are as they were in 0.4.0 without colors from the site, and each can be set by its CSS property", () => {
         const light = {
             "--accent": "var(--keytten-accent, #1f7a55)", "--on-accent": "var(--keytten-on-accent, #ffffff)",
-            "--accent-text": "var(--keytten-accent-text, #1f7a55)", "--surface": "var(--keytten-surface, #ffffff)",
+            "--accent-text": "var(--keytten-accent-text, #1f7a55)", "--accent-line": "var(--keytten-accent-line, transparent)", "--surface": "var(--keytten-surface, #ffffff)",
             "--surface-raised": "var(--keytten-surface-raised, #f7f7f7)", "--text": "var(--keytten-text, #2d2d2d)",
             "--text-soft": "var(--keytten-text-soft, #656565)", "--line": "var(--keytten-line, #d3d3d3)",
             "--danger": "var(--keytten-danger, #b3261e)", "color-scheme": "light",
         };
         const dark = {
             "--accent": "var(--keytten-accent, #5cc998)", "--on-accent": "var(--keytten-on-accent, #0e2219)",
-            "--accent-text": "var(--keytten-accent-text, #7ad9ae)", "--surface": "var(--keytten-surface, #202020)",
+            "--accent-text": "var(--keytten-accent-text, #7ad9ae)", "--accent-line": "var(--keytten-accent-line, transparent)", "--surface": "var(--keytten-surface, #202020)",
             "--surface-raised": "var(--keytten-surface-raised, #2c2c2c)", "--text": "var(--keytten-text, #ededed)",
             "--text-soft": "var(--keytten-text-soft, #b1b1b1)", "--line": "var(--keytten-line, #4f4f4f)",
             "--danger": "var(--keytten-danger, #ffb4ab)", "color-scheme": "dark",
         };
         for (const colors of [undefined, {}, { dark: {} }]) {
+            expect(createLook("auto", colors).css).not.toContain("placeholder");
             expect(rules(createLook("auto", colors).css)).toEqual([
                 { selector: ":host > *", ...light, "--radius": "var(--keytten-radius, 4px)", "--font": "var(--keytten-font, system-ui, sans-serif)" },
                 { selector: ':host([data-theme="dark"]) > *', ...dark },
@@ -84,6 +85,8 @@ describe("the colors of the dialog", () => {
             for (const accent of accents) {
                 const palette = createPalette(background, accent);
                 expect(worst(palette), `${accent} on ${background}`).toBeGreaterThanOrEqual(4.5);
+                const edge = palette["accent-line"] === "transparent" ? accent : palette["accent-line"];
+                expect(contrast(edge, background), `${accent} on ${background}`).toBeGreaterThanOrEqual(1.5);
                 expect([palette.surface, palette.accent]).toEqual([background, accent]);
             }
         }
@@ -102,6 +105,12 @@ describe("the colors of the dialog", () => {
         expect(pairs({ accent: "#7a3fb5" })).toEqual(["#ffffff #7a3fb5 light", ...Array(2).fill("#202020 #7a3fb5 dark")]);
         expect(pairs({ background: "#fff8f0", accent: "#7a3fb5", dark: { background: "#1d1a24" } }))
             .toEqual(["#fff8f0 #7a3fb5 light", ...Array(2).fill("#1d1a24 #7a3fb5 dark")]);
+    });
+
+    it("reach the placeholders, whose grey is the browser's otherwise", () => {
+        for (const colors of [{ background: "#7a8fa6" }, { dark: { background: "#7a8fa6" } }]) {
+            expect(createLook("auto", colors).css).toContain("input::placeholder { color: var(--text-soft); opacity: 1; }");
+        }
     });
 
     it("tell whether the background is dark, by the color and not the name of the theme", () => {
