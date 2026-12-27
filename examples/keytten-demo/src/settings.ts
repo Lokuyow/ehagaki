@@ -6,7 +6,7 @@ import type { KeyttenButtonPosition, KeyttenLocale, KeyttenMethod, KeyttenOption
 const METHODS = ["nip07", "nosskey", "nip46", "nsec"] as const satisfies readonly KeyttenMethod[];
 const THEMES = ["auto", "light", "dark"] as const satisfies readonly KeyttenTheme[];
 const LOCALES = ["auto", "ja", "en"] as const satisfies readonly (KeyttenLocale | "auto")[];
-const BUTTONS = ["none", "bottom-right", "bottom-left", "top-right", "top-left"] as const satisfies readonly (KeyttenButtonPosition | "none")[];
+const BUTTONS = ["page", "bottom-right", "bottom-left", "top-right", "top-left"] as const satisfies readonly (KeyttenButtonPosition | "page")[];
 const ACCENTS = ["green", "purple", "blue", "gray"] as const;
 const RADII = ["4", "0", "12"] as const;
 const PROFILES = ["relays", "none"] as const;
@@ -16,10 +16,11 @@ export interface Settings {
     methods: readonly KeyttenMethod[];
     theme: (typeof THEMES)[number];
     locale: (typeof LOCALES)[number];
+    /** Where keytten's account button goes: into the page's own element, or a corner. */
     button: (typeof BUTTONS)[number];
     accent: (typeof ACCENTS)[number];
     radius: (typeof RADII)[number];
-    /** Where names and pictures come from: `getProfile` in profile.ts, or nowhere. */
+    /** Where names and pictures come from: keytten's default relays, or nowhere. */
     profile: (typeof PROFILES)[number];
     /** Those that are on. */
     flags: readonly (typeof FLAGS)[number][];
@@ -38,7 +39,7 @@ export function readSettings(params: URLSearchParams): Settings {
         methods: chosen.length > 0 ? chosen : METHODS,
         theme: readChoice(params, "theme", THEMES),
         locale: readChoice(params, "locale", LOCALES),
-        // `?button` alone is the default place.
+        // `?button` alone is keytten's default corner.
         button: params.get("button") === "" ? "bottom-right" : readChoice(params, "button", BUTTONS),
         accent: readChoice(params, "accent", ACCENTS),
         radius: readChoice(params, "radius", RADII),
@@ -68,15 +69,16 @@ export function writeSettings(settings: Settings, params: URLSearchParams): void
     }
 }
 
-/** The options of keytten that differ from its defaults, for the demo itself and for the code it shows. `getProfile` is not here. */
-export function toOptions({ methods, theme, locale, button, flags }: Settings): Omit<KeyttenOptions, "appName"> {
+/** The options of keytten that differ from its defaults, for the demo itself and for the code it shows. */
+export function toOptions({ methods, theme, locale, button, profile, flags }: Settings): Omit<KeyttenOptions, "appName"> {
     return {
         ...(methods.length < METHODS.length && { methods }),
         // What the demo signs; without it the signer app asks about each signature.
         ...(methods.includes("nip46") && { permissions: ["sign_event:1"] }),
         ...(theme !== "auto" && { theme }),
         ...(locale !== "auto" && { locale }),
-        ...(button !== "none" && { accountButton: button === "bottom-right" || button }),
+        accountButton: button === "page" ? { target: "#account", showName: true } : button === "bottom-right" || button,
+        ...(profile === "none" && { profileRelays: false }),
         ...(flags.includes("single") && { multipleAccounts: false }),
         ...(flags.includes("window-nostr") && { windowNostr: true }),
         ...(flags.includes("plain") && { allowPlainStorage: true }),

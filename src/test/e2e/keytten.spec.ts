@@ -76,8 +76,11 @@ async function openPage(page: Page, query = "") {
 
 const dialogOf = (page: Page) => page.locator("[data-keytten] dialog");
 
+/** keytten's own button, in the page's element. It is there while logged in, and to unlock a key. */
+const accountButton = (page: Page) => page.locator("#account [data-keytten] button");
+
 async function openDialog(page: Page): Promise<Locator> {
-    await page.locator("#open").click();
+    await page.locator("#open").or(accountButton(page)).filter({ visible: true }).click();
     const dialog = dialogOf(page);
     await expect(dialog).toBeVisible();
     return dialog;
@@ -465,7 +468,7 @@ test("the account screen adds an account, switches back and logs out one by one 
     await expectSignedIn(page, first.pubkey, "nsec");
 
     // Leaving the login with another account keeps this one.
-    await page.locator("#account").click();
+    await accountButton(page).click();
     await expect(dialog).toContainText("Kitten");
     // The picture could not be loaded.
     await expect(dialog.locator("img")).toHaveCount(0);
@@ -480,14 +483,14 @@ test("the account screen adds an account, switches back and logs out one by one 
     await dialog.locator("header button").last().click();
     await expectSignedIn(page, first.pubkey, "nsec");
 
-    await page.locator("#account").click();
+    await accountButton(page).click();
     await dialog.locator("[data-switch]").click();
     await loginWithPassword(page, dialog, second.nsec);
     await expectSignedIn(page, second.pubkey, "nsec");
     expect((await savedKeys(page)).filter((key) => key.includes(first.pubkey))).not.toEqual([]);
 
     // Back to the first one, with its password.
-    await page.locator("#account").click();
+    await accountButton(page).click();
     await dialog.locator(`[data-account="${first.pubkey}"]`).click();
     await setValue(dialog.locator("input[name=password]"), PASSWORD);
     await dialog.locator("button.primary").click();
@@ -495,7 +498,7 @@ test("the account screen adds an account, switches back and logs out one by one 
     await expectEncrypts(page);
 
     // The other one goes alone.
-    await page.locator("#account").click();
+    await accountButton(page).click();
     await dialog.locator(`[data-remove="${second.pubkey}"]`).click();
     await dialog.locator("[data-logout]").click();
     await expect(dialog.locator("[data-account]")).toHaveCount(0);
@@ -506,7 +509,7 @@ test("the account screen adds an account, switches back and logs out one by one 
     await expectSignedIn(page, first.pubkey, "nsec");
 
     // A logout asks first, because the key goes with it.
-    await page.locator("#account").click();
+    await accountButton(page).click();
     await dialog.locator("[data-logout]").click();
     await expect(dialog.locator(".link")).toBeFocused();
     await dialog.locator(".link").click();
@@ -613,7 +616,7 @@ test("a new account is made, saved with a password and unlocks after a reload @a
     await expectSignedIn(page, getPublicKey(decoded.data), "nsec");
 
     await reload(page, "locked");
-    await page.locator("#open").click();
+    await openDialog(page);
     await setValue(dialog.locator("input[name=password]"), PASSWORD);
     await dialog.locator("button.primary").click();
     await expectSignedIn(page, getPublicKey(decoded.data), "nsec");
@@ -647,7 +650,7 @@ test("the keyboard can use the account screen, which gives the focus back", asyn
     await dialog.locator("button.primary").click();
     await expectSignedIn(page, user.pubkey, "nsec");
 
-    await page.locator("#account").focus();
+    await accountButton(page).focus();
     await page.keyboard.press("Enter");
     dialog = dialogOf(page);
     // Leaving the logout's question goes back to where it was asked.
@@ -661,12 +664,12 @@ test("the keyboard can use the account screen, which gives the focus back", asyn
     await expect(dialog.locator("[data-method=nsec]")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    await expect(page.locator("#account")).toBeFocused();
+    await expect(accountButton(page)).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(dialog.locator("[data-switch]")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    await expect(page.locator("#account")).toBeFocused();
+    await expect(accountButton(page)).toBeFocused();
 });
 
 test("the keyboard can use and leave the dialog, which gives the focus back", async ({ page }) => {
@@ -722,7 +725,7 @@ for (const width of [280, 320, 360]) {
         await dialog.locator("input[value=none]").check();
         await dialog.locator("button.primary").click();
         await expect(dialog).toHaveCount(0);
-        await page.locator("#account").click();
+        await accountButton(page).click();
         await expect(dialog).toContainText("A long name");
         await expectFits();
         await dialog.locator("[data-logout]").click();
@@ -742,7 +745,7 @@ test("a key protected by a passkey is written out, and the ncryptsec logs in", a
     await expectSignedIn(page, user.pubkey, "nsec");
     const before = await savedKeys(page);
 
-    await page.locator("#account").click();
+    await accountButton(page).click();
     await dialog.locator("[data-export]").click();
     await dialog.locator("input[value=ncryptsec]").check();
     for (const name of ["new-password", "confirm-password"]) await setValue(dialog.locator(`input[name=${name}]`), PASSWORD);

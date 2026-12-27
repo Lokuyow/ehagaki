@@ -1,11 +1,6 @@
 import { npubEncode } from "nostr-tools/nip19";
-import { createKeytten, type Keytten, type KeyttenLocale, type KeyttenMethod, type KeyttenProfile } from "keytten";
-// The same check of names and pictures as in the dialog.
-import { loadProfile } from "../../../packages/keytten/src/profile";
-// And the same limit for showing that it goes on.
-import { waitForLookup } from "../../../packages/keytten/src/ui/waitForLookup";
-import { installCode, npmCode, scriptCode } from "./code";
-import { getProfile } from "./profile";
+import { createKeytten, type Keytten, type KeyttenLocale, type KeyttenMethod } from "keytten";
+import { htmlCode, npmCode, scriptCode } from "./code";
 import { readSettings, toCss, toOptions, writeSettings } from "./settings";
 import { TEXT } from "./text";
 
@@ -21,7 +16,6 @@ const ways = element<HTMLFormElement>("ways");
 const status = element("status");
 const result = element("result");
 const event = element("event");
-const accountPicture = element<HTMLImageElement>("account-picture");
 const style = document.head.appendChild(document.createElement("style"));
 
 // The address holds the settings, so a reload and a shared link keep them.
@@ -46,47 +40,10 @@ let locked = false;
 /** The account made in the dialog, if any. */
 let created = "";
 
-/** What the relays said about an account. The answer waits until they are asked. */
-interface Asked {
-    readonly answer: Promise<KeyttenProfile>;
-    give(found: KeyttenProfile): void;
-    isAsked: boolean;
-    /** The relays are being asked, for as long as that is worth showing. */
-    isLooking: boolean;
-    found?: KeyttenProfile;
-}
-const asked = new Map<string, Asked>();
-
 /** The page's language. index.html sets it first. */
 const language = (): KeyttenLocale => (page.lang === "ja" ? "ja" : "en");
 const text = () => TEXT[language()];
 const wanted = () => JSON.stringify([settings, language()]);
-
-function profileOf(pubkey: string): Asked {
-    const known = asked.get(pubkey);
-    if (known) return known;
-    let give!: Asked["give"];
-    const answer = new Promise<KeyttenProfile>((resolve) => { give = resolve; });
-    const entry: Asked = { answer, give, isAsked: false, isLooking: false };
-    asked.set(pubkey, entry);
-    return entry;
-}
-
-/** Looks up the account that is logged in, once. Nothing waits for it but the name and picture. */
-async function askProfile(pubkey: string): Promise<void> {
-    const entry = profileOf(pubkey);
-    if (entry.isAsked) return;
-    entry.isAsked = entry.isLooking = true;
-    waitForLookup(entry.answer, () => {
-        entry.isLooking = false;
-        render();
-    });
-    // The content is whatever its author wrote.
-    entry.found = await loadProfile(givenProfile ? () => givenProfile : getProfile, pubkey, console);
-    entry.give(entry.found);
-    // Also when it comes after the limit.
-    render();
-}
 
 /** Makes keytten for the settings, in place of the one before, and brings the last login back. */
 async function start(): Promise<void> {
@@ -107,27 +64,20 @@ async function start(): Promise<void> {
         ...toOptions(used),
         appName: text().title,
         storagePrefix: "keytten-demo:",
-        // Only `askProfile` asks relays: the other accounts on this device wait until they log in.
-        getProfile: (pubkey) => givenProfile ?? (used.profile === "relays" ? profileOf(pubkey).answer : null),
-        // As without `onAccountCreated`, which the page has only for its own message and name.
+        // With it, keytten asks no relays.
+        ...(givenProfile && { getProfile: () => givenProfile }),
+        // As without `onAccountCreated`, which the page has only for its own message.
         publishNewAccount: true,
-        onAccountCreated: (pubkey) => {
-            created = pubkey;
-            // The relays were asked at the login, before a name could be published.
-            asked.delete(pubkey);
-            if (hasProfiles()) void askProfile(pubkey);
-            render();
-        },
+        onAccountCreated: (pubkey) => { created = pubkey; },
         relays,
     });
     keytten = mine;
     const restored = await mine.restore();
     if (keytten !== mine) return;
     checking = false;
-    unsubscribe = mine.session.subscribe(({ isAuthenticated, pubkey }) => {
+    unsubscribe = mine.session.subscribe(() => {
         // Any login or logout ends the wait for an unlock.
         locked = false;
-        if (isAuthenticated && hasProfiles()) void askProfile(pubkey);
         render();
     });
     locked = restored.status === "locked";
@@ -135,9 +85,6 @@ async function start(): Promise<void> {
     if (restored.status === "failed") result.textContent = text().notRestored(restored.error);
     document.body.dataset.ready = restored.status;
 }
-
-const asksRelays = () => used.profile === "relays" && !givenProfile;
-const hasProfiles = () => used.profile === "relays" || givenProfile !== null;
 
 /** Shows the session, or that the last one is being looked for. */
 function render(): void {
@@ -147,43 +94,20 @@ function render(): void {
     }
     renderCode();
     renderBar();
-    element("asks").hidden = !asksRelays();
-    page.toggleAttribute("data-locked", locked);
-    const account = element("account");
+    element("asks").hidden = used.profile === "none" || givenProfile !== null;
     if (checking) {
         // Not the way in before it is known whether anyone is logged in.
-        account.hidden = element("open").hidden = true;
+        element("open").hidden = true;
         status.textContent = text().checking;
         return;
     }
 
     const { isAuthenticated, pubkey, type } = keytten.session.value;
-    // One account button at a time: the page's own, or keytten's in the corner.
-    account.hidden = !isAuthenticated || used.button !== "none";
     if (isAuthenticated) {
         const npub = document.createElement("code");
         npub.textContent = npubEncode(pubkey);
-        const profile = hasProfiles() ? profileOf(pubkey) : undefined;
-        const found = profile?.found;
-        const loading = !found && profile?.isLooking === true;
-        showAccount(found ?? {}, loading);
         status.replaceChildren(text().signedIn(text().methods[type as KeyttenMethod]), npub);
-        // The button in the corner has no room for the name.
-        if (account.hidden && (found?.name || loading)) {
-            const name = document.createElement("strong");
-            name.dir = "auto";
-            // Keeps the line, so nothing moves when the name comes.
-            name.classList.toggle("loading", loading);
-            name.textContent = found?.name ?? "";
-            npub.before(name);
-        }
-        if (asksRelays() && found && !found.name && !found.picture) {
-            const note = document.createElement("small");
-            note.textContent = text().noProfile;
-            npub.before(note);
-        }
     } else {
-        showAccount({}, false);
         status.textContent = locked ? text().locked : text().signedOut;
     }
     // What the account before did says nothing about this one.
@@ -193,32 +117,22 @@ function render(): void {
     }
     status.dataset.pubkey = pubkey;
     status.dataset.method = type;
-    element("open").hidden = isAuthenticated;
+    // keytten's own button takes over, also to unlock a key.
+    element("open").hidden = isAuthenticated || locked;
     for (const id of ["sign", "encrypt", "logout"]) element(id).hidden = !isAuthenticated;
     element("window-nostr").hidden = !used.flags.includes("window-nostr");
-}
-
-/** What the page's own account button shows. */
-function showAccount({ name, picture }: KeyttenProfile, loading: boolean): void {
-    element("account").classList.toggle("loading", loading);
-    element("account-name").textContent = name || text().account;
-    element("account").setAttribute("aria-label", name ? text().accountOf(name) : text().account);
-    if (picture && accountPicture.getAttribute("src") === picture) return;
-    accountPicture.hidden = !picture;
-    if (picture) accountPicture.src = picture;
-    else accountPicture.removeAttribute("src");
 }
 
 function renderCode(): void {
     const isNpm = new FormData(ways).get("way") === "npm";
     const css = toCss(settings);
     element("npm-install").hidden = !isNpm;
-    element("install-code").textContent = installCode(settings);
+    element("html").hidden = !isNpm;
+    element("html-code").textContent = htmlCode(settings, language());
     element("code-kind").textContent = isNpm ? "JavaScript" : "HTML";
     element("code").textContent = (isNpm ? npmCode : scriptCode)(settings, language());
     element("css").hidden = css === "";
     element("css-code").textContent = css;
-    element("no-profile").hidden = isNpm || settings.profile === "none";
     element("copied").textContent = "";
 }
 
@@ -269,14 +183,8 @@ onPress("open", async (mine) => {
     const outcome = await mine.open();
     if (!outcome.ok) return text().cancelled;
     // The button that had the focus is hidden now.
-    element(element("account").hidden ? "sign" : "account").focus();
+    element("sign").focus();
     return outcome.pubkey === created ? text().created : text().loggedIn;
-});
-
-onPress("account", async (mine) => {
-    await mine.openAccount();
-    // A logout hides the button that had the focus.
-    if (keytten === mine && element("account").hidden) element("open").focus();
 });
 
 onPress("sign", async (mine) => {
@@ -351,9 +259,6 @@ for (const button of document.querySelectorAll<HTMLElement>("[data-copy]")) {
         );
     });
 }
-
-// The person shows in place of a picture that does not load.
-accountPicture.addEventListener("error", () => { accountPicture.hidden = true; });
 
 fillForm();
 start().catch((error: unknown) => {
