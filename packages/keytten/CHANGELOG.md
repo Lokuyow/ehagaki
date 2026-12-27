@@ -12,9 +12,18 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 Not on npm yet.
 
+### Added
+
+- The account screen can change how the secret key is saved: with a passkey, with a password or not at all. It can also change the password. The user first gives the current password or uses the passkey.
+
 ### Fixed
 
 - When a site aborts a signature or an encryption that it asked for through `createAuthService(signal)`, the request to the remote signer ends too. An approval that is asked for afterwards shows nothing, and one that is shown closes.
+
+### keytten-core
+
+- Added `changeSecretKeyStorage` to `createLoginSession`. It saves the secret key of the account that is signed in another way.
+- `loginWithNsec` with `plain` reads the saved key back, and fails with `storage` if it was not kept.
 
 ## 0.4.0 (2026-12-27)
 

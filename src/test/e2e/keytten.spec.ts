@@ -795,3 +795,45 @@ test("a key protected by a passkey is written out, and the ncryptsec logs in", a
     await dialog.locator("button.primary").click();
     await expectSignedIn(page, user.pubkey, "nsec");
 });
+
+test("a saved key moves from a password to a passkey, and then is not saved", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "The virtual authenticator is a Chromium DevTools feature.");
+    await addPasskeys(page);
+    const user = createAccount();
+    await openPage(page);
+    const dialog = await openDialog(page);
+    await loginWithPassword(page, dialog, user.nsec);
+    await expectSignedIn(page, user.pubkey, "nsec");
+    const change = async (mode: string) => {
+        await page.locator("#account").click();
+        await dialog.locator("[data-change-storage]").click();
+        await dialog.locator(`input[name=storage][value=${mode}]`).check();
+        expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    };
+
+    await change("passkey");
+    await setValue(dialog.locator("input[name=password]"), `${PASSWORD}?`);
+    await dialog.locator("button.primary").click();
+    await expect(dialog.locator("#error")).not.toBeEmpty({ timeout: 15_000 });
+    expect(await savedKeys(page)).toContain(`${PREFIX}secret-key-${user.pubkey}`);
+    await setValue(dialog.locator("input[name=password]"), PASSWORD);
+    await dialog.locator("button.primary").click();
+    await expect(dialog.locator("[data-change-storage]")).toBeFocused({ timeout: 15_000 });
+    expect(await savedKeys(page)).not.toContain(`${PREFIX}secret-key-${user.pubkey}`);
+    await page.keyboard.press("Escape");
+    await expectSignedIn(page, user.pubkey, "nsec");
+
+    await reload(page, "locked");
+    await openDialog(page);
+    await dialog.locator("button.primary").click();
+    await expectSignedIn(page, user.pubkey, "nsec");
+
+    await change("none");
+    await dialog.locator("button.primary").click();
+    await expect(dialog.locator("[data-change-storage]")).toBeFocused();
+    await expect(dialog.locator("[data-export]")).toHaveCount(0);
+    expect((await savedKeys(page)).filter((key) => key.includes(user.pubkey))).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expectSignedIn(page, user.pubkey, "nsec");
+    await reload(page, "signed-out");
+});

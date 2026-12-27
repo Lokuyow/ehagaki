@@ -5,6 +5,7 @@ import type { Nip07AuthResult } from "./nip07Types";
 import type { Nip44Cipher } from "./nip44";
 import type { Nip46Service } from "./nip46Service";
 import type { Nip49Codec } from "./nip49";
+import type { SavedSecretKeyProof } from "./openSecretKey";
 import type { PasskeyUnlock } from "./passkeyUnlock";
 import type { LoginSessionMethod, SavedLoginSession } from "./savedLogin";
 import type { SessionAuthSnapshot } from "./session";
@@ -67,6 +68,12 @@ export interface LoginAccountsState {
  */
 export type LoginFailure = { ok: false; error: string; cause?: unknown };
 export type LoginResult = { ok: true; pubkey: string } | LoginFailure;
+
+/** What `changeSecretKeyStorage` needs, as the key is saved now and is to be saved. */
+export interface SecretKeyStorageChange extends SavedSecretKeyProof {
+    /** The new password, to encrypt with. */
+    password?: string;
+}
 
 /** What the last reload left: nothing, a session, or a saved key that waits to be unlocked. */
 export type RestoreResult =

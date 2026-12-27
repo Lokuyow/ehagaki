@@ -31,7 +31,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 
 | サブパス | 内容 |
 | --- | --- |
-| `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、ncryptsec（`loginWithNcryptsec`。0.4.0 から。既定では、受け取った ncryptsec をそのまま保存する）、NIP-07、bunker、nostrconnect、Nosskey、`npub: true` を渡したときだけ、公開鍵で見るだけの `loginWithNpub`）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、進行中のログインだけをやめる `cancelLogin`、画面に戻ったときにリモートサイナーへつなぎ直す `renewConnection`、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
+| `loginSession` | セッション管理の層 `createLoginSession`。方式ごとのログイン（nsec、ncryptsec（`loginWithNcryptsec`。0.4.0 から。既定では、受け取った ncryptsec をそのまま保存する）、NIP-07、bunker、nostrconnect、Nosskey、`npub: true` を渡したときだけ、公開鍵で見るだけの `loginWithNpub`）、セッションの記録と再読み込みのあとの復元（暗号化した鍵とパスキーで守った鍵は「ロック中」として返し、解除を受け付ける）、方式やアカウントを切り替えるときの後始末、ログアウト、保存した秘密鍵の保存のしかたを変える `changeSecretKeyStorage`（0.5.0 から。使い方は [保存のしかたを変える](#保存のしかたを変える)）、進行中のログインだけをやめる `cancelLogin`、画面に戻ったときにリモートサイナーへつなぎ直す `renewConnection`、署名者の取得処理（`authContext`）。遅れて届いた結果は捨てる。記録は `createStorageLoginSessionRecord` で `Storage` の 1 つのキーに置ける |
 | `loginAccounts` | 複数アカウントの記録 `createStorageLoginAccountRecord`。アカウントの一覧（方式と公開鍵だけで、鍵は持たない）、今のアカウント、タブごとのアカウントを保存する。`createLoginSession` の `record` に渡すと、`accounts`（一覧と変化の通知）、`switchAccount`（切り替え）、`removeAccount`（1 つだけのログアウト）が使える。`createStorageLoginSessionRecord` と同じ `sessionKey` を渡せば、それまでのログインを引き継ぐ。使い方は [複数アカウント](#複数アカウント) |
 | `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` として渡す。使わない方式は省略できる。Nosskey の署名者には、今のセッションが始めたときと違うもの（ログアウト、別の方式やアカウント、別の `nosskeySessionGeneration`）になると false になる `isActive` を渡す |
 | `secretKeySigner` | nsec で署名と NIP-44 の暗号化、復号をする既定の署名者 `createSecretKeySigner`（nostr-tools の `finalizeEvent` と `nip44`） |
@@ -99,6 +99,19 @@ const login = createLoginSession({
 - **ログアウト**：`logout()` は今のアカウントだけを、`removeAccount(pubkey)` は選んだアカウントだけをログアウトし、保存したものを消す。残りのアカウントへ勝手に切り替えることはない。
 - **タブ**：別のタブで切り替えても、このタブのアカウントは変わらない。別のタブでログアウトしたアカウントを使っていれば、このタブもログアウトする。同じアカウントに別のタブで別の方式からログインしたときも、このタブはログアウトし、新しいログインの保存には触れない。メモリだけに置いた鍵（`none`）のログアウトも、このタブだけに効く。使うのをやめるときは `stopWatching()` を呼ぶ。
 - **一覧が見える範囲**：同じページのスクリプトは一覧を読めるので、どのアカウントが同じ人のものかがわかる。
+
+## 保存のしかたを変える
+
+0.5.0 から。nsec でログイン中のアカウントの鍵を、別のしかたで保存し直します。パスワードを変えるのにも使えます。
+
+```ts
+const result = await login.changeSecretKeyStorage("passkey", { currentPassword });
+```
+
+- **先に確かめる**：今の保存がパスワードなら `currentPassword`、保存していないなら `nsec` が要る。パスキーなら、パスキーを求める。平文なら、何も要らない。
+- **新しい保存**：`encrypted` には新しい `password` が要る。`none` は保存した鍵を消すので、控えがあるかを先に確かめてもらう。
+- **途中で終わったとき**：新しい形で保存できてから、古い方を消す。失敗、`cancelLogin`、ログアウトのときは、前の保存が残る。待っている間に別のタブが鍵を保存し直していたら、`changed_elsewhere` で失敗する。
+- **セッション**：変わらない。`none` にしたときと `none` から変えたときは、`accounts` の `kept` が変わる。
 
 ## 使う側が渡すもの
 
