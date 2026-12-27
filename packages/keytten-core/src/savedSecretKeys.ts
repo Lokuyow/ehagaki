@@ -7,6 +7,7 @@ import {
     Nip49Error,
     isNip49PasswordLongEnough,
     type Nip49Codec,
+    type Nip49KeySecurityByte,
 } from "./nip49";
 import type { PasskeyUnlock } from "./passkeyUnlock";
 import {
@@ -35,6 +36,8 @@ export interface SecretKeyToSave {
     pubkey: string;
     /** The key as the user already has it encrypted. It is saved as it is then, not encrypted again. */
     ncryptsec?: string;
+    /** For an ncryptsec that is made of it. Default: the key was typed or shown (0x00). */
+    keySecurityByte?: Nip49KeySecurityByte;
 }
 
 /**
@@ -97,7 +100,7 @@ export class SavedSecretKeys {
             try {
                 ncryptsec = await nip49Codec.encrypt(key.secretKey, password, {
                     logN: NIP49_ENCRYPT_LOG_N,
-                    keySecurityByte: NIP49_KEY_SECURITY_BYTE_INSECURE,
+                    keySecurityByte: key.keySecurityByte ?? NIP49_KEY_SECURITY_BYTE_INSECURE,
                 });
             } catch (error) {
                 return isCurrent() ? (error instanceof Nip49Error ? error.code : "codec-failed") : "cancelled";
@@ -152,15 +155,27 @@ export class SavedSecretKeys {
         const before = keyStorage.readStoredKey(pubkey);
         const inMemory = keyStorage.getFromStore();
         if (!keyStorage.saveToStorage(nsec, pubkey).success) return "storage";
+        const kept = keyStorage.readStoredKey(pubkey);
+        if (kept.status !== "found" || kept.secretKey !== nsec) {
+            // The storage dropped the write: the passkey record may be all there is, so it stays.
+            keyStorage.setCurrentSecretKey(inMemory);
+            return "storage";
+        }
         return this.dropPasskeyRecord(pubkey, before, inMemory);
     }
 
     private removeSaved(pubkey: string): string | null {
+        const { keyStorage } = this.options;
         const before = this.read(pubkey).mode;
+        const stored = keyStorage.readStoredKey(pubkey);
+        const inMemory = keyStorage.getFromStore();
         this.forget(pubkey);
         const left = this.read(pubkey).mode;
         // A storage that cannot be read at all keeps nobody from signing in without it.
-        return left === "none" || (left === "unavailable" && before === "unavailable") ? null : "storage";
+        if (left === "none" || (left === "unavailable" && before === "unavailable")) return null;
+        // Half of it went: the saved key, but not the passkey record beside it.
+        if (stored.status !== "missing") this.putBack(pubkey, stored, inMemory);
+        return "storage";
     }
 
     /**
@@ -170,12 +185,17 @@ export class SavedSecretKeys {
      */
     private dropPasskeyRecord(pubkey: string, before: StoredSecretKeyReadResult, inMemory: string | null): string | null {
         if (this.removePasskeyRecord(pubkey)) return null;
+        this.putBack(pubkey, before, inMemory);
+        return "storage";
+    }
+
+    /** Puts back what was saved for the account, and the key that was in memory. */
+    private putBack(pubkey: string, before: StoredSecretKeyReadResult, inMemory: string | null): void {
         const { keyStorage } = this.options;
         if (before.status === "found") keyStorage.saveToStorage(before.secretKey, pubkey);
         else if (before.status === "encrypted") keyStorage.saveEncryptedToStorage(before.ncryptsec, pubkey);
         else if (before.status === "missing") keyStorage.removeFromStorage(pubkey);
         keyStorage.setCurrentSecretKey(inMemory);
-        return "storage";
     }
 
     /** Whether the account's passkey record is gone. It logs when it stays. */

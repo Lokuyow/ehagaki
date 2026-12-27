@@ -10,6 +10,7 @@
     import type { KeyttenProfile } from "../profile";
     import type { SavedKeyMode } from "../savedKeyMode";
     import AccountList from "./AccountList.svelte";
+    import ChangeStorage from "./ChangeStorage.svelte";
     import { copyText } from "./copyText";
     import DialogShell from "./DialogShell.svelte";
     import type { LockedAccount, ReturnReason } from "./dialogTypes";
@@ -41,6 +42,8 @@
         savedKeyMode: (pubkey: string) => SavedKeyMode;
         /** Writes the account's saved secret key out. Null for an account without a secret key. */
         keyExport: KeyExport | null;
+        passkeySupported: Promise<boolean>;
+        allowPlainStorage: boolean;
         /** Set when a login with another account led back here. */
         returned: ReturnReason | null;
         onRemove: (pubkey: string) => void;
@@ -50,7 +53,7 @@
 
     let {
         messages, locale, core, multipleAccounts, method, pubkey, known, profile, loadProfile, savedKeyMode,
-        keyExport, returned, onRemove, onUseAnotherAccount, onClose,
+        keyExport, passkeySupported: passkeyCheck, allowPlainStorage, returned, onRemove, onUseAnotherAccount, onClose,
     }: Props = $props();
 
     let accounts = $state.raw<readonly LoginAccount[]>([]);
@@ -60,6 +63,11 @@
     let locked = $state.raw<LockedAccount | null>(null);
     /** The secret key is being written out. */
     let exporting = $state(false);
+    /** The user is choosing another way to save the secret key. */
+    let changing = $state(false);
+    /** It was just saved another way. */
+    let changed = $state(false);
+    let passkeySupported = $state(false);
     /** The button that gets the focus when the account is shown again. */
     let focused = $state<string | null>(null);
     /** What is known until the first answer, which later ones may replace. */
@@ -75,7 +83,11 @@
     /** Its key is in memory only, so leaving the account ends its login. */
     let endsWhenLeft = $derived(multipleAccounts && accounts.some((account) => account.pubkey === pubkey && !account.kept));
     let title = $derived(
-        removing ? messages.logout : locked ? messages.unlockTitle : exporting ? messages.exportTitle : messages.accountTitle,
+        removing ? messages.logout
+            : locked ? messages.unlockTitle
+            : exporting ? messages.exportTitle
+            : changing ? messages.changeStorageTitle
+            : messages.accountTitle,
     );
 
     onMount(() => core.accounts.subscribe((next) => {
@@ -89,6 +101,7 @@
         void profile.then((found) => { if (found.name || found.picture) showProfile(pubkey, found); });
         return waitForLookup(profile, () => { looking = false; });
     });
+    onMount(() => { void passkeyCheck.then((supported) => { passkeySupported = supported; }); });
     // Closed while a key waited: the switch is given up.
     onDestroy(() => { if (locked && core.session.value.pubkey === pubkey) core.cancelLogin(); });
 
@@ -143,6 +156,19 @@
         return keyExport !== null && keyExport.mode !== "none";
     }
 
+    function leaveChange(isDone: boolean): void {
+        kind = readKind();
+        changed = isDone;
+        focused = "storage";
+        changing = false;
+    }
+
+    function goBack(): void {
+        if (locked) giveUpSwitch();
+        else if (exporting) leaveExport();
+        else leaveChange(false);
+    }
+
     function leaveExport(): void {
         focused = canExport() ? "export" : "switch";
         exporting = false;
@@ -174,10 +200,10 @@
     </div>
 {/snippet}
 
-<DialogShell open {locale} onCancel={onClose} onBackdropClick={locked || exporting ? undefined : onClose}>
+<DialogShell open {locale} onCancel={onClose} onBackdropClick={locked || exporting || changing ? undefined : onClose}>
     <header>
-        {#if locked || exporting}
-            <button class="icon-button" type="button" aria-label={messages.back} onclick={locked ? giveUpSwitch : leaveExport}>
+        {#if locked || exporting || changing}
+            <button class="icon-button" type="button" aria-label={messages.back} onclick={goBack}>
                 <Icon name="back" />
             </button>
         {/if}
@@ -195,8 +221,21 @@
         <UnlockForm {core} {messages} {locked} onFinish={() => {}} />
     {:else if exporting && keyExport}
         <ExportKey {messages} {pubkey} {keyExport} onDone={leaveExport} />
+    {:else if changing}
+        <ChangeStorage
+            {core}
+            {messages}
+            {pubkey}
+            {passkeySupported}
+            {allowPlainStorage}
+            {savedKeyMode}
+            onDone={() => leaveChange(true)}
+        />
     {:else}
         {@render account(shown)}
+        {#if changed}
+            <p class="soft" role="status">{messages.storageChanged}</p>
+        {/if}
         {#if endsWhenLeft}
             <p class="soft">{messages.unsavedKeyNotice}</p>
         {/if}
@@ -215,9 +254,17 @@
             </li>
             {#if canExport()}
                 <li>
-                    <button type="button" data-export onclick={() => { exporting = true; }} {@attach focused === "export" && focusFirst}>
+                    <button type="button" data-export onclick={() => { changed = false; exporting = true; }} {@attach focused === "export" && focusFirst}>
                         <Icon name="export" />
                         <span>{messages.exportKey}</span>
+                    </button>
+                </li>
+            {/if}
+            {#if method === "nsec"}
+                <li>
+                    <button type="button" data-change-storage onclick={() => { changed = false; changing = true; }} {@attach focused === "storage" && focusFirst}>
+                        <Icon name="lock" />
+                        <span>{messages.changeStorage}</span>
                     </button>
                 </li>
             {/if}

@@ -6,6 +6,21 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 **Before you upgrade** lists what may need a change in your site.
 
+## Unreleased
+
+<!-- How to add to this: docs/PACKAGE_RELEASE.md, 変更履歴の書き方 -->
+
+Not on npm yet.
+
+### Added
+
+- The account screen can change how the secret key is saved: with a passkey, with a password or not at all. It can also change the password. The user first gives the current password or uses the passkey.
+
+### keytten-core
+
+- Added `changeSecretKeyStorage` to `createLoginSession`. It saves the secret key of the account that is signed in another way.
+- `loginWithNsec` with `plain` reads the saved key back, and fails with `storage` if it was not kept.
+
 ## 0.4.0 (2026-12-27)
 
 New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.
