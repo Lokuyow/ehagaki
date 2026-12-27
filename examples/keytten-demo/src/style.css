@@ -111,6 +111,11 @@ header {
   justify-content: space-between;
 }
 
+/* Nothing to press before a login. */
+.buttons:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
 .links {
   align-items: center;
   gap: 4px 20px;
@@ -126,7 +131,8 @@ header {
   }
 }
 
-.top h1 {
+.top h1,
+#open {
   flex: none;
 }
 
@@ -162,20 +168,67 @@ header {
   stroke-linecap: round;
 }
 
-/* Over the person, once it is loaded. */
+/* Over the person. Gray until it is loaded. */
 #account-picture {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  background: var(--bg);
+  background: var(--panel);
 }
 
 #account-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* What is being looked up, as in keytten's own button: a gray shape in its place, not shown for what is found at once. */
+.loading #account-icon,
+.loading #account-name,
+strong.loading {
+  position: relative;
+  color: transparent;
+}
+
+.loading #account-icon::after,
+.loading #account-name::after,
+strong.loading::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  background: var(--line);
+  border-radius: inherit;
+  animation:
+    appear 200ms ease-out 200ms backwards,
+    pulse 1200ms ease-in-out 400ms infinite alternate;
+}
+
+.loading #account-name::after,
+strong.loading::after {
+  inset-block: 0.25em;
+  border-radius: var(--corner);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading #account-icon::after,
+  .loading #account-name::after,
+  strong.loading::after {
+    animation: appear 1ms 200ms backwards;
+  }
 }
 
 main,
@@ -251,6 +304,13 @@ button.primary {
 #status strong,
 #status small {
   display: block;
+  /* As high as each other, also while the name is looked up. */
+  min-height: 1.6rem;
+  line-height: 1.6rem;
+}
+
+#status strong.loading {
+  width: 8em;
 }
 
 #status small {
@@ -357,9 +417,14 @@ input {
   bottom: 76px;
 }
 
-/* A button at the top would lie on the title. */
-:root[data-button^="top"] body {
+/* It would lie on the title. */
+:root[data-button="top-left"] body {
   padding-top: 76px;
+}
+
+/* It takes the place of the login button, but shows beside it while a key is locked. */
+:root[data-button="top-right"][data-locked] .top {
+  padding-inline-end: 52px;
 }
 
 #bar button {
