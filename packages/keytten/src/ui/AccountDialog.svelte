@@ -76,6 +76,7 @@
     let looking = $state(true);
     let loading = $derived(looking && !shown.name && !shown.picture);
     let kind = $state(readKind());
+    let canExport = $state(readCanExport());
     let copied = $state(false);
     let copyFailed = $state(false);
     let npub = $derived(npubEncode(pubkey));
@@ -107,6 +108,20 @@
 
     function readKind(): string {
         return accountKind(messages, method, () => savedKeyMode(pubkey));
+    }
+
+    /**
+     * Only a saved key can be exported. A storage that cannot be read just now
+     * still offers it, and the export says what went wrong.
+     */
+    function readCanExport(): boolean {
+        return keyExport !== null && keyExport.mode !== "none";
+    }
+
+    /** Another tab may have saved the key in another way, or removed it. */
+    function readSavedKey(): void {
+        kind = readKind();
+        canExport = readCanExport();
     }
 
     function readKnown(): KeyttenProfile {
@@ -147,17 +162,8 @@
         locked = null;
     }
 
-    /**
-     * Only a saved key can be exported. Read each time the account is shown:
-     * another tab may have removed it. A storage that cannot be read just now
-     * still offers it, and the export says what went wrong.
-     */
-    function canExport(): boolean {
-        return keyExport !== null && keyExport.mode !== "none";
-    }
-
     function leaveChange(isDone: boolean): void {
-        kind = readKind();
+        readSavedKey();
         changed = isDone;
         focused = "storage";
         changing = false;
@@ -170,13 +176,13 @@
     }
 
     function leaveExport(): void {
-        focused = canExport() ? "export" : "switch";
+        readSavedKey();
+        focused = canExport ? "export" : "switch";
         exporting = false;
     }
 </script>
 
-<!-- Another tab may save the key in another way. -->
-<svelte:window onstorage={() => { kind = readKind(); }} />
+<svelte:window onstorage={readSavedKey} />
 
 {#snippet account({ name, picture }: KeyttenProfile)}
     <div class="account">
@@ -252,7 +258,7 @@
                     <span role="status">{copied ? messages.copied : messages.copyNpub}</span>
                 </button>
             </li>
-            {#if canExport()}
+            {#if canExport}
                 <li>
                     <button type="button" data-export onclick={() => { changed = false; exporting = true; }} {@attach focused === "export" && focusFirst}>
                         <Icon name="export" />

@@ -170,7 +170,7 @@ const result = await login.changeSecretKeyStorage("passkey", { currentPassword }
 
 - The user first shows that the key is theirs. A key encrypted with a password needs `currentPassword`, one behind a passkey asks for the passkey, and one that is not saved needs the `nsec` again. A plain key needs nothing.
 - `encrypted` needs the new `password`. `none` removes the saved key, so make sure that the user has a copy.
-- The new form is saved before the old one goes. After a failure, `cancelLogin` or a logout, nothing has changed. It fails with `changed_elsewhere` when another tab saved the key anew meanwhile.
+- The new form is saved before the old one goes. After a failure, `cancelLogin` or a logout, nothing has changed. A storage that cannot be read changes nothing either: it fails with `storage`. It fails with `changed_elsewhere` when another tab saved the key anew meanwhile, or signed the account in by another method.
 - The session stays the same. `kept` in `accounts` changes when `none` is chosen or left.
 
 ## Encryption

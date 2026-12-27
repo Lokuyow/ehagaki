@@ -377,6 +377,39 @@ describe('AuthService: passkey-only storage', () => {
         expect(tab.keyManager.getUnlockedKey(account.pubkey)).toBe(account.nsec);
     });
 
+    it.each(['passkey', 'encrypted'] as const)('keeps a way to the key when the storage fails during a login that moves it from %s to a passkey', async (from) => {
+        for (const method of ['getItem', 'setItem', 'removeItem'] as const) {
+            for (let step = 1; ; step += 1) {
+                const passkeys = createFakePasskeys();
+                const tab = createTab(undefined, passkeys);
+                const account = createAccount();
+                await tab.service.authenticateWithNsec(account.nsec, { storage: from, password: PASSWORD });
+                const names: string[] = [
+                    EHAGAKI_LOGIN_STORAGE_KEYS.secretKey(account.pubkey),
+                    EHAGAKI_LOGIN_STORAGE_KEYS.passkeyUnlock(account.pubkey),
+                ];
+                const call = (tab.localStorage[method] as (...args: string[]) => unknown).bind(tab.localStorage);
+                let count = 0;
+                const spy = vi.spyOn(tab.localStorage, method).mockImplementation(((...args: string[]) => {
+                    if (names.includes(args[0]!) && (count += 1) === step) throw new DOMException('blocked', 'SecurityError');
+                    return call(...args);
+                }) as never);
+
+                await tab.service.authenticateWithNsec(account.nsec, { storage: 'passkey' });
+                spy.mockRestore();
+
+                // After a reload, what is left still opens the key.
+                const reloaded = createTab(tab.localStorage, passkeys);
+                await reloaded.service.initializeAuth();
+                const opened = reloaded.service.getSecretKeyStorageMode(account.pubkey) === 'encrypted'
+                    ? await reloaded.service.unlockAccount(account.pubkey, PASSWORD)
+                    : await reloaded.service.unlockAccountWithPasskey(account.pubkey);
+                expect(opened, `${method} ${step}`).toEqual({ success: true, pubkeyHex: account.pubkey });
+                if (count < step) break;
+            }
+        }
+    });
+
     it('does not report "not saved" when the passkey record cannot be removed', async () => {
         const tab = createTab();
         const account = createAccount();

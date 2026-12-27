@@ -3,7 +3,7 @@ import type { Nip46ErrorCode } from "keytten-core/nip46ErrorMessages";
 import type { Nip49ErrorCode } from "keytten-core/nip49";
 import type { PasskeyUnlockErrorCode } from "keytten-core/passkeyUnlock";
 import { describe, expect, it } from "vitest";
-import { bunkerErrorMessage, detectLocale, errorMessage, format, getMessages, hasBunkerSecret } from "../src/i18n";
+import { bunkerErrorMessage, detectLocale, errorMessage, format, getMessages, hasBunkerSecret, storageErrorMessage } from "../src/i18n";
 import { en } from "../src/i18n/en";
 import { ja } from "../src/i18n/ja";
 
@@ -49,6 +49,11 @@ const DIALOG_CODES = ["nsec_required", "invalid_ncryptsec", "ncryptsec_too_costl
 
 describe.each(["ja", "en"] as const)("%s messages", (locale) => {
     const messages = getMessages(locale);
+
+    it("tell what another tab changed, and both kinds of a key", () => {
+        expect(storageErrorMessage(messages, "changed_elsewhere")).toBe(messages.errorChangedElsewhere);
+        expect(messages.errorNsecInvalid).toMatch(/nsec1.*ncryptsec1/);
+    });
 
     it.each([...CORE_CODES, ...SESSION_CODES, ...DIALOG_CODES])("explain %s", (code) => {
         const message = errorMessage(messages, code);

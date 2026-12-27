@@ -157,6 +157,7 @@ export const ja = {
     errorExportFailed: "書き出せませんでした。もう一度試してください",
     errorStorageNsec: "nsec1 から始まる 63 文字の秘密鍵を入力してください",
     errorStorageFailed: "変更できませんでした。もう一度試してください",
+    errorChangedElsewhere: "別のタブで変更されました",
     errorBunkerRequired: "bunker URL を入力してください",
     errorBunkerInvalid: "bunker URL の形が正しくありません。リレーを含む bunker:// の URL か確認してください",
     errorRelayConnection: "リレーに接続できませんでした。通信の状態を確認して、もう一度試してください",

@@ -3,11 +3,16 @@ import type { Nip07Extension, Nip07Host } from "./nip07Types";
 /** Whether the value has what a login needs of a NIP-07 extension. */
 export function isNip07Extension(value: unknown): value is Nip07Extension {
     if (typeof value !== "object" || value === null) return false;
-    const { getPublicKey, signEvent } = value as Partial<Record<keyof Nip07Extension, unknown>>;
-    return typeof getPublicKey === "function" && typeof signEvent === "function";
+    try {
+        const { getPublicKey, signEvent } = value as Partial<Record<keyof Nip07Extension, unknown>>;
+        return typeof getPublicKey === "function" && typeof signEvent === "function";
+    } catch {
+        // One that cannot even be looked at is none.
+        return false;
+    }
 }
 
-/** The extension at the host. One that cannot even be looked at is none. */
+/** The extension at the host, if it can be read. */
 export function readNip07Extension(host: Nip07Host): Nip07Extension | null {
     try {
         const { nostr } = host;
@@ -49,7 +54,7 @@ export function waitForNip07Extension(
             finish();
         }
         function look(): void {
-            const found = readNip07Extension(host);
+            const found = signal?.aborted ? null : readNip07Extension(host);
             const elapsedMs = Date.now() - startedAt;
             if (found || signal?.aborted || elapsedMs >= limitMs) {
                 finish(found ?? undefined);

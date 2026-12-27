@@ -28,7 +28,6 @@
 
     /** How the key is saved, as far as the form knows. */
     let mode = $state(readMode());
-    let chosen = $state<SecretKeyStorageMode | null>(null);
     /** Asked for only when the key is not saved, so that there is nothing else to tell whose it is. */
     let nsec = $state("");
     let currentPassword = $state("");
@@ -65,10 +64,15 @@
             ? [{ mode: "plain" as const, label: messages.storagePlain, hint: messages.storagePlainHint }]
             : []),
     ]);
-    let storage = $derived(choices.find((choice) => choice.mode === chosen)?.mode ?? choices[0]!.mode);
+    /** Stays when a passkey turns out to be possible: the user may be typing a password by then. */
+    let storage = $state<SecretKeyStorageMode>(readFirstChoice());
     let needsCurrent = $derived(mode === "encrypted");
     let needsKey = $derived(mode === "none");
     let needsNew = $derived(storage === "encrypted");
+
+    function readFirstChoice(): SecretKeyStorageMode {
+        return choices[0]!.mode;
+    }
 
     function readMode(): SavedKeyMode {
         return savedKeyMode(pubkey);
@@ -80,6 +84,7 @@
         if (now === mode) return false;
         clear();
         mode = now;
+        if (!choices.some((choice) => choice.mode === storage)) storage = readFirstChoice();
         return true;
     }
 
@@ -90,7 +95,7 @@
     }
 
     function choose(next: SecretKeyStorageMode): void {
-        chosen = next;
+        storage = next;
         error = null;
         // A password never waits behind a choice that does not show it.
         if (next !== "encrypted") password = passwordConfirm = "";

@@ -36,7 +36,7 @@ describe("the form for saving the key another way", () => {
         const now = { mode };
         const core = { changeSecretKeyStorage: vi.fn(change), cancelLogin: vi.fn(), session: { value: { pubkey: user.pubkey } } };
         const onDone = vi.fn();
-        const { container, unmount } = render(ChangeStorage, {
+        const { container, unmount, rerender } = render(ChangeStorage, {
             core: core as unknown as LoginSession,
             messages: getMessages("en"),
             pubkey: user.pubkey,
@@ -55,7 +55,7 @@ describe("the form for saving the key another way", () => {
         const secrets = () => [...container.querySelectorAll<HTMLInputElement>(".field input")].map(({ name, type }) => `${name}:${type}`);
         const submit = () => container.querySelector<HTMLButtonElement>("button[type=submit]")!.click();
         const error = () => container.querySelector("#error")!.textContent;
-        return { container, unmount, user, now, core, onDone, field, choose, choices, secrets, submit, error };
+        return { container, unmount, rerender, user, now, core, onDone, field, choose, choices, secrets, submit, error };
     }
 
     it.each([
@@ -75,6 +75,18 @@ describe("the form for saving the key another way", () => {
         expect(setup("encrypted", { passkeySupported: false }).choices()).toEqual(["*encrypted", "none"]);
         expect(setup("encrypted", { allowPlainStorage: true }).choices()).toEqual(["*passkey", "encrypted", "none", "plain"]);
         expect(setup("plain", { allowPlainStorage: true }).choices()).toEqual(["*passkey", "encrypted", "none"]);
+    });
+
+    it("stays with the choice when a passkey turns out to be possible while a password is typed", async () => {
+        const { rerender, choices, field } = setup("plain", { passkeySupported: false });
+        const password = field("new-password");
+        password.focus();
+        input(password, OTHER_PASSWORD);
+        await rerender({ passkeySupported: true });
+        expect(choices()).toEqual(["passkey", "*encrypted", "none"]);
+        expect(field("new-password")).toBe(password);
+        expect(password.value).toBe(OTHER_PASSWORD);
+        expect(document.activeElement).toBe(password);
     });
 
     it("says that the key goes only when that is chosen", () => {
@@ -290,6 +302,16 @@ describe("changing how the key is saved from the account screen", () => {
         await type("confirm-password", PASSWORD);
         await submitted();
         expect(saved()).toMatch(/^ncryptsec1/);
+        await find("[data-export]");
+
+        // Another tab removes the key, and saves it again.
+        const encrypted = saved()!;
+        const tell = () => window.dispatchEvent(new StorageEvent("storage", { storageArea: localStorage }));
+        localStorage.removeItem(`keytten:secret-key-${user.pubkey}`);
+        tell();
+        await vi.waitFor(() => expect(root().querySelector("[data-export]")).toBeNull());
+        localStorage.setItem(`keytten:secret-key-${user.pubkey}`, encrypted);
+        tell();
         await find("[data-export]");
 
         expect(kept).toEqual([true, false, true]);
