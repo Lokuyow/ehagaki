@@ -62,8 +62,8 @@ export const ja = {
     /** How the secret key of an account is saved, after `nsecTitle`. */
     keyPasskey: "パスキーで保護",
     keyEncrypted: "パスワードで暗号化",
-    keyPlain: "暗号化していません",
-    keyNotSaved: "保存していません",
+    keyPlain: "暗号化なし",
+    keyNotSaved: "保存なし",
 
     nostrConnectWay: "QR コードでつなぐ",
     nostrConnectQr: "署名アプリとつなぐための QR コード",

@@ -8,8 +8,8 @@ describe("accountKind", () => {
     it.each<[SavedKeyMode, string]>([
         ["passkey", "秘密鍵 · パスキーで保護"],
         ["encrypted", "秘密鍵 · パスワードで暗号化"],
-        ["plain", "秘密鍵 · 暗号化していません"],
-        ["none", "秘密鍵 · 保存していません"],
+        ["plain", "秘密鍵 · 暗号化なし"],
+        ["none", "秘密鍵 · 保存なし"],
         // Nothing is claimed about what could not be read.
         ["unavailable", "秘密鍵"],
     ])("says how a secret key is saved: %s", (mode, text) => {
