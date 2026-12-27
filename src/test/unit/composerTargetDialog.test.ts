@@ -954,8 +954,10 @@ describe("ComposerTargetDialog", () => {
         }
 
         const menuButton = () => screen.getByRole("button", { name: "宛先指定メニューを開く" });
-        const copyItem = () => screen.queryByRole("menuitem", { name: "リンクをコピー" });
-        const shareItem = () => screen.queryByRole("menuitem", { name: "リンクを共有" });
+        // jsdom has no layout, so bits-ui hides a positioned menu as if its button were gone.
+        const menu = () => screen.queryByRole("menu", { hidden: true });
+        const copyItem = () => screen.queryByRole("menuitem", { name: "リンクをコピー", hidden: true });
+        const shareItem = () => screen.queryByRole("menuitem", { name: "リンクを共有", hidden: true });
 
         async function openTargetMenu() {
             await fireEvent.click(menuButton());
@@ -973,7 +975,7 @@ describe("ComposerTargetDialog", () => {
             await vi.advanceTimersByTimeAsync(100);
 
             expect(writeText).toHaveBeenCalledWith(targetUrl);
-            expect(screen.queryByRole("menu")).toBeNull();
+            expect(menu()).toBeNull();
             expect(screen.getByText("コピーしました")).toBeTruthy();
 
             await vi.advanceTimersByTimeAsync(1800);
@@ -1065,15 +1067,15 @@ describe("ComposerTargetDialog", () => {
         it("メニューを閉じるとボタンへフォーカスが戻り、ほかへ移したフォーカスは奪わない", async () => {
             await renderWithInput(nevent);
             await openTargetMenu();
-            await fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+            await fireEvent.keyDown(menu()!, { key: "Escape" });
             await vi.advanceTimersByTimeAsync(100);
-            expect(screen.queryByRole("menu")).toBeNull();
+            expect(menu()).toBeNull();
             expect(document.activeElement).toBe(menuButton());
 
             await openTargetMenu();
             const input = screen.getByLabelText("Nostrイベント");
             input.focus();
-            await fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+            await fireEvent.keyDown(menu()!, { key: "Escape" });
             await vi.advanceTimersByTimeAsync(100);
             expect(document.activeElement).toBe(input);
         });
