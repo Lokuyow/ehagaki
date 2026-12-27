@@ -10,7 +10,8 @@
     document.documentElement.lang = /^ja\b/i.test(new URLSearchParams(location.search).get("lang") ?? navigator.language) ? "ja" : "en";
   </script>
   <link rel="stylesheet" href="./src/style.css">
-  <script>window.nostr = { getPublicKey: async () => "ec42c765418b3db9c85abff3a88f4a3bbe57535eebbdc54522041fa5328c0600", signEvent: async () => { throw new Error("read only"); } };</script>
+  <script>if (location.search.includes("slow")) window.WebSocket = class { send() {} close() {} };
+window.nostr = { getPublicKey: async () => "ec42c765418b3db9c85abff3a88f4a3bbe57535eebbdc54522041fa5328c0600", signEvent: async () => { throw new Error("read only"); } };</script>
 </head>
 <body>
   <!-- Every text is here in both languages; style.css hides the one that is not the page's. -->
