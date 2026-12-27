@@ -111,6 +111,11 @@ header {
   justify-content: space-between;
 }
 
+/* Nothing to press before a login. */
+.buttons:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
 .links {
   align-items: center;
   gap: 4px 20px;
@@ -126,7 +131,8 @@ header {
   }
 }
 
-.top h1 {
+.top h1,
+#open {
   flex: none;
 }
 
@@ -411,9 +417,14 @@ input {
   bottom: 76px;
 }
 
-/* A button at the top would lie on the title. */
-:root[data-button^="top"] body {
+/* It would lie on the title. */
+:root[data-button="top-left"] body {
   padding-top: 76px;
+}
+
+/* It takes the place of the login button, but shows beside it while a key is locked. */
+:root[data-button="top-right"][data-locked] .top {
+  padding-inline-end: 52px;
 }
 
 #bar button {

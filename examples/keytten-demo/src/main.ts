@@ -148,9 +148,11 @@ function render(): void {
     renderCode();
     renderBar();
     element("asks").hidden = !asksRelays();
+    page.toggleAttribute("data-locked", locked);
     const account = element("account");
     if (checking) {
-        account.hidden = true;
+        // Not the way in before it is known whether anyone is logged in.
+        account.hidden = element("open").hidden = true;
         status.textContent = text().checking;
         return;
     }
@@ -356,6 +358,7 @@ accountPicture.addEventListener("error", () => { accountPicture.hidden = true; }
 fillForm();
 start().catch((error: unknown) => {
     checking = false;
+    element("open").hidden = false;
     status.textContent = "";
     result.textContent = reason(error);
 });

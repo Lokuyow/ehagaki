@@ -78,6 +78,9 @@ describe("keytten demo", () => {
         await vi.waitFor(() => expect(document.body.dataset.ready).toBe("signed-out"));
         expect(getProfile).not.toHaveBeenCalled();
         expect(byId("account").hidden).toBe(true);
+        expect(byId("open").hidden).toBe(false);
+        // Both in one place.
+        expect(byId("open").parentElement).toBe(byId("account").parentElement);
 
         byId("open").click();
         (await find("[data-method=nip07]:not(:disabled)")).click();
@@ -86,6 +89,7 @@ describe("keytten demo", () => {
         const picture = byId("account-picture") as HTMLImageElement;
         await vi.waitFor(() => expect(byId("account").classList).toContain("loading"));
         expect(byId("account").hidden).toBe(false);
+        expect(byId("open").hidden).toBe(true);
         expect(byId("account").getAttribute("aria-label")).toBe("アカウント");
         expect(picture.hidden).toBe(true);
         answer({ name: "  Kitten ", picture: "https://picture.keytten.test/kitten.png" });
