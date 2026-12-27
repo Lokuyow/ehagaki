@@ -60,7 +60,6 @@
 <form class="form" novalidate autocomplete="off" onsubmit={submit}>
     <!-- Where the focus starts: it is read out, and a second Enter publishes nothing. -->
     <p tabindex="-1" data-publish-notice {@attach focusFirst}>{messages.publishNotice}</p>
-    <p class="public">{messages.publishPublic}</p>
     <label class="field">
         <span>{messages.accountName}</span>
         <!-- No `maxlength`: it would cut a pasted key short before it can be told from a name. A key goes at once, before it is painted. -->
@@ -89,12 +88,5 @@
 <style>
     p:focus {
         outline: none;
-    }
-
-    .public {
-        padding: 8px 12px;
-        font-size: 0.875rem;
-        background: var(--surface-raised);
-        border-inline-start: 3px solid var(--accent);
     }
 </style>

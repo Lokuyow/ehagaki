@@ -59,7 +59,7 @@
             ? [{ mode: "passkey" as const, label: messages.storagePasskey, hint: messages.storagePasskeyHint }]
             : []),
         isEncrypted
-            ? { mode: "encrypted" as const, label: messages.storageNcryptsec, hint: messages.storageNcryptsecHint }
+            ? { mode: "encrypted" as const, label: messages.storageNcryptsec, hint: "" }
             : { mode: "encrypted" as const, label: messages.storageEncrypted, hint: messages.storageEncryptedHint },
         { mode: "none" as const, label: messages.storageNone, hint: messages.storageNoneHint },
         // Not for a key that the user keeps encrypted.
@@ -182,7 +182,7 @@
                 />
                 <span>
                     {choice.label}
-                    {#if storage === choice.mode}
+                    {#if storage === choice.mode && choice.hint}
                         <small>{choice.hint}</small>
                     {/if}
                 </span>

@@ -45,7 +45,6 @@
 </script>
 
 <form class="form" novalidate autocomplete="off" onsubmit={submit}>
-    <p>{messages.npubNotice}</p>
     <label class="field">
         <span>{messages.npubLabel}</span>
         <input

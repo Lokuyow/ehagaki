@@ -399,8 +399,9 @@ vi.mock('../../lib/hooks/useBalloonMessage.svelte', () => ({
     })),
 }));
 
-vi.mock('nip07-awaiter', () => ({
-    waitNostr: vi.fn().mockResolvedValue(undefined),
+vi.mock('../../../packages/keytten-core/src/nip07Extension', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../../../packages/keytten-core/src/nip07Extension')>(),
+    waitForNip07Extension: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../../lib/draftManager', () => ({

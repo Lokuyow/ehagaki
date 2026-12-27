@@ -5,21 +5,24 @@
     import { npubEncode } from "nostr-tools/nip19";
     import type { LoginAccount, LoginSession } from "keytten-core/loginSession";
     import type { KeyttenMethod } from "../createKeytten";
-    import type { KeyttenLocale, Messages } from "../i18n";
+    import { accountKind, type KeyttenLocale, type Messages } from "../i18n";
     import type { KeyExport } from "../keyExport";
     import type { KeyttenProfile } from "../profile";
+    import type { SavedKeyMode } from "../savedKeyMode";
     import AccountList from "./AccountList.svelte";
     import { copyText } from "./copyText";
     import DialogShell from "./DialogShell.svelte";
-    import type { LockedAccount } from "./dialogTypes";
+    import type { LockedAccount, ReturnReason } from "./dialogTypes";
     import ExportKey from "./ExportKey.svelte";
     import { focusFirst } from "./focusFirst";
     import Icon from "./Icon.svelte";
     import Picture from "./Picture.svelte";
     import RemovalConfirm from "./RemovalConfirm.svelte";
     import { shortNpub } from "./shortNpub";
+    import Skeleton from "./Skeleton.svelte";
     import UnlockForm from "./UnlockForm.svelte";
     import Version from "./Version.svelte";
+    import { waitForLookup } from "./waitForLookup";
 
     interface Props {
         messages: Messages;
@@ -30,18 +33,24 @@
         method: KeyttenMethod;
         /** Who is signed in. When that changes, the screen goes away. */
         pubkey: string;
+        /** What was found before, to show unless `profile` finds something. */
+        known: KeyttenProfile;
         profile: Promise<KeyttenProfile>;
         loadProfile: (pubkey: string) => Promise<KeyttenProfile>;
-        /** Writes the account's secret key out. Null for an account without one. */
+        /** How this device keeps an account's secret key now. */
+        savedKeyMode: (pubkey: string) => SavedKeyMode;
+        /** Writes the account's saved secret key out. Null for an account without a secret key. */
         keyExport: KeyExport | null;
+        /** Set when a login with another account led back here. */
+        returned: ReturnReason | null;
         onRemove: (pubkey: string) => void;
         onUseAnotherAccount: () => void;
         onClose: () => void;
     }
 
     let {
-        messages, locale, core, multipleAccounts, method, pubkey, profile, loadProfile,
-        keyExport, onRemove, onUseAnotherAccount, onClose,
+        messages, locale, core, multipleAccounts, method, pubkey, known, profile, loadProfile, savedKeyMode,
+        keyExport, returned, onRemove, onUseAnotherAccount, onClose,
     }: Props = $props();
 
     let accounts = $state.raw<readonly LoginAccount[]>([]);
@@ -53,8 +62,12 @@
     let exporting = $state(false);
     /** The button that gets the focus when the account is shown again. */
     let focused = $state<string | null>(null);
-    /** Nothing until the first answer, which later ones may replace. */
-    let shown = $state.raw<KeyttenProfile>({});
+    /** What is known until the first answer, which later ones may replace. */
+    let shown = $state.raw<KeyttenProfile>(readKnown());
+    /** The account is being looked up, for as long as that is worth showing. */
+    let looking = $state(true);
+    let loading = $derived(looking && !shown.name && !shown.picture);
+    let kind = $state(readKind());
     let copied = $state(false);
     let copyFailed = $state(false);
     let npub = $derived(npubEncode(pubkey));
@@ -70,9 +83,22 @@
         // It was logged out elsewhere, so there is nothing to unlock.
         if (locked && !next.some((account) => account.pubkey === locked?.pubkey)) giveUpSwitch();
     }));
-    onMount(() => { void profile.then((found) => showProfile(pubkey, found)); });
+    // Not before the dialog is open, which moves the focus itself.
+    onMount(() => { if (returned) focused = "switch"; });
+    onMount(() => {
+        void profile.then((found) => { if (found.name || found.picture) showProfile(pubkey, found); });
+        return waitForLookup(profile, () => { looking = false; });
+    });
     // Closed while a key waited: the switch is given up.
     onDestroy(() => { if (locked && core.session.value.pubkey === pubkey) core.cancelLogin(); });
+
+    function readKind(): string {
+        return accountKind(messages, method, () => savedKeyMode(pubkey));
+    }
+
+    function readKnown(): KeyttenProfile {
+        return known;
+    }
 
     export function showProfile(of: string, found: KeyttenProfile): void {
         if (of === pubkey) shown = found;
@@ -108,24 +134,42 @@
         locked = null;
     }
 
+    /**
+     * Only a saved key can be exported. Read each time the account is shown:
+     * another tab may have removed it. A storage that cannot be read just now
+     * still offers it, and the export says what went wrong.
+     */
+    function canExport(): boolean {
+        return keyExport !== null && keyExport.mode !== "none";
+    }
+
     function leaveExport(): void {
-        focused = "export";
+        focused = canExport() ? "export" : "switch";
         exporting = false;
     }
 </script>
 
+<!-- Another tab may save the key in another way. -->
+<svelte:window onstorage={() => { kind = readKind(); }} />
+
 {#snippet account({ name, picture }: KeyttenProfile)}
     <div class="account">
         <span class="picture">
-            <Picture {picture} />
+            {#if loading}
+                <Skeleton />
+            {:else}
+                <Picture {picture} />
+            {/if}
         </span>
         <div class="names">
-            {#if name}
+            {#if loading}
+                <p class="name bar"><Skeleton /></p>
+            {:else if name}
                 <!-- Someone else's text: its direction must not turn the rest around. -->
                 <p class="name"><bdi>{name}</bdi></p>
             {/if}
-            <p class={name ? "soft" : "name"} title={npub}>{shortNpub(npub)}</p>
-            <p class="soft">{messages[`${method}Title`]}</p>
+            <p class={name || loading ? "soft" : "name"} title={npub}>{shortNpub(npub)}</p>
+            <p class="soft kind">{kind}</p>
         </div>
     </div>
 {/snippet}
@@ -153,9 +197,6 @@
         <ExportKey {messages} {pubkey} {keyExport} onDone={leaveExport} />
     {:else}
         {@render account(shown)}
-        {#if method === "npub"}
-            <p class="soft">{messages.viewOnly}</p>
-        {/if}
         {#if endsWhenLeft}
             <p class="soft">{messages.unsavedKeyNotice}</p>
         {/if}
@@ -172,7 +213,7 @@
                     <span role="status">{copied ? messages.copied : messages.copyNpub}</span>
                 </button>
             </li>
-            {#if keyExport}
+            {#if canExport()}
                 <li>
                     <button type="button" data-export onclick={() => { exporting = true; }} {@attach focused === "export" && focusFirst}>
                         <Icon name="export" />
@@ -194,6 +235,7 @@
                 {messages}
                 label={messages.otherAccounts}
                 accounts={others}
+                {savedKeyMode}
                 {loadProfile}
                 {focused}
                 onLocked={(waiting) => { locked = waiting; }}
@@ -209,6 +251,9 @@
                 </button>
             </li>
         </ul>
+        {#if returned === "failed"}
+            <p class="error" role="alert">{messages.errorUnknown}</p>
+        {/if}
         <Version />
     {/if}
 </DialogShell>
@@ -218,6 +263,8 @@
         display: flex;
         align-items: center;
         gap: 12px;
+        /* The three lines with a name, so that nothing below moves when it comes or does not. */
+        min-height: 4.125rem;
     }
 
     .picture {
@@ -233,6 +280,7 @@
     }
 
     .names {
+        flex: 1;
         min-width: 0;
     }
 
@@ -242,6 +290,11 @@
         white-space: nowrap;
     }
 
+    /* Wrapped where it is too long, rather than cut short. */
+    .names .kind {
+        white-space: normal;
+    }
+
     h2 {
         margin: 0 0 -8px;
         font-size: 0.875rem;
@@ -249,6 +302,16 @@
 
     .name {
         font-weight: 600;
+    }
+
+    /* As high as the line of the name, with a lower shape in it. */
+    .bar {
+        box-sizing: border-box;
+        display: grid;
+        width: min(10em, 100%);
+        height: 1.5em;
+        padding-block: 0.3em;
+        border-radius: var(--radius);
     }
 
     .soft {

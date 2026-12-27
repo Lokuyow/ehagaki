@@ -12,17 +12,23 @@ import type { PasskeyUnlock } from "keytten-core/passkeyUnlock";
 import { readSavedSecretKey, type SavedSecretKey } from "keytten-core/passkeyUnlockStorage";
 import type { LoginStorageKeys } from "keytten-core/storageKeys";
 
+/** Only what is saved is written out here, so the key is never typed. */
+type SavedKeyProof = Omit<NcryptsecExportProof, "nsec">;
+
 /**
- * Writes out the key of the account that is signed in. Only the account screen
+ * Writes out the saved key of the account that is signed in. Only the account screen
  * gets one: nothing that the page is given leads here.
  */
 export interface KeyExport {
-    /** How this device keeps the key now, which says what the user has to enter. */
+    /**
+     * How this device keeps the key now, which says what the user has to enter.
+     * With "none" there is nothing to write out: the user would have to type the key first.
+     */
     readonly mode: SavedSecretKey["mode"];
     /** As an ncryptsec. `cancelled` when the account is no longer signed in, also below. */
-    run(proof: NcryptsecExportProof): Promise<NcryptsecExportResult>;
-    /** As the nsec itself. Not for a key that is not saved: the user would have to type it first. */
-    runNsec(proof: Pick<NcryptsecExportProof, "currentPassword">): Promise<NsecExportResult>;
+    run(proof: SavedKeyProof): Promise<NcryptsecExportResult>;
+    /** As the nsec itself. */
+    runNsec(proof: Pick<SavedKeyProof, "currentPassword">): Promise<NsecExportResult>;
 }
 
 export interface KeyExportOptions {
@@ -51,7 +57,12 @@ export function createKeyExport(options: KeyExportOptions): KeyExport {
     }
     return {
         get mode() { return read().mode; },
-        run: (proof) => whileSignedIn(() => exportNcryptsec(source(), proof)),
+        run: (proof) => whileSignedIn(async () => {
+            const from = source();
+            return from.saved.mode === "none"
+                ? { ok: false as const, error: "nsec_not_saved" }
+                : exportNcryptsec(from, proof);
+        }),
         runNsec: (proof) => whileSignedIn(() => exportNsec(source(), proof)),
     };
 }

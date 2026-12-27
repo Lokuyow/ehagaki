@@ -51,8 +51,8 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `passkeyUnlockStorage` | アカウントのパスキーの記録の読み書きと削除。書いたあと、消したあとに読み直して確かめ、消したときはパスキーの管理側に `forget` で知らせる。保存した鍵とパスキーの記録から、鍵の保存のしかた（平文、暗号化、パスキーだけ、保存しない）を決める `readSecretKeyStorageMode` と、解除に使う値も返す `readSavedSecretKey` |
 | `keyStorage` | 秘密鍵の保存と読み出し `KeyStorage`。保存先の Storage と、メモリ上の鍵の置き場を渡す。ncryptsec は `saveEncryptedToStorage` で保存する（メモリ上の鍵は変えない） |
 | `storageKeys` | 秘密鍵、パスキーの記録、NIP-46 のセッションを保存する `localStorage` のキーを、使う側が決めた接頭辞から作る `createLoginStorageKeys` |
-| `nip07Types` | NIP-07 の型（`Nip07Extension`、`Nip07Host`、`Nip07AuthResult`、`Nip07AuthError`）。`nip07-awaiter` を読まないので、型だけが要るモジュールはこちらを使う |
-| `nip07AuthService` | NIP-07（ブラウザ拡張機能）の `Nip07AuthService`。拡張機能の注入を `nip07-awaiter` で待ち、公開鍵（64 文字の 16 進数だけ）の読み取りと署名をする。`authenticate` の結果は成功（`pubkeyHex`、`pubkeyData`）と失敗（`error`）で形が違う。`getPublicKey` も同じ確認をした公開鍵を返す（呼ぶたびに拡張機能に聞くので確認の画面が出ることがあり、答えがなければ既定で 60 秒で投げる）ので、`providers.nip07` に渡すと署名者の公開鍵をセッションの公開鍵と比べられる（拡張機能そのもの、`window.nostr` を渡してもよい）。拡張機能を探す場所（ページでは `window`）を `Nip07Host` として渡す。`nostr` を宣言していない `window` も渡せ、拡張機能そのものを渡すと型の誤りになる |
+| `nip07Types` | NIP-07 の型（`Nip07Extension`、`Nip07Host`、`Nip07AuthResult`、`Nip07AuthError`）。型だけが要るモジュールはこちらを使う |
+| `nip07AuthService` | NIP-07（ブラウザ拡張機能）の `Nip07AuthService`。ページより後に注入される拡張機能も待ち、公開鍵（64 文字の 16 進数だけ）の読み取りと署名をする。`authenticate` の結果は成功（`pubkeyHex`、`pubkeyData`）と失敗（`error`）で形が違う。`getPublicKey` も同じ確認をした公開鍵を返す（呼ぶたびに拡張機能に聞くので確認の画面が出ることがあり、答えがなければ既定で 60 秒で投げる）ので、`providers.nip07` に渡すと署名者の公開鍵をセッションの公開鍵と比べられる（拡張機能そのもの、`window.nostr` を渡してもよい）。拡張機能を探す場所（ページでは `window`）を `Nip07Host` として渡す。`nostr` を宣言していない `window` も渡せ、拡張機能そのものを渡すと型の誤りになる |
 | `nosskey/nosskeyService` | Nosskey（nosskey.app のパスキー署名）の `createNosskeyService`。承認の iframe（`nosskey-iframe`。最初の要求のときに読み込む）を開き、公開鍵の読み取りと署名を1件ずつ順に頼む。承認の取り消し（`dismissApproval`）、署名結果の検証、エラーの分類をする。画面はもたず、表示の状態は `onStateChange` などのコールバックで知らせる |
 | `nosskey/nosskeyErrors` | Nosskey のエラー `NosskeyError` とエラーコード。`message` は `nosskey.<コード>` で、画面側の翻訳のキーに使える |
 | `relayUrl` | 外部の入力のリレー URL の検証と正規化、サービス終了した relay の一覧 |
@@ -117,7 +117,7 @@ const login = createLoginSession({
 | `nostrAuthService`、`nip42` | `NostrAuthContext`：今のセッション（`authState`）と `signerProviders`。`NostrAuthService` には操作ごとに `signal` と `expectedPubkey`、`createNip42Authenticator` には `waitForDemand` とログの出力先（`logger`）も渡せる | `src/lib/appNostrAuth.ts` |
 | `sessionSecretKey` | `SessionSecretKeySource`：メモリ上の nsec と、保存した nsec の読み出し | `src/lib/appNostrAuth.ts`、投稿系のサービス（`keyManager` を渡す） |
 | `keyStorage` | `new KeyStorage(storage, storageKeys, logger, secretKeyStore)`：保存先の `Storage`、保存のキー（`createLoginStorageKeys`。必須）、ログの出力先、メモリ上の鍵の置き場 | `src/lib/keyManager.svelte.ts`（保存のキーは `src/lib/appLoginStorageKeys.ts`） |
-| `nip07AuthService` | `new Nip07AuthService(host, logger, waitNostrFn)`：拡張機能を探す場所（`Nip07Host`。省略すると `globalThis`）、ログの出力先、注入を待つ処理。`host` を見るのは構築したときの確認だけで、`waitForExtension` は既定では `nip07-awaiter` でブラウザの `window.nostr` を待つ。別の場所を待つときは `waitNostrFn` を渡す。待って見つかったものも、`getPublicKey` と `signEvent` があるかを確かめる | `src/lib/authServiceRuntime.ts`（`window` を渡す） |
+| `nip07AuthService` | `new Nip07AuthService(host, logger, waitNostrFn)`：拡張機能を探す場所（`Nip07Host`。省略すると `globalThis`）、ログの出力先、注入を待つ処理。`waitForExtension` は、`host` に現れるまで間隔を空けて見に行く（`host` には何も書かない）。待ち方を変えるときは `waitNostrFn` を渡す。待って見つかったものも、`getPublicKey` と `signEvent` があるかを確かめる | `src/lib/authServiceRuntime.ts`（`window` を渡す） |
 | `nosskey/nosskeyService` | `createNosskeyService(options)`：使えるかの判定（`isAvailable`。省略すると常に使える。既定のクライアントが iframe を作るときにだけ確かめるので、`createClient` を渡すならそちらで確かめる）、WebAuthn の環境（`environment`：安全なコンテキストか、`PublicKeyCredential`、`navigator.credentials`）、承認ページの URL（`iframeUrl`。省略すると `NOSSKEY_IFRAME_URL`。iframe はページのパスキーを使えるので、信頼できる Nosskey のオリジン（`https:`、開発中は localhost）だけを渡し、ユーザーが入力した URL は渡さない。既定のクライアントを使うとき、`https:` でないもの（`localhost`、`*.localhost`、`127.0.0.0/8`、`::1`、`::ffff:127.0.0.0/8` の `http:` を除く）と、ユーザー名やパスワードを含むものは `TypeError` で拒む）、表示とお知らせと状態の変化を受け取るコールバック（`onVisibilityChange`、`onNoticeChange`、`onStateChange`）、iframe のテーマ（`theme`。`"neutral-light"` か `"neutral-dark"`、または iframe を開くたびに呼ぶ関数。省略すると `"neutral-light"`）、ログの出力先（`logger`）。iframe を置く要素は `attach(element)` で渡す | `src/lib/appNosskeyService.svelte.ts`（テーマは `<html>` に `dark` クラスがあるかを関数で渡す。承認画面は `src/components/NosskeyApprovalLayer.svelte`） |
 | `passkeyUnlock` | `createPasskeyUnlock(env)` の `PasskeyUnlockEnvironment`：`navigator.credentials`、`crypto`、`PublicKeyCredential`、安全なコンテキストか、`rpId`（ページのホスト名）と `rpName`、鍵の導出に使う HKDF の `info`（`hkdfInfo`。必須。クライアントごとに決めて変えない） | `src/lib/appAuthService.ts`（`hkdfInfo` は `src/lib/appKeyProtectionNames.ts`） |
 | `nip49` | 暗号化と復号の `Nip49Codec`。`createInlineNip49Codec` は呼び出し元のスレッドで scrypt を動かす。Worker で動かす実装は使う側が用意する | `src/lib/appNip49Codec.ts`（Worker は `src/lib/nip49Worker.ts`） |
@@ -137,13 +137,12 @@ eHagaki は今までと同じ値を渡しています。保存のキーの接頭
 
 ## 依存
 
-`nostr-tools`、`rx-nostr`、`nip07-awaiter`、`nosskey-iframe` を peerDependencies にしています。使う側の1つだけを使います。`nostr-tools` のほかは方式ごとの依存なので、`peerDependenciesMeta` で optional にしています。使わない方式の依存は入れなくてかまいません（npm 7 以降でも、optional の peer は自動では入りません）。
+`nostr-tools`、`rx-nostr`、`nosskey-iframe` を peerDependencies にしています。使う側の1つだけを使います。`nostr-tools` のほかは方式ごとの依存なので、`peerDependenciesMeta` で optional にしています。使わない方式の依存は入れなくてかまいません（npm 7 以降でも、optional の peer は自動では入りません）。
 
-- `nip07-awaiter`：`nip07AuthService` が拡張機能の注入を待つのに使う。NIP-07 を使うときだけ要る
 - `nosskey-iframe`：`nosskey/nosskeyService` が承認の iframe を開くのに使う（最初の要求のときに読み込む）。Nosskey を使うときだけ要る。版は `^0.2.1`（0.2 系）で、eHagaki 自身は `0.2.1` に固定している
 - `rx-nostr`：`nip42` の `Authenticator` の型だけに使う。`nip42` を使うときだけ要る
 
-どの peer をどのモジュールだけが読むかは、`packageBoundary.test.ts` で確かめています。型だけの import と `import()` もたどり、方式のモジュールどうしも、自分の方式のほかの optional の peer に届かないことを確かめます。そのため、`loginSession` などほかのモジュールは、使わない方式の依存がなくても型チェックまで通ります（NIP-07 の型は `nip07Types` に、`createLoginSession` が受け取る `Nip07Port` と `NosskeyPort` は形だけで書いています）。NIP-46 のリレーが自分の端末（loopback）かの判定は、以前は `ipaddr.js` を使っていましたが、今はパッケージの中で書いています（`loopbackHost.ts`。URL が返すホスト名については、`ipaddr.js` と同じ答えになることを `nip46LoopbackHost.test.ts` で比べています。そのため `ipaddr.js` は、このテストのためだけの devDependencies に残しています）。
+どの peer をどのモジュールだけが読むかは、`packageBoundary.test.ts` で確かめています。型だけの import と `import()` もたどり、方式のモジュールどうしも、自分の方式のほかの optional の peer に届かないことを確かめます。そのため、`loginSession` などほかのモジュールは、使わない方式の依存がなくても型チェックまで通ります（`createLoginSession` が受け取る `Nip07Port` と `NosskeyPort` は形だけで書いています）。NIP-46 のリレーが自分の端末（loopback）かの判定は、以前は `ipaddr.js` を使っていましたが、今はパッケージの中で書いています（`loopbackHost.ts`。URL が返すホスト名については、`ipaddr.js` と同じ答えになることを `nip46LoopbackHost.test.ts` で比べています。そのため `ipaddr.js` は、このテストのためだけの devDependencies に残しています）。
 
 ## 公開用のビルド
 

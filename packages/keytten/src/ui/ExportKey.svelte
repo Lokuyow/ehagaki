@@ -9,7 +9,7 @@
     import { afterPaint } from "./afterPaint";
     import { focusFirst } from "./focusFirst";
     import KeyText from "./KeyText.svelte";
-    import { CurrentPasswordGuard, isNsecInput, isPasswordInput, keepValue } from "./nsecInput";
+    import { CurrentPasswordGuard, isPasswordInput, keepValue } from "./nsecInput";
     import SecretBox from "./SecretBox.svelte";
 
     interface Props {
@@ -26,14 +26,12 @@
 
     /** How the key is saved, as far as the form knows. */
     let mode = $state(readMode());
-    let chosen = $state<Kind>("ncryptsec");
-    let nsec = $state("");
+    let chosen = $state<Kind>("nsec");
     let currentPassword = $state("");
     /** An encrypted key is written out as saved, unless it gets another password. */
     let withOtherPassword = $state(false);
     let password = $state("");
     let passwordConfirm = $state("");
-    let showSecret = $state(false);
     let showPassword = $state(false);
     let error = $state<string | null>(null);
     let busy = $state(false);
@@ -48,25 +46,10 @@
     });
 
     let npub = $derived(npubEncode(pubkey));
-    let needsNsec = $derived(mode === "none");
-    /** Not for a key that is not saved: the user would have to type it first. */
-    let offersNsec = $derived(mode !== "none" && mode !== "unavailable");
+    let offersNsec = $derived(mode !== "unavailable");
     let kind = $derived<Kind>(offersNsec ? chosen : "ncryptsec");
     let needsCurrent = $derived(mode === "encrypted");
     let needsNew = $derived(kind === "ncryptsec" && (!needsCurrent || withOtherPassword));
-    let hint = $derived((kind === "nsec" ? {
-        encrypted: messages.exportNsecHintEncrypted,
-        passkey: messages.exportNsecHintPasskey,
-        plain: messages.exportNsecHintPlain,
-        none: "",
-        unavailable: "",
-    } : {
-        encrypted: messages.exportHintEncrypted,
-        passkey: messages.exportHintPasskey,
-        none: messages.exportHintNone,
-        plain: messages.exportHintPlain,
-        unavailable: messages.exportHintPlain,
-    })[mode]);
 
     function readMode(): KeyExport["mode"] {
         return keyExport.mode;
@@ -79,14 +62,13 @@
     }
 
     function clear(): void {
-        nsec = currentPassword = password = passwordConfirm = "";
-        withOtherPassword = showSecret = showPassword = false;
+        currentPassword = password = passwordConfirm = "";
+        withOtherPassword = showPassword = false;
         guard.reset();
     }
 
     /** The first problem with what was typed, before anything is asked or encrypted. */
     function findProblem(): string | null {
-        if (needsNsec && !nsec.trim()) return "nsec_required";
         if (needsCurrent && !currentPassword) return "password_required";
         if (!needsNew) return null;
         if (!password.trim()) return "password_required";
@@ -94,7 +76,7 @@
         return password === passwordConfirm ? null : "password_mismatch";
     }
 
-    const keepNsec = (event: Event) => keepValue(event, nsec, isNsecInput);
+    // On `input` with `capture`, which puts the check ahead of `bind:value`.
     const keepPassword = (event: Event) => keepValue(event, password, isPasswordInput);
     const keepPasswordConfirm = (event: Event) => keepValue(event, passwordConfirm, isPasswordInput);
     const keepCurrent = (event: Event) => keepValue(event, currentPassword, isPasswordInput);
@@ -113,7 +95,7 @@
     async function submit(event: SubmitEvent): Promise<void> {
         event.preventDefault();
         if (busy) return;
-        // Saved in another way since, as in another tab: that needs something else from the user.
+        // Saved in another way since, or removed, as in another tab: that needs something else from the user.
         if (readMode() !== mode) {
             clear();
             error = null;
@@ -131,11 +113,14 @@
             const current = needsCurrent ? { currentPassword } : {};
             const result = kind === "nsec"
                 ? await keyExport.runNsec(current)
-                : await keyExport.run({ ...current, ...(needsNsec ? { nsec } : {}), ...(needsNew ? { password } : {}) });
+                : await keyExport.run({ ...current, ...(needsNew ? { password } : {}) });
             if (left) return;
             if (result.ok) {
                 clear();
                 exported = "nsec" in result ? { kind: "nsec", key: result.nsec } : { kind: "ncryptsec", key: result.ncryptsec };
+            } else if (result.error === "nsec_not_saved") {
+                clear();
+                mode = "none";
             } else if (result.error !== "cancelled") {
                 error = result.error;
             }
@@ -148,25 +133,28 @@
 </script>
 
 {#if exported}
-    <p>{messages.exportDone}</p>
+    <!-- Where the focus goes: it is read out, and an Enter that is held down does not show the key. -->
+    <p tabindex="-1" {@attach focusFirst}>{messages.exportDone}</p>
     {#if exported.kind === "nsec"}
-        <p class="danger">{messages.exportNsecWarning}</p>
         <div data-exported-key="nsec">
-            <KeyText {messages} value={exported.key} showLabel={messages.showNewKey} copyLabel={messages.copyNewKey} />
+            <KeyText {messages} value={exported.key} showLabel={messages.showNewKey} copyLabel={messages.copyNewKey} takesFocus={false} />
         </div>
     {:else}
         <div data-exported-key="ncryptsec">
-            <KeyText {messages} value={exported.key} showLabel={messages.showExported} copyLabel={messages.copyExported} />
+            <KeyText {messages} value={exported.key} showLabel={messages.showExported} copyLabel={messages.copyExported} takesFocus={false} />
         </div>
-        <p class="soft">{messages.exportWarning}</p>
     {/if}
     <button class="primary" type="button" data-export-done onclick={onDone}>{messages.exportClose}</button>
+{:else if mode === "none"}
+    <!-- The account screen offers no export then: it was removed since, as in another tab. -->
+    <p role="alert">{messages.exportNotSaved}</p>
+    <button class="primary" type="button" data-export-done onclick={onDone} {@attach focusFirst}>{messages.exportClose}</button>
 {:else}
     <form class="form" novalidate onsubmit={submit}>
         {#if offersNsec}
             <fieldset class="choices" disabled={busy}>
                 <legend>{messages.exportFormat}</legend>
-                {#each [["ncryptsec", messages.exportAsNcryptsec], ["nsec", messages.exportAsNsec]] as const as [value, label] (value)}
+                {#each [["nsec", messages.exportAsNsec], ["ncryptsec", messages.exportAsNcryptsec]] as const as [value, label] (value)}
                     <label class="choice">
                         <input
                             type="radio"
@@ -174,38 +162,12 @@
                             {value}
                             checked={chosen === value}
                             onchange={() => choose(value)}
-                            {@attach value === "ncryptsec" && focusFirst}
+                            {@attach value === "nsec" && focusFirst}
                         />
                         <span>{label}</span>
                     </label>
                 {/each}
             </fieldset>
-        {/if}
-        <p>{hint}</p>
-
-        {#if needsNsec}
-            <div class="field">
-                <label for="export-nsec">{messages.nsecTitle}</label>
-                <SecretBox label={messages.showSecret} shown={showSecret} onToggle={() => { showSecret = !showSecret; }}>
-                    <!-- `capture` puts the check ahead of `bind:value`. -->
-                    <input
-                        id="export-nsec"
-                        name="nsec"
-                        type={showSecret ? "text" : "password"}
-                        placeholder="nsec1…"
-                        bind:value={nsec}
-                        oninputcapture={keepNsec}
-                        onchange={keepNsec}
-                        autocomplete="off"
-                        autocapitalize="none"
-                        autocorrect="off"
-                        spellcheck="false"
-                        aria-describedby={error ? "error" : undefined}
-                        readonly={busy}
-                        {@attach focusFirst}
-                    />
-                </SecretBox>
-            </div>
         {/if}
 
         {#if needsCurrent || needsNew}
@@ -286,11 +248,6 @@
                 </SecretBox>
             </div>
         {/if}
-        {#if kind === "nsec"}
-            <p class="danger">{messages.exportNsecWarning}</p>
-        {:else}
-            <p class="soft">{messages.exportWarning}</p>
-        {/if}
 
         <p class="error" id="error" role="alert">{error ? exportErrorMessage(messages, error) : ""}</p>
 
@@ -301,16 +258,8 @@
 {/if}
 
 <style>
-    .soft {
-        color: var(--text-soft);
-        font-size: 0.875rem;
-    }
-
-    .danger {
-        padding: 8px 12px;
-        font-size: 0.875rem;
-        background: var(--surface-raised);
-        border-inline-start: 3px solid var(--danger);
+    p:focus {
+        outline: none;
     }
 
     .username {

@@ -26,7 +26,7 @@
   import type { AppPostNotificationPort } from "./lib/appNotificationPort";
   import { useRelayDeliveryFeedback } from "./lib/hooks/useRelayDeliveryFeedback.svelte";
   import RelayDeliveryToasts from "./components/RelayDeliveryToasts.svelte";
-  import { waitNostr } from "nip07-awaiter";
+  import { Nip07AuthService } from "keytten-core/nip07AuthService";
   import { AccountManager } from "./lib/accountManager";
   import { createFollowListSession } from "./lib/followListService.svelte";
   import { startOwnReplaceableSync } from "./lib/bootstrap/ownReplaceableSyncBootstrap";
@@ -2328,8 +2328,8 @@
     });
 
     if (!nip07ExtensionAvailable) {
-      waitNostr(3000).then((nostr) => {
-        if (nostr) nip07ExtensionAvailable = true;
+      new Nip07AuthService(window).waitForExtension(3000).then((found) => {
+        if (found) nip07ExtensionAvailable = true;
       });
     }
 

@@ -25,9 +25,10 @@ import { createKeyttenNosskey, isNosskeySupported } from "./nosskey";
 import { loadProfile, type GetKeyttenProfile, type KeyttenProfile } from "./profile";
 import { createRelayProfiles, DEFAULT_PROFILE_RELAYS, RECENT_MS } from "./relayProfiles";
 import { readRelays } from "./relays";
+import { createSavedKeyModes } from "./savedKeyMode";
 import { hasHexKey, hasSecretKey } from "./secretKeyText";
 import { createSignerApprovals } from "./signerApproval";
-import type { ButtonAccount, DialogHandle, LockedAccount } from "./ui/dialogTypes";
+import type { ButtonAccount, DialogHandle, LockedAccount, ReturnReason } from "./ui/dialogTypes";
 import type { AccountHandle } from "./ui/mountAccount";
 import type { AccountButtonHandle } from "./ui/mountAccountButton";
 import { installWindowNostr } from "./windowNostr";
@@ -203,6 +204,8 @@ const DEFAULT_METHODS: readonly KeyttenMethod[] = ["nip07", "nosskey", "nip46", 
 const METHODS: readonly KeyttenMethod[] = [...DEFAULT_METHODS, "npub"];
 /** How long to wait before the button's code is loaded again, after each failure in turn. */
 const BUTTON_RETRY_MS: readonly number[] = [2_000, 10_000, 60_000];
+/** How long the account screen waits for the login dialog to have more to show than that it waits. */
+const HAND_OVER_MS = 500;
 
 /** An `open` that has not ended yet. */
 interface OpenCall {
@@ -216,9 +219,11 @@ interface OpenCall {
 interface AccountCall {
     promise: Promise<void>;
     closed: boolean;
-    /** Takes the account screen away, while it is shown. */
-    hide: (() => void) | null;
+    /** Ends the account screen, while it is shown. It stays on the page when another screen is about to take its place. */
+    hide: ((isReplaced: boolean) => void) | null;
     screen: AccountHandle | null;
+    /** Why the login with another account led back to the account screen, if it did. */
+    returned: ReturnReason | null;
 }
 
 /** Creates the login for a page. Call it in the browser, once per page. */
@@ -328,6 +333,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             : { record: createStorageLoginSessionRecord(localStorage, names.session), forgetPreviousAccount: true }),
     });
 
+    const savedKeyMode = createSavedKeyModes(localStorage, names.storageKeys, logger);
+
     let destroyed = false;
     /** The saved key waiting for an unlock, until any login or logout. */
     let locked: LockedAccount | null = null;
@@ -337,6 +344,10 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     /** What a new account is publishing, also after its dialog was closed. */
     let publishing: { pubkey: string; abort: AbortController } | null = null;
     let account: AccountCall | null = null;
+    /** The screen before, until another one takes its place: without it, the page behind would flash up. */
+    let outgoing: DialogHandle | null = null;
+    /** What was found last about the account of the screen and the button, to show at once the next time. */
+    let known: { pubkey: string; profile: KeyttenProfile } | null = null;
     let button: AccountButtonHandle | null = null;
     let buttonRequested = false;
     let buttonFailures = 0;
@@ -399,6 +410,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         locked = null;
         // The account shown is no longer the session's, also after its own logout.
         if (account?.hide) closeAccount();
+        removeOutgoing();
+        if (known?.pubkey !== buttonAccount()?.pubkey) known = null;
         updateButton();
         relayProfiles?.update();
         const { isAuthenticated, pubkey } = core.session.value;
@@ -407,7 +420,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         if (publishing && !isSignedIn(publishing.pubkey)) publishing.abort.abort();
         if (opened?.created && !isSignedIn(opened.created)) close();
         // The button itself asks only when it shows someone else than before, so not after an unlock.
-        if (button && isAuthenticated) void relayProfiles?.load(pubkey);
+        if (button && isAuthenticated && relayProfiles) button.follow(pubkey, relayProfiles.load(pubkey));
         // A switch between two accounts changes who is current, not the list.
         notifyAccounts();
     });
@@ -435,12 +448,24 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         return openDialog(null);
     }
 
-    /** Shows the login dialog, or the unlock screen of the account to switch to. */
-    function openDialog(switching: LockedAccount | null): Promise<LoginResult> {
+    /** The next screen is there, or none comes. */
+    function removeOutgoing(): void {
+        const screen = outgoing;
+        outgoing = null;
+        screen?.destroy();
+    }
+
+    /**
+     * Shows the login dialog, or the unlock screen of the account to switch to.
+     * With `from`, which must be the current `account`, the user can go back to
+     * its screen; `from.returned` then says so.
+     */
+    function openDialog(switching: LockedAccount | null, from: AccountCall | null = null): Promise<LoginResult> {
         if (destroyed) return Promise.reject(new Error("keytten was destroyed"));
         if (opened) return opened.promise;
         // One dialog at a time.
-        closeAccount();
+        if (from) account = null;
+        else closeAccount(true);
 
         let handle: DialogHandle | null = null;
         let settle!: (result: LoginResult) => void;
@@ -449,6 +474,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             settle = resolve;
             fail = reject;
         });
+        const passkeySupported = passkeyUnlock.isSupported().catch(() => false);
         const current: OpenCall = {
             promise,
             created: null,
@@ -462,7 +488,14 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 // Closing the dialog gives up a login still running behind it,
                 // but not the restore, which others may be waiting for.
                 if (!result.ok && restored) core.cancelLogin();
-                handle?.destroy();
+                if (from?.returned) {
+                    account = from;
+                    // A dialog that could not be loaded leaves the account screen there.
+                    outgoing ??= handle;
+                } else {
+                    removeOutgoing();
+                    handle?.destroy();
+                }
                 settle(result);
                 if (isCreated) reportNewAccount(pubkey);
             },
@@ -477,9 +510,17 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             }
             return switching ?? locked;
         });
-        import("./ui/mountDialog").then(({ mountDialog }) => {
+        import("./ui/mountDialog").then(async ({ mountDialog }) => {
+            if (outgoing) {
+                await Promise.race([
+                    Promise.all([ready.catch(() => null), passkeySupported]),
+                    new Promise((resolve) => { setTimeout(resolve, HAND_OVER_MS); }),
+                ]);
+            }
             // Closed while the dialog's code was loading.
             if (opened !== current) return;
+            // In one go, so that the browser draws nothing in between.
+            removeOutgoing();
             handle = mountDialog(theme, {
                 methods,
                 messages,
@@ -489,11 +530,12 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 core,
                 multipleAccounts,
                 hasSavedKey,
+                savedKeyMode,
                 loadProfile: findProfile,
                 nip07,
                 nosskeySupported: isNosskeySupported(),
                 nostrConnectRelays,
-                isPasskeySupported: () => passkeyUnlock.isSupported(),
+                passkeySupported,
                 setKeyQuestion: (ask) => { keyQuestion = ask; },
                 onRemove: removeAccount,
                 onCreated(pubkey) { current.created = pubkey; },
@@ -501,11 +543,22 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                     if (!current.created) throw new Error("no account was made here");
                     await publishCreated(current.created, name);
                 },
+                onBackToAccount: from && (() => {
+                    from.returned = "back";
+                    current.finish({ ok: false, error: "cancelled" });
+                }),
                 onFinish: current.finish,
             });
         }).catch((error: unknown) => {
             if (opened !== current) return;
+            if (from) {
+                logger.error("the login dialog could not be shown", error);
+                from.returned = "failed";
+                current.finish({ ok: false, error: "cancelled" });
+                return;
+            }
             opened = null;
+            removeOutgoing();
             fail(error);
         });
         return promise;
@@ -557,6 +610,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             closed: false,
             hide: null,
             screen: null,
+            returned: null,
             promise: Promise.resolve().then(() => runAccount(current)).finally(() => {
                 if (account === current) account = null;
             }),
@@ -569,20 +623,33 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         // Also closed by a `destroy` right after the call: nothing may start any more.
         if (current.closed) return;
         await restore();
-        if (current.closed) return;
-        if (!opened && core.session.value.isAuthenticated && !await showAccount(current)) return;
-        await open();
+        while (!current.closed) {
+            if (opened || !core.session.value.isAuthenticated) {
+                await open();
+                return;
+            }
+            if (!await showAccount(current) || current.closed) return;
+            current.returned = null;
+            await openDialog(null, current);
+            if (!current.returned) return;
+        }
     }
 
     /** Shows the account that is signed in. True when the user wants to log in with another one. */
     async function showAccount(current: AccountCall): Promise<boolean> {
-        const { mountAccount, createKeyExport } = await import("./ui/mountAccount");
+        const { mountAccount, createKeyExport } = await import("./ui/mountAccount").catch((error: unknown) => {
+            removeOutgoing();
+            throw error;
+        });
         const session = core.session.value;
         if (current.closed || !session.isAuthenticated) return false;
         const profile = findProfile(session.pubkey, RECENT_MS);
-        // The page may know more by now than when the button asked.
-        void profile.then((found) => { button?.showProfile(session.pubkey, found); });
+        void profile.then((found) => {
+            // The page may know more by now than when the button asked.
+            button?.showProfile(session.pubkey, found);
+        });
         return new Promise((resolve) => {
+            removeOutgoing();
             const handle = mountAccount(theme, {
                 messages,
                 locale,
@@ -590,8 +657,10 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 multipleAccounts,
                 method: session.type as KeyttenMethod,
                 pubkey: session.pubkey,
+                known: known?.pubkey === session.pubkey ? known.profile : {},
                 profile,
                 loadProfile: findProfile,
+                savedKeyMode,
                 keyExport: session.type === "nsec"
                     ? createKeyExport({
                         pubkey: session.pubkey,
@@ -604,36 +673,47 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                     })
                     : null,
                 onRemove: removeAccount,
-                onUseAnotherAccount: () => finish(true),
-                onClose: closeAccount,
+                returned: current.returned,
+                onUseAnotherAccount: () => finish(true, true),
+                // Also while the login dialog, which is to take its place, still loads.
+                onClose: close,
             });
             current.screen = handle;
-            current.hide = () => finish(false);
+            current.hide = (isReplaced) => finish(false, isReplaced);
 
-            function finish(useAnotherAccount: boolean): void {
+            function finish(useAnotherAccount: boolean, isReplaced: boolean): void {
+                if (!current.hide) return;
                 current.hide = current.screen = null;
-                handle.destroy();
+                if (isReplaced) outgoing = handle;
+                else handle.destroy();
                 resolve(useAnotherAccount);
             }
         });
     }
 
     /** Forgets the call at once, so that the next `openAccount` shows the screen again. */
-    function closeAccount(): void {
+    function closeAccount(isReplaced = false): void {
         const current = account;
         if (!current) return;
         account = null;
         current.closed = true;
-        current.hide?.();
+        current.hide?.(isReplaced);
     }
 
-    function findProfile(pubkey: string, maxAge?: number): Promise<KeyttenProfile> {
-        if (getProfile) return loadProfile(getProfile, pubkey, logger);
-        return relayProfiles?.load(pubkey, maxAge) ?? Promise.resolve({});
+    async function findProfile(pubkey: string, maxAge?: number): Promise<KeyttenProfile> {
+        const found = await (getProfile ? loadProfile(getProfile, pubkey, logger) : relayProfiles?.load(pubkey, maxAge)) ?? {};
+        if (found.name || found.picture) remember(pubkey, found);
+        return found;
+    }
+
+    /** Not for the other accounts of a list, nor for one that has left in the meantime. */
+    function remember(pubkey: string, profile: KeyttenProfile): void {
+        if (buttonAccount()?.pubkey === pubkey) known = { pubkey, profile };
     }
 
     /** A relay had a newer profile than what is shown. */
     function showProfile(pubkey: string, found: KeyttenProfile): void {
+        remember(pubkey, found);
         button?.showProfile(pubkey, found);
         account?.screen?.showProfile(pubkey, found);
     }
@@ -726,6 +806,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     function close(): void {
         closeAccount();
         opened?.finish({ ok: false, error: "cancelled" });
+        removeOutgoing();
     }
 
     /** Whether a secret key is saved for the account that is signed in or locked. */

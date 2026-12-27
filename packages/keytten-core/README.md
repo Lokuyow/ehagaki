@@ -20,7 +20,6 @@ It needs `nostr-tools` 2.25.2 or newer; npm stops if your site has an older one.
 
 | Package | Needed for |
 | --- | --- |
-| `nip07-awaiter` | browser extensions (`nip07AuthService`) |
 | `nosskey-iframe` | Nosskey (`nosskey/nosskeyService`) |
 | `rx-nostr` | the types of the NIP-42 authenticator (`nip42`) |
 

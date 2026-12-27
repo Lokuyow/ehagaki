@@ -1,10 +1,10 @@
 /* Colors: this page's own, close to keytten's. The chosen --keytten-* ones apply here too, as on a site that sets them. */
 :root {
   --bg: #fff;
-  --panel: #f5f7f6;
-  --text: #26302c;
-  --soft: #5b6862;
-  --line: #ccd5d0;
+  --panel: #f7f7f7;
+  --text: #2d2d2d;
+  --soft: #656565;
+  --line: #d3d3d3;
   --accent: var(--keytten-accent, #1f7a55);
   --on-accent: var(--keytten-on-accent, #fff);
   --accent-text: var(--keytten-accent-text, #1f7a55);
@@ -13,11 +13,11 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #171b19;
-  --panel: #1f2522;
-  --text: #e8eeeb;
-  --soft: #a7b4ae;
-  --line: #46514c;
+  --bg: #1a1a1a;
+  --panel: #232323;
+  --text: #ededed;
+  --soft: #b1b1b1;
+  --line: #4f4f4f;
   --accent: var(--keytten-accent, #5cc998);
   --on-accent: var(--keytten-on-accent, #0e2219);
   --accent-text: var(--keytten-accent-text, #7ad9ae);
@@ -26,11 +26,11 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #171b19;
-    --panel: #1f2522;
-    --text: #e8eeeb;
-    --soft: #a7b4ae;
-    --line: #46514c;
+    --bg: #1a1a1a;
+    --panel: #232323;
+    --text: #ededed;
+    --soft: #b1b1b1;
+    --line: #4f4f4f;
     --accent: var(--keytten-accent, #5cc998);
     --on-accent: var(--keytten-on-accent, #0e2219);
     --accent-text: var(--keytten-accent-text, #7ad9ae);

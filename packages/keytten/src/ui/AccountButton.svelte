@@ -1,6 +1,7 @@
 <svelte:options css="injected" />
 
 <script lang="ts">
+    import { onDestroy } from "svelte";
     import { npubEncode } from "nostr-tools/nip19";
     import type { KeyttenButtonPosition } from "../accountButton";
     import type { KeyttenLocale, Messages } from "../i18n";
@@ -9,6 +10,8 @@
     import Icon from "./Icon.svelte";
     import Picture from "./Picture.svelte";
     import { shortNpub } from "./shortNpub";
+    import Skeleton from "./Skeleton.svelte";
+    import { waitForLookup } from "./waitForLookup";
 
     interface Props {
         messages: Messages;
@@ -25,7 +28,13 @@
 
     let account = $state.raw<ButtonAccount | null>(null);
     let profile = $state.raw<KeyttenProfile>({});
+    /** The account is being looked up, for as long as that is worth showing. */
+    let looking = $state(false);
+    let loading = $derived(looking && !account?.locked && !profile.name && !profile.picture);
     let name = $derived(account && (profile.name ?? shortNpub(npubEncode(account.pubkey))));
+
+    let stopWaiting = (): void => {};
+    onDestroy(() => stopWaiting());
 
     /** Shows the button for the account, or nothing. */
     export function show(next: ButtonAccount | null): void {
@@ -33,9 +42,18 @@
         account = next;
         if (!changed) return;
         profile = {};
-        if (next) {
-            void loadProfile(next.pubkey).then((found) => { showProfile(next.pubkey, found); });
-        }
+        stopWaiting();
+        looking = false;
+        if (next) follow(next.pubkey, loadProfile(next.pubkey));
+    }
+
+    /** Shows what the lookup finds, also when that comes late, and until then that it goes on. */
+    export function follow(pubkey: string, lookup: Promise<KeyttenProfile>): void {
+        if (account?.pubkey !== pubkey) return;
+        stopWaiting();
+        looking = true;
+        stopWaiting = waitForLookup(lookup, () => { looking = false; });
+        void lookup.then((found) => { showProfile(pubkey, found); });
     }
 
     /** Shows what was found about the account; nothing found leaves what is there. */
@@ -58,13 +76,17 @@
         <span class="picture">
             {#if account.locked}
                 <Icon name="key" />
+            {:else if loading}
+                <Skeleton />
             {:else}
                 <Picture picture={profile.picture} />
             {/if}
         </span>
         {#if showName}
             <!-- Someone else's text: its direction must not turn the rest around. -->
-            <bdi class="name">{name}</bdi>
+            <bdi class={["name", { loading }]}>
+                {#if loading}<span class="bar"><Skeleton /></span>{/if}{name}
+            </bdi>
         {/if}
     </button>
 {/if}
@@ -122,6 +144,19 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    /* The bar covers the npub, which keeps its room for when nothing is found. */
+    .loading {
+        position: relative;
+        color: transparent;
+    }
+
+    .bar {
+        position: absolute;
+        inset: 0.25em 0;
+        display: grid;
+        border-radius: var(--radius);
     }
 
     button[data-position] {
