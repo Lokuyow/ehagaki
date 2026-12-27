@@ -43,7 +43,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 バンドラーを使わないページでは、npm のパッケージに入っている `keytten.min.js` を読み込みます。オプションは `data-*` 属性で渡し、できたものは `window.keytten` に入ります。前回のログインは自動で戻します。
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/keytten@0.3.1/keytten.min.js"
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.4.0/keytten.min.js"
   data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();
@@ -55,7 +55,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 `data-account-button` を足すと、ログイン中に[隅のボタン](#隅にボタンを出す)も出ます。`data-account-button-target="#account"` なら、[ページの好きな場所](#ボタンを好きな場所に置く)に出ます。
 
 - 属性の名前は、下のオプションを `data-app-name`、`data-storage-prefix`、`data-window-nostr` のように書き換えたものです。関数の `getProfile` と `onAccountCreated`、それに `logger` は渡せません。
-- `methods`、`permissions`、`relays`、`profileRelays` は、カンマか空白で区切ります。`data-profile-relays="false"` で、[名前と画像](#名前と画像を出す)をリレーに聞かなくなります。`data-publish-new-account` は、リレーの一覧か、`"true"`、`"false"` です（[説明](#新しいアカウントの公開)）。`windowNostr` と `allowPlainStorage` は、属性だけか `"true"` で有効、`"false"` で無効です。ほかの値は間違いとしてエラーになり、keytten は動きません。`accountButton` は、属性だけか `"true"`、`"false"`、または `data-account-button="top-left"` のように場所を書きます。`accountButton` の `target` と `showName` は、`data-account-button-target="#account"` と `data-account-button-show-name` で渡します。どちらかを書けば、`data-account-button` は省けます。
+- `methods`、`permissions`、`relays`、`profileRelays` は、カンマか空白で区切ります。`data-profile-relays="false"` で、[名前と画像](#名前と画像を出す)をリレーに聞かなくなります。`data-publish-new-account` は、リレーの一覧か、`"true"`（属性だけでも同じ）、`"false"` です（[説明](#新しいアカウントの公開)）。この 2 つのリレーは、`wss://` から（この端末のリレーなら `ws://` から）書きます。ほかの書き方はエラーになります。`windowNostr` と `allowPlainStorage` は、属性だけか `"true"` で有効、`"false"` で無効です。ほかの値は間違いとしてエラーになり、keytten は動きません。`accountButton` は、属性だけか `"true"`、`"false"`、または `data-account-button="top-left"` のように場所を書きます。`accountButton` の `target` と `showName` は、`data-account-button-target="#account"` と `data-account-button-show-name` で渡します。どちらかを書けば、`data-account-button` は省けます。
 - アカウントを 1 つだけにするには `data-multiple-accounts="false"` と書きます。ほかに書けるのは `"true"` だけで、書かないときと同じです。
 - `data-app-name` を省くと、ページのタイトルを使います。
 - `window.keytten` や `window.nostr` を使うスクリプトより前に置きます。`async` と `type="module"` は付けません。
@@ -113,14 +113,14 @@ if (!result.ok && result.error === "identity_mismatch") {
 
 #### 新しいアカウントの公開
 
-作ったばかりのアカウントは、名前も、投稿を探す先のリレーも、どこにも出ていません。そこで、名前（kind 0）とリレーの一覧（kind 10002、NIP-65）を公開するか、画面で聞きます。だれでも見られることと、完全には消せないことも、公開の前に書いてあります。
+作ったばかりのアカウントは、名前も、投稿を探す先のリレーも、どこにも出ていません。そこで、名前（kind 0）とリレーの一覧（kind 10002、NIP-65）を公開するか、画面で聞きます。公開すると完全には消せないことも、公開の前に書いてあります。
 
 - **公開するのは、この画面で新しく作ったアカウントだけです。** 前からある鍵でのログイン（秘密鍵、拡張機能、署名アプリ、Nosskey、npub）や、解除、切り替えでは、公開しません。上書きになるためです。
 - 名前が空なら、リレーの一覧だけを公開します。「公開せずに始める」を押すか、画面を閉じると、何も公開しません。どちらでもログインはできています。
 - リレーは、下の候補からでたらめに 4 つ選びます。日本語のブラウザーでは、日本と世界から 2 つずつです。つながらないか、受け取りを断ったリレーは一覧に入れず、別の候補に替えます。
   - 世界：`nos.lol`、`relay.damus.io`、`relay.primal.net`、`nostr.mom`、`offchain.pub`
   - 日本：`yabu.me`、`relay.nostr.wirednet.jp`、`x.kojira.io`
-- 名前と一覧は、選んだリレーと、`profileRelays` のリレー（プロフィールを集めているところ）に送ります。`profileRelays: false` なら、選んだリレーだけに送ります。
+- 名前と一覧は、選んだリレーと、`profileRelays` のリレー（プロフィールを集めているところ）に送ります。`profileRelays: false` なら、選んだリレーだけに送ります。`getProfile` を渡していても同じです。
 - 1 つも受け取られなかったときは、画面で知らせ、もう一度試せます。送っている途中で画面を閉じても、続きは裏で送ります。ログアウトするとやめます。
 
 `publishNewAccount` で変えられます。
@@ -256,7 +256,7 @@ createKeytten({
 - 署名を確かめ、一番新しいものを使います。画像は `https:` だけです。画像の配信元にも、画像を読むときに IP アドレスが伝わります。
 - `relays`（リモートサイナー用）とは別の設定です。
 
-サイトがもうプロフィールを持っているなら、`getProfile` で渡せます。渡したときはそれだけを使い、keytten はリレーに聞きません。
+サイトがもうプロフィールを持っているなら、`getProfile` で渡せます。渡したときはそれだけを使い、keytten はリレーに聞きません。本人が[公開した新しいアカウント](#新しいアカウントの公開)は、`profileRelays` にも送ります。これも止めるなら `profileRelays: false` を渡してください。
 
 ```ts
 createKeytten({
@@ -298,7 +298,8 @@ createKeytten({
 - 0.3.0 からは、鍵をアカウントごとに保存します。同じアカウントに別の方法でログインすると、保存した鍵は消えるので、画面で先に確認します（`core` を直接呼んだログインでは確認しません）。`multipleAccounts: false` のときと 0.2.0 までは、別のアカウントでログインしたときも消えます。該当するときは、方式の一覧で先に知らせます。
 - アカウントの一覧に入るのは、方式と公開鍵だけです。リレーで見つけた名前と画像は、その隣に残します。同じオリジンのほかのスクリプトからは、どの公開鍵でログインしているかが読めます。
 - ログアウトすると、そのアカウントの保存した鍵も消えます。アカウントの画面とロック解除の画面では、消す前に確認します。`logout()` は確認しません。
-- 暗号化した nsec（ncryptsec）の入力には対応していません。
+- 0.4.0 からは、アカウントの画面から秘密鍵を書き出せます。パスワードで暗号化した形（ncryptsec、NIP-49）か、元の nsec を選びます。その前に、保存のしかたに合わせて、今のパスワードかパスキーで確かめます。暗号化せずに保存した鍵は、確かめずに書き出せます。保存していない鍵は書き出せず、ボタンも出ません。書き出したものは、「表示」を押すまで伏せてあります。サイトのコードから書き出す方法や、書き出したことの知らせはありません。
+- 0.4.0 からは、ncryptsec とそのパスワードでもログインできます。はじめに選ばれているのは、ncryptsec をそのまま保存する方法です。暗号化しない保存は選べません。開くのに要る計算が多すぎるもの（scrypt の `LOG_N` が 18 を超えるもの）は断ります。
 - nsec でログインしている間は、鍵がページのメモリにあります。同じページで動くほかのスクリプトから守るものではありません。
 
 ## リモートサイナーと Nosskey
@@ -369,7 +370,8 @@ CSP を使うページでは、次の指定が要ります。
 - iPhone の署名アプリ。
 - Web ページでの承認（`auth_url`）を求める、本物の署名アプリ。
 - iPhone での、アカウントの新規作成。
-- 新しいアカウントを、本物のリレーが受け取るか。
+- スマートフォンでの、秘密鍵の書き出しと ncryptsec でのログイン。
+- `getProfile` を渡さずに、本物のリレーから名前と画像を取ること。
 - iPhone で、入力中にキーボードで欄が隠れないか。
 - Bitwarden のほかのパスワードマネージャーの自動入力。Shadow DOM の中の入力欄に対応していないものがあります。
 

@@ -48,7 +48,7 @@ Create it once per page, in the browser. It cannot be created while rendering on
 A page without a bundler can load `keytten.min.js`, which contains everything. Options go in `data-*` attributes, and the result is `window.keytten`. The last login comes back by itself.
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/keytten@0.3.1/keytten.min.js"
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.4.0/keytten.min.js"
   data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();
@@ -58,7 +58,7 @@ A page without a bundler can load `keytten.min.js`, which contains everything. O
 Always name an exact version, since this script handles secret keys. You can also copy the file from the npm package to your own server.
 
 - Attribute names are the [options](#options) below in kebab case, such as `data-app-name`, `data-storage-prefix` and `data-window-nostr`. `getProfile`, `onAccountCreated` and `logger` cannot be given this way.
-- Separate the items of `methods`, `permissions`, `relays` and `profileRelays` with commas or spaces. `data-profile-relays="false"` stops asking relays for [names and pictures](#names-and-pictures). `windowNostr` and `allowPlainStorage` are on with the attribute alone or `"true"`, and off with `"false"`. Any other value is an error, and keytten does not start. `accountButton` takes the attribute alone, `"true"`, `"false"` or a place, as in `data-account-button="top-left"`.
+- Separate the items of `methods`, `permissions`, `relays` and `profileRelays` with commas or spaces. `data-profile-relays="false"` stops asking relays for [names and pictures](#names-and-pictures). `data-publish-new-account` takes relays, `"true"` (also the attribute alone) or `"false"` ([see below](#publishing-a-new-account)). In these two, each relay starts with `wss://`, or `ws://` on this device; anything else is an error. `windowNostr` and `allowPlainStorage` are on with the attribute alone or `"true"`, and off with `"false"`. Any other value is an error, and keytten does not start. `accountButton` takes the attribute alone, `"true"`, `"false"` or a place, as in `data-account-button="top-left"`.
 - `data-account-button-target="#account"` and `data-account-button-show-name` are the `target` and `showName` of `accountButton`, which put the button [anywhere in the page](#a-button-anywhere). With either of them, `data-account-button` can be left out.
 - For one account at a time, write `data-multiple-accounts="false"`. The only other value is `"true"`, which is the same as leaving it out.
 - Without `data-app-name`, the page's title is used.
@@ -119,14 +119,14 @@ From 0.3.0, the login dialog has "Create a new account" below the methods, when 
 
 #### Publishing a new account
 
-Nothing says yet what a new account is called, or on which relays to look for its posts. So the dialog asks whether to publish a name (kind 0) and a list of relays (kind 10002, NIP-65). It says beforehand that anyone can see them and that they cannot be removed completely.
+Nothing says yet what a new account is called, or on which relays to look for its posts. So the dialog asks whether to publish a name (kind 0) and a list of relays (kind 10002, NIP-65). It says beforehand that they cannot be removed completely.
 
 - **Only an account made in this dialog is published.** A login with a key from before (secret key, extension, signer app, Nosskey or npub), an unlock or a switch never publishes anything, since that would replace what the account has.
 - With an empty name, only the list of relays is published. "Start without publishing", or closing the dialog, publishes nothing. The user is logged in either way.
 - The account gets four relays at random from these, for a Japanese browser two of each kind. One that cannot be reached, or refuses the events, is left out of the list and another takes its place.
   - World: `nos.lol`, `relay.damus.io`, `relay.primal.net`, `nostr.mom`, `offchain.pub`
   - Japan: `yabu.me`, `relay.nostr.wirednet.jp`, `x.kojira.io`
-- The name and the list go to those relays and to the `profileRelays`, which collect profiles. With `profileRelays: false`, they go to the account's own relays only.
+- The name and the list go to those relays and to the `profileRelays`, which collect profiles. With `profileRelays: false`, they go to the account's own relays only. This is so with `getProfile` too.
 - When no relay takes them, the dialog says so and the user can try again. Closing the dialog while they are sent does not stop it; a logout does.
 
 `publishNewAccount` changes this:
@@ -262,7 +262,7 @@ createKeytten({
 - Signatures are checked, and the newest profile is used. Pictures must be `https:`. The host of a picture sees the user's IP address too, when it loads.
 - This is separate from `relays`, which are for remote signers.
 
-If your site already has the profiles, pass `getProfile`. keytten then uses only that and asks no relay.
+If your site already has the profiles, pass `getProfile`. keytten then uses only that and asks no relay. A [new account](#publishing-a-new-account) that the user publishes still goes to the `profileRelays`; `profileRelays: false` stops that too.
 
 ```ts
 createKeytten({
@@ -304,7 +304,8 @@ It is called for each account shown, each time a screen opens, and when the butt
 - From 0.3.0, a key is saved for each account. Logging in to the same account another way removes its saved key, so the dialog asks first (a login started through `core` does not ask). With `multipleAccounts: false`, and up to 0.2.0, logging in with another account removes the key too; the list of methods says so first.
 - The list of accounts holds only their methods and public keys. The names and pictures found on relays are saved beside it. Other scripts of the same origin can read from it which public keys are logged in.
 - Logging out removes the account's saved key too. The account and unlock screens ask before they remove it; `logout()` does not.
-- An encrypted key (ncryptsec) cannot be entered.
+- From 0.4.0, the account screen can export the key, encrypted with a password (ncryptsec, NIP-49) or as the nsec itself. The user first gives the current password or uses the passkey, as the key is saved. A key saved without encryption is exported without a check. One that is not saved cannot be exported, and has no button for it. What is exported stays hidden until the user presses the show button. Your site's code cannot start an export and is not told about one.
+- From 0.4.0, the user can also log in with an ncryptsec and its password. The first choice is to save it as it is, and saving it without encryption is not offered. One that takes too much computing to open (a scrypt `LOG_N` above 18) is refused.
 - During an nsec login the key is in the page's memory. It is not protected from other scripts in the same page.
 
 ## Remote signers and Nosskey
@@ -374,8 +375,9 @@ If your site also lists `keytten-core` as a direct dependency, npm stops when th
 
 - Signer apps on iPhone.
 - A real signer app that wants an approval on a web page (`auth_url`).
-- Whether the real relays take a new account.
+- Names and pictures read from the real relays by keytten itself, without `getProfile`.
 - Making a new account on iPhone.
+- Exporting a secret key and logging in with an ncryptsec on a phone.
 - Whether the keyboard covers the fields on iPhone.
 - Autofill from password managers other than Bitwarden. Some do not support fields inside a Shadow DOM.
 
