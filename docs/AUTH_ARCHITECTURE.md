@@ -165,7 +165,7 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 - **エラーの文言**：core は失敗をコードで返し、コードは方式の間で重なる（`storage`、`identity_mismatch`、`timeout`、`cancelled`）。そのため `i18n/index.ts` は方式ごとの対応表を持つ。リモートサイナーが返した文は `cause` にだけ入り、画面に出さない。
 - **画面に戻ったとき**：`visibilitychange` で表示に戻るたびに `core.renewConnection()` を呼ぶ。同じスマートフォンの署名アプリで承認している間に切れた接続をつなぎ直し、ログインと署名の返事を受け取る。eHagaki は 30 秒以上隠れていたときに `ensureConnection()` で接続を作り直して身元も確かめる。返事を待っている署名の接続は、そのときも `Nip46RelayPool` が自分でつなぎ直す。
 - **今ある方式**：NIP-07、Nosskey、NIP-46（nostrconnect と bunker）、nsec（パスキー、NIP-49、保存しない。平文は許したときだけ）。
-- **公開用のビルド**：`npm run build:keytten`（`packages/keytten/scripts/build.mjs`）が `dist/` に作る。バンドラー向けの ESM は Svelte と画面を含め、npm の依存は import のまま残す。`<script>` 向けの `keytten.min.js`（入口は `script.ts`）はすべてを 1 つに含めるので、含めた依存のライセンスを `THIRD_PARTY_LICENSES.md` に書き出す。型検査、出力先の扱い、`package.json` と README の書き出しは、`keytten-core` のビルドと共通（`scripts/packageBuild.mjs`）。公開は `keytten-core` が先。npm に出る README は英語の `README.md` で、日本語の `README.ja.md` へは GitHub へのリンクにする。
+- **公開用のビルド**：`npm run build:keytten`（`packages/keytten/scripts/build.mjs`）が `dist/` に作る。バンドラー向けの ESM は Svelte と画面を含め、npm の依存は import のまま残す。`<script>` 向けの `keytten.min.js`（入口は `script.ts`）はすべてを 1 つに含めるので、含めた依存のライセンスを `THIRD_PARTY_LICENSES.md` に書き出す。画面のアイコン（Google の Material Symbols、Sharp）は依存ではないので、`licenses/material-symbols.txt` をその末尾に足す。型検査、出力先の扱い、`package.json` と README の書き出しは、`keytten-core` のビルドと共通（`scripts/packageBuild.mjs`）。公開は `keytten-core` が先。npm に出る README は英語の `README.md` で、日本語の `README.ja.md` へは GitHub へのリンクにする。
 
 ### 実際のサイトでの試用
 

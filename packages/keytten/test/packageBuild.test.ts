@@ -55,6 +55,17 @@ describe("publishable build", () => {
         expect(readFileSync(join(outDir, "README.md"), "utf8")).not.toMatch(/\]\((?!https:|#)/);
     });
 
+    it("has the licenses of what is inside it, also of the icons", () => {
+        const text = readFileSync(join(outDir, "THIRD_PARTY_LICENSES.md"), "utf8");
+        expect(text).toMatch(/^## svelte - /m);
+        const icons = text.slice(text.indexOf("\n## Material Symbols (Apache-2.0)\n"));
+        expect(icons).toContain("https://github.com/google/material-design-icons");
+        expect(icons).toContain("Apache License");
+        expect(icons).toContain("END OF TERMS AND CONDITIONS");
+        // Copied alone, the script says where they are.
+        expect(readFileSync(join(outDir, "keytten.min.js"), "utf8").split("\n", 1)[0]).toContain("icons: THIRD_PARTY_LICENSES.md");
+    });
+
     it("has one version everywhere", () => {
         const { version } = manifest();
         expect(version).not.toBe("0.0.0");

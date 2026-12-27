@@ -11,7 +11,7 @@
 //
 // The repository itself keeps reading `src/`; only the output is published
 // (docs/PACKAGE_RELEASE.md).
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
@@ -73,13 +73,23 @@ await bundle({
 });
 writeFiles(declarations);
 
+// The icons are copied into Icon.svelte, not a package, so Vite does not know of them.
+const iconLicense = readFileSync(join(packageRoot, "licenses/material-symbols.txt"), "utf8").replaceAll("\r\n", "\n");
+appendFileSync(join(outDir, "THIRD_PARTY_LICENSES.md"), `
+## Material Symbols (Apache-2.0)
+
+The icons are Material Symbols by Google, in the Sharp style and unchanged: https://github.com/google/material-design-icons
+
+${iconLicense.trim()}
+`);
+
 // A script is read in its page's encoding, which may be another one: only
 // ASCII means the same in all of them. This file is also copied alone, so it
 // says itself where the licenses are.
 const scriptFile = join(outDir, "keytten.min.js");
 const code = readFileSync(scriptFile, "utf8")
     .replace(/[^\0-\x7f]/g, (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`);
-writeFileSync(scriptFile, `/*! keytten | MIT License | ${REPOSITORY_URL} | Bundled packages: THIRD_PARTY_LICENSES.md in the npm package */\n${code}`);
+writeFileSync(scriptFile, `/*! keytten | MIT License | ${REPOSITORY_URL} | Bundled packages and icons: THIRD_PARTY_LICENSES.md in the npm package */\n${code}`);
 
 const { version: coreVersion } = JSON.parse(readFileSync(join(packageRoot, "../keytten-core/package.json"), "utf8"));
 writePackageFiles(packageRoot, outDir, () => ({
