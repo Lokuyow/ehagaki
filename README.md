@@ -304,6 +304,16 @@ npm run validate
 
 依存関係を固定している理由と監査警告については、[依存関係の更新](docs/DEPENDENCY_UPDATES.md)を参照してください。
 
+### Vercelの確認用ページ
+
+Vercelには1日100回のデプロイの上限があるため、自動でデプロイするのは `main` と、`preview/` で始まるブランチだけです（[vercel.json](vercel.json)）。PRのブランチへのpushでは作られません。
+
+PRをVercelで見たいときは、そのブランチで次を実行します。eHagakiとkeyttenのデモの確認用ページができ、PRのチェック欄からも開けます。`test` は好きな名前にできます（PRごとに変えます）。見終わったら、`preview/` のブランチは消してかまいません。
+
+```sh
+git push origin HEAD:preview/test
+```
+
 ### デプロイ前のE2E確認
 
 本番の GitHub Pages へ公開する前に、公開対象となる `main` のコミットで次の手順を実行します。

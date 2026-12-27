@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 interface VercelConfig {
+    git: { deploymentEnabled: Record<string, boolean> };
     rewrites: Array<{ source: string; destination: string }>;
     headers: Array<{
         source: string;
@@ -15,6 +16,15 @@ const config = JSON.parse(
 ) as VercelConfig;
 
 describe("Vercel routing", () => {
+    it("mainとpreview/で始まるブランチだけを自動でデプロイする", () => {
+        // `*` は `/` を含むブランチ名に一致しないため `**`。複数に一致したら、trueが1つでもあればデプロイされる。
+        expect(config.git.deploymentEnabled).toEqual({
+            "**": false,
+            main: true,
+            "preview/**": true,
+        });
+    });
+
     it("static asset namespacesをSPA fallbackから除外する", () => {
         expect(config.rewrites).toEqual([
             {
