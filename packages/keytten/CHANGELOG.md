@@ -6,14 +6,17 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 **Before you upgrade** lists what may need a change in your site.
 
-## Unreleased
+## 0.5.0 (2026-12-28)
 
-<!-- How to add to this: docs/PACKAGE_RELEASE.md, 変更履歴の書き方 -->
+New features and bug fixes. Logins saved by 0.4.0 and earlier carry over.
 
-Not on npm yet.
+### Before you upgrade
+
+- **Option values:** `createKeytten` throws a `TypeError` if you pass a `theme` other than the three it knows, or `getProfile` together with a `profileRelays` that has no usable relay (see "Changed").
 
 ### Added
 
+- `colors`: give a background and an accent color, and the others, such as texts and lines, are worked out so that they can be read. `dark` sets other colors for the dark theme. Colors set with `--keytten-*` win. In a `<script>` tag these are `data-colors-background`, `data-colors-accent`, `data-colors-dark-background` and `data-colors-dark-accent`.
 - The account screen can change how the secret key is saved: with a passkey, with a password or not at all. It can also change the password. The user first gives the current password or uses the passkey.
 
 ### Changed
@@ -24,6 +27,8 @@ Not on npm yet.
 
 - The secret key is no longer lost when the browser's storage fails while the key is being saved anew.
 - No login screen comes up when the user logs out or switches accounts right after pressing "Add an account".
+- `windowNostr` works in a page where reading `window.nostr` throws.
+- The password fields no longer take a secret key starting with `nostr:` that a password manager fills in.
 - In the login screen, the way to save the key no longer changes to a passkey after the user has begun to enter a new password.
 - The export button follows when another tab saves the secret key or removes it.
 - When a site aborts a signature or an encryption that it asked for through `createAuthService(signal)`, the request to the remote signer ends too. An approval that is asked for afterwards shows nothing, and one that is shown closes.
@@ -32,6 +37,10 @@ Not on npm yet.
 
 - Added `changeSecretKeyStorage` to `createLoginSession`. It saves the secret key of the account that is signed in another way.
 - `loginWithNsec` with `plain` reads the saved key back, and fails with `storage` if it was not kept.
+- When the saved key or its passkey record cannot be read, `loginWithNsec` and `loginWithNcryptsec` change nothing and fail with `storage`. With `none`, which saves no key, the user can still log in.
+- `cancelLogin` ends the wait for a browser extension at once.
+- Aborting the `signal` given to `NostrAuthService` also ends the request to a remote signer.
+- Added `readStoredPasskeyUnlockRecord` to `keytten-core/passkeyUnlockStorage`. It tells a missing passkey record from one that could not be read.
 
 ## 0.4.0 (2026-12-27)
 
