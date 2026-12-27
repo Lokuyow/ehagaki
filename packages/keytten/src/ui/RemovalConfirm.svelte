@@ -54,5 +54,6 @@
     .primary.danger {
         color: var(--surface);
         background: var(--danger);
+        border-color: transparent;
     }
 </style>

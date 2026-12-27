@@ -85,6 +85,9 @@ describe("createKeytten", () => {
         expect(() => create({ onAccountCreated: "x" as unknown as KeyttenOptions["onAccountCreated"] })).toThrow(TypeError);
         expect(() => create({ relays: ["ws://relay.example.com"] })).toThrow(TypeError);
         expect(() => create({ colors: { accent: "purple" }, windowNostr: true })).toThrow(TypeError);
+        for (const colors of [[], ["#7a3fb5"], { dark: [] }]) {
+            expect(() => create({ colors: colors as never })).toThrow(TypeError);
+        }
         expect("nostr" in window).toBe(false);
         for (const profileRelays of [[], ["ws://relay.example.com"], true, "wss://relay.example.com"]) {
             expect(() => create({ profileRelays: profileRelays as string[] })).toThrow(TypeError);

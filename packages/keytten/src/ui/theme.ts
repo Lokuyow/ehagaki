@@ -24,7 +24,7 @@ function readColor(name: string, value: unknown): string | undefined {
 }
 
 function readPair(name: string, pair: KeyttenColorPair): KeyttenColorPair {
-    if (typeof pair !== "object" || pair === null) throw new TypeError(`${name} must be an object with background and accent`);
+    if (typeof pair !== "object" || pair === null || Array.isArray(pair)) throw new TypeError(`${name} must be an object with background and accent`);
     return { background: readColor(`${name}.background`, pair.background), accent: readColor(`${name}.accent`, pair.accent) };
 }
 
