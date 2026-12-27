@@ -20,6 +20,12 @@ describe("readScriptOptions", () => {
         });
     });
 
+    it("reads the colors, for the dark theme too", () => {
+        expect(readScriptOptions({ background: "#fff8f0", accent: "#7a3fb5", darkAccent: "#b48ae0" }, "x").colors)
+            .toEqual({ background: "#fff8f0", accent: "#7a3fb5", dark: { accent: "#b48ae0" } });
+        expect(readScriptOptions({}, "x").colors).toEqual({ dark: {} });
+    });
+
     it.each([["", true], ["true", true], ["false", false]])("reads the flag %j as %s", (value, expected) => {
         expect(readScriptOptions({ windowNostr: value, allowPlainStorage: value }, "x"))
             .toMatchObject({ windowNostr: expected, allowPlainStorage: expected });

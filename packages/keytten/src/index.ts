@@ -5,6 +5,8 @@ export type {
     KeyttenAccountButton,
     KeyttenAccounts,
     KeyttenButtonPosition,
+    KeyttenColorPair,
+    KeyttenColors,
     KeyttenLocale,
     KeyttenMethod,
     KeyttenOptions,

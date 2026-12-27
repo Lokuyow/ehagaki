@@ -31,6 +31,7 @@ import { createSignerApprovals } from "./signerApproval";
 import type { ButtonAccount, DialogHandle, LockedAccount, ReturnReason } from "./ui/dialogTypes";
 import type { AccountHandle } from "./ui/mountAccount";
 import type { AccountButtonHandle } from "./ui/mountAccountButton";
+import { createLook } from "./ui/theme";
 import { installWindowNostr } from "./windowNostr";
 
 export type { KeyttenAccountButton, KeyttenButtonPosition } from "./accountButton";
@@ -39,6 +40,17 @@ export type { KeyttenLocale } from "./i18n";
 /** The login methods the dialog can offer. */
 export type KeyttenMethod = "nip07" | "nosskey" | "nip46" | "nsec" | "npub";
 export type KeyttenTheme = "auto" | "light" | "dark";
+
+/** Each is `#rgb` or `#rrggbb`. Default: keytten's own. */
+export interface KeyttenColorPair {
+    background?: string;
+    accent?: string;
+}
+
+export interface KeyttenColors extends KeyttenColorPair {
+    /** What is different in the dark theme. Default: nothing. */
+    dark?: KeyttenColorPair;
+}
 
 export interface KeyttenOptions {
     /** The client's name, for the remote signer and the passkey manager. */
@@ -83,6 +95,12 @@ export interface KeyttenOptions {
     locale?: KeyttenLocale;
     /** Default: `"auto"`, the system's setting. */
     theme?: KeyttenTheme;
+    /**
+     * The background and the accent color (buttons and links) of the screens
+     * and the button. The other colors are worked out from the two so that
+     * every text can be read. The page's `--keytten-*` CSS properties win.
+     */
+    colors?: KeyttenColors;
     /** Also offers to save an nsec without encryption. Default: false. */
     allowPlainStorage?: boolean;
     /**
@@ -257,15 +275,16 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         throw new TypeError("createKeytten needs at least one usable relay (wss://) in profileRelays, or false");
     }
 
+    const look = createLook(options.theme ?? "auto", options.colors);
+
     const logger = options.logger ?? globalThis.console;
     const names = createKeyttenNames(options.storagePrefix);
     const locale = options.locale ?? detectLocale(navigator.language);
     const messages = getMessages(locale);
-    const theme = options.theme ?? "auto";
     const multipleAccounts = options.multipleAccounts ?? true;
 
-    const nosskey = methods.includes("nosskey") ? createKeyttenNosskey({ messages, locale, theme, logger }) : null;
-    const signerApprovals = methods.includes("nip46") ? createSignerApprovals({ messages, locale, theme, logger }) : null;
+    const nosskey = methods.includes("nosskey") ? createKeyttenNosskey({ messages, locale, look, logger }) : null;
+    const signerApprovals = methods.includes("nip46") ? createSignerApprovals({ messages, locale, look, logger }) : null;
     const nip46 = signerApprovals
         ? new Nip46Service({
             clientMetadata: { name: appName, url: location.origin },
@@ -521,7 +540,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             if (opened !== current) return;
             // In one go, so that the browser draws nothing in between.
             removeOutgoing();
-            handle = mountDialog(theme, {
+            handle = mountDialog(look, {
                 methods,
                 messages,
                 locale,
@@ -650,7 +669,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         });
         return new Promise((resolve) => {
             removeOutgoing();
-            const handle = mountAccount(theme, {
+            const handle = mountAccount(look, {
                 messages,
                 locale,
                 core,
@@ -755,7 +774,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             await new Promise((resolve) => { document.addEventListener("DOMContentLoaded", resolve, { once: true }); });
         }
         if (destroyed) return;
-        button = mountAccountButton(theme, target, {
+        button = mountAccountButton(look, target, {
             messages,
             locale,
             position,

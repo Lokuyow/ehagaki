@@ -1,10 +1,10 @@
 import { flushSync, mount, unmount, type ComponentProps } from "svelte";
-import type { KeyttenTheme } from "../createKeytten";
 import type { KeyttenProfile } from "../profile";
 import AccountButton from "./AccountButton.svelte";
 import { createHost } from "./createHost";
 import type { ButtonAccount } from "./dialogTypes";
 import { keepInTarget } from "./keepInTarget";
+import type { Look } from "./theme";
 
 export interface AccountButtonHandle {
     show(account: ButtonAccount | null): void;
@@ -20,11 +20,11 @@ export interface AccountButtonHandle {
  * in the page's own element with `target`, and in a corner without.
  */
 export function mountAccountButton(
-    theme: KeyttenTheme,
+    look: Look,
     target: string | Element | null,
     props: ComponentProps<typeof AccountButton>,
 ): AccountButtonHandle {
-    const { host, root } = createHost(theme, target === null ? document.body : null);
+    const { host, root } = createHost(look, target === null ? document.body : null);
     const button = mount(AccountButton, { target: root, props });
     flushSync();
     const placed = target === null ? null : keepInTarget(host, target);

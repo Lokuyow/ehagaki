@@ -283,6 +283,7 @@ createKeytten({
 | `windowNostr` | `false` | `window.nostr` としても使えるようにする（[下の説明](#windownostr-として使う)） |
 | `locale` | ブラウザーの言語 | `"ja"` か `"en"` |
 | `theme` | `"auto"` | `"light"`、`"dark"`、OS に合わせる `"auto"` |
+| `colors` | keytten の色 | 背景色とアクセントカラー。0.5.0 から（[下の説明](#見た目を変える)） |
 | `allowPlainStorage` | `false` | nsec を暗号化せずに保存する選択肢も出す |
 | `accountButton` | `false` | アカウントの画面を開くボタンを出す。`true` か場所の名前で[ページの隅](#隅にボタンを出す)に、`{ target }` で[好きな場所](#ボタンを好きな場所に置く)に出す |
 | `profileRelays` | [公開リレー 5 件](#名前と画像を出す) | ログイン中のアカウントの名前と画像を聞くリレー。`false` で聞かない。0.4.0 から |
@@ -339,7 +340,27 @@ const pubkey = await window.nostr.getPublicKey(); // ログインしていなけ
 
 ## 見た目を変える
 
-ページの CSS は画面に届きません（Shadow DOM の中にあるため）。次の CSS 変数だけが届きます。
+0.5.0 からは、背景色とアクセントカラー（ボタンとリンク）を渡すだけで、残りの色が決まります。文字、枠線、ボタンの文字などは、その 2 色の上で読める色になります。
+
+```ts
+createKeytten({
+  appName: "My Client",
+  colors: {
+    background: "#fff8f0",
+    accent: "#7a3fb5",
+    dark: { background: "#1d1a24", accent: "#b48ae0" },
+  },
+});
+```
+
+- 色は `#rgb` か `#rrggbb` で書きます。片方だけでも使えます。
+- `dark` は、暗い表示のときの色です。書かなかった色は、明るい表示と同じものを使います。
+- 渡した 2 色は、そのまま使います。アクセントカラーが背景の上で読みにくいときは、リンクの文字だけを読める色に寄せます。
+- `<script>` で入れるときは、`data-background`、`data-accent`、`data-dark-background`、`data-dark-accent` に書きます。
+
+### CSS 変数
+
+ページの CSS は画面に届きません（Shadow DOM の中にあるため）。次の CSS 変数だけが届きます。`colors` より優先します。
 
 ```css
 :root {
@@ -349,7 +370,9 @@ const pubkey = await window.nostr.getPublicKey(); // ログインしていなけ
 }
 ```
 
-色と形に使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（文字リンクと枠の強調）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。アカウントのボタンには、`--keytten-button-size`、`-button-radius` と、隅からの距離の `-button-offset`、`-button-offset-x`、`-button-offset-y` があります。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。
+色と形に使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（文字リンクと枠の強調）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。アカウントのボタンには、`--keytten-button-size`、`-button-radius` と、隅からの距離の `-button-offset`、`-button-offset-x`、`-button-offset-y` があります。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。CSS 変数で変えた色から、ほかの色を決めることはしません。
+
+### CSP
 
 CSP を使うページでは、次の指定が要ります。
 

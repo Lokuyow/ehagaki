@@ -63,6 +63,11 @@ export function readScriptOptions(data: DOMStringMap, defaultAppName: string): K
         windowNostr: readFlag("data-window-nostr", data.windowNostr),
         locale: readChoice("data-locale", data.locale, LOCALES),
         theme: readChoice("data-theme", data.theme, THEMES),
+        colors: {
+            background: data.background,
+            accent: data.accent,
+            dark: { background: data.darkBackground, accent: data.darkAccent },
+        },
         allowPlainStorage: readFlag("data-allow-plain-storage", data.allowPlainStorage),
         accountButton: readAccountButton(data),
     };
