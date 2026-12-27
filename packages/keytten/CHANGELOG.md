@@ -16,6 +16,10 @@ Not on npm yet.
 
 - The account screen can change how the secret key is saved: with a passkey, with a password or not at all. It can also change the password. The user first gives the current password or uses the passkey.
 
+### Fixed
+
+- When a site aborts a signature or an encryption that it asked for through `createAuthService(signal)`, the request to the remote signer ends too. An approval that is asked for afterwards shows nothing, and one that is shown closes.
+
 ### keytten-core
 
 - Added `changeSecretKeyStorage` to `createLoginSession`. It saves the secret key of the account that is signed in another way.

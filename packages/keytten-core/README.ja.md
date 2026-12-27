@@ -63,7 +63,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `nip46/clientKeyProtection` | 保存するクライアント鍵の守り方 `createBrowserClientKeyProtection`（ブラウザの IndexedDB と WebCrypto）と `createDeviceBoundClientKeyProtection` |
 | `nip46/sessionStorage` | 保存したセッションの読み書きと削除。`Nip46Service` を作らずに消すときに使う（`clearNip46Session`、書き込み待ちを取り消す `cancelPendingNip46SessionWrites`） |
 | `nip46ErrorMessages` | NIP-46 の失敗 `Nip46Error`。`code`（`Nip46ErrorCode`。`invalid_bunker_url`、`nostrconnect_timeout`、`cancelled`、`relay_connection_failed` など）で見分ける。ログインのあとの署名や暗号化で、リモートサイナーが Web ページでの承認（`auth_url`）を求めたときは、`Nip46Service` に `onApprovalNeeded` を渡していなければ、60 秒待っても答えがないと `auth_challenge` で終わる（ログインはすぐに終わる）。`message` は前と同じ英語の文で、多くは `NIP46_ERROR_MESSAGES` の定数（`timeout` は待っていた要求ごとの文）。翻訳するときは `code` で見分けられる（エラーを文字列でしか渡せない画面は、`NIP46_ERROR_MESSAGES` の文で見分けてもよい。eHagaki のログイン画面はそうしている）。リモートサイナー自身が返したエラーは、そのまま渡す |
-| `nostrAuthService` | セッションでの署名と NIP-98 の認可ヘッダー `NostrAuthService`。今のセッションと方式ごとの署名者の取得処理を `NostrAuthContext` として渡す。`signal` で中断でき、`expectedPubkey` で操作をアカウントに結び付ける |
+| `nostrAuthService` | セッションでの署名と NIP-98 の認可ヘッダー `NostrAuthService`。今のセッションと方式ごとの署名者の取得処理を `NostrAuthContext` として渡す。`signal` で中断でき（リモートサイナーへの依頼も終わる）、`expectedPubkey` で操作をアカウントに結び付ける |
 | `nip42` | NIP-42 AUTH に答える rx-nostr の `Authenticator` を作る `createNip42Authenticator` と、AUTH イベントが relay・challenge・公開鍵に結び付いているかの確認 `validateAuthEvent`（暗号署名の `id` / `sig` は確かめないので、別に検証する）。`waitForDemand` で、リレーが認証を求めるまで署名を待てる |
 
 import できるのは、上の表のモジュールだけです（`package.json` の `exports` に並べたもの。`test/packageBuild.test.ts` が表と合っているかを確かめます）。ほかのファイル（`nip46/nip46Runtime`、`nip46/relayTransport` など）は、パッケージ内で使うための部品です。あとから足すのは簡単ですが、公開したあとに外すと使う側が壊れるので、要るものだけを並べます。NIP-46 の構成は [NIP-46 の構成](../../docs/AUTH_ARCHITECTURE.md#nip-46-の構成) にあります。

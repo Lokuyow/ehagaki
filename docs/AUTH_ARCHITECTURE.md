@@ -66,7 +66,7 @@ nip44（暗号化・復号）は、NIP-07 と同じ `nip44.encrypt` / `nip44.dec
 セッションでの署名と NIP-98 の認可を担う `packages/keytten-core/src/nostrAuthService.ts` の `NostrAuthService` と、NIP-42 AUTH に答える `packages/keytten-core/src/nip42.ts` の `createNip42Authenticator` は、`NostrAuthContext` を受け取って動きます。
 
 - `NostrAuthContext` は、今のセッション（`authState`）と、方式ごとの署名者の取得処理（`signerProviders`。`resolveSessionSigner` に渡すもの）からなります。
-- `NostrAuthService` が返す署名者は、await のたびにセッション（アカウントと方式）、操作のアカウント（`expectedPubkey`）、中断（`signal`）を確かめ、署名結果を頼んだ内容とセッションの公開鍵に照らします。中断されたときは `AbortError` を投げます。
+- `NostrAuthService` が返す署名者は、await のたびにセッション（アカウントと方式）、操作のアカウント（`expectedPubkey`）、中断（`signal`）を確かめ、署名結果を頼んだ内容とセッションの公開鍵に照らします。中断されたときは `AbortError` を投げます。リモートサイナーへの依頼はそこで終わり、承認の画面も閉じます。拡張機能と Nosskey の画面は閉じません。
 - `createNip42Authenticator` は、challenge が接続中のリレーに結び付いていることを確かめてから署名し、署名結果も `validateAuthEvent` で確かめます。リレー URL の比較には `relayUrl.ts` の正規化を使います。
 - Blossom（BUD-11）の認可ヘッダーは eHagaki のアップロードの仕組みに合わせたものなので、`src/lib/upload/uploadAuthService.ts` の `UploadAuthService` に残しています。`NostrAuthService` を継承し、同じ署名者と確認を使います。
 - eHagaki では `src/lib/appNostrAuth.ts` が `authStore`、`keyManager`、`nip46Service`、`parentClientAuthService`、Nosskey をつないだ `appNostrAuthContext` を作り、`createAppNostrAuthService`（`UploadAuthService` を返す）/ `createAppNip42Authenticator` を提供します。アプリ内では `new UploadAuthService` や `new NostrAuthService` を直接呼ばず、これらを使います。
