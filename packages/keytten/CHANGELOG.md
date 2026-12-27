@@ -39,6 +39,7 @@ New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.
 - The secret key login is called "Secret key (nsec / ncryptsec)" in the list of methods and "Secret key" elsewhere.
 - The dialog has fewer and shorter notices.
 - The default colors of backgrounds, lines and text are plain greys, without the green tint. Colors set with `--keytten-*` stay.
+- The icons are now Google's Material Symbols (Sharp). Nothing more is loaded, and their license (Apache 2.0) is in `THIRD_PARTY_LICENSES.md`.
 - Dropped the dependency on `nip07-awaiter`. `keytten-core` waits for a browser extension by itself, and logging in with one works as before.
 - Logging out the account of a remote signer also tells the signer app. If the same account is open in another tab, the app may refuse signatures there too.
 - After a `bunker://` login or a reload, keytten asks the signer app which relays to use, and moves to them if the app answers there.
