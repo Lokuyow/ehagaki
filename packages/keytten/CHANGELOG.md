@@ -6,6 +6,16 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 **Before you upgrade** lists what may need a change in your site.
 
+## Unreleased
+
+<!-- How to add to this: docs/PACKAGE_RELEASE.md, 変更履歴の書き方 -->
+
+Not on npm yet.
+
+### Fixed
+
+- When a site aborts a signature or an encryption that it asked for through `createAuthService(signal)`, the request to the remote signer ends too. An approval that is asked for afterwards shows nothing, and one that is shown closes.
+
 ## 0.4.0 (2026-12-27)
 
 New features and bug fixes. Logins saved by 0.3.1 and earlier carry over.

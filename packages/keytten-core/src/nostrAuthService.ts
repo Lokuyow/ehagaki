@@ -1,4 +1,5 @@
 import type { Signer } from "nostr-tools/signer";
+import { createAbortError } from "./abortError";
 import { isLowerHex64 } from "./hex";
 import { isNip44Payload, Nip44Error, type Nip44Cipher } from "./nip44";
 import type { SessionAuthSnapshot } from "./session";
@@ -27,7 +28,11 @@ export interface NostrAuthContext {
 }
 
 export interface NostrAuthOperation {
-    /** Stops the operation with an `AbortError`; the signer itself is not cancelled. */
+    /**
+     * Stops the operation with an `AbortError`. A remote signer (NIP-46) is not
+     * waited for any more, and any approval page it asked for is taken back.
+     * Other signers are not cancelled.
+     */
     signal?: AbortSignal;
     /** Fails the operation once the session leaves this account. */
     expectedPubkey?: string;
@@ -36,15 +41,6 @@ export interface NostrAuthOperation {
 /** A signer bound to the session's account. `nip44` is left out when the login's signer cannot encrypt. */
 export interface SessionBoundSigner extends Signer {
     nip44?: Nip44Cipher;
-}
-
-function createAbortError(): Error {
-    if (typeof DOMException !== "undefined") {
-        return new DOMException("The operation was aborted.", "AbortError");
-    }
-    const error = new Error("The operation was aborted.");
-    error.name = "AbortError";
-    return error;
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
@@ -153,6 +149,7 @@ export class NostrAuthService {
             pubkey: sessionPubkey,
             getCurrentAuth: () => authState.value,
             isActive: () => !this.operation?.signal?.aborted,
+            signal: this.operation?.signal,
             providers: this.context.signerProviders,
         });
         // An abort during the remote signer lookup wins over a session failure.
