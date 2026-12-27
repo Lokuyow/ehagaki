@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { finalizeEvent, generateSecretKey, getPublicKey, type EventTemplate } from "nostr-tools";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createKeytten, type Keytten, type KeyttenOptions } from "../../../packages/keytten/src";
 import { readScriptOptions } from "../../../packages/keytten/src/scriptOptions";
-import profileSource from "../src/profile.ts?raw";
-import { installCode, npmCode, scriptCode } from "../src/code";
+import { htmlCode, npmCode, scriptCode } from "../src/code";
 import { readSettings, toCss, toOptions, writeSettings } from "../src/settings";
 
 const read = (query: string) => readSettings(new URLSearchParams(query));
@@ -35,85 +36,88 @@ describe("keytten demo settings", () => {
         expect(options).toEqual({ ...off, ...toOptions(settings) });
     });
 
-    it("show the demo's own way to get a profile, as JavaScript", () => {
-        const code = npmCode(read(""), "en");
-        const relays = profileSource.match(/wss:\/\/[^"]+/g)!;
-        expect(relays).toHaveLength(5);
-        for (const relay of relays) expect(code).toContain(`\n  "${relay}",`);
-        expect(code).toContain('\nimport { SimplePool } from "nostr-tools/pool";\n');
-        expect(code).toContain("\nasync function getProfile(pubkey) {\n");
-        expect(code).toContain("\n  getProfile,\n});");
-        expect(code).not.toMatch(/export|: string|\*/);
-        expect(installCode(read(""))).toBe("npm install keytten nostr-tools");
-
-        expect(npmCode(read("profile=none"), "en")).not.toMatch(/getProfile|nostr-tools/);
-        expect(installCode(read("profile=none"))).toBe("npm install keytten");
+    it("ask no relays for a name and picture when they are not to be shown", () => {
+        expect(npmCode(read("profile=none"), "en")).toContain("\n  profileRelays: false,\n");
+        expect(scriptCode(read("profile=none"), "en")).toContain('\n  data-profile-relays="false"');
+        expect(npmCode(read(""), "en") + scriptCode(read(""), "en")).not.toMatch(/profile/i);
     });
 
-    it("show an icon and a name on the button of a site that pastes the npm code", async () => {
-        type Session = { isAuthenticated: boolean; pubkey: string };
-        const signedOut: Session = { isAuthenticated: false, pubkey: "" };
-        document.body.innerHTML = '<button id="login"></button>';
-        const button = document.getElementById("login")!;
-        let tell = (_session: Session) => {};
-        const session = { value: signedOut, subscribe: (listener: typeof tell) => { tell = listener; listener(session.value); } };
-        const change = (value: Session) => { session.value = value; tell(value); };
-        const openAccount = vi.fn();
-        const createKeytten = vi.fn((_options: object) => ({ restore: async () => {}, session, openAccount, open: vi.fn() }));
-        const profiles: Record<string, object> = {
-            a: { name: "kitten", display_name: " <b>Kitten</b> ", picture: "https://picture.keytten.test/a.png" },
-            b: {},
-            c: { name: "cat", display_name: " " },
+    describe("give code that works as it is", () => {
+        const created: Keytten[] = [];
+        const make = (options: KeyttenOptions) => {
+            const keytten = createKeytten(options);
+            created.push(keytten);
+            return keytten;
         };
-        class SimplePool {
-            get = async (_relays: string[], { authors: [pubkey] }: { authors: string[] }) => (
-                pubkey in profiles ? { content: JSON.stringify(profiles[pubkey]) } : null
-            );
-        }
-        const run = (query: string) => {
-            const body = npmCode(read(query), "en").replace(/^import .*$/gm, "");
-            const names = ["createKeytten", "SimplePool"];
-            return new Function(...names, `return (async () => {${body}\n})();`)(createKeytten, SimplePool) as Promise<void>;
-        };
+        const run = (code: string, names: Record<string, unknown>) => (
+            new Function(...Object.keys(names), `return (async () => {${code}\nreturn typeof sign === "undefined" ? null : sign;\n})();`)(...Object.values(names))
+        ) as Promise<((content: string) => Promise<{ pubkey: string }>) | null>;
+        const find = <T extends HTMLElement>(selector: string) => vi.waitFor(() => {
+            for (const host of document.querySelectorAll("[data-keytten]")) {
+                const found = host.shadowRoot!.querySelector<T>(selector);
+                if (found) return found;
+            }
+            throw new Error(`${selector} is not shown`);
+        }, 10_000);
 
-        await run("");
-        expect(createKeytten.mock.lastCall![0]).toHaveProperty("getProfile");
-        expect(button.textContent).toBe("Log in");
-        button.click();
-        expect(openAccount).toHaveBeenCalledOnce();
-        change({ isAuthenticated: true, pubkey: "a" });
-        expect(button.textContent).toBe("Account");
-        await vi.waitFor(() => expect(button.textContent).toBe(" <b>Kitten</b>"));
-        expect(button.querySelector("img")!.src).toBe("https://picture.keytten.test/a.png");
-        button.querySelector("img")!.dispatchEvent(new Event("error"));
-        expect(button.querySelector("img")).toBeNull();
-        change({ isAuthenticated: true, pubkey: "b" });
-        await vi.waitFor(() => expect(button.textContent).toBe(" Account"));
-        change({ isAuthenticated: true, pubkey: "c" });
-        await vi.waitFor(() => expect(button.textContent).toBe(" cat"));
-        // A profile that comes after the logout is not shown.
-        change({ isAuthenticated: true, pubkey: "a" });
-        change(signedOut);
-        await new Promise((resolve) => setTimeout(resolve));
-        expect(button.textContent).toBe("Log in");
+        afterEach(() => {
+            for (const keytten of created.splice(0)) keytten.destroy();
+            localStorage.clear();
+            sessionStorage.clear();
+            vi.unstubAllGlobals();
+        });
 
-        await run("profile=none");
-        change({ isAuthenticated: true, pubkey: "a" });
-        expect(button.textContent).toBe("Account");
+        it.each([
+            ["npm", ""], ["npm", "button&profile=none"], ["script", ""], ["script", "button=top-left&profile=none&single"],
+        ])("%s: %s", async (way, query) => {
+            const settings = read(query);
+            const key = generateSecretKey();
+            vi.stubGlobal("isSecureContext", true);
+            HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.open = true; };
+            // No relay answers, and none is reached.
+            vi.stubGlobal("WebSocket", class { constructor() { throw new Error("offline"); } });
+            vi.stubGlobal("nostr", {
+                getPublicKey: async () => getPublicKey(key),
+                signEvent: async (event: EventTemplate) => finalizeEvent(event, key),
+            });
 
-        // keytten's own button in the corner is the only one after a login.
-        change(signedOut);
-        await run("button");
-        expect(button.hidden).toBe(false);
-        change({ isAuthenticated: true, pubkey: "a" });
-        expect(button.hidden).toBe(true);
-        change(signedOut);
-        expect(button.hidden).toBe(false);
+            const start = async () => {
+                if (way === "npm") {
+                    document.body.innerHTML = htmlCode(settings, "en");
+                    return run(npmCode(settings, "en").replace(/^import .*$/m, ""), { createKeytten: make });
+                }
+                const page = new DOMParser().parseFromString(scriptCode(settings, "en"), "text/html");
+                const [tag, script] = page.querySelectorAll("script");
+                expect(script.type).toBe("module");
+                document.body.replaceChildren(...[...page.body.children].filter((element) => element.localName !== "script"));
+                return run(script.textContent!, { window: { keytten: make(readScriptOptions({ ...tag.dataset }, "")) } });
+            };
+            const login = () => document.getElementById("login")!;
+            const inPage = () => document.querySelector("#account [data-keytten]");
+
+            const sign = await start();
+            expect(login().hidden).toBe(false);
+            login().click();
+            (await find("[data-method=nip07]:not(:disabled)")).click();
+            await vi.waitFor(() => expect(login().hidden).toBe(true), 10_000);
+            expect(await find("button[aria-haspopup=dialog]")).toBeTruthy();
+            expect(inPage() !== null).toBe(settings.button === "page");
+            if (sign) expect((await sign("hello")).pubkey).toBe(getPublicKey(key));
+
+            // The same after a reload.
+            created.pop()!.destroy();
+            await start();
+            await vi.waitFor(() => expect(login().hidden).toBe(true), 10_000);
+            await find("button[aria-haspopup=dialog]");
+            created.at(-1)!.logout();
+            expect(login().hidden).toBe(false);
+        }, 30_000);
     });
 
     it("name every option that differs from keytten's default in the npm code", () => {
         const code = npmCode(read(EVERYTHING), "en");
         for (const name of Object.keys(toOptions(read(EVERYTHING)))) expect(code).toContain(`\n  ${name}: `);
+        expect(npmCode(read(""), "en")).toContain('\n  accountButton: { target: "#account", showName: true },\n');
         expect(npmCode(read(""), "en")).not.toMatch(/theme:|locale:|methods:/);
     });
 

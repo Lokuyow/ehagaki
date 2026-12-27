@@ -3,9 +3,27 @@ import { finalizeEvent, generateSecretKey, getPublicKey, nip44, type EventTempla
 import { nsecEncode } from "nostr-tools/nip19";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-/** Who the page asks relays about, and what they answer. */
-const getProfile = vi.hoisted(() => vi.fn(async (_pubkey: string): Promise<unknown> => null));
-vi.mock("../src/profile", () => ({ getProfile }));
+/** Who the relays were asked about. */
+const asked: string[] = [];
+/** What they know, which may take a while. */
+const profiles = new Map<string, Promise<unknown>>();
+
+/** A relay that answers from `profiles`, in place of the network. */
+class FakeRelay {
+    onopen: (() => void) | null = null;
+    onmessage: ((event: { data: string }) => void) | null = null;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    send(data: string): void {
+        const [kind, id, filter] = JSON.parse(data) as [string, string, { authors: string[] }];
+        if (kind !== "REQ") throw new Error(`the page sent ${kind}`);
+        const [pubkey] = filter.authors;
+        asked.push(...filter.authors);
+        void Promise.resolve(profiles.get(pubkey)).then((event) => {
+            this.onmessage?.({ data: JSON.stringify(event ? ["EVENT", id, event] : ["EOSE", id]) });
+        });
+    }
+    close(): void { this.onmessage = null; }
+}
 
 const PASSWORD = "correct horse battery";
 
@@ -30,6 +48,9 @@ function find<T extends HTMLElement = HTMLElement>(selector: string): Promise<T>
     }, 10_000);
 }
 
+/** keytten's button in the page's own element. */
+const accountButton = () => document.querySelector("#account [data-keytten]")?.shadowRoot?.querySelector("button") ?? null;
+
 async function type(selector: string, value: string): Promise<void> {
     const input = await find<HTMLInputElement>(selector);
     input.value = value;
@@ -52,6 +73,7 @@ beforeAll(async () => {
     localStorage.clear();
     sessionStorage.clear();
     vi.stubGlobal("isSecureContext", true);
+    vi.stubGlobal("WebSocket", FakeRelay);
     HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.open = true; };
     const page = new DOMParser().parseFromString(readFileSync("examples/keytten-demo/index.html", "utf8"), "text/html");
     document.body.innerHTML = page.body.innerHTML;
@@ -72,42 +94,32 @@ describe("keytten demo", () => {
                 decrypt: async (peer: string, payload: string) => nip44.v2.decrypt(payload, shared(peer)),
             },
         };
-        let answer!: (profile: unknown) => void;
-        getProfile.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+        let answer!: (event: unknown) => void;
+        profiles.set(extensionPubkey, new Promise((resolve) => { answer = resolve; }));
         await import("../src/main");
         await vi.waitFor(() => expect(document.body.dataset.ready).toBe("signed-out"));
-        expect(getProfile).not.toHaveBeenCalled();
-        expect(byId("account").hidden).toBe(true);
+        expect(asked).toEqual([]);
         expect(byId("open").hidden).toBe(false);
-        // Both in one place.
-        expect(byId("open").parentElement).toBe(byId("account").parentElement);
+        expect(accountButton()).toBeNull();
 
         byId("open").click();
         (await find("[data-method=nip07]:not(:disabled)")).click();
         await signedIn(extensionPubkey);
-        // Gray shapes until the relays answer.
-        const picture = byId("account-picture") as HTMLImageElement;
-        await vi.waitFor(() => expect(byId("account").classList).toContain("loading"));
-        expect(byId("account").hidden).toBe(false);
+        // keytten's button is in the place of the login button, with gray shapes until the relays answer.
+        await vi.waitFor(() => expect(accountButton()!.querySelectorAll(".skeleton")).toHaveLength(2), 10_000);
         expect(byId("open").hidden).toBe(true);
-        expect(byId("account").getAttribute("aria-label")).toBe("アカウント");
-        expect(picture.hidden).toBe(true);
-        answer({ name: "  Kitten ", picture: "https://picture.keytten.test/kitten.png" });
-        await vi.waitFor(() => expect(byId("account-name").textContent).toBe("Kitten"));
-        expect(byId("account").classList).not.toContain("loading");
-        // The name is shown once.
-        expect(byId("status").textContent).not.toContain("Kitten");
-        expect(picture.hidden).toBe(false);
-        expect(picture.src).toBe("https://picture.keytten.test/kitten.png");
-        // The person stands in for a picture that does not load.
-        picture.dispatchEvent(new Event("error"));
-        expect(picture.hidden).toBe(true);
+        answer(finalizeEvent({
+            kind: 0, tags: [], created_at: 1_700_000_000,
+            content: JSON.stringify({ name: "kitten", display_name: " Kitten ", picture: "https://picture.keytten.test/kitten.png" }),
+        }, extensionKey));
+        await vi.waitFor(() => expect(accountButton()!.textContent!.trim()).toBe("Kitten"));
+        expect(accountButton()!.querySelector("img")!.src).toBe("https://picture.keytten.test/kitten.png");
         await encrypt();
         await encrypt();
 
         // Another account, with an nsec: what the first one did goes away.
         const key = generateSecretKey();
-        byId("account").click();
+        accountButton()!.click();
         (await find("[data-switch]")).click();
         (await find("[data-method=nsec]")).click();
         await type("input[name=nsec]", nsecEncode(key));
@@ -117,15 +129,13 @@ describe("keytten demo", () => {
         (await find("button.primary")).click();
         await signedIn(getPublicKey(key));
         expect(byId("result").textContent).toBe("");
-        await vi.waitFor(() => expect(byId("account").classList).not.toContain("loading"));
-        expect(byId("account-name").textContent).toBe("アカウント");
-        expect(picture.hidden).toBe(true);
-        expect(picture.hasAttribute("src")).toBe(false);
+        await vi.waitFor(() => expect(accountButton()!.textContent!.trim()).toMatch(/^npub1.+…/));
+        expect(accountButton()!.querySelector("img")).toBeNull();
         await encrypt();
         await encrypt();
 
         // One made here.
-        byId("account").click();
+        accountButton()!.click();
         (await find("[data-switch]")).click();
         (await find("[data-create]")).click();
         (await find("input[name=noted]")).click();
@@ -139,21 +149,20 @@ describe("keytten demo", () => {
         await encrypt();
 
         // Back to the nsec, unlocked with its password.
-        byId("account").click();
+        accountButton()!.click();
         await find(`[data-account="${extensionPubkey}"]`);
         (await find(`[data-account="${getPublicKey(key)}"]`)).click();
         await type("input[name=password]", PASSWORD);
         (await find("button.primary")).click();
         await signedIn(getPublicKey(key));
         await encrypt();
-        // Each account that logged in, once, and nobody else. The new one again after its dialog, for the name it may have published.
-        expect(new Set(getProfile.mock.calls.flat()).size).toBe(3);
-        expect(getProfile).toHaveBeenCalledTimes(4);
-        expect(byId("status").textContent).toContain("プロフィールは見つかりませんでした");
+        // Each account that logged in, and nobody else.
+        expect(new Set(asked).size).toBe(3);
 
         byId("logout").click();
         await signedIn("");
-        expect(byId("account").hidden).toBe(true);
+        expect(accountButton()).toBeNull();
+        expect(byId("open").hidden).toBe(false);
         expect(byId("result").textContent).toBe("");
         expect(byId("event").textContent).toBe("");
         // Compiles the dialog and derives a key from the password three times.
@@ -199,25 +208,48 @@ describe("keytten demo", () => {
         (await find("header button:last-child")).click();
         await vi.waitFor(() => expect(byId("result").textContent).toBe("The login was cancelled"));
 
-        // With keytten's button in a corner, the page's own is gone, and comes back without it.
+        // In a corner, the button is not in the page's own place too. It comes back there.
         choose("[name=button][value=bottom-right]");
         byId("apply").click();
         await vi.waitFor(() => expect(document.body.dataset.ready).toBe("signed-out"));
-        expect(query("[data-position]")).toBeNull();
         expect(byId("open").hidden).toBe(false);
         byId("open").click();
         (await find("[data-method=nip07]:not(:disabled)")).click();
         await vi.waitFor(() => expect(byId("status").dataset.method).toBe("nip07"), 10_000);
         await find("[data-position]");
-        expect(byId("account").hidden).toBe(true);
-        // It has no name, so the page shows that.
-        expect(byId("status").querySelector("strong")!.textContent).toBe("Kitten");
+        expect(accountButton()).toBeNull();
         expect(byId("open").hidden).toBe(true);
-        choose("[name=button][value=none]");
+        choose("[name=button][value=page]");
+        choose("[name=profile][value=none]");
+        asked.length = 0;
         byId("apply").click();
-        await vi.waitFor(() => expect(byId("account").hidden).toBe(false), 10_000);
+        await vi.waitFor(() => expect(accountButton()).not.toBeNull(), 10_000);
         expect(query("[data-position]")).toBeNull();
-        expect(byId("status").querySelector("strong")).toBeNull();
+        expect(byId("open").hidden).toBe(true);
+        expect(byId("asks").hidden).toBe(true);
+        expect(asked).toEqual([]);
+
+        // A locked key has keytten's button to unlock it, and no login button beside it.
+        accountButton()!.click();
+        (await find("[data-switch]")).click();
+        (await find("[data-method=nsec]")).click();
+        await type("input[name=nsec]", nsecEncode(key));
+        (await find("input[value=encrypted]")).click();
+        await type("input[name=new-password]", PASSWORD);
+        await type("input[name=confirm-password]", PASSWORD);
+        (await find("button.primary")).click();
+        await signedIn(getPublicKey(key));
+        choose("[name=radius][value='0']");
+        byId("apply").click();
+        await vi.waitFor(() => expect(document.body.dataset.ready).toBe("locked"));
+        await vi.waitFor(() => expect(accountButton()?.getAttribute("aria-label")).toMatch(/^Unlock/), 10_000);
+        expect(byId("open").hidden).toBe(true);
+        // Without the key there is nothing to unlock, so the way in is back.
+        accountButton()!.click();
+        (await find("[data-logout]")).click();
+        (await find(".danger[data-logout]")).click();
+        await vi.waitFor(() => expect(byId("open").hidden).toBe(false), 10_000);
+        expect(accountButton()).toBeNull();
 
         // No key ever reaches the page or its address.
         expect(document.documentElement.outerHTML + location.href).not.toContain("nsec1");
