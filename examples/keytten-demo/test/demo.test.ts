@@ -72,7 +72,8 @@ describe("keytten demo", () => {
                 decrypt: async (peer: string, payload: string) => nip44.v2.decrypt(payload, shared(peer)),
             },
         };
-        getProfile.mockResolvedValueOnce({ name: "  Kitten ", picture: "https://picture.keytten.test/kitten.png" });
+        let answer!: (profile: unknown) => void;
+        getProfile.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
         await import("../src/main");
         await vi.waitFor(() => expect(document.body.dataset.ready).toBe("signed-out"));
         expect(getProfile).not.toHaveBeenCalled();
@@ -81,16 +82,22 @@ describe("keytten demo", () => {
         byId("open").click();
         (await find("[data-method=nip07]:not(:disabled)")).click();
         await signedIn(extensionPubkey);
-        await vi.waitFor(() => expect(byId("account-name").textContent).toBe("Kitten"));
-        // The person stands in until the picture is there.
+        // Gray shapes until the relays answer.
         const picture = byId("account-picture") as HTMLImageElement;
+        await vi.waitFor(() => expect(byId("account").classList).toContain("loading"));
         expect(byId("account").hidden).toBe(false);
+        expect(byId("account").getAttribute("aria-label")).toBe("アカウント");
+        expect(picture.hidden).toBe(true);
+        answer({ name: "  Kitten ", picture: "https://picture.keytten.test/kitten.png" });
+        await vi.waitFor(() => expect(byId("account-name").textContent).toBe("Kitten"));
+        expect(byId("account").classList).not.toContain("loading");
         // The name is shown once.
         expect(byId("status").textContent).not.toContain("Kitten");
-        expect(picture.hidden).toBe(true);
-        expect(picture.src).toBe("https://picture.keytten.test/kitten.png");
-        picture.dispatchEvent(new Event("load"));
         expect(picture.hidden).toBe(false);
+        expect(picture.src).toBe("https://picture.keytten.test/kitten.png");
+        // The person stands in for a picture that does not load.
+        picture.dispatchEvent(new Event("error"));
+        expect(picture.hidden).toBe(true);
         await encrypt();
         await encrypt();
 
@@ -106,6 +113,7 @@ describe("keytten demo", () => {
         (await find("button.primary")).click();
         await signedIn(getPublicKey(key));
         expect(byId("result").textContent).toBe("");
+        await vi.waitFor(() => expect(byId("account").classList).not.toContain("loading"));
         expect(byId("account-name").textContent).toBe("アカウント");
         expect(picture.hidden).toBe(true);
         expect(picture.hasAttribute("src")).toBe(false);
