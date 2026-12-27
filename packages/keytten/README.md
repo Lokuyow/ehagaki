@@ -391,4 +391,4 @@ The source is in the [eHagaki repository](../../README.md). `npm run dev:keytten
 
 ## License
 
-MIT. `THIRD_PARTY_LICENSES.md` lists the licenses of the packages inside the built files.
+MIT. `THIRD_PARTY_LICENSES.md` lists the licenses of the packages and icons inside the built files.
