@@ -66,27 +66,28 @@
         white-space: nowrap;
         height: 32px;
         min-height: 32px;
+        --btn-bg: transparent;
+        --button-selected-bg: color-mix(in srgb, var(--dialog-bg), var(--border-hr) 28%);
+        --button-hover-bg: var(--btn-hover-bg);
+        --button-selected-hover-bg: var(--btn-hover-bg);
         background-color: transparent;
-        border: 1px solid var(--border-hr);
+        border: none;
         color: var(--btn-post-preview-action);
     }
 
     :global(button.post-history-thread-toggle-button.selected) {
         background-color: color-mix(in srgb, var(--dialog-bg), var(--border-hr) 28%);
-        border-color: var(--border-hr);
         color: var(--text-light);
     }
 
     @media (hover: hover) and (pointer: fine) {
         :global(button.post-history-thread-toggle-button:hover:not(:disabled)) {
             background-color: var(--btn-hover-bg);
-            border-color: var(--btn-border);
             color: var(--text);
         }
 
         :global(button.post-history-thread-toggle-button.selected:hover:not(:disabled)) {
             background-color: var(--btn-hover-bg);
-            border-color: var(--btn-border);
             color: var(--text);
         }
     }
