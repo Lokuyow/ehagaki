@@ -150,7 +150,7 @@
     .post-history-repost > .post-history-repost-label .post-history-repost-title { padding-left: 6px; }
     .post-history-repost-icon {
         --icon-size: 20px;
-        --svg: var(--theme);
+        --svg: color-mix(in srgb, var(--theme), transparent 45%);
         --icon-hover-color: var(--svg);
         --icon-selected-hover-color: var(--svg);
         flex: 0 0 20px;
