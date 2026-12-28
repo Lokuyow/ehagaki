@@ -221,10 +221,13 @@ describe("keytten demo", () => {
         expect(byId("open").hidden).toBe(true);
         choose("[name=button][value=page]");
         choose("[name=profile][value=none]");
+        choose("[name=show][value=icon]");
         asked.length = 0;
         byId("apply").click();
         await vi.waitFor(() => expect(accountButton()).not.toBeNull(), 10_000);
         expect(query("[data-position]")).toBeNull();
+        // The icon alone.
+        expect(accountButton()!.textContent!.trim()).toBe("");
         expect(byId("open").hidden).toBe(true);
         expect(byId("asks").hidden).toBe(true);
         expect(asked).toEqual([]);
@@ -239,7 +242,7 @@ describe("keytten demo", () => {
         await type("input[name=confirm-password]", PASSWORD);
         (await find("button.primary")).click();
         await signedIn(getPublicKey(key));
-        choose("[name=radius][value='0']");
+        choose("[name=shape][value=square]");
         byId("apply").click();
         await vi.waitFor(() => expect(document.body.dataset.ready).toBe("locked"));
         await vi.waitFor(() => expect(accountButton()?.getAttribute("aria-label")).toMatch(/^Unlock/), 10_000);

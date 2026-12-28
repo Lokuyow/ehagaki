@@ -1,7 +1,7 @@
 import { npubEncode } from "nostr-tools/nip19";
 import { createKeytten, type Keytten, type KeyttenLocale, type KeyttenMethod } from "keytten";
 import { htmlCode, npmCode, scriptCode } from "./code";
-import { readSettings, toCss, toOptions, toPageCss, writeSettings } from "./settings";
+import { hasFolded, readSettings, toCss, toOptions, toPageCss, writeSettings } from "./settings";
 import { TEXT } from "./text";
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -261,6 +261,7 @@ for (const button of document.querySelectorAll<HTMLElement>("[data-copy]")) {
 }
 
 fillForm();
+element<HTMLDetailsElement>("more").open = hasFolded(settings);
 start().catch((error: unknown) => {
     checking = false;
     element("open").hidden = false;
