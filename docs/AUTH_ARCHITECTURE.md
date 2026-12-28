@@ -147,7 +147,7 @@ eHagaki のログイン処理を、ほかの Nostr クライアントでも使�
 - Shadow DOM: Svelte 5 で書き、Shadow DOM 内の `<dialog>` に描画します。すべてのコンポーネントで `<svelte:options css="injected" />` を指定し、スタイルを Shadow DOM 内に入れます。画面コードは最初の `open()` で読み込みます。
 - 名前と画像の取得（`relayProfiles.ts`）: `getProfile` が渡されたときはそれだけを使い、ないときは `profileRelays` に kind 0 を問い合わせます。問い合わせ対象は表示中のログイン済みアカウント 1 件のみで、ロック中と一覧のみのアカウントは `localStorage` のキャッシュを使います（まとめて問い合わせると同一人物と知られるため）。接続は 1 件の応答か 8 秒で閉じ、リモートサイナーの接続とは共有しません。
 - 複数アカウント（`ui/AccountList.svelte`）: 切り替え・一覧の判断は core が持ちます。別の方式でのログインで保存済みの鍵が消える前の確認（`confirmKeyRemoval`）の間も、進行中のログイン画面は外さずに隠します。
-- アカウントの新規作成（`ui/CreateAccount.svelte`）と公開（`publishAccount.ts`, `ui/PublishAccount.svelte`）: 鍵の生成は `generateNsec` で行い、保存・ログインするまでどこにも保存しません。kind 0 / 10002 の公開の経路は「作成した鍵を保存してログインした」場合（`LoginDialog` の `finishCreating` → `onCreated`）の 1 か所だけに限定し、既存鍵では公開しないことを `newAccount.test.ts` で検証しています。公開画面は誤操作を防ぐため表示後 0.7 秒はボタンを押せず、フォーカスも置きません。
+- アカウントの新規作成（`ui/CreateAccount.svelte`）と公開（`publishAccount.ts`, `ui/PublishAccount.svelte`）: 鍵の生成は `generateNsec` で行い、保存方法を選んでログインするまで、どこにも保存しません。kind 0 / 10002 の公開の経路は「作成した鍵を保存してログインした」場合（`LoginDialog` の `finishCreating` → `onCreated`）の 1 か所だけに限定し、既存鍵では公開しないことを `newAccount.test.ts` で検証しています。公開画面は誤操作を防ぐため表示後 0.7 秒はボタンを押せず、フォーカスも置きません。
 - アカウントボタン（`accountButton.ts`, `ui/AccountButton.svelte`, `ui/keepInTarget.ts`）: オンのときは keytten 自身が `restore()` を呼びます。`target` 指定時は表示中だけ `MutationObserver` で監視し、次の描画前に 1 回だけ置き直します（即座に置き直すと未知要素を消すページと無限ループになりうるため）。
 - 版表示（`ui/Version.svelte`）: `package.json` から読み込みます。
 - 色（`ui/theme.ts`）: Shadow DOM 内の最上位要素に CSS 変数を置きます（`:host` に置くとページ側の CSS が優先されるため）。
@@ -187,10 +187,10 @@ eHagaki のログイン処理を、ほかの Nostr クライアントでも使�
 
 - 世代管理: ログイン、復元、ロック解除、ログアウトのたびに世代を進め、前の世代の遅れて届いた結果は `cancelled` として捨てます。新しい世代は nostrconnect 待機を取り消し、開いている Nosskey 承認画面を閉じます。
 - 後始末と資格情報削除の分離: 実行中リソース（NIP-46 接続、Nosskey 承認、メモリ上の nsec、解除待ちの鍵）の後始末は毎回行います。保存済み資格情報の削除は、同一アカウントでの方式差し替え・ログアウト時（および `forgetPreviousAccount` 指定時のアカウント切り替え）だけに行います。利用者によるログアウト時のみ `Nip46Service.logoutSavedSession` で署名アプリにも通知します。
-- 複数アカウント（`loginAccounts.ts` の `createStorageLoginAccountRecord` を渡したとき）: `sessionKey` に `{ version: 1, accounts: [{ method, pubkey }] }` の一覧とタブ別アカウントを追加して保存します。削除対象はログアウトしたアカウントと方式差し替え時の旧方式のものに限定し、切り替え時の解除待ち（`switchPending`）は復元時の解除待ち（`pending`）と分けて管理します。
+- 複数アカウント（`loginAccounts.ts` の `createStorageLoginAccountRecord` を渡したとき）: `{ version: 1, accounts: [{ method, pubkey }] }` の一覧は `accountsKey` に、タブ別のアカウントは `tab` で渡した保存先に保存します。今のアカウントを置く `sessionKey` の形は変わりません。削除対象はログアウトしたアカウントと方式差し替え時の旧方式のものに限定し、切り替え時の解除待ち（`switchPending`）は復元時の解除待ち（`pending`）と分けて管理します。
 - 読み取り専用ログイン（`npub: true` のとき）: 署名者要求は `ReadOnlySessionError` を投げます。署名可能な方式で保存済みの同一アカウントを上書きせず、単一アカウント構成で別アカウントの秘密鍵が保存されている場合も拒否します。
 - ncryptsec ログイン（`loginWithNcryptsec`）: 既定の `encrypted` では元の `LOG_N` と `KEY_SECURITY_BYTE` を保つため ncryptsec をそのまま保存します。形式とコスト上限は復号前に `decryptNcryptsec` で確認します。
-- 秘密鍵の書き出し（`secretKeyExport.ts`）: 鍵の開封・検証はパッケージ内部の `openSecretKey.ts`（`withOpenedSecretKey`）に集約しています。`exportNcryptsec` と `exportNsec` のどちらも現在の保護手段（パスワード・パスキー・nsec）による確認を必須にし、エラーメッセージに鍵やパスワードが混入しないよう内部エラーの文言は外へ渡しません。`keytten` では `createKeytten` の公開 API には出さず、画面層（`keyExport.ts`）にだけ渡します。
+- 秘密鍵の書き出し（`secretKeyExport.ts`）: 鍵の開封・検証はパッケージ内部の `openSecretKey.ts`（`withOpenedSecretKey`）に集約しています。`exportNcryptsec` と `exportNsec` は保存方式に応じてパスワード・パスキー・nsec で確認します。平文で保存した鍵だけは確認なしで書き出せ、保存していない鍵は `exportNsec` では書き出せません。エラーメッセージに鍵やパスワードが混入しないよう内部エラーの文言は外へ渡しません。`keytten` では `createKeytten` の公開 API には出さず、画面層（`keyExport.ts`）にだけ渡します。
 - 保存方式の変更（`changeSecretKeyStorage`）: 変更前の確認は書き出しと同じ規則を使います。新しい形式で保存・再読み込みできてから古い形式を削除し、削除できなければロールバックします。開始前に読めない場合や別タブで変更されていた場合は何も変えずに失敗します。
 
 ### eHagaki の `AuthService` との関係

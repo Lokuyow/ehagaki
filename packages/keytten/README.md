@@ -283,7 +283,7 @@ It is called for each account shown, each time a screen opens, and when the butt
 | Name | Default | Meaning |
 | --- | --- | --- |
 | `appName` | (required) | Name shown by a remote signer and in the passkey manager |
-| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | Methods to offer, in order. [View-only](#view-only-logins-npub) `"npub"` is offered only when listed |
+| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | Methods to offer, in order: browser extension, Nosskey, remote signer, secret key. [View-only](#view-only-logins-npub) `"npub"` is offered only when listed |
 | `multipleAccounts` | `true` | `false` allows one account at a time ([several accounts](#several-accounts)) |
 | `permissions` | none | Permissions to ask a remote signer for in advance, such as `["sign_event:1", "nip44_encrypt"]`. Public key read is always requested |
 | `relays` | a few public relays | Relays for remote signers (`wss://`, or `ws://` on the same device for development) |

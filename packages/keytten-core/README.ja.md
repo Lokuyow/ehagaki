@@ -35,7 +35,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `loginAccounts` | 複数アカウントの記録 `createStorageLoginAccountRecord`。アカウント一覧（方式と公開鍵のみ）、現在のアカウント、タブごとのアカウントを保存する（[複数アカウント](#複数アカウント)） |
 | `sessionSigner` | ログイン方式ごとに署名者を選ぶ `resolveSessionSigner`。方式ごとの取得処理は `providers` で渡し、使わない方式は省略できる。Nosskey にはセッション同一性を見る `isActive` を渡す |
 | `secretKeySigner` | nsec で署名と NIP-44 の暗号化・復号を行う既定の署名者 `createSecretKeySigner` |
-| `nip44` | `Nip44Cipher`、`Nip44Error`、`isNip44Payload`。`NostrAuthService.getEventSigner()` が返す署名者は、対応方式なら `nip44` を持つ（非対応の拡張機能と自前の署名者を除く） |
+| `nip44` | `Nip44Cipher`、`Nip44Error`、`isNip44Payload`。`NostrAuthService.getEventSigner()` が返す署名者は、対応方式なら `nip44` を持つ（`nip44` のない拡張機能と自前の署名者を除く） |
 | `sessionSecretKey` | セッションのアカウントと一致する nsec だけを返す `readSessionSecretKey` |
 | `sessionLiveness` | 処理中にセッションが変わっていないかの確認。読み取り専用のログインで署名者を求めると `ReadOnlySessionError`（`code: "read_only"`）を投げる |
 | `signedEventResult` | 署名済みイベントが要求内容とセッションの公開鍵に一致するかの検証 |
@@ -46,7 +46,7 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `passkeyErrorDetail` | パスキーのエラーコードに失敗段階を添える書式と分解ヘルパー |
 | `logger` | ログ出力先の型 `LoginLogger`（`debug`、`warn`、`error`）。`console` をそのまま渡せる |
 | `nip49` | NIP-49（ncryptsec）の判定・暗号化・復号（`Nip49Codec`、`createInlineNip49Codec`）。保存済みや貼り付けの値を解くときは、scrypt 前にコスト上限を確認する `decryptNcryptsec` を使う |
-| `secretKeyExport` | 保存した秘密鍵を書き出す `exportNcryptsec` と `exportNsec`（保存方式に応じた本人確認が必要）。結果は本人だけに見せ、保存もログ出力もしない |
+| `secretKeyExport` | 保存した秘密鍵を書き出す `exportNcryptsec` と `exportNsec`（保存方式に応じた本人確認が必要。平文で保存した鍵は確認なし）。結果は本人だけに見せ、保存もログ出力もしない |
 | `passkeyUnlock` | パスキー（WebAuthn PRF）で秘密鍵を包んで保存する `createPasskeyUnlock` |
 | `passkeyUnlockStorage` | アカウントのパスキー記録の読み書き・削除、保存方式を判定する `readSecretKeyStorageMode`、`readSavedSecretKey`、記録なしと読み取り失敗を分ける `readStoredPasskeyUnlockRecord` |
 | `keyStorage` | 秘密鍵の保存と読み出しを担う `KeyStorage`。ncryptsec は `saveEncryptedToStorage` で保存する（メモリ上の鍵は変えない） |
@@ -123,6 +123,7 @@ const result = await login.changeSecretKeyStorage("passkey", { currentPassword }
 - リモートサイナーや `bunker://` URL が端末内のリレー（`ws://127.0.0.1:4869` など）を指定すると、Chrome（147 以降）が他アプリへのアクセス許可を確認することがあります。ブロックされた場合は他リレーを使い、ほかなければ `final_local_relay_unreachable`（`bunker://` では `relay_connection_failed`）で失敗します。
 - `Nip46Service` に `onApprovalNeeded` を渡すと、`auth_url`（ユーザー名のない `https:` のみ）を `{ url, signal, cancel }` で受け取り、最大 5 分待ちます。URL には秘密が含まれる場合があるため、`new URL(url).host` だけを表示し、利用者が押したときだけ `noopener` で開いてください（読み込み・保存・ログ出力は禁止）。`onApprovalNeeded` がない場合、ログインはすぐ、署名と暗号化は 60 秒後に `auth_challenge` で失敗します。
 - `createNosskeyService` の既定クライアントは `iframeUrl` に `https:`（開発用の loopback `http:` を除く）以外や認証情報付きの URL を渡すと `TypeError` で拒みます。信頼できる Nosskey のオリジンだけを渡してください。
+- `Nip46Service` に `clientKeyProtection` を渡さないと、保存するクライアント鍵は暗号化されません。渡しても、IndexedDB と WebCrypto（https）が使えないブラウザでは暗号化せずに保存します。
 - `Nip46Service` の `permissions` に `nip44_encrypt` / `nip44_decrypt` を含めない場合、リモートサイナーが毎回確認するか断ることがあります（許可はログイン時に求めます）。
 - リレー URL の検証（`relayUrl`）は弱体化を防ぐため差し替えできません。
 

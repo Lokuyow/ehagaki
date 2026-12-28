@@ -76,7 +76,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 | `getPublicKey()`、`signEvent(event)` | 前回のログインが戻るのを待ってから答える。未ログインなら `not_logged_in` で失敗する。[見るだけのログイン](#見るだけのログインnpub)では `signEvent` が `read_only` で失敗する |
 | `nip44.encrypt(pubkey, text)`、`nip44.decrypt(pubkey, payload)` | NIP-44 で暗号化・復号する（[暗号化と復号](#暗号化と復号)） |
 | `logout()` | 今のアカウントをログアウトし、この端末に保存した鍵も消す。ほかのアカウントには自動で切り替わらない |
-| `destroy()` | 画面を閉じ、ページ上の利用をやめる。保存したログインは残る |
+| `destroy()` | 画面を閉じ、使うのをやめる。保存したログインは残る |
 | `session`、`core` | 今のセッションと、`keytten-core` のセッション管理 |
 
 ログイン中の表示と、`open()` や `openAccount()` を呼ぶボタンは使う側が作ります。アカウント画面を開くボタンは keytten に出させることもできます。
@@ -278,7 +278,7 @@ createKeytten({
 | 名前 | 既定 | 内容 |
 | --- | --- | --- |
 | `appName` | （必須） | リモートサイナーとパスキー管理画面に出す名前 |
-| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | 出す方式と順番。[見るだけ](#見るだけのログインnpub)の `"npub"` は書いたときだけ出す |
+| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | 出す方式と順番。順に拡張機能、Nosskey、リモートサイナー、秘密鍵。[見るだけ](#見るだけのログインnpub)の `"npub"` は書いたときだけ出す |
 | `multipleAccounts` | `true` | `false` でアカウントを 1 つだけにする（[複数のアカウント](#複数のアカウント)） |
 | `permissions` | なし | リモートサイナーに先に求める許可（例: `["sign_event:1", "nip44_encrypt"]`）。公開鍵の読み取りはいつも求める |
 | `relays` | 公開リレー数件 | リモートサイナーと待ち合わせるリレー（`wss://`。開発時は同一端末の `ws://localhost` なども可） |

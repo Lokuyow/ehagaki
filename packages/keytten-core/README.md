@@ -6,7 +6,7 @@ Login for Nostr clients, without any UI: signers for a secret key (nsec), browse
 
 For a ready-made dialog, use [`keytten`](../keytten/README.md), which is built on this package.
 
-This is an early version (0.x): a minor release may change the API. The Japanese README has more detail than this one on each module.
+This is an early version (0.x): a minor release may change the API.
 
 The [changelog](../keytten/CHANGELOG.md) says what each version changed. If you find a security problem, please [report it privately](../../SECURITY.md).
 
@@ -108,7 +108,7 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 | `keyStorage` | `KeyStorage`, which saves and reads secret keys |
 | `storageKeys` | `createLoginStorageKeys`, the `localStorage` keys made from your prefix |
 | `nip49` | ncryptsec encryption and decryption. Use `decryptNcryptsec` for pasted or saved values; it refuses a scrypt cost that is too high |
-| `secretKeyExport` | `exportNcryptsec` and `exportNsec` for backups. Both verify the current password, passkey or nsec first (`exportNsec` refuses unsaved keys). Show the result to the user only; do not save or log it |
+| `secretKeyExport` | `exportNcryptsec` and `exportNsec` for backups. Both first ask for the password or passkey that protects the saved key. A key saved without encryption is exported without a check. For a key that is not saved, `exportNcryptsec` needs the nsec again and `exportNsec` refuses. Show the result to the user only; do not save or log it |
 | `passkeyUnlock`, `passkeyUnlockStorage`, `passkeyErrorDetail` | Protect a saved key with a passkey (WebAuthn PRF) |
 | `nip07AuthService`, `nip07Types` | `Nip07AuthService`, which waits for an extension, reads its public key, signs and encrypts |
 | `nip46Service` | `Nip46Service` for `bunker://` and `nostrconnect://` |
