@@ -5,9 +5,11 @@
     import ZapReceiptNotice from "./ZapReceiptNotice.svelte";
     import PostContentPreview from "./PostContentPreview.svelte";
     import PostHistoryPreviewFooter from "./PostHistoryPreviewFooter.svelte";
+    import PostPreviewToggleButton from "./PostPreviewToggleButton.svelte";
     import { isMetadataKind } from "../lib/eventMetadataPreview";
     import { inViewportAction } from "../lib/hooks/inViewportAction.svelte";
     import { useLatestMetadataModel } from "../lib/hooks/useLatestMetadataModel.svelte";
+    import { getRelatedPreviewCollapseContext } from "../lib/hooks/useRelatedPreviewCollapseContext.svelte";
     import { buildComposerInteractionRenderModel } from "../lib/composerTargetRelatedPreview";
     import { formatPostedAtCompact } from "../lib/postHistoryDialogUtils";
     import {
@@ -125,6 +127,37 @@
         const shown = previewModel;
         untrack(() => onModelChange?.(shown));
     });
+    const componentId = $props.id();
+    const ownPreviewId = `related-preview-${componentId}`;
+    const collapseContext = getRelatedPreviewCollapseContext();
+    const useContextCollapse = $derived(!previewCollapseAction && !!collapseContext);
+    const collapseContent = $derived.by(() => {
+        if (zapReceipt) return zapReceipt.comment ?? "";
+        if (previewModel.metadata) return previewModel.metadata.about ?? "";
+        return previewModel.previewContent.segments
+            .map((segment) => {
+                if (segment.type === "text" || segment.type === "link") return segment.text;
+                if (segment.type === "emoji") return segment.rawShortcodeText;
+                if (segment.type === "hashtag") return `#${segment.hashtag}`;
+                if (segment.type === "mention") return "@";
+                return "";
+            })
+            .join("");
+    });
+    const collapseEmojiUrls = $derived(previewModel.previewContent.emojiUrls);
+    const collapseItem = $derived({ eventId: ownPreviewId, content: collapseContent });
+    $effect(() => {
+        if (!useContextCollapse || !collapseContext) return;
+        const entry = {
+            eventId: ownPreviewId,
+            content: collapseContent,
+            emojiUrls: collapseEmojiUrls,
+        };
+        untrack(() => collapseContext.registerPreview(entry));
+    });
+    $effect(() => () => {
+        if (collapseContext) untrack(() => collapseContext.unregisterPreview(ownPreviewId));
+    });
     let postedAt = $derived(formatPostedAtCompact(event.created_at * 1000));
 </script>
 
@@ -160,6 +193,17 @@
             {:else if previewModel.metadata?.type !== "profile"}
                 <div class="post-history-related-author">{@render authorIdentity()}</div>
             {/if}
+            {#snippet defaultTextOverlay()}
+                {#if collapseContext?.shouldCollapsePost(collapseItem)}
+                    <PostPreviewToggleButton
+                        placement="overlay"
+                        visible={true}
+                        expanded={collapseContext.isPostExpanded(collapseItem)}
+                        controls={ownPreviewId}
+                        onToggle={() => collapseContext.togglePostExpanded(ownPreviewId)}
+                    />
+                {/if}
+            {/snippet}
             <PostContentPreview
                 model={previewModel}
                 {loadSensitiveBody}
@@ -170,11 +214,13 @@
                 {emojiImageMetaByUrl}
                 {scrollRoot}
                 {onImageOpen}
-                {isTextCollapsed}
-                {previewCollapseAction}
-                {previewCollapseEventId}
-                {previewContentId}
-                {textOverlay}
+                isTextCollapsed={useContextCollapse && collapseContext
+                    ? !collapseContext.isPostExpanded(collapseItem)
+                    : isTextCollapsed}
+                previewCollapseAction={previewCollapseAction ?? (useContextCollapse ? collapseContext?.previewRef : undefined)}
+                previewCollapseEventId={previewCollapseEventId ?? (useContextCollapse ? ownPreviewId : undefined)}
+                previewContentId={previewContentId ?? (useContextCollapse ? ownPreviewId : undefined)}
+                textOverlay={textOverlay ?? (useContextCollapse ? defaultTextOverlay : undefined)}
                 afterContentAndMedia={afterContent}
             >
                 {#snippet footer()}

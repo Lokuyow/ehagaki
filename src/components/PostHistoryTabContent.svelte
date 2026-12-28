@@ -67,6 +67,10 @@
     } from "../lib/postHistoryAutoLoadSentinelObserver";
     import { observeListEnd } from "../lib/listEdgeObserver";
     import { usePostHistoryPreviewCollapse } from "../lib/hooks/usePostHistoryPreviewCollapse.svelte";
+    import {
+        createRelatedPreviewCollapseRegistry,
+        setRelatedPreviewCollapseContext,
+    } from "../lib/hooks/useRelatedPreviewCollapseContext.svelte";
     import { usePostHistoryThreadGraph } from "../lib/hooks/usePostHistoryThreadGraph.svelte";
     import { usePostHistoryRelatedReactions, type PostHistoryRelatedReactionCardTarget } from "../lib/hooks/usePostHistoryRelatedReactions.svelte";
     import { usePostHistoryInboundInteractionsSync } from "../lib/hooks/usePostHistoryInboundInteractionsSync.svelte";
@@ -727,14 +731,23 @@
     let searchInputElement = $state<HTMLInputElement | null>(null);
     let showDelayedListLoading = $state(false);
     let initialReadyReported = $state(false);
+    const relatedPreviewCollapse = createRelatedPreviewCollapseRegistry();
     const previewCollapse = usePostHistoryPreviewCollapse({
         getShow: () => !destroyed && show,
         getSessionOpen: () => sessionOpen ?? active,
-        getPosts: () => history.posts.map((post) => ({
-            eventId: post.eventId,
-            content: resolveEventContentBody(post.content, post.tags),
-        })),
+        getPosts: () => [
+            ...history.posts.map((post) => ({
+                eventId: post.eventId,
+                content: resolveEventContentBody(post.content, post.tags),
+            })),
+            ...Object.values(relatedPreviewCollapse.entries),
+        ],
         getContainer: () => historyContainer,
+    });
+    setRelatedPreviewCollapseContext({
+        ...previewCollapse,
+        registerPreview: relatedPreviewCollapse.registerPreview,
+        unregisterPreview: relatedPreviewCollapse.unregisterPreview,
     });
     const historyViewport = usePostHistoryDialogViewport({
         getShow: () => !destroyed && show,
@@ -858,12 +871,16 @@
     });
     // Only the post's own text is inside its collapse-measured element.
     const postEventIdsByEmojiUrl = $derived(
-        buildEmojiUrlPreviewIndex(
-            Object.entries(previewModelByEventId).map(([eventId, previewModel]) => ({
+        buildEmojiUrlPreviewIndex([
+            ...Object.entries(previewModelByEventId).map(([eventId, previewModel]) => ({
                 eventId,
                 emojiUrls: previewModel.previewContent.emojiUrls,
             })),
-        ),
+            ...Object.values(relatedPreviewCollapse.entries).map(({ eventId, emojiUrls }) => ({
+                eventId,
+                emojiUrls,
+            })),
+        ]),
     );
     let headingStatusMessageKey = $derived(
         history.isRefetchingAroundCurrentView

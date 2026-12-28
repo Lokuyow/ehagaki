@@ -52,7 +52,14 @@
             inset-block-end: 0;
             z-index: 1;
             padding-inline-start: 12px;
-            background: linear-gradient(90deg, transparent, var(--dialog-bg) 18%);
+            background: linear-gradient(
+                90deg,
+                transparent,
+                var(
+                    --post-history-related-card-bg,
+                    var(--post-history-focused-bg, var(--dialog-bg))
+                ) 18%
+            );
         }
 
         &.post-preview-toggle-flow {

@@ -4094,6 +4094,42 @@ test.describe('PostHistoryDialog Playwright', () => {
         );
     });
 
+    test('long quoted post collapses to 5 lines and expands independently in post history', async ({
+        page,
+    }) => {
+        await page.setViewportSize({ width: 360, height: 844 });
+        await page.goto('post-history-dialog-playwright.html?long-quote=1');
+        await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
+        await openingSettled(page);
+        const harness = await page.evaluate<HarnessState>(
+            () => (window as HarnessWindow).__POST_HISTORY_HARNESS__ as HarnessState,
+        );
+        expect(harness).toBeTruthy();
+
+        const quoteItem = page.locator(
+            `.post-history-item[data-post-history-event-id="${harness!.quotePostEventId}"]`,
+        );
+        const quoteCard = quoteItem.locator('.post-history-related-card').first();
+        const quoteText = quoteCard.locator('.post-history-preview-text');
+        const expandButton = quoteCard.getByRole('button', { name: 'もっと見る', exact: true });
+
+        await expect(expandButton).toBeVisible();
+        await expect(expandButton).toHaveAttribute('aria-expanded', 'false');
+        const collapsedHeight = await quoteText.evaluate((node) => node.getBoundingClientRect().height);
+        const scrollHeight = await quoteText.evaluate((node) => node.scrollHeight);
+        expect(scrollHeight).toBeGreaterThan(collapsedHeight);
+
+        await expandButton.click();
+        const collapseButton = quoteCard.getByRole('button', { name: '折りたたむ', exact: true });
+        await expect(collapseButton).toHaveAttribute('aria-expanded', 'true');
+        const expandedHeight = await quoteText.evaluate((node) => node.getBoundingClientRect().height);
+        expect(expandedHeight).toBeGreaterThan(collapsedHeight);
+
+        await collapseButton.click();
+        await expect(expandButton).toHaveAttribute('aria-expanded', 'false');
+        await expect(quoteText).toHaveClass(/post-history-preview-text-collapsed/);
+    });
+
     test('normal post action menu keeps extracted actions and opens raw JSON on both browser sizes', async ({
         page,
         isMobile,

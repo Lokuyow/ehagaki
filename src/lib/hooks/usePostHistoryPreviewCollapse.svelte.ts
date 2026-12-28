@@ -96,7 +96,7 @@ export function usePostHistoryPreviewCollapse<
         dirtyPostEventIds = new Set();
         measureAllVisiblePreviews = false;
         const nextCollapsiblePosts: Record<string, boolean> = {};
-        let lineHeight: number | undefined;
+        const lineHeightByKey = new Map<string, number>();
 
         for (const post of posts) {
             if (post.forceCollapsible) {
@@ -116,7 +116,12 @@ export function usePostHistoryPreviewCollapse<
                 continue;
             }
 
-            lineHeight ??= getLineHeight(previewEl);
+            const lineHeightKey = `${previewEl.className}\0${previewEl.parentElement?.getAttribute("style") ?? ""}`;
+            let lineHeight = lineHeightByKey.get(lineHeightKey);
+            if (lineHeight === undefined) {
+                lineHeight = getLineHeight(previewEl);
+                lineHeightByKey.set(lineHeightKey, lineHeight);
+            }
             const maxHeight = lineHeight * maxLines;
             const renderedHeight = previewEl.scrollHeight;
             nextCollapsiblePosts[post.eventId] = renderedHeight > 0

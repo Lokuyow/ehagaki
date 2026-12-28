@@ -69,6 +69,7 @@
     const isSelfQuoteTransitionScenario = new URLSearchParams(window.location.search).has("self-quote-transition");
     const isPublicKeyScenario = new URLSearchParams(location.search).has("public-key");
     const isNoActionsScenario = isPublicKeyScenario || new URLSearchParams(location.search).has("no-actions");
+    const isLongQuoteScenario = new URLSearchParams(window.location.search).has("long-quote");
     if (isPublicKeyScenario) {
         setPublicKeyAuth(HARNESS_PUBKEY, nip19.npubEncode(HARNESS_PUBKEY), nip19.nprofileEncode({ pubkey: HARNESS_PUBKEY }));
     }
@@ -391,7 +392,17 @@
     const loadingQuoteEventId = "8".repeat(64);
     const quoteContent = isSelfQuoteTransitionScenario
         ? posts[60].content
-        : `playwright quote source ${linkTargetUrl}`;
+        : isLongQuoteScenario
+          ? [
+                "playwright long quote line 1",
+                "playwright long quote line 2",
+                "playwright long quote line 3",
+                "playwright long quote line 4",
+                "playwright long quote line 5",
+                "playwright long quote line 6",
+                "playwright long quote line 7",
+            ].join("\n")
+          : `playwright quote source ${linkTargetUrl}`;
     const quoteParentPost = posts[2];
     const threadAncestor = new URLSearchParams(window.location.search).has("nested-parents")
         ? finalizeEvent({

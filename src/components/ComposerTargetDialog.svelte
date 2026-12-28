@@ -77,6 +77,10 @@
         RelayConfig,
     } from "../lib/types";
     import { usePostHistoryPreviewCollapse } from "../lib/hooks/usePostHistoryPreviewCollapse.svelte";
+    import {
+        createRelatedPreviewCollapseRegistry,
+        setRelatedPreviewCollapseContext,
+    } from "../lib/hooks/useRelatedPreviewCollapseContext.svelte";
     import { usePostContentEmojiState } from "../lib/hooks/usePostContentEmojiState.svelte";
     import { usePostHistoryRelatedReactions } from "../lib/hooks/usePostHistoryRelatedReactions.svelte";
     import { usePostHistoryPostActionUiController } from "../lib/hooks/usePostHistoryPostActionUiController.svelte";
@@ -402,7 +406,8 @@
     );
     // A public key has no event, so its card is identified by the key.
     let previewKey = $derived(previewEvent?.id ?? profileTarget?.pubkey ?? "");
-    let previewCollapsePosts = $derived.by(() =>
+    const relatedPreviewCollapse = createRelatedPreviewCollapseRegistry();
+    let mainPreviewCollapsePosts = $derived.by(() =>
         previewKey && rawPreviewContent
             ? [
                   {
@@ -414,10 +419,22 @@
               ]
             : [],
     );
-    const previewCollapse = usePostHistoryPreviewCollapse({
+    const previewCollapse = usePostHistoryPreviewCollapse<{
+        eventId: string;
+        content: string;
+        forceCollapsible?: boolean;
+    }>({
         getShow: () => show,
-        getPosts: () => previewCollapsePosts,
+        getPosts: () => [
+            ...mainPreviewCollapsePosts,
+            ...Object.values(relatedPreviewCollapse.entries),
+        ],
         getContainer: () => targetPreviewElement,
+    });
+    setRelatedPreviewCollapseContext({
+        ...previewCollapse,
+        registerPreview: relatedPreviewCollapse.registerPreview,
+        unregisterPreview: relatedPreviewCollapse.unregisterPreview,
     });
     const reactionProfileSyncCoordinator = createPostHistoryProfileSyncCoordinator({
         getShow: () => show,
@@ -494,7 +511,7 @@
             : $_("postHistory.showReactionsWithCount", { values: { count } });
     }
     const previewCollapseAction = previewCollapse.previewRef;
-    let previewCollapsePost = $derived(previewCollapsePosts[0]);
+    let previewCollapsePost = $derived(mainPreviewCollapsePosts[0]);
     let isPreviewExpanded = $derived(
         previewCollapsePost
             ? previewCollapse.isPostExpanded(previewCollapsePost)

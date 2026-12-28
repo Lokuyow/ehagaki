@@ -429,4 +429,46 @@ describe("usePostHistoryPreviewCollapse", () => {
             "event-content-collapsed",
         );
     });
+
+    it("異なる class / style を持つ要素はそれぞれ自身の lineHeight で判定する", async () => {
+        const original = window.getComputedStyle.bind(window);
+        vi.spyOn(window, "getComputedStyle").mockImplementation(
+            (element, pseudo) => {
+                const style = original(element, pseudo);
+                const customLineHeight = element.classList.contains("compact")
+                    ? "20px"
+                    : "24px";
+                return new Proxy(style, {
+                    get(target, property) {
+                        if (property === "lineHeight") return customLineHeight;
+                        const value = Reflect.get(target, property);
+                        return typeof value === "function" ? value.bind(target) : value;
+                    },
+                });
+            },
+        );
+        // 110px exceeds 5 * 20px (100px) but fits in 5 * 24px (120px).
+        mockScrollHeights({
+            "preview-standard": 110,
+            "preview-compact": 110,
+        });
+        const view = render(PostHistoryPreviewCollapseHarness, {
+            items: [
+                { eventId: "standard", content: "standard" },
+                { eventId: "compact", content: "compact" },
+            ],
+        });
+        await tick();
+        view.getByTestId("preview-compact").classList.add("compact");
+        await fireEvent.click(screen.getByTestId("remeasure"));
+
+        await waitFor(() => {
+            expect(view.getByTestId("preview-compact").classList).toContain(
+                "event-content-collapsed",
+            );
+        });
+        expect(view.getByTestId("preview-standard").classList).not.toContain(
+            "event-content-collapsed",
+        );
+    });
 });
