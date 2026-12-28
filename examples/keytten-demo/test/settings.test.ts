@@ -7,7 +7,7 @@ import { hasFolded, readSettings, toCss, toOptions, toPageCss, writeSettings } f
 
 const read = (query: string) => readSettings(new URLSearchParams(query));
 
-const EVERYTHING = "methods=nip46,nsec&theme=dark&locale=en&button=bottom-left&show=icon&accent=purple&background=cream&shape=rounded&profile=none&single&window-nostr&plain";
+const EVERYTHING = "methods=nip46,nsec&theme=dark&locale=en&button=top-left&show=icon&accent=purple&background=cream&shape=rounded&profile=none&single&window-nostr&plain";
 
 describe("keytten demo settings", () => {
     it.each(["", EVERYTHING, "button", "methods=nip07"])("come back from the address they are written to: %s", (query) => {
@@ -22,7 +22,7 @@ describe("keytten demo settings", () => {
     });
 
     it("tell whether the folded part of the form has to be open", () => {
-        expect(hasFolded(read("theme=dark&accent=blue&shape=square&button=bottom-left&show=icon&methods=nip07"))).toBe(false);
+        expect(hasFolded(read("theme=dark&accent=blue&shape=square&button=top-left&show=icon&methods=nip07"))).toBe(false);
         for (const query of ["locale=en", "background=sky", "profile=none", "single", "window-nostr", "plain"]) {
             expect(hasFolded(read(query)), query).toBe(true);
         }
@@ -31,11 +31,9 @@ describe("keytten demo settings", () => {
     it("take the default for what the address has wrong", () => {
         expect(read("methods=password&theme=pink&locale=fr&button=middle&show=all&accent=red;}&background=url(x)&shape=star")).toEqual(read(""));
         expect(read("button").button).toBe("bottom-right");
-        // The page offered the upper corners once.
-        for (const corner of ["top-right", "top-left"]) expect(read(`button=${corner}`)).toEqual(read(""));
     });
 
-    it.each(["", EVERYTHING, "show=icon", "button", "button&show=icon", "button=bottom-left", "methods=nip07", "background=sky", "accent=gray&background=navy"])("give a script tag that keytten reads the same way: %s", (query) => {
+    it.each(["", EVERYTHING, "show=icon", "button", "button&show=icon", "button=top-left", "methods=nip07", "background=sky", "accent=gray&background=navy"])("give a script tag that keytten reads the same way: %s", (query) => {
         const settings = read(query);
         const page = new DOMParser().parseFromString(scriptCode(settings, "ja"), "text/html");
         const { appName, ...options } = readScriptOptions({ ...page.querySelector("script")!.dataset }, "the page's title");
@@ -81,7 +79,7 @@ describe("keytten demo settings", () => {
         });
 
         it.each([
-            ["npm", ""], ["npm", "button&profile=none"], ["script", ""], ["script", "button=bottom-left&profile=none&single"],
+            ["npm", ""], ["npm", "button&profile=none"], ["script", ""], ["script", "button=top-left&profile=none&single"],
         ])("%s: %s", async (way, query) => {
             const settings = read(query);
             const key = generateSecretKey();
@@ -133,9 +131,9 @@ describe("keytten demo settings", () => {
         expect(npmCode(read(""), "en")).toContain('\n  accountButton: { target: "#account", showName: true },\n');
         expect(npmCode(read(""), "en")).not.toMatch(/theme:|locale:|methods:/);
         expect(npmCode(read("show=icon"), "en")).toContain('\n  accountButton: { target: "#account" },\n');
-        expect(npmCode(read("button=bottom-left"), "en")).toContain('\n  accountButton: { position: "bottom-left", showName: true },\n');
-        expect(npmCode(read("button=bottom-left&show=icon"), "en")).toContain('\n  accountButton: "bottom-left",\n');
-        expect(scriptCode(read("button=bottom-left"), "en")).toContain('\n  data-account-button="bottom-left"\n  data-account-button-show-name>');
+        expect(npmCode(read("button=top-right"), "en")).toContain('\n  accountButton: { position: "top-right", showName: true },\n');
+        expect(npmCode(read("button=top-right&show=icon"), "en")).toContain('\n  accountButton: "top-right",\n');
+        expect(scriptCode(read("button=top-right"), "en")).toContain('\n  data-account-button="top-right"\n  data-account-button-show-name>');
     });
 
     it("give CSS only for a look that is not keytten's own", () => {

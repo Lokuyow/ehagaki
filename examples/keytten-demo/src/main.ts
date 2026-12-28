@@ -56,6 +56,7 @@ async function start(): Promise<void> {
     keytten?.destroy();
     used = settings;
     page.dataset.theme = used.theme;
+    page.dataset.button = used.button;
     style.textContent = toCss(used) + toPageCss(used);
     render();
 

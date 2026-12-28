@@ -321,6 +321,11 @@ input {
   padding-inline-start: 13px;
 }
 
+/* It would lie on the title. */
+:root[data-button="top-left"] body {
+  padding-top: 76px;
+}
+
 figure {
   border: 1px solid var(--line);
   border-radius: var(--corner);

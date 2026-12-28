@@ -565,7 +565,7 @@ test("the corner button opens the account, survives a reload and leaves with the
 
 test("the corner button goes where the page puts it", async ({ page }) => {
     const user = createAccount();
-    await openPage(page, "?button=bottom-left");
+    await openPage(page, "?button=top-left");
     await page.addStyleTag({ content: ":root { --keytten-button-offset: 40px } button { display: none !important }" });
     await page.locator("#open").evaluate((element) => (element as HTMLElement).click());
     const dialog = dialogOf(page);
@@ -575,9 +575,7 @@ test("the corner button goes where the page puts it", async ({ page }) => {
     await dialog.locator("button.primary").click();
     const button = page.locator("[data-keytten] button[data-position]");
     await expect(button).toBeVisible();
-    const { x, y, height } = (await button.boundingBox())!;
-    expect(x).toBe(40);
-    expect(page.viewportSize()!.height - y - height).toBe(40);
+    expect(await button.boundingBox()).toMatchObject({ x: 40, y: 40 });
 });
 
 test("a new account is made, saved with a password and unlocks after a reload @android-chrome", async ({ page }) => {
