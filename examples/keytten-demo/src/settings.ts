@@ -11,8 +11,7 @@ const ACCENTS = ["green", "purple", "blue", "gray"] as const;
 const BACKGROUNDS = ["plain", "cream", "sky", "navy"] as const;
 /** `show` in the address, where `name` is a name to show. */
 const SHOWN = ["name", "icon"] as const;
-const RADII = ["4", "0", "12"] as const;
-const SHAPES = ["round", "rounded", "square"] as const;
+const SHAPES = ["default", "rounded", "square"] as const;
 const PROFILES = ["relays", "none"] as const;
 const FLAGS = ["single", "window-nostr", "plain"] as const;
 
@@ -26,9 +25,7 @@ export interface Settings {
     show: (typeof SHOWN)[number];
     accent: (typeof ACCENTS)[number];
     background: (typeof BACKGROUNDS)[number];
-    /** The corners of the dialog, in pixels. */
-    radius: (typeof RADII)[number];
-    /** Of the account button. */
+    /** Of the dialog and of the account button. */
     shape: (typeof SHAPES)[number];
     /** Where names and pictures come from: keytten's default relays, or nowhere. */
     profile: (typeof PROFILES)[number];
@@ -54,7 +51,6 @@ export function readSettings(params: URLSearchParams): Settings {
         show: readChoice(params, "show", SHOWN),
         accent: readChoice(params, "accent", ACCENTS),
         background: readChoice(params, "background", BACKGROUNDS),
-        radius: readChoice(params, "radius", RADII),
         shape: readChoice(params, "shape", SHAPES),
         profile: readChoice(params, "profile", PROFILES),
         flags: FLAGS.filter((flag) => params.has(flag)),
@@ -71,7 +67,6 @@ export function writeSettings(settings: Settings, params: URLSearchParams): void
         show: settings.show === SHOWN[0] ? "" : settings.show,
         accent: settings.accent === ACCENTS[0] ? "" : settings.accent,
         background: settings.background === BACKGROUNDS[0] ? "" : settings.background,
-        radius: settings.radius === RADII[0] ? "" : settings.radius,
         shape: settings.shape === SHAPES[0] ? "" : settings.shape,
         profile: settings.profile === PROFILES[0] ? "" : settings.profile,
     };
@@ -83,6 +78,11 @@ export function writeSettings(settings: Settings, params: URLSearchParams): void
         if (settings.flags.includes(flag)) params.set(flag, "");
         else params.delete(flag);
     }
+}
+
+/** Whether any setting that the form has folded away is not the default. */
+export function hasFolded({ locale, background, profile, flags }: Settings): boolean {
+    return locale !== LOCALES[0] || background !== BACKGROUNDS[0] || profile !== PROFILES[0] || flags.length > 0;
 }
 
 /** Without a name to show, a corner is the option itself. */
@@ -141,12 +141,10 @@ function toColors({ accent, background, theme }: Settings): Pick<KeyttenOptions,
 const rule = (lines: readonly string[]) => [":root {", ...lines.map((line) => `  ${line}`), "}"];
 
 /** The CSS for the chosen look, or nothing for keytten's own. */
-export function toCss({ radius, shape }: Settings): string {
-    const lines = [
-        ...(radius !== RADII[0] ? [`--keytten-radius: ${radius}px;`] : []),
-        ...(shape !== SHAPES[0] ? [`--keytten-button-radius: ${shape === "square" ? 0 : 12}px;`] : []),
-    ];
-    return lines.length > 0 ? rule(lines).join("\n") : "";
+export function toCss({ shape }: Settings): string {
+    if (shape === "default") return "";
+    const radius = shape === "square" ? "0px" : "12px";
+    return rule([`--keytten-radius: ${radius};`, `--keytten-button-radius: ${radius};`]).join("\n");
 }
 
 /** The accent color for this page's own buttons and links, as on a site that has the color itself. */

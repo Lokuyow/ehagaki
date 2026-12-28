@@ -145,7 +145,8 @@ header {
 
 main,
 section,
-#settings {
+#settings,
+#more > div {
   display: grid;
   /* No wider than the page, whatever is in it. */
   grid-template-columns: minmax(0, 1fr);
@@ -157,8 +158,18 @@ main {
 }
 
 section,
-#settings {
+#settings,
+#more > div {
   gap: 16px;
+}
+
+#more > div {
+  margin-top: 8px;
+}
+
+#more summary {
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 .note {

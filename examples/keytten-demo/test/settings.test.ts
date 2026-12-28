@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createKeytten, type Keytten, type KeyttenOptions } from "../../../packages/keytten/src";
 import { readScriptOptions } from "../../../packages/keytten/src/scriptOptions";
 import { htmlCode, npmCode, scriptCode } from "../src/code";
-import { readSettings, toCss, toOptions, toPageCss, writeSettings } from "../src/settings";
+import { hasFolded, readSettings, toCss, toOptions, toPageCss, writeSettings } from "../src/settings";
 
 const read = (query: string) => readSettings(new URLSearchParams(query));
 
-const EVERYTHING = "methods=nip46,nsec&theme=dark&locale=en&button=top-left&show=icon&accent=purple&background=cream&radius=12&shape=rounded&profile=none&single&window-nostr&plain";
+const EVERYTHING = "methods=nip46,nsec&theme=dark&locale=en&button=top-left&show=icon&accent=purple&background=cream&shape=rounded&profile=none&single&window-nostr&plain";
 
 describe("keytten demo settings", () => {
     it.each(["", EVERYTHING, "button", "methods=nip07"])("come back from the address they are written to: %s", (query) => {
@@ -21,8 +21,15 @@ describe("keytten demo settings", () => {
         expect([...params.keys()]).toEqual(["lang", "relay"]);
     });
 
+    it("tell whether the folded part of the form has to be open", () => {
+        expect(hasFolded(read("theme=dark&accent=blue&shape=square&button=top-left&show=icon&methods=nip07"))).toBe(false);
+        for (const query of ["locale=en", "background=sky", "profile=none", "single", "window-nostr", "plain"]) {
+            expect(hasFolded(read(query)), query).toBe(true);
+        }
+    });
+
     it("take the default for what the address has wrong", () => {
-        expect(read("methods=password&theme=pink&locale=fr&button=middle&show=all&accent=red;}&background=url(x)&radius=1px&shape=star")).toEqual(read(""));
+        expect(read("methods=password&theme=pink&locale=fr&button=middle&show=all&accent=red;}&background=url(x)&shape=star")).toEqual(read(""));
         expect(read("button").button).toBe("bottom-right");
     });
 
@@ -131,9 +138,8 @@ describe("keytten demo settings", () => {
 
     it("give CSS only for a look that is not keytten's own", () => {
         expect(toCss(read("theme=dark"))).toBe("");
-        expect(toCss(read("radius=0"))).toBe(":root {\n  --keytten-radius: 0px;\n}");
-        expect(toCss(read("shape=rounded"))).toBe(":root {\n  --keytten-button-radius: 12px;\n}");
-        expect(toCss(read("radius=12&shape=square"))).toBe(":root {\n  --keytten-radius: 12px;\n  --keytten-button-radius: 0px;\n}");
+        expect(toCss(read("shape=rounded"))).toBe(":root {\n  --keytten-radius: 12px;\n  --keytten-button-radius: 12px;\n}");
+        expect(toCss(read("shape=square"))).toBe(":root {\n  --keytten-radius: 0px;\n  --keytten-button-radius: 0px;\n}");
         expect(toCss(read("accent=blue&background=sky"))).toBe("");
         expect(toPageCss(read("background=sky"))).toBe("");
         expect(toPageCss(read("accent=blue"))).toContain("@media (prefers-color-scheme: dark)");
