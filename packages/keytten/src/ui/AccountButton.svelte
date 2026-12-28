@@ -103,7 +103,7 @@
         color: var(--text);
         background: var(--surface);
         border: 1px solid var(--line);
-        border-radius: var(--keytten-button-radius, var(--keytten-icon-radius, 50%));
+        border-radius: var(--keytten-button-radius, 50%);
         cursor: pointer;
     }
 
@@ -128,7 +128,7 @@
         padding-inline-end: 12px;
         font: 0.875rem/1.5 var(--font);
         /* A percentage would make an ellipse of a wide button. */
-        border-radius: var(--keytten-button-radius, var(--keytten-icon-radius, 999px));
+        border-radius: var(--keytten-button-radius, 999px);
     }
 
     .named .picture {

@@ -7,7 +7,7 @@ import { toOptions, type Settings } from "./settings";
 const COMMENTS = {
     ja: {
         logIn: "ログイン",
-        restore: "前回のログインを戻す。ダイアログは出さない",
+        restore: "前回のログインを戻す。画面は出さない",
         button: "ログインすると、keytten のボタンが代わりに出る",
         locked: "保存した秘密鍵がロック中のときも",
         sign: "署名する。リレーへ送るのはサイトの側",
@@ -71,8 +71,7 @@ const attributeName = (option: string) => `data-${option.replace(/[A-Z]/g, (lett
 /** One attribute, or one for each part of an option that has parts, such as `data-account-button-target`. */
 function attributes(name: string, value: unknown): string {
     if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-        // The corner is the value of `data-account-button` itself.
-        return Object.entries(value).map(([part, item]) => attributes(part === "position" ? name : name + part[0].toUpperCase() + part.slice(1), item)).join("");
+        return Object.entries(value).map(([part, item]) => attributes(name + part[0].toUpperCase() + part.slice(1), item)).join("");
     }
     return `\n  ${attributeName(name)}${value === true ? "" : `="${String(value)}"`}`;
 }

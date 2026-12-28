@@ -524,7 +524,7 @@ test("the account screen adds an account, switches back and logs out one by one 
 
 test("the corner button opens the account, survives a reload and leaves with the logout @android-chrome", async ({ page }) => {
     const user = createAccount();
-    await openPage(page, "?button&show=icon&name=Kitten");
+    await openPage(page, "?button&name=Kitten");
     const button = page.locator("[data-keytten] button[data-position]");
     await expect(button).toHaveCount(0);
     const dialog = await openDialog(page);

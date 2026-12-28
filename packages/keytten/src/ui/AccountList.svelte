@@ -195,7 +195,7 @@
         overflow: hidden;
         color: var(--text-soft);
         background: var(--surface-raised);
-        border-radius: var(--keytten-icon-radius, 50%);
+        border-radius: var(--keytten-button-radius, 50%);
     }
 
     .names {

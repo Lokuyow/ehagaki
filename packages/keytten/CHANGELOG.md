@@ -8,11 +8,11 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 ## 0.5.1 (2026-12-28)
 
-A new way to set the shape of the account pictures. Without it, nothing looks different, and logins saved by 0.5.0 and earlier carry over.
+The account pictures in the dialog can have the same shape as the account button. Logins saved by 0.5.0 and earlier carry over.
 
-### Added
+### Changed
 
-- The CSS variable `--keytten-icon-radius` sets the corners of the account pictures, on the account screen and on the account button alike. `0px` is square. Where `--keytten-button-radius` is set too, that one goes for the button.
+- `--keytten-button-radius` on `:root` now also shapes the account pictures on the account screen, which were always round. A site that already sets it there gets the same shape in the dialog. Without it they stay round, and set on the button's own element it changes only the button.
 
 ## 0.5.0 (2026-12-28)
 

@@ -232,7 +232,7 @@ createKeytten({
 }
 ```
 
-隅のボタンの変数は、`#account` の代わりに `:root` に書きます。指で押しやすいように、スマートフォンでは 44px くらいを勧めます。アカウントの画面の画像も同じ形にするには、[`--keytten-icon-radius`](#見た目を変える) を使います。
+隅のボタンの変数は、`#account` の代わりに `:root` に書きます。0.5.1 からは、`:root` に書いた `--keytten-button-radius` が、ダイアログの中のアカウントの画像にも効きます（`#account` に書くと、ボタンだけに効きます）。指で押しやすいように、スマートフォンでは 44px くらいを勧めます。
 
 ### 名前と画像を出す
 
@@ -368,11 +368,10 @@ createKeytten({
   --keytten-accent: #7a3fb5;
   --keytten-on-accent: #fff;
   --keytten-radius: 12px;
-  --keytten-icon-radius: 8px; /* 0.5.1 から */
 }
 ```
 
-色と形に使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（文字リンクと枠の強調）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。0.5.1 からは、`--keytten-icon-radius` で、アカウントの画面とボタンの画像の角の丸みを変えられます。`0px` で四角、書かなければ丸です。アカウントのボタンには、ほかに `--keytten-button-size`、ボタンだけの角の丸みの `-button-radius` と、隅からの距離の `-button-offset`、`-button-offset-x`、`-button-offset-y` があります。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。CSS 変数で変えた色から、ほかの色を決めることはしません。
+色と形に使えるのは `--keytten-accent`（ボタン）、`-on-accent`（ボタンの文字）、`-accent-text`（文字リンクと枠の強調）、`-surface`、`-surface-raised`、`-text`、`-text-soft`、`-line`、`-danger`、`-radius`、`-font` です。アカウントのボタンには、`--keytten-button-size`、`-button-radius` と、隅からの距離の `-button-offset`、`-button-offset-x`、`-button-offset-y` があります。色は明るい表示と暗い表示の両方に効くので、分けたいときはページ側で切り替えます。CSS 変数で変えた色から、ほかの色を決めることはしません。
 
 ### CSP
 
