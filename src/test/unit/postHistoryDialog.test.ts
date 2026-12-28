@@ -1748,6 +1748,11 @@ ${level2Uri}`, level2Id);
         });
         const outerCard = nestedCard.parentElement!.closest('.post-history-related-card') as HTMLElement;
         expect(outerCard.textContent).toContain('一段目の引用');
+        const anchorFooter = historyItem.querySelector('.post-content-preview-footer') as HTMLElement;
+        const firstQuoteBox = historyItem.querySelector('.post-preview-quotes') as HTMLElement;
+        expect(anchorFooter.compareDocumentPosition(firstQuoteBox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        const outerCardFooter = outerCard.querySelector(':scope > .post-history-related-card-body > .post-content-preview > .post-content-preview-footer') as HTMLElement;
+        expect(outerCardFooter.compareDocumentPosition(nestedCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
         // The first-level card shows its quote as a card, so its URI leaves the text.
         expect(outerCard.textContent).not.toContain(level2Uri);
         // The last level keeps its own quote URI, and nothing beyond it is drawn or fetched.

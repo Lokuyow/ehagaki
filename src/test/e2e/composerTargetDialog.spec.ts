@@ -100,8 +100,9 @@ test.describe("composer target dialog fixture", () => {
                 await openDialog(page);
                 await page.getByLabel('イベントID').fill(harness.inputs[key]);
                 const dialog = page.getByRole('dialog', { name: '宛先を指定' });
-                // The outer footer follows the related card and keeps the selected reaction as its target.
-                await dialog.getByRole('button', { name: label, exact: true }).last().click();
+                // The outer footer precedes the related card and keeps the selected reaction as its target.
+                const outerFooter = dialog.locator('.composer-target-reaction-preview > .post-preview-footer-container');
+                await outerFooter.getByRole('button', { name: label, exact: true }).click();
                 await expect(dialog).toBeHidden();
                 const applications = await page.evaluate(() => (window as HarnessWindow).__COMPOSER_TARGET_HARNESS__!.applications);
                 const pointer = nip19.decode(harness.inputs[key]);
@@ -121,7 +122,8 @@ test.describe("composer target dialog fixture", () => {
             await expect(dialog.locator('.zap-receipt-comment')).toHaveText('Zap fixture comment');
             await expect(dialog.getByText('Related fixture body')).toBeVisible();
             await expect(dialog.getByText('この種類のイベントはまだ宛先に指定できません')).toHaveCount(0);
-            await dialog.getByRole('button', { name: label, exact: true }).last().click();
+            const outerFooter = dialog.locator('.composer-target-reaction-preview > .post-preview-footer-container');
+            await outerFooter.getByRole('button', { name: label, exact: true }).click();
             await expect(dialog).toBeHidden();
             const applications = await page.evaluate(() => (window as HarnessWindow).__COMPOSER_TARGET_HARNESS__!.applications);
             const pointer = nip19.decode(harness.inputs.zapReceipt);
@@ -184,8 +186,13 @@ test.describe("composer target dialog fixture", () => {
             else await expect(main).toContainText("リポスト");
             if (key === "reaction7" || key === "markerReaction") await expect(related).toContainText("👀");
             if (key === "repost16" || key === "channelReaction") await expect(main.locator(".repost-channel-row, .related-channel-row")).toContainText("Related fixture channel");
-            // The related card renders its own menu first; the dialog target's menu is the last footer.
-            const menu = main.locator(".post-preview-footer-right").last().getByRole("button", { name: "アクションを表示" });
+            // The dialog target's own footer and menu sit above its related card.
+            const outerFooter = main.locator(':scope > .post-preview-footer-container, :scope > .post-history-repost > .post-preview-footer-container').first();
+            const relatedCard = related.locator(".post-history-related-card").first();
+            const outerBox = await outerFooter.boundingBox();
+            const relatedBox = await relatedCard.boundingBox();
+            expect(outerBox && relatedBox && outerBox.y + outerBox.height <= relatedBox.y + 1).toBe(true);
+            const menu = outerFooter.locator(".post-preview-footer-right").getByRole("button", { name: "アクションを表示" });
             await menu.focus();
             await expect(menu).toBeFocused();
             await menu.press("Enter");

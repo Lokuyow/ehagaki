@@ -17,22 +17,27 @@
     let { previews, getNested, sensitiveBody, onRetry, onImageOpen }: Props = $props();
 </script>
 
-{#each previews as preview (preview.eventId)}
-    {#if preview.status === 'resolved'}
-        {@const nested = getNested?.(preview.event.id) ?? []}
-        {#snippet nestedQuotes()}
-            <div class="notification-nested-quotes">
-                <NotificationQuoteList previews={nested} {sensitiveBody} {onRetry} {onImageOpen} />
-            </div>
-        {/snippet}
-        <NotificationPost relayUrls={preview.relayHints} event={preview.event} profile={preview.profile} {onImageOpen}
-            loadSensitiveBody={sensitiveBody(preview.event, preview.relayHints)} keepQuoteUris={!getNested}
-            afterContent={nested.length > 0 ? nestedQuotes : undefined} />
-    {:else}
-        <PostHistoryQuotePreview {preview} {onImageOpen} onRetry={(eventId) => onRetry(eventId)} />
-    {/if}
-{/each}
+{#if previews.length > 0}
+    <div class="notification-quote-list">
+        {#each previews as preview (preview.eventId)}
+            {#if preview.status === 'resolved'}
+                {@const nested = getNested?.(preview.event.id) ?? []}
+                {#snippet nestedQuotes()}
+                    <div class="notification-nested-quotes">
+                        <NotificationQuoteList previews={nested} {sensitiveBody} {onRetry} {onImageOpen} />
+                    </div>
+                {/snippet}
+                <NotificationPost relayUrls={preview.relayHints} event={preview.event} profile={preview.profile} {onImageOpen}
+                    loadSensitiveBody={sensitiveBody(preview.event, preview.relayHints)} keepQuoteUris={!getNested}
+                    afterContent={nested.length > 0 ? nestedQuotes : undefined} />
+            {:else}
+                <PostHistoryQuotePreview {preview} {onImageOpen} onRetry={(eventId) => onRetry(eventId)} />
+            {/if}
+        {/each}
+    </div>
+{/if}
 
 <style>
+    .notification-quote-list { display: grid; gap: 6px; min-width: 0; }
     .notification-nested-quotes { display: grid; gap: 4px; min-width: 0; }
 </style>

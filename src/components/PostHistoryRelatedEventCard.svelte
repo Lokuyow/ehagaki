@@ -138,8 +138,19 @@
                 rootClassName="post-history-related-avatar" imageClassName="post-history-related-avatar-image" />
             <span class="post-history-related-author-name" title={zapReceipt ? authorName : undefined}>{authorName}</span>
         {/snippet}
+        {#snippet cardFooter()}
+            <PostHistoryPreviewFooter
+                formattedDate={postedAt}
+                density="compact"
+                leftExtras={footerLeftExtras}
+                actions={footerActions}
+                trailing={footerMenu}
+            />
+            {@render footerDetails?.()}
+        {/snippet}
         {#if isZapReceipt && !zapReceipt}
             <ZapReceiptNotice kind="invalid" />
+            {@render cardFooter()}
         {:else}
             {#if zapReceipt}
                 <div class="post-history-related-author post-history-related-zap-header" data-zap-receipt-id={event.id} data-zap-signer={zapSignerStatus}>
@@ -165,19 +176,15 @@
                 {previewContentId}
                 {textOverlay}
                 afterContentAndMedia={afterContent}
-            />
-            {#if zapReceipt && !zapReceipt.targetEventId}
-                <ZapReceiptNotice kind="profileZap" />
-            {/if}
+            >
+                {#snippet footer()}
+                    {#if zapReceipt && !zapReceipt.targetEventId}
+                        <ZapReceiptNotice kind="profileZap" />
+                    {/if}
+                    {@render cardFooter()}
+                {/snippet}
+            </PostContentPreview>
         {/if}
-        <PostHistoryPreviewFooter
-            formattedDate={postedAt}
-            density="compact"
-            leftExtras={footerLeftExtras}
-            actions={footerActions}
-            trailing={footerMenu}
-        />
-        {@render footerDetails?.()}
     </div>
 </article>
 
@@ -190,6 +197,8 @@
             var(--dialog-bg),
             var(--border-hr) 24%
         );
+        --post-history-related-card-pad-start: 8px;
+        --post-history-related-card-pad-end: 10px;
         border-inline-start: 2px solid
             color-mix(in srgb, var(--theme), transparent 45%);
         background: var(--post-history-related-card-bg);
@@ -202,11 +211,22 @@
         grid-template-columns: minmax(0, 1fr);
         min-width: 0;
         gap: 2px;
-        padding: 2px 10px 0 8px;
+        padding: 2px 0 0;
+    }
+
+    .post-history-related-card-body:global(:has(> .post-content-preview > .post-content-preview-footer + *)) {
+        padding-bottom: 6px;
+    }
+
+    .post-history-related-card-body > :global(:not(.post-content-preview):not(.post-preview-footer-container)),
+    .post-history-related-card-body > :global(.post-content-preview > :not(.post-content-preview-footer)),
+    .post-history-related-card-body > :global(.post-content-preview > .post-content-preview-footer > :not(.post-preview-footer-container)) {
+        width: auto;
+        margin-inline: var(--post-history-related-card-pad-start) var(--post-history-related-card-pad-end);
     }
 
     :global(.post-history-related-card .post-preview-footer) {
-        margin-inline: -8px -10px;
+        margin-inline: 0;
     }
 
     .post-history-related-author {

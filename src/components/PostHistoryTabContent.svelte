@@ -3034,6 +3034,9 @@
                                     data-post-history-thread-anchor-event-id={post.eventId}
                                 >
                                     <div class="post-preview-body">
+                                        {#snippet anchorQuoteCards()}
+                                            {@render quoteCards(post.eventId)}
+                                        {/snippet}
                                         <PostContentPreview
                                             model={getPreviewModel(post)}
                                             loadSensitiveBody={getSensitiveBodyLoader(post.rawEvent as NostrEvent)}
@@ -3055,6 +3058,9 @@
                                                 post,
                                             )}
                                             onImageOpen={handleImageOpen}
+                                            afterContentAndMedia={hasQuoteCards(post.eventId)
+                                                ? anchorQuoteCards
+                                                : undefined}
                                         >
                                             {#snippet textOverlay()}
                                                 <PostPreviewToggleButton
@@ -3073,39 +3079,38 @@
                                                         )}
                                                 />
                                             {/snippet}
-                                        {#snippet afterContentAndMedia()}
-                                            {@render quoteCards(post.eventId)}
-                                        {/snippet}
+                                            {#snippet footer()}
+                                                <PostHistoryRecordFooter
+                                                    {post}
+                                                    showTimestampMenu={showFooterTimestampMenu}
+                                                    {graphState}
+                                                    emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
+                                                    emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
+                                                    onReactionPost={onReactionPost ? handleReactionPost : undefined} {onZapPost}
+                                                    onReplyPost={onReplyPost ? handleReplyPost : undefined}
+                                                    onQuotePost={onQuotePost ? handleQuotePost : undefined}
+                                                    repliesActionLabel={getRepliesActionLabel(post)}
+                                                    onRepliesAction={() => handleRepliesAction(post)}
+                                                    reactionsExpanded={isReactionsExpanded(post)}
+                                                    reactionsActionLabel={getReactionsActionLabel(post)}
+                                                    onToggleReactions={() => toggleReactions(post)}
+                                                    menuOpen={postActionUi.isPostMenuOpen(post.eventId)}
+                                                    onMenuOpenChange={(open) => setExclusivePostMenuOpen(post.eventId, open)}
+                                                    externalClientLabel={getExternalClientOpenLabel()}
+                                                    onOpenExternalClient={() => handleOpenExternalClient(post)}
+                                                    onRefreshRelatedEvents={() => void handleRefreshRelatedEvents(post)}
+                                                    isSearchMode={history.isSearchMode}
+                                                    onShowSurroundingPosts={() => void handleShowSurroundingPosts(post)}
+                                                    getActionItems={() => buildRecordActionItemProps(post, { externalClient: false })}
+                                                    zapReadModel={zapReadModels.getReadModel(post.eventId)}
+                                                    zapsExpanded={!!zapsExpandedByEventId[post.eventId]}
+                                                    onToggleZaps={() => toggleZaps(post.eventId)}
+                                                    {rxNostr}
+                                                />
+                                            {/snippet}
                                         </PostContentPreview>
 
                                     </div>
-                                    <PostHistoryRecordFooter
-                                        {post}
-                                        showTimestampMenu={showFooterTimestampMenu}
-                                        {graphState}
-                                        emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
-                                        emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
-                                        onReactionPost={onReactionPost ? handleReactionPost : undefined} {onZapPost}
-                                        onReplyPost={onReplyPost ? handleReplyPost : undefined}
-                                        onQuotePost={onQuotePost ? handleQuotePost : undefined}
-                                        repliesActionLabel={getRepliesActionLabel(post)}
-                                        onRepliesAction={() => handleRepliesAction(post)}
-                                        reactionsExpanded={isReactionsExpanded(post)}
-                                        reactionsActionLabel={getReactionsActionLabel(post)}
-                                        onToggleReactions={() => toggleReactions(post)}
-                                        menuOpen={postActionUi.isPostMenuOpen(post.eventId)}
-                                        onMenuOpenChange={(open) => setExclusivePostMenuOpen(post.eventId, open)}
-                                        externalClientLabel={getExternalClientOpenLabel()}
-                                        onOpenExternalClient={() => handleOpenExternalClient(post)}
-                                        onRefreshRelatedEvents={() => void handleRefreshRelatedEvents(post)}
-                                        isSearchMode={history.isSearchMode}
-                                        onShowSurroundingPosts={() => void handleShowSurroundingPosts(post)}
-                                        getActionItems={() => buildRecordActionItemProps(post, { externalClient: false })}
-                                        zapReadModel={zapReadModels.getReadModel(post.eventId)}
-                                        zapsExpanded={!!zapsExpandedByEventId[post.eventId]}
-                                        onToggleZaps={() => toggleZaps(post.eventId)}
-                                        {rxNostr}
-                                    />
                                     <PostHistoryThreadGraphPanel
                                         state={graphState}
                                         section="children"
@@ -3887,7 +3892,7 @@
         --post-history-preview-footer-surface: var(--post-history-focused-bg);
     }
 
-    .post-history-item-deleted .post-preview-body {
+    .post-history-item-deleted .post-preview-body > :global(.post-content-preview) > :global(:not(.post-content-preview-footer)) {
         opacity: 0.65;
     }
 
@@ -3997,6 +4002,10 @@
         flex-direction: column;
         padding-inline-start: 1rem;
         gap: 4px;
+    }
+
+    .post-preview-body > :global(.post-content-preview) > :global(.post-content-preview-footer) {
+        margin-inline-start: -1rem;
     }
 
     .delete-confirm-body {

@@ -56,9 +56,18 @@ test('notifications show quotes of quotes, including inside repost targets, and 
         await expect(entry.getByText(source, { exact: true })).toBeVisible();
         const firstQuote = entry.locator('.post-history-related-card').filter({ hasText: 'NESTED-FIRST-LEVEL' }).last();
         await expect(firstQuote).toBeVisible();
-        // The quote of a quote is drawn inside the first quoted card.
+        // The quote of a quote is drawn inside the first quoted card, below its action bar.
         const nested = firstQuote.locator('.post-history-related-card').filter({ hasText: 'NESTED-SECOND-LEVEL' });
         await expect(nested).toBeVisible();
+        const entryFooterBox = await entry.locator(':scope > .notification-post > .post-history-related-card > .post-history-related-card-body > .post-content-preview > .post-content-preview-footer > .post-preview-footer-container').boundingBox();
+        const firstQuoteBox = await firstQuote.boundingBox();
+        const firstQuoteFooterBox = await firstQuote.locator(':scope > .post-history-related-card-body > .post-content-preview > .post-content-preview-footer > .post-preview-footer-container').boundingBox();
+        const nestedBox = await nested.boundingBox();
+        expect(entryFooterBox && firstQuoteBox && entryFooterBox.y + entryFooterBox.height <= firstQuoteBox.y + 1).toBe(true);
+        expect(firstQuoteFooterBox && nestedBox && firstQuoteFooterBox.y + firstQuoteFooterBox.height <= nestedBox.y + 1).toBe(true);
+        // The quote card keeps its left border even inside a plain parent notification post.
+        expect(await firstQuote.evaluate(node => parseFloat(getComputedStyle(node).borderInlineStartWidth))).toBeGreaterThanOrEqual(2);
+        expect(await nested.evaluate(node => parseFloat(getComputedStyle(node).borderInlineStartWidth))).toBeGreaterThanOrEqual(2);
         await expect(firstQuote.locator('.post-history-related-content').first()).toContainText('NESTED-FIRST-LEVEL');
         await expect(firstQuote.locator('.post-history-related-content').first()).not.toContainText('nostr:note1');
         // The last level keeps its quote URI as text and draws nothing further.
@@ -442,7 +451,7 @@ for (const width of [360, 791]) test(`shared footer uses the available width at 
     await page.goto('post-history-dialog-playwright.html?notifications=1');
     await page.locator('.notification-btn').click();
     const card = page.getByRole('dialog').locator('.notification-post.plain').first();
-    const footer = card.locator('.post-preview-footer');
+    const footer = card.locator(':scope > .post-history-related-card > .post-history-related-card-body > .post-content-preview > .post-content-preview-footer > .post-preview-footer-container > .post-preview-footer');
     await expect(footer).toBeVisible();
     const size = (await footer.boundingBox())!;
     expect(size.height).toBeCloseTo(size.width < 320 ? 72 : 36, 0);
@@ -1293,7 +1302,7 @@ test('notifications persist read state, render quotes, and hand reply/reaction t
     await expect(dialog.getByText('A mention addressed to you', { exact: true })).toBeVisible();
     await expect(dialog.getByText('Quote notification text', { exact: true })).toBeVisible();
     await expect(dialog.getByText('Original notification target', { exact: true }).first()).toBeVisible();
-    const targets = dialog.locator('.notification-post.plain .post-history-related-card');
+    const targets = dialog.locator('.notification-post.plain > .post-history-related-card');
     await expect(targets).toHaveCount(3);
     for (const target of await targets.all()) {
         await expect(target).toHaveCSS('border-inline-start-width', '0px');
@@ -1304,7 +1313,7 @@ test('notifications persist read state, render quotes, and hand reply/reaction t
         expect(lefts[2]).toBeCloseTo(lefts[0], 0);
     }
     const quote = dialog.locator('.notification-entry').filter({ hasText: 'Quote notification text' })
-        .locator('.notification-post').last().locator('.post-history-related-card');
+        .locator('.notification-quote-list > .notification-post > .post-history-related-card');
     await expect(quote).toHaveCSS('border-inline-start-width', '2px');
     for (const text of ['Quote notification text', 'A mention addressed to you']) {
         const source = dialog.locator('.notification-entry').filter({ hasText: text }).locator('.notification-post').first();
@@ -1489,7 +1498,7 @@ for (const width of [360, 280]) test(`stages cached notification cards and retai
     const dialog = page.getByRole('dialog');
     await expect(dialog.locator('.notification-entry')).toHaveCount(10);
     await expect(dialog.locator('.notification-target-placeholder, .post-history-quote-status-card')).toHaveCount(0);
-    const target = dialog.locator('.notification-entry').first().locator('.notification-post')
+    const target = dialog.locator('.notification-entry').first().locator(':scope > .notification-post')
         .filter({ hasText: 'Performance target 0' });
     await expect(target).toContainText('Performance target 0');
     await target.getByRole('button', { name: 'もっと見る', exact: true }).click();
@@ -1583,7 +1592,7 @@ for (const width of [360, 280]) test(`quoted kind 9735 zap shows verified zap se
     await content.locator('.notification-btn').click();
     const dialog = content.getByRole('dialog');
     const entry = dialog.locator('.notification-entry').filter({ hasText: 'QUOTED-ZAP-HOST' });
-    const zapCard = entry.locator('.post-history-related-card:has(.post-history-related-zap-header)');
+    const zapCard = entry.locator('.notification-quote-list > .notification-post > .post-history-related-card:has(.post-history-related-zap-header)');
     await expect(zapCard).toBeVisible();
     await expect(zapCard).toContainText('Zap Sender');
     await expect(zapCard).toContainText('21 sats');

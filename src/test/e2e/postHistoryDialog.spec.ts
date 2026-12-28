@@ -3614,7 +3614,11 @@ test.describe('PostHistoryDialog Playwright', () => {
         await scrollPostIntoViewByEventId(page, harness.quotePostEventId);
 
         await expect(parent.locator('.content-warning-prompt')).toHaveCount(0);
-        await expect(parent.locator('.post-history-related-card').filter({ hasText: harness.quoteContent })).toBeVisible();
+        const quoteCard = parent.locator('.post-history-related-card').filter({ hasText: harness.quoteContent });
+        await expect(quoteCard).toBeVisible();
+        const footerBox = await parent.locator('.post-content-preview-standard > .post-content-preview-footer > .post-preview-footer-container').boundingBox();
+        const quoteBox = await quoteCard.boundingBox();
+        expect(footerBox && quoteBox && footerBox.y + footerBox.height <= quoteBox.y + 1).toBe(true);
     });
 
     test('ordinary post history continues to strip only q-matching inline quote URIs', async ({ page }) => {

@@ -60,6 +60,23 @@
             {@render menu?.(post, `repost-outer:${post.eventId}`)}
         {/if}
     </div>
+    {#if post.deletedAt === undefined && (onReplyPost || onQuotePost || onReactionPost || onZapPost || footerMenu || menu)}
+        <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(post.postedAt)}>
+            {#snippet actions()}
+                <PostHistoryPostActions {post} {onReplyPost} {onQuotePost} {onReactionPost} {onZapPost}>
+                    {#snippet reactionExtras()}{@render renderReactionExtras?.(post)}{/snippet}
+                </PostHistoryPostActions>
+            {/snippet}
+            {#snippet trailing()}
+                {#if footerMenu}
+                    {@render footerMenu(post)}
+                {:else}
+                    {@render menu?.(post, `repost-outer:${post.eventId}`)}
+                {/if}
+            {/snippet}
+        </PostHistoryPreviewFooter>
+        {@render renderReactionDetails?.(post)}
+    {/if}
     {#if post.deletedAt !== undefined}
         <p>{$_("postHistory.deleted")}</p>
     {:else if preview.status === "resolved" && preview.event && target}
@@ -94,23 +111,6 @@
         {#if preview.status === "not-found" || preview.status === "error" || preview.status === "invalid-target"}
             <Button onClick={onRetry}>{$_("postHistory.contextRetry")}</Button>
         {/if}
-    {/if}
-    {#if post.deletedAt === undefined && (onReplyPost || onQuotePost || onReactionPost || footerMenu || menu)}
-        <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(post.postedAt)}>
-            {#snippet actions()}
-                <PostHistoryPostActions {post} {onReplyPost} {onQuotePost} {onReactionPost} {onZapPost}>
-                    {#snippet reactionExtras()}{@render renderReactionExtras?.(post)}{/snippet}
-                </PostHistoryPostActions>
-            {/snippet}
-            {#snippet trailing()}
-                {#if footerMenu}
-                    {@render footerMenu(post)}
-                {:else}
-                    {@render menu?.(post, `repost-outer:${post.eventId}`)}
-                {/if}
-            {/snippet}
-        </PostHistoryPreviewFooter>
-        {@render renderReactionDetails?.(post)}
     {/if}
 </div>
 <style>

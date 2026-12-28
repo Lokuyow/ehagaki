@@ -315,11 +315,17 @@ function makeReactionRecord(
     };
 }
 
-/** Opens the dialog target's own menu: related cards render theirs earlier. */
+/** Opens the dialog target's own menu: its outer footer sits before related cards. */
 async function openActionMenu(): Promise<void> {
-    await fireEvent.click(
-        screen.getAllByRole("button", { name: "アクションを表示" }).at(-1)!,
-    );
+    const outerTrigger =
+        document.querySelector<HTMLElement>(
+            ".composer-target-reaction-preview > .post-preview-footer-container .post-preview-footer-right .post-history-menu-trigger",
+        )
+        ?? document.querySelector<HTMLElement>(
+            ".post-history-repost > .post-preview-footer-container .post-preview-footer-right .post-history-menu-trigger",
+        )
+        ?? screen.getAllByRole("button", { name: "アクションを表示" })[0];
+    await fireEvent.click(outerTrigger);
     await vi.runAllTicks();
 }
 
@@ -331,16 +337,16 @@ describe("ComposerTargetDialog", () => {
         const { onApply, onClose } = renderRelatedTarget(outer, status === 'resolved' ? related : null);
         await enterNoteFor(outer.id);
         await vi.advanceTimersByTimeAsync(0);
+        const outerFooter = document.querySelector('.composer-target-reaction-preview > .post-preview-footer-container') as HTMLElement;
         for (const [action, label] of [['reply', 'リプライ'], ['quote', '引用'], ['reaction', 'reaction.action']] as const) {
             onApply.mockReturnValueOnce(false);
-            const buttons = screen.getAllByRole('button', { name: label });
-            await fireEvent.click(buttons.at(-1)!);
+            await fireEvent.click(within(outerFooter).getByRole('button', { name: label }));
             expect(onApply).toHaveBeenLastCalledWith(action, expect.objectContaining({
                 kind: 7, eventId: outer.id, authorPubkey: outer.pubkey, event: outer, channelQuery: null,
             }));
             expect(onClose).not.toHaveBeenCalled();
         }
-        await fireEvent.click(screen.getAllByRole('button', { name: 'リプライ' }).at(-1)!);
+        await fireEvent.click(within(outerFooter).getByRole('button', { name: 'リプライ' }));
         expect(onClose).toHaveBeenCalledOnce();
     });
 
@@ -355,6 +361,9 @@ describe("ComposerTargetDialog", () => {
         const preview = document.querySelector('.post-history-repost') as HTMLElement;
         const card = preview.querySelector('.post-history-related-card') as HTMLElement;
         const outerFooter = preview.querySelector(':scope > .post-preview-footer-container') as HTMLElement;
+        expect(
+            outerFooter.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
         for (const [action, label] of [['reply', 'リプライ'], ['quote', '引用'], ['reaction', 'reaction.action']] as const) {
             onApply.mockReturnValueOnce(false);
             await fireEvent.click(within(outerFooter).getByRole('button', { name: label }));
@@ -414,7 +423,11 @@ describe("ComposerTargetDialog", () => {
             expect(label.querySelector(".favorite-icon")).toBeNull();
             expect(label.querySelector(".composer-target-reaction-content")?.textContent).toBe(content === "通常のリアクション" ? "通" : "👍");
         }
-        expect(within(preview.querySelector(":scope > .post-preview-footer-container .post-preview-footer .post-preview-footer-right") as HTMLElement)
+        const outerFooter = preview.querySelector(":scope > .post-preview-footer-container") as HTMLElement;
+        expect(
+            outerFooter.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(within(outerFooter.querySelector(".post-preview-footer .post-preview-footer-right") as HTMLElement)
             .getByRole("button", { name: "アクションを表示" })).toBeTruthy();
         expect(preview.querySelector(".related-channel-row")?.textContent).toContain("Related channel");
         expect(card.textContent).toContain("Related author");
@@ -443,10 +456,14 @@ describe("ComposerTargetDialog", () => {
         const preview = document.querySelector(".post-history-repost") as HTMLElement;
         expect(preview.getAttribute("data-repost-event-id")).toBe(outer.id);
         expect(preview.querySelector(".post-history-repost-label")?.textContent).toContain("repost.entry");
-        expect(within(preview.querySelector(":scope > .post-preview-footer-container .post-preview-footer .post-preview-footer-right") as HTMLElement)
+        const outerFooter = preview.querySelector(":scope > .post-preview-footer-container") as HTMLElement;
+        expect(within(outerFooter.querySelector(".post-preview-footer .post-preview-footer-right") as HTMLElement)
             .getByRole("button", { name: "アクションを表示" })).toBeTruthy();
         expect(preview.querySelector(".repost-channel-row")?.textContent).toContain("Related channel");
         const card = preview.querySelector(".post-history-related-card")!;
+        expect(
+            outerFooter.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
         expect(card.textContent).toContain("Related author");
         expect(card.textContent).toContain("Related channel body");
         expect(card.querySelector(".post-preview-date")?.textContent).toBeTruthy();

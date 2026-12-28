@@ -1,6 +1,6 @@
 <script lang="ts">
     import { buildPostHistoryComposerEventTarget } from "../lib/postHistoryReplyUtils";
-    import { onDestroy, untrack } from "svelte";
+    import { onDestroy, untrack, type Snippet } from "svelte";
     import { _, locale } from "svelte-i18n";
     import { preventKeyboardFocusChange } from "../lib/utils/keyboardFocusUtils";
     import type { RxNostr } from "rx-nostr";
@@ -1355,7 +1355,7 @@
 
         {#if profileTarget && !previewEvent}
             <section bind:this={targetPreviewElement} class="target-preview" aria-label={$_("composerTarget.preview")}>
-                <div class="target-preview-body">
+                <div class="target-preview-body profile-only">
                     {@render targetContentPreview()}
                     {#if profileCard.loading || profileEventLoading}
                         <p class="profile-loading" role="status">{$_("composerTarget.profileLoading")}</p>
@@ -1443,7 +1443,7 @@
             {#if target}{@render quoteCards(target.event.id)}{/if}
         {/snippet}
 
-        {#snippet targetContentPreview()}
+        {#snippet targetContentPreview(footer?: Snippet)}
                 <PostContentPreview
                 model={previewRenderModel}
                 loadSensitiveBody={previewEvent ? createSensitivePayloadBodyLoader({
@@ -1467,6 +1467,7 @@
                 {previewCollapseAction}
                 previewCollapseEventId={previewKey}
                 onImageOpen={handleImageOpen}
+                {footer}
                 afterContentAndMedia={target && previewEvent === target.event
                     && hasQuoteCards(target.event.id) ? targetQuoteCards : undefined}
             >
@@ -1556,6 +1557,8 @@
                     </div>
                 </div>
                 {/if}
+                {#if deleteRequestState === "failed"}<p class="delete-failed">{$_("postHistory.deleteFailed")}</p>{/if}
+                {@render interactionFooter()}
                 {#if target.event.kind === 9735 && relatedPreview.status === "unsupported-reference"}
                     <!-- Profile zap: no zapped event to show. -->
                 {:else if relatedPreview.status === "resolved" && relatedPreview.event && relatedRenderModel}
@@ -1607,49 +1610,14 @@
                         </Button>
                     {/if}
                 {/if}
-                {#if deleteRequestState === "failed"}<p class="delete-failed">{$_("postHistory.deleteFailed")}</p>{/if}
-                {@render interactionFooter()}
             </section>
         {:else if previewEvent}
-            <section
-                bind:this={targetPreviewElement}
-                class="target-preview"
-                aria-label={$_("composerTarget.preview")}
-            >
-                <div
-                    class="target-preview-body"
-                    class:channel-first={previewEvent.kind === 42 &&
-                        !!target?.channelContext}
-                >
-                    {#if previewEvent.kind === 42 && target?.channelContext}
-                        {@render channelPreview()}
-                    {/if}
-                    {#if previewRenderModel.metadata?.type !== "profile"}
-                    <div class="event-author">
-                    <ProfileAvatar
-                        pubkeyHex={previewEvent?.pubkey ?? ""} displayName={authorProfile?.displayName} name={authorProfile?.name}
-                        src={authorProfile?.picture ?? ""}
-                        alt=""
-                        rootClassName="composer-target-avatar"
-                        imageClassName="composer-target-avatar-image"
-                        fallbackClassName="composer-target-avatar-fallback"
-                        fallbackAriaLabel=""
-                    />
-                    <span>{authorDisplay}</span>
-                    <span class="event-kind">kind {previewEvent.kind}</span>
-                    </div>
-                    {/if}
-                    {#if [6, 7, 16].includes(previewEvent.kind)}
-                        <p class="interaction-label">{$_(interactionLabelKey(previewEvent.kind))}</p>
-                    {/if}
-                    {@render targetContentPreview()}
-
-                    {#if deleteRequestState === "failed" && target}
-                        <p class="delete-failed">
-                            {$_("postHistory.deleteFailed")}
-                        </p>
-                    {/if}
-                </div>
+            {#snippet targetPreviewFooter()}
+                {#if deleteRequestState === "failed" && target}
+                    <p class="delete-failed">
+                        {$_("postHistory.deleteFailed")}
+                    </p>
+                {/if}
 
                 <PostHistoryPreviewFooter
                     formattedDate={formatPostedAtCompact(previewPostedAt)}
@@ -1703,6 +1671,40 @@
                     />
                 {/if}
                 {#if targetPost}{@render zapDetails(targetPost)}{/if}
+            {/snippet}
+            <section
+                bind:this={targetPreviewElement}
+                class="target-preview"
+                aria-label={$_("composerTarget.preview")}
+            >
+                <div
+                    class="target-preview-body"
+                    class:channel-first={previewEvent.kind === 42 &&
+                        !!target?.channelContext}
+                >
+                    {#if previewEvent.kind === 42 && target?.channelContext}
+                        {@render channelPreview()}
+                    {/if}
+                    {#if previewRenderModel.metadata?.type !== "profile"}
+                    <div class="event-author">
+                    <ProfileAvatar
+                        pubkeyHex={previewEvent?.pubkey ?? ""} displayName={authorProfile?.displayName} name={authorProfile?.name}
+                        src={authorProfile?.picture ?? ""}
+                        alt=""
+                        rootClassName="composer-target-avatar"
+                        imageClassName="composer-target-avatar-image"
+                        fallbackClassName="composer-target-avatar-fallback"
+                        fallbackAriaLabel=""
+                    />
+                    <span>{authorDisplay}</span>
+                    <span class="event-kind">kind {previewEvent.kind}</span>
+                    </div>
+                    {/if}
+                    {#if [6, 7, 16].includes(previewEvent.kind)}
+                        <p class="interaction-label">{$_(interactionLabelKey(previewEvent.kind))}</p>
+                    {/if}
+                    {@render targetContentPreview(targetPreviewFooter)}
+                </div>
             </section>
         {/if}
 
@@ -2000,7 +2002,22 @@
         display: grid;
         min-width: 0;
         gap: 10px;
-        padding: 12px;
+        padding: 12px 0 0;
+    }
+
+    .target-preview-body.profile-only {
+        padding-bottom: 12px;
+    }
+
+    .target-preview-body > :global(:not(.post-content-preview)),
+    .target-preview-body > :global(.post-content-preview > :not(.post-content-preview-footer)),
+    .target-preview-body > :global(.post-content-preview > .post-content-preview-footer > .delete-failed) {
+        width: auto;
+        margin-inline: 12px;
+    }
+
+    .target-preview-body :global(.post-content-preview > .quote-preview-list) {
+        margin-bottom: 12px;
     }
 
     .composer-target-repost-preview { min-width: 0; }

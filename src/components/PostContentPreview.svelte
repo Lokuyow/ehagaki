@@ -50,6 +50,7 @@
             focusOrigin: HTMLElement | null;
         }) => void;
         betweenContentAndMedia?: Snippet;
+        footer?: Snippet;
         afterContentAndMedia?: Snippet;
         textOverlay?: Snippet;
     }
@@ -72,6 +73,7 @@
         renderWhenEmpty = false,
         onImageOpen = undefined,
         betweenContentAndMedia = undefined,
+        footer = undefined,
         afterContentAndMedia = undefined,
         textOverlay = undefined,
     }: Props = $props();
@@ -282,7 +284,7 @@
     {/if}
 {/snippet}
 
-{#if displayModel.hasRenderableText || displayModel.hasRenderableMedia || displayModel.poll || displayModel.metadata || displayModel.profileQuotes || displayModel.contentWarning || renderWhenEmpty || afterContentAndMedia}
+{#if displayModel.hasRenderableText || displayModel.hasRenderableMedia || displayModel.poll || displayModel.metadata || displayModel.profileQuotes || displayModel.contentWarning || renderWhenEmpty || footer || afterContentAndMedia}
     <div
         class={`post-content-preview post-content-preview-${density}`}
         style={`--post-content-block-gap: ${presentation.gap}px;`}
@@ -309,6 +311,9 @@
                     {$_(sensitiveBodyFailed ? "postContent.retrySensitivePayload" : "postContent.showContentWarningBody")}
                 </button>
             </div>
+            {#if footer}
+                <div class="post-content-preview-footer">{@render footer()}</div>
+            {/if}
         {:else}
             {#if displayModel.metadata}
                 <EventMetadataCard metadata={displayModel.metadata} compact={density === "compact" || density === "reply"}>
@@ -348,6 +353,10 @@
             {#each displayModel.profileQuotes ?? [] as profile (profile.pubkey)}
                 {#if ProfileCard}<ProfileCard {profile} />{:else}<span>@{formatShortNpub(profile.pubkey)}</span>{/if}
             {/each}
+
+            {#if footer}
+                <div class="post-content-preview-footer">{@render footer()}</div>
+            {/if}
 
             {@render afterContentAndMedia?.()}
         {/if}
@@ -415,6 +424,12 @@
 
     .content-warning-reveal-button:hover {
         border-color: var(--theme);
+    }
+
+    .post-content-preview-footer {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
     }
 
 </style>

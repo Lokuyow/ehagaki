@@ -170,6 +170,9 @@ test('supported target projection keeps channel enrichment, wire tags, menu layo
     const footer = card.locator(':scope > .post-preview-footer-container');
     await expect(footer.getByRole('button', { name: 'リポストの操作', exact: true })).toBeVisible();
     await expect(card.locator('.post-history-repost-label .post-history-menu-trigger')).toHaveCount(0);
+    const outerFooterBox = await footer.boundingBox();
+    const targetCardBox = await card.locator('.post-history-related-card').first().boundingBox();
+    expect(outerFooterBox && targetCardBox && outerFooterBox.y + outerFooterBox.height <= targetCardBox.y + 1).toBe(true);
     expect(await card.locator('.post-history-repost-icon').evaluate(el => getComputedStyle(el).maskImage)).toContain('repost.svg');
     const jsonl = await page.evaluate(() => (window as unknown as FixtureWindow).__REPOST__.export());
     const events = jsonl.trim().split('\n').map(line => JSON.parse(line));
