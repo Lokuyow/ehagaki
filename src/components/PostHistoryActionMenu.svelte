@@ -245,7 +245,7 @@
 <style>
     :global(.post-history-menu-trigger) {
         aspect-ratio: 1;
-        border-radius: 50%;
+        border-radius: var(--radius);
         color: var(--btn-post-preview-action);
         --btn-bg: var(--post-history-preview-footer-surface, var(--dialog-bg));
         background-color: var(

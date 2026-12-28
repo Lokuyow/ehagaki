@@ -31,7 +31,7 @@
                     class="post-preview-zap-total-button"
                     ariaLabel={`${actionLabel}: ${label}`}
                     contentLayout="icon"
-                    shape="circle"
+                    shape="rounded"
                     selected={expanded}
                     onClick={(event) => {
                         onToggle();

@@ -18,7 +18,7 @@
     className={`post-preview-action-button post-history-action-button${type === "mention" ? " composer-target-mention-button" : ""}`}
     ariaLabel={label}
     contentLayout="icon"
-    shape="circle"
+    shape="rounded"
     {disabled}
     {onClick}
     tooltipContent={label}

@@ -82,7 +82,7 @@
                     className="post-preview-action-button post-history-action-button"
                     ariaLabel={$_("replyQuote.reply_label")}
                     contentLayout="icon"
-                    shape="circle"
+                    shape="rounded"
                     onClick={() => onReplyPost?.(post)}
                     tooltipContent={$_("replyQuote.reply_label")}
                 >
@@ -104,7 +104,7 @@
                 className="post-preview-action-button post-history-action-button"
                 ariaLabel={$_("replyQuote.quote_label")}
                 contentLayout="icon"
-                shape="circle"
+                shape="rounded"
                 onClick={() => onQuotePost?.(post)}
                 tooltipContent={$_("replyQuote.quote_label")}
             >
