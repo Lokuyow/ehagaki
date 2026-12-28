@@ -1,41 +1,68 @@
-const LIGHT = `
-    --accent: var(--keytten-accent, #1f7a55);
-    --on-accent: var(--keytten-on-accent, #fff);
-    --accent-text: var(--keytten-accent-text, #1f7a55);
-    --surface: var(--keytten-surface, #fff);
-    --surface-raised: var(--keytten-surface-raised, #f7f7f7);
-    --text: var(--keytten-text, #2d2d2d);
-    --text-soft: var(--keytten-text-soft, #656565);
-    --line: var(--keytten-line, #d3d3d3);
-    --danger: var(--keytten-danger, #b3261e);
-    color-scheme: light;
-`;
+import type { KeyttenColorPair, KeyttenColors, KeyttenTheme } from "../createKeytten";
+import { createPalette, isDarkBackground, isHexColor } from "./colors";
 
-const DARK = `
-    --accent: var(--keytten-accent, #5cc998);
-    --on-accent: var(--keytten-on-accent, #0e2219);
-    --accent-text: var(--keytten-accent-text, #7ad9ae);
-    --surface: var(--keytten-surface, #202020);
-    --surface-raised: var(--keytten-surface-raised, #2c2c2c);
-    --text: var(--keytten-text, #ededed);
-    --text-soft: var(--keytten-text-soft, #b1b1b1);
-    --line: var(--keytten-line, #4f4f4f);
-    --danger: var(--keytten-danger, #ffb4ab);
-    color-scheme: dark;
-`;
+/** How the screens look: what `createKeytten` was given, checked and worked out. */
+export interface Look {
+    theme: KeyttenTheme;
+    /** The styles for everything in a host, by its `data-theme`. */
+    css: string;
+    /** Whether the background is dark now. */
+    isDark(): boolean;
+}
 
-/**
- * The colors of everything in a host, by its `data-theme`. Set on what is
- * inside the shadow root, not on the host, where the page's styles would win.
- */
-export const THEME_CSS = `
+/** The backgrounds without `colors`. */
+const LIGHT = "#ffffff";
+const DARK = "#202020";
+
+/** The browser's own grey for a placeholder is made for a white or a black field. */
+const PLACEHOLDER_CSS = "input::placeholder { color: var(--text-soft); opacity: 1; }";
+
+/** One color, or undefined. Throws for anything else: a mistyped color would go unnoticed. */
+function readColor(name: string, value: unknown): string | undefined {
+    if (value === undefined || isHexColor(value)) return value;
+    throw new TypeError(`${name} must be a color like #7a3fb5`);
+}
+
+function readPair(name: string, pair: KeyttenColorPair): KeyttenColorPair {
+    if (typeof pair !== "object" || pair === null || Array.isArray(pair)) throw new TypeError(`${name} must be an object with background and accent`);
+    return { background: readColor(`${name}.background`, pair.background), accent: readColor(`${name}.accent`, pair.accent) };
+}
+
+/** The page's own `--keytten-*` properties win over each color. */
+function toCss(background: string, accent: string | undefined): string {
+    const colors = Object.entries(createPalette(background, accent)).map(([name, color]) => `--${name}: var(--keytten-${name}, ${color});`);
+    return [...colors, `color-scheme: ${isDarkBackground(background) ? "dark" : "light"};`].join("\n    ");
+}
+
+/** Throws a `TypeError` for colors that cannot be used. */
+export function createLook(theme: KeyttenTheme, colors: KeyttenColors = {}): Look {
+    const light = readPair("colors", colors);
+    const dark = colors.dark === undefined ? {} : readPair("colors.dark", colors.dark);
+    const lightBackground = light.background ?? LIGHT;
+    const darkBackground = dark.background ?? light.background ?? DARK;
+    const isColored = [...Object.values(light), ...Object.values(dark)].some((color) => color !== undefined);
+    const darkCss = toCss(darkBackground, dark.accent ?? light.accent);
+    return {
+        theme,
+        // Set on what is inside the shadow root, not on the host, where the page's styles would win.
+        css: `
 :host > * {
-    ${LIGHT}
+    ${toCss(lightBackground, light.accent)}
     --radius: var(--keytten-radius, 4px);
     --font: var(--keytten-font, system-ui, sans-serif);
 }
-:host([data-theme="dark"]) > * { ${DARK} }
-@media (prefers-color-scheme: dark) {
-    :host([data-theme="auto"]) > * { ${DARK} }
+:host([data-theme="dark"]) > * {
+    ${darkCss}
 }
-`;
+@media (prefers-color-scheme: dark) {
+    :host([data-theme="auto"]) > * {
+        ${darkCss}
+    }
+}
+${isColored ? PLACEHOLDER_CSS : ""}`,
+        isDark() {
+            const isDarkTheme = theme === "dark" || (theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+            return isDarkBackground(isDarkTheme ? darkBackground : lightBackground);
+        },
+    };
+}

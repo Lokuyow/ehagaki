@@ -59,6 +59,21 @@ afterEach(() => {
 });
 
 describe("createKeytten", () => {
+    it("shows the button and the dialog in the site's colors", async () => {
+        await create().core.loginWithNsec(account().nsec, "plain");
+        const keytten = create({
+            accountButton: true, colors: { background: "#fff8f0", accent: "#7a3fb5" }, getProfile: async () => null,
+        });
+        void keytten.openAccount();
+        await vi.waitFor(() => expect(hosts()).toHaveLength(2), 10_000);
+        for (const host of hosts()) {
+            const css = host.shadowRoot!.querySelector("style")!.textContent;
+            expect(css).toContain("--surface: var(--keytten-surface, #fff8f0);");
+            expect(css).toContain("--accent: var(--keytten-accent, #7a3fb5);");
+        }
+        keytten.close();
+    });
+
     it("refuses options it cannot work with", () => {
         expect(() => create({ appName: " " })).toThrow(TypeError);
         expect(() => create({ methods: [] })).toThrow(TypeError);
@@ -69,6 +84,11 @@ describe("createKeytten", () => {
         expect(() => create({ getProfile: "x" as unknown as KeyttenOptions["getProfile"] })).toThrow(TypeError);
         expect(() => create({ onAccountCreated: "x" as unknown as KeyttenOptions["onAccountCreated"] })).toThrow(TypeError);
         expect(() => create({ relays: ["ws://relay.example.com"] })).toThrow(TypeError);
+        expect(() => create({ colors: { accent: "purple" }, windowNostr: true })).toThrow(TypeError);
+        for (const colors of [[], ["#7a3fb5"], { dark: [] }]) {
+            expect(() => create({ colors: colors as never })).toThrow(TypeError);
+        }
+        expect("nostr" in window).toBe(false);
         expect(() => create({ theme: "blue" as "dark" })).toThrow(TypeError);
         // A new account is sent to them, also with `getProfile`.
         expect(() => create({ getProfile: async () => null, profileRelays: ["ws://relay.example.com"] })).toThrow(TypeError);

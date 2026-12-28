@@ -1,14 +1,14 @@
 import { flushSync, mount, unmount } from "svelte";
-import type { KeyttenTheme } from "../createKeytten";
 import { createHost } from "./createHost";
 import type { DialogHandle, DialogProps } from "./dialogTypes";
 import { keepFocus } from "./keepFocus";
 import LoginDialog from "./LoginDialog.svelte";
+import type { Look } from "./theme";
 
 /** Shows the login dialog. */
-export function mountDialog(theme: KeyttenTheme, props: DialogProps): DialogHandle {
+export function mountDialog(look: Look, props: DialogProps): DialogHandle {
     const giveFocusBack = keepFocus();
-    const { host, root } = createHost(theme);
+    const { host, root } = createHost(look);
     const dialog = mount(LoginDialog, { target: root, props });
     flushSync();
 

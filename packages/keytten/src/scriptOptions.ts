@@ -1,4 +1,4 @@
-import type { KeyttenAccountButton, KeyttenButtonPosition, KeyttenMethod, KeyttenOptions } from "./createKeytten";
+import type { KeyttenAccountButton, KeyttenButtonPosition, KeyttenColorPair, KeyttenColors, KeyttenMethod, KeyttenOptions } from "./createKeytten";
 import { THEMES } from "./themes";
 
 const LOCALES = ["ja", "en"] as const;
@@ -46,6 +46,17 @@ function readRelaysOrFalse(name: string, value: string | undefined): false | str
     return relays;
 }
 
+function readColorPair(background: string | undefined, accent: string | undefined): KeyttenColorPair | undefined {
+    return background === undefined && accent === undefined ? undefined : { background, accent };
+}
+
+/** Undefined without any of the attributes. `createKeytten` checks the colors. */
+function readColors(data: DOMStringMap): KeyttenColors | undefined {
+    const colors = readColorPair(data.colorsBackground, data.colorsAccent);
+    const dark = readColorPair(data.colorsDarkBackground, data.colorsDarkAccent);
+    return colors || dark ? { ...colors, dark } : undefined;
+}
+
 /** The options in a script tag's `data-*` attributes. `createKeytten` checks the rest. */
 export function readScriptOptions(data: DOMStringMap, defaultAppName: string): KeyttenOptions {
     return {
@@ -63,6 +74,7 @@ export function readScriptOptions(data: DOMStringMap, defaultAppName: string): K
         windowNostr: readFlag("data-window-nostr", data.windowNostr),
         locale: readChoice("data-locale", data.locale, LOCALES),
         theme: readChoice("data-theme", data.theme, THEMES),
+        colors: readColors(data),
         allowPlainStorage: readFlag("data-allow-plain-storage", data.allowPlainStorage),
         accountButton: readAccountButton(data),
     };

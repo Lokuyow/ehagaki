@@ -3,11 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createKeytten, type Keytten, type KeyttenOptions } from "../../../packages/keytten/src";
 import { readScriptOptions } from "../../../packages/keytten/src/scriptOptions";
 import { htmlCode, npmCode, scriptCode } from "../src/code";
-import { readSettings, toCss, toOptions, writeSettings } from "../src/settings";
+import { readSettings, toCss, toOptions, toPageCss, writeSettings } from "../src/settings";
 
 const read = (query: string) => readSettings(new URLSearchParams(query));
 
-const EVERYTHING = "methods=nip46,nsec&theme=dark&locale=en&button=top-left&accent=purple&radius=12&profile=none&single&window-nostr&plain";
+const EVERYTHING = "methods=nip46,nsec&theme=dark&locale=en&button=top-left&accent=purple&background=cream&radius=12&profile=none&single&window-nostr&plain";
 
 describe("keytten demo settings", () => {
     it.each(["", EVERYTHING, "button", "methods=nip07"])("come back from the address they are written to: %s", (query) => {
@@ -22,11 +22,11 @@ describe("keytten demo settings", () => {
     });
 
     it("take the default for what the address has wrong", () => {
-        expect(read("methods=password&theme=pink&locale=fr&button=middle&accent=red;}&radius=1px")).toEqual(read(""));
+        expect(read("methods=password&theme=pink&locale=fr&button=middle&accent=red;}&background=url(x)&radius=1px")).toEqual(read(""));
         expect(read("button").button).toBe("bottom-right");
     });
 
-    it.each(["", EVERYTHING, "button", "methods=nip07"])("give a script tag that keytten reads the same way: %s", (query) => {
+    it.each(["", EVERYTHING, "button", "methods=nip07", "background=sky", "accent=gray&background=navy"])("give a script tag that keytten reads the same way: %s", (query) => {
         const settings = read(query);
         const page = new DOMParser().parseFromString(scriptCode(settings, "ja"), "text/html");
         const { appName, ...options } = readScriptOptions({ ...page.querySelector("script")!.dataset }, "the page's title");
@@ -124,7 +124,22 @@ describe("keytten demo settings", () => {
     it("give CSS only for a look that is not keytten's own", () => {
         expect(toCss(read("theme=dark"))).toBe("");
         expect(toCss(read("radius=0"))).toBe(":root {\n  --keytten-radius: 0px;\n}");
-        expect(toCss(read("accent=blue"))).toContain("@media (prefers-color-scheme: dark)");
-        expect(toCss(read("accent=blue&theme=light"))).not.toContain("@media");
+        expect(toCss(read("accent=blue&background=sky"))).toBe("");
+        expect(toPageCss(read("background=sky"))).toBe("");
+        expect(toPageCss(read("accent=blue"))).toContain("@media (prefers-color-scheme: dark)");
+        expect(toPageCss(read("accent=blue&theme=light"))).not.toContain("@media");
+    });
+
+    it("give the two colors, and those of the dark theme only where they differ and can show", () => {
+        const colors = (query: string) => toOptions(read(query)).colors;
+        expect(colors("")).toBeUndefined();
+        expect(colors("accent=purple&background=cream")).toEqual({
+            background: "#fff8ec", accent: "#7a3fb5", dark: { background: "#26211a", accent: "#b48ae0" },
+        });
+        expect(colors("accent=purple&background=navy")).toEqual({ background: "#1f2a44", accent: "#b48ae0" });
+        expect(colors("background=navy")).toEqual({ background: "#1f2a44" });
+        expect(colors("background=cream&theme=dark")).toEqual({ background: "#26211a" });
+        expect(npmCode(read("background=cream&theme=light"), "en")).toContain('\n  colors: { background: "#fff8ec" },\n');
+        expect(scriptCode(read("accent=purple&background=cream"), "en")).toContain('\n  data-colors-dark-background="#26211a"\n');
     });
 });

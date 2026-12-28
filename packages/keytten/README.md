@@ -289,6 +289,7 @@ It is called for each account shown, each time a screen opens, and when the butt
 | `windowNostr` | `false` | Also answers at `window.nostr` ([see below](#as-windownostr)) |
 | `locale` | the browser's language | `"ja"` or `"en"` |
 | `theme` | `"auto"` | `"light"`, `"dark"`, or `"auto"` to follow the system |
+| `colors` | keytten's own | The background and accent color. From 0.5.0 ([see below](#appearance)) |
 | `allowPlainStorage` | `false` | Also offers to save an nsec without encryption |
 | `accountButton` | `false` | Shows a button that opens the account screen: `true` or a place for [a corner](#a-button-in-the-corner), or `{ target }` for [anywhere in the page](#a-button-anywhere) |
 | `profileRelays` | [five public relays](#names-and-pictures) | The relays to ask for the name and picture of the account that is logged in, or `false` for none. From 0.4.0 |
@@ -346,7 +347,27 @@ const pubkey = await window.nostr.getPublicKey(); // Shows the dialog when logge
 
 ## Appearance
 
-The page's CSS does not reach the dialog, which is in a Shadow DOM. These CSS variables do:
+From 0.5.0, give a background and an accent color (buttons and links), and the other colors are worked out: texts, lines and the text on buttons can be read on these two.
+
+```ts
+createKeytten({
+  appName: "My Client",
+  colors: {
+    background: "#fff8f0",
+    accent: "#7a3fb5",
+    dark: { background: "#1d1a24", accent: "#b48ae0" },
+  },
+});
+```
+
+- Write a color as `#rgb` or `#rrggbb`. One of the two is enough.
+- `dark` is for the dark theme. A color it leaves out is the same as in the light theme.
+- The two are used as they are. Where the accent color is hard to read on the background, only the text of links moves to one that can be read. A button that would be lost in the background gets a line around it.
+- With the `<script>` tag, use `data-colors-background`, `data-colors-accent`, `data-colors-dark-background` and `data-colors-dark-accent`.
+
+### CSS variables
+
+The page's CSS does not reach the dialog, which is in a Shadow DOM. These CSS variables do, and win over `colors`:
 
 ```css
 :root {
@@ -356,7 +377,9 @@ The page's CSS does not reach the dialog, which is in a Shadow DOM. These CSS va
 }
 ```
 
-The variables for colors and shapes are `--keytten-accent` (buttons), `-on-accent` (text on buttons), `-accent-text` (text links and highlighted borders), `-surface`, `-surface-raised`, `-text`, `-text-soft`, `-line`, `-danger`, `-radius` and `-font`. The account button has `--keytten-button-size` and `-button-radius`, and `-button-offset`, `-button-offset-x` and `-button-offset-y` for its distance from the corner. A color applies to both the light and the dark theme, so switch it in your page if they should differ.
+The variables for colors and shapes are `--keytten-accent` (buttons), `-on-accent` (text on buttons), `-accent-text` (text links and highlighted borders), `-surface`, `-surface-raised`, `-text`, `-text-soft`, `-line`, `-danger`, `-radius` and `-font`. The account button has `--keytten-button-size` and `-button-radius`, and `-button-offset`, `-button-offset-x` and `-button-offset-y` for its distance from the corner. A color applies to both the light and the dark theme, so switch it in your page if they should differ. No other color is worked out from one that a variable changes.
+
+### Content Security Policy
 
 A page with a Content Security Policy needs:
 

@@ -1,14 +1,14 @@
 import type { LoginLogger } from "keytten-core/logger";
 import type { NosskeyPort } from "keytten-core/loginSession";
 import { createNosskeyService } from "keytten-core/nosskey/nosskeyService";
-import type { KeyttenTheme } from "./createKeytten";
 import type { KeyttenLocale, Messages } from "./i18n";
 import type { ApprovalHandle } from "./ui/mountApproval";
+import type { Look } from "./ui/theme";
 
 export interface KeyttenNosskeyOptions {
     messages: Messages;
     locale: KeyttenLocale;
-    theme: KeyttenTheme;
+    look: Look;
     logger: LoginLogger;
 }
 
@@ -28,23 +28,21 @@ export function isNosskeySupported(): boolean {
  * first request, apart from the login dialog, because signing asks for an
  * approval too and moving the iframe would load it again.
  */
-export function createKeyttenNosskey({ messages, locale, theme, logger }: KeyttenNosskeyOptions): KeyttenNosskey {
+export function createKeyttenNosskey({ messages, locale, look, logger }: KeyttenNosskeyOptions): KeyttenNosskey {
     let destroyed = false;
     let approval: ApprovalHandle | null = null;
     let mounting: Promise<void> | null = null;
 
     const service = createNosskeyService({
         logger,
-        theme: () => theme === "dark" || (theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches)
-            ? "neutral-dark"
-            : "neutral-light",
+        theme: () => (look.isDark() ? "neutral-dark" : "neutral-light"),
         onStateChange: (state) => approval?.update(state),
     });
 
     function showable(): Promise<void> {
         mounting ??= import("./ui/mountApproval").then(({ mountApproval }) => {
             if (destroyed) throw new Error("keytten was destroyed");
-            approval = mountApproval(theme, {
+            approval = mountApproval(look, {
                 messages,
                 locale,
                 attachFrame: service.attach,
