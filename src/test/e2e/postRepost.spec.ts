@@ -175,10 +175,14 @@ test('supported target projection keeps channel enrichment, wire tags, menu layo
     await expect(repostIcon).toHaveAttribute('aria-label', 'リポスト');
     const outerFooterBox = await footer.boundingBox();
     const repostIconBox = await repostIcon.boundingBox();
-    const targetCardBox = await card.locator('.post-history-related-card').first().boundingBox();
+    const repostDateBox = await footer.locator('.post-preview-date').boundingBox();
+    const targetCard = card.locator(':scope > .post-history-related-card').first();
+    const targetCardBox = await targetCard.boundingBox();
     expect(outerFooterBox && outerFooterBox.height <= 37).toBe(true);
     expect(repostIconBox && outerFooterBox && repostIconBox.y >= outerFooterBox.y - 1 && repostIconBox.y + repostIconBox.height <= outerFooterBox.y + outerFooterBox.height + 1).toBe(true);
+    expect(repostIconBox && repostDateBox && repostDateBox.x - (repostIconBox.x + repostIconBox.width) >= 8).toBe(true);
     expect(outerFooterBox && targetCardBox && outerFooterBox.y + outerFooterBox.height <= targetCardBox.y + 1).toBe(true);
+    await expect(targetCard).toHaveCSS('border-inline-start-width', '0px');
     expect(await repostIcon.evaluate(el => getComputedStyle(el).maskImage)).toContain('repost.svg');
     const jsonl = await page.evaluate(() => (window as unknown as FixtureWindow).__REPOST__.export());
     const events = jsonl.trim().split('\n').map(line => JSON.parse(line));

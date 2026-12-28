@@ -67,6 +67,8 @@
     .post-preview-footer:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-left { grid-column: 1 / -1; }
     .post-preview-footer:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-actions { grid-column: 1; min-width: 0; }
     .post-preview-footer:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-right { grid-column: 2; }
+    .post-preview-footer.has-leading:not(.has-wide-leading):has(> .post-preview-footer-actions:not(:empty)) { grid-template-columns: minmax(0, 1fr) 36px; }
+    .post-preview-footer.has-leading:not(.has-wide-leading):has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-left { padding-inline-start: 4px; }
     .post-preview-footer :global(.post-preview-action-buttons-group) { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); }
     .post-preview-footer :global(.post-preview-reply-action-cell), .post-preview-footer :global(.post-preview-reaction-action-cell:has(.reaction-compose-button)) { grid-template-columns: 36px minmax(0, 36px); }
     .post-preview-footer :global(.post-preview-action-buttons-group:has(> .post-preview-zap-action-cell)) { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr) 36px; }
@@ -87,6 +89,15 @@
     .post-preview-footer.has-leading .post-preview-footer-left {
         gap: 4px;
         overflow: hidden;
+    }
+
+    .post-preview-footer.post-preview-footer-regular.has-leading:not(.has-wide-leading) {
+        padding-inline-start: 4px;
+        grid-template-columns: minmax(0, 92px) minmax(min-content, 1fr) 36px;
+    }
+
+    .post-preview-footer.has-leading:not(.has-wide-leading) .post-preview-footer-left {
+        gap: 10px;
     }
 
     .post-preview-footer-leading {

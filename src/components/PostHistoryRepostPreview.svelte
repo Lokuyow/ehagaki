@@ -130,6 +130,10 @@
 </div>
 <style>
     .post-history-repost { min-width: 0; }
+    .post-history-repost > :global(.post-history-related-card) {
+        border-inline-start: 0;
+        margin-inline-start: 0;
+    }
     .repost-target-label { padding: 4px 6px; color: var(--text-muted); }
     .repost-channel-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 6px; overflow-wrap: anywhere; }
     .post-history-repost-label {

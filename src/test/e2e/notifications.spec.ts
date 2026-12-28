@@ -270,6 +270,8 @@ for (const width of [360, 280]) test(`reply title toggles the direct parent from
     const parentBounds = (await parent.boundingBox())!;
     const toggleBounds = (await toggle.boundingBox())!;
     expect(parentBounds.y + parentBounds.height).toBeLessThanOrEqual(toggleBounds.y);
+    await expect(toggle).toHaveText('');
+    expect(toggleBounds.width).toBeGreaterThanOrEqual(48);
     expect(toggleBounds.height).toBeCloseTo(28, 0);
     await expect(entry.getByText('Original notification target', { exact: true })).toHaveCount(0);
     expect(await entry.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
@@ -560,7 +562,8 @@ test('notification headers omit labels and times and identify reposts and replie
     await expect(heart).toHaveCSS('background-color', heartColor);
     await expect(repost).toBeVisible(); await expect(reply).toBeVisible();
     expect(await repost.evaluate(node => getComputedStyle(node).maskImage)).toContain('repost.svg');
-    await expect(reply).toHaveText('返信先');
+    await expect(reply).toHaveText('');
+    expect(await reply.locator('.post-history-thread-toggle-icon').evaluate(node => getComputedStyle(node).maskImage)).toContain('arrow_top_right_');
     for (const pill of await dialog.locator('.post-preview-reaction-chip').all()) {
         expect((await pill.boundingBox())!.height).toBeCloseTo(34, 0);
     }

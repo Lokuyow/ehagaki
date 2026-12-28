@@ -28,7 +28,7 @@
     title={label}
     aria-expanded={expanded}
     aria-controls={controls}
-    contentLayout="iconText"
+    contentLayout="icon"
     shape="rounded"
     selected={expanded}
     disabled={loading}
@@ -53,7 +53,6 @@
             ></span>
         </span>
     {/if}
-    <span class="post-history-thread-toggle-label">{$_("postHistory.replyTargetLabel")}</span>
 </Button>
 
 <style>
@@ -61,8 +60,8 @@
         position: relative;
         justify-self: start;
         width: auto;
+        min-width: 52px;
         padding: 0 8px;
-        gap: 4px;
         white-space: nowrap;
         height: 28px;
         min-height: 28px;
