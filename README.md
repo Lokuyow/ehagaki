@@ -255,7 +255,7 @@ Web Componentの注意点:
 
 ## npmパッケージ
 
-eHagakiのログイン処理をもとにした、Nostrクライアント向けのログインのパッケージです。このリポジトリの `packages/` で開発しています。どちらも0.xの初期の版で、APIは変わることがあります。
+eHagakiのログイン処理をもとにした、Nostrクライアント向けのログインパッケージです。このリポジトリの `packages/` で開発しています。どちらも0.xの初期バージョンで、APIは変わることがあります。
 
 | パッケージ | 内容 | README | npm |
 | --- | --- | --- | --- |
@@ -264,7 +264,7 @@ eHagakiのログイン処理をもとにした、Nostrクライアント向け�
 
 デモ: https://keytten-demo.vercel.app/
 
-版ごとの変更: [変更履歴](packages/keytten/CHANGELOG.ja.md)
+バージョンごとの変更: [変更履歴](packages/keytten/CHANGELOG.ja.md)
 
 セキュリティの問題を見つけたとき: [SECURITY.md](SECURITY.md#セキュリティの問題の知らせ方)（eHagakiも同じ窓口です）
 

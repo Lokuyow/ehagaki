@@ -26,7 +26,7 @@ It needs `nostr-tools` 2.25.2 or newer; npm stops if your site has an older one.
 Import each module by its own path. There is no single entry, so what you do not import is not loaded.
 
 ```ts
-import { createLoginSession } from "keytten-core/loginSession";
+import { resolveSessionSigner } from "keytten-core/sessionSigner";
 ```
 
 ## Example
@@ -94,7 +94,7 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 
 | Path | Contents |
 | --- | --- |
-| `loginSession` | `createLoginSession`, the session layer above (from 0.4.0 also with an ncryptsec, `loginWithNcryptsec`, which saves it as it is by default, and from 0.5.0 [`changeSecretKeyStorage`](#changing-how-a-key-is-saved); with `npub: true` also view-only logins by public key, `loginWithNpub`), and `createStorageLoginSessionRecord` |
+| `loginSession` | `createLoginSession` (including `loginWithNcryptsec`, [`changeSecretKeyStorage`](#changing-how-a-key-is-saved), and view-only `loginWithNpub` with `npub: true`) and `createStorageLoginSessionRecord` |
 | `loginAccounts` | `createStorageLoginAccountRecord`, the record for [several accounts](#several-accounts) |
 | `sessionSigner` | `resolveSessionSigner`, which picks the signer for the current login |
 | `nostrAuthService` | `NostrAuthService`: signs for the session, checks every signed event against the request, and builds NIP-98 headers |
@@ -108,21 +108,21 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 | `keyStorage` | `KeyStorage`, which saves and reads secret keys |
 | `storageKeys` | `createLoginStorageKeys`, the `localStorage` keys made from your prefix |
 | `nip49` | ncryptsec encryption and decryption. Use `decryptNcryptsec` for pasted or saved values; it refuses a scrypt cost that is too high |
-| `secretKeyExport` | From 0.4.0. `exportNcryptsec`, which encrypts a saved key for a backup, and `exportNsec`, which gives the nsec itself. Both first ask for the password, passkey or nsec that the way the key is saved calls for (`exportNsec` refuses a key that is not saved). Show the result to the user only, and do not save or log it: an ncryptsec can be opened offline by anyone who guesses the password, and whoever learns the nsec has the account for good |
+| `secretKeyExport` | `exportNcryptsec` and `exportNsec` for backups. Both verify the current password, passkey or nsec first (`exportNsec` refuses unsaved keys). Show the result to the user only; do not save or log it |
 | `passkeyUnlock`, `passkeyUnlockStorage`, `passkeyErrorDetail` | Protect a saved key with a passkey (WebAuthn PRF) |
 | `nip07AuthService`, `nip07Types` | `Nip07AuthService`, which waits for an extension, reads its public key, signs and encrypts |
 | `nip46Service` | `Nip46Service` for `bunker://` and `nostrconnect://` |
 | `nip46/types`, `nip46/constants`, `nip46/relayUrls`, `nip46/clientKeyProtection`, `nip46/sessionStorage` | Types, defaults and helpers for NIP-46, and the saved session |
 | `nip46ErrorMessages` | `Nip46Error`, whose `code` tells failures apart |
 | `nosskey/nosskeyService`, `nosskey/nosskeyErrors` | `createNosskeyService` and `NosskeyError` |
-| `relayUrl`, `keys` | Checks for relay URLs and keys. From 0.3.0, `generateNsec` makes a new secret key; saving it and giving the user a copy is up to you |
+| `relayUrl`, `keys` | Checks for relay URLs and keys; `generateNsec` creates a new secret key without saving it |
 | `logger` | `LoginLogger`, the type of a log destination. `console` fits |
 
 Only these modules can be imported. The other files in the package are internal.
 
 ## Several accounts
 
-From 0.3.0. Pass a record that keeps a list, and leave out `forgetPreviousAccount`. A login then adds an account, and the keys and sessions of the others stay on the device.
+Pass a record that keeps a list, and leave out `forgetPreviousAccount`. A login then adds an account, and the keys and sessions of the others stay on the device.
 
 ```ts
 import { createStorageLoginAccountRecord } from "keytten-core/loginAccounts";
@@ -162,7 +162,7 @@ login.removeAccount(pubkey); // Logs one account out and removes what is saved f
 
 ## Changing how a key is saved
 
-From 0.5.0. This saves the key of the account that is signed in with an nsec another way, or with another password.
+Save the key of the account that is signed in with an nsec another way, or with another password.
 
 ```ts
 const result = await login.changeSecretKeyStorage("passkey", { currentPassword });
@@ -175,7 +175,7 @@ const result = await login.changeSecretKeyStorage("passkey", { currentPassword }
 
 ## Encryption
 
-From 0.2.0. The signer of `getEventSigner()` also has `nip44` (NIP-44), when the login can encrypt:
+The signer of `getEventSigner()` also has `nip44` (NIP-44), when the login can encrypt:
 
 ```ts
 const signer = await login.createAuthService().getEventSigner();
