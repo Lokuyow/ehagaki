@@ -4130,6 +4130,50 @@ test.describe('PostHistoryDialog Playwright', () => {
         await expect(quoteText).toHaveClass(/post-history-preview-text-collapsed/);
     });
 
+    test('floating collapse button appears above return-to-latest while scrolled inside an expanded long post', async ({
+        page,
+    }, testInfo) => {
+        await page.setViewportSize({ width: 360, height: 640 });
+        await page.goto('post-history-dialog-playwright.html?long-post=1');
+        await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
+        await openingSettled(page);
+
+        const firstItem = page.locator('.post-history-item').filter({ hasText: 'long post line 1' });
+        const expandButton = firstItem.getByRole('button', { name: 'もっと見る', exact: true });
+        await expect(expandButton).toBeVisible();
+        await expandButton.click();
+
+        const floatingCollapse = page.locator('.post-history-floating-collapse-button');
+        const latestButton = page.locator('.post-history-latest-button');
+        const scroller = page.locator('.post-history-container');
+
+        await scroller.evaluate((node) => {
+            node.scrollTop = 420;
+        });
+        await expect(floatingCollapse).toBeVisible();
+        await expect(latestButton).toBeVisible();
+
+        const collapseBox = await floatingCollapse.boundingBox();
+        const latestBox = await latestButton.boundingBox();
+        expect(collapseBox).not.toBeNull();
+        expect(latestBox).not.toBeNull();
+        expect(collapseBox!.y + collapseBox!.height).toBeLessThan(latestBox!.y);
+        expect(Math.abs(collapseBox!.x - latestBox!.x)).toBeLessThanOrEqual(1);
+
+        await page.screenshot({
+            path: testInfo.outputPath('floating-collapse-360.png'),
+            fullPage: false,
+        });
+
+        await floatingCollapse.click();
+        await expect(floatingCollapse).toBeHidden();
+        await expect(firstItem.getByRole('button', { name: 'もっと見る', exact: true })).toBeVisible();
+        const itemBox = await firstItem.boundingBox();
+        const scrollerBox = await scroller.boundingBox();
+        expect(itemBox!.y).toBeGreaterThanOrEqual(scrollerBox!.y - 12);
+        expect(itemBox!.y).toBeLessThan(scrollerBox!.y + 120);
+    });
+
     test('normal post action menu keeps extracted actions and opens raw JSON on both browser sizes', async ({
         page,
         isMobile,

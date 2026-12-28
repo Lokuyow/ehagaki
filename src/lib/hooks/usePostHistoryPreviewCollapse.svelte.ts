@@ -13,6 +13,7 @@ interface UsePostHistoryPreviewCollapseParams<
     getSessionOpen?: () => boolean;
     getPosts: () => T[];
     getContainer: () => HTMLElement | null;
+    getScrollContainer?: () => HTMLElement | null;
     maxLines?: number;
 }
 
@@ -23,10 +24,12 @@ export function usePostHistoryPreviewCollapse<
     getSessionOpen = getShow,
     getPosts,
     getContainer,
+    getScrollContainer = getContainer,
     maxLines = 5,
 }: UsePostHistoryPreviewCollapseParams<T>) {
     let collapsiblePosts = $state<Record<string, boolean>>({});
     let expandedPosts = $state<Record<string, boolean>>({});
+    let floatingCollapseEventId = $state<string | null>(null);
     let postPreviewElements: Record<string, HTMLElement | null> = {};
     let resizeObserver: ResizeObserver | null = null;
     let observedPostInputs = new Map<
@@ -37,6 +40,7 @@ export function usePostHistoryPreviewCollapse<
     let measureAllVisiblePreviews = false;
     let scheduledMeasurement: Promise<void> | null = null;
     let scheduledMeasurementRevision = 0;
+    let floatingUpdateFrame: number | null = null;
 
     function getLineHeight(element: HTMLElement): number {
         const style = getComputedStyle(element);
@@ -177,6 +181,88 @@ export function usePostHistoryPreviewCollapse<
         return scheduleMeasurement();
     }
 
+    function cancelFloatingUpdate(): void {
+        if (floatingUpdateFrame !== null && typeof cancelAnimationFrame === "function") {
+            cancelAnimationFrame(floatingUpdateFrame);
+        }
+        floatingUpdateFrame = null;
+    }
+
+    function resolveFloatingCollapseEventId(): string | null {
+        if (!getShow()) return null;
+        const scrollContainer = getScrollContainer();
+        if (!scrollContainer) return null;
+        const viewportRect = scrollContainer.getBoundingClientRect();
+        if (viewportRect.height <= 0) return null;
+
+        let bestEventId: string | null = null;
+        let bestOverlap = 0;
+
+        for (const [eventId, expanded] of Object.entries(expandedPosts)) {
+            if (!expanded) continue;
+            const el = postPreviewElements[eventId];
+            if (!el?.isConnected) continue;
+            const rect = el.getBoundingClientRect();
+            if (rect.height <= 0) continue;
+            if (
+                rect.top < viewportRect.bottom - 48
+                && rect.bottom > viewportRect.top + 48
+                && rect.bottom > viewportRect.bottom + 24
+            ) {
+                const overlap =
+                    Math.min(rect.bottom, viewportRect.bottom)
+                    - Math.max(rect.top, viewportRect.top);
+                if (overlap > bestOverlap) {
+                    bestOverlap = overlap;
+                    bestEventId = eventId;
+                }
+            }
+        }
+
+        return bestEventId;
+    }
+
+    function updateFloatingCollapseTarget(): void {
+        floatingCollapseEventId = resolveFloatingCollapseEventId();
+    }
+
+    function scheduleFloatingCollapseUpdate(): void {
+        if (typeof requestAnimationFrame !== "function") {
+            updateFloatingCollapseTarget();
+            return;
+        }
+        if (floatingUpdateFrame !== null) return;
+        floatingUpdateFrame = requestAnimationFrame(() => {
+            floatingUpdateFrame = null;
+            updateFloatingCollapseTarget();
+        });
+    }
+
+    function collapseFloatingPost(): void {
+        const eventId = floatingCollapseEventId;
+        if (!eventId) return;
+        const scrollContainer = getScrollContainer();
+        const el = postPreviewElements[eventId];
+        if (scrollContainer && el?.isConnected) {
+            const viewportRect = scrollContainer.getBoundingClientRect();
+            const targetEl =
+                el.closest<HTMLElement>(
+                    ".post-history-related-card, .post-history-item, .notification-entry",
+                ) ?? el;
+            const targetRect = targetEl.getBoundingClientRect();
+            if (targetRect.top < viewportRect.top) {
+                scrollContainer.scrollTop = Math.max(
+                    0,
+                    scrollContainer.scrollTop
+                        + (targetRect.top - viewportRect.top)
+                        - 8,
+                );
+            }
+        }
+        togglePostExpanded(eventId);
+        floatingCollapseEventId = null;
+    }
+
     function setupResizeObserver(): void {
         const historyContainer = getContainer();
         if (typeof ResizeObserver === "undefined" || !historyContainer) {
@@ -189,6 +275,7 @@ export function usePostHistoryPreviewCollapse<
 
         resizeObserver = new ResizeObserver(() => {
             void requestMeasurement();
+            scheduleFloatingCollapseUpdate();
         });
         resizeObserver.observe(historyContainer);
     }
@@ -200,6 +287,8 @@ export function usePostHistoryPreviewCollapse<
 
     function suspend(): void {
         scheduledMeasurementRevision++; scheduledMeasurement = null;
+        cancelFloatingUpdate();
+        floatingCollapseEventId = null;
         disposeResizeObserver();
         postPreviewElements = {};
     }
@@ -275,7 +364,29 @@ export function usePostHistoryPreviewCollapse<
         };
     });
 
+    $effect(() => {
+        const show = getShow();
+        const expanded = expandedPosts;
+        collapsiblePosts;
+        const scrollContainer = getScrollContainer();
+        const hasExpanded = Object.values(expanded).some(Boolean);
+        if (!show || !hasExpanded || !scrollContainer) {
+            cancelFloatingUpdate();
+            floatingCollapseEventId = null;
+            return;
+        }
+        updateFloatingCollapseTarget();
+        const handleScroll = () => scheduleFloatingCollapseUpdate();
+        scrollContainer.addEventListener("scroll", handleScroll, { passive: true });
+        return () => {
+            scrollContainer.removeEventListener("scroll", handleScroll);
+            cancelFloatingUpdate();
+        };
+    });
+
     onDestroy(() => {
+        cancelFloatingUpdate();
+        floatingCollapseEventId = null;
         disposeResizeObserver();
     });
 
@@ -286,5 +397,9 @@ export function usePostHistoryPreviewCollapse<
         remeasure,
         togglePostExpanded,
         shouldCollapsePost,
+        get floatingCollapseEventId() {
+            return floatingCollapseEventId;
+        },
+        collapseFloatingPost,
     };
 }

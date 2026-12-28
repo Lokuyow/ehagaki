@@ -70,6 +70,7 @@
     const isPublicKeyScenario = new URLSearchParams(location.search).has("public-key");
     const isNoActionsScenario = isPublicKeyScenario || new URLSearchParams(location.search).has("no-actions");
     const isLongQuoteScenario = new URLSearchParams(window.location.search).has("long-quote");
+    const isLongPostScenario = new URLSearchParams(window.location.search).has("long-post");
     if (isPublicKeyScenario) {
         setPublicKeyAuth(HARNESS_PUBKEY, nip19.npubEncode(HARNESS_PUBKEY), nip19.nprofileEncode({ pubkey: HARNESS_PUBKEY }));
     }
@@ -240,7 +241,13 @@
             eventId,
             pubkeyHex: HARNESS_PUBKEY,
             kind: isSensitivePreviewPost ? 1 : isKind42QuoteScenario ? 42 : 1,
-            content: isSensitivePreviewPost ? "" : isLongRawJsonPost ? LONG_RAW_JSON_EVENT?.content ?? "" : `${label} post ${index + 1}`,
+            content: isSensitivePreviewPost
+                ? ""
+                : isLongRawJsonPost
+                  ? LONG_RAW_JSON_EVENT?.content ?? ""
+                  : isLongPostScenario && index === 0
+                    ? Array.from({ length: 80 }, (_, line) => `long post line ${line + 1}`).join("\n")
+                    : `${label} post ${index + 1}`,
             tags: isSensitivePreviewPost
                 ? SENSITIVE_PREVIEW_STRUCTURE?.tags ?? [["content-warning", "Sensitive demo"]]
                 : [],

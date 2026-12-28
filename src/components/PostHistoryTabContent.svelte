@@ -3341,22 +3341,41 @@
         {/if}
     </div>
 
-    {#if canUseReturnToLatest}
+    {#if previewCollapse.floatingCollapseEventId || canUseReturnToLatest}
         <div class="post-history-latest-row">
-            <Button
-                type="button"
-                variant="default"
-                shape="rounded"
-                className="post-history-latest-button"
-                contentLayout="icon"
-                ariaLabel={$_("postHistory.returnToLatest")}
-                onClick={() => void handleReturnToLatest()}
-            >
-                <div
-                    class="vertical-align-top-icon svg-icon"
-                    aria-hidden="true"
-                ></div>
-            </Button>
+            {#if previewCollapse.floatingCollapseEventId}
+                <Button
+                    type="button"
+                    variant="default"
+                    shape="rounded"
+                    className="post-history-floating-collapse-button"
+                    contentLayout="icon"
+                    ariaLabel={$_("postHistory.collapse")}
+                    title={$_("postHistory.collapse")}
+                    onClick={() => previewCollapse.collapseFloatingPost()}
+                >
+                    <div
+                        class="collapse-content-icon svg-icon"
+                        aria-hidden="true"
+                    ></div>
+                </Button>
+            {/if}
+            {#if canUseReturnToLatest}
+                <Button
+                    type="button"
+                    variant="default"
+                    shape="rounded"
+                    className="post-history-latest-button"
+                    contentLayout="icon"
+                    ariaLabel={$_("postHistory.returnToLatest")}
+                    onClick={() => void handleReturnToLatest()}
+                >
+                    <div
+                        class="vertical-align-top-icon svg-icon"
+                        aria-hidden="true"
+                    ></div>
+                </Button>
+            {/if}
         </div>
     {/if}
 
@@ -3782,26 +3801,45 @@
         position: absolute;
         inset: auto 16px 12px auto;
         display: flex;
-        justify-content: flex-end;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 8px;
         width: auto;
         margin: 0;
         padding: 0;
         z-index: 3;
 
-        :global(.post-history-latest-button) {
+        :global(.post-history-latest-button),
+        :global(.post-history-floating-collapse-button) {
             width: 50px;
             height: 50px;
             min-width: 50px;
             min-height: 50px;
             padding: 0;
-            background-color: color-mix(in srgb, var(--theme) 15%, transparent);
             backdrop-filter: blur(1px);
+        }
+
+        :global(.post-history-latest-button) {
+            background-color: color-mix(in srgb, var(--theme) 15%, transparent);
 
             :global(.vertical-align-top-icon) {
                 mask-image: url("/icons/vertical_align_top_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
                 width: 26px;
                 height: 26px;
                 opacity: 0.6;
+            }
+        }
+
+        :global(.post-history-floating-collapse-button) {
+            --btn-bg: color-mix(in srgb, var(--text) 12%, transparent);
+            --button-hover-bg: color-mix(in srgb, var(--text) 20%, transparent);
+            background-color: var(--btn-bg);
+
+            :global(.collapse-content-icon) {
+                mask-image: url("/icons/collapse_content_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+                width: 26px;
+                height: 26px;
+                opacity: 0.72;
             }
         }
     }
