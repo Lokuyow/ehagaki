@@ -9,6 +9,8 @@ const LOCALES = ["auto", "ja", "en"] as const satisfies readonly (KeyttenLocale 
 const BUTTONS = ["page", "bottom-right", "bottom-left", "top-right", "top-left"] as const satisfies readonly (KeyttenButtonPosition | "page")[];
 const ACCENTS = ["green", "purple", "blue", "gray"] as const;
 const BACKGROUNDS = ["plain", "cream", "sky", "navy"] as const;
+/** `show` in the address, where `name` is a name to show. */
+const SHOWN = ["name", "icon"] as const;
 const RADII = ["4", "0", "12"] as const;
 const SHAPES = ["round", "rounded", "square"] as const;
 const PROFILES = ["relays", "none"] as const;
@@ -20,6 +22,8 @@ export interface Settings {
     locale: (typeof LOCALES)[number];
     /** Where keytten's account button goes: into the page's own element, or a corner. */
     button: (typeof BUTTONS)[number];
+    /** What the button shows: the icon with the name, or alone. */
+    show: (typeof SHOWN)[number];
     accent: (typeof ACCENTS)[number];
     background: (typeof BACKGROUNDS)[number];
     /** The corners of the dialog, in pixels. */
@@ -47,6 +51,7 @@ export function readSettings(params: URLSearchParams): Settings {
         locale: readChoice(params, "locale", LOCALES),
         // `?button` alone is keytten's default corner.
         button: params.get("button") === "" ? "bottom-right" : readChoice(params, "button", BUTTONS),
+        show: readChoice(params, "show", SHOWN),
         accent: readChoice(params, "accent", ACCENTS),
         background: readChoice(params, "background", BACKGROUNDS),
         radius: readChoice(params, "radius", RADII),
@@ -63,6 +68,7 @@ export function writeSettings(settings: Settings, params: URLSearchParams): void
         theme: settings.theme === THEMES[0] ? "" : settings.theme,
         locale: settings.locale === LOCALES[0] ? "" : settings.locale,
         button: settings.button === BUTTONS[0] ? "" : settings.button,
+        show: settings.show === SHOWN[0] ? "" : settings.show,
         accent: settings.accent === ACCENTS[0] ? "" : settings.accent,
         background: settings.background === BACKGROUNDS[0] ? "" : settings.background,
         radius: settings.radius === RADII[0] ? "" : settings.radius,
@@ -79,9 +85,16 @@ export function writeSettings(settings: Settings, params: URLSearchParams): void
     }
 }
 
+/** Without a name to show, a corner is the option itself. */
+function toAccountButton({ button, show }: Settings): KeyttenOptions["accountButton"] {
+    const showName = show === "name" && { showName: true };
+    if (button === "page") return { target: "#account", ...showName };
+    return showName ? { position: button, ...showName } : button === "bottom-right" || button;
+}
+
 /** The options of keytten that differ from its defaults, for the demo itself and for the code it shows. */
 export function toOptions(settings: Settings): Omit<KeyttenOptions, "appName"> {
-    const { methods, theme, locale, button, profile, flags } = settings;
+    const { methods, theme, locale, profile, flags } = settings;
     return {
         ...(methods.length < METHODS.length && { methods }),
         // What the demo signs; without it the signer app asks about each signature.
@@ -89,7 +102,7 @@ export function toOptions(settings: Settings): Omit<KeyttenOptions, "appName"> {
         ...(theme !== "auto" && { theme }),
         ...toColors(settings),
         ...(locale !== "auto" && { locale }),
-        accountButton: button === "page" ? { target: "#account", showName: true } : button === "bottom-right" || button,
+        accountButton: toAccountButton(settings),
         ...(profile === "none" && { profileRelays: false }),
         ...(flags.includes("single") && { multipleAccounts: false }),
         ...(flags.includes("window-nostr") && { windowNostr: true }),
