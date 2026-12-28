@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <!-- Drawn for this page, on whole pixels at 16px. -->
+  <!-- Drawn for this page. Its straight lines are on whole pixels at 16px. -->
   <rect width="32" height="32" rx="5" fill="#1f7a55"/>
   <g fill="none" stroke="#fff">
     <circle cx="16" cy="10" r="5.5" stroke-width="3"/>

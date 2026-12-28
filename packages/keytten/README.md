@@ -4,9 +4,9 @@
 
 A JavaScript library that adds a login dialog to your Nostr site.
 
-- It offers login with a browser extension (NIP-07), a remote signer (NIP-46), Nosskey or a secret key (nsec), in a little code.
+- It offers login with a browser extension (NIP-07), a remote signer (NIP-46), Nosskey or a secret key (nsec), with little code.
 - It signs with the same call, however the user logged in.
-- It also has the screens to protect a secret key, switch accounts and create one.
+- It also has the screens to protect a secret key, switch accounts and create a new one.
 
 [`keytten-core`](../keytten-core/README.md) does the login itself; this package adds the dialog and puts the parts together. To draw your own dialog, use `keytten-core` alone.
 
