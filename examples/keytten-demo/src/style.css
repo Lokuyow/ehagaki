@@ -94,6 +94,11 @@ header {
   margin-bottom: 32px;
 }
 
+header ul {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
 .top,
 .languages,
 .links,
