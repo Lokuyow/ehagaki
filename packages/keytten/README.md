@@ -48,7 +48,7 @@ Create it once per page, in the browser. It cannot be created while rendering on
 A page without a bundler can load `keytten.min.js`, which contains everything. Options go in `data-*` attributes, and the result is `window.keytten`. The last login comes back by itself.
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/keytten@0.5.0/keytten.min.js"
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.5.1/keytten.min.js"
   data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();
@@ -238,7 +238,7 @@ With a `<script>` tag, add `data-account-button-target="#account" data-account-b
 }
 ```
 
-For the corner button, set them on `:root`. About 44px is easier to press on a phone.
+For the corner button, set them on `:root`. About 44px is easier to press on a phone. To give the pictures on the account screen the same shape, use [`--keytten-icon-radius`](#appearance).
 
 ### Names and pictures
 
@@ -374,10 +374,11 @@ The page's CSS does not reach the dialog, which is in a Shadow DOM. These CSS va
   --keytten-accent: #7a3fb5;
   --keytten-on-accent: #fff;
   --keytten-radius: 12px;
+  --keytten-icon-radius: 8px; /* from 0.5.1 */
 }
 ```
 
-The variables for colors and shapes are `--keytten-accent` (buttons), `-on-accent` (text on buttons), `-accent-text` (text links and highlighted borders), `-surface`, `-surface-raised`, `-text`, `-text-soft`, `-line`, `-danger`, `-radius` and `-font`. The account button has `--keytten-button-size` and `-button-radius`, and `-button-offset`, `-button-offset-x` and `-button-offset-y` for its distance from the corner. A color applies to both the light and the dark theme, so switch it in your page if they should differ. No other color is worked out from one that a variable changes.
+The variables for colors and shapes are `--keytten-accent` (buttons), `-on-accent` (text on buttons), `-accent-text` (text links and highlighted borders), `-surface`, `-surface-raised`, `-text`, `-text-soft`, `-line`, `-danger`, `-radius` and `-font`. From 0.5.1, `--keytten-icon-radius` sets the corners of the account pictures, on the account screen and on the button: `0px` is square, and without it they are round. The account button also has `--keytten-button-size`, `-button-radius` for corners of its own, and `-button-offset`, `-button-offset-x` and `-button-offset-y` for its distance from the corner. A color applies to both the light and the dark theme, so switch it in your page if they should differ. No other color is worked out from one that a variable changes.
 
 ### Content Security Policy
 

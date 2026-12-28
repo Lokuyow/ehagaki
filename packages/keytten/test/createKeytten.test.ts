@@ -74,6 +74,18 @@ describe("createKeytten", () => {
         keytten.close();
     });
 
+    it("takes the shape of the pictures from one CSS property, on the button and in the dialog", async () => {
+        await create().core.loginWithNsec(account().nsec, "plain");
+        const keytten = create({ accountButton: true, getProfile: async () => null });
+        void keytten.openAccount();
+        await vi.waitFor(() => expect(hosts()).toHaveLength(2), 10_000);
+        for (const host of hosts()) {
+            const css = [...host.shadowRoot!.querySelectorAll("style")].map(({ textContent }) => textContent).join("");
+            expect(css).toContain("var(--keytten-icon-radius, 50%)");
+        }
+        keytten.close();
+    });
+
     it("refuses options it cannot work with", () => {
         expect(() => create({ appName: " " })).toThrow(TypeError);
         expect(() => create({ methods: [] })).toThrow(TypeError);

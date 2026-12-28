@@ -221,10 +221,13 @@ describe("keytten demo", () => {
         expect(byId("open").hidden).toBe(true);
         choose("[name=button][value=page]");
         choose("[name=profile][value=none]");
+        choose("[name=show][value=icon]");
         asked.length = 0;
         byId("apply").click();
         await vi.waitFor(() => expect(accountButton()).not.toBeNull(), 10_000);
         expect(query("[data-position]")).toBeNull();
+        // The icon alone.
+        expect(accountButton()!.textContent!.trim()).toBe("");
         expect(byId("open").hidden).toBe(true);
         expect(byId("asks").hidden).toBe(true);
         expect(asked).toEqual([]);

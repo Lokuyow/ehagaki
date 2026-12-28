@@ -6,6 +6,14 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 **Before you upgrade** lists what may need a change in your site.
 
+## 0.5.1 (2026-12-28)
+
+A new way to set the shape of the account pictures. Without it, nothing looks different, and logins saved by 0.5.0 and earlier carry over.
+
+### Added
+
+- The CSS variable `--keytten-icon-radius` sets the corners of the account pictures, on the account screen and on the account button alike. `0px` is square. Where `--keytten-button-radius` is set too, that one goes for the button.
+
 ## 0.5.0 (2026-12-28)
 
 New features and bug fixes. Logins saved by 0.4.0 and earlier carry over.
