@@ -316,7 +316,8 @@ input {
   font-size: 0.875rem;
 }
 
-.apply .note {
+/* Below the buttons, so that none of them moves. */
+.apply > :not(button) {
   flex-basis: 100%;
   padding-inline-start: 13px;
 }
