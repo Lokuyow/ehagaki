@@ -10,6 +10,7 @@
     import CreateAccount from "./CreateAccount.svelte";
     import type { DialogProps, LockedAccount } from "./dialogTypes";
     import DialogShell from "./DialogShell.svelte";
+    import ErrorText from "./ErrorText.svelte";
     import Icon from "./Icon.svelte";
     import MethodList from "./MethodList.svelte";
     import NpubForm from "./NpubForm.svelte";
@@ -278,7 +279,7 @@
                 <h2>{messages.addAccount}</h2>
             {/if}
             <MethodList {methods} {messages} {nip07Available} {nosskeySupported} {running} onSelect={select} />
-            <p class="error" role="alert">{error ? errorMessage(messages, error.code, error.method) : ""}</p>
+            <p class="error" role="alert">{#if error}<ErrorText message={errorMessage(messages, error.code, error.method)} />{/if}</p>
             {#if methods.includes("nsec")}
                 <div class="links">
                     <button class="link" type="button" data-create disabled={running !== null} onclick={create}>{messages.createAccount}</button>
