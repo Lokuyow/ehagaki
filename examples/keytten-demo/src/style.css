@@ -1,4 +1,4 @@
-/* Colors: this page's own, close to keytten's. The chosen accent color and corners apply here too, as on a site that has them. */
+/* Colors: this page's own, close to keytten's. The chosen accent color applies here too, as on a site that has it. */
 :root {
   --bg: #fff;
   --panel: #f7f7f7;
@@ -8,7 +8,7 @@
   --accent: var(--page-accent, #1f7a55);
   --on-accent: var(--page-on-accent, #fff);
   --accent-text: var(--page-accent-text, #1f7a55);
-  --corner: var(--keytten-radius, 4px);
+  --corner: 4px;
   color-scheme: light;
 }
 
