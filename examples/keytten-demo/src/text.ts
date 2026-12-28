@@ -20,7 +20,7 @@ const ja = {
     failed: (reason: string) => `失敗しました：${reason}`,
     copied: "コピーしました",
     notCopied: "コピーできませんでした。コードを選んでコピーしてください",
-    applied: "設定を反映しました",
+    applied: "反映しました",
 };
 
 const en: typeof ja = {
@@ -42,7 +42,7 @@ const en: typeof ja = {
     failed: (reason) => `Failed: ${reason}`,
     copied: "Copied",
     notCopied: "Could not copy. Select the code and copy it",
-    applied: "The settings are applied",
+    applied: "Applied",
 };
 
 export const TEXT: Record<KeyttenLocale, typeof ja> = { ja, en };

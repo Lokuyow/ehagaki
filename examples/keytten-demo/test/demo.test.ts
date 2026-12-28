@@ -170,6 +170,13 @@ describe("keytten demo", () => {
 
     it("uses the chosen settings once the button is pressed, and keeps a login until then", async () => {
         const choose = (selector: string) => document.querySelector<HTMLInputElement>(`#settings ${selector}`)!.click();
+        /** What the button and the lines at it say now, by their ids. */
+        const offer = () => ["apply-login", "apply-account", "apply-logout", "apply-unlock"].filter((id) => !byId(id).hidden);
+        const canApply = () => byId("apply").getAttribute("aria-disabled") === "false";
+        const canReset = () => byId("reset").getAttribute("aria-disabled") === "false";
+        expect(canApply()).toBe(false);
+        expect(canReset()).toBe(false);
+        expect(offer()).toEqual(["apply-login"]);
         const key = generateSecretKey();
         byId("open").click();
         (await find("[data-method=nsec]")).click();
@@ -177,6 +184,8 @@ describe("keytten demo", () => {
         (await find("input[value=none]")).click();
         (await find("button.primary")).click();
         await signedIn(getPublicKey(key));
+        expect(canApply()).toBe(false);
+        expect(offer()).toEqual(["apply-account"]);
 
         choose("[name=theme][value=dark]");
         choose("[name=methods][value=nip46]");
@@ -185,15 +194,18 @@ describe("keytten demo", () => {
         expect(byId("code").textContent).toContain('\n  colors: { accent: "#b48ae0" },\n');
         expect(new URLSearchParams(location.search).get("methods")).toBe("nip07,nosskey,nsec");
         expect(document.documentElement.dataset.theme).toBe("auto");
-        expect(byId("bar").hidden).toBe(false);
-        expect(byId("unapplied-key").hidden).toBe(false);
+        expect(canApply()).toBe(true);
+        // This key is not saved.
+        expect(offer()).toEqual(["apply-account", "apply-logout"]);
         expect(byId("status").dataset.pubkey).toBe(getPublicKey(key));
 
+        byId("apply").focus();
         byId("apply").click();
         await signedIn("");
-        // The bar goes, and no other one comes.
-        expect(byId("bar").hidden).toBe(true);
-        await vi.waitFor(() => expect(byId("applied").textContent).toBe("設定を反映しました"));
+        expect(canApply()).toBe(false);
+        expect(offer()).toEqual(["apply-login"]);
+        await vi.waitFor(() => expect(byId("applied").textContent).toBe("反映しました"));
+        expect(document.activeElement).toBe(byId("apply"));
         expect(document.documentElement.dataset.theme).toBe("dark");
         byId("open").click();
         await find("[data-method=nsec]");
@@ -202,6 +214,7 @@ describe("keytten demo", () => {
         (await find("header button:last-child")).click();
 
         document.querySelector<HTMLElement>("[data-language=en]")!.click();
+        expect(byId("applied").textContent).toBe("");
         await vi.waitFor(() => expect(byId("status").textContent).toBe("Not logged in"));
         byId("open").click();
         expect((await find("h1")).textContent).toBe("Log in");
@@ -222,6 +235,12 @@ describe("keytten demo", () => {
         choose("[name=button][value=page]");
         choose("[name=profile][value=none]");
         choose("[name=show][value=icon]");
+        // The extension brings the login back, unless it is no longer offered.
+        expect(offer()).toEqual(["apply-account"]);
+        choose("[name=methods][value=nip07]");
+        expect(offer()).toEqual(["apply-account", "apply-logout"]);
+        choose("[name=methods][value=nip07]");
+        expect(offer()).toEqual(["apply-account"]);
         asked.length = 0;
         byId("apply").click();
         await vi.waitFor(() => expect(accountButton()).not.toBeNull(), 10_000);
@@ -243,10 +262,33 @@ describe("keytten demo", () => {
         (await find("button.primary")).click();
         await signedIn(getPublicKey(key));
         choose("[name=shape][value=square]");
+        expect(offer()).toEqual(["apply-account", "apply-unlock"]);
+        choose("[name=shape][value=default]");
+        // As it was, so there is nothing to apply.
+        expect(canApply()).toBe(false);
+        expect(offer()).toEqual(["apply-account"]);
+        choose("[name=shape][value=square]");
         byId("apply").click();
         await vi.waitFor(() => expect(document.body.dataset.ready).toBe("locked"));
         await vi.waitFor(() => expect(accountButton()?.getAttribute("aria-label")).toMatch(/^Unlock/), 10_000);
+        expect(offer()).toEqual(["apply-account"]);
         expect(byId("open").hidden).toBe(true);
+
+        // Back to the defaults: at once but in keytten itself, and not in the page's language.
+        choose("[name=locale][value=ja]");
+        const code = byId("code").textContent;
+        expect(canReset()).toBe(true);
+        byId("reset").click();
+        expect(canReset()).toBe(false);
+        expect(canApply()).toBe(true);
+        expect([...new URLSearchParams(location.search).keys()]).toEqual(["lang"]);
+        expect(document.querySelector<HTMLInputElement>("#settings [name=locale][value=auto]")!.checked).toBe(true);
+        expect(document.querySelectorAll("#settings [name=methods]:checked")).toHaveLength(4);
+        expect(byId("code").textContent).not.toBe(code);
+        expect(byId("code").textContent).not.toMatch(/locale|theme|colors|methods/);
+        expect(document.documentElement.dataset.theme).toBe("dark");
+        expect(accountButton()?.getAttribute("aria-label")).toMatch(/^Unlock/);
+
         // Without the key there is nothing to unlock, so the way in is back.
         accountButton()!.click();
         (await find("[data-logout]")).click();

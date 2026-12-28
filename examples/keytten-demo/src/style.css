@@ -224,7 +224,7 @@ button.primary {
 }
 
 @media (hover: hover) {
-  button:not(.primary):hover {
+  button:not(.primary, [aria-disabled="true"]):hover {
     background: var(--panel);
   }
 }
@@ -306,68 +306,25 @@ input {
   accent-color: var(--accent);
 }
 
-#bar {
-  position: sticky;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  z-index: 1;
+.apply {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  margin-top: 32px;
-  padding: 12px 16px;
-  color: var(--on-accent);
-  background: var(--accent);
-  border: 1px solid var(--on-accent);
-  border-radius: var(--corner);
-  animation: rise 0.2s ease-out;
+  gap: 0 8px;
+  /* The text of the buttons is in line with the settings. */
+  margin-inline-start: -13px;
+  font-size: 0.875rem;
 }
 
-/* keytten's own button stays clear of it. */
-:root[data-button^="bottom"] #bar {
-  bottom: 76px;
+/* Below the buttons, so that none of them moves. */
+.apply > :not(button) {
+  flex-basis: 100%;
+  padding-inline-start: 13px;
 }
 
 /* It would lie on the title. */
 :root[data-button="top-left"] body {
   padding-top: 76px;
-}
-
-#bar button {
-  font-weight: 600;
-}
-
-#unapplied {
-  flex: 1 1 14rem;
-}
-
-#applied {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-/* It gets the focus only so that Tab goes on from there. */
-#settings:focus {
-  outline: none;
-}
-
-#unapplied-key {
-  font-size: 0.875rem;
-}
-
-@keyframes rise {
-  from {
-    transform: translateY(100%);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  #bar {
-    animation: none;
-  }
 }
 
 figure {
@@ -390,13 +347,20 @@ figcaption {
   text-align: end;
 }
 
-figcaption button {
+figcaption button,
+.quiet {
   min-height: 36px;
   padding-inline: 12px;
   color: var(--accent-text);
   font-size: 0.875rem;
   background: none;
   border-color: transparent;
+}
+
+/* Nothing to do for now. It keeps the focus it had when it was pressed. */
+.quiet[aria-disabled="true"] {
+  color: var(--soft);
+  cursor: default;
 }
 
 pre {

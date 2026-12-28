@@ -100,7 +100,7 @@
     <section id="setup">
       <h2><span lang="ja">設定</span><span lang="en">Settings</span></h2>
       <!-- The names and values are those of the page's address, which settings.ts reads. -->
-      <form id="settings" tabindex="-1">
+      <form id="settings">
         <fieldset>
           <legend><span lang="ja">ログインの方法</span><span lang="en">Login methods</span> <code>methods</code></legend>
           <label><input type="checkbox" name="methods" value="nip07"> <span lang="ja">ブラウザー拡張機能</span><span lang="en">Browser extension</span></label>
@@ -169,6 +169,23 @@
             </fieldset>
           </div>
         </details>
+        <!-- Named after what the reader sees at that moment: the login button, or keytten's own. -->
+        <div class="apply">
+          <button id="apply" class="quiet" type="submit" aria-disabled="true" aria-describedby="apply-logout apply-unlock">
+            <span id="apply-login"><span lang="ja">このページのログインボタンに反映する</span><span lang="en">Apply to this page's login button</span></span>
+            <span id="apply-account" hidden><span lang="ja">このページのアカウントのボタンに反映する</span><span lang="en">Apply to this page's account button</span></span>
+          </button>
+          <button id="reset" class="quiet" type="button" aria-disabled="true"><span lang="ja">デフォルトに戻す</span><span lang="en">Reset to defaults</span></button>
+          <span id="applied" role="status"></span>
+          <p id="apply-logout" class="note" hidden>
+            <span lang="ja">反映すると、ログアウトになります。</span>
+            <span lang="en">Applying logs you out.</span>
+          </p>
+          <p id="apply-unlock" class="note" hidden>
+            <span lang="ja">パスワードやパスキーで守った秘密鍵は、もう一度解除が要ります。</span>
+            <span lang="en">A key protected by a password or passkey needs unlocking again.</span>
+          </p>
+        </div>
       </form>
     </section>
 
@@ -204,23 +221,6 @@
       </p>
     </section>
   </main>
-
-  <!-- Stays at the bottom of the window, wherever the reader is. -->
-  <div id="bar" hidden>
-    <div id="unapplied" role="status">
-      <p>
-        <strong lang="ja">変えた設定は、まだ反映していません</strong>
-        <strong lang="en">Your changes are not applied yet</strong>
-      </p>
-      <p id="unapplied-key">
-        <span lang="ja">パスワードやパスキーで守った秘密鍵はもう一度解除が要り、保存していない秘密鍵はログアウトになります。</span>
-        <span lang="en">Applying them locks a key protected by a password or passkey, and logs you out if the key is not saved.</span>
-      </p>
-    </div>
-    <button id="apply" type="submit" form="settings"><span lang="ja">設定を反映</span><span lang="en">Apply</span></button>
-  </div>
-  <!-- For screen readers: everyone else sees the page change and the bar go. -->
-  <p id="applied" role="status"></p>
   <script type="module" src="./src/main.ts"></script>
 </body>
 </html>
