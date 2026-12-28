@@ -59,22 +59,10 @@
         padding: 0;
         color: var(--btn-post-preview-action);
         --btn-bg: var(--post-history-preview-footer-surface, var(--dialog-bg));
-        --button-selected-bg: var(
-            --post-history-preview-footer-surface,
-            var(--dialog-bg)
-        );
-        --button-hover-bg: var(
-            --post-history-preview-footer-surface,
-            var(--dialog-bg)
-        );
-        --button-selected-hover-bg: var(
-            --post-history-preview-footer-surface,
-            var(--dialog-bg)
-        );
-        background-color: var(
-            --post-history-preview-footer-surface,
-            var(--dialog-bg)
-        );
+        --button-selected-bg: var(--btn-bg);
+        --button-hover-bg: var(--btn-bg);
+        --button-selected-hover-bg: var(--btn-bg);
+        background-color: var(--btn-bg);
     }
 
     .post-preview-replies-badge {
