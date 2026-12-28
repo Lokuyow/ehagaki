@@ -2012,6 +2012,7 @@
         min-width: 0;
         border: 1px solid var(--border-hr);
         background: var(--bg-input);
+        --post-preview-toggle-surface: var(--bg-input);
     }
 
     :global(.target-preview .post-preview-footer) {
