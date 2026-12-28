@@ -131,7 +131,9 @@
 <style>
     .post-history-repost { min-width: 0; }
     .post-history-repost > :global(.post-history-related-card) {
+        --post-history-related-card-bg: var(--post-history-focused-bg, var(--dialog-bg));
         border-inline-start: 0;
+        background: transparent;
         margin-inline-start: 0;
     }
     .repost-target-label { padding: 4px 6px; color: var(--text-muted); }

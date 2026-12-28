@@ -183,6 +183,7 @@ test('supported target projection keeps channel enrichment, wire tags, menu layo
     expect(repostIconBox && repostDateBox && repostDateBox.x - (repostIconBox.x + repostIconBox.width) >= 8).toBe(true);
     expect(outerFooterBox && targetCardBox && outerFooterBox.y + outerFooterBox.height <= targetCardBox.y + 1).toBe(true);
     await expect(targetCard).toHaveCSS('border-inline-start-width', '0px');
+    await expect(targetCard).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     expect(await repostIcon.evaluate(el => getComputedStyle(el).maskImage)).toContain('repost.svg');
     const jsonl = await page.evaluate(() => (window as unknown as FixtureWindow).__REPOST__.export());
     const events = jsonl.trim().split('\n').map(line => JSON.parse(line));
