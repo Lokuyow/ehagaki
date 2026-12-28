@@ -26,7 +26,7 @@
                     class={`post-preview-replies-badge-button ${className}`}
                     {ariaLabel}
                     contentLayout="icon"
-                    shape="circle"
+                    shape="rounded"
                     {selected}
                     onClick={(event) => {
                         onClick();
@@ -50,11 +50,27 @@
 
 <style>
     :global(.post-preview-replies-badge-button) {
-        width: 36px;
-        min-width: 36px;
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        width: 28px;
+        min-width: 28px;
         min-height: auto;
+        padding: 0;
         color: var(--btn-post-preview-action);
         --btn-bg: var(--post-history-preview-footer-surface, var(--dialog-bg));
+        --button-selected-bg: var(
+            --post-history-preview-footer-surface,
+            var(--dialog-bg)
+        );
+        --button-hover-bg: var(
+            --post-history-preview-footer-surface,
+            var(--dialog-bg)
+        );
+        --button-selected-hover-bg: var(
+            --post-history-preview-footer-surface,
+            var(--dialog-bg)
+        );
         background-color: var(
             --post-history-preview-footer-surface,
             var(--dialog-bg)
@@ -65,15 +81,17 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        aspect-ratio: 1;
-        width: 20px;
-        height: 20px;
-        border-radius: 999px;
-        background: var(--btn-post-preview-action);
-        color: var(--post-history-preview-footer-surface, var(--dialog-bg));
-        font-size: 0.6875rem;
-        font-weight: 700;
-        line-height: 20px;
+        min-width: 18px;
+        height: 22px;
+        padding: 0 3px;
+        box-sizing: border-box;
+        border-radius: var(--radius);
+        background: transparent;
+        color: var(--btn-post-preview-action);
+        font-size: 0.8125rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        line-height: 22px;
         text-align: center;
     }
 
@@ -81,7 +99,12 @@
             .post-preview-replies-badge-button.selected
                 .post-preview-replies-badge
         ) {
-        background-color: var(--text-light);
+        background-color: color-mix(
+            in srgb,
+            var(--post-history-preview-footer-surface, var(--dialog-bg)),
+            var(--border-hr) 42%
+        );
+        color: var(--text);
     }
 
     @media (hover: hover) and (pointer: fine) {
@@ -89,7 +112,8 @@
                 .post-preview-replies-badge-button:hover:not(:disabled)
                     .post-preview-replies-badge
             ) {
-            background-color: var(--text);
+            background-color: var(--btn-hover-bg);
+            color: var(--text);
         }
     }
 </style>

@@ -341,6 +341,28 @@ test('Reaction shares Reply button, badge and composer profile geometry', async 
         expect(geometry.heartIcon).toEqual(geometry.replyIcon);
         expect(geometry.reactionCount).toEqual(geometry.replyCount);
         expect(geometry.reactionBadge).toEqual(geometry.replyBadge);
+        const gaps = await footer.evaluate(element => {
+            const rect = (selector: string) => element.querySelector<HTMLElement>(selector)?.getBoundingClientRect() ?? null;
+            const heartIcon = rect('.reaction-compose-icon');
+            const reactionBadge = rect('.post-preview-reactions-button span');
+            const quoteIcon = rect('.quote-icon');
+            const replyIcon = rect('.reply-icon');
+            const replyBadge = rect('.post-preview-footer-replies-slot .post-preview-replies-badge');
+            return {
+                reactionPair: heartIcon && reactionBadge ? reactionBadge.left - heartIcon.right : null,
+                quoteToHeart: quoteIcon && heartIcon ? heartIcon.left - quoteIcon.right : null,
+                replyPair: replyIcon && replyBadge ? replyBadge.left - replyIcon.right : null,
+                replyToQuote: replyBadge && quoteIcon ? quoteIcon.left - replyBadge.right : null,
+            };
+        });
+        if (gaps.reactionPair !== null && gaps.quoteToHeart !== null) {
+            expect(gaps.reactionPair).toBeLessThan(12);
+            expect(gaps.reactionPair).toBeLessThan(gaps.quoteToHeart);
+        }
+        if (gaps.replyPair !== null && gaps.replyToQuote !== null) {
+            expect(gaps.replyPair).toBeLessThan(12);
+            expect(gaps.replyPair).toBeLessThan(gaps.replyToQuote);
+        }
         await footer.screenshot({ path: test.info().outputPath(`reaction-footer-${width}.png`) });
     }
     await page.getByRole('button', { name: 'リアクションする', exact: true }).last().click();

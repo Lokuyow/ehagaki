@@ -154,6 +154,6 @@
 
     .post-preview-reaction-action-cell:has(> .count-kind-icon):has(.post-preview-footer-reaction-slot > :global(.post-preview-reactions-button)) {
         display: grid;
-        grid-template-columns: minmax(0, 36px) 36px;
+        grid-template-columns: minmax(0, 36px) 28px;
     }
 </style>
