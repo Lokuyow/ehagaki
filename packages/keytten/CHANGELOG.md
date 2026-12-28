@@ -6,6 +6,29 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 **Before you upgrade** lists what may need a change in your site.
 
+## 0.6.0 (2026-12-28)
+
+Three names and shapes change so that they are harder to mistake. Logins saved by 0.5.1 and earlier carry over.
+
+### Before you upgrade
+
+- **`relays` is now `signerRelays`** (`data-relays` is now `data-signer-relays`). The old name throws a `TypeError`.
+- **`session` has `method` in place of `type`**, as `accounts` does. While nobody is logged in it is `null`, not `"none"`. Write `session.canSign` for `isAuthenticated && type !== "npub"`. In TypeScript, its type is `KeyttenSession` in place of `SessionAuthSnapshot`, which `keytten` no longer exports.
+- **Errors have a `code`.** The `message` texts are the same as before, but may change from now on: write `error.code === "not_logged_in"` for `error.message === "not_logged_in"`. The code after `destroy()` is `destroyed`.
+
+### Added
+
+- `canSign` in `session`: `false` for a view-only login, and while nobody is logged in.
+- `KeyttenError`, and `KeyttenErrorCode` for its `code`. It also tells when the extension, the signer app or Nosskey has another account chosen (`identity_mismatch`), and when the login ended or changed meanwhile (`not_logged_in`, `session_changed`). Both had the same text as other failures. An error of the extension or the signer app itself comes as it is, as before.
+
+### Changed
+
+- `session` no longer has `nosskeySessionGeneration`, which was for keytten itself.
+
+### keytten-core
+
+- Added `SignedEventError` and `SignerMismatchError`, which have a `code`. Their messages are the same as before. The session's shape does not change here.
+
 ## 0.5.1 (2026-12-28)
 
 The account pictures in the dialog can have the same shape as the account button. Logins saved by 0.5.0 and earlier carry over.

@@ -14,6 +14,7 @@ import {
     AuthenticationRequiredError,
     captureActiveSessionPubkey,
     isSameLogin,
+    SignerMismatchError,
 } from "./sessionLiveness";
 import { prepareSignedEventTemplate, validateSignedEventResult } from "./signedEventResult";
 
@@ -167,7 +168,7 @@ export class NostrAuthService {
         const getPublicKey = async () => {
             const pubkey = await this.askSigner(auth, () => signer.getPublicKey());
             if (pubkey !== sessionPubkey) {
-                throw new AuthenticationRequiredError();
+                throw new SignerMismatchError();
             }
             return pubkey;
         };

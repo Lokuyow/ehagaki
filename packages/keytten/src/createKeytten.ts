@@ -6,7 +6,6 @@ import {
     createStorageLoginSessionRecord,
     type LoginResult,
     type LoginSession,
-    type LoginSessionState,
     type RestoreResult,
 } from "keytten-core/loginSession";
 import { Nip07AuthService } from "keytten-core/nip07AuthService";
@@ -16,10 +15,14 @@ import { NIP46_DEFAULT_NOSTRCONNECT_RELAYS } from "keytten-core/nip46/constants"
 import { sanitizeNip46NostrConnectRelays } from "keytten-core/nip46/relayUrls";
 import { Nip46Service } from "keytten-core/nip46Service";
 import { createInlineNip49Codec } from "keytten-core/nip49";
+import type { SessionBoundSigner } from "keytten-core/nostrAuthService";
 import { createPasskeyUnlock } from "keytten-core/passkeyUnlock";
+import type { SessionAuthSnapshot } from "keytten-core/session";
+import { isSameLogin } from "keytten-core/sessionLiveness";
 import { cleanAccountName } from "./accountName";
 import { readAccountButton, type AccountButtonPlace, type KeyttenAccountButton, type KeyttenButtonPosition } from "./accountButton";
 import { detectLocale, getMessages, type KeyttenLocale } from "./i18n";
+import { createDestroyedError, KeyttenError, toKeyttenError } from "./keyttenError";
 import { createKeyttenNames } from "./names";
 import { createKeyttenNosskey, isNosskeySupported } from "./nosskey";
 import { loadProfile, type GetKeyttenProfile, type KeyttenProfile } from "./profile";
@@ -84,7 +87,7 @@ export interface KeyttenOptions {
      */
     permissions?: readonly string[];
     /** The relays to meet a remote signer on: `wss://`, or `ws://` on this device. Default: a few public ones. */
-    relays?: readonly string[];
+    signerRelays?: readonly string[];
     /**
      * Also answers at `window.nostr` (NIP-07), for code that expects an
      * extension there: the public key and signatures, not encryption. A call
@@ -149,6 +152,23 @@ export interface KeyttenOptions {
     logger?: LoginLogger;
 }
 
+/** Who is signed in. Each change is a new object. */
+export interface KeyttenSession {
+    readonly isAuthenticated: boolean;
+    /** Empty while signed out. */
+    readonly pubkey: string;
+    /** Null while signed out. */
+    readonly method: KeyttenMethod | null;
+    /** Whether there is a key to sign and encrypt with: false for a view-only login, and while signed out. */
+    readonly canSign: boolean;
+}
+
+export interface KeyttenSessionState {
+    readonly value: KeyttenSession;
+    /** Calls the listener now and on every change; returns the unsubscribe. */
+    subscribe(listener: (session: KeyttenSession) => void): () => void;
+}
+
 /** An account on this device. */
 export interface KeyttenAccount {
     readonly pubkey: string;
@@ -167,7 +187,7 @@ export interface KeyttenAccounts {
 
 export interface Keytten {
     /** The current session. */
-    readonly session: LoginSessionState;
+    readonly session: KeyttenSessionState;
     /** The accounts on this device. A saved key that waits for an unlock is among them, and not `current`. */
     readonly accounts: KeyttenAccounts;
     /** Brings back the last login without showing anything. Later calls give the first call's result. */
@@ -247,6 +267,16 @@ interface AccountCall {
     returned: ReturnReason | null;
 }
 
+function toKeyttenSession({ isAuthenticated, pubkey, type }: SessionAuthSnapshot): KeyttenSession {
+    return {
+        isAuthenticated,
+        pubkey,
+        // Of the core's methods, keytten sets up only its own.
+        method: isAuthenticated ? type as KeyttenMethod : null,
+        canSign: isAuthenticated && type !== "npub",
+    };
+}
+
 /** Creates the login for a page. Call it in the browser, once per page. */
 export function createKeytten(options: KeyttenOptions): Keytten {
     const appName = options.appName?.trim();
@@ -270,8 +300,10 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     if (newAccountRelays?.length === 0) throw new TypeError("createKeytten needs at least one usable relay (wss://) in publishNewAccount");
     if (methods.length === 0) throw new TypeError("createKeytten needs at least one method");
 
-    const nostrConnectRelays = sanitizeNip46NostrConnectRelays([...options.relays ?? NIP46_DEFAULT_NOSTRCONNECT_RELAYS]);
-    if (nostrConnectRelays.length === 0) throw new TypeError("createKeytten needs at least one usable relay (wss://) in relays");
+    // Its name until 0.5: without this, the default relays would be used in silence.
+    if ((options as { relays?: unknown }).relays !== undefined) throw new TypeError("the option relays is now signerRelays");
+    const nostrConnectRelays = sanitizeNip46NostrConnectRelays([...options.signerRelays ?? NIP46_DEFAULT_NOSTRCONNECT_RELAYS]);
+    if (nostrConnectRelays.length === 0) throw new TypeError("createKeytten needs at least one usable relay (wss://) in signerRelays");
     const { getProfile, profileRelays = DEFAULT_PROFILE_RELAYS } = options;
     if (profileRelays !== false && !Array.isArray(profileRelays)) throw new TypeError("profileRelays must be a list of relays, or false");
     const usableProfileRelays = profileRelays ? readRelays(profileRelays) : [];
@@ -392,6 +424,17 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         }
     }
 
+    /** One object for each session of the core, which also makes one for each change. */
+    let lastSession: { from: SessionAuthSnapshot; session: KeyttenSession } | null = null;
+    const session: KeyttenSessionState = {
+        get value() {
+            const from = core.session.value;
+            if (lastSession?.from !== from) lastSession = { from, session: toKeyttenSession(from) };
+            return lastSession.session;
+        },
+        subscribe: (listener) => core.session.subscribe(() => listener(session.value)),
+    };
+
     const accountListeners = new Map<(accounts: readonly KeyttenAccount[]) => void, string>();
     const accounts: KeyttenAccounts = {
         get value() { return readAccounts(); },
@@ -484,7 +527,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
      * its screen; `from.returned` then says so.
      */
     function openDialog(switching: LockedAccount | null, from: AccountCall | null = null): Promise<LoginResult> {
-        if (destroyed) return Promise.reject(new Error("keytten was destroyed"));
+        if (destroyed) return Promise.reject(createDestroyedError());
         if (opened) return opened.promise;
         // One dialog at a time.
         if (from) account = null;
@@ -600,7 +643,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         const { chooseRelays, publishAccount } = await import("./publishAccount");
         // Rejects unless that account is the one signed in, as its signer does later.
         const signer = await core.createAuthService().getEventSigner(created);
-        if (destroyed) throw new Error("keytten was destroyed");
+        if (destroyed) throw createDestroyedError();
         const mine = { pubkey: created, abort: new AbortController() };
         publishing?.abort.abort();
         publishing = mine;
@@ -628,7 +671,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     }
 
     function openAccount(): Promise<void> {
-        if (destroyed) return Promise.reject(new Error("keytten was destroyed"));
+        if (destroyed) return Promise.reject(createDestroyedError());
         if (account) return account.promise;
         const current: AccountCall = {
             closed: false,
@@ -801,7 +844,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     }
 
     async function switchAccount(pubkey: string): Promise<LoginResult> {
-        if (destroyed) throw new Error("keytten was destroyed");
+        if (destroyed) throw createDestroyedError();
         await restore();
         if (destroyed) return { ok: false, error: "cancelled" };
         // One dialog at a time, and closing one gives up what it was doing.
@@ -850,8 +893,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     /** Waits for the last login to come back; throws when signed out. */
     async function requireSession(): Promise<void> {
         await restore();
-        if (destroyed) throw new Error("keytten was destroyed");
-        if (!core.session.value.isAuthenticated) throw new Error("not_logged_in");
+        if (destroyed) throw createDestroyedError();
+        if (!core.session.value.isAuthenticated) throw new KeyttenError("not_logged_in");
     }
 
     async function getPublicKey(): Promise<string> {
@@ -860,28 +903,31 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     }
 
     /** As `requireSession`, for what needs a key. */
-    async function requireSigningSession(): Promise<void> {
+    async function withSigner<T>(run: (signer: SessionBoundSigner) => Promise<T>): Promise<T> {
         await requireSession();
-        if (core.session.value.type === "npub") throw new Error("read_only");
+        const started = core.session.value;
+        if (started.type === "npub") throw new KeyttenError("read_only");
+        try {
+            return await run(await core.createAuthService().getEventSigner());
+        } catch (error) {
+            const current = core.session.value;
+            const ended = !current.isAuthenticated ? "not_logged_in" : isSameLogin(current, started) ? null : "session_changed";
+            throw toKeyttenError(error, ended);
+        }
     }
 
-    async function signEvent(event: EventTemplate): Promise<Event> {
-        await requireSigningSession();
-        const signer = await core.createAuthService().getEventSigner();
-        return signer.signEvent(event);
+    function signEvent(event: EventTemplate): Promise<Event> {
+        return withSigner((signer) => signer.signEvent(event));
     }
 
-    /** The session's NIP-44, once the last login is back. */
-    async function requireCipher(): Promise<Nip44Cipher> {
-        await requireSigningSession();
-        const { nip44 } = await core.createAuthService().getEventSigner();
+    function cipherOf({ nip44 }: SessionBoundSigner): Nip44Cipher {
         if (!nip44) throw new Nip44Error("unsupported");
         return nip44;
     }
 
     const nip44: Nip44Cipher = {
-        encrypt: async (pubkey, plaintext) => (await requireCipher()).encrypt(pubkey, plaintext),
-        decrypt: async (pubkey, payload) => (await requireCipher()).decrypt(pubkey, payload),
+        encrypt: (pubkey, plaintext) => withSigner(async (signer) => cipherOf(signer).encrypt(pubkey, plaintext)),
+        decrypt: (pubkey, payload) => withSigner(async (signer) => cipherOf(signer).decrypt(pubkey, payload)),
     };
 
     /** For a call at `window.nostr`: logs in first when signed out. Calls made together share one dialog. */
@@ -903,7 +949,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     }
 
     return {
-        session: core.session,
+        session,
         accounts,
         restore,
         open,

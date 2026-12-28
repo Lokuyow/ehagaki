@@ -348,6 +348,11 @@ describe("createLoginSession", () => {
         const malformed = await signer.getPublicKey().catch((error: unknown) => error);
         expect(malformed).toBeInstanceOf(AuthenticationRequiredError);
         expect(((malformed as Error).cause as Error).message).toBe("nip07_invalid_pubkey");
+
+        nip07.calls.getPublicKey.mockResolvedValueOnce(account().pubkey);
+        const mismatch = await signer.getPublicKey().catch((error: unknown) => error);
+        expect(mismatch).toBeInstanceOf(AuthenticationRequiredError);
+        expect(mismatch).toMatchObject({ code: "identity_mismatch" });
     });
 
     it("drops a restore that a login overtook while it waited for the extension", async () => {

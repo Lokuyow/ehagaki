@@ -59,6 +59,8 @@ function readColors(data: DOMStringMap): KeyttenColors | undefined {
 
 /** The options in a script tag's `data-*` attributes. `createKeytten` checks the rest. */
 export function readScriptOptions(data: DOMStringMap, defaultAppName: string): KeyttenOptions {
+    // Its name until 0.5.
+    if (data.relays !== undefined) throw new TypeError("data-relays is now data-signer-relays");
     return {
         appName: data.appName ?? defaultAppName,
         // On unless it is turned off.
@@ -66,7 +68,7 @@ export function readScriptOptions(data: DOMStringMap, defaultAppName: string): K
         methods: readList(data.methods) as KeyttenMethod[] | undefined,
         storagePrefix: data.storagePrefix,
         permissions: readList(data.permissions),
-        relays: readList(data.relays),
+        signerRelays: readList(data.signerRelays),
         // `createKeytten` refuses an empty list, so leaving out the value is not taken for `"false"`.
         profileRelays: readRelaysOrFalse("data-profile-relays", data.profileRelays),
         publishNewAccount: data.publishNewAccount === "" || data.publishNewAccount === "true"

@@ -5,7 +5,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey, nip44, verifyEvent, typ
 import { npubEncode, nsecEncode } from "nostr-tools/nip19";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { version } from "../package.json";
-import { createKeytten, type Keytten, type KeyttenOptions } from "../src";
+import { createKeytten, KeyttenError, type Keytten, type KeyttenOptions, type KeyttenSession } from "../src";
 
 const PASSWORD = "correct horse battery";
 const NOTE: EventTemplate = { kind: 1, content: "hello", tags: [], created_at: 1_700_000_000 };
@@ -95,7 +95,9 @@ describe("createKeytten", () => {
         expect(() => create({ accountButton: { target: "#" } })).toThrow(TypeError);
         expect(() => create({ getProfile: "x" as unknown as KeyttenOptions["getProfile"] })).toThrow(TypeError);
         expect(() => create({ onAccountCreated: "x" as unknown as KeyttenOptions["onAccountCreated"] })).toThrow(TypeError);
-        expect(() => create({ relays: ["ws://relay.example.com"] })).toThrow(TypeError);
+        expect(() => create({ signerRelays: ["ws://relay.example.com"] })).toThrow(TypeError);
+        // The name until 0.5, which would otherwise be left out in silence.
+        expect(() => create({ relays: ["wss://relay.example.com"] } as Partial<KeyttenOptions>)).toThrow("signerRelays");
         expect(() => create({ colors: { accent: "purple" }, windowNostr: true })).toThrow(TypeError);
         for (const colors of [[], ["#7a3fb5"], { dark: [] }]) {
             expect(() => create({ colors: colors as never })).toThrow(TypeError);
@@ -246,7 +248,94 @@ describe("createKeytten", () => {
         };
         const keytten = create({ methods: ["nip07"] });
         await keytten.core.loginWithNip07();
-        await expect(keytten.nip44.encrypt(user.pubkey, "hello")).rejects.toThrow("nip44_unsupported");
+        await expect(keytten.nip44.encrypt(user.pubkey, "hello")).rejects.toMatchObject({ code: "nip44_unsupported", message: "nip44_unsupported" });
+    });
+
+    it("tells who is signed in, by which method, and whether they can sign", async () => {
+        const [first, second] = [account(), account()];
+        const keytten = create({ methods: ["nsec", "npub"] });
+        const signedOut = { isAuthenticated: false, pubkey: "", method: null, canSign: false };
+        const told: KeyttenSession[] = [];
+        const unsubscribe = keytten.session.subscribe((session) => {
+            // What a listener is told is what a read gives.
+            expect(keytten.session.value).toBe(session);
+            told.push(session);
+        });
+        expect(told).toEqual([signedOut]);
+        // The same object until something changes, for a page that compares them.
+        expect(keytten.session.value).toBe(told[0]);
+
+        await keytten.core.loginWithNsec(first.nsec, "none");
+        // The same account again is a new session.
+        await keytten.core.loginWithNsec(first.nsec, "none");
+        await keytten.core.loginWithNpub(npubEncode(second.pubkey));
+        keytten.logout();
+        const signedIn = { isAuthenticated: true, pubkey: first.pubkey, method: "nsec", canSign: true };
+        expect(told).toEqual([
+            signedOut, signedIn, signedIn,
+            { isAuthenticated: true, pubkey: second.pubkey, method: "npub", canSign: false },
+            signedOut,
+        ]);
+        expect(told[2]).not.toBe(told[1]);
+
+        unsubscribe();
+        await keytten.core.loginWithNsec(first.nsec, "none");
+        expect(told).toHaveLength(5);
+        expect(keytten.session.value).toEqual(signedIn);
+    });
+
+    it("gives its failures a code", async () => {
+        const [user, other] = [account(), account()];
+        let signingKey = user.key;
+        let answer = Promise.resolve();
+        const signEvent = vi.fn(async (event: EventTemplate) => {
+            await answer;
+            return finalizeEvent(event, signingKey);
+        });
+        const cipher = async () => "x";
+        (window as { nostr?: unknown }).nostr = {
+            getPublicKey: async () => getPublicKey(signingKey), signEvent, nip44: { encrypt: cipher, decrypt: cipher },
+        };
+        const keytten = create({ methods: ["nip07", "nsec"] });
+        const failure = await keytten.signEvent(NOTE).catch((error: unknown) => error);
+        expect(failure).toBeInstanceOf(KeyttenError);
+        expect(failure).toMatchObject({ name: "KeyttenError", code: "not_logged_in", message: "not_logged_in" });
+
+        await keytten.core.loginWithNip07();
+        await expect(keytten.signEvent({ kind: 1 } as EventTemplate)).rejects.toMatchObject({ code: "invalid_event" });
+        await expect(keytten.nip44.encrypt(other.pubkey, "")).rejects.toMatchObject({ code: "nip44_invalid_plaintext" });
+        await expect(keytten.nip44.encrypt(other.pubkey, "hello")).rejects.toMatchObject({ code: "nip44_invalid_result" });
+        // The extension's own error, as it is.
+        const refusal = new Error("User rejected");
+        signEvent.mockRejectedValueOnce(refusal);
+        await expect(keytten.signEvent(NOTE)).rejects.toBe(refusal);
+
+        // The user chose another account in the extension.
+        signingKey = other.key;
+        await expect(keytten.signEvent(NOTE)).rejects.toMatchObject({ code: "identity_mismatch" });
+        await expect(keytten.nip44.encrypt(other.pubkey, "hello")).rejects.toMatchObject({ code: "identity_mismatch" });
+        signingKey = user.key;
+
+        // The login ends while the extension still asks the user.
+        for (const [end, code] of [
+            [() => keytten.core.loginWithNsec(other.nsec, "none"), "session_changed"],
+            [() => keytten.logout(), "not_logged_in"],
+        ] as const) {
+            await keytten.core.loginWithNip07();
+            signEvent.mockClear();
+            let approve = () => {};
+            answer = new Promise((resolve) => { approve = resolve; });
+            const rejected = expect(keytten.signEvent(NOTE)).rejects.toMatchObject({ code });
+            await vi.waitFor(() => expect(signEvent).toHaveBeenCalledOnce());
+            await end();
+            approve();
+            await rejected;
+        }
+
+        keytten.destroy();
+        for (const call of [() => keytten.getPublicKey(), () => keytten.signEvent(NOTE), () => keytten.open(), () => keytten.openAccount(), () => keytten.switchAccount(user.pubkey)]) {
+            await expect(call()).rejects.toMatchObject({ code: "destroyed", message: "keytten was destroyed" });
+        }
     });
 
     it("checks what was typed before saving anything", async () => {
@@ -1407,12 +1496,12 @@ describe("several accounts", () => {
         (await find(".link")).click();
         await vi.waitFor(() => expect(root().querySelector("[data-replace]")).toBeNull());
         expect(keysOf(user.pubkey)).not.toEqual([]);
-        expect(keytten.session.value.type).toBe("nsec");
+        expect(keytten.session.value.method).toBe("nsec");
 
         (await find("[data-method=nip07]:not(:disabled)")).click();
         (await find("[data-replace]")).click();
         await expect(opened).resolves.toEqual({ ok: true, pubkey: user.pubkey });
-        expect(keytten.session.value.type).toBe("nip07");
+        expect(keytten.session.value.method).toBe("nip07");
         expect(keysOf(user.pubkey)).toEqual([]);
     });
 
@@ -1427,7 +1516,7 @@ describe("several accounts", () => {
         keytten.close();
         await expect(opened).resolves.toEqual(CANCELLED);
         await new Promise((resolve) => setTimeout(resolve, 20));
-        expect(keytten.session.value.type).toBe("nsec");
+        expect(keytten.session.value.method).toBe("nsec");
         expect(keysOf(user.pubkey)).not.toEqual([]);
     });
 
@@ -1495,7 +1584,7 @@ describe("a view-only login", () => {
         (await find("button.primary")).click();
         await expect(opened).resolves.toEqual({ ok: true, pubkey });
 
-        expect(keytten.session.value).toMatchObject({ type: "npub", isAuthenticated: true });
+        expect(keytten.session.value).toEqual({ isAuthenticated: true, pubkey, method: "npub", canSign: false });
         expect(keytten.accounts.value).toEqual([{ pubkey, method: "npub", current: true, kept: true }]);
         await expect(keytten.getPublicKey()).resolves.toBe(pubkey);
         await expect(keytten.signEvent(NOTE)).rejects.toThrow("read_only");
@@ -1503,7 +1592,7 @@ describe("a view-only login", () => {
         await expect(keytten.nip44.decrypt(pubkey, "x")).rejects.toThrow("read_only");
         const page = window as unknown as { nostr: { getPublicKey(): Promise<string>; signEvent(event: EventTemplate): Promise<unknown> } };
         await expect(page.nostr.getPublicKey()).resolves.toBe(pubkey);
-        await expect(page.nostr.signEvent(NOTE)).rejects.toThrow("read_only");
+        await expect(page.nostr.signEvent(NOTE)).rejects.toMatchObject({ code: "read_only" });
         expect(hosts()).toHaveLength(0);
 
         void keytten.openAccount();

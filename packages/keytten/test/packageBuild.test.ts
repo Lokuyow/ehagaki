@@ -124,12 +124,14 @@ describe("publishable build", () => {
         });
         const file = join(project, "consumer.ts");
         writeFileSync(file, `
-            import { createKeytten, type KeyttenOptions, type LoginResult } from "keytten";
+            import { createKeytten, KeyttenError, type KeyttenErrorCode, type KeyttenOptions, type LoginResult } from "keytten";
             const options: KeyttenOptions = { appName: "x", methods: ["nip07"] };
             const keytten = createKeytten(options);
             const result: LoginResult = await keytten.open();
             if (result.ok) result.pubkey.toUpperCase();
-            keytten.session.subscribe((session) => { session.isAuthenticated.valueOf(); });
+            keytten.session.subscribe((session) => { session.canSign.valueOf(); session.method?.toUpperCase(); });
+            const known = (error: unknown): KeyttenErrorCode | null => error instanceof KeyttenError ? error.code : null;
+            if (known(null) === "not_logged_in") keytten.close();
             const id: string = (await keytten.signEvent({ kind: 1, content: "", tags: [], created_at: 0 })).id;
             // @ts-expect-error the types are the real ones, not any
             createKeytten({ appName: 1, methods: [id] });

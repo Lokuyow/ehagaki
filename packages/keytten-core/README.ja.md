@@ -37,8 +37,8 @@ eHagaki 以外のクライアントとして部品を組み立てた例は [`exa
 | `secretKeySigner` | nsec で署名と NIP-44 の暗号化・復号を行う既定の署名者 `createSecretKeySigner` |
 | `nip44` | `Nip44Cipher`、`Nip44Error`、`isNip44Payload`。`NostrAuthService.getEventSigner()` が返す署名者は、対応方式なら `nip44` を持つ（`nip44` のない拡張機能と自前の署名者を除く） |
 | `sessionSecretKey` | セッションのアカウントと一致する nsec だけを返す `readSessionSecretKey` |
-| `sessionLiveness` | 処理中にセッションが変わっていないかの確認。読み取り専用のログインで署名者を求めると `ReadOnlySessionError`（`code: "read_only"`）を投げる |
-| `signedEventResult` | 署名済みイベントが要求内容とセッションの公開鍵に一致するかの検証 |
+| `sessionLiveness` | 処理中にセッションが変わっていないかの確認。読み取り専用のログインで署名者を求めると `ReadOnlySessionError`（`code: "read_only"`）、署名者が別のアカウントの鍵で答えると `SignerMismatchError`（`code: "identity_mismatch"`）を投げる |
+| `signedEventResult` | 署名済みイベントが要求内容とセッションの公開鍵に一致するかの検証。失敗は `SignedEventError` の `code` で見分けられる |
 | `keys` | nsec 形式の確認、公開鍵（hex / npub / nprofile）の導出、新しい nsec の生成（`generateNsec`。保存は呼び出し側の責務） |
 | `session` | 認証状態の型 `SessionAuthSnapshot` |
 | `authSessionSink` | ログインで決まったセッションを書き込む先の型 `AuthSessionSink` |

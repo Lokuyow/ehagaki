@@ -6,6 +6,29 @@
 
 「上げる前に確かめること」には、サイトの側で直す必要があるかもしれない変更を書きます。
 
+## 0.6.0（2026-12-28）
+
+間違えやすい名前と形を 3 つ変えました。0.5.1 までに保存したログインはそのまま使えます。
+
+### 上げる前に確かめること
+
+- `relays` は `signerRelays` に変わった（`data-relays` は `data-signer-relays`）。前の名前を使うと `TypeError` になる。
+- `session` の `type` は、`accounts` と同じ `method` に変わった。未ログインのときは `"none"` ではなく `null`。`isAuthenticated && type !== "npub"` は `session.canSign` と書ける。TypeScript の型は `SessionAuthSnapshot` ではなく `KeyttenSession` で、`SessionAuthSnapshot` は `keytten` から書き出さない。
+- エラーに `code` が付いた。`message` の文は前と同じだが、これからは変わることがある。`error.message === "not_logged_in"` は `error.code === "not_logged_in"` に書き換える。`destroy()` のあとの `code` は `destroyed`。
+
+### 追加
+
+- `session` の `canSign`: 見るだけのログインと未ログインのときに `false`。
+- `KeyttenError` と、その `code` の型 `KeyttenErrorCode`。拡張機能、署名アプリ、Nosskey で別のアカウントが選ばれているとき（`identity_mismatch`）と、途中でログインが終わったか変わったとき（`not_logged_in`、`session_changed`）も分かる。これまではほかの失敗と同じ文だった。拡張機能や署名アプリ自身のエラーは前と同じくそのまま届く。
+
+### 変更
+
+- `session` から、keytten の内部用の `nosskeySessionGeneration` をなくした。
+
+### keytten-core
+
+- `code` を持つ `SignedEventError` と `SignerMismatchError` を追加した。文は前と同じ。こちらのセッションの形は変わらない。
+
 ## 0.5.1（2026-12-28）
 
 ダイアログ内のアカウント画像をアカウントボタンと同じ形にできるようにしました。0.5.0 までに保存したログインはそのまま使えます。
