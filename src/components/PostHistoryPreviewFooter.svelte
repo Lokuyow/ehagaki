@@ -54,8 +54,32 @@
         align-items: stretch;
         height: 36px;
         --post-history-preview-action-icon-size: 20px;
-        color: var(--btn-post-preview-action);
         --post-history-preview-footer-surface: var(--dialog-bg);
+        --btn-post-preview-action: light-dark(
+            color-mix(
+                in srgb,
+                var(--text) 26%,
+                var(--post-history-preview-footer-surface)
+            ),
+            color-mix(
+                in srgb,
+                var(--text) 23%,
+                var(--post-history-preview-footer-surface)
+            )
+        );
+        --post-history-preview-footer-date-color: light-dark(
+            color-mix(
+                in srgb,
+                var(--text) 33%,
+                var(--post-history-preview-footer-surface)
+            ),
+            color-mix(
+                in srgb,
+                var(--text) 28%,
+                var(--post-history-preview-footer-surface)
+            )
+        );
+        color: var(--btn-post-preview-action);
     }
 
     .post-preview-footer-container { container: post-footer / inline-size; width: 100%; min-width: 0; }
@@ -171,7 +195,7 @@
 
     .post-preview-date {
         overflow: hidden;
-        color: var(--text-muted);
+        color: var(--post-history-preview-footer-date-color);
         font-size: 0.875rem;
         text-overflow: ellipsis;
         white-space: nowrap;

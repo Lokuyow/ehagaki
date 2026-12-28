@@ -141,7 +141,7 @@
         justify-self: center;
         inline-size: 18px;
         block-size: 18px;
-        --svg: var(--text-muted);
+        --svg: var(--btn-post-preview-action);
         pointer-events: none;
     }
 
