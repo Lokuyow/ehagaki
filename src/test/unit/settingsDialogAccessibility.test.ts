@@ -588,92 +588,103 @@ describe('SettingsDialog accessibility', () => {
     });
 
     it('テーマと設定スイッチが表示ラベルをアクセシブルネームとして持つ', async () => {
-        render(SettingsDialog, {
-            props: {
-                show: true,
-                onClose: () => {},
-            },
-        });
+        class NoopIntersectionObserver {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+            takeRecords() { return []; }
+        }
+        vi.stubGlobal('IntersectionObserver', NoopIntersectionObserver);
+        try {
+            render(SettingsDialog, {
+                props: {
+                    show: true,
+                    onClose: () => {},
+                },
+            });
 
-        await tick();
-        expect(
-            document.body.querySelector('.help-icon')?.getAttribute('aria-hidden'),
-        ).toBe('true');
+            await tick();
+            expect(
+                document.body.querySelector('.help-icon')?.getAttribute('aria-hidden'),
+            ).toBe('true');
 
-        const themeModeLabel = document.body.querySelector('#theme-mode-label')
-            ?.textContent?.trim();
-        expect(themeModeLabel).toBeTruthy();
-        expect(
-            screen.getByRole('radiogroup', {
-                name: themeModeLabel,
-            }),
-        ).toBeTruthy();
+            const themeModeLabel = document.body.querySelector('#theme-mode-label')
+                ?.textContent?.trim();
+            expect(themeModeLabel).toBeTruthy();
+            expect(
+                screen.getByRole('radiogroup', {
+                    name: themeModeLabel,
+                }),
+            ).toBeTruthy();
 
-        await openSettingsCategory('Media');
-        const mediaFreePlacementLabel = document.body.querySelector(
-            '#media-free-placement-label',
-        )?.textContent?.trim();
-        expect(mediaFreePlacementLabel).toBeTruthy();
-        expect(
-            screen.getByRole('switch', {
-                name: mediaFreePlacementLabel,
-            }),
-        ).toBeTruthy();
+            await openSettingsCategory('Media');
+            const mediaFreePlacementLabel = document.body.querySelector(
+                '#media-free-placement-label',
+            )?.textContent?.trim();
+            expect(mediaFreePlacementLabel).toBeTruthy();
+            expect(
+                screen.getByRole('switch', {
+                    name: mediaFreePlacementLabel,
+                }),
+            ).toBeTruthy();
 
-        await backToSettingsTop('Back');
-        await openSettingsCategory('Display');
-        const hideMascotLabel = document.body.querySelector('#hide-mascot-label')
-            ?.textContent?.trim();
-        const hideFlavorTextLabel = document.body.querySelector(
-            '#hide-flavor-text-label',
-        )?.textContent?.trim();
-        expect(hideMascotLabel).toBeTruthy();
-        expect(hideFlavorTextLabel).toBeTruthy();
-        expect(
-            screen.getByRole('switch', {
-                name: hideMascotLabel,
-            }),
-        ).toBeTruthy();
-        expect(
-            screen.getByRole('switch', {
-                name: hideFlavorTextLabel,
-            }),
-        ).toBeTruthy();
+            await backToSettingsTop('Back');
+            await openSettingsCategory('Display');
+            const hideMascotLabel = document.body.querySelector('#hide-mascot-label')
+                ?.textContent?.trim();
+            const hideFlavorTextLabel = document.body.querySelector(
+                '#hide-flavor-text-label',
+            )?.textContent?.trim();
+            expect(hideMascotLabel).toBeTruthy();
+            expect(hideFlavorTextLabel).toBeTruthy();
+            expect(
+                screen.getByRole('switch', {
+                    name: hideMascotLabel,
+                }),
+            ).toBeTruthy();
+            expect(
+                screen.getByRole('switch', {
+                    name: hideFlavorTextLabel,
+                }),
+            ).toBeTruthy();
 
-        await backToSettingsTop('Back');
-        await openSettingsCategory('Posting');
-        const quoteNotificationLabel = document.body.querySelector(
-            '#quote-notification-label',
-        )?.textContent?.trim();
-        const replyNotificationLabel = document.body.querySelector(
-            '#reply-notification-label',
-        )?.textContent?.trim();
-        expect(quoteNotificationLabel).toBeTruthy();
-        expect(replyNotificationLabel).toBeTruthy();
-        expect(
-            screen.getByRole('switch', {
-                name: quoteNotificationLabel,
-            }),
-        ).toBeTruthy();
-        expect(
-            screen.getByRole('switch', {
-                name: replyNotificationLabel,
-            }),
-        ).toBeTruthy();
-        expect(
-            screen.getByRole('switch', {
-                name: /client name|クライアント名|Client tag/i,
-            }),
-        ).toBeTruthy();
+            await backToSettingsTop('Back');
+            await openSettingsCategory('Posting');
+            const quoteNotificationLabel = document.body.querySelector(
+                '#quote-notification-label',
+            )?.textContent?.trim();
+            const replyNotificationLabel = document.body.querySelector(
+                '#reply-notification-label',
+            )?.textContent?.trim();
+            expect(quoteNotificationLabel).toBeTruthy();
+            expect(replyNotificationLabel).toBeTruthy();
+            expect(
+                screen.getByRole('switch', {
+                    name: quoteNotificationLabel,
+                }),
+            ).toBeTruthy();
+            expect(
+                screen.getByRole('switch', {
+                    name: replyNotificationLabel,
+                }),
+            ).toBeTruthy();
+            expect(
+                screen.getByRole('switch', {
+                    name: /client name|クライアント名|Client tag/i,
+                }),
+            ).toBeTruthy();
 
-        await backToSettingsTop('Back');
-        await openSettingsCategory('About');
-        expect(
-            document.body.querySelector('.github-icon')?.getAttribute('aria-hidden'),
-        ).toBe('true');
-        expect(document.body.querySelector('.lang-icon-btn')).toBeNull();
-        // 設定はフッターの設定ボタンで閉じるパネルなので、下部の閉じるボタンはない
-        expect(document.body.querySelector('.modal-close')).toBeNull();
+            await backToSettingsTop('Back');
+            await openSettingsCategory('About');
+            expect(
+                document.body.querySelector('.github-icon')?.getAttribute('aria-hidden'),
+            ).toBe('true');
+            expect(document.body.querySelector('.lang-icon-btn')).toBeNull();
+            // 設定はフッターの設定ボタンで閉じるパネルなので、下部の閉じるボタンはない
+            expect(document.body.querySelector('.modal-close')).toBeNull();
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it('英語ロケールでもテーマのラジオグループが表示ラベルに合わせて取得できる', async () => {
@@ -776,33 +787,139 @@ describe('SettingsDialog accessibility', () => {
     });
 
     it('作者リンクとGitHubボタンの外部リンク属性が適切に設定される', async () => {
+        class NoopIntersectionObserver {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+            takeRecords() { return []; }
+        }
+        vi.stubGlobal('IntersectionObserver', NoopIntersectionObserver);
+        try {
+            render(SettingsDialog, {
+                props: {
+                    show: true,
+                    onClose: () => {},
+                },
+            });
+
+            await tick();
+            await openSettingsCategory('About');
+
+            const authorLink = document.body.querySelector(
+                'a[href="https://lokuyow.github.io/"]',
+            );
+            expect(authorLink?.getAttribute('rel')).toBe('noopener noreferrer');
+
+            const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+
+            const githubButton = screen.getByRole('button', {
+                name: 'GitHub Repository',
+            });
+            fireEvent.click(githubButton);
+
+            expect(openSpy).toHaveBeenCalledWith(
+                'https://github.com/Lokuyow/ehagaki',
+                '_blank',
+                'noopener',
+            );
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('情報カテゴリでは旧Support/Viewボタンの代わりにany-zapが描画され、langがロケールに追従する', async () => {
+        class NoopIntersectionObserver {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+            takeRecords() { return []; }
+        }
+        vi.stubGlobal('IntersectionObserver', NoopIntersectionObserver);
+        try {
+            settingsStore.locale = 'ja';
+            locale.set('ja');
+            await waitLocale('ja');
+
+            render(SettingsDialog, {
+                props: {
+                    show: true,
+                    onClose: () => {},
+                },
+            });
+
+            await tick();
+            await openSettingsCategory('情報');
+
+            expect(screen.queryByRole('button', { name: 'Support' })).toBeNull();
+            expect(screen.queryByRole('button', { name: 'View' })).toBeNull();
+
+            const anyZap = document.body.querySelector('any-zap');
+            expect(anyZap).toBeTruthy();
+            expect(anyZap?.getAttribute('target')).toBe(
+                'naddr1qqxnzde4xsunzwpnxymrgwpsqgswcsk8v4qck0deepdtluag3a9rh0jh2d0wh0w9g53qg8a9x2xqvqqrqsqqql8kt67m30',
+            );
+            expect(anyZap?.getAttribute('to')).toBe(
+                'npub1a3pvwe2p3v7mnjz6hle63r628wl9w567aw7u23fzqs062v5vqcqqu3sgh3',
+            );
+            expect(anyZap?.getAttribute('show')).toBe('row');
+            expect(anyZap?.getAttribute('heading')).toBe('Thanks for the Support!');
+            expect(anyZap?.getAttribute('lang')).toBe('ja');
+            expect(anyZap?.hasAttribute('relays')).toBe(false);
+
+            settingsStore.locale = 'en';
+            locale.set('en');
+            await waitLocale('en');
+            await tick();
+
+            expect(anyZap?.getAttribute('lang')).toBe('en');
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('外部Shadow DOM内のdialogが開いている間は外側操作とEscapeで設定ダイアログを閉じない', async () => {
+        const onClose = vi.fn();
         render(SettingsDialog, {
             props: {
                 show: true,
-                onClose: () => {},
+                onClose,
             },
         });
-
         await tick();
-        await openSettingsCategory('About');
 
-        const authorLink = document.body.querySelector(
-            'a[href="https://lokuyow.github.io/"]',
-        );
-        expect(authorLink?.getAttribute('rel')).toBe('noopener noreferrer');
+        const externalHost = document.createElement('div');
+        const shadow = externalHost.attachShadow({ mode: 'open' });
+        const externalDialog = document.createElement('dialog');
+        externalDialog.setAttribute('open', '');
+        const innerButton = document.createElement('button');
+        externalDialog.appendChild(innerButton);
+        shadow.appendChild(externalDialog);
+        document.body.appendChild(externalHost);
 
-        const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+        try {
+            const escapeEvent = new KeyboardEvent('keydown', {
+                key: 'Escape',
+                bubbles: true,
+                cancelable: true,
+                composed: true,
+            });
+            innerButton.dispatchEvent(escapeEvent);
+            await tick();
+            expect(escapeEvent.defaultPrevented).toBe(false);
+            expect(onClose).not.toHaveBeenCalled();
 
-        const githubButton = screen.getByRole('button', {
-            name: 'GitHub Repository',
-        });
-        fireEvent.click(githubButton);
+            await fireEvent.pointerDown(innerButton);
+            await fireEvent.pointerUp(innerButton);
+            await tick();
+            expect(onClose).not.toHaveBeenCalled();
 
-        expect(openSpy).toHaveBeenCalledWith(
-            'https://github.com/Lokuyow/ehagaki',
-            '_blank',
-            'noopener',
-        );
+            externalDialog.removeAttribute('open');
+            await fireEvent.keyDown(document, { key: 'Escape' });
+            await tick();
+            expect(onClose).toHaveBeenCalledOnce();
+        } finally {
+            externalHost.remove();
+        }
     });
 
     it('更新の状態ごとに文言とボタンを出し分け、「インストール」とは書かない', async () => {
