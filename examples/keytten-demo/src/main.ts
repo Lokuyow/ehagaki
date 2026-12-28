@@ -75,11 +75,16 @@ async function start(): Promise<void> {
     const restored = await mine.restore();
     if (keytten !== mine) return;
     checking = false;
-    unsubscribe = mine.session.subscribe(() => {
-        // Any login or logout ends the wait for an unlock.
-        locked = false;
-        render();
-    });
+    const unsubscribes = [
+        mine.session.subscribe(() => {
+            // Any login or logout ends the wait for an unlock.
+            locked = false;
+            render();
+        }),
+        // A key can also be saved later.
+        mine.accounts.subscribe(renderApply),
+    ];
+    unsubscribe = () => { for (const end of unsubscribes) end(); };
     locked = restored.status === "locked";
     render();
     if (restored.status === "failed") result.textContent = text().notRestored(restored.error);
@@ -93,7 +98,7 @@ function render(): void {
         button.setAttribute("aria-pressed", String(button.dataset.language === language()));
     }
     renderCode();
-    renderBar();
+    renderApply();
     element("asks").hidden = used.profile === "none" || givenProfile !== null;
     if (checking) {
         // Not the way in before it is known whether anyone is logged in.
@@ -136,10 +141,19 @@ function renderCode(): void {
     element("copied").textContent = "";
 }
 
-/** Nothing changes until the button is pressed: it ends the login with a key that is not saved. */
-function renderBar(): void {
-    element("bar").hidden = applied === wanted();
-    element("unapplied-key").hidden = keytten?.session.value.method !== "nsec";
+/** The page's keytten changes only when this button is pressed: some logins end with it. */
+function renderApply(): void {
+    const isChanged = applied !== wanted();
+    element("apply").setAttribute("aria-disabled", String(!isChanged));
+    const { method = null, isAuthenticated = false } = keytten?.session.value ?? {};
+    const hasAccountButton = isAuthenticated || locked;
+    element("apply-login").hidden = hasAccountButton;
+    element("apply-account").hidden = !hasAccountButton;
+    // A key that is not saved is gone with keytten, and a method that is no longer offered brings nobody back.
+    const isKept = keytten?.accounts.value.find(({ current }) => current)?.kept;
+    const isEnding = method !== null && (!isKept || !settings.methods.includes(method));
+    element("apply-logout").hidden = !isChanged || !isEnding;
+    element("apply-unlock").hidden = !isChanged || isEnding || method !== "nsec";
 }
 
 function fillForm(): void {
@@ -161,9 +175,8 @@ function writeAddress(): void {
 async function applySettings(): Promise<void> {
     if (applied === wanted()) return;
     await start();
-    // The button that had the focus is hidden now.
-    form.focus({ preventScroll: true });
-    element("applied").textContent = text().applied;
+    // Unless something was changed in the meantime.
+    if (applied === wanted()) element("applied").textContent = text().applied;
 }
 
 const reason = (error: unknown) => text().failed(error instanceof Error ? error.message : String(error));
@@ -223,7 +236,7 @@ form.addEventListener("change", () => {
     fillForm();
     writeAddress();
     renderCode();
-    renderBar();
+    renderApply();
     element("applied").textContent = "";
 });
 
@@ -240,7 +253,7 @@ for (const button of document.querySelectorAll<HTMLElement>("[data-language]")) 
         page.lang = button.dataset.language ?? "";
         query.set("lang", language());
         writeAddress();
-        result.textContent = "";
+        result.textContent = element("applied").textContent = "";
         // The dialog follows, unless that could end a login or would apply other changes too.
         if (wasChanged || applied === wanted() || checking || keytten.session.value.isAuthenticated) render();
         else start().catch((error: unknown) => { result.textContent = reason(error); });
