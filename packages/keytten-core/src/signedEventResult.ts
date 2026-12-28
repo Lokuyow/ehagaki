@@ -2,14 +2,29 @@ import { getEventHash, validateEvent, verifyEvent, type Event, type EventTemplat
 
 type SignerEventTemplate = EventTemplate & Record<string, unknown>;
 
-function cloneTags(tags: unknown): string[][] {
+export type SignedEventErrorCode =
+    /** What was to be signed is not an event. */
+    | "invalid_event"
+    /** The signer gave back something else than the event that was asked for, signed. */
+    | "invalid_result"
+    /** The signer signed the event with another account's key. */
+    | "identity_mismatch";
+
+export class SignedEventError extends Error {
+    constructor(readonly code: SignedEventErrorCode) {
+        super("Invalid signed event result");
+        this.name = "SignedEventError";
+    }
+}
+
+function cloneTags(tags: unknown, code: SignedEventErrorCode): string[][] {
     if (!Array.isArray(tags)) {
-        throw new Error("Invalid signed event result");
+        throw new SignedEventError(code);
     }
 
     return tags.map((tag) => {
         if (!Array.isArray(tag) || !tag.every((value) => typeof value === "string")) {
-            throw new Error("Invalid signed event result");
+            throw new SignedEventError(code);
         }
         return [...tag];
     });
@@ -25,21 +40,21 @@ function tagsEqual(left: string[][], right: string[][]): boolean {
 
 function snapshotEventTemplate(template: unknown): EventTemplate {
     if (!template || typeof template !== "object") {
-        throw new Error("Invalid signed event result");
+        throw new SignedEventError("invalid_event");
     }
 
     const source = template as Record<string, unknown>;
     if (typeof source.kind !== "number"
         || typeof source.content !== "string"
         || typeof source.created_at !== "number") {
-        throw new Error("Invalid signed event result");
+        throw new SignedEventError("invalid_event");
     }
 
     return {
         kind: source.kind,
         content: source.content,
         created_at: source.created_at,
-        tags: cloneTags(source.tags),
+        tags: cloneTags(source.tags, "invalid_event"),
     };
 }
 
@@ -74,15 +89,14 @@ export function validateSignedEventResult(
     signedEvent: unknown,
     expectedPubkey: string,
 ): VerifiedEvent {
-    if (!template || typeof template !== "object"
-        || !signedEvent || typeof signedEvent !== "object"
+    if (!signedEvent || typeof signedEvent !== "object"
         || typeof expectedPubkey !== "string" || !expectedPubkey) {
-        throw new Error("Invalid signed event result");
+        throw new SignedEventError("invalid_result");
     }
 
     const requested = snapshotEventTemplate(template);
     const returned = signedEvent as Record<string, unknown>;
-    const returnedTags = cloneTags(returned.tags);
+    const returnedTags = cloneTags(returned.tags, "invalid_result");
     const snapshot = {
         id: returned.id,
         pubkey: returned.pubkey,
@@ -97,16 +111,16 @@ export function validateSignedEventResult(
         if (!validateEvent(snapshot)
             || snapshot.id !== getEventHash(snapshot)
             || !verifyEvent(snapshot)
-            || snapshot.pubkey !== expectedPubkey
             || snapshot.kind !== requested.kind
             || snapshot.content !== requested.content
             || snapshot.created_at !== requested.created_at
             || !tagsEqual(returnedTags, requested.tags)) {
-            throw new Error("Invalid signed event result");
+            throw new SignedEventError("invalid_result");
         }
     } catch {
-        throw new Error("Invalid signed event result");
+        throw new SignedEventError("invalid_result");
     }
+    if (snapshot.pubkey !== expectedPubkey) throw new SignedEventError("identity_mismatch");
 
     return snapshot;
 }

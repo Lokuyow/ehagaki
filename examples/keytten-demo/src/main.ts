@@ -1,5 +1,5 @@
 import { npubEncode } from "nostr-tools/nip19";
-import { createKeytten, type Keytten, type KeyttenLocale, type KeyttenMethod } from "keytten";
+import { createKeytten, type Keytten, type KeyttenLocale } from "keytten";
 import { htmlCode, npmCode, scriptCode } from "./code";
 import { hasFolded, readSettings, toCss, toOptions, toPageCss, writeSettings } from "./settings";
 import { TEXT } from "./text";
@@ -26,7 +26,7 @@ let settings = readSettings(query);
 let used = settings;
 // Only from the address, for tests: `?relay=wss://…` meets a remote signer there,
 // and `?name=…&picture=…` stands for what a site knows about the account.
-const relays = query.has("relay") ? query.getAll("relay") : undefined;
+const signerRelays = query.has("relay") ? query.getAll("relay") : undefined;
 const givenProfile = query.has("name")
     ? { name: query.get("name") ?? undefined, picture: query.get("picture") ?? undefined }
     : null;
@@ -69,7 +69,7 @@ async function start(): Promise<void> {
         // As without `onAccountCreated`, which the page has only for its own message.
         publishNewAccount: true,
         onAccountCreated: (pubkey) => { created = pubkey; },
-        relays,
+        signerRelays,
     });
     keytten = mine;
     const restored = await mine.restore();
@@ -102,11 +102,11 @@ function render(): void {
         return;
     }
 
-    const { isAuthenticated, pubkey, type } = keytten.session.value;
-    if (isAuthenticated) {
+    const { isAuthenticated, pubkey, method } = keytten.session.value;
+    if (method) {
         const npub = document.createElement("code");
         npub.textContent = npubEncode(pubkey);
-        status.replaceChildren(text().signedIn(text().methods[type as KeyttenMethod]), npub);
+        status.replaceChildren(text().signedIn(text().methods[method]), npub);
     } else {
         status.textContent = locked ? text().locked : text().signedOut;
     }
@@ -116,7 +116,7 @@ function render(): void {
         element("signed").hidden = true;
     }
     status.dataset.pubkey = pubkey;
-    status.dataset.method = type;
+    status.dataset.method = method ?? "none";
     // keytten's own button takes over, also to unlock a key.
     element("open").hidden = isAuthenticated || locked;
     for (const id of ["sign", "encrypt", "logout"]) element(id).hidden = !isAuthenticated;
@@ -139,7 +139,7 @@ function renderCode(): void {
 /** Nothing changes until the button is pressed: it ends the login with a key that is not saved. */
 function renderBar(): void {
     element("bar").hidden = applied === wanted();
-    element("unapplied-key").hidden = keytten?.session.value.type !== "nsec";
+    element("unapplied-key").hidden = keytten?.session.value.method !== "nsec";
 }
 
 function fillForm(): void {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
 import {
     prepareSignedEventTemplate,
+    SignedEventError,
     validateSignedEventResult,
 } from "keytten-core/signedEventResult";
 
@@ -74,6 +75,25 @@ describe("validateSignedEventResult", () => {
         expect(() => validateSignedEventResult(template, signedEvent, pubkey)).toThrow(
             "Invalid signed event result",
         );
+    });
+
+    it("tells its failures apart by their code", () => {
+        const codeOf = (run: () => unknown) => {
+            try {
+                run();
+            } catch (error) {
+                return error instanceof SignedEventError && error.code;
+            }
+        };
+        const others = (changes: object) => finalizeEvent({ ...template, ...changes }, generateSecretKey());
+        for (const event of [null, {}, { ...template, tags: [[1]] }]) {
+            expect(codeOf(() => prepareSignedEventTemplate(event))).toBe("invalid_event");
+        }
+        expect(codeOf(() => validateSignedEventResult(template, others({}), pubkey))).toBe("identity_mismatch");
+        // Only a sound signature of the same event says whose key it was.
+        for (const event of [null, {}, sign({ content: "changed" }), others({ content: "changed" }), { ...others({}), pubkey }]) {
+            expect(codeOf(() => validateSignedEventResult(template, event, pubkey))).toBe("invalid_result");
+        }
     });
 
     it.each([

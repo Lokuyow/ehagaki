@@ -242,7 +242,7 @@ describe("createKeytten with windowNostr", () => {
         const keytten = create();
         for (let count = 0; count < 2; count++) {
             const call = page.nostr!.getPublicKey();
-            const rejected = expect(call).rejects.toThrow("not_logged_in");
+            const rejected = expect(call).rejects.toMatchObject({ code: "not_logged_in", message: "not_logged_in" });
             await find("[data-method=nsec]");
             keytten.close();
             await rejected;
@@ -260,7 +260,7 @@ describe("createKeytten with windowNostr", () => {
         await expect(call).resolves.toBe(user.pubkey);
         expect((await page.nostr!.signEvent(NOTE)).pubkey).toBe(user.pubkey);
         expect(user.extension.signEvent).toHaveBeenCalledOnce();
-        expect(keytten.session.value.type).toBe("nip07");
+        expect(keytten.session.value.method).toBe("nip07");
 
         // The next page load finds the extension the same way.
         keytten.destroy();

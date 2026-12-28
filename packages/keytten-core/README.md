@@ -102,8 +102,8 @@ The [minimal client](../../examples/minimal-login-client/README.md) (in Japanese
 | `nip42` | `createNip42Authenticator` for rx-nostr, and `validateAuthEvent` |
 | `secretKeySigner` | `createSecretKeySigner`, which signs and encrypts with an nsec |
 | `sessionSecretKey` | `readSessionSecretKey`, which reads an nsec only if it belongs to the session |
-| `sessionLiveness` | Checks that the session did not change during an operation. Asking for a signer in a view-only login throws `ReadOnlySessionError` (`code: "read_only"`), a kind of `AuthenticationRequiredError` |
-| `signedEventResult` | Checks a signed event against what was asked for |
+| `sessionLiveness` | Checks that the session did not change during an operation. Asking for a signer in a view-only login throws `ReadOnlySessionError` (`code: "read_only"`), and a signer that answers with another account's key throws `SignerMismatchError` (`code: "identity_mismatch"`). Both are kinds of `AuthenticationRequiredError` |
+| `signedEventResult` | Checks a signed event against what was asked for. The `code` of `SignedEventError` tells failures apart |
 | `session`, `authSessionSink`, `storedSecretKey` | Types for the session and saved keys |
 | `keyStorage` | `KeyStorage`, which saves and reads secret keys |
 | `storageKeys` | `createLoginStorageKeys`, the `localStorage` keys made from your prefix |

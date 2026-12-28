@@ -43,7 +43,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 バンドラーを使わないページでは、npm のパッケージに入っている `keytten.min.js` を読み込みます。オプションは `data-*` 属性で渡し、作成したインスタンスは `window.keytten` に入ります。前回のログインは自動で戻ります。
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/keytten@0.5.1/keytten.min.js"
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.6.0/keytten.min.js"
   data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();
@@ -53,7 +53,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 秘密鍵を扱うスクリプトのため、バージョンはいつも最後の桁まで指定してください。npm のパッケージからファイルを取り出して自分のサーバーに置いても構いません。
 
 - 属性の名前は下の[オプション](#オプション)を `data-app-name`、`data-storage-prefix`、`data-window-nostr` のようにケバブケースへ書き換えたものです。`getProfile`、`onAccountCreated`、`logger` は渡せません。
-- `methods`、`permissions`、`relays`、`profileRelays` はカンマか空白で区切ります。`data-profile-relays="false"` にすると[名前と画像](#名前と画像を出す)をリレーに聞かなくなります。
+- `methods`、`permissions`、`signerRelays`、`profileRelays` はカンマか空白で区切ります。`data-profile-relays="false"` にすると[名前と画像](#名前と画像を出す)をリレーに聞かなくなります。
 - `data-publish-new-account` はリレーの一覧、`"true"`（属性だけでも同じ）、`"false"` を受け付けます（[説明](#新しいアカウントの公開)）。`profileRelays` と `publishNewAccount` のリレーは `wss://`（この端末のリレーなら `ws://`）で始めてください。ほかの書き方はエラーになります。
 - `windowNostr` と `allowPlainStorage` は属性だけか `"true"` で有効、`"false"` で無効です。ほかの値ではエラーになり、keytten は動きません。
 - `accountButton` は属性だけか `"true"`、`"false"`、または `data-account-button="top-left"` のように場所を指定します。`target` と `showName` は `data-account-button-target="#account"` と `data-account-button-show-name` で渡し、どちらかを書けば `data-account-button` を省けます（[隅にボタンを出す](#隅にボタンを出す)・[ボタンを好きな場所に置く](#ボタンを好きな場所に置く)）。
@@ -77,9 +77,41 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 | `nip44.encrypt(pubkey, text)`、`nip44.decrypt(pubkey, payload)` | NIP-44 で暗号化・復号する（[暗号化と復号](#暗号化と復号)） |
 | `logout()` | 今のアカウントをログアウトし、この端末に保存した鍵も消す。ほかのアカウントには自動で切り替わらない |
 | `destroy()` | 画面を閉じ、使うのをやめる。保存したログインは残る |
-| `session`、`core` | 今のセッションと、`keytten-core` のセッション管理 |
+| `session` | 今のログイン状態（`value` と `subscribe`）。中身は `{ isAuthenticated, pubkey, method, canSign }`。未ログインなら `pubkey` は空、`method` は `null` |
+| `core` | `keytten-core` のセッション管理 |
 
 ログイン中の表示と、`open()` や `openAccount()` を呼ぶボタンは使う側が作ります。アカウント画面を開くボタンは keytten に出させることもできます。
+
+### 失敗の見分け方
+
+`getPublicKey()`、`signEvent()`、`nip44`、`window.nostr` の失敗は `KeyttenError` で、理由は `code` で分かります。
+
+```ts
+import { KeyttenError } from "keytten";
+
+try {
+  await keytten.signEvent(event);
+} catch (error) {
+  if (error instanceof KeyttenError && error.code === "identity_mismatch") {
+    // 拡張機能か Nosskey で別のアカウントが選ばれている
+  }
+}
+```
+
+| `code` | 意味 |
+| --- | --- |
+| `not_logged_in` | ログインしていないか、途中でログアウトした |
+| `session_changed` | 途中でログインし直したか、アカウントを切り替えた |
+| `read_only` | [見るだけのログイン](#見るだけのログインnpub)のため、署名も暗号化もできない |
+| `identity_mismatch` | 拡張機能、署名アプリ、Nosskey が別のアカウントで答えた |
+| `signer_unavailable` | 拡張機能か署名アプリを使えない |
+| `invalid_event`、`invalid_result` | 渡したイベントか、返ってきたものの形が正しくない |
+| `nip44_…` | [暗号化と復号](#暗号化と復号)を参照 |
+| `destroyed` | `destroy()` のあとに呼んだ。`open()`、`openAccount()`、`switchAccount()` もこれで失敗する |
+
+- リモートサイナーと Nosskey のほかの失敗は、ログイン結果の `error` と同じ `code` です（`timeout`、`declined` など）。
+- 拡張機能や署名アプリ自身のエラーはそのまま届きます（`KeyttenError` ではありません）。
+- `<script>` タグで使うときは、`instanceof` の代わりに `error.name === "KeyttenError"` で確かめます。
 
 ### 複数のアカウント
 
@@ -166,13 +198,13 @@ const keytten = createKeytten({
   methods: ["nip07", "nosskey", "nip46", "nsec", "npub"],
 });
 
-keytten.session.subscribe(({ isAuthenticated, type }) => {
-  const canPost = isAuthenticated && type !== "npub";
+keytten.session.subscribe(({ canSign }) => {
+  postButton.hidden = !canSign;
 });
 ```
 
 - **本人の確認にはなりません。** だれでもほかの人の npub を入れられます。`isAuthenticated` は `true` になるため、会員だけに見せるものの出し分けなどには使わないでください。
-- 見るだけかどうかは、`session` の `type` と `accounts` の `method` が `"npub"` かで分かります。
+- 見るだけのログインでは、`session` と `accounts` の `method` が `"npub"`、`session` の `canSign` が `false` です。
 - `signEvent()` と `nip44` はいつも `read_only` で失敗します。`window.nostr` では `getPublicKey()` は答え、`signEvent()` は `read_only` で失敗します。
 - 入力できるのは `npub1…` と `nprofile1…` だけです（`nostr:` が付いていても可）。16 進数の鍵は秘密鍵と見分けられないため断ります。秘密鍵（nsec）を入れるとその場で欄から消して知らせ、保存もログ出力もしません。
 - 署名できる方法でこの端末にあるアカウントは見るだけに変えられません（`account_can_sign`）。保存した秘密鍵を消さないためです。`multipleAccounts: false` で別のアカウントの秘密鍵が保存されているときも断ります（`saved_key_exists`）。どちらも先にログアウトすれば使えます。
@@ -195,7 +227,7 @@ const text = await keytten.nip44.decrypt(otherPubkey, payload);
 | リモートサイナー | 署名アプリが処理する。先に許可を求めるには `permissions` に `"nip44_encrypt"` と `"nip44_decrypt"` を足す。許可はログイン時に求めるため、すでにログイン中の人には次のログインから効く。それまではそのつど署名アプリが確認するか断る |
 | Nosskey | 暗号化も復号も毎回 nosskey.app の確認画面が出る。使われるのは Nosskey でそのとき選ばれているアカウントの鍵で、ログイン中のアカウントと同じかは確かめない |
 
-- 失敗はエラーの `message` で見分けられます。`nip44_invalid_pubkey`（公開鍵の形式が不正）、`nip44_invalid_plaintext`（文が空）、`nip44_invalid_payload`（NIP-44 バージョン 2 の形式ではない）は署名側に頼む前に失敗します。`nip44_invalid_result` は返ってきたものが暗号文や文の形ではないときです。ほかは拡張機能や署名アプリのエラーがそのまま届きます。
+- 失敗は[エラーの `code`](#失敗の見分け方) で見分けられます。`nip44_invalid_pubkey`（公開鍵の形式が不正）、`nip44_invalid_plaintext`（文が空）、`nip44_invalid_payload`（NIP-44 バージョン 2 の形式ではない）は署名側に頼む前に失敗します。`nip44_invalid_result` は返ってきたものが暗号文や文の形ではないときです。ほかは拡張機能や署名アプリのエラーがそのまま届きます。
 - NIP-04（古い DM 方式）には対応していません。
 
 ### 隅にボタンを出す
@@ -257,7 +289,7 @@ createKeytten({
 - ただし続けて使ったアカウントは同じ IP アドレスから問い合わせるため、リレーに推測されることはあります。
 - 一度見つけると 1 時間は問い合わせ直しません（アカウント画面を開いたときは 1 分）。名前を変えてもすぐには反映されないことがあります。
 - 署名を確かめ、一番新しいものを使います。画像は `https:` だけです。画像の配信元にも読み込み時に IP アドレスが伝わります。
-- `relays`（リモートサイナー用）とは別の設定です。
+- `signerRelays`（リモートサイナー用）とは別の設定です。
 
 サイトがすでにプロフィールを持っているなら `getProfile` を渡せます。渡したときはそれだけを使い、名前と画像をリレーに問い合わせません。本人が[公開した新しいアカウント](#新しいアカウントの公開)は `profileRelays` にも送ります。これも止めるなら `profileRelays: false` を渡してください。
 
@@ -281,7 +313,7 @@ createKeytten({
 | `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | 出す方式と順番。順に拡張機能、Nosskey、リモートサイナー、秘密鍵。[見るだけ](#見るだけのログインnpub)の `"npub"` は書いたときだけ出す |
 | `multipleAccounts` | `true` | `false` でアカウントを 1 つだけにする（[複数のアカウント](#複数のアカウント)） |
 | `permissions` | なし | リモートサイナーに先に求める許可（例: `["sign_event:1", "nip44_encrypt"]`）。公開鍵の読み取りはいつも求める |
-| `relays` | 公開リレー数件 | リモートサイナーと待ち合わせるリレー（`wss://`。開発時は同一端末の `ws://localhost` なども可） |
+| `signerRelays` | 公開リレー数件 | リモートサイナーと待ち合わせるリレー（`wss://`。開発時は同一端末の `ws://localhost` なども可） |
 | `storagePrefix` | `"keytten:"` | 保存キーの接頭辞。同一オリジンに複数置く場合は別にする。**あとで変えると保存したログインが失われる** |
 | `windowNostr` | `false` | `window.nostr` としても使えるようにする（[`window.nostr` として使う](#windownostr-として使う)） |
 | `locale` | ブラウザーの言語 | `"ja"` か `"en"` |

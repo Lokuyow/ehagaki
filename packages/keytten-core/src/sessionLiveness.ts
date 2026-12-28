@@ -41,6 +41,11 @@ export class ReadOnlySessionError extends AuthenticationRequiredError {
     readonly code = "read_only";
 }
 
+/** The signer answered with another account's key than the session's. */
+export class SignerMismatchError extends AuthenticationRequiredError {
+    readonly code = "identity_mismatch";
+}
+
 export function assertActiveSession(
     authStateStore: AuthStateSource,
     sessionPubkey: string,

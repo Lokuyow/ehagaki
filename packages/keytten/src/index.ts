@@ -1,4 +1,5 @@
 export { createKeytten } from "./createKeytten";
+export { KeyttenError } from "./keyttenError";
 export type {
     Keytten,
     KeyttenAccount,
@@ -10,9 +11,11 @@ export type {
     KeyttenLocale,
     KeyttenMethod,
     KeyttenOptions,
+    KeyttenSession,
+    KeyttenSessionState,
     KeyttenTheme,
 } from "./createKeytten";
+export type { KeyttenErrorCode } from "./keyttenError";
 export type { GetKeyttenProfile, KeyttenProfile } from "./profile";
 export type { LoginFailure, LoginResult, LoginSession, RestoreResult } from "keytten-core/loginSession";
 export type { Nip44Cipher } from "keytten-core/nip44";
-export type { SessionAuthSnapshot } from "keytten-core/session";

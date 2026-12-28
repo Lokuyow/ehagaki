@@ -48,7 +48,7 @@ Create it once per page, in the browser. It cannot be created while rendering on
 A page without a bundler can load `keytten.min.js`, which contains everything. Options go in `data-*` attributes, and the result is `window.keytten`. The last login comes back by itself.
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/keytten@0.5.1/keytten.min.js"
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.6.0/keytten.min.js"
   data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();
@@ -58,7 +58,7 @@ A page without a bundler can load `keytten.min.js`, which contains everything. O
 Always name an exact version, since this script handles secret keys. You can also copy the file from the npm package to your own server.
 
 - Attribute names are the [options](#options) below in kebab case, such as `data-app-name`, `data-storage-prefix` and `data-window-nostr`. `getProfile`, `onAccountCreated` and `logger` cannot be given this way.
-- Separate the items of `methods`, `permissions`, `relays` and `profileRelays` with commas or spaces. `data-profile-relays="false"` stops asking relays for [names and pictures](#names-and-pictures).
+- Separate the items of `methods`, `permissions`, `signerRelays` and `profileRelays` with commas or spaces. `data-profile-relays="false"` stops asking relays for [names and pictures](#names-and-pictures).
 - `data-publish-new-account` takes relays, `"true"` (also the attribute alone) or `"false"` ([see below](#publishing-a-new-account)). In `profileRelays` and `publishNewAccount`, each relay starts with `wss://`, or `ws://` on this device; anything else is an error.
 - `windowNostr` and `allowPlainStorage` are on with the attribute alone or `"true"`, and off with `"false"`. Any other value is an error, and keytten does not start.
 - `accountButton` takes the attribute alone, `"true"`, `"false"` or a place, as in `data-account-button="top-left"`. `data-account-button-target="#account"` and `data-account-button-show-name` set `target` and `showName` ([a button anywhere](#a-button-anywhere)). With either of them, `data-account-button` can be left out.
@@ -82,9 +82,41 @@ Always name an exact version, since this script handles secret keys. You can als
 | `nip44.encrypt(pubkey, text)`, `nip44.decrypt(pubkey, payload)` | Encrypt and decrypt with NIP-44 ([encryption](#encryption)) |
 | `logout()` | Logs the current account out and removes its key saved on this device. No other account takes its place |
 | `destroy()` | Closes the dialog and stops using the page. The saved login stays |
-| `session`, `core` | The current session, and the session layer of `keytten-core` |
+| `session` | Who is logged in (`value` and `subscribe`), as `{ isAuthenticated, pubkey, method, canSign }`. While nobody is, `pubkey` is empty and `method` is `null` |
+| `core` | The session layer of `keytten-core` |
 
 Your page draws its own login state and the buttons that call `open()` and `openAccount()`. keytten can also show a button that opens the account screen.
+
+### Telling failures apart
+
+What `getPublicKey()`, `signEvent()`, `nip44` and `window.nostr` reject with is a `KeyttenError`, whose `code` says why.
+
+```ts
+import { KeyttenError } from "keytten";
+
+try {
+  await keytten.signEvent(event);
+} catch (error) {
+  if (error instanceof KeyttenError && error.code === "identity_mismatch") {
+    // Another account is chosen in the extension or in Nosskey.
+  }
+}
+```
+
+| `code` | Meaning |
+| --- | --- |
+| `not_logged_in` | Nobody is logged in, or the user logged out meanwhile |
+| `session_changed` | The user logged in anew or switched accounts meanwhile |
+| `read_only` | A [view-only login](#view-only-logins-npub) cannot sign or encrypt |
+| `identity_mismatch` | The extension, the signer app or Nosskey answered for another account |
+| `signer_unavailable` | The extension or the signer app cannot be reached |
+| `invalid_event`, `invalid_result` | The event to sign, or what came back, is not a proper one |
+| `nip44_…` | See [encryption](#encryption) |
+| `destroyed` | Called after `destroy()`. `open()`, `openAccount()` and `switchAccount()` reject with it too |
+
+- Other failures of remote signers and Nosskey have the same codes as the `error` of a login, such as `timeout` and `declined`.
+- An error of the extension or the signer app itself comes as it is, so it is no `KeyttenError`.
+- With the `<script>` tag, check `error.name === "KeyttenError"` instead of `instanceof`.
 
 ### Several accounts
 
@@ -171,13 +203,13 @@ const keytten = createKeytten({
   methods: ["nip07", "nosskey", "nip46", "nsec", "npub"],
 });
 
-keytten.session.subscribe(({ isAuthenticated, type }) => {
-  const canPost = isAuthenticated && type !== "npub";
+keytten.session.subscribe(({ canSign }) => {
+  postButton.hidden = !canSign;
 });
 ```
 
 - **It proves nothing about who the user is.** Anyone can enter someone else's npub. `isAuthenticated` is `true`, so do not use it to decide who may see something private.
-- A view-only login has `"npub"` as the `type` of `session` and the `method` in `accounts`.
+- A view-only login has `"npub"` as its `method` in `session` and `accounts`, and `canSign` in `session` is `false`.
 - `signEvent()` and `nip44` always reject with `read_only`. At `window.nostr`, `getPublicKey()` answers and `signEvent()` rejects with `read_only`.
 - The field takes `npub1…` and `nprofile1…`, also with `nostr:` in front. A key in hex is refused, because a secret key looks the same. A secret key (nsec) is removed from the field at once and the user is told. It is neither saved nor logged.
 - An account that is on this device in a way that can sign cannot be made view-only (`account_can_sign`), so that no saved secret key is lost. With `multipleAccounts: false`, a saved secret key of another account also stops it (`saved_key_exists`). Both work after a logout.
@@ -200,7 +232,7 @@ const text = await keytten.nip44.decrypt(otherPubkey, payload);
 | Remote signer | Done by the signer app. To ask for it in advance, add `"nip44_encrypt"` and `"nip44_decrypt"` to `permissions`. They are asked for at login, so people who are already logged in get them with their next login. Until then the signer app asks each time, or refuses |
 | Nosskey | nosskey.app asks for a confirmation each time, for encrypting and for decrypting. It uses the key of the account chosen there at that moment; keytten does not check that it is the one logged in |
 
-- The error's `message` tells failures apart. `nip44_invalid_pubkey` (not a public key), `nip44_invalid_plaintext` (an empty text) and `nip44_invalid_payload` (not a NIP-44 version 2 payload) come before the signer is asked. `nip44_invalid_result` means that the answer cannot be the result. Any other error is the extension's or the signer app's own.
+- The error's `code` [tells failures apart](#telling-failures-apart). `nip44_invalid_pubkey` (not a public key), `nip44_invalid_plaintext` (an empty text) and `nip44_invalid_payload` (not a NIP-44 version 2 payload) come before the signer is asked. `nip44_invalid_result` means that the answer cannot be the result. Any other error is the extension's or the signer app's own.
 - NIP-04, the older way for direct messages, is not supported.
 
 ### A button in the corner
@@ -262,7 +294,7 @@ createKeytten({
 - A relay can still guess it from accounts used one after another, since the questions come from the same IP address.
 - What was found is not asked for again for an hour, or for a minute when the account screen opens. A changed name can take that long to show.
 - Signatures are checked, and the newest profile is used. Pictures must be `https:`. The host of a picture sees the user's IP address too, when it loads.
-- This is separate from `relays`, which are for remote signers.
+- This is separate from `signerRelays`, which are for remote signers.
 
 If your site already has the profiles, pass `getProfile`. keytten then uses only that and asks no relay. A [new account](#publishing-a-new-account) that the user publishes still goes to `profileRelays`; `profileRelays: false` stops that too.
 
@@ -286,7 +318,7 @@ It is called for each account shown, each time a screen opens, and when the butt
 | `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | Methods to offer, in order: browser extension, Nosskey, remote signer, secret key. [View-only](#view-only-logins-npub) `"npub"` is offered only when listed |
 | `multipleAccounts` | `true` | `false` allows one account at a time ([several accounts](#several-accounts)) |
 | `permissions` | none | Permissions to ask a remote signer for in advance, such as `["sign_event:1", "nip44_encrypt"]`. Public key read is always requested |
-| `relays` | a few public relays | Relays for remote signers (`wss://`, or `ws://` on the same device for development) |
+| `signerRelays` | a few public relays | Relays for remote signers (`wss://`, or `ws://` on the same device for development) |
 | `storagePrefix` | `"keytten:"` | Prefix for saved data keys. Use a distinct prefix per client on the same origin. **Changing it later loses saved logins** |
 | `windowNostr` | `false` | Also answers at `window.nostr` ([see below](#as-windownostr)) |
 | `locale` | the browser's language | `"ja"` or `"en"` |
