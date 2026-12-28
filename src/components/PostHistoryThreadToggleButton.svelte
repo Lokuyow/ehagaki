@@ -66,25 +66,27 @@
         white-space: nowrap;
         height: 32px;
         min-height: 32px;
-        background-color: var(--btn-bg);
-        border: 1px solid var(--btn-border);
+        background-color: transparent;
+        border: 1px solid var(--border-hr);
         color: var(--btn-post-preview-action);
     }
 
     :global(button.post-history-thread-toggle-button.selected) {
-        background-color: var(--button-selected-bg);
-        border-color: var(--btn-border);
-        color: var(--text);
+        background-color: color-mix(in srgb, var(--dialog-bg), var(--border-hr) 28%);
+        border-color: var(--border-hr);
+        color: var(--text-light);
     }
 
     @media (hover: hover) and (pointer: fine) {
         :global(button.post-history-thread-toggle-button:hover:not(:disabled)) {
-            background-color: var(--button-hover-bg);
+            background-color: var(--btn-hover-bg);
+            border-color: var(--btn-border);
             color: var(--text);
         }
 
         :global(button.post-history-thread-toggle-button.selected:hover:not(:disabled)) {
-            background-color: var(--button-selected-hover-bg);
+            background-color: var(--btn-hover-bg);
+            border-color: var(--btn-border);
             color: var(--text);
         }
     }
