@@ -3346,7 +3346,7 @@
             <Button
                 type="button"
                 variant="default"
-                shape="circle"
+                shape="rounded"
                 className="post-history-latest-button"
                 contentLayout="icon"
                 ariaLabel={$_("postHistory.returnToLatest")}
@@ -3789,8 +3789,11 @@
         z-index: 3;
 
         :global(.post-history-latest-button) {
+            width: 50px;
+            height: 50px;
             min-width: 50px;
             min-height: 50px;
+            padding: 0;
             background-color: color-mix(in srgb, var(--theme) 15%, transparent);
             backdrop-filter: blur(1px);
 
