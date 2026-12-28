@@ -5,6 +5,8 @@
         formattedDate: string;
         density?: "regular" | "compact";
         dimmed?: boolean;
+        leading?: Snippet;
+        wideLeading?: boolean;
         leftExtras?: Snippet;
         actions?: Snippet;
         trailing?: Snippet;
@@ -14,6 +16,8 @@
         formattedDate,
         density = "regular",
         dimmed = false,
+        leading = undefined,
+        wideLeading = false,
         leftExtras = undefined,
         actions = undefined,
         trailing = undefined,
@@ -23,8 +27,13 @@
 <div class="post-preview-footer-container">
 <div
     class={`post-preview-footer post-preview-footer-${density} ${dimmed ? "is-dimmed" : ""}`.trim()}
+    class:has-leading={!!leading}
+    class:has-wide-leading={!!leading && wideLeading}
 >
     <div class="post-preview-footer-left">
+        {#if leading}
+            <div class="post-preview-footer-leading">{@render leading()}</div>
+        {/if}
         <span class="post-preview-date">{formattedDate}</span>
         {@render leftExtras?.()}
     </div>
@@ -62,8 +71,42 @@
     .post-preview-footer :global(.post-preview-reply-action-cell), .post-preview-footer :global(.post-preview-reaction-action-cell:has(.reaction-compose-button)) { grid-template-columns: 36px minmax(0, 36px); }
     .post-preview-footer :global(.post-preview-action-buttons-group:has(> .post-preview-zap-action-cell)) { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr) 36px; }
     }
+    @container post-footer (width < 440px) {
+    .post-preview-footer.has-wide-leading:has(> .post-preview-footer-actions:not(:empty)) { height: 72px; padding-inline-start: 0; grid-template-columns: minmax(0, 1fr) 36px; grid-template-rows: 36px 36px; }
+    .post-preview-footer.has-wide-leading:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-left { grid-column: 1 / -1; padding-inline-start: 6px; }
+    .post-preview-footer.has-wide-leading:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-actions { grid-column: 1; min-width: 0; }
+    .post-preview-footer.has-wide-leading:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-right { grid-column: 2; }
+    .post-preview-footer.has-wide-leading :global(.post-preview-action-buttons-group) { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); }
+    .post-preview-footer.has-wide-leading :global(.post-preview-reply-action-cell), .post-preview-footer.has-wide-leading :global(.post-preview-reaction-action-cell:has(.reaction-compose-button)) { grid-template-columns: 36px minmax(0, 36px); }
+    .post-preview-footer.has-wide-leading :global(.post-preview-action-buttons-group:has(> .post-preview-zap-action-cell)) { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr) 36px; }
+    }
     .post-preview-footer-regular {
         padding-inline-start: 1rem;
+    }
+
+    .post-preview-footer.has-leading .post-preview-footer-left {
+        gap: 4px;
+        overflow: hidden;
+    }
+
+    .post-preview-footer-leading {
+        display: flex;
+        align-items: center;
+        min-width: 0;
+        flex: 0 1 auto;
+    }
+
+    .post-preview-footer.has-wide-leading {
+        grid-template-columns: minmax(0, auto) minmax(min-content, 1fr) 36px;
+        padding-inline-start: 6px;
+    }
+
+    .post-preview-footer.has-wide-leading .post-preview-footer-left {
+        gap: 8px;
+    }
+
+    .post-preview-footer.has-wide-leading .post-preview-date {
+        flex-shrink: 0;
     }
 
     :global(.post-preview-action-buttons-group:has(.reaction-compose-button)) {

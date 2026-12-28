@@ -170,10 +170,16 @@ test('supported target projection keeps channel enrichment, wire tags, menu layo
     const footer = card.locator(':scope > .post-preview-footer-container');
     await expect(footer.getByRole('button', { name: 'リポストの操作', exact: true })).toBeVisible();
     await expect(card.locator('.post-history-repost-label .post-history-menu-trigger')).toHaveCount(0);
+    await expect(card.locator('.post-history-repost-label')).not.toContainText('リポスト');
+    const repostIcon = footer.locator('.post-history-repost-icon');
+    await expect(repostIcon).toHaveAttribute('aria-label', 'リポスト');
     const outerFooterBox = await footer.boundingBox();
+    const repostIconBox = await repostIcon.boundingBox();
     const targetCardBox = await card.locator('.post-history-related-card').first().boundingBox();
+    expect(outerFooterBox && outerFooterBox.height <= 37).toBe(true);
+    expect(repostIconBox && outerFooterBox && repostIconBox.y >= outerFooterBox.y - 1 && repostIconBox.y + repostIconBox.height <= outerFooterBox.y + outerFooterBox.height + 1).toBe(true);
     expect(outerFooterBox && targetCardBox && outerFooterBox.y + outerFooterBox.height <= targetCardBox.y + 1).toBe(true);
-    expect(await card.locator('.post-history-repost-icon').evaluate(el => getComputedStyle(el).maskImage)).toContain('repost.svg');
+    expect(await repostIcon.evaluate(el => getComputedStyle(el).maskImage)).toContain('repost.svg');
     const jsonl = await page.evaluate(() => (window as unknown as FixtureWindow).__REPOST__.export());
     const events = jsonl.trim().split('\n').map(line => JSON.parse(line));
     expect(events).toHaveLength(1); expect(events[0]).toMatchObject({ id: outer.id, kind: outerKind });

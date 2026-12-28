@@ -427,6 +427,7 @@ describe("ComposerTargetDialog", () => {
         expect(
             outerFooter.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
         ).toBeTruthy();
+        expect(preview.querySelector(".composer-target-reaction-label")?.closest(".post-preview-footer-container")).toBe(outerFooter);
         expect(within(outerFooter.querySelector(".post-preview-footer .post-preview-footer-right") as HTMLElement)
             .getByRole("button", { name: "アクションを表示" })).toBeTruthy();
         expect(preview.querySelector(".related-channel-row")?.textContent).toContain("Related channel");
@@ -455,8 +456,11 @@ describe("ComposerTargetDialog", () => {
         await vi.advanceTimersByTimeAsync(0);
         const preview = document.querySelector(".post-history-repost") as HTMLElement;
         expect(preview.getAttribute("data-repost-event-id")).toBe(outer.id);
-        expect(preview.querySelector(".post-history-repost-label")?.textContent).toContain("repost.entry");
+        const repostLabel = preview.querySelector(".post-history-repost-label") as HTMLElement;
+        expect(repostLabel.querySelector(".post-history-repost-icon")?.getAttribute("aria-label")).toBe("repost.entry");
+        expect(repostLabel.textContent?.trim()).toBe("Outer author");
         const outerFooter = preview.querySelector(":scope > .post-preview-footer-container") as HTMLElement;
+        expect(repostLabel.closest(".post-preview-footer-container")).toBe(outerFooter);
         expect(within(outerFooter.querySelector(".post-preview-footer .post-preview-footer-right") as HTMLElement)
             .getByRole("button", { name: "アクションを表示" })).toBeTruthy();
         expect(preview.querySelector(".repost-channel-row")?.textContent).toContain("Related channel");

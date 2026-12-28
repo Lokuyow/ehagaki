@@ -1257,9 +1257,9 @@
         {#if zapPost}<div class="post-preview-action-cell post-preview-zap-action-cell"></div>{/if}
     </div>
 {/snippet}
-{#snippet interactionFooter()}
+{#snippet interactionFooter(leading?: Snippet, wideLeading = false)}
     {#if targetPost}
-        <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(targetPost.postedAt)}>
+        <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(targetPost.postedAt)} {leading} {wideLeading}>
             {#snippet actions()}
                 <PostHistoryPostActions post={targetPost} onReactionPost={readOnly ? undefined : () => handleApply('reaction')} onZapPost={zapPost}
                     zapExtras={zapReadModels.getReadModel(targetPost.eventId) ? zapTotal : undefined}
@@ -1536,29 +1536,32 @@
                 data-zap-receipt-event-id={target.event.kind === 9735 ? target.event.id : undefined}>
                 {#if target.event.kind === 9735}
                     <ZapReceiptSummary event={target.event} {rxNostr} relayHints={target.relayHints} />
+                    {@render interactionFooter()}
                 {:else}
-                <div class="composer-target-reaction-label">
-                    <div class="composer-target-reaction-title">
-                        {@render interactionAuthor()}
-                        {#if !targetOwnReaction || isPostHistoryFavoriteReactionContent(targetOwnReaction.content)}
-                            <div class="composer-target-reaction-symbol favorite-icon svg-icon" role="img"
-                                aria-label={$_("composerTarget.reaction")} title={$_("composerTarget.reaction")}></div>
-                        {:else if targetOwnReaction.emojiUrl && emojiState.emojiLoadStateByUrl[targetOwnReaction.emojiUrl] !== "failed"}
-                            <span class="composer-target-reaction-emoji-slot" style={targetReactionEmojiSlotStyle(targetOwnReaction.emojiUrl)}
-                                role="img" aria-label={targetOwnReaction.content} title={targetOwnReaction.content}>
-                                {#if emojiState.emojiLoadStateByUrl[targetOwnReaction.emojiUrl] === "ready"}
-                                    <img src={targetOwnReaction.emojiUrl} alt="" class="composer-target-reaction-emoji"
-                                        draggable="false" decoding="async" />
+                    {#snippet reactionLabel()}
+                        <div class="composer-target-reaction-label">
+                            <div class="composer-target-reaction-title">
+                                {@render interactionAuthor()}
+                                {#if !targetOwnReaction || isPostHistoryFavoriteReactionContent(targetOwnReaction.content)}
+                                    <div class="composer-target-reaction-symbol favorite-icon svg-icon" role="img"
+                                        aria-label={$_("composerTarget.reaction")} title={$_("composerTarget.reaction")}></div>
+                                {:else if targetOwnReaction.emojiUrl && emojiState.emojiLoadStateByUrl[targetOwnReaction.emojiUrl] !== "failed"}
+                                    <span class="composer-target-reaction-emoji-slot" style={targetReactionEmojiSlotStyle(targetOwnReaction.emojiUrl)}
+                                        role="img" aria-label={targetOwnReaction.content} title={targetOwnReaction.content}>
+                                        {#if emojiState.emojiLoadStateByUrl[targetOwnReaction.emojiUrl] === "ready"}
+                                            <img src={targetOwnReaction.emojiUrl} alt="" class="composer-target-reaction-emoji"
+                                                draggable="false" decoding="async" />
+                                        {/if}
+                                    </span>
+                                {:else}
+                                    <span class="composer-target-reaction-content" title={targetOwnReaction.content}>{targetOwnReaction.content}</span>
                                 {/if}
-                            </span>
-                        {:else}
-                            <span class="composer-target-reaction-content" title={targetOwnReaction.content}>{targetOwnReaction.content}</span>
-                        {/if}
-                    </div>
-                </div>
+                            </div>
+                        </div>
+                    {/snippet}
+                    {@render interactionFooter(reactionLabel, true)}
                 {/if}
                 {#if deleteRequestState === "failed"}<p class="delete-failed">{$_("postHistory.deleteFailed")}</p>{/if}
-                {@render interactionFooter()}
                 {#if target.event.kind === 9735 && relatedPreview.status === "unsupported-reference"}
                     <!-- Profile zap: no zapped event to show. -->
                 {:else if relatedPreview.status === "resolved" && relatedPreview.event && relatedRenderModel}
@@ -2031,9 +2034,10 @@
     .composer-target-reaction-preview p { margin: 0; }
     .composer-target-reaction-label {
         display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        min-width: 0;
         color: var(--btn-post-preview-action);
     }
-    .composer-target-reaction-title { display: flex; align-items: center; gap: 6px; min-width: 0; padding-left: 6px; }
+    .composer-target-reaction-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
     .composer-target-reaction-title > span { flex-shrink: 0; white-space: nowrap; }
     .composer-target-reaction-content {
         min-width: 0; max-width: 12em; overflow: hidden; text-overflow: ellipsis;

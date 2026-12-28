@@ -170,7 +170,10 @@ test.describe("composer target dialog fixture", () => {
                 await expect(main.locator(".composer-target-reaction-label")).toContainText("👍");
                 await expect(main.locator("h3, .related-kind")).toHaveCount(0);
             } else {
-                await expect(main.locator(".post-history-repost-label")).toContainText("リポスト");
+                const repostIcon = main.locator(".post-history-repost-label .post-history-repost-icon");
+                await expect(repostIcon).toBeVisible();
+                await expect(repostIcon).toHaveAttribute("aria-label", "リポスト");
+                await expect(main.locator(".post-history-repost-label")).not.toContainText("リポスト");
                 await expect(main.locator(".related-kind")).toHaveCount(0);
             }
             await expect(related).toContainText("Related fixture author");
@@ -183,14 +186,18 @@ test.describe("composer target dialog fixture", () => {
             await expect(main.getByRole("button", { name: "引用", exact: true })).toHaveCount(2);
             await expect(related.locator(".post-history-related-card").getByRole("button", { name: "返信", exact: true })).toHaveCount(1);
             if (reaction) await expect(main.locator(".composer-target-reaction-label .composer-target-reaction-content")).toHaveText("👍");
-            else await expect(main).toContainText("リポスト");
+            else await expect(main.locator(".post-history-repost-label .post-history-repost-icon")).toHaveAttribute("aria-label", "リポスト");
             if (key === "reaction7" || key === "markerReaction") await expect(related).toContainText("👀");
             if (key === "repost16" || key === "channelReaction") await expect(main.locator(".repost-channel-row, .related-channel-row")).toContainText("Related fixture channel");
-            // The dialog target's own footer and menu sit above its related card.
+            // The dialog target's own footer integrates the label on one row at desktop width, above its related card.
             const outerFooter = main.locator(':scope > .post-preview-footer-container, :scope > .post-history-repost > .post-preview-footer-container').first();
+            const labelEl = main.locator(reaction ? ".composer-target-reaction-label" : ".post-history-repost-label").first();
             const relatedCard = related.locator(".post-history-related-card").first();
             const outerBox = await outerFooter.boundingBox();
+            const labelBox = await labelEl.boundingBox();
             const relatedBox = await relatedCard.boundingBox();
+            expect(outerBox && outerBox.height <= 37).toBe(true);
+            expect(labelBox && outerBox && labelBox.y >= outerBox.y - 1 && labelBox.y + labelBox.height <= outerBox.y + outerBox.height + 1).toBe(true);
             expect(outerBox && relatedBox && outerBox.y + outerBox.height <= relatedBox.y + 1).toBe(true);
             const menu = outerFooter.locator(".post-preview-footer-right").getByRole("button", { name: "アクションを表示" });
             await menu.focus();
