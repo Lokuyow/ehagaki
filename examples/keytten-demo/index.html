@@ -3,17 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Nostr のサイトに入れるログイン画面 keytten のデモ。A demo of keytten, a login dialog for Nostr sites.">
+  <meta name="description" content="自分の Nostr サイトにログイン画面を組み込む JavaScript ライブラリ、keytten のデモ。拡張機能、リモートサイナー、Nosskey、秘密鍵でのログインに対応できます。A demo of keytten, a JavaScript library that adds a login dialog to your Nostr site.">
   <title>keytten</title>
-  <!-- For a shared link. It is read without running scripts, so one text and one picture (public/share.png) serve both languages. -->
+  <link rel="icon" href="/favicon.png" sizes="48x48" type="image/png">
+  <link rel="icon" href="/favicon.svg" sizes="any" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <!-- For a shared link. It is read without running scripts, so one text and one picture serve both languages.
+       Services keep the picture they once read, so a changed one needs a new name in public/. -->
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://keytten-demo.vercel.app/">
   <meta property="og:title" content="keytten">
-  <meta property="og:description" content="Nostr のサイトに入れるログイン画面 keytten のデモ。A demo of keytten, a login dialog for Nostr sites.">
-  <meta property="og:image" content="https://keytten-demo.vercel.app/share.png">
+  <meta property="og:description" content="自分の Nostr サイトにログイン画面を組み込む JavaScript ライブラリ、keytten のデモ。拡張機能、リモートサイナー、Nosskey、秘密鍵でのログインに対応できます。A demo of keytten, a JavaScript library that adds a login dialog to your Nostr site.">
+  <meta property="og:image" content="https://keytten-demo.vercel.app/share-2.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="keytten のログイン画面。The login dialog of keytten.">
+  <meta property="og:image:alt" content="keytten：自分の Nostr サイトにログイン画面を組み込む JavaScript ライブラリ。A login library for your Nostr site.">
   <meta name="twitter:card" content="summary_large_image">
   <script>
     // Before the first paint, so the page does not change its language in front of the reader.
@@ -32,9 +36,23 @@
       </div>
     </div>
     <p>
-      <span lang="ja">Nostr のサイトに入れるログイン画面です。このページで試せます。</span>
-      <span lang="en">A login dialog for Nostr sites. You can try it on this page.</span>
+      <span lang="ja">自分の Nostr サイトにログイン画面を組み込む、JavaScript ライブラリです。このページで動きを試せます。</span>
+      <span lang="en">A JavaScript library that adds a login dialog to your Nostr site. You can try it on this page.</span>
     </p>
+    <ul>
+      <li>
+        <span lang="ja">拡張機能、リモートサイナー、Nosskey、秘密鍵でのログインに、短いコードで対応できます。</span>
+        <span lang="en">Offers login with a browser extension, a remote signer, Nosskey or a secret key, in a little code.</span>
+      </li>
+      <li>
+        <span lang="ja">どの方法でログインしても、同じ書き方で署名できます。</span>
+        <span lang="en">Signs with the same call, however the user logged in.</span>
+      </li>
+      <li>
+        <span lang="ja">秘密鍵の保護、アカウントの切り替えと新規作成の画面も付いています。</span>
+        <span lang="en">Also has the screens to protect a secret key, switch accounts and create one.</span>
+      </li>
+    </ul>
     <div class="links">
       <a lang="ja" href="https://github.com/Lokuyow/ehagaki/blob/main/packages/keytten/README.ja.md" target="_blank" rel="noopener">説明書（README）</a>
       <a lang="en" href="https://github.com/Lokuyow/ehagaki/blob/main/packages/keytten/README.md" target="_blank" rel="noopener">README</a>
@@ -155,14 +173,14 @@
     </section>
 
     <section id="install">
-      <h2><span lang="ja">サイトに入れる</span><span lang="en">Add it to your site</span></h2>
+      <h2><span lang="ja">サイトに組み込む</span><span lang="en">Add it to your site</span></h2>
       <p>
         <span lang="ja">「設定」で選んだ内容が、そのまま入ります。</span>
         <span lang="en">The code has what you choose in the settings.</span>
       </p>
       <form id="ways" class="choices">
-        <label><input type="radio" name="way" value="npm" checked> <span lang="ja">npm で入れる</span><span lang="en">With npm</span></label>
-        <label><input type="radio" name="way" value="script"> <span lang="ja">script タグで読み込む</span><span lang="en">With a script tag</span></label>
+        <label><input type="radio" name="way" value="npm" checked> <span lang="ja">npm を使う</span><span lang="en">With npm</span></label>
+        <label><input type="radio" name="way" value="script"> <span lang="ja">script タグを使う</span><span lang="en">With a script tag</span></label>
       </form>
       <figure id="npm-install">
         <figcaption><span lang="ja">インストール</span><span lang="en">Install</span></figcaption>

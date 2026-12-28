@@ -2,9 +2,15 @@
 
 [日本語](README.ja.md)
 
-A login dialog for Nostr clients. Add it to a page and people can log in with a browser extension (NIP-07), a remote signer (NIP-46), Nosskey or a secret key (nsec). It is written in Svelte, but the published package needs no framework.
+A JavaScript library that adds a login dialog to your Nostr site.
+
+- It offers login with a browser extension (NIP-07), a remote signer (NIP-46), Nosskey or a secret key (nsec), in a little code.
+- It signs with the same call, however the user logged in.
+- It also has the screens to protect a secret key, switch accounts and create one.
 
 [`keytten-core`](../keytten-core/README.md) does the login itself; this package adds the dialog and puts the parts together. To draw your own dialog, use `keytten-core` alone.
+
+It is written in Svelte, but the published package needs no framework.
 
 This is an early version (0.x): a minor release may change the API. See [what has not been tested](#not-tested-yet) before you rely on it.
 
