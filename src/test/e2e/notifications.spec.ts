@@ -271,8 +271,8 @@ for (const width of [360, 280]) test(`reply title toggles the direct parent from
     const toggleBounds = (await toggle.boundingBox())!;
     expect(parentBounds.y + parentBounds.height).toBeLessThanOrEqual(toggleBounds.y);
     await expect(toggle).toHaveText('');
-    expect(toggleBounds.width).toBeGreaterThanOrEqual(48);
-    expect(toggleBounds.height).toBeCloseTo(28, 0);
+    expect(toggleBounds.width).toBeCloseTo(36, 0);
+    expect(toggleBounds.height).toBeCloseTo(32, 0);
     await expect(entry.getByText('Original notification target', { exact: true })).toHaveCount(0);
     expect(await entry.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath(`notification-reply-parent-${width}.png`) });

@@ -59,13 +59,13 @@
     :global(button.post-history-thread-toggle-button) {
         position: relative;
         justify-self: start;
-        width: auto;
-        min-width: 52px;
-        padding: 0 8px;
+        width: 36px;
+        min-width: 36px;
+        padding: 0;
         box-sizing: border-box;
         white-space: nowrap;
-        height: 28px;
-        min-height: 28px;
+        height: 32px;
+        min-height: 32px;
         background-color: var(--btn-bg);
         border: 1px solid var(--btn-border);
         color: var(--btn-post-preview-action);
@@ -94,11 +94,11 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        flex: 0 0 22px;
+        flex: 0 0 20px;
     }
 
     .post-history-thread-toggle-icon {
-        --icon-size: 24px;
+        --icon-size: 20px;
         --svg: currentColor;
     }
 
@@ -107,13 +107,13 @@
     }
 
     .post-history-thread-toggle-icon-collapse {
-        --icon-size: 28px;
+        --icon-size: 22px;
         mask-image: url("/icons/collapse_content_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
     .post-history-thread-toggle-spinner {
-        width: 22px;
-        height: 22px;
+        width: 18px;
+        height: 18px;
         border: 2px solid currentColor;
         border-right-color: transparent;
         border-radius: 50%;
