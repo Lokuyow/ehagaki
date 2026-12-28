@@ -5,6 +5,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey, nip44, verifyEvent, typ
 import { npubEncode, nsecEncode } from "nostr-tools/nip19";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { version } from "../package.json";
+import { getMessages } from "../src/i18n";
 import { createKeytten, KeyttenError, type Keytten, type KeyttenOptions, type KeyttenSession } from "../src";
 
 const PASSWORD = "correct horse battery";
@@ -528,6 +529,46 @@ describe("createKeytten", () => {
         expect(buttons[1].disabled).toBe(true);
         expect(buttons[1].textContent).toContain("secure connection");
         keytten.close();
+    });
+
+    it.each(["ja", "en"] as const)("links to Nosskey's site where a message names it (%s)", async (locale) => {
+        vi.stubGlobal("PublicKeyCredential", class {});
+        Object.defineProperty(navigator, "credentials", { configurable: true, value: {} });
+        try {
+            const messages = getMessages(locale);
+            const { pubkey } = account();
+            localStorage.setItem("keytten:accounts", JSON.stringify({ version: 1, accounts: [{ method: "nosskey", pubkey }] }));
+            const keytten = create({ locale, methods: ["nosskey"] });
+            const login = vi.spyOn(keytten.core, "loginWithNosskey");
+            const switchTo = vi.spyOn(keytten.core, "switchAccount");
+            void keytten.open();
+
+            /** The message that comes up after a press on the button, in an alert that was there before. */
+            const shown = async (button: string, alert: () => Element, message: string) => {
+                (await find(`${button}:not(:disabled)`)).click();
+                await vi.waitFor(() => expect(alert().textContent).toBe(message));
+                expect(alert().getAttribute("role")).toBe("alert");
+                return [...alert().querySelectorAll("a")];
+            };
+            const alerts = () => [...hosts()[0]!.shadowRoot!.querySelectorAll(".error")];
+            for (const [code, message] of [["no_key", messages.errorNosskeyNoKey], ["signing_failed", messages.errorNosskeyFailed]] as const) {
+                login.mockResolvedValueOnce({ ok: false, error: code });
+                const links = await shown("[data-method=nosskey]", () => alerts()[1]!, message);
+                expect(links.map(({ href, target, rel, textContent }) => [href, target, rel, textContent]))
+                    .toEqual([["https://nosskey.app/", "_blank", "noopener noreferrer", "nosskey.app"]]);
+            }
+            switchTo.mockResolvedValueOnce({ status: "failed", error: "identity_mismatch" });
+            expect(await shown(`[data-account="${pubkey}"]`, () => alerts()[0]!, messages.errorSwitchNosskey)).toHaveLength(1);
+
+            // Nothing that came with the failure is shown, so none of it can become a link.
+            login.mockResolvedValueOnce({ ok: false, error: "see nosskey.app", cause: new Error("nosskey.app") });
+            expect(await shown("[data-method=nosskey]", () => alerts()[1]!, messages.errorUnknown)).toEqual([]);
+            login.mockResolvedValueOnce({ ok: false, error: "declined" });
+            expect(await shown("[data-method=nosskey]", () => alerts()[1]!, messages.errorNosskeyDeclined)).toEqual([]);
+            keytten.close();
+        } finally {
+            delete (navigator as { credentials?: unknown }).credentials;
+        }
     });
 
     it("shows the signer's URI, and stops waiting when it is left", async () => {

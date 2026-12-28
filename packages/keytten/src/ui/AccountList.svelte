@@ -8,6 +8,7 @@
     import type { KeyttenProfile } from "../profile";
     import type { SavedKeyMode } from "../savedKeyMode";
     import type { LockedAccount } from "./dialogTypes";
+    import ErrorText from "./ErrorText.svelte";
     import { focusFirst } from "./focusFirst";
     import Icon from "./Icon.svelte";
     import Picture from "./Picture.svelte";
@@ -129,7 +130,7 @@
         </li>
     {/each}
 </ul>
-<p class="error" role="alert">{failed ? switchErrorMessage(messages, failed.code, failed.account.method) : ""}</p>
+<p class="error" role="alert">{#if failed}<ErrorText message={switchErrorMessage(messages, failed.code, failed.account.method)} />{/if}</p>
 
 <style>
     .accounts {

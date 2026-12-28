@@ -6,6 +6,16 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 **Before you upgrade** lists what may need a change in your site.
 
+## Unreleased
+
+<!-- How to add to this: docs/PACKAGE_RELEASE.md, 変更履歴の書き方 -->
+
+Not on npm yet.
+
+### Changed
+
+- Where an error message about Nosskey names `nosskey.app`, that is now a link that opens the site in a new tab.
+
 ## 0.6.0 (2026-12-28)
 
 Three names and shapes change so that they are harder to mistake. Logins saved by 0.5.1 and earlier carry over.
