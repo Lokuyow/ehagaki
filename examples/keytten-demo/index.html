@@ -5,6 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Nostr のサイトに入れるログイン画面 keytten のデモ。A demo of keytten, a login dialog for Nostr sites.">
   <title>keytten</title>
+  <!-- For a shared link. It is read without running scripts, so one text and one picture (public/share.png) serve both languages. -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://keytten-demo.vercel.app/">
+  <meta property="og:title" content="keytten">
+  <meta property="og:description" content="Nostr のサイトに入れるログイン画面 keytten のデモ。A demo of keytten, a login dialog for Nostr sites.">
+  <meta property="og:image" content="https://keytten-demo.vercel.app/share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="keytten のログイン画面。The login dialog of keytten.">
+  <meta name="twitter:card" content="summary_large_image">
   <script>
     // Before the first paint, so the page does not change its language in front of the reader.
     document.documentElement.lang = /^ja\b/i.test(new URLSearchParams(location.search).get("lang") ?? navigator.language) ? "ja" : "en";
