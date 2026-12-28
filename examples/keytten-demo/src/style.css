@@ -311,16 +311,14 @@ input {
   flex-wrap: wrap;
   align-items: center;
   gap: 0 8px;
+  /* The text of the buttons is in line with the settings. */
+  margin-inline-start: -13px;
   font-size: 0.875rem;
 }
 
 .apply .note {
   flex-basis: 100%;
-}
-
-/* It would lie on the title. */
-:root[data-button="top-left"] body {
-  padding-top: 76px;
+  padding-inline-start: 13px;
 }
 
 figure {
@@ -353,12 +351,7 @@ figcaption button,
   border-color: transparent;
 }
 
-/* Its text is in line with the settings. */
-.quiet {
-  margin-inline-start: -13px;
-}
-
-/* Nothing to apply. It keeps the focus it had when it was pressed. */
+/* Nothing to do for now. It keeps the focus it had when it was pressed. */
 .quiet[aria-disabled="true"] {
   color: var(--soft);
   cursor: default;

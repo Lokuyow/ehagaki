@@ -1,7 +1,7 @@
 import { npubEncode } from "nostr-tools/nip19";
 import { createKeytten, type Keytten, type KeyttenLocale } from "keytten";
 import { htmlCode, npmCode, scriptCode } from "./code";
-import { hasFolded, readSettings, toCss, toOptions, toPageCss, writeSettings } from "./settings";
+import { hasFolded, readSettings, toCss, toOptions, toPageCss, writeSettings, type Settings } from "./settings";
 import { TEXT } from "./text";
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -44,6 +44,8 @@ let created = "";
 const language = (): KeyttenLocale => (page.lang === "ja" ? "ja" : "en");
 const text = () => TEXT[language()];
 const wanted = () => JSON.stringify([settings, language()]);
+const defaults = readSettings(new URLSearchParams());
+const isDefault = () => JSON.stringify(settings) === JSON.stringify(defaults);
 
 /** Makes keytten for the settings, in place of the one before, and brings the last login back. */
 async function start(): Promise<void> {
@@ -54,7 +56,6 @@ async function start(): Promise<void> {
     keytten?.destroy();
     used = settings;
     page.dataset.theme = used.theme;
-    page.dataset.button = used.button;
     style.textContent = toCss(used) + toPageCss(used);
     render();
 
@@ -141,10 +142,11 @@ function renderCode(): void {
     element("copied").textContent = "";
 }
 
-/** The page's keytten changes only when this button is pressed: some logins end with it. */
+/** The buttons below the settings. The page's keytten changes only when the first one is pressed: some logins end with it. */
 function renderApply(): void {
     const isChanged = applied !== wanted();
     element("apply").setAttribute("aria-disabled", String(!isChanged));
+    element("reset").setAttribute("aria-disabled", String(isDefault()));
     const { method = null, isAuthenticated = false } = keytten?.session.value ?? {};
     const hasAccountButton = isAuthenticated || locked;
     element("apply-login").hidden = hasAccountButton;
@@ -230,14 +232,23 @@ onPress("window-nostr", async () => {
 
 onPress("logout", async (mine) => mine.logout());
 
-form.addEventListener("change", () => {
-    settings = readSettings(new URLSearchParams([...new FormData(form)] as [string, string][]));
-    // At least one method: taking the last one away chooses all of them.
+/** Changes the form, the address and the code. */
+function choose(chosen: Settings): void {
+    settings = chosen;
     fillForm();
     writeAddress();
     renderCode();
     renderApply();
     element("applied").textContent = "";
+}
+
+form.addEventListener("change", () => {
+    // At least one method: taking the last one away chooses all of them.
+    choose(readSettings(new URLSearchParams([...new FormData(form)] as [string, string][])));
+});
+
+element("reset").addEventListener("click", () => {
+    if (!isDefault()) choose(defaults);
 });
 
 form.addEventListener("submit", (submitted) => {

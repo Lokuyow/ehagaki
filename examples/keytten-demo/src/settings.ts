@@ -6,7 +6,8 @@ import type { KeyttenButtonPosition, KeyttenColorPair, KeyttenLocale, KeyttenMet
 const METHODS = ["nip07", "nosskey", "nip46", "nsec"] as const satisfies readonly KeyttenMethod[];
 const THEMES = ["auto", "light", "dark"] as const satisfies readonly KeyttenTheme[];
 const LOCALES = ["auto", "ja", "en"] as const satisfies readonly (KeyttenLocale | "auto")[];
-const BUTTONS = ["page", "bottom-right", "bottom-left", "top-right", "top-left"] as const satisfies readonly (KeyttenButtonPosition | "page")[];
+/** Not keytten's upper corners: on this page, the button in the page is up there too. */
+const BUTTONS = ["page", "bottom-right", "bottom-left"] as const satisfies readonly (KeyttenButtonPosition | "page")[];
 const ACCENTS = ["green", "purple", "blue", "gray"] as const;
 const BACKGROUNDS = ["plain", "cream", "sky", "navy"] as const;
 /** `show` in the address, where `name` is a name to show. */

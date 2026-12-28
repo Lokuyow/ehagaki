@@ -173,7 +173,9 @@ describe("keytten demo", () => {
         /** What the button and the lines at it say now, by their ids. */
         const offer = () => ["apply-login", "apply-account", "apply-logout", "apply-unlock"].filter((id) => !byId(id).hidden);
         const canApply = () => byId("apply").getAttribute("aria-disabled") === "false";
+        const canReset = () => byId("reset").getAttribute("aria-disabled") === "false";
         expect(canApply()).toBe(false);
+        expect(canReset()).toBe(false);
         expect(offer()).toEqual(["apply-login"]);
         const key = generateSecretKey();
         byId("open").click();
@@ -271,6 +273,22 @@ describe("keytten demo", () => {
         await vi.waitFor(() => expect(accountButton()?.getAttribute("aria-label")).toMatch(/^Unlock/), 10_000);
         expect(offer()).toEqual(["apply-account"]);
         expect(byId("open").hidden).toBe(true);
+
+        // Back to the defaults: at once but in keytten itself, and not in the page's language.
+        choose("[name=locale][value=ja]");
+        const code = byId("code").textContent;
+        expect(canReset()).toBe(true);
+        byId("reset").click();
+        expect(canReset()).toBe(false);
+        expect(canApply()).toBe(true);
+        expect([...new URLSearchParams(location.search).keys()]).toEqual(["lang"]);
+        expect(document.querySelector<HTMLInputElement>("#settings [name=locale][value=auto]")!.checked).toBe(true);
+        expect(document.querySelectorAll("#settings [name=methods]:checked")).toHaveLength(4);
+        expect(byId("code").textContent).not.toBe(code);
+        expect(byId("code").textContent).not.toMatch(/locale|theme|colors|methods/);
+        expect(document.documentElement.dataset.theme).toBe("dark");
+        expect(accountButton()?.getAttribute("aria-label")).toMatch(/^Unlock/);
+
         // Without the key there is nothing to unlock, so the way in is back.
         accountButton()!.click();
         (await find("[data-logout]")).click();
