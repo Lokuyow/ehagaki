@@ -450,8 +450,5 @@ export interface ChannelContextQueryTarget {
 declare global {
     interface Window {
         nostr?: WindowNostr;
-        nostrZap?: {
-            initTargets: () => void;
-        };
     }
 }

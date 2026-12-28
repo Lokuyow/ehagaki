@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy, onMount, tick } from "svelte";
+    import { onDestroy, onMount } from "svelte";
     import { locale, _ } from "svelte-i18n";
     import { RadioGroup, Switch } from "bits-ui";
     import Button from "./Button.svelte";
@@ -29,8 +29,7 @@
         afterDialogHistoryTraversal,
         traverseDialogHistory,
     } from "../lib/dialogHistoryTraversal";
-    import { nostrZapView } from "nostr-zap-view";
-    import "nostr-zap";
+    import "anyzap";
     import {
         isDialogHistoryHandoffClosing,
         orphanDialogHistoryEntry,
@@ -153,10 +152,12 @@
 
     onMount(() => {
         window.addEventListener("popstate", handleCategoryPopState);
+        document.body.addEventListener("keydown", handleExternalDialogEscape);
     });
 
     onDestroy(() => {
         window.removeEventListener("popstate", handleCategoryPopState);
+        document.body.removeEventListener("keydown", handleExternalDialogEscape);
         cancelPendingCategoryEntry();
         if (categoryHistoryToken !== null && settingsHistoryEnabled()) {
             categoryHistoryToken = null;
@@ -202,7 +203,7 @@
         }
     });
 
-    // showがtrueのたびにリレーリストを再取得、nostr-zap-view初期化
+    // showがtrueのたびにリレーリストを再取得
     $effect(() => {
         if (!show) {
             cancelPendingCategoryEntry();
@@ -216,14 +217,25 @@
         }
     });
 
-    $effect(() => {
-        if (!show || category !== "about") return;
-        (async () => {
-            await tick();
-            nostrZapView();
-            window.nostrZap?.initTargets();
-        })();
-    });
+    function hasOpenExternalDialog(target?: EventTarget | null): boolean {
+        if (target instanceof Element && target.closest("dialog[open]") !== null) {
+            return true;
+        }
+        return Array.from(document.body.children).some(
+            (child) =>
+                child.matches("dialog[open]") ||
+                Boolean(child.shadowRoot?.querySelector("dialog[open]")),
+        );
+    }
+
+    function handleExternalDialogEscape(event: KeyboardEvent): void {
+        if (!show || event.key !== "Escape") return;
+        // Stop before document so bits-ui's EscapeLayer does not call preventDefault()
+        // and block native <dialog> dismissal (e.g. anyzap / keytten modal dialogs).
+        if (hasOpenExternalDialog(event.composedPath()[0] ?? event.target)) {
+            event.stopPropagation();
+        }
+    }
 
     function toggleLanguage() {
         settingsStore.locale = $locale === "ja" ? "en" : "ja";
@@ -315,6 +327,12 @@
 <DialogWrapper
     bind:open={show}
     onOpenChange={(open) => !open && handleClose()}
+    onInteractOutside={(event, target) => {
+        if (hasOpenExternalDialog(target)) event.preventDefault();
+    }}
+    onEscapeKeydown={(event) => {
+        if (hasOpenExternalDialog()) event.preventDefault();
+    }}
     title={$_("settings") || "設定"}
     description={$_("settingsDialog.image_quality_setting")}
     contentClass="settings-dialog"
@@ -1002,29 +1020,16 @@
                     </Button>
                 </div>
             </div>
-            <div class="setting-row">
+            <div class="setting-row settings-about-tip-row">
                 <span class="setting-label">{$_("settingsDialog.about_bitcoin_tip_label")}</span>
-                <div class="setting-control">
-                    <div class="zap-view-btn-group">
-                        <button
-                            class="zap-btn"
-                            data-npub="npub1a3pvwe2p3v7mnjz6hle63r628wl9w567aw7u23fzqs062v5vqcqqu3sgh3"
-                            data-note-id="naddr1qqxnzde4xsunzwpnxymrgwpsqgswcsk8v4qck0deepdtluag3a9rh0jh2d0wh0w9g53qg8a9x2xqvqqrqsqqql8kt67m30"
-                            data-relays="wss://nos.lol,wss://nostr.bitcoiner.social,wss://relay.nostr.wirednet.jp,wss://yabu.me"
-                        >
-                            Support
-                        </button>
-                        <span class="divider"></span>
-                        <button
-                            class="view-btn"
-                            data-title="Thanks for the Support!"
-                            data-nzv-id="naddr1qqxnzde4xsunzwpnxymrgwpsqgswcsk8v4qck0deepdtluag3a9rh0jh2d0wh0w9g53qg8a9x2xqvqqrqsqqql8kt67m30"
-                            data-zap-color-mode="true"
-                            data-relay-urls="wss://nos.lol,wss://nostr.bitcoiner.social,wss://relay.nostr.wirednet.jp,wss://yabu.me"
-                        >
-                            View
-                        </button>
-                    </div>
+                <div class="setting-control settings-about-tip-control">
+                    <any-zap
+                        target="naddr1qqxnzde4xsunzwpnxymrgwpsqgswcsk8v4qck0deepdtluag3a9rh0jh2d0wh0w9g53qg8a9x2xqvqqrqsqqql8kt67m30"
+                        to="npub1a3pvwe2p3v7mnjz6hle63r628wl9w567aw7u23fzqs062v5vqcqqu3sgh3"
+                        show="row"
+                        heading="Thanks for the Support!"
+                        lang={$locale === "ja" ? "ja" : "en"}
+                    ></any-zap>
                 </div>
             </div>
         </div>
@@ -1105,35 +1110,21 @@
             height: 30px;
         }
     }
-    .zap-view-btn-group {
-        display: inline-flex;
-        height: 44px;
-        min-height: 44px;
+    .settings-about-tip-row {
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+    }
 
-        .zap-btn,
-        .view-btn {
-            min-width: 70px;
-            min-height: 44px;
-            height: 44px;
-            background: var(--btn-bg);
-        }
+    .settings-about-tip-control {
+        flex: 1 1 220px;
+        min-width: 0;
+        justify-content: flex-end;
+    }
 
-        .zap-btn {
-            border-radius: var(--radius) 0 0 var(--radius);
-            border-right-color: transparent;
-            padding: 0 10px 0 13px;
-        }
-
-        .divider {
-            width: 1px;
-            background-color: var(--border);
-        }
-
-        .view-btn {
-            border-radius: 0 var(--radius) var(--radius) 0;
-            border-left-color: transparent;
-            padding: 0 14px 0 12px;
-        }
+    .settings-about-tip-control any-zap {
+        max-width: 100%;
+        min-width: 0;
     }
 
     .top-settings {
