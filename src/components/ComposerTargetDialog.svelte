@@ -108,6 +108,10 @@
     import { writeRelaysStore } from "../stores/relayStore.svelte";
     import { calculateContextMenuPosition } from "../lib/utils/appUtils";
     import { sanitizePlainText } from "../lib/utils/domSanitizer";
+    import { tryCopyToClipboard } from "../lib/utils/clipboardUtils";
+    import { canShareUrl, shareUrl } from "../lib/utils/shareUtils";
+    import { resolveAppPageUrl } from "../lib/appAssetUrl";
+    import { buildComposerTargetUrl } from "../lib/urlQueryHandler";
     import { shortenMiddle } from "../lib/utils/textDisplayUtils";
     import { formatShortNpub } from "../lib/utils/nostrUtils";
     import { profileMetadataCache } from "../lib/profileMetadataCache.svelte";
@@ -226,6 +230,15 @@
     let inputValue = $state("");
     let inputElement: HTMLInputElement | null = $state(null);
     let targetPreviewElement: HTMLElement | null = $state(null);
+    const targetUrl = $derived(buildComposerTargetUrl(inputValue));
+    let targetMenuElement: HTMLElement | null = $state(null);
+    let linkMessageKey = $state<
+        | "common.copySuccess"
+        | "postHistory.copyFailed"
+        | "composerTarget.shareFailed"
+        | null
+    >(null);
+    let linkMessageTimeout: ReturnType<typeof setTimeout> | undefined;
     let phase = $state<DialogPhase>("empty");
     let errorReason = $state<ErrorReason | null>(null);
     let target = $state<ComposerResolvedTarget | null>(null);
@@ -623,6 +636,7 @@
 
     function resetState(): void {
         generation += 1;
+        hideLinkMessage();
         clearAsyncWork();
         inputValue = "";
         phase = "empty";
@@ -963,6 +977,30 @@
         inputElement?.focus({ preventScroll: true });
     }
 
+    function hideLinkMessage(): void {
+        clearTimeout(linkMessageTimeout);
+        linkMessageKey = null;
+    }
+
+    function showLinkMessage(key: NonNullable<typeof linkMessageKey>): void {
+        hideLinkMessage();
+        if (!show) return;
+        linkMessageKey = key;
+        linkMessageTimeout = setTimeout(hideLinkMessage, 1800);
+    }
+
+    async function handleCopyTargetUrl(): Promise<void> {
+        if (!targetUrl) return;
+        const copied = await tryCopyToClipboard(targetUrl, "URL", navigator, window);
+        showLinkMessage(copied ? "common.copySuccess" : "postHistory.copyFailed");
+    }
+
+    /** The share sheet reports its own success, so only a failure is shown. */
+    async function handleShareTargetUrl(): Promise<void> {
+        if (!targetUrl) return;
+        if (!(await shareUrl(targetUrl))) showLinkMessage("composerTarget.shareFailed");
+    }
+
     function handleOpenAutoFocus(event: Event): void {
         event.preventDefault();
         inputElement?.focus({ preventScroll: true });
@@ -1117,6 +1155,7 @@
         generation += 1;
         clearAsyncWork();
         hideBroadcastFloatingMessage();
+        hideLinkMessage();
         copyNevent.resetState();
         reactionProfileSyncCoordinator.dispose();
     });
@@ -1248,7 +1287,38 @@
     onEscapeKeydown={handleDialogEscapeKeydown}
 >
     <div class="composer-target-content">
-        <h2>{$_("composerTarget.title")}</h2>
+        <div class="target-heading">
+            <h2>{$_("composerTarget.title")}</h2>
+            <div class="target-heading-menu" bind:this={targetMenuElement}>
+                <PostHistoryActionMenu
+                    triggerAriaLabel={$_("composerTarget.openMenu")}
+                    triggerClassName="post-history-heading-menu-trigger"
+                    align="end"
+                    restoreFocusOnClose={true}
+                >
+                    {#snippet items()}
+                        <DropdownMenu.Item
+                            class="menu-action-button"
+                            disabled={!targetUrl}
+                            onSelect={() => void handleCopyTargetUrl()}
+                        >
+                            <div class="target-link-copy-icon svg-icon" aria-hidden="true"></div>
+                            <span>{$_("composerTarget.copyLink")}</span>
+                        </DropdownMenu.Item>
+                        {#if canShareUrl(targetUrl ?? resolveAppPageUrl())}
+                            <DropdownMenu.Item
+                                class="menu-action-button"
+                                disabled={!targetUrl}
+                                onSelect={() => void handleShareTargetUrl()}
+                            >
+                                <div class="target-link-share-icon svg-icon" aria-hidden="true"></div>
+                                <span>{$_("composerTarget.shareLink")}</span>
+                            </DropdownMenu.Item>
+                        {/if}
+                    {/snippet}
+                </PostHistoryActionMenu>
+            </div>
+        </div>
         <label class="target-input-label" for="composer-target-input">
             {$_("composerTarget.inputLabel")}
         </label>
@@ -1724,6 +1794,14 @@
     <div>{$_("postHistory.copied")}</div>
 </FloatingMessage>
 
+<FloatingMessage
+    show={linkMessageKey !== null}
+    variant="anchor-bottom-right"
+    anchor={targetMenuElement}
+>
+    <div>{linkMessageKey ? $_(linkMessageKey) : ""}</div>
+</FloatingMessage>
+
 <style>
     .profile-loading { margin: 0; color: var(--text-muted); font-size: 0.85rem; }
 
@@ -1775,9 +1853,24 @@
         width: 100%;
     }
 
+    .target-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
     h2 {
+        min-width: 0;
         margin: 0;
         font-size: 1.25rem;
+    }
+
+    /* The button reaches into the dialog's padding, so the title keeps its height. */
+    .target-heading-menu {
+        flex: 0 0 50px;
+        height: 50px;
+        margin-block: -12px;
     }
 
     .target-input-label {
@@ -1854,6 +1947,14 @@
 
     .clear-input-icon {
         mask-image: url("/icons/close_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+    }
+
+    .target-link-copy-icon {
+        mask-image: url("/icons/file_copy_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
+    }
+
+    .target-link-share-icon {
+        mask-image: url("/icons/ios_share_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
     .target-status p,

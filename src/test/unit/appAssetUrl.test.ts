@@ -3,7 +3,7 @@ import {
     configureAppRuntimeEnvironment,
     getAppRuntimeEnvironment,
 } from "../../lib/appRuntimeEnvironment";
-import { resolveAppAssetUrl } from "../../lib/appAssetUrl";
+import { resolveAppAssetUrl, resolveAppPageUrl } from "../../lib/appAssetUrl";
 
 const previousEnvironment = getAppRuntimeEnvironment();
 
@@ -20,5 +20,22 @@ describe("resolveAppAssetUrl", () => {
         expect(resolveAppAssetUrl("ehagaki_icon.svg")).toBe(
             "https://component.example/assets/ehagaki_icon.svg",
         );
+    });
+});
+
+describe("resolveAppPageUrl", () => {
+    it.each(["standalone", "iframe"] as const)("%s opens this deployment of the app", (runtimeKind) => {
+        configureAppRuntimeEnvironment({ runtimeKind, assetBase: new URL("https://app.example/ehagaki/") });
+
+        expect(resolveAppPageUrl()).toBe("https://app.example/ehagaki/");
+    });
+
+    it("web-component opens the public app, not the host page or the delivery base", () => {
+        configureAppRuntimeEnvironment({
+            runtimeKind: "web-component",
+            assetBase: new URL("https://cdn.example/ehagaki/web-component/"),
+        });
+
+        expect(resolveAppPageUrl()).toBe("https://lokuyow.github.io/ehagaki/");
     });
 });

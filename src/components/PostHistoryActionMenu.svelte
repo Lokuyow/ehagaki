@@ -100,6 +100,13 @@
         }
     }
 
+    /** Closing by pressing another control, such as an input, leaves the focus there. */
+    function hasFocusMovedElsewhere(): boolean {
+        const root = triggerElement?.getRootNode();
+        const active = root instanceof Document || root instanceof ShadowRoot ? root.activeElement : null;
+        return !!active && active !== active.ownerDocument.body && !active.closest(".post-history-menu-content");
+    }
+
     function handleDeferredTriggerKeydown(event: KeyboardEvent): void {
         if (event.key !== "ArrowDown") {
             return;
@@ -166,7 +173,7 @@
                 preventScroll={false}
                 onCloseAutoFocus={(event: Event) => {
                     event.preventDefault();
-                    if (restoreFocusOnClose) triggerElement?.focus({ preventScroll: true });
+                    if (restoreFocusOnClose && !hasFocusMovedElsewhere()) triggerElement?.focus({ preventScroll: true });
                 }}
             >
                 <div class="post-history-menu-body">

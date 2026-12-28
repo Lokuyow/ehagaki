@@ -10,9 +10,9 @@
     import { resolveCompactMessageText } from "../lib/utils/headerComponentUtils";
     import { preventKeyboardFocusChange } from "../lib/utils/keyboardFocusUtils";
     import { getAppRuntimeEnvironment } from "../lib/appRuntimeEnvironment";
+    import { OFFICIAL_EHAGAKI_URL } from "../lib/appAssetUrl";
 
     const mascotId = $props.id();
-    const OFFICIAL_EHAGAKI_URL = "https://lokuyow.github.io/ehagaki/";
 
     interface Props {
         onResetPostContent: () => void;

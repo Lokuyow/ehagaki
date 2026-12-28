@@ -9,6 +9,7 @@ import type { ChannelContextQueryTarget, ReplyQuoteQueryResult } from './types';
 import { decodeEventPointerValue } from './eventPointerUtils';
 import { normalizeChannelPictureUrl } from './channelPictureUrlUtils';
 import { parseComposerTargetInput } from './composerTargetUtils';
+import { resolveAppPageUrl } from './appAssetUrl';
 
 /** 「宛先を指定」へ入れて起動する ID のクエリ名（`?target=nevent1...`） */
 export const COMPOSER_TARGET_QUERY_PARAM = 'target';
@@ -247,6 +248,20 @@ export function getComposerTargetInputFromUrlQuery(): string | null {
   return parsed.status === 'supported' || parsed.status === 'profile'
     ? value
     : null;
+}
+
+/**
+ * ID を「宛先を指定」に入れた状態で eHagaki を開くリンクを作る
+ *
+ * リンクで開いたときに受け付けない値（秘密鍵・未対応形式・不正な値）では null を返す。
+ */
+export function buildComposerTargetUrl(input: string): string | null {
+  const { status } = parseComposerTargetInput(input);
+  if (status !== 'supported' && status !== 'profile') return null;
+
+  const url = new URL(resolveAppPageUrl());
+  url.searchParams.set(COMPOSER_TARGET_QUERY_PARAM, input.trim().replace(/^nostr:/i, ''));
+  return url.href;
 }
 
 export function hasComposerTargetQueryParam(): boolean {
