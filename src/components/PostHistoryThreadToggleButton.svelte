@@ -62,28 +62,30 @@
         width: auto;
         min-width: 52px;
         padding: 0 8px;
+        box-sizing: border-box;
         white-space: nowrap;
         height: 28px;
         min-height: 28px;
-        background: inherit;
+        background-color: var(--btn-bg);
+        border: 1px solid var(--btn-border);
         color: var(--btn-post-preview-action);
     }
 
-    :global(.post-history-thread-toggle-button.selected) {
-        --btn-bg: var(--post-history-preview-footer-surface, var(--dialog-bg));
-        color: var(--text-light);
+    :global(button.post-history-thread-toggle-button.selected) {
+        background-color: var(--button-selected-bg);
+        border-color: var(--btn-border);
+        color: var(--text);
     }
 
     @media (hover: hover) and (pointer: fine) {
-        :global(.post-history-thread-toggle-button.selected:hover:not(:disabled)) {
-            background-color: light-dark(
-                color-mix(in srgb, var(--dialog-bg), black 20%),
-                color-mix(in srgb, var(--dialog-bg), white 30%)
-            );
-            color: light-dark(
-                color-mix(in srgb, var(--text), black 20%),
-                color-mix(in srgb, var(--text), white 30%)
-            );
+        :global(button.post-history-thread-toggle-button:hover:not(:disabled)) {
+            background-color: var(--button-hover-bg);
+            color: var(--text);
+        }
+
+        :global(button.post-history-thread-toggle-button.selected:hover:not(:disabled)) {
+            background-color: var(--button-selected-hover-bg);
+            color: var(--text);
         }
     }
 
