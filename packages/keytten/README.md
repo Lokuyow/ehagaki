@@ -58,8 +58,10 @@ A page without a bundler can load `keytten.min.js`, which contains everything. O
 Always name an exact version, since this script handles secret keys. You can also copy the file from the npm package to your own server.
 
 - Attribute names are the [options](#options) below in kebab case, such as `data-app-name`, `data-storage-prefix` and `data-window-nostr`. `getProfile`, `onAccountCreated` and `logger` cannot be given this way.
-- Separate the items of `methods`, `permissions`, `relays` and `profileRelays` with commas or spaces. `data-profile-relays="false"` stops asking relays for [names and pictures](#names-and-pictures). `data-publish-new-account` takes relays, `"true"` (also the attribute alone) or `"false"` ([see below](#publishing-a-new-account)). In these two, each relay starts with `wss://`, or `ws://` on this device; anything else is an error. `windowNostr` and `allowPlainStorage` are on with the attribute alone or `"true"`, and off with `"false"`. Any other value is an error, and keytten does not start. `accountButton` takes the attribute alone, `"true"`, `"false"` or a place, as in `data-account-button="top-left"`.
-- `data-account-button-target="#account"` and `data-account-button-show-name` are the `target` and `showName` of `accountButton`, which put the button [anywhere in the page](#a-button-anywhere). With either of them, `data-account-button` can be left out.
+- Separate the items of `methods`, `permissions`, `relays` and `profileRelays` with commas or spaces. `data-profile-relays="false"` stops asking relays for [names and pictures](#names-and-pictures).
+- `data-publish-new-account` takes relays, `"true"` (also the attribute alone) or `"false"` ([see below](#publishing-a-new-account)). In `profileRelays` and `publishNewAccount`, each relay starts with `wss://`, or `ws://` on this device; anything else is an error.
+- `windowNostr` and `allowPlainStorage` are on with the attribute alone or `"true"`, and off with `"false"`. Any other value is an error, and keytten does not start.
+- `accountButton` takes the attribute alone, `"true"`, `"false"` or a place, as in `data-account-button="top-left"`. `data-account-button-target="#account"` and `data-account-button-show-name` set `target` and `showName` ([a button anywhere](#a-button-anywhere)). With either of them, `data-account-button` can be left out.
 - For one account at a time, write `data-multiple-accounts="false"`. The only other value is `"true"`, which is the same as leaving it out.
 - Without `data-app-name`, the page's title is used.
 - Put the tag before any script that uses `window.keytten` or `window.nostr`, without `async` or `type="module"`.
@@ -72,12 +74,12 @@ Always name an exact version, since this script handles secret keys. You can als
 | `restore()` | Brings back the last login. Later calls give the first result. `{ status: "locked" }` means a saved key waits to be unlocked; `open()` then shows the unlock screen |
 | `open()` | Shows the login or unlock screen and gives the result. Closing it gives `{ ok: false, error: "cancelled" }`. While it is open, further calls give the same promise |
 | `openAccount()` | Shows the account screen: who is logged in, logout, and [other accounts](#several-accounts) to switch to or add. When logged out or locked, it shows the same screen as `open()`. Resolves when the screen closes |
-| `accounts` | The accounts on this device, as `value` and `subscribe`. From 0.3.0 ([below](#several-accounts)) |
-| `switchAccount(pubkey)` | Switches to one of `accounts` and gives a result like that of `open()`. Shows the unlock screen when the key is locked. From 0.3.0 |
-| `removeAccount(pubkey)` | Logs one of `accounts` out and removes its saved key, without asking. From 0.3.0 |
+| `accounts` | The accounts on this device, as `value` and `subscribe` ([several accounts](#several-accounts)) |
+| `switchAccount(pubkey)` | Switches to one of `accounts` and gives a result like that of `open()`. Shows the unlock screen when the key is locked |
+| `removeAccount(pubkey)` | Logs one of `accounts` out and removes its saved key, without asking |
 | `close()` | Closes the dialog and gives up a login in progress |
 | `getPublicKey()`, `signEvent(event)` | Wait for the last login to come back, then answer. They reject with `not_logged_in` when nobody is logged in. For a [view-only login](#view-only-logins-npub), `signEvent` rejects with `read_only` |
-| `nip44.encrypt(pubkey, text)`, `nip44.decrypt(pubkey, payload)` | Encrypt and decrypt with NIP-44 ([below](#encryption)) |
+| `nip44.encrypt(pubkey, text)`, `nip44.decrypt(pubkey, payload)` | Encrypt and decrypt with NIP-44 ([encryption](#encryption)) |
 | `logout()` | Logs the current account out and removes its key saved on this device. No other account takes its place |
 | `destroy()` | Closes the dialog and stops using the page. The saved login stays |
 | `session`, `core` | The current session, and the session layer of `keytten-core` |
@@ -86,7 +88,7 @@ Your page draws its own login state and the buttons that call `open()` and `open
 
 ### Several accounts
 
-From 0.3.0, every account the user logs in with stays on the device until its logout. The account screen switches between them, adds one and logs them out one by one, and the login dialog lists them while logged out. Your page has nothing to prepare.
+Every account the user logs in with stays on the device until its logout. The account screen switches between them, adds one and logs them out one by one, and the login dialog lists them while logged out. Your page has nothing to prepare.
 
 To show a list of your own:
 
@@ -107,15 +109,15 @@ if (!result.ok && result.error === "identity_mismatch") {
 - An account whose key is not saved (`kept: false`) is logged out by a switch. The account screen says so first.
 - Each tab has its own current account, so a switch in another tab changes nothing here. An account that another tab logs out, or signs in to by another method, is logged out here.
 - A login saved by 0.2.0 or earlier is in the list from the start.
-- `multipleAccounts: false` is one account at a time, as before. If you change to it later, the keys of the other accounts stay on the device and no screen shows them. Remove them with `removeAccount()` first.
+- `multipleAccounts: false` allows one account at a time. If you change to it later, the keys of the other accounts stay on the device and no screen shows them. Remove them with `removeAccount()` first.
 
 ### New accounts
 
-From 0.3.0, the login dialog has "Create a new account" below the methods, when `methods` includes `"nsec"`. It makes a secret key, has the user keep a copy, and then asks how to save it and logs in.
+When `methods` includes `"nsec"`, the login dialog shows "Create a new account" below the methods. It makes a secret key, has the user keep a copy, and then asks how to save it and logs in.
 
 - The key is hidden until the user asks to see it, and can be copied. A copied key may stay in the clipboard history.
 - The key is saved nowhere until the user has chosen how and logs in. Closing the dialog before that asks first, because the key is lost; `close()`, `switchAccount()` and `destroy()` do not ask.
-- From 0.4.0, it then asks for a name, which may be left empty, and publishes the name and a list of relays only when the user presses "Publish" ([below](#publishing-a-new-account)).
+- After login, it asks for a name (optional) and publishes the name and a list of relays only when the user presses "Publish" ([see below](#publishing-a-new-account)).
 
 #### Publishing a new account
 
@@ -126,7 +128,7 @@ Nothing says yet what a new account is called, or on which relays to look for it
 - The account gets four relays at random from these, for a Japanese browser two of each kind. One that cannot be reached, or refuses the events, is left out of the list and another takes its place.
   - World: `nos.lol`, `relay.damus.io`, `relay.primal.net`, `nostr.mom`, `offchain.pub`
   - Japan: `yabu.me`, `relay.nostr.wirednet.jp`, `x.kojira.io`
-- The name and the list go to those relays and to the `profileRelays`, which collect profiles. With `profileRelays: false`, they go to the account's own relays only. This is so with `getProfile` too.
+- The name and the list go to those relays and to `profileRelays`. With `profileRelays: false`, they go to the account's own relays only. This is so with `getProfile` too.
 - When no relay takes them, the dialog says so and the user can try again. Closing the dialog while they are sent does not stop it; a logout does.
 
 `publishNewAccount` changes this:
@@ -139,7 +141,7 @@ Nothing says yet what a new account is called, or on which relays to look for it
 
 In a `<script>` tag, write `data-publish-new-account="false"` or `data-publish-new-account="wss://relay.example.com"`.
 
-With `onAccountCreated` it is off unless you turn it on, so that a site that already publishes there, as 0.3.0 suggested, does not do so twice or replace what was published. To use both, also pass `publishNewAccount: true`, and publish neither the name nor the relays in `onAccountCreated`.
+With `onAccountCreated` it is off unless you turn it on, so that a site that already publishes there does not do so twice or replace what was published. To use both, also pass `publishNewAccount: true`, and publish neither the name nor the relays in `onAccountCreated`.
 
 To ask for the name in your page and publish it yourself:
 
@@ -161,7 +163,7 @@ const keytten = createKeytten({
 
 ### View-only logins (npub)
 
-From 0.4.0. The user logs in with a public key (npub) alone and looks at the site as that account. Nothing can be signed or encrypted. It is not offered by default; add `"npub"` to `methods` to use it.
+The user logs in with a public key (npub) alone and views the site as that account. Nothing can be signed or encrypted. It is not offered by default; add `"npub"` to `methods` to use it.
 
 ```ts
 const keytten = createKeytten({
@@ -184,7 +186,7 @@ keytten.session.subscribe(({ isAuthenticated, type }) => {
 
 ### Encryption
 
-From 0.2.0. `nip44` encrypts and decrypts (NIP-44) with the key of the account that is logged in. `pubkey` is the other side's public key as 64 lowercase hex characters, not an npub. For what only the user should read, pass the account's own key.
+`nip44` encrypts and decrypts (NIP-44) with the key of the account that is logged in. `pubkey` is the other side's public key as 64 lowercase hex characters, not an npub. For what only the user should read, pass the account's own key.
 
 ```ts
 const payload = await keytten.nip44.encrypt(otherPubkey, "hello");
@@ -205,14 +207,14 @@ const text = await keytten.nip44.decrypt(otherPubkey, payload);
 
 With `accountButton: true`, a round button appears at the bottom right while someone is logged in or their key is locked. It opens the same screen as `openAccount()`, so people can log out and switch accounts on a site that has no such controls.
 
-- The place is `"bottom-right"`, `"bottom-left"`, `"top-right"` or `"top-left"`. The CSS variable `--keytten-button-offset` (default `16px`) sets the distance from the edges, and `--keytten-button-offset-x` and `--keytten-button-offset-y` set one direction only (from 0.4.0). They need a unit: write `0px`, not `0`, or the position is ignored.
+- The place is `"bottom-right"`, `"bottom-left"`, `"top-right"` or `"top-left"`. The CSS variable `--keytten-button-offset` (default `16px`) sets the distance from the edges, and `--keytten-button-offset-x` and `--keytten-button-offset-y` set one direction only. They need a unit: write `0px`, not `0`, or the position is ignored.
 - The last login comes back without a call to `restore()`.
 - It is not shown while logged out. Your page calls `open()`, or code calls [`window.nostr`](#as-windownostr), to start a login.
 - Showing the button loads the dialog's code early (about 18 KB with gzip). If that fails, it is tried up to three more times. Some browsers do not retry a failed `import` until the page reloads.
 
 ### A button anywhere
 
-From 0.4.0, `target` puts the button inside an element of your page, such as an empty one in the header.
+`target` puts the button inside an element of your page, such as an empty one in the header.
 
 ```html
 <header>My Client <span id="account"></span></header>
@@ -238,11 +240,11 @@ With a `<script>` tag, add `data-account-button-target="#account" data-account-b
 }
 ```
 
-For the corner button, set them on `:root`. There, from 0.5.1, `--keytten-button-radius` also shapes the account pictures in the dialog; on `#account` it changes only the button. About 44px is easier to press on a phone.
+For the corner button, set them on `:root`. On `:root`, `--keytten-button-radius` also shapes the account pictures in the dialog; on `#account`, it changes only the button. About 44px is easier to press on a phone.
 
 ### Names and pictures
 
-The account screen and the button show the name and picture of the profile (the button has the name only as its accessible name, unless `showName` is on). A gray shape stands in while they are looked up, and a short npub when there are none. On the account screen the npub can be read all along. From 0.4.0 this needs no setup: keytten reads them from these public relays, which collect profiles. Up to 0.3.1 there are only those that you give with `getProfile`, below.
+The account screen and the button show the name and picture of the profile (the button has the name only as its accessible name, unless `showName` is on). A gray shape stands in while they are looked up, and a short npub when there are none. On the account screen the npub can be read all along. By default, keytten reads them from these public relays:
 
 `wss://directory.yabu.me/`, `wss://purplepag.es/`, `wss://indexer.coracle.social/`, `wss://user.kindpag.es/`, `wss://profiles.nostr1.com/`
 
@@ -262,7 +264,7 @@ createKeytten({
 - Signatures are checked, and the newest profile is used. Pictures must be `https:`. The host of a picture sees the user's IP address too, when it loads.
 - This is separate from `relays`, which are for remote signers.
 
-If your site already has the profiles, pass `getProfile`. keytten then uses only that and asks no relay. A [new account](#publishing-a-new-account) that the user publishes still goes to the `profileRelays`; `profileRelays: false` stops that too.
+If your site already has the profiles, pass `getProfile`. keytten then uses only that and asks no relay. A [new account](#publishing-a-new-account) that the user publishes still goes to `profileRelays`; `profileRelays: false` stops that too.
 
 ```ts
 createKeytten({
@@ -280,41 +282,41 @@ It is called for each account shown, each time a screen opens, and when the butt
 
 | Name | Default | Meaning |
 | --- | --- | --- |
-| `appName` | (required) | The name shown by a remote signer and in the passkey manager |
-| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | The methods to offer, in order: browser extension, Nosskey, remote signer, secret key. [View-only](#view-only-logins-npub) `"npub"` is offered only when you name it (from 0.4.0) |
-| `multipleAccounts` | `true` | `false` is one account at a time. From 0.3.0 ([see above](#several-accounts)) |
-| `permissions` | none | What to ask a remote signer for in advance, such as `["sign_event:1", "nip44_encrypt"]`. Reading the public key is always asked for. The signer app asks the user about anything else as it comes |
-| `relays` | a few public relays | The relays to meet a remote signer on (`wss://`, or `ws://` on the same device, such as `ws://localhost`, for development) |
-| `storagePrefix` | `"keytten:"` | What the names of saved data start with. Give each client its own when several share an origin. **Changing it later loses the saved logins** |
+| `appName` | (required) | Name shown by a remote signer and in the passkey manager |
+| `methods` | `["nip07", "nosskey", "nip46", "nsec"]` | Methods to offer, in order: browser extension, Nosskey, remote signer, secret key. [View-only](#view-only-logins-npub) `"npub"` is offered only when listed |
+| `multipleAccounts` | `true` | `false` allows one account at a time ([several accounts](#several-accounts)) |
+| `permissions` | none | Permissions to ask a remote signer for in advance, such as `["sign_event:1", "nip44_encrypt"]`. Public key read is always requested |
+| `relays` | a few public relays | Relays for remote signers (`wss://`, or `ws://` on the same device for development) |
+| `storagePrefix` | `"keytten:"` | Prefix for saved data keys. Use a distinct prefix per client on the same origin. **Changing it later loses saved logins** |
 | `windowNostr` | `false` | Also answers at `window.nostr` ([see below](#as-windownostr)) |
 | `locale` | the browser's language | `"ja"` or `"en"` |
-| `theme` | `"auto"` | `"light"`, `"dark"`, or `"auto"` to follow the system |
-| `colors` | keytten's own | The background and accent color. From 0.5.0 ([see below](#appearance)) |
-| `allowPlainStorage` | `false` | Also offers to save an nsec without encryption |
-| `accountButton` | `false` | Shows a button that opens the account screen: `true` or a place for [a corner](#a-button-in-the-corner), or `{ target }` for [anywhere in the page](#a-button-anywhere) |
-| `profileRelays` | [five public relays](#names-and-pictures) | The relays to ask for the name and picture of the account that is logged in, or `false` for none. From 0.4.0 |
-| `getProfile` | none | A function that gives the name and picture to show, used instead of `profileRelays` ([see above](#names-and-pictures)) |
-| `publishNewAccount` | `true`, or `false` with `onAccountCreated` | Asks the user whether to publish the name and relays of an account made in the dialog, and does so. A list gives the relays. From 0.4.0 ([see above](#publishing-a-new-account)) |
-| `onAccountCreated` | none | Called once with the public key when the login of an account made in the dialog is done and the dialog is closed. From 0.3.0 ([see above](#new-accounts)) |
+| `theme` | `"auto"` | `"light"`, `"dark"`, or `"auto"` |
+| `colors` | keytten's own | Background and accent colors ([appearance](#appearance)) |
+| `allowPlainStorage` | `false` | Also offers saving an nsec without encryption |
+| `accountButton` | `false` | `true` or a place for [a corner](#a-button-in-the-corner), or `{ target }` for [anywhere](#a-button-anywhere) |
+| `profileRelays` | [five public relays](#names-and-pictures) | Relays to query for the logged-in account's name and picture, or `false` |
+| `getProfile` | none | Function returning a profile name and picture, replacing `profileRelays` queries ([names and pictures](#names-and-pictures)) |
+| `publishNewAccount` | `true`, or `false` with `onAccountCreated` | Prompts to publish name and relays for new accounts. Accepts a relay list ([publishing a new account](#publishing-a-new-account)) |
+| `onAccountCreated` | none | Called once with the public key after a new account is created and the dialog closes ([new accounts](#new-accounts)) |
 | `logger` | `console` | Where logs go |
 
 ## Secret keys
 
 - The user chooses how a key is saved. The first choice is a passkey where passkeys work, and a password (NIP-49) otherwise.
 - Without that passkey or password, the saved key cannot be recovered.
-- From 0.3.0, a key is saved for each account. Logging in to the same account another way removes its saved key, so the dialog asks first (a login started through `core` does not ask). With `multipleAccounts: false`, and up to 0.2.0, logging in with another account removes the key too; the list of methods says so first.
+- A key is saved per account. Logging in to the same account another way removes its saved key, so the dialog asks first (a login started through `core` does not ask). With `multipleAccounts: false`, logging in with another account removes the key too; the list of methods says so first.
 - The list of accounts holds only their methods and public keys. The names and pictures found on relays are saved beside it. Other scripts of the same origin can read from it which public keys are logged in.
-- From 0.5.0, the account screen can change how the key is saved, or its password. As for an export, the user first gives the current password or uses the passkey. A key that is not saved can be saved by entering the nsec again. After a failure, a cancel or a closed page, what was saved before stays. Your site sees `kept` change in `accounts`, and no change of `session`.
+- The account screen can change how the key is saved, or its password. As for an export, the user first gives the current password or uses the passkey. A key that is not saved can be saved by entering the nsec again. After a failure, a cancel or a closed page, what was saved before stays. Your site sees `kept` change in `accounts`, and no change of `session`.
 - Logging out removes the account's saved key too. The account and unlock screens ask before they remove it; `logout()` does not.
-- From 0.4.0, the account screen can export the key, encrypted with a password (ncryptsec, NIP-49) or as the nsec itself. The user first gives the current password or uses the passkey, as the key is saved. A key saved without encryption is exported without a check. One that is not saved cannot be exported, and has no button for it. What is exported stays hidden until the user presses the show button. Your site's code cannot start an export and is not told about one.
-- From 0.4.0, the user can also log in with an ncryptsec and its password. The first choice is to save it as it is, and saving it without encryption is not offered. One that takes too much computing to open (a scrypt `LOG_N` above 18) is refused.
+- The account screen can export the key, encrypted with a password (ncryptsec, NIP-49) or as the nsec itself. The user first gives the current password or uses the passkey, as the key is saved. A key saved without encryption is exported without a check. One that is not saved cannot be exported, and has no button for it. What is exported stays hidden until the user presses the show button. Your site's code cannot start an export and is not told about one.
+- The user can also log in with an ncryptsec and its password. The first choice is to save it as it is, and saving it without encryption is not offered. One that takes too much computing to open (a scrypt `LOG_N` above 18) is refused.
 - During an nsec login the key is in the page's memory. It is not protected from other scripts in the same page.
 
 ## Remote signers and Nosskey
 
 - A remote signer connects with a QR code, or with a link that opens a signer app on the same device. A `bunker://` URL works too. The secret of the connection is saved encrypted, with a key that stays in this browser. Where that is not possible, as on a plain `http` site or when the browser's storage for it (IndexedDB) does not work, it is saved unencrypted.
 - A phone cuts the page's connections while the signer app on it is open. keytten connects again when the page is back, and picks up the approval if a relay kept it. If none did, the user approves once more: the same link still works for a login, and a signature fails within two minutes of the return, so that your page can ask again.
-- When the signer app wants an approval on a web page (`auth_url`), as signers that run on the web do, keytten shows that page's domain and a button to open it, from 0.4.0. It never opens the page by itself. Once the user approves there, the login, signature or encryption goes on. It fails after 5 minutes, or when the user gives up. Only `https:` pages are offered. Up to 0.3.1 the page cannot be opened, and the request fails.
+- When the signer app wants an approval on a web page (`auth_url`), as signers that run on the web do, keytten shows that page's domain and a button to open it. It never opens the page by itself. Once the user approves there, the login, signature or encryption goes on. It fails after 5 minutes, or when the user gives up. Only `https:` pages are offered.
 - This is not offered while a saved login is checked in the background after a reload. If that check needs an approval, signatures fail, and the user has to log in again.
 - Logging a remote signer's account out removes the saved connection and then tells the signer app. That may not arrive, so the app can still list the connection.
 - Chrome (147 and later) may ask whether the page can access other apps and services on this device. It asks when the signer app, or a `bunker://` URL, names a relay that runs on the device itself, such as `ws://127.0.0.1:4869`, and keytten connects to it. keytten does not look for other apps. If the user allows it, that relay is used too. If the user blocks it, logging in and signing still work over the signer's other relays. If the signer names only relays on the device, blocking makes the login fail, and so can an answer that takes more than about five seconds; after allowing it, the user can log in again.
@@ -347,7 +349,7 @@ const pubkey = await window.nostr.getPublicKey(); // Shows the dialog when logge
 
 ## Appearance
 
-From 0.5.0, give a background and an accent color (buttons and links), and the other colors are worked out: texts, lines and the text on buttons can be read on these two.
+Give a background and an accent color (buttons and links), and the other colors are worked out so that texts, lines and the text on buttons can be read on these two.
 
 ```ts
 createKeytten({
@@ -406,7 +408,7 @@ If your site also lists `keytten-core` as a direct dependency, npm stops when th
 - Whether the keyboard covers the fields on iPhone.
 - Autofill from password managers other than Bitwarden. Some do not support fields inside a Shadow DOM.
 
-Browser extensions, signer apps, Nosskey and keys protected by a passkey were tried by hand on a PC, Android and iPhone in December 2026, and so was encryption with an extension, a signer app and Nosskey ([what was tried](../../docs/PACKAGE_RELEASE.md), in Japanese). The automated tests use stand-ins for extensions, signer apps and nosskey.app.
+Browser extensions, signer apps, Nosskey and keys protected by a passkey were tried by hand on a PC, Android and iPhone in December 2026, and so was encryption with an extension, a signer app and Nosskey ([what was tried](../../docs/PACKAGE_RELEASE.md#実機で確認した記録), in Japanese). The automated tests use stand-ins for extensions, signer apps and nosskey.app.
 
 The build targets Chrome and Edge 107, Firefox 104 and Safari 16, or newer.
 
