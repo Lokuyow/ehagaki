@@ -6,6 +6,14 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 **Before you upgrade** lists what may need a change in your site.
 
+## 0.5.1 (2026-12-28)
+
+The account pictures in the dialog can have the same shape as the account button. Logins saved by 0.5.0 and earlier carry over.
+
+### Changed
+
+- `--keytten-button-radius` on `:root` now also shapes the account pictures on the account screen, which were always round. A site that already sets it there gets the same shape in the dialog. Without it they stay round, and set on the button's own element it changes only the button.
+
 ## 0.5.0 (2026-12-28)
 
 New features and bug fixes. Logins saved by 0.4.0 and earlier carry over.

@@ -43,7 +43,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 バンドラーを使わないページでは、npm のパッケージに入っている `keytten.min.js` を読み込みます。オプションは `data-*` 属性で渡し、できたものは `window.keytten` に入ります。前回のログインは自動で戻します。
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/keytten@0.5.0/keytten.min.js"
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.5.1/keytten.min.js"
   data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();
@@ -232,7 +232,7 @@ createKeytten({
 }
 ```
 
-隅のボタンの変数は、`#account` の代わりに `:root` に書きます。指で押しやすいように、スマートフォンでは 44px くらいを勧めます。
+隅のボタンの変数は、`#account` の代わりに `:root` に書きます。0.5.1 からは、`:root` に書いた `--keytten-button-radius` が、ダイアログの中のアカウントの画像にも効きます（`#account` に書くと、ボタンだけに効きます）。指で押しやすいように、スマートフォンでは 44px くらいを勧めます。
 
 ### 名前と画像を出す
 

@@ -48,7 +48,7 @@ Create it once per page, in the browser. It cannot be created while rendering on
 A page without a bundler can load `keytten.min.js`, which contains everything. Options go in `data-*` attributes, and the result is `window.keytten`. The last login comes back by itself.
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/keytten@0.5.0/keytten.min.js"
+<script src="https://cdn.jsdelivr.net/npm/keytten@0.5.1/keytten.min.js"
   data-app-name="My Client" data-methods="nip07,nip46"></script>
 <script>
   loginButton.onclick = () => window.keytten.open();
@@ -238,7 +238,7 @@ With a `<script>` tag, add `data-account-button-target="#account" data-account-b
 }
 ```
 
-For the corner button, set them on `:root`. About 44px is easier to press on a phone.
+For the corner button, set them on `:root`. There, from 0.5.1, `--keytten-button-radius` also shapes the account pictures in the dialog; on `#account` it changes only the button. About 44px is easier to press on a phone.
 
 ### Names and pictures
 
