@@ -6,6 +6,7 @@
     import type { RxNostr } from "rx-nostr";
     import { Dialog, DropdownMenu } from "bits-ui";
     import Button from "./Button.svelte";
+    import FloatingCollapseButton from "./FloatingCollapseButton.svelte";
     import ConfirmDialog from "./ConfirmDialog.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
     import FloatingMessage from "./FloatingMessage.svelte";
@@ -430,6 +431,7 @@
             ...Object.values(relatedPreviewCollapse.entries),
         ],
         getContainer: () => targetPreviewElement,
+        getScrollContainer: () => targetPreviewElement?.closest<HTMLElement>(".dialog-content") ?? null,
     });
     setRelatedPreviewCollapseContext({
         ...previewCollapse,
@@ -1735,6 +1737,9 @@
         {/if}
 
     </div>
+    {#if previewCollapse.floatingCollapseEventId}
+        <FloatingCollapseButton sticky onCollapse={previewCollapse.collapseFloatingPost} />
+    {/if}
 
     {#snippet footer()}
         <PostRepostFeedback result={repostResult} saveFailure={repostSaveFailure} pending={repostPending} onRetrySave={onRetryRepostSave} />

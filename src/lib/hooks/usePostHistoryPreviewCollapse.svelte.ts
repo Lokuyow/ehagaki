@@ -247,7 +247,7 @@ export function usePostHistoryPreviewCollapse<
             const viewportRect = scrollContainer.getBoundingClientRect();
             const targetEl =
                 el.closest<HTMLElement>(
-                    ".post-history-related-card, .post-history-item, .notification-entry",
+                    ".post-history-related-card, .post-history-item, .notification-entry, .target-preview",
                 ) ?? el;
             const targetRect = targetEl.getBoundingClientRect();
             if (targetRect.top < viewportRect.top) {

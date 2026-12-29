@@ -12,6 +12,7 @@
     import { useNotificationPostInteractions } from '../lib/hooks/useNotificationPostInteractions.svelte';
     import PostRepostFeedback from './PostRepostFeedback.svelte';
     import Button from './Button.svelte';
+    import FloatingCollapseButton from './FloatingCollapseButton.svelte';
     import EmptyStamp from './EmptyStamp.svelte';
     import { resolveAppAssetUrl } from '../lib/appAssetUrl';
     import NotificationPost from './NotificationPost.svelte';
@@ -150,7 +151,7 @@
     }
     // One collapse measurement and one emoji state for the whole list, as in post history.
     const previewCollapse = usePostHistoryPreviewCollapse<{ eventId: string; content: string }>({ getShow: () => show && !invalidated,
-        getPosts: () => Object.values(interactions.previews), getContainer: () => listElement });
+        getPosts: () => Object.values(interactions.previews), getContainer: () => listElement, getScrollContainer: () => scrollRoot });
     // A string key, so a card mounting with already known emoji does not restart the loads.
     const emojiUrlKey = $derived([...new Set([
         ...rendering.cards.flatMap(({ group }) => reactionEmojiUrls(group)),
@@ -581,6 +582,9 @@
             {/if}
         {/if}
     </div>
+    {#if previewCollapse.floatingCollapseEventId}
+        <FloatingCollapseButton sticky onCollapse={previewCollapse.collapseFloatingPost} />
+    {/if}
 
 {#if mediaIndex >= 0}
     <ImageFullscreen show={true} mediaList={media} currentIndex={mediaIndex} onNavigate={(index) => mediaIndex = index} onClose={() => mediaIndex = -1} />

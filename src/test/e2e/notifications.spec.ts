@@ -785,6 +785,37 @@ test('collapses and independently expands long kind 1 and NIP-23 notification po
     await page.screenshot({ path: info.outputPath('notification-long-posts-360.png') });
 });
 
+for (const width of [360, 1000]) test(`floating collapse button folds a long notification post from the middle at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 400 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1');
+    await expect(page.locator('.notification-btn')).toBeVisible();
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addLongPosts());
+    await page.locator('.notification-btn').click();
+    const dialog = page.getByRole('dialog');
+    const scroller = dialog.locator('.dialog-content');
+    const entry = dialog.locator('.notification-entry').filter({ hasText: 'LONG-ARTICLE-START' });
+    const text = entry.locator('.post-history-preview-text');
+    const floating = dialog.locator('.post-history-floating-collapse-button');
+    const expand = entry.getByRole('button', { name: 'もっと見る' });
+    await openingSettled(dialog);
+    await expect(expand).toBeVisible();
+    await expect(floating).toHaveCount(0);
+    await expand.click();
+    await text.evaluate(node => {
+        const root = node.closest('.dialog-content')!;
+        root.scrollTop += node.getBoundingClientRect().top - root.getBoundingClientRect().top + 60;
+    });
+    await expect(floating).toBeInViewport({ ratio: 1 });
+    const view = (await scroller.boundingBox())!;
+    const button = (await floating.boundingBox())!;
+    expect(Math.abs(view.y + view.height - 12 - (button.y + button.height))).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: info.outputPath(`notification-floating-${width}.png`) });
+
+    await floating.click();
+    await expect(floating).toHaveCount(0);
+    await expect(expand).toBeInViewport();
+});
+
 test('long notification posts remain usable in a 280px embedded host', async ({ page }) => {
     await page.setViewportSize({ width: 800, height: 850 });
     await page.goto('post-history-dialog-playwright.html?notifications-host=1');

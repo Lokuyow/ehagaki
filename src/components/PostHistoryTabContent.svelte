@@ -8,6 +8,7 @@
     import { usePostEventOperations } from '../lib/hooks/usePostEventOperations.svelte';
     import PostEventMenu from './PostEventMenu.svelte';
     import Button from "./Button.svelte";
+    import FloatingCollapseButton from "./FloatingCollapseButton.svelte";
     import EmptyStamp from "./EmptyStamp.svelte";
     import ConfirmDialog from "./ConfirmDialog.svelte";
     import FloatingMessage from "./FloatingMessage.svelte";
@@ -3344,21 +3345,7 @@
     {#if previewCollapse.floatingCollapseEventId || canUseReturnToLatest}
         <div class="post-history-latest-row">
             {#if previewCollapse.floatingCollapseEventId}
-                <Button
-                    type="button"
-                    variant="default"
-                    shape="rounded"
-                    className="post-history-floating-collapse-button"
-                    contentLayout="icon"
-                    ariaLabel={$_("postHistory.collapse")}
-                    title={$_("postHistory.collapse")}
-                    onClick={() => previewCollapse.collapseFloatingPost()}
-                >
-                    <div
-                        class="collapse-content-icon svg-icon"
-                        aria-hidden="true"
-                    ></div>
-                </Button>
+                <FloatingCollapseButton onCollapse={previewCollapse.collapseFloatingPost} />
             {/if}
             {#if canUseReturnToLatest}
                 <Button
@@ -3809,17 +3796,13 @@
         padding: 0;
         z-index: 3;
 
-        :global(.post-history-latest-button),
-        :global(.post-history-floating-collapse-button) {
+        :global(.post-history-latest-button) {
             width: 50px;
             height: 50px;
             min-width: 50px;
             min-height: 50px;
             padding: 0;
             backdrop-filter: blur(1px);
-        }
-
-        :global(.post-history-latest-button) {
             background-color: color-mix(in srgb, var(--theme) 15%, transparent);
 
             :global(.vertical-align-top-icon) {
@@ -3827,19 +3810,6 @@
                 width: 26px;
                 height: 26px;
                 opacity: 0.6;
-            }
-        }
-
-        :global(.post-history-floating-collapse-button) {
-            --btn-bg: color-mix(in srgb, var(--text) 12%, transparent);
-            --button-hover-bg: color-mix(in srgb, var(--text) 20%, transparent);
-            background-color: var(--btn-bg);
-
-            :global(.collapse-content-icon) {
-                mask-image: url("/icons/collapse_content_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
-                width: 26px;
-                height: 26px;
-                opacity: 0.72;
             }
         }
     }

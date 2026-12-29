@@ -154,6 +154,34 @@ test.describe("composer target dialog fixture", () => {
         await expect(page.getByRole('dialog', { name: '宛先を指定' })).toBeVisible();
     });
 
+    for (const width of [360, 1000]) {
+        test(`floating collapse button folds a long expanded target from the middle at ${width}px`, async ({ page }, info) => {
+            await page.setViewportSize({ width, height: 500 });
+            const harness = await gotoHarness(page);
+            await openDialog(page);
+            await page.getByLabel("イベントID").fill(harness.inputs.oversizedPost);
+            const dialog = page.getByRole("dialog");
+            const scroller = dialog.locator(".dialog-content");
+            const preview = dialog.locator(".target-preview");
+            const floating = dialog.locator(".post-history-floating-collapse-button");
+            const expand = preview.getByRole("button", { name: "もっと見る", exact: true });
+            await expect(expand).toBeVisible();
+            await expect(floating).toHaveCount(0);
+            await expand.click();
+            await expect(floating).toBeVisible();
+            await scroller.evaluate((node) => { node.scrollTop = 600; });
+            await expect(floating).toBeInViewport({ ratio: 1 });
+            const view = (await scroller.boundingBox())!;
+            const button = (await floating.boundingBox())!;
+            expect(Math.abs(view.y + view.height - 12 - (button.y + button.height))).toBeLessThanOrEqual(1);
+            await page.screenshot({ path: info.outputPath(`target-floating-${width}.png`) });
+
+            await floating.click();
+            await expect(floating).toHaveCount(0);
+            await expect(expand).toBeInViewport();
+        });
+    }
+
     for (const key of ["wrappingRepost", "wrappingReaction"] as const) {
         test(`related text offers the expand button once a narrower dialog wraps it past five lines: ${key}`, async ({ page }) => {
             await page.setViewportSize({ width: 1000, height: 800 });
@@ -952,7 +980,7 @@ test.describe("composer target dialog fixture", () => {
         );
         expect(overflow).toBeLessThanOrEqual(1);
         await expandButton.click();
-        const collapseButton = page.getByRole("button", { name: "折りたたむ" });
+        const collapseButton = page.locator(".target-preview").getByRole("button", { name: "折りたたむ" });
         await expect(collapseButton).toHaveAttribute("aria-expanded", "true");
         await assertToggleRemainsBetweenTextAndMedia();
     });
@@ -1179,7 +1207,7 @@ test.describe("composer target dialog fixture", () => {
             )
             .toBe(harness.oversizedPostContentLength);
 
-        await page.getByRole("button", { name: "折りたたむ" }).click();
+        await page.locator(".target-preview").getByRole("button", { name: "折りたたむ" }).click();
         await expect
             .poll(() =>
                 previewContent.evaluate(
@@ -1212,7 +1240,7 @@ test.describe("composer target dialog fixture", () => {
         await expandButton.focus();
         await expandButton.press("Enter");
 
-        const collapseButton = page.getByRole("button", { name: "折りたたむ" });
+        const collapseButton = page.locator(".target-preview").getByRole("button", { name: "折りたたむ" });
         await expect(collapseButton).toBeFocused();
         await expect(collapseButton).toHaveAttribute(
             "data-focus-regression-node",
