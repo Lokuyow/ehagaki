@@ -78,6 +78,14 @@ export class NotificationRepository {
         const keys = await this.db.notifications.where('[ownerPubkeyHex+unread]').equals([owner, 1]).primaryKeys();
         return keys.map(id => id.slice(owner.length + 1));
     }
+    /** Notifications older than this were fetched as history, not received since the list was last opened. */
+    async oldestReadAt(owner: string): Promise<number | null> {
+        // Without this, an inbox never opened would be scanned to its end on every read.
+        if (!await this.db.notifications.where('[ownerPubkeyHex+unread]').equals([owner, 0]).first()) return null;
+        const record = await this.db.notifications.where('[ownerPubkeyHex+createdAt+eventId]')
+            .between([owner, -Infinity, ''], [owner, Infinity, '\uffff']).filter(row => !row.unread).first();
+        return record?.createdAt ?? null;
+    }
     async markRead(owner: string, eventIds: string[], isActive = () => true) {
         await this.db.transaction('rw', this.db.notifications, async () => {
             if (!isActive()) return;

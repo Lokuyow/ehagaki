@@ -1024,7 +1024,7 @@ test('arriving notifications keep the reading position while the panel is still 
     expect(Math.abs(await offset() - before)).toBeLessThanOrEqual(1);
 });
 
-test('new reactions retain a visible grouped card even when its newest notification ID changes', async ({ page }) => {
+test('new reactions get their own card without moving the grouped one being read', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 650 });
     await page.goto('post-history-dialog-playwright.html?notifications=1');
     await page.locator('.notification-btn').waitFor({ state: 'attached' });
@@ -1034,20 +1034,75 @@ test('new reactions retain a visible grouped card even when its newest notificat
     const dialog = page.getByRole('dialog');
     await expect(dialog.locator('.notification-entry')).toHaveCount(10);
     await expect(dialog.getByText('Older notification 29', { exact: true })).toHaveCount(0);
-    const card = dialog.locator('.notification-entry:has(.notification-reaction)');
+    const reactions = dialog.locator('.notification-entry:has(.notification-reaction)');
     // A target arriving above the card changes its height, which is not what this covers.
     await expect(dialog.locator('.notification-target-placeholder')).toHaveCount(0);
+    const card = dialog.locator(`.notification-entry[data-notification-id="${await reactions.getAttribute('data-notification-id')}"]`);
     await card.scrollIntoViewIfNeeded();
     await card.evaluate(node => { const root = node.closest('.dialog-content')!; root.scrollTop += node.getBoundingClientRect().top - root.getBoundingClientRect().top + 4; });
     const top = (await card.boundingBox())!.y;
-    const oldKey = await card.getAttribute('data-notification-id');
     await card.evaluate(node => { node.dataset.retained = 'yes'; });
     await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addLive(1, true));
-    await expect(card).not.toHaveAttribute('data-notification-id', oldKey!);
+    await expect(reactions).toHaveCount(2);
     await expect(card).toHaveAttribute('data-retained', 'yes');
     // Scroll offsets may be rounded to physical pixels in WebKit.
     await expect.poll(async () => Math.abs((await card.boundingBox())!.y - top)).toBeLessThanOrEqual(1);
+    // The next one joins the new card, so the post is not repeated.
+    await reactions.first().evaluate(node => { node.dataset.retained = 'new'; });
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addLive(1, true));
+    await expect(reactions.first().locator('.notification-row')).toHaveCount(2);
+    await expect(reactions).toHaveCount(2);
+    await expect(reactions.first()).toHaveAttribute('data-retained', 'new');
+    await expect.poll(async () => Math.abs((await card.boundingBox())!.y - top)).toBeLessThanOrEqual(1);
     await expect.poll(() => page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').unread())).toBe(false);
+});
+
+for (const width of [360, 280]) test(`notifications new since the last opening show one by one with their time and are grouped at the next opening at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1&container=1');
+    const button = page.locator('.notification-btn'), dialog = page.getByRole('dialog');
+    const interactions = dialog.locator('.notification-entry:has(:is(.notification-reaction, .notification-actor, .notification-zaps))');
+    const read = () => expect.poll(() => page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').unread())).toBe(false);
+    await button.click();
+    // Everything saved before the first opening is one group without times.
+    await expect(interactions).toHaveCount(1);
+    await expect(interactions.locator('time')).toHaveCount(0);
+    await read();
+    await button.click();
+    await expect(dialog).toHaveCount(0);
+    await page.evaluate(async () => {
+        const api = Reflect.get(window, '__NOTIFICATIONS__');
+        await api.addRepost(); await api.addReaction(); await api.addZaps(true);
+    });
+    await button.click();
+    await expect(interactions).toHaveCount(2);
+    const rows = interactions.first().locator('.notification-row');
+    await expect(rows).toHaveCount(4);
+    await expect(rows.locator('time')).toHaveCount(4);
+    await expect(rows.locator('time').first()).toHaveText(/\d/);
+    const stamps = await rows.locator('time').evaluateAll(nodes => nodes.map(node => node.getAttribute('datetime')!));
+    expect(stamps).toEqual([...stamps].sort().reverse());
+    await expect(interactions.last().locator('time')).toHaveCount(0);
+    await expect(interactions.first().getByText('Original notification target', { exact: true })).toHaveCount(1);
+    // Marking them read does not regroup them while the list stays open.
+    await read();
+    await expect(rows).toHaveCount(4);
+    const right = (await interactions.first().boundingBox())!;
+    for (const row of await rows.all()) {
+        const time = (await row.locator('time').boundingBox())!, chip = (await row.locator('.post-preview-reaction-chip').first().boundingBox())!;
+        expect(time.x + time.width).toBeCloseTo(right.x + right.width, 0);
+        expect(chip.x + chip.width).toBeLessThanOrEqual(time.x);
+        expect(Math.abs(time.y - chip.y)).toBeLessThanOrEqual(1);
+    }
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await openingSettled(dialog);
+    await page.screenshot({ path: info.outputPath(`new-notifications-${width}.png`) });
+    await button.click();
+    await expect(dialog).toHaveCount(0);
+    await button.click();
+    await expect(interactions).toHaveCount(1);
+    await expect(interactions.locator('time')).toHaveCount(0);
+    await expect(interactions.locator('.notification-reposter')).toHaveCount(2);
 });
 
 for (const kind of [6, 7]) for (const multiple of [false, true]) test(`actor selection opens target input for kind ${kind}, multiple=${multiple}`, async ({ page }, info) => {

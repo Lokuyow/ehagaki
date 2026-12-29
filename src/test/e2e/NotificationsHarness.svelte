@@ -69,7 +69,9 @@
         return rows;
     };
     const authorKey = generateSecretKey();
-    const now = Math.floor(Date.now() / 1000), relay = 'wss://fixture.example/';
+    // Fixtures are saved history: well before the first opening, so that it groups them.
+    // Only live events are stamped with the current time.
+    const now = Math.floor(Date.now() / 1000) - 600, relay = 'wss://fixture.example/';
     const config = { [relay]: { read: true, write: false } };
     // Persist public signed fixture events only, so reloads and a second tab
     // exercise the same account without storing any fixture signing keys.
@@ -206,14 +208,14 @@
             notificationRequests: () => requests.flat().filter(filter => filter.kinds?.includes(16) && filter.until != null),
             saturateNextNotificationFetch: () => {
                 notificationPage = Array.from({ length: 100 }, (_, index) => finalizeEvent({ kind: 1,
-                    content: `Saturated notification ${index}`, tags: [['p', owner]], created_at: now - index }, authorKey));
+                    content: `Saturated notification ${index}`, tags: [['p', owner]], created_at: Math.floor(Date.now() / 1000) - index }, authorKey));
                 return notificationPage.at(-1)!.created_at;
             },
             liveSubscriptions: () => liveReceivers.size,
             addLive: async (count = 1, reaction = false) => {
                 const events = Array.from({ length: count }, () => finalizeEvent({ kind: reaction ? 7 : 1,
                     content: reaction ? '+' : `Live notification ${++liveSequence}`,
-                    tags: reaction ? [['p', owner], ['e', original.id, relay]] : [['p', owner]], created_at: now + 100 + ++liveSequence }, authorKey));
+                    tags: reaction ? [['p', owner], ['e', original.id, relay]] : [['p', owner]], created_at: Math.floor(Date.now() / 1000) + ++liveSequence }, authorKey));
                 // Wait for real inbound persistence, not an arbitrary UI delay. The
                 // browser assertion separately waits for the dialog's DB observer.
                 const committed = new Promise<void>((resolve, reject) => {

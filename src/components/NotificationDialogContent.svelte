@@ -31,8 +31,10 @@
     import { notificationType } from '../lib/notification';
     import { postHistoryReplyParentTargetDiscoveryAdapter } from '../lib/postHistoryRelatedTargetDiscoveryAdapter';
     import { buildThreadGraphNode } from '../lib/postHistoryThreadGraphUtils';
-    import { groupNotifications, notificationGroupSourceIds, notificationTargetReference, reuseNotificationRecords, shareNotificationGroups, type NotificationGroup } from '../lib/notificationGrouping';
+    import { groupNotifications, notificationCardParts, notificationGroupSourceIds, notificationGroupSources, notificationTargetReference, reuseNotificationRecords, shareNotificationGroups, type NotificationGroup } from '../lib/notificationGrouping';
     import { NOTIFICATION_PAGE_SIZE, notificationInboxPreview } from '../lib/notificationInboxPreview';
+    import type { NotificationArrivals } from '../lib/notificationArrivals.svelte';
+    import { formatPostedAtCompact } from '../lib/postHistoryDialogUtils';
     import { syncNotifications } from '../lib/notificationSyncService';
     import { createPostHistoryProfileSyncCoordinator } from '../lib/postHistoryProfileSync';
     import { createPostHistoryRelatedTargetResolver, type RelatedTargetDescriptor } from '../lib/postHistoryRelatedTargetResolver.svelte';
@@ -51,10 +53,12 @@
     import { isDisplayableZapReceipt, zapSignerDirectory } from '../lib/zap/zapSignerDirectory.svelte';
 
     interface Props extends NotificationDialogProps {
+        /** Which notifications are new since the list was last opened. */
+        arrivals: NotificationArrivals;
         presentationReady?: boolean;
         onInitialReady?: () => void;
     }
-    let { show = $bindable(false), pubkeyHex, rxNostr, relayConfig,
+    let { show = $bindable(false), arrivals, pubkeyHex, rxNostr, relayConfig,
         readOnly = false, onClose, onReplyPost, onReactionPost, onZapPost, onOpenTarget, reconcileDirectReplyCandidates, onQuotePost, onRepostPost, repostPending, repostSaveFailure, onRetryRepostSave, presentationReady = false, onInitialReady }: Props = $props();
     let listElement = $state<HTMLElement | null>(null);
     const replyTargetPrefix = $props.id();
@@ -62,6 +66,7 @@
     const viewport = useNotificationViewport(() => listElement, () => show && visible && !invalidated);
     // The first page is already in memory, so opening does not wait for IndexedDB.
     const preview = untrack(() => show ? notificationInboxPreview.get(pubkeyHex) : null);
+    if (preview) untrack(() => { arrivals.start(preview.ownerPubkeyHex, preview.oldestReadAt); arrivals.add(preview.unreadIds); });
     let records = $state.raw<NotificationRecord[]>(preview?.records.slice(0, NOTIFICATION_PAGE_SIZE) ?? []);
     let limit = $state(NOTIFICATION_PAGE_SIZE), localMore = $state((preview?.records.length ?? 0) > NOTIFICATION_PAGE_SIZE), exhausted = $state(false);
     let appliedLimit = $state(preview ? NOTIFICATION_PAGE_SIZE : 0);
@@ -87,18 +92,18 @@
     }
     const reactionInput = (items: NotificationRecord[]) => items.map(({ event }) => ({ eventId: event.id, authorPubkey: event.pubkey,
         kind: event.kind, content: event.content, tags: event.tags, createdAt: event.created_at }));
-    const reactionModelByGroup = new WeakMap<NotificationGroup, PostHistoryReactionReadModel>();
+    const reactionModels = new WeakMap<NotificationGroup | NotificationRecord, PostHistoryReactionReadModel>();
     /** Unchanged data keeps the previous model, so the reaction details are left alone. */
-    function reactionModel(group: NotificationGroup) {
-        const model = shareStructure(reactionModelByGroup.get(group), buildPostHistoryReactionReadModel(reactionInput(group.reactions), profiles));
-        reactionModelByGroup.set(group, model);
+    function reactionModel(owner: NotificationGroup | NotificationRecord, reactions: NotificationRecord[]) {
+        const model = shareStructure(reactionModels.get(owner), buildPostHistoryReactionReadModel(reactionInput(reactions), profiles));
+        reactionModels.set(owner, model);
         return model;
     }
     const reactionEmojiUrlsByGroup = new WeakMap<NotificationGroup, string[]>();
     function reactionEmojiUrls(group: NotificationGroup) {
         let urls = reactionEmojiUrlsByGroup.get(group);
         if (!urls) {
-            urls = buildPostHistoryReactionReadModel(reactionInput(group.reactions)).groups.flatMap(item => item.emojiUrl ? [item.emojiUrl] : []);
+            urls = buildPostHistoryReactionReadModel(reactionInput(notificationGroupSources(group))).groups.flatMap(item => item.emojiUrl ? [item.emojiUrl] : []);
             reactionEmojiUrlsByGroup.set(group, urls);
         }
         return urls;
@@ -121,7 +126,7 @@
     });
     let previousGroups: NotificationGroup[] = [];
     const notificationGroups = $derived.by(() => previousGroups = shareNotificationGroups(previousGroups,
-        groupNotifications(displayedRecords, id => resolver.getTargetSnapshot(id)?.event ?? null)));
+        groupNotifications(displayedRecords, id => resolver.getTargetSnapshot(id)?.event ?? null, arrivals.isNew)));
     /** Profile zaps name no event, so they have no target post. */
     function hasTarget(record: NotificationRecord): boolean {
         return !!notificationTargetReference(record);
@@ -242,8 +247,10 @@
         if (!show || !owner || invalidated) return;
         let active = true, readVersion = 0;
         const ownsPage = () => active && show && !invalidated && pubkeyHex === owner && limit === pageSize;
-        const receive = (value: NotificationRecord[]) => {
+        const receive = ({ value, oldestReadAt }: { value: NotificationRecord[]; oldestReadAt: number | null }) => {
             if (!ownsPage()) return;
+            arrivals.start(owner, oldestReadAt);
+            arrivals.add(value.flatMap(record => record.unread ? [record.eventId] : []));
             const version = ++readVersion;
             const owned = () => ownsPage() && version === readVersion;
             const page = value.slice(0, pageSize);
@@ -268,15 +275,18 @@
             } else apply();
         };
         const subscription = liveQuery(async () => {
-            const value = await notificationRepository.list(owner, pageSize + 1);
+            // Read before anything is marked, and only once per opening.
+            const [value, oldestReadAt] = await Promise.all([notificationRepository.list(owner, pageSize + 1),
+                arrivals.isStarted(owner) ? null : notificationRepository.oldestReadAt(owner)]);
+            const result = { value, oldestReadAt };
             // liveQuery drops a result when a write lands during the read, so steady background
             // writes would keep a page from ever showing. Show it now; the requery updates it.
             // The timer leaves Dexie's observation zone before touching component state.
             const pending = () => !readApplied || appliedLimit !== pageSize;
             if (untrack(pending)) setTimeout(() => {
-                if (ownsPage() && pending()) receive(value);
+                if (ownsPage() && pending()) receive(result);
             });
-            return value;
+            return result;
         }).subscribe({
             next: receive,
             error: () => {
@@ -297,6 +307,8 @@
         const subscription = liveQuery(() => notificationRepository.unreadEventIds(owner)).subscribe({
             next: ids => {
                 if (!ids.length || !owned()) return;
+                // The list may be read only after these are marked.
+                arrivals.add(ids);
                 void tick().then(() => notificationRepository.markRead(owner, ids, owned))
                     .catch(() => { if (owned()) failed = true; });
             },
@@ -340,7 +352,7 @@
     function groupDescriptor(group: NotificationGroup): RelatedTargetDescriptor | null {
         if (groupDescriptorByGroup.has(group)) return groupDescriptorByGroup.get(group)!;
         const value = descriptor(group.record);
-        const result = value ? { ...value, relayHints: [...new Set([...group.reactions, ...group.reposts, ...group.zaps].flatMap(record => descriptor(record)?.relayHints ?? []))] } : null;
+        const result = value ? { ...value, relayHints: [...new Set(notificationGroupSources(group).flatMap(record => descriptor(record)?.relayHints ?? []))] } : null;
         groupDescriptorByGroup.set(group, result);
         return result;
     }
@@ -445,6 +457,50 @@
         getNested={(eventId) => quotes.getNestedQuotePreviews(eventId)} sensitiveBody={sensitiveBody}
         onRetry={(eventId) => quotes.retryQuotePreview(eventId)} onImageOpen={openImage} />
 {/snippet}
+{#snippet repostChips(reposts: NotificationRecord[])}
+    <div class="notification-actor">
+        <svelte:element this={reposts.length === 1 ? 'button' : 'div'}
+            type={reposts.length === 1 ? 'button' : undefined} role={reposts.length === 1 ? 'button' : undefined}
+            data-notification-event={reposts.length === 1 ? reposts[0].eventId : undefined}
+            class="notification-repost-chip post-preview-reaction-chip"
+            onclick={reposts.length === 1 ? () => openNotificationTarget(reposts[0].eventId) : undefined}>
+            <span class="notification-kind-icon notification-repost-icon svg-icon" role="img" aria-label={$_('notifications.repost')}></span>
+            {#if reposts.length > 1}
+                <span class="post-preview-reaction-count">{reposts.length}</span>
+            {/if}
+            <div class="post-preview-reaction-actors">
+                {#each reposts as repost (repost.eventId)}
+                    {@const reposter = profiles.get(repost.event.pubkey)}
+                    {@const label = reposter?.displayName || reposter?.name || shortenMiddle(repost.event.pubkey, 12, 4)}
+                    <svelte:element this={reposts.length > 1 ? 'button' : 'span'}
+                        type={reposts.length > 1 ? 'button' : undefined} role={reposts.length > 1 ? 'button' : undefined}
+                        data-notification-event={repost.eventId} class="notification-reposter post-preview-reaction-actor" title={label} aria-label={label}
+                        onclick={reposts.length > 1 ? () => openNotificationTarget(repost.eventId) : undefined}>
+                        <ProfileAvatar pubkeyHex={repost.event.pubkey} displayName={reposter?.displayName}
+                            src={reposter?.picture} alt={label} rootClassName="notification-avatar"
+                            imageClassName="notification-avatar-image" fallbackDelayMs={0} />
+                    </svelte:element>
+                {/each}
+            </div>
+            {#if reposts.length === 1}
+                {@const repost = reposts[0]}
+                {@const reposter = profiles.get(repost.event.pubkey)}
+                <span class="notification-repost-name" title={reposter?.displayName || reposter?.name}>{reposter?.displayName || reposter?.name || shortenMiddle(repost.event.pubkey, 12, 4)}</span>
+            {/if}
+        </svelte:element>
+    </div>
+{/snippet}
+{#snippet zapChips(zaps: NotificationRecord[])}
+    <div class="notification-zaps" data-notification-zap-count={zaps.length}>
+        <NotificationZapChips {zaps} {profiles} onSelect={openNotificationTarget} />
+    </div>
+{/snippet}
+{#snippet reactionChips(owner: NotificationGroup | NotificationRecord, reactions: NotificationRecord[])}
+    <div class="notification-reaction">
+        <PostHistoryReactionDetails readModel={reactionModel(owner, reactions)} onSelectActor={openNotificationTarget} showSingleActorName={reactions.length === 1}
+            emojiLoadStateByUrl={emoji.emojiLoadStateByUrl} emojiImageMetaByUrl={emoji.emojiImageMetaByUrl} />
+    </div>
+{/snippet}
     <PostRepostFeedback result={null} saveFailure={repostSaveFailure} pending={repostPending} onRetrySave={onRetryRepostSave} />
     <div class="notification-list" bind:this={listElement} aria-busy={busy || !loaded}>
         {#if loaded && !busy && !readingLocalPage && !failed && !localReadFailed && !records.length}
@@ -459,50 +515,19 @@
             {@const type = recordType(record)}
             <article class="notification-entry" data-notification-id={group.id} data-notification-target={group.targetId} data-notification-events={sourceIdsJson(group)}>
                 {#if type === 'reaction' || type === 'repost' || type === 'zap'}
-                    {#if group.reposts.length}
-                        <div class="notification-actor">
-                            <svelte:element this={group.reposts.length === 1 ? 'button' : 'div'}
-                                type={group.reposts.length === 1 ? 'button' : undefined} role={group.reposts.length === 1 ? 'button' : undefined}
-                                data-notification-event={group.reposts.length === 1 ? group.reposts[0].eventId : undefined}
-                                class="notification-repost-chip post-preview-reaction-chip"
-                                onclick={group.reposts.length === 1 ? () => openNotificationTarget(group.reposts[0].eventId) : undefined}>
-                                <span class="notification-kind-icon notification-repost-icon svg-icon" role="img" aria-label={$_('notifications.repost')}></span>
-                                {#if group.reposts.length > 1}
-                                    <span class="post-preview-reaction-count">{group.reposts.length}</span>
-                                {/if}
-                                <div class="post-preview-reaction-actors">
-                                    {#each group.reposts as repost (repost.eventId)}
-                                        {@const reposter = profiles.get(repost.event.pubkey)}
-                                        {@const label = reposter?.displayName || reposter?.name || shortenMiddle(repost.event.pubkey, 12, 4)}
-                                        <svelte:element this={group.reposts.length > 1 ? 'button' : 'span'}
-                                            type={group.reposts.length > 1 ? 'button' : undefined} role={group.reposts.length > 1 ? 'button' : undefined}
-                                            data-notification-event={repost.eventId} class="notification-reposter post-preview-reaction-actor" title={label} aria-label={label}
-                                            onclick={group.reposts.length > 1 ? () => openNotificationTarget(repost.eventId) : undefined}>
-                                            <ProfileAvatar pubkeyHex={repost.event.pubkey} displayName={reposter?.displayName}
-                                                src={reposter?.picture} alt={label} rootClassName="notification-avatar"
-                                                imageClassName="notification-avatar-image" fallbackDelayMs={0} />
-                                        </svelte:element>
-                                    {/each}
-                                </div>
-                                {#if group.reposts.length === 1}
-                                    {@const repost = group.reposts[0]}
-                                    {@const reposter = profiles.get(repost.event.pubkey)}
-                                    <span class="notification-repost-name" title={reposter?.displayName || reposter?.name}>{reposter?.displayName || reposter?.name || shortenMiddle(repost.event.pubkey, 12, 4)}</span>
-                                {/if}
-                            </svelte:element>
+                    {@const parts = notificationCardParts(group)}
+                    {#each parts.recent as item (item.eventId)}
+                        {@const itemType = recordType(item)}
+                        <div class="notification-row">
+                            {#if itemType === 'repost'}{@render repostChips([item])}
+                            {:else if itemType === 'zap'}{@render zapChips([item])}
+                            {:else}{@render reactionChips(item, [item])}{/if}
+                            <time class="notification-time" datetime={new Date(item.createdAt * 1000).toISOString()}>{formatPostedAtCompact(item.createdAt * 1000)}</time>
                         </div>
-                    {/if}
-                    {#if group.zaps.length}
-                        <div class="notification-zaps" data-notification-zap-count={group.zaps.length}>
-                            <NotificationZapChips zaps={group.zaps} {profiles} onSelect={openNotificationTarget} />
-                        </div>
-                    {/if}
-                    {#if group.reactions.length}
-                        <div class="notification-reaction">
-                            <PostHistoryReactionDetails readModel={reactionModel(group)} onSelectActor={openNotificationTarget} showSingleActorName={group.reactions.length === 1}
-                                emojiLoadStateByUrl={emoji.emojiLoadStateByUrl} emojiImageMetaByUrl={emoji.emojiImageMetaByUrl} />
-                        </div>
-                    {/if}
+                    {/each}
+                    {#if parts.reposts.length}{@render repostChips(parts.reposts)}{/if}
+                    {#if parts.zaps.length}{@render zapChips(parts.zaps)}{/if}
+                    {#if parts.reactions.length}{@render reactionChips(group, parts.reactions)}{/if}
                     {@const target = groupDescriptor(group)}
                     {@const snapshot = targetSnapshot(record)}
                     {@const profileTarget = parseProfileInteractionTarget(record.event)}
@@ -631,5 +656,8 @@
     }
     .notification-kind-icon { --icon-size: 22px; --svg: currentColor; --icon-hover-color: var(--svg); --icon-selected-hover-color: var(--svg); width: 22px; height: 22px; flex: 0 0 22px; }
     .notification-repost-icon { --svg: var(--accent-color); mask-image: url('/icons/repost.svg'); }
+    .notification-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; min-width: 0; }
+    /* Level with the chip's first line, also when a zap comment makes the chip taller. */
+    .notification-time { line-height: 34px; white-space: nowrap; font-size: 0.875rem; color: var(--text-muted); }
     .notification-zaps { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 </style>
