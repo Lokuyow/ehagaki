@@ -152,6 +152,7 @@
     :global(.post-preview-reaction-count) {
         font-size: 1rem;
         line-height: 1;
+        white-space: nowrap;
         color: var(--text-muted);
     }
 
