@@ -1116,7 +1116,11 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                         );
                         this.handleCandidatePacket(eventsById, packet, relayUrl);
                     },
-                    complete: () => safeResolve("complete"),
+                    // rx-nostr's SubscribeProxy completes backward requests on EOSE/CLOSED
+                    // before forwarding that frame to createAllMessageObservable(). Defer
+                    // resolution by a microtask so messageSubscription records it first,
+                    // matching createRelayQueryCompletion in src/lib/relay/operation.ts.
+                    complete: () => queueMicrotask(() => safeResolve("complete")),
                     error: (error: unknown) => {
                         this.console.error("post_history_visible_child_interaction_repair_fetch_error", error);
                         safeResolve("error");

@@ -20,6 +20,8 @@ type Relay = {
     refusesOlderPages?: boolean;
     /** Sends this many requests CLOSED before it answers. */
     closesFirst?: number;
+    /** Sends EOSE in a later task so event verification settles first, like a real socket. */
+    deferEose?: boolean;
 };
 
 const TARGET = "a".repeat(64);
@@ -36,6 +38,7 @@ class RelaySocket {
     readyState = 0;
     private listeners = new Map<string, Set<(event?: unknown) => void>>();
     private readonly relayUrl: string;
+    private readonly timers = new Set<ReturnType<typeof setTimeout>>();
     constructor(url: string) {
         this.relayUrl = new URL(url).href;
         queueMicrotask(() => { this.readyState = 1; this.dispatch("open"); });
@@ -67,10 +70,23 @@ class RelaySocket {
                     ? events.slice(0, index).filter(({ kind }) => kind === event.kind).length
                     : index) < Math.min(filter.limit, relay.cap ?? Infinity))
                 .forEach((event) => this.receive(["EVENT", subId, event]));
-            this.receive(["EOSE", subId]);
+            if (relay.deferEose) {
+                const timer = setTimeout(() => {
+                    this.timers.delete(timer);
+                    if (this.readyState === 1) this.receive(["EOSE", subId]);
+                }, 0);
+                this.timers.add(timer);
+            } else {
+                this.receive(["EOSE", subId]);
+            }
         });
     }
-    close() { this.readyState = 3; this.dispatch("close", { type: "close", code: 1000, reason: "" }); }
+    close() {
+        this.timers.forEach((timer) => clearTimeout(timer));
+        this.timers.clear();
+        this.readyState = 3;
+        this.dispatch("close", { type: "close", code: 1000, reason: "" });
+    }
     private receive(message: unknown[]) { this.dispatch("message", { type: "message", data: JSON.stringify(message) }); }
     private dispatch(type: string, event?: unknown) { this.listeners.get(type)?.forEach((callback) => callback(event)); }
 }
@@ -320,5 +336,28 @@ describe("related reactions cut at a relay's result limit", () => {
         expect(requests).toHaveLength(3);
         expect(harness.saved.size).toBe(250);
         expect(harness.completedKeys.size).toBe(0);
+    });
+
+    it("counts every reaction when EOSE arrives after event verification settles", async () => {
+        relays.set(RELAY_A, { events: createReactions(1327), deferEose: true });
+        const harness = createHarness();
+
+        await expect(harness.start().promise).resolves.toMatchObject({ status: "success" });
+
+        expect(harness.saved.size).toBe(1327);
+        // 1 first page + 5 older pages (249 new each -> 1245 + 82) + 1 final 1-event page.
+        expect(requests).toHaveLength(7);
+        expect(harness.completedKeys).toEqual(new Set([buildPostHistoryOlderReactionsKey(TARGET, RELAY_A)]));
+    });
+
+    it("records EOSE for an exact-limit post when EOSE arrives after event verification settles", async () => {
+        relays.set(RELAY_A, { events: createReactions(250), deferEose: true });
+        const harness = createHarness();
+
+        await expect(harness.start().promise).resolves.toMatchObject({ status: "success" });
+
+        expect(harness.saved.size).toBe(250);
+        expect(requests).toHaveLength(2);
+        expect(harness.completedKeys).toEqual(new Set([buildPostHistoryOlderReactionsKey(TARGET, RELAY_A)]));
     });
 });
