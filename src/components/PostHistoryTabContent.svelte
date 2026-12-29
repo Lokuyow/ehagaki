@@ -2912,6 +2912,7 @@
 
     <div
         class={`post-history-container${supportsAutoLoadOlder && !history.isSearchMode && history.state.listingMode === "contiguous" ? " post-history-auto-load-enabled" : ""}`}
+        class:post-history-latest-reserved={canUseReturnToLatest}
         bind:this={historyContainer}
         onscroll={historyViewport.handleHistoryScroll}
         aria-busy={isHistoryListLoading || isAutoLoadingOlder || isAutoLoadingSearchOlder ? "true" : "false"}
@@ -3344,9 +3345,6 @@
 
     {#if previewCollapse.floatingCollapseEventId || canUseReturnToLatest}
         <div class="post-history-latest-row">
-            {#if previewCollapse.floatingCollapseEventId}
-                <FloatingCollapseButton onCollapse={previewCollapse.collapseFloatingPost} />
-            {/if}
             {#if canUseReturnToLatest}
                 <Button
                     type="button"
@@ -3362,6 +3360,11 @@
                         aria-hidden="true"
                     ></div>
                 </Button>
+            {/if}
+            {#if previewCollapse.floatingCollapseEventId}
+                <div class:post-history-collapse-beside={canUseReturnToLatest}>
+                    <FloatingCollapseButton onCollapse={previewCollapse.collapseFloatingPost} />
+                </div>
             {/if}
         </div>
     {/if}
@@ -3786,15 +3789,18 @@
 
     .post-history-latest-row {
         position: absolute;
-        inset: auto 16px 12px auto;
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 8px;
+        inset: auto auto 12px 50%;
+        translate: -50% 0;
         width: auto;
         margin: 0;
         padding: 0;
         z-index: 3;
+
+        /* Out of the flow, so return-to-latest stays centered while this shows. */
+        .post-history-collapse-beside {
+            position: absolute;
+            inset: 0 auto auto calc(100% + 8px);
+        }
 
         :global(.post-history-latest-button) {
             width: 50px;
@@ -3803,13 +3809,17 @@
             min-height: 50px;
             padding: 0;
             backdrop-filter: blur(1px);
-            background-color: color-mix(in srgb, var(--theme) 15%, transparent);
+            background-color: color-mix(
+                in srgb,
+                color-mix(in srgb, var(--theme) 22%, var(--dialog-bg)) 75%,
+                transparent
+            );
 
             :global(.vertical-align-top-icon) {
                 mask-image: url("/icons/vertical_align_top_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
                 width: 26px;
                 height: 26px;
-                opacity: 0.6;
+                opacity: 0.8;
             }
         }
     }
@@ -3819,6 +3829,11 @@
         min-height: 0;
         width: 100%;
         overflow-y: auto;
+    }
+
+    /* The 50px return-to-latest button and its 12px offset, plus a gap: the last controls scroll clear of it. */
+    .post-history-container.post-history-latest-reserved:not(:has(.post-history-search-bottom-spacer)) {
+        padding-bottom: 70px;
     }
 
     .post-history-container.post-history-auto-load-enabled {

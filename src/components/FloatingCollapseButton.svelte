@@ -39,7 +39,8 @@
 
     .sticky :global(button.post-history-floating-collapse-button) {
         position: absolute;
-        inset: auto 0 0 auto;
+        inset: auto auto 0 50%;
+        translate: -50% 0;
     }
 
     .floating-collapse :global(button.post-history-floating-collapse-button) {
@@ -48,8 +49,8 @@
         min-width: 50px;
         min-height: 50px;
         padding: 0;
-        --btn-bg: color-mix(in srgb, var(--text) 12%, transparent);
-        --button-hover-bg: color-mix(in srgb, var(--text) 20%, transparent);
+        --btn-bg: color-mix(in srgb, color-mix(in srgb, var(--text) 14%, var(--dialog-bg)) 75%, transparent);
+        --button-hover-bg: color-mix(in srgb, color-mix(in srgb, var(--text) 22%, var(--dialog-bg)) 85%, transparent);
         background-color: var(--btn-bg);
         backdrop-filter: blur(1px);
     }
@@ -58,6 +59,6 @@
         mask-image: url("/icons/collapse_content_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
         width: 26px;
         height: 26px;
-        opacity: 0.72;
+        opacity: 0.8;
     }
 </style>

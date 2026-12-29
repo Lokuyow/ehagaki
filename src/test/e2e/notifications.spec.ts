@@ -808,6 +808,7 @@ for (const width of [360, 1000]) test(`floating collapse button folds a long not
     await expect(floating).toBeInViewport({ ratio: 1 });
     const view = (await scroller.boundingBox())!;
     const button = (await floating.boundingBox())!;
+    expect(Math.abs(view.x + view.width / 2 - (button.x + button.width / 2))).toBeLessThanOrEqual(10);
     expect(Math.abs(view.y + view.height - 12 - (button.y + button.height))).toBeLessThanOrEqual(1);
     await page.screenshot({ path: info.outputPath(`notification-floating-${width}.png`) });
 
