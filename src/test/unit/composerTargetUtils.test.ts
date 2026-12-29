@@ -53,6 +53,7 @@ describe("composerTargetUtils", () => {
                     "wss://relay.two/",
                     "wss://relay.three/",
                 ],
+                overflowRelayHints: ["wss://relay.four/"],
                 authorHint: author,
                 kindHint: 42,
             },

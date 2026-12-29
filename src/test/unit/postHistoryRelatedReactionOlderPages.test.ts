@@ -16,11 +16,16 @@ type Relay = {
     ignoresUntil?: boolean;
     /** Sends CLOSED instead of an answer to requests for older pages. */
     refusesOlderPages?: boolean;
+    /** Sends this many requests CLOSED before it answers. */
+    closesFirst?: number;
 };
 
 const TARGET = "a".repeat(64);
 const RELAY_A = "wss://a.example/";
 const RELAY_B = "wss://b.example/";
+const RELAY_C = "wss://c.example/";
+const RELAY_D = "wss://d.example/";
+const AUTHOR = "b".repeat(64);
 const relays = new Map<string, Relay>();
 const requests: Array<{ relayUrl: string; filter: Filter }> = [];
 const runtimes = new Set<RxNostr>();
@@ -48,7 +53,8 @@ class RelaySocket {
         onRequest?.(requests.length);
         queueMicrotask(() => {
             const relay = relays.get(this.relayUrl) ?? { events: [] };
-            if (relay.refusesOlderPages && filter.until !== undefined) {
+            if ((relay.refusesOlderPages && filter.until !== undefined) || (relay.closesFirst ?? 0) > 0) {
+                if (relay.closesFirst) relay.closesFirst -= 1;
                 this.receive(["CLOSED", subId, "rate-limited: fixture"]);
                 return;
             }
@@ -80,7 +86,8 @@ function createReactions(count: number, createdAt: (index: number) => number = (
     });
 }
 
-function createHarness(options: { olderPages?: boolean; hints?: string[]; getKnownRelayMaxLimit?: (url: string) => number | undefined } = {}) {
+function createHarness(options: { olderPages?: boolean; hints?: string[]; overflowHints?: string[];
+    lookUpReactionRelays?: (rxNostr: RxNostr, authors: string[]) => Promise<string[]>; getKnownRelayMaxLimit?: (url: string) => number | undefined } = {}) {
     const rxNostr = createRxNostr({
         verifier: async () => true, skipFetchNip11: true, retry: { strategy: "off" }, websocketCtor: RelaySocket as never,
     });
@@ -97,11 +104,15 @@ function createHarness(options: { olderPages?: boolean; hints?: string[]; getKno
     const service = new PostHistoryVisibleRangeChildInteractionRepairService({
         childInteractionsRepository: { upsertChildInteractions } as never,
         getKnownRelayMaxLimit: options.getKnownRelayMaxLimit ?? (() => undefined),
+        lookUpReactionRelays: options.lookUpReactionRelays ?? (async () => []),
+        // Only the pause before a retry is shortened.
+        setTimeoutFn: (fn, ms) => setTimeout(fn, ms === 500 ? 0 : ms),
     });
     const completedKeys = new Set<string>();
     const onSaved = vi.fn();
     const start = () => service.repairRelatedCardReactions(rxNostr, {
-        targets: [{ eventId: TARGET, relayHints: options.hints ?? [] }],
+        targets: [{ eventId: TARGET, targetAuthorPubkey: AUTHOR, relayHints: options.hints ?? [],
+            overflowRelayHints: options.overflowHints }],
         relayConfig: { [RELAY_A]: { read: true, write: true } },
         ...(options.olderPages === false ? {} : { olderPages: { completedKeys, onSaved } }),
     });
@@ -119,17 +130,19 @@ afterEach(() => {
 describe("related reactions cut at a relay's result limit", () => {
     it("sends an ordinary post the same single request with and without older pages", async () => {
         relays.set(RELAY_A, { events: createReactions(249) });
+        const lookUpReactionRelays = vi.fn(async () => [RELAY_D]);
         const plain = createHarness({ olderPages: false });
         await expect(plain.start().promise).resolves.toMatchObject({ status: "success" });
         const plainRequests = requests.splice(0);
 
-        const paged = createHarness();
+        const paged = createHarness({ overflowHints: [RELAY_C], lookUpReactionRelays });
         await expect(paged.start().promise).resolves.toMatchObject({ status: "success" });
 
         expect(plainRequests).toEqual([{ relayUrl: RELAY_A, filter: { kinds: [7, 9735], "#e": [TARGET], limit: 250 } }]);
         expect(requests).toEqual(plainRequests);
         expect(paged.saved.size).toBe(249);
         expect(paged.onSaved).not.toHaveBeenCalled();
+        expect(lookUpReactionRelays).not.toHaveBeenCalled();
     });
 
     it("counts every reaction across relays that hold different ones", async () => {
@@ -148,6 +161,69 @@ describe("related reactions cut at a relay's result limit", () => {
         expect(harness.upsertChildInteractions).toHaveBeenCalledTimes(3);
         expect(harness.completedKeys).toEqual(new Set([RELAY_A, RELAY_B].map((url) =>
             buildPostHistoryOlderReactionsKey(TARGET, url))));
+    });
+
+    it("reads the relays the first request left out once a post exceeds the limit", async () => {
+        const reactions = createReactions(1327);
+        relays.set(RELAY_A, { events: reactions.slice(0, 700) });
+        relays.set(RELAY_C, { events: reactions.slice(600, 1300) });
+        relays.set(RELAY_D, { events: reactions.slice(1290) });
+        const lookUpReactionRelays = vi.fn(async () => [RELAY_A, RELAY_D]);
+        const harness = createHarness({ overflowHints: [RELAY_C], lookUpReactionRelays });
+
+        await expect(harness.start().promise).resolves.toMatchObject({ status: "success" });
+
+        expect(harness.saved.size).toBe(1327);
+        expect(lookUpReactionRelays.mock.calls).toEqual([[expect.anything(), [AUTHOR]]]);
+        // D answered with fewer reactions than any limit, so one request is enough.
+        expect(requests.filter(({ relayUrl }) => relayUrl === RELAY_D)).toHaveLength(1);
+        expect(requests.filter(({ relayUrl, filter }) => relayUrl === RELAY_A && filter.until === undefined)).toHaveLength(1);
+
+        requests.length = 0;
+        await harness.start().promise;
+        expect(requests.map(({ relayUrl }) => relayUrl)).toEqual([RELAY_A]);
+    });
+
+    it("limits how many relays are added", async () => {
+        relays.set(RELAY_A, { events: createReactions(300) });
+        const harness = createHarness({
+            lookUpReactionRelays: async () => Array.from({ length: 30 }, (_, index) => `wss://extra-${index}.example/`),
+        });
+
+        await harness.start().promise;
+
+        expect(new Set(requests.map(({ relayUrl }) => relayUrl)).size).toBe(1 + 10);
+    });
+
+    it("still counts the known relays when the lookup of more relays fails", async () => {
+        relays.set(RELAY_A, { events: createReactions(600) });
+        const harness = createHarness({ lookUpReactionRelays: async () => { throw new Error("offline"); } });
+
+        await expect(harness.start().promise).resolves.toMatchObject({ status: "success" });
+
+        expect(harness.saved.size).toBe(600);
+    });
+
+    it("asks a relay again that failed its first request", async () => {
+        const reactions = createReactions(900);
+        relays.set(RELAY_A, { events: reactions.slice(0, 500) });
+        relays.set(RELAY_B, { events: reactions.slice(400), closesFirst: 1 });
+        const harness = createHarness({ hints: [RELAY_B] });
+
+        await harness.start().promise;
+
+        expect(harness.saved.size).toBe(900);
+    });
+
+    it("continues where it was when a relay fails between pages", async () => {
+        const relay: Relay = { events: createReactions(1000) };
+        relays.set(RELAY_A, relay);
+        const harness = createHarness();
+        onRequest = (requestCount) => { if (requestCount === 3) relay.closesFirst = 2; };
+
+        await expect(harness.start().promise).resolves.toMatchObject({ status: "success" });
+
+        expect(harness.saved.size).toBe(1000);
     });
 
     it("keeps the existing behavior for callers that do not ask for older pages", async () => {
