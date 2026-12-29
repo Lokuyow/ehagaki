@@ -175,6 +175,7 @@
             requireStaleReload: () => { staleReload = true; },
             releaseInitialList, holdEvents, releaseEvents: () => releaseEvents(),
             previewTargets: () => notificationInboxPreview.get(owner)?.targets.size ?? 0,
+            previewKnowsReadHistory: () => notificationInboxPreview.get(owner)?.oldestReadAt != null,
             releaseTargets: () => { holdTargets = false; heldTargets.forEach(deliver => deliver()); heldTargets.clear(); },
             heldDeletionCount: () => heldDeletions.size,
             releaseDeletion: () => {

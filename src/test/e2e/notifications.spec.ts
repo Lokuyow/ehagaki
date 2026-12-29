@@ -1068,6 +1068,8 @@ for (const width of [360, 280]) test(`notifications new since the last opening s
     await expect(interactions).toHaveCount(1);
     await expect(interactions.locator('time')).toHaveCount(0);
     await read();
+    // The page kept in memory follows the read state a moment later.
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').previewKnowsReadHistory())).toBe(true);
     await button.click();
     await expect(dialog).toHaveCount(0);
     await page.evaluate(async () => {
