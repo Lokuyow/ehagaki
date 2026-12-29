@@ -1317,6 +1317,7 @@
     "description": "Mentions, replies, quotes, reactions, reposts and zaps addressed to you.",
     "open": "Notifications",
     "openUnread": "Notifications (unread)",
+    "new": "New",
     "refresh": "Refresh",
     "loading": "Loading…",
     "empty": "No notifications",

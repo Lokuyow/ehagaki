@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupNotifications, notificationGroupSourceIds, notificationTargetReference, reuseNotificationRecords, shareNotificationGroups } from '../../lib/notificationGrouping';
+import { groupNotifications, notificationCardParts, notificationGroupSourceIds, NOTIFICATION_RECENT_ROWS, notificationTargetReference, reuseNotificationRecords, shareNotificationGroups } from '../../lib/notificationGrouping';
 import type { NotificationRecord } from '../../lib/storage/notificationRepository';
 import type { NostrEvent } from '../../lib/types';
 
@@ -95,6 +95,57 @@ describe('groupNotifications', () => {
         expect(resolved[1]!.reactions).toEqual([wrong]);
     });
 
+});
+
+describe('new notifications', () => {
+    const ids = (items: NotificationRecord[]) => items.map(item => item.id);
+    const isNew = (item: NotificationRecord) => item.id.startsWith('new');
+    const otherTags = [['p', owner], ['e', 'e'.repeat(64)]];
+
+    it('stay out of the group of the same post and keep their place in time', () => {
+        const groups = groupNotifications([record('new-1'), record('new-mention', 1), record('new-2', 6), record('seen-1'), record('seen-2')], () => target, isNew);
+        expect(groups.map(group => [group.id, ids(group.recent), ids(group.reactions)])).toEqual([
+            ['new-1', ['new-1'], []], ['new-mention', [], []], ['new-2', ['new-2'], []], ['seen-1', [], ['seen-1', 'seen-2']]]);
+        expect(groups.map(group => group.targetId)).toEqual([targetId, undefined, targetId, targetId]);
+        expect(groups.map(group => group.isNew)).toEqual([true, true, true, false]);
+    });
+    it('of one post share a card only while nothing else came between them', () => {
+        const groups = groupNotifications([record('new-1'), record('new-2', 6), record('new-other', 7, otherTags), record('new-3')], () => null, isNew);
+        expect(groups.map(group => ids(group.recent))).toEqual([['new-1', 'new-2'], ['new-other'], ['new-3']]);
+    });
+    it('that cannot be about the same event do not share a card', () => {
+        const conflict = record('new-kind', 7, [['p', owner], ['e', targetId], ['k', '42']]);
+        const groups = groupNotifications([record('new-1', 6), conflict, record('new-malformed', 7, [['p', owner], ['e', 'invalid']])], () => null, isNew);
+        expect(groups.map(group => ids(group.recent))).toEqual([['new-1'], ['new-kind'], ['new-malformed']]);
+    });
+    it('group the rest of a burst, but never a single leftover', () => {
+        const burst = (count: number) => Array.from({ length: count }, (_, index) => record(`new-${index}`, index % 2 ? 6 : 7));
+        const [almost] = groupNotifications(burst(NOTIFICATION_RECENT_ROWS + 1), () => target, isNew);
+        expect(almost!.recent).toHaveLength(NOTIFICATION_RECENT_ROWS + 1);
+        const groups = groupNotifications(burst(NOTIFICATION_RECENT_ROWS + 3), () => target, isNew);
+        expect(groups).toHaveLength(1);
+        expect(ids(groups[0]!.recent)).toEqual(['new-0', 'new-1', 'new-2', 'new-3', 'new-4']);
+        expect(ids(groups[0]!.reactions)).toEqual(['new-6']);
+        expect(ids(groups[0]!.reposts)).toEqual(['new-5', 'new-7']);
+        expect(notificationGroupSourceIds(groups[0]!)).toHaveLength(NOTIFICATION_RECENT_ROWS + 3);
+    });
+    it('replace the kept card when a newer event joins it', () => {
+        const first = record('new-1'), before = groupNotifications([first], () => target, isNew);
+        const after = shareNotificationGroups(before, groupNotifications([record('new-2'), first], () => target, isNew));
+        expect(ids(after[0]!.recent)).toEqual(['new-2', 'new-1']);
+        expect(shareNotificationGroups(after, groupNotifications([after[0]!.recent[0]!, first], () => target, isNew))).toBe(after);
+    });
+    it('replace the kept card of a mention that turns out to be new', () => {
+        const before = groupNotifications([record('new-mention', 1)], () => null);
+        const after = shareNotificationGroups(before, groupNotifications([before[0]!.record], () => null, isNew));
+        expect(after[0]!.isNew).toBe(true);
+    });
+    it('are drawn one by one, like a seen event on its own but unlike a seen group', () => {
+        const [alone] = groupNotifications([record('seen')], () => target);
+        expect(notificationCardParts(alone!)).toMatchObject({ recent: [{ id: 'seen' }], reactions: [] });
+        const [grouped] = groupNotifications([record('seen-1'), record('seen-2')], () => target);
+        expect(notificationCardParts(grouped!)).toBe(grouped);
+    });
 });
 
 describe('notification identity across recomputation', () => {

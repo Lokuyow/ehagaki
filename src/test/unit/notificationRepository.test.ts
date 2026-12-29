@@ -50,6 +50,14 @@ describe('notification persistence', () => {
             { eventId: known.id, unread: 0, receivedAt: 1234, relayUrls: ['wss://one.example/', 'wss://two.example/'] },
         ]);
     });
+    it('finds the oldest read notification of the account, ignoring older history not yet read', async () => {
+        const history = event(1, [['p', owner]], 50), oldest = event(1, [['p', owner]], 100), latest = event(1, [['p', owner]], 200);
+        await repository.upsert(owner, [history, oldest, latest].map(event => ({ event })));
+        expect(await repository.oldestReadAt(owner)).toBeNull();
+        await repository.markRead(owner, [oldest.id, latest.id]);
+        expect(await repository.oldestReadAt(owner)).toBe(100);
+        expect(await repository.oldestReadAt(author)).toBeNull();
+    });
     it('deduplicates relays and preserves read state and first receipt on repeat delivery', async () => {
         const incoming = event();
         await repository.upsert(owner, [{ event: incoming, relayUrls: ['wss://one.example'] }]);

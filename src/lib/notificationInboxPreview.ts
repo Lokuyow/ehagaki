@@ -1,5 +1,5 @@
 import { liveQuery } from 'dexie';
-import { groupNotifications, notificationTargetReference, reuseNotificationRecords } from './notificationGrouping';
+import { groupNotifications, notificationGroupSources, notificationTargetReference, reuseNotificationRecords } from './notificationGrouping';
 import { profileMetadataCache } from './profileMetadataCache.svelte';
 import { verifyRelatedEvent } from './relatedEventVerification';
 import { ehagakiDb } from './storage/ehagakiDb';
@@ -18,24 +18,29 @@ export interface NotificationInboxPreview {
     /** One more than a page when older notifications are saved, like the dialog's own read. */
     records: NotificationRecord[];
     targets: ReadonlyMap<string, NotificationPreviewTarget>;
+    /** Kept apart from the records, which are reused across read-state writes. */
+    unreadIds: string[];
+    oldestReadAt: number | null;
 }
-interface PreviewRead { records: NotificationRecord[]; targets: NotificationPreviewTarget[] }
+interface PreviewRead { records: NotificationRecord[]; targets: NotificationPreviewTarget[]; oldestReadAt: number | null }
 
-function firstCardGroups(records: NotificationRecord[]) {
-    return groupNotifications(records, () => null).slice(0, NOTIFICATION_INITIAL_CARDS);
+function firstCardGroups(records: NotificationRecord[], oldestReadAt: number | null) {
+    return groupNotifications(records, () => null, record => !!record.unread && oldestReadAt !== null && record.createdAt >= oldestReadAt)
+        .slice(0, NOTIFICATION_INITIAL_CARDS);
 }
 
 async function readPreview(owner: string): Promise<PreviewRead> {
-    const records = await notificationRepository.list(owner, NOTIFICATION_PAGE_SIZE + 1);
-    const ids = [...new Set(firstCardGroups(records).flatMap(group => {
+    const [records, oldestReadAt] = await Promise.all([
+        notificationRepository.list(owner, NOTIFICATION_PAGE_SIZE + 1), notificationRepository.oldestReadAt(owner)]);
+    const ids = [...new Set(firstCardGroups(records, oldestReadAt).flatMap(group => {
         const reference = notificationTargetReference(group.record);
         return reference ? [reference.eventId] : [];
     }))];
-    if (!ids.length) return { records, targets: [] };
+    if (!ids.length) return { records, targets: [], oldestReadAt };
     const saved = (await ehagakiDb.events.bulkGet(ids)).flatMap(row => row && row.deletedAt === undefined ? [row] : []);
     const deleted = await postHistoryDeletionRequestsRepository.getDeletedTargets(saved.map(row => ({
         targetAuthorPubkey: row.rawEvent.pubkey, targetEventId: row.id })));
-    return { records, targets: saved.filter(row => !deleted.get(row.rawEvent.pubkey)?.has(row.id))
+    return { records, oldestReadAt, targets: saved.filter(row => !deleted.get(row.rawEvent.pubkey)?.has(row.id))
         .map(row => ({ event: row.rawEvent, relayUrls: row.relayUrls })) };
 }
 
@@ -56,7 +61,8 @@ export function createNotificationInboxPreview(read: (owner: string) => Promise<
             if (old) known.set(target.event.id, { event: old.event, relayUrls: target.relayUrls });
             else added.push(target);
         }
-        current = { ownerPubkeyHex: owner, targets: known,
+        current = { ownerPubkeyHex: owner, targets: known, oldestReadAt: value.oldestReadAt,
+            unreadIds: value.records.flatMap(record => record.unread ? [record.eventId] : []),
             records: reuseNotificationRecords(previous?.records ?? [], value.records) };
         const published = current;
         // Checking a signature takes milliseconds on a phone, so only one runs per task.
@@ -66,8 +72,8 @@ export function createNotificationInboxPreview(read: (owner: string) => Promise<
             const verified = verifyRelatedEvent(target.event);
             if (verified) known.set(verified.event.id, { event: verified.event, relayUrls: target.relayUrls });
         }
-        const authors = [...firstCardGroups(value.records).flatMap(group =>
-            [group.record, ...group.reactions, ...group.reposts, ...group.zaps].map(record => record.event)),
+        const authors = [...firstCardGroups(value.records, value.oldestReadAt).flatMap(group =>
+            [group.record, ...notificationGroupSources(group)].map(record => record.event)),
         ...[...known.values()].map(target => target.event)].flatMap(event => resolveEventDisplayAuthorPubkey(event) ?? []);
         // Warms the in-memory profiles only; the dialog refreshes stale ones itself.
         await profileMetadataCache.getCachedProfiles(authors);

@@ -7,6 +7,7 @@
     import { getLoadedNotificationContent, importNotificationContent } from '../lib/notificationDialogImports';
     import type { NotificationDialogProps } from '../lib/notificationDialogTypes';
     import type { AppComponentLoadFailure } from '../lib/appComponentLoaders';
+    import { createNotificationArrivals } from '../lib/notificationArrivals.svelte';
     import { useDialogHistory } from '../lib/hooks/useDialogHistory.svelte';
     interface Props extends NotificationDialogProps {
         isStaleAssetReloadRequired?: () => boolean;
@@ -18,6 +19,9 @@
     let contentRef = $state<{ invalidateSession(): void; isFullscreen(): boolean } | null>(null);
     let ready = $state(false), failed = $state(false), invalidated = $state(false);
     let epoch = $state(0), destroyed = false;
+    // Outlives the content, which is remounted when the relays change while the list is open.
+    const arrivals = createNotificationArrivals();
+    $effect.pre(() => { if (!show) untrack(() => arrivals.reset()); });
     const load = createComponentLoader('notifications-content', importNotificationContent, { isStale: () => destroyed || isStaleAssetReloadRequired() });
     export function invalidateSession() {
         contentRef?.invalidateSession(); invalidated = true; epoch++; ready = false;
@@ -63,7 +67,7 @@
         <div inert={!ready} aria-hidden={!ready ? 'true' : undefined} class:hidden={!ready}>
             {#key epoch}
                 {#if Content && show && !invalidated}
-                    <Content {...contentProps} show={true} bind:this={contentRef} presentationReady={ready}
+                    <Content {...contentProps} {arrivals} show={true} bind:this={contentRef} presentationReady={ready}
                         onClose={() => close(false)} onInitialReady={() => ready = true} />
                 {/if}
             {/key}
