@@ -83,6 +83,7 @@
         setRelatedPreviewCollapseContext,
     } from "../lib/hooks/useRelatedPreviewCollapseContext.svelte";
     import { usePostContentEmojiState } from "../lib/hooks/usePostContentEmojiState.svelte";
+    import { setReactionActorProfileContext } from "../lib/hooks/useReactionActorProfileContext.svelte";
     import { usePostHistoryRelatedReactions } from "../lib/hooks/usePostHistoryRelatedReactions.svelte";
     import { usePostHistoryPostActionUiController } from "../lib/hooks/usePostHistoryPostActionUiController.svelte";
     import { createPostHistoryProfileSyncCoordinator } from "../lib/postHistoryProfileSync";
@@ -467,7 +468,9 @@
         getTargets: () => reactionTargets,
         profileSync: reactionProfileSyncCoordinator,
         source: "composer-target-display",
+        readOlderPages: true,
     });
+    setReactionActorProfileContext(relatedReactions.requestReactorProfile);
     let targetReactionReadModel = $derived.by(() =>
         target && isReactionTargetKind(target.event.kind)
             ? relatedReactions.getReadModel(target.event.id)

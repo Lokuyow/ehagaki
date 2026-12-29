@@ -4,6 +4,7 @@ import { ehagakiDb } from "./storage/ehagakiDb";
 import { getPostHistoryChildWriteGeneration } from "./storage/postHistoryLocalWriteScope";
 import {
     createRxBackwardReq,
+    Nip11Registry,
     type ConnectionStatePacket,
     type ErrorPacket,
     type MessagePacket,
@@ -54,6 +55,12 @@ export const POST_HISTORY_VISIBLE_RANGE_CHILD_INTERACTION_REPAIR_CONCURRENCY = 2
 export const POST_HISTORY_VISIBLE_RANGE_CHILD_INTERACTION_REPAIR_FETCH_LIMIT = 250;
 export const POST_HISTORY_VISIBLE_RANGE_CHILD_INTERACTION_REPAIR_FETCH_TIMEOUT_MS = 6_000;
 const POST_HISTORY_VISIBLE_RANGE_CHILD_INTERACTION_REPAIR_RELAY_LIMIT = 8;
+/** Older pages read from one relay, so a post with endless reactions stays bounded. */
+export const POST_HISTORY_RELATED_REACTION_OLDER_PAGE_LIMIT = 20;
+/** No further older page is requested after this long. */
+export const POST_HISTORY_RELATED_REACTION_OLDER_PAGES_TIME_LIMIT_MS = 30_000;
+/** A smaller first page is taken as the relay's complete answer: result limits this low are not expected. */
+export const POST_HISTORY_RELATED_REACTION_OLDER_PAGE_MIN_COUNT = 50;
 const DEFAULT_VISIBLE_RANGE_RELATION_KINDS: PostHistoryRelationKind[] =
     POST_HISTORY_RELATION_REPAIR_KINDS;
 
@@ -112,6 +119,8 @@ export interface PostHistoryVisibleRangeChildInteractionRepairServiceDeps {
     setTimeoutFn?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
     clearTimeoutFn?: (id: ReturnType<typeof setTimeout>) => void;
     now?: () => number;
+    /** Largest result limit the relay is already known to advertise (NIP-11). Must not fetch. */
+    getKnownRelayMaxLimit?: (relayUrl: string) => number | undefined;
 }
 
 type CandidateFetchStatus = "success" | "partial" | "error" | "cancelled";
@@ -134,10 +143,25 @@ export interface PostHistoryRelatedReactionTarget extends ReactionReferenceTarge
     relayHints: string[];
 }
 
+export interface PostHistoryRelatedReactionOlderPages {
+    /**
+     * `buildPostHistoryOlderReactionsKey` of every relay already read to its end.
+     * Owned by the caller and added to here, so a retry skips those relays.
+     */
+    completedKeys: Set<string>;
+    /** New reactions were saved while older pages are still being read. */
+    onSaved?: () => void;
+}
+
 export interface PostHistoryRelatedReactionRepairRequest {
     targets: PostHistoryRelatedReactionTarget[];
     relayConfig?: RelayConfig | null;
     isActive?: () => boolean;
+    /**
+     * When a relay cuts its answer at the result limit, read its older pages too.
+     * Nothing changes for targets whose reactions fit in one answer.
+     */
+    olderPages?: PostHistoryRelatedReactionOlderPages;
 }
 
 export interface PostHistoryRelatedReactionRepairTask {
@@ -147,6 +171,14 @@ export interface PostHistoryRelatedReactionRepairTask {
     }>;
     cancel: () => void;
 }
+
+/** Raw events one relay sent for one request. */
+type RelayPage = {
+    count: number;
+    newestCreatedAt: number;
+    oldestCreatedAt: number;
+    eventIds: Set<string>;
+};
 
 type CandidateFetchResult = {
     status: CandidateFetchStatus;
@@ -161,6 +193,8 @@ type CandidateFetchResult = {
     errorRelayUrls: string[];
     downRelayUrls: string[];
     perRelayRawCounts: Array<{ relayUrl: string; rawCount: number }>;
+    /** Filled only for `trackRelayPages` requests. */
+    relayPages: Map<string, RelayPage>;
 };
 
 type CandidateFetchTask = {
@@ -192,6 +226,9 @@ type PostHistoryVisibleRangeChildInteractionItem = {
 type VisibleRangeRepairInclusionOptions = {
     includeDirectReplies: boolean;
     includeReactions: boolean;
+    trackRelayPages?: boolean;
+    /** Read one relay's events up to and including `until`. */
+    olderPage?: { relayUrl: string; until: number };
 };
 
 const EMPTY_RESULT: PostHistoryVisibleRangeChildInteractionRepairResult = {
@@ -209,6 +246,10 @@ const EMPTY_RESULT: PostHistoryVisibleRangeChildInteractionRepairResult = {
 function buildVisibleRangeRelationRepairRxReqId(): string {
     const randomValue = Math.random().toString(36).slice(2, 10);
     return `post-history-visible-relation-repair-${Date.now().toString(36)}-${randomValue}`;
+}
+
+export function buildPostHistoryOlderReactionsKey(targetEventId: string, relayUrl: string): string {
+    return `${targetEventId}:${relayUrl}`;
 }
 
 function toUniqueDirectReplyOwnerPosts(
@@ -279,6 +320,7 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
     private setTimeoutFn: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
     private clearTimeoutFn: (id: ReturnType<typeof setTimeout>) => void;
     private now: () => number;
+    private getKnownRelayMaxLimit: (relayUrl: string) => number | undefined;
 
     constructor(deps: PostHistoryVisibleRangeChildInteractionRepairServiceDeps = {}) {
         this.directReplySaveService =
@@ -292,6 +334,8 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
         this.setTimeoutFn = deps.setTimeoutFn ?? ((fn, ms) => setTimeout(fn, ms));
         this.clearTimeoutFn = deps.clearTimeoutFn ?? ((id) => clearTimeout(id));
         this.now = deps.now ?? Date.now;
+        this.getKnownRelayMaxLimit = deps.getKnownRelayMaxLimit
+            ?? ((relayUrl) => Nip11Registry.get(relayUrl)?.limitation?.max_limit);
     }
 
     repairVisibleRangeChildInteractions(
@@ -352,28 +396,59 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                     })));
             }
             let nextIndex = 0;
-            const repairChunk = async (chunk: CandidateTarget[], depth: 0 | 1): Promise<void> => {
-                if (!isActive()) return;
+            const fetchChunk = async (
+                chunk: CandidateTarget[],
+                olderPage?: VisibleRangeRepairInclusionOptions["olderPage"],
+            ): Promise<CandidateFetchResult> => {
                 const task = this.fetchCandidates(rxNostr, chunk, params.relayConfig, {
                     includeDirectReplies: false,
                     includeReactions: true,
+                    trackRelayPages: !!params.olderPages,
+                    olderPage,
                 });
                 candidateFetches.add(task);
                 const result = await task.promise;
                 candidateFetches.delete(task);
-                if (!isActive() || result.status === "cancelled") return;
-                const fallbackDefersCompleteness = depth === 0 && result.requiresFallback;
-                if (result.status !== "success" && !fallbackDefersCompleteness) partial = true;
+                return result;
+            };
+            /** Returns whether reactions that were not saved before were added. */
+            const saveItems = async (
+                chunk: CandidateTarget[],
+                result: Pick<CandidateFetchResult, "items" | "fetchedAt">,
+            ): Promise<boolean> => {
                 const reactionItems = this.toReactionItems(
                     chunk.map(target => target.reactionTarget ?? { eventId: target.eventId }), result.items,
                 );
-                if (reactionItems.length > 0) {
-                    await this.saveReactionInteractions(
-                        reactionItems,
-                        result.fetchedAt,
+                if (reactionItems.length === 0) return false;
+                const { insertedCount } = await this.saveReactionInteractions(
+                    reactionItems,
+                    result.fetchedAt,
+                    isActive,
+                    await generationReady,
+                );
+                return insertedCount > 0;
+            };
+            const repairChunk = async (chunk: CandidateTarget[], depth: 0 | 1): Promise<void> => {
+                if (!isActive()) return;
+                const result = await fetchChunk(chunk);
+                if (!isActive() || result.status === "cancelled") return;
+                const fallbackDefersCompleteness = depth === 0 && result.requiresFallback && !params.olderPages;
+                if (result.status !== "success" && !fallbackDefersCompleteness) partial = true;
+                const saved = await saveItems(chunk, result);
+                if (params.olderPages) {
+                    if (!this.hasRelayPageAtLimit(result)) return;
+                    if (saved) params.olderPages.onSaved?.();
+                    const complete = await this.readOlderReactionPages({
+                        chunk,
+                        firstResult: result,
+                        coverageRelayUrls: this.resolveRelayPlan(chunk, params.relayConfig).coverageRelayUrls,
+                        olderPages: params.olderPages,
                         isActive,
-                        await generationReady,
-                    );
+                        fetchPage: (olderPage) => fetchChunk(chunk, olderPage),
+                        saveItems: (pageResult) => saveItems(chunk, pageResult),
+                    });
+                    if (!complete) partial = true;
+                    return;
                 }
                 if (result.requiresFallback) {
                     if (depth === 0) {
@@ -407,6 +482,101 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                 candidateFetches.forEach((task) => task.cancel());
             },
         };
+    }
+
+    private hasRelayPageAtLimit(result: CandidateFetchResult): boolean {
+        return Array.from(result.relayPages).some(([relayUrl, page]) => {
+            const maxLimit = this.getKnownRelayMaxLimit(relayUrl);
+            return page.count >= Math.min(
+                POST_HISTORY_VISIBLE_RANGE_CHILD_INTERACTION_REPAIR_FETCH_LIMIT,
+                typeof maxLimit === "number" && maxLimit > 0 ? maxLimit : Infinity,
+            );
+        });
+    }
+
+    /**
+     * Reads each relay backwards from its first page until it has nothing older.
+     * The relays run side by side, one request at a time each. Once one relay cut
+     * its answer, the others may have done so at a limit of their own that they do
+     * not advertise, so every relay with a sizeable first page is continued.
+     *
+     * Returns false when a coverage relay failed and is worth asking again.
+     */
+    private async readOlderReactionPages(params: {
+        chunk: CandidateTarget[];
+        firstResult: CandidateFetchResult;
+        coverageRelayUrls: string[];
+        olderPages: PostHistoryRelatedReactionOlderPages;
+        isActive: () => boolean;
+        fetchPage: (olderPage: { relayUrl: string; until: number }) => Promise<CandidateFetchResult>;
+        saveItems: (result: Pick<CandidateFetchResult, "items" | "fetchedAt">) => Promise<boolean>;
+    }): Promise<boolean> {
+        const { firstResult, olderPages, isActive } = params;
+        const deadlineAt = this.now() + POST_HISTORY_RELATED_REACTION_OLDER_PAGES_TIME_LIMIT_MS;
+        let complete = true;
+
+        const readRelay = async (relayUrl: string, firstPage: RelayPage): Promise<void> => {
+            const completedKeys = params.chunk.map((target) =>
+                buildPostHistoryOlderReactionsKey(target.eventId, relayUrl));
+            if (completedKeys.every((key) => olderPages.completedKeys.has(key))) return;
+
+            const seenEventIds = new Set(firstPage.eventIds);
+            const itemsById = new Map<string, CandidateFetchResult["items"][number]>();
+            let largestPageCount = firstPage.count;
+            let until = firstPage.oldestCreatedAt;
+            let failed = false;
+
+            for (
+                let pageIndex = 0;
+                until >= 0 && pageIndex < POST_HISTORY_RELATED_REACTION_OLDER_PAGE_LIMIT && this.now() < deadlineAt;
+                pageIndex += 1
+            ) {
+                const result = await params.fetchPage({ relayUrl, until });
+                if (!isActive() || result.status === "cancelled") return;
+                for (const item of result.items) itemsById.set(item.event.id, item);
+                if (result.status !== "success") {
+                    failed = true;
+                    break;
+                }
+
+                const page = result.relayPages.get(relayUrl);
+                // Nothing older is left, or the relay ignores `until`.
+                if (!page || page.newestCreatedAt > until) break;
+
+                const knownCount = seenEventIds.size;
+                page.eventIds.forEach((eventId) => seenEventIds.add(eventId));
+                if (seenEventIds.size > knownCount) {
+                    // `until` is inclusive: events of the same second can be split across pages.
+                    until = page.oldestCreatedAt;
+                } else if (page.count >= largestPageCount) {
+                    // A full page of known events: this one second fills it. Step over it.
+                    until = page.oldestCreatedAt - 1;
+                } else {
+                    break;
+                }
+                largestPageCount = Math.max(largestPageCount, page.count);
+            }
+
+            // One write per relay instead of one per page.
+            const saved = itemsById.size > 0 && await params.saveItems({
+                items: Array.from(itemsById.values()),
+                fetchedAt: this.now(),
+            });
+            if (!isActive()) return;
+            if (failed) {
+                if (params.coverageRelayUrls.includes(relayUrl)) complete = false;
+            } else {
+                completedKeys.forEach((key) => olderPages.completedKeys.add(key));
+            }
+            if (saved) olderPages.onSaved?.();
+        };
+
+        await Promise.all(Array.from(firstResult.relayPages)
+            .filter(([relayUrl, page]) =>
+                firstResult.eoseRelayUrls.includes(relayUrl)
+                && page.count >= POST_HISTORY_RELATED_REACTION_OLDER_PAGE_MIN_COUNT)
+            .map(([relayUrl, page]) => readRelay(relayUrl, page)));
+        return complete;
     }
 
     repairVisibleRangeRelations(
@@ -721,7 +891,7 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
         fetchedAt: number,
         isActive: () => boolean,
         expectedChildGeneration: number,
-    ): Promise<{ savedParentEventIds: string[] }> {
+    ): Promise<{ savedParentEventIds: string[]; insertedCount: number }> {
         const itemsByParentId = new Map<string, PostHistoryChildInteractionItem[]>();
         const targetsByParentId = new Map<string, ReactionReferenceTarget>();
         for (const item of items) {
@@ -735,6 +905,7 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
         }
 
         const savedParentEventIds: string[] = [];
+        let insertedCount = 0;
         for (const [parentEventId, events] of itemsByParentId.entries()) {
             if (!isActive()) {
                 break;
@@ -749,6 +920,7 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                 ...(target && (target.targetKind != null || target.targetAuthorPubkey != null)
                     ? { reactionTarget: target } : {}),
             });
+            insertedCount += result.insertedCount;
             const savedCount = result.insertedCount + result.updatedCount;
             if (savedCount > 0) {
                 savedParentEventIds.push(parentEventId);
@@ -757,6 +929,7 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
 
         return {
             savedParentEventIds,
+            insertedCount,
         };
     }
 
@@ -766,7 +939,12 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
         relayConfig: RelayConfig | null | undefined,
         options: VisibleRangeRepairInclusionOptions,
     ): CandidateFetchTask {
-        const relayPlan = this.resolveRelayPlan(posts, relayConfig);
+        const relayPlan = options.olderPage
+            ? {
+                destinationRelayUrls: [options.olderPage.relayUrl],
+                coverageRelayUrls: [options.olderPage.relayUrl],
+            }
+            : this.resolveRelayPlan(posts, relayConfig);
         const { destinationRelayUrls, coverageRelayUrls } = relayPlan;
         const parentEventIds = posts.map((post) => post.eventId);
         const rxReqId = buildVisibleRangeRelationRepairRxReqId();
@@ -774,6 +952,7 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
         const rxReq = createRxBackwardReq(rxReqId);
         const eventsById = new Map<string, EventAccumulator>();
         const perRelayRawCounts = new Map<string, number>();
+        const relayPages = new Map<string, RelayPage>();
         const eoseRelayUrls = new Set<string>();
         const closedRelayUrls = new Set<string>();
         const errorRelayUrls = new Set<string>();
@@ -835,6 +1014,7 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                 perRelayRawCounts: Array.from(perRelayRawCounts.entries())
                     .map(([relayUrl, relayRawCount]) => ({ relayUrl, rawCount: relayRawCount }))
                     .sort((left, right) => left.relayUrl.localeCompare(right.relayUrl)),
+                relayPages,
             };
         };
 
@@ -869,6 +1049,7 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                             eoseRelayUrls,
                             closedRelayUrls,
                             perRelayRawCounts,
+                            relayPages: options.trackRelayPages ? relayPages : undefined,
                         });
                     },
                 });
@@ -935,6 +1116,7 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                     kinds,
                     "#e": parentEventIds,
                     limit: POST_HISTORY_VISIBLE_RANGE_CHILD_INTERACTION_REPAIR_FETCH_LIMIT,
+                    ...(options.olderPage ? { until: options.olderPage.until } : {}),
                 } as never);
                 rxReq.over();
 
@@ -996,6 +1178,7 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
         eoseRelayUrls: Set<string>;
         closedRelayUrls: Set<string>;
         perRelayRawCounts: Map<string, number>;
+        relayPages?: Map<string, RelayPage>;
     }): void {
         const relayUrl = this.sanitizeCandidateRelayUrl(
             params.packet.from,
@@ -1013,6 +1196,9 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                 relayUrl,
                 (params.perRelayRawCounts.get(relayUrl) ?? 0) + 1,
             );
+            if (params.relayPages) {
+                this.addToRelayPage(params.relayPages, relayUrl, params.packet.event);
+            }
             return;
         }
 
@@ -1030,6 +1216,27 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
         ) {
             params.closedRelayUrls.add(relayUrl);
         }
+    }
+
+    /** Raw events are unverified; they only steer paging of the relay that sent them. */
+    private addToRelayPage(
+        relayPages: Map<string, RelayPage>,
+        relayUrl: string,
+        event: { id?: string; created_at?: number } | undefined,
+    ): void {
+        if (!event?.id || !Number.isSafeInteger(event.created_at)) return;
+        const createdAt = event.created_at as number;
+        const page = relayPages.get(relayUrl);
+        if (!page) {
+            relayPages.set(relayUrl, {
+                count: 1, newestCreatedAt: createdAt, oldestCreatedAt: createdAt, eventIds: new Set([event.id]),
+            });
+            return;
+        }
+        page.count += 1;
+        page.newestCreatedAt = Math.max(page.newestCreatedAt, createdAt);
+        page.oldestCreatedAt = Math.min(page.oldestCreatedAt, createdAt);
+        page.eventIds.add(event.id);
     }
 
     private sanitizeCandidateRelayUrl(

@@ -102,6 +102,22 @@ function createInput(overrides: Partial<CachedChildInteractionBatchInput> = {}):
 const EXPANSION_KEY = buildAnchorNodeKey(PARENT_ID, PARENT_ID);
 
 describe('スレッドグラフのキャッシュ補助', () => {
+    it('反応の件数は全て残し、先に調べる名前は最初の100人までにする', () => {
+        const input = createInput();
+        const records = Array.from({ length: 1327 }, (_, index) => createReplyRecord(eventId(`r${index}-`), 200 + index, {
+            kind: 7, content: '+', authorPubkey: (index + 1).toString(16).padStart(64, '0'), tags: [['e', PARENT_ID]],
+        }));
+        const partition = partitionCachedChildInteractionRecords({
+            parentEventIds: [PARENT_ID],
+            anchorNodesByParentId: input.anchorNodesByParentId,
+            visibleRecordsByParentId: new Map([[PARENT_ID, records]]),
+        });
+        expect(partition.reactionRecordsByParentId.get(PARENT_ID)).toHaveLength(1327);
+        expect(partition.reactionAuthorPubkeys.size).toBe(1327);
+        // 投稿者本人と、反応した最初の100人。
+        expect(partition.profileRelayUrlsByPubkey.size).toBe(101);
+    });
+
     it('uniqueEventIds は重複を除き、最初に現れた順序を保つ', () => {
         expect(uniqueEventIds(['b', 'a', 'b', 'c', 'a'])).toEqual(['b', 'a', 'c']);
     });

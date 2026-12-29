@@ -13,6 +13,12 @@ import { usePostHistoryRelayEvents } from "./postHistoryRawEventVerification";
 
 const POST_HISTORY_DELETION_FETCH_TIMEOUT_MS = 4_000;
 const POST_HISTORY_DELETION_FETCH_RELAY_LIMIT = 8;
+/**
+ * Up to this many authors each get a request of their own. Beyond it the authors
+ * share requests, so a post with a thousand reactors does not send a thousand.
+ */
+export const POST_HISTORY_DELETION_FETCH_AUTHOR_BATCH_SIZE = 50;
+const POST_HISTORY_DELETION_FETCH_ID_BATCH_SIZE = 100;
 
 export interface PostHistoryDeletionFetchTarget {
     event: NostrEvent;
@@ -74,6 +80,28 @@ function groupTargetIdsByAuthor(targets: PostHistoryDeletionFetchTarget[]): Map<
         pubkey,
         Array.from(ids),
     ]));
+}
+
+function toRequestGroups(groupedTargetIds: Map<string, string[]>): Array<{ authors: string[]; eventIds: string[] }> {
+    if (groupedTargetIds.size <= POST_HISTORY_DELETION_FETCH_AUTHOR_BATCH_SIZE) {
+        return Array.from(groupedTargetIds, ([author, eventIds]) => ({ authors: [author], eventIds }));
+    }
+
+    const groups: Array<{ authors: string[]; eventIds: string[] }> = [];
+    for (const [author, eventIds] of groupedTargetIds) {
+        const current = groups.at(-1);
+        if (
+            current
+            && current.authors.length < POST_HISTORY_DELETION_FETCH_AUTHOR_BATCH_SIZE
+            && current.eventIds.length + eventIds.length <= POST_HISTORY_DELETION_FETCH_ID_BATCH_SIZE
+        ) {
+            current.authors.push(author);
+            current.eventIds.push(...eventIds);
+        } else {
+            groups.push({ authors: [author], eventIds: [...eventIds] });
+        }
+    }
+    return groups;
 }
 
 function toResultEvents(eventsById: Map<string, EventAccumulator>): PostHistoryDeletionFetchedEvent[] {
@@ -168,7 +196,7 @@ export class PostHistoryDeletionFetchService {
                     setTimeoutFn: this.setTimeoutFn, clearTimeoutFn: this.clearTimeoutFn,
                     onEnd: result => { querySummary = result; } }).subscribe({
                         next: (packet: { event?: NostrEvent; from?: string }) => {
-                            this.handlePacket(eventsById, packet);
+                            this.handlePacket(eventsById, packet, groupedTargetIds);
                         },
                     complete: () => safeResolve(querySummary?.complete ? "success" : "timeout"),
                     error: (error: unknown) => {
@@ -181,10 +209,10 @@ export class PostHistoryDeletionFetchService {
                     subscription?.unsubscribe?.();
                     return;
                 }
-                for (const [author, eventIds] of groupedTargetIds.entries()) {
+                for (const { authors, eventIds } of toRequestGroups(groupedTargetIds)) {
                     rxReq.emit({
                         kinds: [5],
-                        authors: [author],
+                        authors,
                         "#e": eventIds,
                     } as never);
                 }
@@ -210,10 +238,16 @@ export class PostHistoryDeletionFetchService {
     private handlePacket(
         eventsById: Map<string, EventAccumulator>,
         packet: { event?: NostrEvent; from?: string },
+        groupedTargetIds: Map<string, string[]>,
     ): void {
         const event = packet.event;
         if (!event?.id || event.kind !== 5) {
             return;
+        }
+        // A shared request also matches an author's kind 5 for someone else's event.
+        if (groupedTargetIds.size > POST_HISTORY_DELETION_FETCH_AUTHOR_BATCH_SIZE) {
+            const ownTargetIds = groupedTargetIds.get(event.pubkey);
+            if (!event.tags.some((tag) => tag[0] === "e" && ownTargetIds?.includes(tag[1]))) return;
         }
 
         const relayUrl = RelayConfigUtils.sanitizeExternalRelayUrls(

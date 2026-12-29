@@ -85,6 +85,9 @@ function renderHarness(props: Partial<{
     rxNostr: any;
     relayConfig: Record<string, { read: boolean; write: boolean }>;
     targets: { eventId: string; relayHints: string[] }[];
+    readOlderPages: boolean;
+    ensureProfile: (pubkey: string, relayHints?: string[]) => null;
+    onReady: (state: any) => void;
 }> = {}) {
     return render(PostHistoryRelatedReactionsHarness, {
         props: {
@@ -126,6 +129,56 @@ describe("usePostHistoryRelatedReactions", () => {
             expect.anything(),
             expect.objectContaining({ targets: [{ eventId: TARGET_A, relayHints: [] }] }),
         );
+    });
+
+    it("shows the first answer while older pages are still being read", async () => {
+        const view = renderHarness({ readOlderPages: true });
+        await waitFor(() => expect(mockState.tasks).toHaveLength(1));
+        const { olderPages } = repairRelatedCardReactions.mock.calls[0][1];
+
+        mockState.records = [reaction(TARGET_A, "1")];
+        olderPages.onSaved();
+        await waitFor(() => expect(view.getByTestId(`reaction-${TARGET_A}`).textContent).toBe("1"));
+
+        mockState.records = [reaction(TARGET_A, "1"), reaction(TARGET_A, "2")];
+        mockState.tasks[0].resolve({ status: "success", targetEventIds: [TARGET_A] });
+        await waitFor(() => expect(view.getByTestId(`reaction-${TARGET_A}`).textContent).toBe("2"));
+    });
+
+    it("remembers fully read relays for a retry and only asks for older pages where enabled", async () => {
+        renderHarness({ readOlderPages: true });
+        await waitFor(() => expect(mockState.tasks).toHaveLength(1));
+        repairRelatedCardReactions.mock.calls[0][1].olderPages.completedKeys.add("read");
+        mockState.tasks[0].resolve({ status: "partial", targetEventIds: [TARGET_A] });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        window.dispatchEvent(new Event("online"));
+        await waitFor(() => expect(mockState.tasks).toHaveLength(2));
+        expect(repairRelatedCardReactions.mock.calls[1][1].olderPages.completedKeys).toEqual(new Set(["read"]));
+
+        cleanup();
+        renderHarness();
+        await waitFor(() => expect(mockState.tasks).toHaveLength(3));
+        expect(repairRelatedCardReactions.mock.calls[2][1]).not.toHaveProperty("olderPages");
+    });
+
+    it("looks up names ahead for the first reactors only, and for others on request", async () => {
+        const pubkeyOf = (index: number) => (index + 1).toString(16).padStart(64, "0");
+        mockState.records = Array.from({ length: 1327 }, (_, index) => ({
+            ...reaction(TARGET_A, String(index)), authorPubkey: pubkeyOf(index), relayUrls: ["wss://relay-a.example/"],
+        }));
+        const ensureProfile = vi.fn(() => null);
+        let state: any;
+        const view = renderHarness({ ensureProfile, onReady: (value) => { state = value; } });
+        await waitFor(() => expect(mockState.tasks).toHaveLength(1));
+        mockState.tasks[0].resolve({ status: "success", targetEventIds: [TARGET_A] });
+        await waitFor(() => expect(view.getByTestId(`reaction-${TARGET_A}`).textContent).toBe("1327"));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        const lookedUp = () => new Set((ensureProfile.mock.calls as unknown[][]).map(([pubkey]) => pubkey));
+        expect(lookedUp()).toEqual(new Set(Array.from({ length: 100 }, (_, index) => pubkeyOf(index))));
+
+        state.requestReactorProfile(pubkeyOf(1200));
+        expect(ensureProfile).toHaveBeenLastCalledWith(pubkeyOf(1200), ["wss://relay-a.example/"]);
     });
 
     it("keeps cached reactions after partial retrieval and retries after relay settings improve", async () => {
