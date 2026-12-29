@@ -3614,7 +3614,11 @@ test.describe('PostHistoryDialog Playwright', () => {
         await scrollPostIntoViewByEventId(page, harness.quotePostEventId);
 
         await expect(parent.locator('.content-warning-prompt')).toHaveCount(0);
-        await expect(parent.locator('.post-history-related-card').filter({ hasText: harness.quoteContent })).toBeVisible();
+        const quoteCard = parent.locator('.post-history-related-card').filter({ hasText: harness.quoteContent });
+        await expect(quoteCard).toBeVisible();
+        const footerBox = await parent.locator('.post-content-preview-standard > .post-content-preview-footer > .post-preview-footer-container').boundingBox();
+        const quoteBox = await quoteCard.boundingBox();
+        expect(footerBox && quoteBox && footerBox.y + footerBox.height <= quoteBox.y + 1).toBe(true);
     });
 
     test('ordinary post history continues to strip only q-matching inline quote URIs', async ({ page }) => {
@@ -4089,6 +4093,135 @@ test.describe('PostHistoryDialog Playwright', () => {
             harness.linkTargetUrl,
         );
     });
+
+    test('long quoted post collapses to 5 lines and expands independently in post history', async ({
+        page,
+    }) => {
+        await page.setViewportSize({ width: 360, height: 844 });
+        await page.goto('post-history-dialog-playwright.html?long-quote=1');
+        await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
+        await openingSettled(page);
+        const harness = await page.evaluate<HarnessState>(
+            () => (window as HarnessWindow).__POST_HISTORY_HARNESS__ as HarnessState,
+        );
+        expect(harness).toBeTruthy();
+
+        const quoteItem = page.locator(
+            `.post-history-item[data-post-history-event-id="${harness!.quotePostEventId}"]`,
+        );
+        const quoteCard = quoteItem.locator('.post-history-related-card').first();
+        const quoteText = quoteCard.locator('.post-history-preview-text');
+        const expandButton = quoteCard.getByRole('button', { name: 'もっと見る', exact: true });
+
+        await expect(expandButton).toBeVisible();
+        await expect(expandButton).toHaveAttribute('aria-expanded', 'false');
+        const collapsedHeight = await quoteText.evaluate((node) => node.getBoundingClientRect().height);
+        const scrollHeight = await quoteText.evaluate((node) => node.scrollHeight);
+        expect(scrollHeight).toBeGreaterThan(collapsedHeight);
+
+        await expandButton.click();
+        const collapseButton = quoteCard.getByRole('button', { name: '折りたたむ', exact: true });
+        await expect(collapseButton).toHaveAttribute('aria-expanded', 'true');
+        const expandedHeight = await quoteText.evaluate((node) => node.getBoundingClientRect().height);
+        expect(expandedHeight).toBeGreaterThan(collapsedHeight);
+
+        await collapseButton.click();
+        await expect(expandButton).toHaveAttribute('aria-expanded', 'false');
+        await expect(quoteText).toHaveClass(/post-history-preview-text-collapsed/);
+    });
+
+    test('floating collapse button appears to the right of a centered return-to-latest while scrolled inside an expanded long post', async ({
+        page,
+    }, testInfo) => {
+        await page.setViewportSize({ width: 360, height: 640 });
+        await page.goto('post-history-dialog-playwright.html?long-post=1');
+        await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
+        await openingSettled(page);
+
+        const firstItem = page.locator('.post-history-item').filter({ hasText: 'long post line 1' });
+        const expandButton = firstItem.getByRole('button', { name: 'もっと見る', exact: true });
+        await expect(expandButton).toBeVisible();
+        await expandButton.click();
+
+        const floatingCollapse = page.locator('.post-history-floating-collapse-button');
+        const latestButton = page.locator('.post-history-latest-button');
+        const scroller = page.locator('.post-history-container');
+
+        // At the top there is no return-to-latest, so the collapse button takes the center.
+        await expect(floatingCollapse).toBeVisible();
+        await expect(latestButton).toHaveCount(0);
+        const topView = await scroller.boundingBox();
+        const aloneBox = await floatingCollapse.boundingBox();
+        expect(Math.abs(aloneBox!.x + aloneBox!.width / 2 - (topView!.x + topView!.width / 2))).toBeLessThanOrEqual(1);
+
+        await scroller.evaluate((node) => {
+            node.scrollTop = 420;
+        });
+        await expect(floatingCollapse).toBeVisible();
+        await expect(latestButton).toBeVisible();
+
+        const collapseBox = await floatingCollapse.boundingBox();
+        const latestBox = await latestButton.boundingBox();
+        expect(collapseBox).not.toBeNull();
+        expect(latestBox).not.toBeNull();
+        const viewBox = await scroller.boundingBox();
+        expect(Math.abs(latestBox!.x + latestBox!.width / 2 - (viewBox!.x + viewBox!.width / 2))).toBeLessThanOrEqual(1);
+        expect(Math.abs(collapseBox!.x - (latestBox!.x + latestBox!.width + 8))).toBeLessThanOrEqual(1);
+        expect(Math.abs(collapseBox!.y - latestBox!.y)).toBeLessThanOrEqual(1);
+
+        await page.screenshot({
+            path: testInfo.outputPath('floating-collapse-360.png'),
+            fullPage: false,
+        });
+
+        await floatingCollapse.click();
+        await expect(floatingCollapse).toBeHidden();
+        await expect(firstItem.getByRole('button', { name: 'もっと見る', exact: true })).toBeVisible();
+        const itemBox = await firstItem.boundingBox();
+        const scrollerBox = await scroller.boundingBox();
+        expect(itemBox!.y).toBeGreaterThanOrEqual(scrollerBox!.y - 12);
+        expect(itemBox!.y).toBeLessThan(scrollerBox!.y + 120);
+    });
+
+    for (const width of [280, 360, 1000]) {
+        test(`return-to-latest is centered and the last controls scroll clear of it at ${width}px`, async ({ page }, testInfo) => {
+            await page.setViewportSize({ width, height: 640 });
+            await page.goto('post-history-dialog-playwright.html');
+            await page.waitForFunction(() => Boolean((window as HarnessWindow).__POST_HISTORY_HARNESS__?.ready));
+            await openingSettled(page);
+            const scroller = page.locator('.post-history-container');
+            const latest = page.locator('.post-history-latest-button');
+            // Older posts load while scrolling, so keep going until the end stays put.
+            let lastHeight = -1;
+            await expect.poll(async () => {
+                const height = await scroller.evaluate((node) => {
+                    node.scrollTop = node.scrollHeight;
+                    return node.scrollHeight;
+                });
+                const stable = height === lastHeight;
+                lastHeight = height;
+                return stable;
+            }, { intervals: [400] }).toBe(true);
+            await expect(latest).toBeVisible();
+            await latest.evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
+
+            const layout = await scroller.evaluate((node) => {
+                const button = document.querySelector('.post-history-latest-button')!.getBoundingClientRect();
+                const box = node.getBoundingClientRect();
+                const bottoms = [...node.querySelectorAll('button, .post-history-item')]
+                    .map((element) => element.getBoundingClientRect())
+                    .filter((rect) => rect.height > 0)
+                    .map((rect) => rect.bottom);
+                return {
+                    centerOffset: Math.abs(button.left + button.width / 2 - (box.left + box.width / 2)),
+                    gap: button.top - Math.max(...bottoms),
+                };
+            });
+            await page.screenshot({ path: testInfo.outputPath(`latest-bottom-${width}.png`) });
+            expect(layout.centerOffset).toBeLessThanOrEqual(1);
+            expect(layout.gap).toBeGreaterThanOrEqual(0);
+        });
+    }
 
     test('normal post action menu keeps extracted actions and opens raw JSON on both browser sizes', async ({
         page,

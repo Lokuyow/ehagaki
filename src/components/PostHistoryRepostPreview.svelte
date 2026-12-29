@@ -48,18 +48,50 @@
         : preview.status === "unsupported-reference" ? "repost.referenceUnsupported"
         : preview.status === "invalid-reference" || preview.status === "invalid-target" || preview.status === "outer-target-kind-mismatch" ? "repost.targetInvalid"
         : preview.status === "loading" ? "repost.targetLoading" : "repost.targetMissing");
+    const showOuterFooter = $derived(
+        post.deletedAt === undefined && Boolean(onReplyPost || onQuotePost || onReactionPost || onZapPost || footerMenu || menu),
+    );
 </script>
-<div class="post-history-repost" data-repost-event-id={post.eventId}>
+{#snippet repostLabel()}
     <div class="post-history-repost-label">
         <span class="post-history-repost-title">
             {@render author?.()}
-            <span class="post-history-repost-icon svg-icon" aria-hidden="true"></span>
-            <span>{$_("repost.entry")}</span>
+            <span
+                class="post-history-repost-icon svg-icon"
+                role="img"
+                aria-label={$_("repost.entry")}
+                title={$_("repost.entry")}
+            ></span>
         </span>
         {#if post.deletedAt !== undefined}
             {@render menu?.(post, `repost-outer:${post.eventId}`)}
         {/if}
     </div>
+{/snippet}
+<div class="post-history-repost" data-repost-event-id={post.eventId}>
+    {#if showOuterFooter}
+        <PostHistoryPreviewFooter
+            formattedDate={formatPostedAtCompact(post.postedAt)}
+            leading={repostLabel}
+            wideLeading={!!author}
+        >
+            {#snippet actions()}
+                <PostHistoryPostActions {post} {onReplyPost} {onQuotePost} {onReactionPost} {onZapPost}>
+                    {#snippet reactionExtras()}{@render renderReactionExtras?.(post)}{/snippet}
+                </PostHistoryPostActions>
+            {/snippet}
+            {#snippet trailing()}
+                {#if footerMenu}
+                    {@render footerMenu(post)}
+                {:else}
+                    {@render menu?.(post, `repost-outer:${post.eventId}`)}
+                {/if}
+            {/snippet}
+        </PostHistoryPreviewFooter>
+        {@render renderReactionDetails?.(post)}
+    {:else}
+        {@render repostLabel()}
+    {/if}
     {#if post.deletedAt !== undefined}
         <p>{$_("postHistory.deleted")}</p>
     {:else if preview.status === "resolved" && preview.event && target}
@@ -95,26 +127,15 @@
             <Button onClick={onRetry}>{$_("postHistory.contextRetry")}</Button>
         {/if}
     {/if}
-    {#if post.deletedAt === undefined && (onReplyPost || onQuotePost || onReactionPost || footerMenu || menu)}
-        <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(post.postedAt)}>
-            {#snippet actions()}
-                <PostHistoryPostActions {post} {onReplyPost} {onQuotePost} {onReactionPost} {onZapPost}>
-                    {#snippet reactionExtras()}{@render renderReactionExtras?.(post)}{/snippet}
-                </PostHistoryPostActions>
-            {/snippet}
-            {#snippet trailing()}
-                {#if footerMenu}
-                    {@render footerMenu(post)}
-                {:else}
-                    {@render menu?.(post, `repost-outer:${post.eventId}`)}
-                {/if}
-            {/snippet}
-        </PostHistoryPreviewFooter>
-        {@render renderReactionDetails?.(post)}
-    {/if}
 </div>
 <style>
     .post-history-repost { min-width: 0; }
+    .post-history-repost > :global(.post-history-related-card) {
+        --post-history-related-card-bg: var(--post-history-focused-bg, var(--dialog-bg));
+        border-inline-start: 0;
+        background: transparent;
+        margin-inline-start: 0;
+    }
     .repost-target-label { padding: 4px 6px; color: var(--text-muted); }
     .repost-channel-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 6px; overflow-wrap: anywhere; }
     .post-history-repost-label {
@@ -122,12 +143,17 @@
         align-items: center;
         justify-content: space-between;
         gap: 12px;
+        min-width: 0;
         color: var(--btn-post-preview-action);
     }
-    .post-history-repost-title { display: flex; align-items: center; gap: 6px; min-width: 0; padding-left: 6px;}
+    .post-history-repost-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .post-history-repost > .post-history-repost-label .post-history-repost-title { padding-left: 6px; }
     .post-history-repost-icon {
-        --icon-size: 22px;
-        --svg: currentColor;
+        --icon-size: 20px;
+        --svg: color-mix(in srgb, var(--theme), transparent 45%);
+        --icon-hover-color: var(--svg);
+        --icon-selected-hover-color: var(--svg);
+        flex: 0 0 20px;
         mask-image: url("/icons/repost.svg");
     }
     :global(.post-history-repost-label .post-history-menu-trigger) {

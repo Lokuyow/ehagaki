@@ -22,7 +22,7 @@ type HarnessState = {
         | "nsec"
         | "profile" | "channelCard" | "profileRepost" | "channelRepost"
         | "zapReceipt" | "repost6" | "repost16" | "repostTo6" | "repostTo16" | "reaction7" | "emojiReaction" | "channelReaction"
-        | "missingReaction" | "heldReaction" | "invalidReaction" | "markerReaction",
+        | "missingReaction" | "heldReaction" | "wrappingRepost" | "wrappingReaction" | "invalidReaction" | "markerReaction",
         string
     >;
     oversizedPostContentLength: number;
@@ -100,8 +100,9 @@ test.describe("composer target dialog fixture", () => {
                 await openDialog(page);
                 await page.getByLabel('イベントID').fill(harness.inputs[key]);
                 const dialog = page.getByRole('dialog', { name: '宛先を指定' });
-                // The outer footer follows the related card and keeps the selected reaction as its target.
-                await dialog.getByRole('button', { name: label, exact: true }).last().click();
+                // The outer footer precedes the related card and keeps the selected reaction as its target.
+                const outerFooter = dialog.locator('.composer-target-reaction-preview > .post-preview-footer-container');
+                await outerFooter.getByRole('button', { name: label, exact: true }).click();
                 await expect(dialog).toBeHidden();
                 const applications = await page.evaluate(() => (window as HarnessWindow).__COMPOSER_TARGET_HARNESS__!.applications);
                 const pointer = nip19.decode(harness.inputs[key]);
@@ -121,7 +122,8 @@ test.describe("composer target dialog fixture", () => {
             await expect(dialog.locator('.zap-receipt-comment')).toHaveText('Zap fixture comment');
             await expect(dialog.getByText('Related fixture body')).toBeVisible();
             await expect(dialog.getByText('この種類のイベントはまだ宛先に指定できません')).toHaveCount(0);
-            await dialog.getByRole('button', { name: label, exact: true }).last().click();
+            const outerFooter = dialog.locator('.composer-target-reaction-preview > .post-preview-footer-container');
+            await outerFooter.getByRole('button', { name: label, exact: true }).click();
             await expect(dialog).toBeHidden();
             const applications = await page.evaluate(() => (window as HarnessWindow).__COMPOSER_TARGET_HARNESS__!.applications);
             const pointer = nip19.decode(harness.inputs.zapReceipt);
@@ -152,6 +154,56 @@ test.describe("composer target dialog fixture", () => {
         await expect(page.getByRole('dialog', { name: '宛先を指定' })).toBeVisible();
     });
 
+    for (const width of [360, 1000]) {
+        test(`floating collapse button folds a long expanded target from the middle at ${width}px`, async ({ page }, info) => {
+            await page.setViewportSize({ width, height: 500 });
+            const harness = await gotoHarness(page);
+            await openDialog(page);
+            await page.getByLabel("イベントID").fill(harness.inputs.oversizedPost);
+            const dialog = page.getByRole("dialog");
+            const scroller = dialog.locator(".dialog-content");
+            const preview = dialog.locator(".target-preview");
+            const floating = dialog.locator(".post-history-floating-collapse-button");
+            const expand = preview.getByRole("button", { name: "もっと見る", exact: true });
+            await expect(expand).toBeVisible();
+            await expect(floating).toHaveCount(0);
+            await expand.click();
+            await expect(floating).toBeVisible();
+            await scroller.evaluate((node) => { node.scrollTop = 600; });
+            await expect(floating).toBeInViewport({ ratio: 1 });
+            const view = (await scroller.boundingBox())!;
+            const button = (await floating.boundingBox())!;
+            expect(Math.abs(view.x + view.width / 2 - (button.x + button.width / 2))).toBeLessThanOrEqual(10);
+            expect(Math.abs(view.y + view.height - 12 - (button.y + button.height))).toBeLessThanOrEqual(1);
+            await page.screenshot({ path: info.outputPath(`target-floating-${width}.png`) });
+
+            await floating.click();
+            await expect(floating).toHaveCount(0);
+            await expect(expand).toBeInViewport();
+        });
+    }
+
+    for (const key of ["wrappingRepost", "wrappingReaction"] as const) {
+        test(`related text offers the expand button once a narrower dialog wraps it past five lines: ${key}`, async ({ page }) => {
+            await page.setViewportSize({ width: 1000, height: 800 });
+            const harness = await gotoHarness(page);
+            await openDialog(page);
+            await page.getByLabel("イベントID").fill(harness.inputs[key]);
+            const card = page.locator(".post-history-related-card");
+            const text = card.locator(".post-history-preview-text");
+            const expand = card.getByRole("button", { name: "もっと見る", exact: true });
+            await expect(text).toContainText("wrapword");
+            expect(await text.evaluate((node) => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+            await expect(expand).toHaveCount(0);
+
+            await page.setViewportSize({ width: 360, height: 800 });
+            await expect.poll(() => text.evaluate((node) => node.scrollHeight > node.clientHeight + 1)).toBe(true);
+            await expect(expand).toBeVisible();
+            await expand.click();
+            await expect.poll(() => text.evaluate((node) => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+        });
+    }
+
     for (const key of ["repost6", "repost16", "repostTo6", "repostTo16", "reaction7", "markerReaction", "channelReaction"] as const) {
         test(`Repost and Reaction preserve main identity and only show a direct related card: ${key}`, async ({ page }) => {
             await page.emulateMedia({ colorScheme: "dark" });
@@ -168,7 +220,10 @@ test.describe("composer target dialog fixture", () => {
                 await expect(main.locator(".composer-target-reaction-label")).toContainText("👍");
                 await expect(main.locator("h3, .related-kind")).toHaveCount(0);
             } else {
-                await expect(main.locator(".post-history-repost-label")).toContainText("リポスト");
+                const repostIcon = main.locator(".post-history-repost-label .post-history-repost-icon");
+                await expect(repostIcon).toBeVisible();
+                await expect(repostIcon).toHaveAttribute("aria-label", "リポスト");
+                await expect(main.locator(".post-history-repost-label")).not.toContainText("リポスト");
                 await expect(main.locator(".related-kind")).toHaveCount(0);
             }
             await expect(related).toContainText("Related fixture author");
@@ -181,11 +236,20 @@ test.describe("composer target dialog fixture", () => {
             await expect(main.getByRole("button", { name: "引用", exact: true })).toHaveCount(2);
             await expect(related.locator(".post-history-related-card").getByRole("button", { name: "返信", exact: true })).toHaveCount(1);
             if (reaction) await expect(main.locator(".composer-target-reaction-label .composer-target-reaction-content")).toHaveText("👍");
-            else await expect(main).toContainText("リポスト");
+            else await expect(main.locator(".post-history-repost-label .post-history-repost-icon")).toHaveAttribute("aria-label", "リポスト");
             if (key === "reaction7" || key === "markerReaction") await expect(related).toContainText("👀");
             if (key === "repost16" || key === "channelReaction") await expect(main.locator(".repost-channel-row, .related-channel-row")).toContainText("Related fixture channel");
-            // The related card renders its own menu first; the dialog target's menu is the last footer.
-            const menu = main.locator(".post-preview-footer-right").last().getByRole("button", { name: "アクションを表示" });
+            // The dialog target's own footer integrates the label on one row at desktop width, above its related card.
+            const outerFooter = main.locator(':scope > .post-preview-footer-container, :scope > .post-history-repost > .post-preview-footer-container').first();
+            const labelEl = main.locator(reaction ? ".composer-target-reaction-label" : ".post-history-repost-label").first();
+            const relatedCard = related.locator(".post-history-related-card").first();
+            const outerBox = await outerFooter.boundingBox();
+            const labelBox = await labelEl.boundingBox();
+            const relatedBox = await relatedCard.boundingBox();
+            expect(outerBox && outerBox.height <= 37).toBe(true);
+            expect(labelBox && outerBox && labelBox.y >= outerBox.y - 1 && labelBox.y + labelBox.height <= outerBox.y + outerBox.height + 1).toBe(true);
+            expect(outerBox && relatedBox && outerBox.y + outerBox.height <= relatedBox.y + 1).toBe(true);
+            const menu = outerFooter.locator(".post-preview-footer-right").getByRole("button", { name: "アクションを表示" });
             await menu.focus();
             await expect(menu).toBeFocused();
             await menu.press("Enter");
@@ -917,7 +981,7 @@ test.describe("composer target dialog fixture", () => {
         );
         expect(overflow).toBeLessThanOrEqual(1);
         await expandButton.click();
-        const collapseButton = page.getByRole("button", { name: "折りたたむ" });
+        const collapseButton = page.locator(".target-preview").getByRole("button", { name: "折りたたむ" });
         await expect(collapseButton).toHaveAttribute("aria-expanded", "true");
         await assertToggleRemainsBetweenTextAndMedia();
     });
@@ -1144,7 +1208,7 @@ test.describe("composer target dialog fixture", () => {
             )
             .toBe(harness.oversizedPostContentLength);
 
-        await page.getByRole("button", { name: "折りたたむ" }).click();
+        await page.locator(".target-preview").getByRole("button", { name: "折りたたむ" }).click();
         await expect
             .poll(() =>
                 previewContent.evaluate(
@@ -1177,7 +1241,7 @@ test.describe("composer target dialog fixture", () => {
         await expandButton.focus();
         await expandButton.press("Enter");
 
-        const collapseButton = page.getByRole("button", { name: "折りたたむ" });
+        const collapseButton = page.locator(".target-preview").getByRole("button", { name: "折りたたむ" });
         await expect(collapseButton).toBeFocused();
         await expect(collapseButton).toHaveAttribute(
             "data-focus-regression-node",

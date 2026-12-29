@@ -13,6 +13,8 @@ vi.mock("svelte-i18n", () => ({
 
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
 import PostHistoryRelatedEventCard from "../../components/PostHistoryRelatedEventCard.svelte";
+import RelatedPreviewCollapseHarness from "./fixtures/RelatedPreviewCollapseHarness.svelte";
+import { fireEvent, waitFor } from "@testing-library/svelte";
 import { buildPostContentRenderModel } from "../../lib/postContentPreview";
 import { profileMetadataCache, type ProfileMetadataCacheEntry } from "../../lib/profileMetadataCache.svelte";
 import type { NostrEvent, ProfileData } from "../../lib/types";
@@ -319,5 +321,50 @@ describe("PostHistoryRelatedEventCard kind 9735 zap receipts", () => {
         expect(container.textContent).not.toContain("Alby Zapper");
         expect(container.textContent).not.toContain("HIDDEN SERVICE CONTENT");
         expect(container.textContent).not.toContain(formatShortNpub(ZAP_SERVICE_PUBKEY));
+    });
+});
+
+describe("PostHistoryRelatedEventCard context collapse", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("collapses and toggles long cards while leaving short cards without a toggle button", async () => {
+        const longEvent: NostrEvent = {
+            ...createEvent(["1", "2", "3", "4", "5", "6"].join("\n")),
+            id: "a".repeat(64),
+        };
+        const shortEvent: NostrEvent = {
+            ...createEvent("short"),
+            id: "b".repeat(64),
+        };
+
+        render(RelatedPreviewCollapseHarness, {
+            props: {
+                events: [longEvent, shortEvent],
+            },
+        });
+
+        const expandButton = await screen.findByRole("button", { name: "postHistory.expand" });
+        const longContentId = expandButton.getAttribute("aria-controls");
+        expect(longContentId).toBeTruthy();
+        expect(screen.getAllByRole("button")).toHaveLength(1);
+        expect(document.getElementById(longContentId!)?.classList).toContain(
+            "post-history-preview-text-collapsed",
+        );
+
+        await fireEvent.click(expandButton);
+        const collapseButton = await screen.findByRole("button", { name: "postHistory.collapse" });
+        expect(collapseButton.getAttribute("aria-expanded")).toBe("true");
+        expect(document.getElementById(longContentId!)?.classList).not.toContain(
+            "post-history-preview-text-collapsed",
+        );
+
+        await fireEvent.click(collapseButton);
+        await waitFor(() => {
+            expect(document.getElementById(longContentId!)?.classList).toContain(
+                "post-history-preview-text-collapsed",
+            );
+        });
     });
 });

@@ -8,6 +8,7 @@
     import { usePostEventOperations } from '../lib/hooks/usePostEventOperations.svelte';
     import PostEventMenu from './PostEventMenu.svelte';
     import Button from "./Button.svelte";
+    import FloatingCollapseButton from "./FloatingCollapseButton.svelte";
     import EmptyStamp from "./EmptyStamp.svelte";
     import ConfirmDialog from "./ConfirmDialog.svelte";
     import FloatingMessage from "./FloatingMessage.svelte";
@@ -67,6 +68,10 @@
     } from "../lib/postHistoryAutoLoadSentinelObserver";
     import { observeListEnd } from "../lib/listEdgeObserver";
     import { usePostHistoryPreviewCollapse } from "../lib/hooks/usePostHistoryPreviewCollapse.svelte";
+    import {
+        createRelatedPreviewCollapseRegistry,
+        setRelatedPreviewCollapseContext,
+    } from "../lib/hooks/useRelatedPreviewCollapseContext.svelte";
     import { usePostHistoryThreadGraph } from "../lib/hooks/usePostHistoryThreadGraph.svelte";
     import { usePostHistoryRelatedReactions, type PostHistoryRelatedReactionCardTarget } from "../lib/hooks/usePostHistoryRelatedReactions.svelte";
     import { usePostHistoryInboundInteractionsSync } from "../lib/hooks/usePostHistoryInboundInteractionsSync.svelte";
@@ -727,14 +732,23 @@
     let searchInputElement = $state<HTMLInputElement | null>(null);
     let showDelayedListLoading = $state(false);
     let initialReadyReported = $state(false);
+    const relatedPreviewCollapse = createRelatedPreviewCollapseRegistry();
     const previewCollapse = usePostHistoryPreviewCollapse({
         getShow: () => !destroyed && show,
         getSessionOpen: () => sessionOpen ?? active,
-        getPosts: () => history.posts.map((post) => ({
-            eventId: post.eventId,
-            content: resolveEventContentBody(post.content, post.tags),
-        })),
+        getPosts: () => [
+            ...history.posts.map((post) => ({
+                eventId: post.eventId,
+                content: resolveEventContentBody(post.content, post.tags),
+            })),
+            ...Object.values(relatedPreviewCollapse.entries),
+        ],
         getContainer: () => historyContainer,
+    });
+    setRelatedPreviewCollapseContext({
+        ...previewCollapse,
+        registerPreview: relatedPreviewCollapse.registerPreview,
+        unregisterPreview: relatedPreviewCollapse.unregisterPreview,
     });
     const historyViewport = usePostHistoryDialogViewport({
         getShow: () => !destroyed && show,
@@ -858,12 +872,16 @@
     });
     // Only the post's own text is inside its collapse-measured element.
     const postEventIdsByEmojiUrl = $derived(
-        buildEmojiUrlPreviewIndex(
-            Object.entries(previewModelByEventId).map(([eventId, previewModel]) => ({
+        buildEmojiUrlPreviewIndex([
+            ...Object.entries(previewModelByEventId).map(([eventId, previewModel]) => ({
                 eventId,
                 emojiUrls: previewModel.previewContent.emojiUrls,
             })),
-        ),
+            ...Object.values(relatedPreviewCollapse.entries).map(({ eventId, emojiUrls }) => ({
+                eventId,
+                emojiUrls,
+            })),
+        ]),
     );
     let headingStatusMessageKey = $derived(
         history.isRefetchingAroundCurrentView
@@ -2894,6 +2912,7 @@
 
     <div
         class={`post-history-container${supportsAutoLoadOlder && !history.isSearchMode && history.state.listingMode === "contiguous" ? " post-history-auto-load-enabled" : ""}`}
+        class:post-history-latest-reserved={canUseReturnToLatest}
         bind:this={historyContainer}
         onscroll={historyViewport.handleHistoryScroll}
         aria-busy={isHistoryListLoading || isAutoLoadingOlder || isAutoLoadingSearchOlder ? "true" : "false"}
@@ -3034,6 +3053,9 @@
                                     data-post-history-thread-anchor-event-id={post.eventId}
                                 >
                                     <div class="post-preview-body">
+                                        {#snippet anchorQuoteCards()}
+                                            {@render quoteCards(post.eventId)}
+                                        {/snippet}
                                         <PostContentPreview
                                             model={getPreviewModel(post)}
                                             loadSensitiveBody={getSensitiveBodyLoader(post.rawEvent as NostrEvent)}
@@ -3055,6 +3077,9 @@
                                                 post,
                                             )}
                                             onImageOpen={handleImageOpen}
+                                            afterContentAndMedia={hasQuoteCards(post.eventId)
+                                                ? anchorQuoteCards
+                                                : undefined}
                                         >
                                             {#snippet textOverlay()}
                                                 <PostPreviewToggleButton
@@ -3073,39 +3098,38 @@
                                                         )}
                                                 />
                                             {/snippet}
-                                        {#snippet afterContentAndMedia()}
-                                            {@render quoteCards(post.eventId)}
-                                        {/snippet}
+                                            {#snippet footer()}
+                                                <PostHistoryRecordFooter
+                                                    {post}
+                                                    showTimestampMenu={showFooterTimestampMenu}
+                                                    {graphState}
+                                                    emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
+                                                    emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
+                                                    onReactionPost={onReactionPost ? handleReactionPost : undefined} {onZapPost}
+                                                    onReplyPost={onReplyPost ? handleReplyPost : undefined}
+                                                    onQuotePost={onQuotePost ? handleQuotePost : undefined}
+                                                    repliesActionLabel={getRepliesActionLabel(post)}
+                                                    onRepliesAction={() => handleRepliesAction(post)}
+                                                    reactionsExpanded={isReactionsExpanded(post)}
+                                                    reactionsActionLabel={getReactionsActionLabel(post)}
+                                                    onToggleReactions={() => toggleReactions(post)}
+                                                    menuOpen={postActionUi.isPostMenuOpen(post.eventId)}
+                                                    onMenuOpenChange={(open) => setExclusivePostMenuOpen(post.eventId, open)}
+                                                    externalClientLabel={getExternalClientOpenLabel()}
+                                                    onOpenExternalClient={() => handleOpenExternalClient(post)}
+                                                    onRefreshRelatedEvents={() => void handleRefreshRelatedEvents(post)}
+                                                    isSearchMode={history.isSearchMode}
+                                                    onShowSurroundingPosts={() => void handleShowSurroundingPosts(post)}
+                                                    getActionItems={() => buildRecordActionItemProps(post, { externalClient: false })}
+                                                    zapReadModel={zapReadModels.getReadModel(post.eventId)}
+                                                    zapsExpanded={!!zapsExpandedByEventId[post.eventId]}
+                                                    onToggleZaps={() => toggleZaps(post.eventId)}
+                                                    {rxNostr}
+                                                />
+                                            {/snippet}
                                         </PostContentPreview>
 
                                     </div>
-                                    <PostHistoryRecordFooter
-                                        {post}
-                                        showTimestampMenu={showFooterTimestampMenu}
-                                        {graphState}
-                                        emojiLoadStateByUrl={emojiState.emojiLoadStateByUrl}
-                                        emojiImageMetaByUrl={emojiState.emojiImageMetaByUrl}
-                                        onReactionPost={onReactionPost ? handleReactionPost : undefined} {onZapPost}
-                                        onReplyPost={onReplyPost ? handleReplyPost : undefined}
-                                        onQuotePost={onQuotePost ? handleQuotePost : undefined}
-                                        repliesActionLabel={getRepliesActionLabel(post)}
-                                        onRepliesAction={() => handleRepliesAction(post)}
-                                        reactionsExpanded={isReactionsExpanded(post)}
-                                        reactionsActionLabel={getReactionsActionLabel(post)}
-                                        onToggleReactions={() => toggleReactions(post)}
-                                        menuOpen={postActionUi.isPostMenuOpen(post.eventId)}
-                                        onMenuOpenChange={(open) => setExclusivePostMenuOpen(post.eventId, open)}
-                                        externalClientLabel={getExternalClientOpenLabel()}
-                                        onOpenExternalClient={() => handleOpenExternalClient(post)}
-                                        onRefreshRelatedEvents={() => void handleRefreshRelatedEvents(post)}
-                                        isSearchMode={history.isSearchMode}
-                                        onShowSurroundingPosts={() => void handleShowSurroundingPosts(post)}
-                                        getActionItems={() => buildRecordActionItemProps(post, { externalClient: false })}
-                                        zapReadModel={zapReadModels.getReadModel(post.eventId)}
-                                        zapsExpanded={!!zapsExpandedByEventId[post.eventId]}
-                                        onToggleZaps={() => toggleZaps(post.eventId)}
-                                        {rxNostr}
-                                    />
                                     <PostHistoryThreadGraphPanel
                                         state={graphState}
                                         section="children"
@@ -3319,22 +3343,29 @@
         {/if}
     </div>
 
-    {#if canUseReturnToLatest}
+    {#if previewCollapse.floatingCollapseEventId || canUseReturnToLatest}
         <div class="post-history-latest-row">
-            <Button
-                type="button"
-                variant="default"
-                shape="circle"
-                className="post-history-latest-button"
-                contentLayout="icon"
-                ariaLabel={$_("postHistory.returnToLatest")}
-                onClick={() => void handleReturnToLatest()}
-            >
-                <div
-                    class="vertical-align-top-icon svg-icon"
-                    aria-hidden="true"
-                ></div>
-            </Button>
+            {#if canUseReturnToLatest}
+                <Button
+                    type="button"
+                    variant="default"
+                    shape="rounded"
+                    className="post-history-latest-button"
+                    contentLayout="icon"
+                    ariaLabel={$_("postHistory.returnToLatest")}
+                    onClick={() => void handleReturnToLatest()}
+                >
+                    <div
+                        class="vertical-align-top-icon svg-icon"
+                        aria-hidden="true"
+                    ></div>
+                </Button>
+            {/if}
+            {#if previewCollapse.floatingCollapseEventId}
+                <div class:post-history-collapse-beside={canUseReturnToLatest}>
+                    <FloatingCollapseButton onCollapse={previewCollapse.collapseFloatingPost} />
+                </div>
+            {/if}
         </div>
     {/if}
 
@@ -3758,25 +3789,37 @@
 
     .post-history-latest-row {
         position: absolute;
-        inset: auto 16px 12px auto;
-        display: flex;
-        justify-content: flex-end;
+        inset: auto auto 12px 50%;
+        translate: -50% 0;
         width: auto;
         margin: 0;
         padding: 0;
         z-index: 3;
 
+        /* Out of the flow, so return-to-latest stays centered while this shows. */
+        .post-history-collapse-beside {
+            position: absolute;
+            inset: 0 auto auto calc(100% + 8px);
+        }
+
         :global(.post-history-latest-button) {
+            width: 50px;
+            height: 50px;
             min-width: 50px;
             min-height: 50px;
-            background-color: color-mix(in srgb, var(--theme) 15%, transparent);
+            padding: 0;
             backdrop-filter: blur(1px);
+            background-color: color-mix(
+                in srgb,
+                color-mix(in srgb, var(--theme) 22%, var(--dialog-bg)) 75%,
+                transparent
+            );
 
             :global(.vertical-align-top-icon) {
                 mask-image: url("/icons/vertical_align_top_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
                 width: 26px;
                 height: 26px;
-                opacity: 0.6;
+                opacity: 0.8;
             }
         }
     }
@@ -3786,6 +3829,11 @@
         min-height: 0;
         width: 100%;
         overflow-y: auto;
+    }
+
+    /* The 50px return-to-latest button and its 12px offset, plus a gap: the last controls scroll clear of it. */
+    .post-history-container.post-history-latest-reserved:not(:has(.post-history-search-bottom-spacer)) {
+        padding-bottom: 70px;
     }
 
     .post-history-container.post-history-auto-load-enabled {
@@ -3887,7 +3935,7 @@
         --post-history-preview-footer-surface: var(--post-history-focused-bg);
     }
 
-    .post-history-item-deleted .post-preview-body {
+    .post-history-item-deleted .post-preview-body > :global(.post-content-preview) > :global(:not(.post-content-preview-footer)) {
         opacity: 0.65;
     }
 
@@ -3997,6 +4045,10 @@
         flex-direction: column;
         padding-inline-start: 1rem;
         gap: 4px;
+    }
+
+    .post-preview-body > :global(.post-content-preview) > :global(.post-content-preview-footer) {
+        margin-inline-start: -1rem;
     }
 
     .delete-confirm-body {

@@ -25,13 +25,13 @@ async function chooseTarget(page: Page, input: string, card: 'main' | 'related' 
     await page.getByTestId('open-target').click();
     await page.getByLabel('イベントID・公開鍵', { exact: true }).fill(input);
     const actions = page.getByRole('button', { name: 'リアクションする', exact: true });
-    // Interaction targets render the related card and outer footer separately.
+    // Interaction targets render the outer footer above the related card.
     // Wait for both before choosing a positional action.
     if ([6, 7, 16].includes(Number(new URL(page.url()).searchParams.get('kind')))) {
         await expect(actions).toHaveCount(2);
     }
     await expect(actions.first()).toBeVisible();
-    await (card === 'related' ? actions.first() : actions.last()).click();
+    await (card === 'related' ? actions.last() : actions.first()).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.locator('.tiptap-editor')).toBeFocused();
 }
@@ -271,7 +271,7 @@ test('Custom Emoji suggestion sends after keyboard input and while an Android IM
 });
 test('Post History outer and original actions preserve identity; Custom Emoji sends through the picker', async ({ page }) => {
     const h = await open(page, '?kind=6'); await page.getByTestId('open-history').click();
-    await page.getByRole('button', { name: 'リアクションする', exact: true }).last().click();
+    await page.getByRole('button', { name: 'リアクションする', exact: true }).first().click();
     await expect(page.locator('[data-reaction-target-id]')).toHaveAttribute('data-reaction-target-id', h.targetId);
     await page.getByRole('button', { name: 'リアクションを解除', exact: true }).click();
     await page.getByTestId('open-history').click();
@@ -341,6 +341,28 @@ test('Reaction shares Reply button, badge and composer profile geometry', async 
         expect(geometry.heartIcon).toEqual(geometry.replyIcon);
         expect(geometry.reactionCount).toEqual(geometry.replyCount);
         expect(geometry.reactionBadge).toEqual(geometry.replyBadge);
+        const gaps = await footer.evaluate(element => {
+            const rect = (selector: string) => element.querySelector<HTMLElement>(selector)?.getBoundingClientRect() ?? null;
+            const heartIcon = rect('.reaction-compose-icon');
+            const reactionBadge = rect('.post-preview-reactions-button span');
+            const quoteIcon = rect('.quote-icon');
+            const replyIcon = rect('.reply-icon');
+            const replyBadge = rect('.post-preview-footer-replies-slot .post-preview-replies-badge');
+            return {
+                reactionPair: heartIcon && reactionBadge ? reactionBadge.left - heartIcon.right : null,
+                quoteToHeart: quoteIcon && heartIcon ? heartIcon.left - quoteIcon.right : null,
+                replyPair: replyIcon && replyBadge ? replyBadge.left - replyIcon.right : null,
+                replyToQuote: replyBadge && quoteIcon ? quoteIcon.left - replyBadge.right : null,
+            };
+        });
+        if (gaps.reactionPair !== null && gaps.quoteToHeart !== null) {
+            expect(gaps.reactionPair).toBeLessThan(12);
+            expect(gaps.reactionPair).toBeLessThan(gaps.quoteToHeart);
+        }
+        if (gaps.replyPair !== null && gaps.replyToQuote !== null) {
+            expect(gaps.replyPair).toBeLessThan(12);
+            expect(gaps.replyPair).toBeLessThan(gaps.replyToQuote);
+        }
         await footer.screenshot({ path: test.info().outputPath(`reaction-footer-${width}.png`) });
     }
     await page.getByRole('button', { name: 'リアクションする', exact: true }).last().click();
@@ -410,7 +432,7 @@ test('320px keeps the heart, local count and post menu separate', async ({ page 
     await open(page, '?kind=6&hold-reactions'); await page.getByTestId('open-history').click();
     await expect(page.getByRole('button', { name: 'リアクションする', exact: true }).first()).toBeVisible();
     await page.evaluate(() => (window as unknown as HarnessWindow).__REACTION__.saveIncomingReaction(true));
-    const footer = page.locator('.post-preview-footer').first();
+    const footer = page.locator('.post-history-repost .post-history-related-card .post-preview-footer').first();
     const count = footer.getByRole('button', { name: 'リアクション 1件を表示', exact: true }); await expect(count).toBeVisible();
     const heartBox = await footer.getByRole('button', { name: 'リアクションする', exact: true }).boundingBox();
     const countBox = await count.boundingBox();

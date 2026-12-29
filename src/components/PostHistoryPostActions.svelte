@@ -82,7 +82,7 @@
                     className="post-preview-action-button post-history-action-button"
                     ariaLabel={$_("replyQuote.reply_label")}
                     contentLayout="icon"
-                    shape="circle"
+                    shape="rounded"
                     onClick={() => onReplyPost?.(post)}
                     tooltipContent={$_("replyQuote.reply_label")}
                 >
@@ -104,7 +104,7 @@
                 className="post-preview-action-button post-history-action-button"
                 ariaLabel={$_("replyQuote.quote_label")}
                 contentLayout="icon"
-                shape="circle"
+                shape="rounded"
                 onClick={() => onQuotePost?.(post)}
                 tooltipContent={$_("replyQuote.quote_label")}
             >
@@ -141,7 +141,7 @@
         justify-self: center;
         inline-size: 18px;
         block-size: 18px;
-        --svg: var(--text-muted);
+        --svg: var(--btn-post-preview-action);
         pointer-events: none;
     }
 
@@ -154,6 +154,6 @@
 
     .post-preview-reaction-action-cell:has(> .count-kind-icon):has(.post-preview-footer-reaction-slot > :global(.post-preview-reactions-button)) {
         display: grid;
-        grid-template-columns: minmax(0, 36px) 36px;
+        grid-template-columns: minmax(0, 36px) 28px;
     }
 </style>

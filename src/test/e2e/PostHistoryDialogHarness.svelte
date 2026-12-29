@@ -69,6 +69,8 @@
     const isSelfQuoteTransitionScenario = new URLSearchParams(window.location.search).has("self-quote-transition");
     const isPublicKeyScenario = new URLSearchParams(location.search).has("public-key");
     const isNoActionsScenario = isPublicKeyScenario || new URLSearchParams(location.search).has("no-actions");
+    const isLongQuoteScenario = new URLSearchParams(window.location.search).has("long-quote");
+    const isLongPostScenario = new URLSearchParams(window.location.search).has("long-post");
     if (isPublicKeyScenario) {
         setPublicKeyAuth(HARNESS_PUBKEY, nip19.npubEncode(HARNESS_PUBKEY), nip19.nprofileEncode({ pubkey: HARNESS_PUBKEY }));
     }
@@ -239,7 +241,13 @@
             eventId,
             pubkeyHex: HARNESS_PUBKEY,
             kind: isSensitivePreviewPost ? 1 : isKind42QuoteScenario ? 42 : 1,
-            content: isSensitivePreviewPost ? "" : isLongRawJsonPost ? LONG_RAW_JSON_EVENT?.content ?? "" : `${label} post ${index + 1}`,
+            content: isSensitivePreviewPost
+                ? ""
+                : isLongRawJsonPost
+                  ? LONG_RAW_JSON_EVENT?.content ?? ""
+                  : isLongPostScenario && index === 0
+                    ? Array.from({ length: 80 }, (_, line) => `long post line ${line + 1}`).join("\n")
+                    : `${label} post ${index + 1}`,
             tags: isSensitivePreviewPost
                 ? SENSITIVE_PREVIEW_STRUCTURE?.tags ?? [["content-warning", "Sensitive demo"]]
                 : [],
@@ -391,7 +399,17 @@
     const loadingQuoteEventId = "8".repeat(64);
     const quoteContent = isSelfQuoteTransitionScenario
         ? posts[60].content
-        : `playwright quote source ${linkTargetUrl}`;
+        : isLongQuoteScenario
+          ? [
+                "playwright long quote line 1",
+                "playwright long quote line 2",
+                "playwright long quote line 3",
+                "playwright long quote line 4",
+                "playwright long quote line 5",
+                "playwright long quote line 6",
+                "playwright long quote line 7",
+            ].join("\n")
+          : `playwright quote source ${linkTargetUrl}`;
     const quoteParentPost = posts[2];
     const threadAncestor = new URLSearchParams(window.location.search).has("nested-parents")
         ? finalizeEvent({

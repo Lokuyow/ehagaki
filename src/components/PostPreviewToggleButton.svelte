@@ -40,6 +40,10 @@
 <style>
     .post-preview-toggle-row {
         display: flex;
+        --toggle-surface: var(
+            --post-history-related-card-bg,
+            var(--post-history-focused-bg, var(--post-preview-toggle-surface, var(--dialog-bg)))
+        );
 
         &.post-preview-toggle-hidden {
             visibility: hidden;
@@ -51,8 +55,12 @@
             inset-inline-end: 0;
             inset-block-end: 0;
             z-index: 1;
-            padding-inline-start: 12px;
-            background: linear-gradient(90deg, transparent, var(--dialog-bg) 18%);
+            padding-inline-start: 16px;
+            background: linear-gradient(
+                90deg,
+                transparent,
+                var(--toggle-surface) 18%
+            );
         }
 
         &.post-preview-toggle-flow {
@@ -62,19 +70,23 @@
             background: none;
         }
 
-        :global(.ehagaki-app-root) & :global(button.post-preview-toggle-button),
-        :global(.ehagaki-app-root) & :global(button.post-preview-toggle-button:hover) {
-            color: var(--text-muted);
+        :global(button.post-preview-toggle-button) {
+            min-height: 34px;
+            padding: 0 14px;
+            border-radius: var(--radius);
+            color: var(--text-light);
             font-size: 0.875rem;
-            font-weight: normal;
-            min-height: 24px;
-            padding: 0;
-            background: transparent;
+            font-weight: 500;
+            --btn-bg: color-mix(in srgb, var(--toggle-surface), var(--text) 10%);
+            --button-hover-bg: color-mix(in srgb, var(--toggle-surface), var(--text) 16%);
+            --button-hover-color: var(--text);
+            background-color: var(--btn-bg);
         }
 
         @media (hover: hover) and (pointer: fine) {
-            :global(.ehagaki-app-root) & :global(button.post-preview-toggle-button:hover) {
-                text-decoration: underline;
+            :global(button.post-preview-toggle-button:hover:not(:disabled)) {
+                background-color: var(--button-hover-bg);
+                color: var(--text);
             }
         }
     }

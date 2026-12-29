@@ -14,7 +14,7 @@
 </script>
 <PostPreviewFooterActionButton type="button" className="post-history-action-button post-preview-action-button reaction-compose-button"
     ariaLabel={$_('reaction.action')} tooltipContent={$_(failed ? 'reaction.targetFailed' : 'reaction.action')}
-    shape="circle" contentLayout="icon" disabled={pending} onClick={react}>
+    shape="rounded" contentLayout="icon" disabled={pending} onClick={react}>
     <div class:failed class="reaction-compose-icon svg-icon" aria-hidden="true"></div>
 </PostPreviewFooterActionButton>
 {#if failed}<span class="reaction-action-error" role="alert">{$_('reaction.targetFailed')}</span>{/if}

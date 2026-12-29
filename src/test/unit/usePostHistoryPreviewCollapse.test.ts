@@ -429,4 +429,133 @@ describe("usePostHistoryPreviewCollapse", () => {
             "event-content-collapsed",
         );
     });
+
+    it("異なる class / style を持つ要素はそれぞれ自身の lineHeight で判定する", async () => {
+        const original = window.getComputedStyle.bind(window);
+        vi.spyOn(window, "getComputedStyle").mockImplementation(
+            (element, pseudo) => {
+                const style = original(element, pseudo);
+                const customLineHeight = element.classList.contains("compact")
+                    ? "20px"
+                    : "24px";
+                return new Proxy(style, {
+                    get(target, property) {
+                        if (property === "lineHeight") return customLineHeight;
+                        const value = Reflect.get(target, property);
+                        return typeof value === "function" ? value.bind(target) : value;
+                    },
+                });
+            },
+        );
+        // 110px exceeds 5 * 20px (100px) but fits in 5 * 24px (120px).
+        mockScrollHeights({
+            "preview-standard": 110,
+            "preview-compact": 110,
+        });
+        const view = render(PostHistoryPreviewCollapseHarness, {
+            items: [
+                { eventId: "standard", content: "standard" },
+                { eventId: "compact", content: "compact" },
+            ],
+        });
+        await tick();
+        view.getByTestId("preview-compact").classList.add("compact");
+        await fireEvent.click(screen.getByTestId("remeasure"));
+
+        await waitFor(() => {
+            expect(view.getByTestId("preview-compact").classList).toContain(
+                "event-content-collapsed",
+            );
+        });
+        expect(view.getByTestId("preview-standard").classList).not.toContain(
+            "event-content-collapsed",
+        );
+    });
+
+    it("展開中の長文投稿がビューポート下端を越えている時だけ floatingCollapseEventId を返し、collapseFloatingPost で先頭へ戻しつつ折りたたむ", async () => {
+        const longContent = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join("\n");
+        let collapseApi:
+            | {
+                  readonly floatingCollapseEventId: string | null;
+                  collapseFloatingPost: () => void;
+              }
+            | undefined;
+        let scrollTopValue = 250;
+        let previewTop = -200;
+        let previewBottom = 900;
+
+        vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+            if (this.dataset.testid === "preview-tall") {
+                return {
+                    top: previewTop,
+                    bottom: previewBottom,
+                    left: 0,
+                    right: 360,
+                    width: 360,
+                    height: previewBottom - previewTop,
+                    x: 0,
+                    y: previewTop,
+                    toJSON: () => ({}),
+                };
+            }
+            return {
+                top: 0,
+                bottom: 500,
+                left: 0,
+                right: 360,
+                width: 360,
+                height: 500,
+                x: 0,
+                y: 0,
+                toJSON: () => ({}),
+            };
+        });
+        Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+            configurable: true,
+            get: () => scrollTopValue,
+            set: (next: number) => {
+                scrollTopValue = next;
+            },
+        });
+        mockScrollHeights({ "preview-tall": 1100 });
+        stubLineHeight("20px");
+
+        const view = render(PostHistoryPreviewCollapseHarness, {
+            items: [{ eventId: "tall", content: longContent }],
+            onReady: (api) => {
+                collapseApi = api;
+            },
+        });
+        const expandButton = await screen.findByRole("button", { name: "もっと見る" });
+        expect(collapseApi?.floatingCollapseEventId).toBeNull();
+
+        await fireEvent.click(expandButton);
+        await waitFor(() => {
+            expect(collapseApi?.floatingCollapseEventId).toBe("tall");
+        });
+
+        // Scrolling near the end brings the inline collapse button inside the viewport.
+        previewTop = -650;
+        previewBottom = 480;
+        const scrollContainer = view.getByTestId("preview-tall").parentElement!;
+        await fireEvent.scroll(scrollContainer);
+        await waitFor(() => {
+            expect(collapseApi?.floatingCollapseEventId).toBeNull();
+        });
+
+        // Scroll back into the middle and collapse via floating button.
+        previewTop = -200;
+        previewBottom = 900;
+        await fireEvent.scroll(scrollContainer);
+        await waitFor(() => {
+            expect(collapseApi?.floatingCollapseEventId).toBe("tall");
+        });
+
+        collapseApi?.collapseFloatingPost();
+        await waitFor(() => {
+            expect(collapseApi?.floatingCollapseEventId).toBeNull();
+            expect(view.getByTestId("preview-tall").classList).toContain("event-content-collapsed");
+        });
+        expect(scrollTopValue).toBe(42);
+    });
 });

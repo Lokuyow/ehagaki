@@ -356,7 +356,7 @@
 <style>
     .post-history-thread-node-top-actions {
         width: 100%;
-        height: 28px;
+        height: 32px;
     }
 
     .post-history-thread-node-view {

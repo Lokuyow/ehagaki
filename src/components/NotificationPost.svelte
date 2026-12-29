@@ -87,7 +87,15 @@
 </div>
 <style>
     .notification-post { min-width: 0; }
-    .plain :global(.post-history-related-card) { --post-history-related-card-bg: var(--dialog-bg); border-inline-start: 0; background: transparent; margin-inline-start: 0; }
-    .plain :global(.post-history-related-card-body) { padding-inline: 0; }
-    .plain :global(.post-preview-footer) { margin-inline: 0; padding-inline-start: 0; }
+    .plain > :global(.post-history-related-card) {
+        --post-history-related-card-bg: var(--dialog-bg);
+        --post-history-related-card-pad-start: 0px;
+        --post-history-related-card-pad-end: 0px;
+        border-inline-start: 0;
+        background: transparent;
+        margin-inline-start: 0;
+    }
+    .notification-post.plain > :global(.post-history-related-card) > :global(.post-history-related-card-body) { padding-inline: 0; padding-bottom: 0; }
+    .plain > :global(.post-history-related-card) > :global(.post-history-related-card-body) > :global(.post-preview-footer-container) > :global(.post-preview-footer),
+    .plain > :global(.post-history-related-card) > :global(.post-history-related-card-body) > :global(.post-content-preview) > :global(.post-content-preview-footer) > :global(.post-preview-footer-container) > :global(.post-preview-footer) { margin-inline: 0; padding-inline-start: 0; }
 </style>

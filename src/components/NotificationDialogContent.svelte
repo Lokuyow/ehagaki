@@ -12,6 +12,7 @@
     import { useNotificationPostInteractions } from '../lib/hooks/useNotificationPostInteractions.svelte';
     import PostRepostFeedback from './PostRepostFeedback.svelte';
     import Button from './Button.svelte';
+    import FloatingCollapseButton from './FloatingCollapseButton.svelte';
     import EmptyStamp from './EmptyStamp.svelte';
     import { resolveAppAssetUrl } from '../lib/appAssetUrl';
     import NotificationPost from './NotificationPost.svelte';
@@ -150,7 +151,7 @@
     }
     // One collapse measurement and one emoji state for the whole list, as in post history.
     const previewCollapse = usePostHistoryPreviewCollapse<{ eventId: string; content: string }>({ getShow: () => show && !invalidated,
-        getPosts: () => Object.values(interactions.previews), getContainer: () => listElement });
+        getPosts: () => Object.values(interactions.previews), getContainer: () => listElement, getScrollContainer: () => scrollRoot });
     // A string key, so a card mounting with already known emoji does not restart the loads.
     const emojiUrlKey = $derived([...new Set([
         ...rendering.cards.flatMap(({ group }) => reactionEmojiUrls(group)),
@@ -207,6 +208,9 @@
     const quotes = usePostHistoryQuotePreviews({ getShow: () => show && visible && !invalidated, getPosts: () => posts,
         getSourceEvents: () => quoteSources,
         getRxNostr: () => rxNostr, getRelayConfig: () => relayConfig, profileSyncCoordinator: profileSync, relatedTargetResolver: resolver });
+    function hasQuoteCards(eventId: string) {
+        return quotes.getQuotePreviewsByEventId(eventId).length > 0;
+    }
 
     export function invalidateSession() {
         viewport.reset(); invalidated = true; rendering.reset(); generation++; task?.cancel(); task = null; busy = false;
@@ -505,9 +509,12 @@
                     {#if !hasTarget(record) && type === 'zap'}
                         <!-- Profile zap: nothing to show below the zap. -->
                     {:else if snapshot?.event}
+                        {#snippet targetQuoteCards()}
+                            {@render quoteCards(snapshot.event!.id)}
+                        {/snippet}
                         <NotificationPost plain={true} relayUrls={snapshot.relayHints} event={snapshot.event} profile={snapshot.profile} onImageOpen={openImage}
-                            loadSensitiveBody={sensitiveBody(snapshot.event, snapshot.relayHints)} />
-                        {@render quoteCards(snapshot.event.id)}
+                            loadSensitiveBody={sensitiveBody(snapshot.event, snapshot.relayHints)}
+                            afterContent={hasQuoteCards(snapshot.event.id) ? targetQuoteCards : undefined} />
                     {:else if snapshot?.status !== 'deleted' && profileTarget}
                         <!-- The version reacted to or reposted is gone once the profile is updated. -->
                         <ProfileReferenceCard profile={profileTarget} />
@@ -525,9 +532,12 @@
                         {@const snapshot = parent ? resolver.getTargetSnapshot(parent.targetEventId, parent) : null}
                         <div class="notification-reply-parent" id={`${replyTargetPrefix}-${record.eventId}`}>
                             {#if snapshot?.status === 'resolved' && snapshot.event}
+                                {#snippet parentQuoteCards()}
+                                    {@render quoteCards(snapshot.event!.id)}
+                                {/snippet}
                                 <NotificationPost event={snapshot.event} profile={snapshot.profile} relayUrls={snapshot.relayHints}
-                                    loadSensitiveBody={sensitiveBody(snapshot.event, snapshot.relayHints)} onImageOpen={openImage} />
-                                {@render quoteCards(snapshot.event.id)}
+                                    loadSensitiveBody={sensitiveBody(snapshot.event, snapshot.relayHints)} onImageOpen={openImage}
+                                    afterContent={hasQuoteCards(snapshot.event.id) ? parentQuoteCards : undefined} />
                             {:else if snapshot?.status === 'deleted'}
                                 <p role="status">{$_('postHistory.replyTargetDeleted')}</p>
                             {:else if snapshot?.status === 'not-found' || snapshot?.status === 'error'}
@@ -545,9 +555,11 @@
                             onClick={() => toggleReplyParent(record)}
                         />
                     {/if}
+                    {#snippet entryQuoteCards()}
+                        {@render quoteCards(record.eventId)}
+                    {/snippet}
                     <NotificationPost plain={true} event={record.event} profile={profiles.get(resolveEventDisplayAuthorPubkey(record.event) ?? '')} relayUrls={record.relayUrls} loadSensitiveBody={sensitiveBody(record.event, record.relayUrls)}
-                        onImageOpen={openImage} />
-                    {@render quoteCards(record.eventId)}
+                        onImageOpen={openImage} afterContent={hasQuoteCards(record.eventId) ? entryQuoteCards : undefined} />
                 {/if}
             </article>
         {/each}
@@ -570,6 +582,9 @@
             {/if}
         {/if}
     </div>
+    {#if previewCollapse.floatingCollapseEventId}
+        <FloatingCollapseButton sticky onCollapse={previewCollapse.collapseFloatingPost} />
+    {/if}
 
 {#if mediaIndex >= 0}
     <ImageFullscreen show={true} mediaList={media} currentIndex={mediaIndex} onNavigate={(index) => mediaIndex = index} onClose={() => mediaIndex = -1} />
@@ -581,7 +596,7 @@
     .notification-render-sentinel, .notification-local-sentinel { height: 1px; }
     .notification-list :global(.notification-load-more) { margin-top: 8px; }
     .notification-entry { display: grid; min-width: 0; gap: 6px; padding-block: 8px; border-bottom: 1px solid var(--border-hr); }
-    .notification-entry :global(.notification-post), .notification-entry :global(.post-history-quote-status-card), .notification-target-placeholder { margin-inline-start: 16px; }
+    .notification-entry > :global(.notification-post), .notification-entry > :global(.post-history-quote-status-card), .notification-target-placeholder { margin-inline-start: 16px; }
     .notification-reply-parent { display: grid; gap: 6px; min-width: 0; margin-inline-start: 16px; }
     .notification-reply-parent p { margin: 0; }
     .notification-reply-parent :global(.notification-reply-retry) { height: 36px; justify-self: start; }

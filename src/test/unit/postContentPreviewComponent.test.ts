@@ -19,12 +19,26 @@ describe("PostContentPreview Content Warning", () => {
 
     afterEach(() => cleanup());
 
-    it("renders the after-content slot only after the parent warning is revealed", async () => {
+    it("renders the footer even while gated and renders body -> footer -> afterContentAndMedia after reveal", async () => {
         const view = render(PostContentPreviewGatedSlotHarness);
 
+        const footer = view.getByTestId("preview-footer");
+        expect(footer).toBeTruthy();
         expect(view.queryByTestId("quoted-card")).toBeNull();
         await fireEvent.click(screen.getByRole("button", { name: "本文を表示" }));
-        expect(view.getByTestId("quoted-card")).toBeTruthy();
+        const body = screen.getByText("parent body");
+        const quote = view.getByTestId("quoted-card");
+        expect(body.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(footer.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("renders body -> footer -> afterContentAndMedia without Content Warning", () => {
+        const view = render(PostContentPreviewGatedSlotHarness, { contentWarning: false });
+        const body = screen.getByText("parent body");
+        const footer = view.getByTestId("preview-footer");
+        const quote = view.getByTestId("quoted-card");
+        expect(body.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(footer.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it("applies an optional display-only resolver to revealed payload text", async () => {

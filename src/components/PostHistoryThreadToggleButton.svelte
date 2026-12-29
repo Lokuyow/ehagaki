@@ -28,7 +28,7 @@
     title={label}
     aria-expanded={expanded}
     aria-controls={controls}
-    contentLayout="iconText"
+    contentLayout="icon"
     shape="rounded"
     selected={expanded}
     disabled={loading}
@@ -53,38 +53,42 @@
             ></span>
         </span>
     {/if}
-    <span class="post-history-thread-toggle-label">{$_("postHistory.replyTargetLabel")}</span>
 </Button>
 
 <style>
     :global(button.post-history-thread-toggle-button) {
         position: relative;
         justify-self: start;
-        width: auto;
-        padding: 0 8px;
-        gap: 4px;
+        width: 36px;
+        min-width: 36px;
+        padding: 0;
+        box-sizing: border-box;
         white-space: nowrap;
-        height: 28px;
-        min-height: 28px;
-        background: inherit;
+        height: 32px;
+        min-height: 32px;
+        --btn-bg: transparent;
+        --button-selected-bg: color-mix(in srgb, var(--dialog-bg), var(--border-hr) 28%);
+        --button-hover-bg: var(--btn-hover-bg);
+        --button-selected-hover-bg: var(--btn-hover-bg);
+        background-color: transparent;
+        border: none;
         color: var(--btn-post-preview-action);
     }
 
-    :global(.post-history-thread-toggle-button.selected) {
-        --btn-bg: var(--post-history-preview-footer-surface, var(--dialog-bg));
+    :global(button.post-history-thread-toggle-button.selected) {
+        background-color: color-mix(in srgb, var(--dialog-bg), var(--border-hr) 28%);
         color: var(--text-light);
     }
 
     @media (hover: hover) and (pointer: fine) {
-        :global(.post-history-thread-toggle-button.selected:hover:not(:disabled)) {
-            background-color: light-dark(
-                color-mix(in srgb, var(--dialog-bg), black 20%),
-                color-mix(in srgb, var(--dialog-bg), white 30%)
-            );
-            color: light-dark(
-                color-mix(in srgb, var(--text), black 20%),
-                color-mix(in srgb, var(--text), white 30%)
-            );
+        :global(button.post-history-thread-toggle-button:hover:not(:disabled)) {
+            background-color: var(--btn-hover-bg);
+            color: var(--text);
+        }
+
+        :global(button.post-history-thread-toggle-button.selected:hover:not(:disabled)) {
+            background-color: var(--btn-hover-bg);
+            color: var(--text);
         }
     }
 
@@ -93,11 +97,11 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        flex: 0 0 22px;
+        flex: 0 0 20px;
     }
 
     .post-history-thread-toggle-icon {
-        --icon-size: 24px;
+        --icon-size: 20px;
         --svg: currentColor;
     }
 
@@ -106,13 +110,13 @@
     }
 
     .post-history-thread-toggle-icon-collapse {
-        --icon-size: 28px;
+        --icon-size: 22px;
         mask-image: url("/icons/collapse_content_24dp_000000_FILL0_wght400_GRAD0_opsz24.svg");
     }
 
     .post-history-thread-toggle-spinner {
-        width: 22px;
-        height: 22px;
+        width: 18px;
+        height: 18px;
         border: 2px solid currentColor;
         border-right-color: transparent;
         border-radius: 50%;

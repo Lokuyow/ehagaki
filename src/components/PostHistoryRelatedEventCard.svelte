@@ -5,9 +5,11 @@
     import ZapReceiptNotice from "./ZapReceiptNotice.svelte";
     import PostContentPreview from "./PostContentPreview.svelte";
     import PostHistoryPreviewFooter from "./PostHistoryPreviewFooter.svelte";
+    import PostPreviewToggleButton from "./PostPreviewToggleButton.svelte";
     import { isMetadataKind } from "../lib/eventMetadataPreview";
     import { inViewportAction } from "../lib/hooks/inViewportAction.svelte";
     import { useLatestMetadataModel } from "../lib/hooks/useLatestMetadataModel.svelte";
+    import { getRelatedPreviewCollapseContext } from "../lib/hooks/useRelatedPreviewCollapseContext.svelte";
     import { buildComposerInteractionRenderModel } from "../lib/composerTargetRelatedPreview";
     import { formatPostedAtCompact } from "../lib/postHistoryDialogUtils";
     import {
@@ -125,6 +127,37 @@
         const shown = previewModel;
         untrack(() => onModelChange?.(shown));
     });
+    const componentId = $props.id();
+    const ownPreviewId = `related-preview-${componentId}`;
+    const collapseContext = getRelatedPreviewCollapseContext();
+    const useContextCollapse = $derived(!previewCollapseAction && !!collapseContext);
+    const collapseContent = $derived.by(() => {
+        if (zapReceipt) return zapReceipt.comment ?? "";
+        if (previewModel.metadata) return previewModel.metadata.about ?? "";
+        return previewModel.previewContent.segments
+            .map((segment) => {
+                if (segment.type === "text" || segment.type === "link") return segment.text;
+                if (segment.type === "emoji") return segment.rawShortcodeText;
+                if (segment.type === "hashtag") return `#${segment.hashtag}`;
+                if (segment.type === "mention") return "@";
+                return "";
+            })
+            .join("");
+    });
+    const collapseEmojiUrls = $derived(previewModel.previewContent.emojiUrls);
+    const collapseItem = $derived({ eventId: ownPreviewId, content: collapseContent });
+    $effect(() => {
+        if (!useContextCollapse || !collapseContext) return;
+        const entry = {
+            eventId: ownPreviewId,
+            content: collapseContent,
+            emojiUrls: collapseEmojiUrls,
+        };
+        untrack(() => collapseContext.registerPreview(entry));
+    });
+    $effect(() => () => {
+        if (collapseContext) untrack(() => collapseContext.unregisterPreview(ownPreviewId));
+    });
     let postedAt = $derived(formatPostedAtCompact(event.created_at * 1000));
 </script>
 
@@ -138,8 +171,19 @@
                 rootClassName="post-history-related-avatar" imageClassName="post-history-related-avatar-image" />
             <span class="post-history-related-author-name" title={zapReceipt ? authorName : undefined}>{authorName}</span>
         {/snippet}
+        {#snippet cardFooter()}
+            <PostHistoryPreviewFooter
+                formattedDate={postedAt}
+                density="compact"
+                leftExtras={footerLeftExtras}
+                actions={footerActions}
+                trailing={footerMenu}
+            />
+            {@render footerDetails?.()}
+        {/snippet}
         {#if isZapReceipt && !zapReceipt}
             <ZapReceiptNotice kind="invalid" />
+            {@render cardFooter()}
         {:else}
             {#if zapReceipt}
                 <div class="post-history-related-author post-history-related-zap-header" data-zap-receipt-id={event.id} data-zap-signer={zapSignerStatus}>
@@ -149,6 +193,17 @@
             {:else if previewModel.metadata?.type !== "profile"}
                 <div class="post-history-related-author">{@render authorIdentity()}</div>
             {/if}
+            {#snippet defaultTextOverlay()}
+                {#if collapseContext?.shouldCollapsePost(collapseItem)}
+                    <PostPreviewToggleButton
+                        placement="overlay"
+                        visible={true}
+                        expanded={collapseContext.isPostExpanded(collapseItem)}
+                        controls={ownPreviewId}
+                        onToggle={() => collapseContext.togglePostExpanded(ownPreviewId)}
+                    />
+                {/if}
+            {/snippet}
             <PostContentPreview
                 model={previewModel}
                 {loadSensitiveBody}
@@ -159,25 +214,23 @@
                 {emojiImageMetaByUrl}
                 {scrollRoot}
                 {onImageOpen}
-                {isTextCollapsed}
-                {previewCollapseAction}
-                {previewCollapseEventId}
-                {previewContentId}
-                {textOverlay}
+                isTextCollapsed={useContextCollapse && collapseContext
+                    ? !collapseContext.isPostExpanded(collapseItem)
+                    : isTextCollapsed}
+                previewCollapseAction={previewCollapseAction ?? (useContextCollapse ? collapseContext?.previewRef : undefined)}
+                previewCollapseEventId={previewCollapseEventId ?? (useContextCollapse ? ownPreviewId : undefined)}
+                previewContentId={previewContentId ?? (useContextCollapse ? ownPreviewId : undefined)}
+                textOverlay={textOverlay ?? (useContextCollapse ? defaultTextOverlay : undefined)}
                 afterContentAndMedia={afterContent}
-            />
-            {#if zapReceipt && !zapReceipt.targetEventId}
-                <ZapReceiptNotice kind="profileZap" />
-            {/if}
+            >
+                {#snippet footer()}
+                    {#if zapReceipt && !zapReceipt.targetEventId}
+                        <ZapReceiptNotice kind="profileZap" />
+                    {/if}
+                    {@render cardFooter()}
+                {/snippet}
+            </PostContentPreview>
         {/if}
-        <PostHistoryPreviewFooter
-            formattedDate={postedAt}
-            density="compact"
-            leftExtras={footerLeftExtras}
-            actions={footerActions}
-            trailing={footerMenu}
-        />
-        {@render footerDetails?.()}
     </div>
 </article>
 
@@ -190,6 +243,8 @@
             var(--dialog-bg),
             var(--border-hr) 24%
         );
+        --post-history-related-card-pad-start: 8px;
+        --post-history-related-card-pad-end: 10px;
         border-inline-start: 2px solid
             color-mix(in srgb, var(--theme), transparent 45%);
         background: var(--post-history-related-card-bg);
@@ -202,11 +257,22 @@
         grid-template-columns: minmax(0, 1fr);
         min-width: 0;
         gap: 2px;
-        padding: 2px 10px 0 8px;
+        padding: 2px 0 0;
+    }
+
+    .post-history-related-card-body:global(:has(> .post-content-preview > .post-content-preview-footer + *)) {
+        padding-bottom: 6px;
+    }
+
+    .post-history-related-card-body > :global(:not(.post-content-preview):not(.post-preview-footer-container)),
+    .post-history-related-card-body > :global(.post-content-preview > :not(.post-content-preview-footer)),
+    .post-history-related-card-body > :global(.post-content-preview > .post-content-preview-footer > :not(.post-preview-footer-container)) {
+        width: auto;
+        margin-inline: var(--post-history-related-card-pad-start) var(--post-history-related-card-pad-end);
     }
 
     :global(.post-history-related-card .post-preview-footer) {
-        margin-inline: -8px -10px;
+        margin-inline: 0;
     }
 
     .post-history-related-author {

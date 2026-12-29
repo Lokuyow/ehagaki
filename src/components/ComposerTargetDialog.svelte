@@ -1,11 +1,12 @@
 <script lang="ts">
     import { buildPostHistoryComposerEventTarget } from "../lib/postHistoryReplyUtils";
-    import { onDestroy, untrack } from "svelte";
+    import { onDestroy, untrack, type Snippet } from "svelte";
     import { _, locale } from "svelte-i18n";
     import { preventKeyboardFocusChange } from "../lib/utils/keyboardFocusUtils";
     import type { RxNostr } from "rx-nostr";
     import { Dialog, DropdownMenu } from "bits-ui";
     import Button from "./Button.svelte";
+    import FloatingCollapseButton from "./FloatingCollapseButton.svelte";
     import ConfirmDialog from "./ConfirmDialog.svelte";
     import DialogWrapper from "./DialogWrapper.svelte";
     import FloatingMessage from "./FloatingMessage.svelte";
@@ -77,6 +78,10 @@
         RelayConfig,
     } from "../lib/types";
     import { usePostHistoryPreviewCollapse } from "../lib/hooks/usePostHistoryPreviewCollapse.svelte";
+    import {
+        createRelatedPreviewCollapseRegistry,
+        setRelatedPreviewCollapseContext,
+    } from "../lib/hooks/useRelatedPreviewCollapseContext.svelte";
     import { usePostContentEmojiState } from "../lib/hooks/usePostContentEmojiState.svelte";
     import { usePostHistoryRelatedReactions } from "../lib/hooks/usePostHistoryRelatedReactions.svelte";
     import { usePostHistoryPostActionUiController } from "../lib/hooks/usePostHistoryPostActionUiController.svelte";
@@ -402,7 +407,8 @@
     );
     // A public key has no event, so its card is identified by the key.
     let previewKey = $derived(previewEvent?.id ?? profileTarget?.pubkey ?? "");
-    let previewCollapsePosts = $derived.by(() =>
+    const relatedPreviewCollapse = createRelatedPreviewCollapseRegistry();
+    let mainPreviewCollapsePosts = $derived.by(() =>
         previewKey && rawPreviewContent
             ? [
                   {
@@ -414,10 +420,23 @@
               ]
             : [],
     );
-    const previewCollapse = usePostHistoryPreviewCollapse({
+    const previewCollapse = usePostHistoryPreviewCollapse<{
+        eventId: string;
+        content: string;
+        forceCollapsible?: boolean;
+    }>({
         getShow: () => show,
-        getPosts: () => previewCollapsePosts,
+        getPosts: () => [
+            ...mainPreviewCollapsePosts,
+            ...Object.values(relatedPreviewCollapse.entries),
+        ],
         getContainer: () => targetPreviewElement,
+        getScrollContainer: () => targetPreviewElement?.closest<HTMLElement>(".dialog-content") ?? null,
+    });
+    setRelatedPreviewCollapseContext({
+        ...previewCollapse,
+        registerPreview: relatedPreviewCollapse.registerPreview,
+        unregisterPreview: relatedPreviewCollapse.unregisterPreview,
     });
     const reactionProfileSyncCoordinator = createPostHistoryProfileSyncCoordinator({
         getShow: () => show,
@@ -494,7 +513,7 @@
             : $_("postHistory.showReactionsWithCount", { values: { count } });
     }
     const previewCollapseAction = previewCollapse.previewRef;
-    let previewCollapsePost = $derived(previewCollapsePosts[0]);
+    let previewCollapsePost = $derived(mainPreviewCollapsePosts[0]);
     let isPreviewExpanded = $derived(
         previewCollapsePost
             ? previewCollapse.isPostExpanded(previewCollapsePost)
@@ -1257,9 +1276,9 @@
         {#if zapPost}<div class="post-preview-action-cell post-preview-zap-action-cell"></div>{/if}
     </div>
 {/snippet}
-{#snippet interactionFooter()}
+{#snippet interactionFooter(leading?: Snippet, wideLeading = false)}
     {#if targetPost}
-        <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(targetPost.postedAt)}>
+        <PostHistoryPreviewFooter formattedDate={formatPostedAtCompact(targetPost.postedAt)} {leading} {wideLeading}>
             {#snippet actions()}
                 <PostHistoryPostActions post={targetPost} onReactionPost={readOnly ? undefined : () => handleApply('reaction')} onZapPost={zapPost}
                     zapExtras={zapReadModels.getReadModel(targetPost.eventId) ? zapTotal : undefined}
@@ -1355,7 +1374,7 @@
 
         {#if profileTarget && !previewEvent}
             <section bind:this={targetPreviewElement} class="target-preview" aria-label={$_("composerTarget.preview")}>
-                <div class="target-preview-body">
+                <div class="target-preview-body profile-only">
                     {@render targetContentPreview()}
                     {#if profileCard.loading || profileEventLoading}
                         <p class="profile-loading" role="status">{$_("composerTarget.profileLoading")}</p>
@@ -1443,7 +1462,7 @@
             {#if target}{@render quoteCards(target.event.id)}{/if}
         {/snippet}
 
-        {#snippet targetContentPreview()}
+        {#snippet targetContentPreview(footer?: Snippet)}
                 <PostContentPreview
                 model={previewRenderModel}
                 loadSensitiveBody={previewEvent ? createSensitivePayloadBodyLoader({
@@ -1467,6 +1486,7 @@
                 {previewCollapseAction}
                 previewCollapseEventId={previewKey}
                 onImageOpen={handleImageOpen}
+                {footer}
                 afterContentAndMedia={target && previewEvent === target.event
                     && hasQuoteCards(target.event.id) ? targetQuoteCards : undefined}
             >
@@ -1508,7 +1528,7 @@
         {/snippet}
 
         {#if repostPreview && targetPost}
-            <section class="composer-target-repost-preview" aria-label={$_("composerTarget.preview")}>
+            <section bind:this={targetPreviewElement} class="composer-target-repost-preview" aria-label={$_("composerTarget.preview")}>
                 <PostHistoryRepostPreview post={targetPost}
                     onReactionPost={readOnly ? undefined : post => post.eventId === targetPost?.eventId ? handleApply('reaction') : handleRelatedApply('reaction', post)}
                     onZapPost={zapPost}
@@ -1530,32 +1550,37 @@
                 {#if deleteRequestState === "failed"}<p class="delete-failed">{$_("postHistory.deleteFailed")}</p>{/if}
             </section>
         {:else if relatedPreview && (target?.event.kind === 7 || target?.event.kind === 9735) && targetPost}
-            <section class="composer-target-reaction-preview" aria-label={$_("composerTarget.preview")}
+            <section bind:this={targetPreviewElement} class="composer-target-reaction-preview" aria-label={$_("composerTarget.preview")}
                 data-reaction-event-id={target.event.kind === 7 ? target.event.id : undefined}
                 data-zap-receipt-event-id={target.event.kind === 9735 ? target.event.id : undefined}>
                 {#if target.event.kind === 9735}
                     <ZapReceiptSummary event={target.event} {rxNostr} relayHints={target.relayHints} />
+                    {@render interactionFooter()}
                 {:else}
-                <div class="composer-target-reaction-label">
-                    <div class="composer-target-reaction-title">
-                        {@render interactionAuthor()}
-                        {#if !targetOwnReaction || isPostHistoryFavoriteReactionContent(targetOwnReaction.content)}
-                            <div class="composer-target-reaction-symbol favorite-icon svg-icon" role="img"
-                                aria-label={$_("composerTarget.reaction")} title={$_("composerTarget.reaction")}></div>
-                        {:else if targetOwnReaction.emojiUrl && emojiState.emojiLoadStateByUrl[targetOwnReaction.emojiUrl] !== "failed"}
-                            <span class="composer-target-reaction-emoji-slot" style={targetReactionEmojiSlotStyle(targetOwnReaction.emojiUrl)}
-                                role="img" aria-label={targetOwnReaction.content} title={targetOwnReaction.content}>
-                                {#if emojiState.emojiLoadStateByUrl[targetOwnReaction.emojiUrl] === "ready"}
-                                    <img src={targetOwnReaction.emojiUrl} alt="" class="composer-target-reaction-emoji"
-                                        draggable="false" decoding="async" />
+                    {#snippet reactionLabel()}
+                        <div class="composer-target-reaction-label">
+                            <div class="composer-target-reaction-title">
+                                {@render interactionAuthor()}
+                                {#if !targetOwnReaction || isPostHistoryFavoriteReactionContent(targetOwnReaction.content)}
+                                    <div class="composer-target-reaction-symbol favorite-icon svg-icon" role="img"
+                                        aria-label={$_("composerTarget.reaction")} title={$_("composerTarget.reaction")}></div>
+                                {:else if targetOwnReaction.emojiUrl && emojiState.emojiLoadStateByUrl[targetOwnReaction.emojiUrl] !== "failed"}
+                                    <span class="composer-target-reaction-emoji-slot" style={targetReactionEmojiSlotStyle(targetOwnReaction.emojiUrl)}
+                                        role="img" aria-label={targetOwnReaction.content} title={targetOwnReaction.content}>
+                                        {#if emojiState.emojiLoadStateByUrl[targetOwnReaction.emojiUrl] === "ready"}
+                                            <img src={targetOwnReaction.emojiUrl} alt="" class="composer-target-reaction-emoji"
+                                                draggable="false" decoding="async" />
+                                        {/if}
+                                    </span>
+                                {:else}
+                                    <span class="composer-target-reaction-content" title={targetOwnReaction.content}>{targetOwnReaction.content}</span>
                                 {/if}
-                            </span>
-                        {:else}
-                            <span class="composer-target-reaction-content" title={targetOwnReaction.content}>{targetOwnReaction.content}</span>
-                        {/if}
-                    </div>
-                </div>
+                            </div>
+                        </div>
+                    {/snippet}
+                    {@render interactionFooter(reactionLabel, true)}
                 {/if}
+                {#if deleteRequestState === "failed"}<p class="delete-failed">{$_("postHistory.deleteFailed")}</p>{/if}
                 {#if target.event.kind === 9735 && relatedPreview.status === "unsupported-reference"}
                     <!-- Profile zap: no zapped event to show. -->
                 {:else if relatedPreview.status === "resolved" && relatedPreview.event && relatedRenderModel}
@@ -1607,49 +1632,14 @@
                         </Button>
                     {/if}
                 {/if}
-                {#if deleteRequestState === "failed"}<p class="delete-failed">{$_("postHistory.deleteFailed")}</p>{/if}
-                {@render interactionFooter()}
             </section>
         {:else if previewEvent}
-            <section
-                bind:this={targetPreviewElement}
-                class="target-preview"
-                aria-label={$_("composerTarget.preview")}
-            >
-                <div
-                    class="target-preview-body"
-                    class:channel-first={previewEvent.kind === 42 &&
-                        !!target?.channelContext}
-                >
-                    {#if previewEvent.kind === 42 && target?.channelContext}
-                        {@render channelPreview()}
-                    {/if}
-                    {#if previewRenderModel.metadata?.type !== "profile"}
-                    <div class="event-author">
-                    <ProfileAvatar
-                        pubkeyHex={previewEvent?.pubkey ?? ""} displayName={authorProfile?.displayName} name={authorProfile?.name}
-                        src={authorProfile?.picture ?? ""}
-                        alt=""
-                        rootClassName="composer-target-avatar"
-                        imageClassName="composer-target-avatar-image"
-                        fallbackClassName="composer-target-avatar-fallback"
-                        fallbackAriaLabel=""
-                    />
-                    <span>{authorDisplay}</span>
-                    <span class="event-kind">kind {previewEvent.kind}</span>
-                    </div>
-                    {/if}
-                    {#if [6, 7, 16].includes(previewEvent.kind)}
-                        <p class="interaction-label">{$_(interactionLabelKey(previewEvent.kind))}</p>
-                    {/if}
-                    {@render targetContentPreview()}
-
-                    {#if deleteRequestState === "failed" && target}
-                        <p class="delete-failed">
-                            {$_("postHistory.deleteFailed")}
-                        </p>
-                    {/if}
-                </div>
+            {#snippet targetPreviewFooter()}
+                {#if deleteRequestState === "failed" && target}
+                    <p class="delete-failed">
+                        {$_("postHistory.deleteFailed")}
+                    </p>
+                {/if}
 
                 <PostHistoryPreviewFooter
                     formattedDate={formatPostedAtCompact(previewPostedAt)}
@@ -1703,6 +1693,40 @@
                     />
                 {/if}
                 {#if targetPost}{@render zapDetails(targetPost)}{/if}
+            {/snippet}
+            <section
+                bind:this={targetPreviewElement}
+                class="target-preview"
+                aria-label={$_("composerTarget.preview")}
+            >
+                <div
+                    class="target-preview-body"
+                    class:channel-first={previewEvent.kind === 42 &&
+                        !!target?.channelContext}
+                >
+                    {#if previewEvent.kind === 42 && target?.channelContext}
+                        {@render channelPreview()}
+                    {/if}
+                    {#if previewRenderModel.metadata?.type !== "profile"}
+                    <div class="event-author">
+                    <ProfileAvatar
+                        pubkeyHex={previewEvent?.pubkey ?? ""} displayName={authorProfile?.displayName} name={authorProfile?.name}
+                        src={authorProfile?.picture ?? ""}
+                        alt=""
+                        rootClassName="composer-target-avatar"
+                        imageClassName="composer-target-avatar-image"
+                        fallbackClassName="composer-target-avatar-fallback"
+                        fallbackAriaLabel=""
+                    />
+                    <span>{authorDisplay}</span>
+                    <span class="event-kind">kind {previewEvent.kind}</span>
+                    </div>
+                    {/if}
+                    {#if [6, 7, 16].includes(previewEvent.kind)}
+                        <p class="interaction-label">{$_(interactionLabelKey(previewEvent.kind))}</p>
+                    {/if}
+                    {@render targetContentPreview(targetPreviewFooter)}
+                </div>
             </section>
         {/if}
 
@@ -1713,6 +1737,9 @@
         {/if}
 
     </div>
+    {#if previewCollapse.floatingCollapseEventId}
+        <FloatingCollapseButton sticky onCollapse={previewCollapse.collapseFloatingPost} />
+    {/if}
 
     {#snippet footer()}
         <PostRepostFeedback result={repostResult} saveFailure={repostSaveFailure} pending={repostPending} onRetrySave={onRetryRepostSave} />
@@ -1990,6 +2017,7 @@
         min-width: 0;
         border: 1px solid var(--border-hr);
         background: var(--bg-input);
+        --post-preview-toggle-surface: var(--bg-input);
     }
 
     :global(.target-preview .post-preview-footer) {
@@ -2000,7 +2028,22 @@
         display: grid;
         min-width: 0;
         gap: 10px;
-        padding: 12px;
+        padding: 12px 0 0;
+    }
+
+    .target-preview-body.profile-only {
+        padding-bottom: 12px;
+    }
+
+    .target-preview-body > :global(:not(.post-content-preview)),
+    .target-preview-body > :global(.post-content-preview > :not(.post-content-preview-footer)),
+    .target-preview-body > :global(.post-content-preview > .post-content-preview-footer > .delete-failed) {
+        width: auto;
+        margin-inline: 12px;
+    }
+
+    .target-preview-body :global(.post-content-preview > .quote-preview-list) {
+        margin-bottom: 12px;
     }
 
     .composer-target-repost-preview { min-width: 0; }
@@ -2014,9 +2057,10 @@
     .composer-target-reaction-preview p { margin: 0; }
     .composer-target-reaction-label {
         display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        min-width: 0;
         color: var(--btn-post-preview-action);
     }
-    .composer-target-reaction-title { display: flex; align-items: center; gap: 6px; min-width: 0; padding-left: 6px; }
+    .composer-target-reaction-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
     .composer-target-reaction-title > span { flex-shrink: 0; white-space: nowrap; }
     .composer-target-reaction-content {
         min-width: 0; max-width: 12em; overflow: hidden; text-overflow: ellipsis;

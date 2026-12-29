@@ -19,7 +19,7 @@
 
 <PostPreviewFooterActionButton type="button" className="post-history-action-button post-preview-action-button zap-action-button"
     ariaLabel={label} tooltipContent={label}
-    shape="circle" contentLayout="icon" disabled={knownWithoutAddress} onClick={onZap}>
+    shape="rounded" contentLayout="icon" disabled={knownWithoutAddress} onClick={onZap}>
     <div class="zap-action-icon svg-icon" aria-hidden="true"></div>
 </PostPreviewFooterActionButton>
 
