@@ -22,7 +22,7 @@ type HarnessState = {
         | "nsec"
         | "profile" | "channelCard" | "profileRepost" | "channelRepost"
         | "zapReceipt" | "repost6" | "repost16" | "repostTo6" | "repostTo16" | "reaction7" | "emojiReaction" | "channelReaction"
-        | "missingReaction" | "heldReaction" | "invalidReaction" | "markerReaction",
+        | "missingReaction" | "heldReaction" | "wrappingRepost" | "wrappingReaction" | "invalidReaction" | "markerReaction",
         string
     >;
     oversizedPostContentLength: number;
@@ -153,6 +153,27 @@ test.describe("composer target dialog fixture", () => {
         await page.getByRole('alertdialog').getByRole('button', { name: 'キャンセル', exact: true }).click();
         await expect(page.getByRole('dialog', { name: '宛先を指定' })).toBeVisible();
     });
+
+    for (const key of ["wrappingRepost", "wrappingReaction"] as const) {
+        test(`related text offers the expand button once a narrower dialog wraps it past five lines: ${key}`, async ({ page }) => {
+            await page.setViewportSize({ width: 1000, height: 800 });
+            const harness = await gotoHarness(page);
+            await openDialog(page);
+            await page.getByLabel("イベントID").fill(harness.inputs[key]);
+            const card = page.locator(".post-history-related-card");
+            const text = card.locator(".post-history-preview-text");
+            const expand = card.getByRole("button", { name: "もっと見る", exact: true });
+            await expect(text).toContainText("wrapword");
+            expect(await text.evaluate((node) => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+            await expect(expand).toHaveCount(0);
+
+            await page.setViewportSize({ width: 360, height: 800 });
+            await expect.poll(() => text.evaluate((node) => node.scrollHeight > node.clientHeight + 1)).toBe(true);
+            await expect(expand).toBeVisible();
+            await expand.click();
+            await expect.poll(() => text.evaluate((node) => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+        });
+    }
 
     for (const key of ["repost6", "repost16", "repostTo6", "repostTo16", "reaction7", "markerReaction", "channelReaction"] as const) {
         test(`Repost and Reaction preserve main identity and only show a direct related card: ${key}`, async ({ page }) => {

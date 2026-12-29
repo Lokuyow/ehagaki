@@ -1526,7 +1526,7 @@
         {/snippet}
 
         {#if repostPreview && targetPost}
-            <section class="composer-target-repost-preview" aria-label={$_("composerTarget.preview")}>
+            <section bind:this={targetPreviewElement} class="composer-target-repost-preview" aria-label={$_("composerTarget.preview")}>
                 <PostHistoryRepostPreview post={targetPost}
                     onReactionPost={readOnly ? undefined : post => post.eventId === targetPost?.eventId ? handleApply('reaction') : handleRelatedApply('reaction', post)}
                     onZapPost={zapPost}
@@ -1548,7 +1548,7 @@
                 {#if deleteRequestState === "failed"}<p class="delete-failed">{$_("postHistory.deleteFailed")}</p>{/if}
             </section>
         {:else if relatedPreview && (target?.event.kind === 7 || target?.event.kind === 9735) && targetPost}
-            <section class="composer-target-reaction-preview" aria-label={$_("composerTarget.preview")}
+            <section bind:this={targetPreviewElement} class="composer-target-reaction-preview" aria-label={$_("composerTarget.preview")}
                 data-reaction-event-id={target.event.kind === 7 ? target.event.id : undefined}
                 data-zap-receipt-event-id={target.event.kind === 9735 ? target.event.id : undefined}>
                 {#if target.event.kind === 9735}

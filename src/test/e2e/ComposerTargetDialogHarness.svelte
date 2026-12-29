@@ -41,6 +41,7 @@
     const related42 = sign(42, "Related channel post", [["e", relatedChannel.id, "", "root"]]);
     const missingSource = sign(1, "Recovered related fixture");
     const heldSource = sign(1, "Released related fixture");
+    const wrappingSource = sign(1, "wrapword ".repeat(28).trim());
     const refTags = (event: NostrEvent) => [["e", event.id, "wss://related.example/", event.pubkey], ["p", event.pubkey], ["k", String(event.kind)]];
     const zapRequest = sign(9734, "Zap fixture comment", [["relays", "wss://related.example/"], ["p", relatedSource.pubkey],
         ["e", relatedSource.id], ["k", "1"], ["amount", "21000"]]);
@@ -63,12 +64,14 @@
         channelReaction: sign(7, "👍", refTags(related42)),
         emojiReaction: sign(7, ":party:", [...refTags(relatedSource), ["emoji", "party", "https://example.com/reaction-party.png"]]),
         missingReaction: sign(7, "+", refTags(missingSource)),
+        wrappingRepost: sign(6, JSON.stringify(wrappingSource), [["e", wrappingSource.id], ["p", wrappingSource.pubkey]]),
+        wrappingReaction: sign(7, "👍", refTags(wrappingSource)),
         heldReaction: sign(7, "👍", refTags(heldSource)),
         markerReaction: sign(7, "👍", [["e", relatedSource.id, "", "reply"], ...refTags(relatedReaction)]),
         invalidReaction: sign(7, "👍", [["e", relatedSource.id, "", "reply"], ["e", "invalid"]]),
     };
     const interactionById = new Map(Object.values(interactionEvents).map(event => [event.id, event]));
-    const relatedById = new Map([profileEvent, channelEvent, relatedSource, nested6, nested16, relatedReaction, related42, missingSource, heldSource]
+    const relatedById = new Map([profileEvent, channelEvent, relatedSource, nested6, nested16, relatedReaction, related42, missingSource, heldSource, wrappingSource]
         .map(event => [event.id, event]));
     let recoverMissing = false;
     let releaseHeld: (() => void) | null = null;
