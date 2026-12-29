@@ -197,6 +197,8 @@
 
     :global(.post-preview-reaction-actors) {
         display: inline-flex;
+        /* The avatars give way first, down to one column, so the emoji and its count stay side by side. */
+        flex-shrink: 99999;
         flex-wrap: wrap;
         gap: 2px;
         align-items: center;

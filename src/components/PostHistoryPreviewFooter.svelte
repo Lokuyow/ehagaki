@@ -219,6 +219,15 @@
         --post-preview-reaction-column: max-content;
     }
 
+    /* The empty place of a reply count gives way before the date is cut. */
+    :global(.post-preview-action-buttons-group:has(> .post-preview-reaction-action-cell .has-long-count):not(:has(> .post-preview-reply-action-cell .post-preview-replies-badge-button))) {
+        --post-preview-reply-column: 36px;
+    }
+
+    :global(.post-preview-action-buttons-group:has(> .post-preview-reaction-action-cell .has-long-count) > .post-preview-reply-action-cell:not(:has(.post-preview-replies-badge-button))) {
+        --post-preview-count-column: minmax(0, 28px);
+    }
+
     :global(.post-preview-action-cell:has(.has-long-count)) {
         --post-preview-count-column: max-content;
     }
