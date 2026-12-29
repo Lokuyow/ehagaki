@@ -23,7 +23,7 @@
                 {@const { onclick: tooltipOnclick, ...restProps } = props}
                 <Button
                     type="button"
-                    class={`post-preview-replies-badge-button ${className}`}
+                    class={`post-preview-replies-badge-button ${count > 999 ? "has-long-count " : ""}${className}`}
                     {ariaLabel}
                     contentLayout="icon"
                     shape="rounded"
@@ -65,6 +65,11 @@
         background-color: var(--btn-bg);
     }
 
+    /* PostHistoryPreviewFooter widens the count's column to match. */
+    :global(.post-preview-replies-badge-button.has-long-count) {
+        width: auto;
+    }
+
     .post-preview-replies-badge {
         display: inline-flex;
         align-items: center;
@@ -81,6 +86,7 @@
         font-variant-numeric: tabular-nums;
         line-height: 22px;
         text-align: center;
+        white-space: nowrap;
     }
 
     :global(

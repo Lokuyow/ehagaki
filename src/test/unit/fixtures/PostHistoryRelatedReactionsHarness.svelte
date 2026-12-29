@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { untrack } from "svelte";
     import type { RxNostr } from "rx-nostr";
     import { usePostHistoryRelatedReactions } from "../../../lib/hooks/usePostHistoryRelatedReactions.svelte";
     import type { PostHistoryRelatedReactionCardTarget } from "../../../lib/hooks/usePostHistoryRelatedReactions.svelte";
@@ -10,9 +11,12 @@
         rxNostr: RxNostr;
         relayConfig: RelayConfig;
         targets: PostHistoryRelatedReactionCardTarget[];
+        readOlderPages?: boolean;
+        ensureProfile?: (pubkey: string, relayHints?: string[]) => null;
+        onReady?: (state: ReturnType<typeof usePostHistoryRelatedReactions>) => void;
     }
 
-    let { show, pubkeyHex, rxNostr, relayConfig, targets }: Props = $props();
+    let { show, pubkeyHex, rxNostr, relayConfig, targets, readOlderPages, ensureProfile = () => null, onReady }: Props = $props();
     const state = usePostHistoryRelatedReactions({
         getShow: () => show,
         getPubkeyHex: () => pubkeyHex,
@@ -21,9 +25,11 @@
         getTargets: () => targets,
         profileSync: {
             subscribe: () => () => undefined,
-            ensureProfile: () => null,
+            ensureProfile: (pubkey: string, relayHints?: string[]) => ensureProfile(pubkey, relayHints),
         } as any,
+        readOlderPages: untrack(() => readOlderPages),
     });
+    untrack(() => onReady?.(state));
 </script>
 
 {#if show}

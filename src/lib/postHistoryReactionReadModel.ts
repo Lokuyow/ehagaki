@@ -7,6 +7,12 @@ import { toNpub } from "./utils/nostrUtils";
 import { shortenMiddle } from "./utils/textDisplayUtils";
 import { firstGrapheme } from "./utils/graphemeUtils";
 
+/**
+ * Reactors per post whose profiles are looked up ahead of time. The rest are
+ * looked up when their avatar is shown in the opened reaction list.
+ */
+export const POST_HISTORY_REACTION_EAGER_PROFILE_LIMIT = 100;
+
 export interface PostHistoryReactionActor {
     eventId: string;
     pubkey: string;
@@ -148,15 +154,12 @@ export function buildPostHistoryReactionReadModel<T extends Pick<PostHistoryChil
             continue;
         }
 
+        // The groups are local to this call: append in place, so a post with
+        // thousands of the same reaction is not copied once per reactor.
         const existingGroup = groups[existingIndex];
-        const nextEmojiUrl = existingGroup.emojiUrl ?? emojiUrl;
-
-        groups[existingIndex] = {
-            ...existingGroup,
-            count: existingGroup.count + 1,
-            ...(nextEmojiUrl ? { emojiUrl: nextEmojiUrl } : {}),
-            reactors: [...existingGroup.reactors, actor],
-        };
+        existingGroup.count += 1;
+        existingGroup.reactors.push(actor);
+        if (emojiUrl && !existingGroup.emojiUrl) existingGroup.emojiUrl = emojiUrl;
     }
 
     if (totalCount === 0) {

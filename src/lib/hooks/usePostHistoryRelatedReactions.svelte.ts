@@ -3,6 +3,7 @@ import type { RxNostr } from "rx-nostr";
 import type { PostHistoryProfileSyncCoordinator } from "../postHistoryProfileSync";
 import {
     buildPostHistoryReactionReadModel,
+    POST_HISTORY_REACTION_EAGER_PROFILE_LIMIT,
     type PostHistoryReactionReadModel,
 } from "../postHistoryReactionReadModel";
 import { postHistoryReactionRecordsAdapter } from "../postHistoryChildInteractionsAdapter";
@@ -26,6 +27,8 @@ export function usePostHistoryRelatedReactions(params: {
     getTargets: () => PostHistoryRelatedReactionCardTarget[];
     profileSync: PostHistoryProfileSyncCoordinator;
     source?: PostHistoryReactionLifecycleSource;
+    /** Count every reaction of a target whose relays cut their first answer short. */
+    readOlderPages?: boolean;
 }) {
     let recordsByEventId = $state.raw<
         Record<string, PostHistoryChildInteractionRecord[]>
@@ -35,6 +38,7 @@ export function usePostHistoryRelatedReactions(params: {
     let retryRevision = $state(0);
     let generation = 0;
     const completedFetchKeys = new Set<string>();
+    const completedOlderPageKeys = new Set<string>();
     const inFlightEventIds = new Set<string>();
     const latestAttemptKeys = new Map<string, string>();
     type RepairTask = ReturnType<
@@ -79,6 +83,32 @@ export function usePostHistoryRelatedReactions(params: {
         );
     }
 
+    function lookUpProfiles(records: PostHistoryChildInteractionRecord[]): void {
+        const countByEventId = new Map<string, number>();
+        let updates: Record<string, ProfileData> | null = null;
+        for (const record of records) {
+            const count = countByEventId.get(record.parentEventId) ?? 0;
+            if (count >= POST_HISTORY_REACTION_EAGER_PROFILE_LIMIT) continue;
+            countByEventId.set(record.parentEventId, count + 1);
+            const profile = params.profileSync.ensureProfile(record.authorPubkey, record.relayUrls);
+            if (profile && profilesByPubkey[record.authorPubkey] !== profile) {
+                updates ??= {};
+                updates[record.authorPubkey] = profile;
+            }
+        }
+        if (updates) profilesByPubkey = { ...profilesByPubkey, ...updates };
+    }
+
+    /** The result arrives through the profile subscription above. */
+    function requestReactorProfile(pubkey: string): void {
+        let relayUrls: string[] = [];
+        for (const records of Object.values(recordsByEventId)) {
+            const record = records.find((item) => item.authorPubkey === pubkey);
+            if (record) { relayUrls = record.relayUrls; break; }
+        }
+        params.profileSync.ensureProfile(pubkey, relayUrls);
+    }
+
     function isLoaded(eventId: string): boolean {
         return !!loadedEventIds[eventId];
     }
@@ -96,7 +126,7 @@ export function usePostHistoryRelatedReactions(params: {
             repairTask = null;
             inFlightEventIds.clear();
             if (!(params.getSessionOpen ?? params.getShow)()) {
-                completedFetchKeys.clear(); latestAttemptKeys.clear(); recordsByEventId = {}; loadedEventIds = {};
+                completedFetchKeys.clear(); completedOlderPageKeys.clear(); latestAttemptKeys.clear(); recordsByEventId = {}; loadedEventIds = {};
             }
             return;
         }
@@ -160,17 +190,7 @@ export function usePostHistoryRelatedReactions(params: {
                 ...loadedEventIds,
                 ...Object.fromEntries(eventIds.map((eventId) => [eventId, true])),
             };
-            let profileUpdates: Record<string, ProfileData | null> | null = null;
-            for (const record of cachedRecords) {
-                const profile = params.profileSync.ensureProfile(record.authorPubkey, record.relayUrls);
-                if (profile && profilesByPubkey[record.authorPubkey] !== profile) {
-                    profileUpdates ??= {};
-                    profileUpdates[record.authorPubkey] = profile;
-                }
-            }
-            if (profileUpdates) {
-                profilesByPubkey = { ...profilesByPubkey, ...profileUpdates };
-            }
+            lookUpProfiles(cachedRecords);
             if (!rxNostr || eventIds.length === 0) {
                 return;
             }
@@ -214,11 +234,28 @@ export function usePostHistoryRelatedReactions(params: {
                 target.eventId,
                 attemptKeyFor(target),
             ]));
+            // The count grows while older pages are read. Names wait for the final
+            // read, because more relay hints would look the same ones up again.
+            const showSavedReactions = async () => {
+                const saved = await Promise.all(toFetch.map((target) =>
+                    postHistoryReactionRecordsAdapter.getReactionRecords(target.eventId, target)));
+                if (!isActive() || localRepairTask === null) return;
+                recordsByEventId = {
+                    ...recordsByEventId,
+                    ...Object.fromEntries(toFetch.map((target, index) => [target.eventId, saved[index]])),
+                };
+            };
             localRepairTask = postHistoryVisibleRangeChildInteractionRepairService
                 .repairRelatedCardReactions(rxNostr, {
                 targets: toFetch,
                 relayConfig,
                 isActive,
+                ...(params.readOlderPages ? {
+                    olderPages: {
+                        completedKeys: completedOlderPageKeys,
+                        onSaved: () => void showSavedReactions().catch(() => undefined),
+                    },
+                } : {}),
             });
             repairTask = localRepairTask;
             const repairResult = await localRepairTask.promise.catch(() => ({
@@ -268,10 +305,7 @@ export function usePostHistoryRelatedReactions(params: {
                 );
             }
             recordsByEventId = { ...recordsByEventId, ...nextRecords };
-            for (const record of refreshed) {
-                const profile = params.profileSync.ensureProfile(record.authorPubkey, record.relayUrls);
-                if (profile) profilesByPubkey = { ...profilesByPubkey, [record.authorPubkey]: profile };
-            }
+            lookUpProfiles(refreshed);
             const finalDeletionResult = await triggerPostHistoryReactionLifecycle({
                 source: lifecycleSource,
                 parentEventIds: eventIds,
@@ -318,12 +352,9 @@ export function usePostHistoryRelatedReactions(params: {
         targets.forEach((target, index) => {
             recordsByEventId = { ...recordsByEventId, [target.eventId]: records[index] };
             loadedEventIds = { ...loadedEventIds, [target.eventId]: true };
-            for (const record of records[index]) {
-                const profile = params.profileSync.ensureProfile(record.authorPubkey, record.relayUrls);
-                if (profile) profilesByPubkey = { ...profilesByPubkey, [record.authorPubkey]: profile };
-            }
+            lookUpProfiles(records[index]);
         });
     }
     function suspend() { generation++; repairTask?.cancel(); repairTask = null; inFlightEventIds.clear(); }
-    return { getReadModel, isLoaded, refreshCachedReactions, suspend };
+    return { getReadModel, isLoaded, requestReactorProfile, refreshCachedReactions, suspend };
 }

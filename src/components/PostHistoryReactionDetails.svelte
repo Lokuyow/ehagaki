@@ -1,6 +1,8 @@
 <script lang="ts">
+    import { onDestroy } from "svelte";
     import { isPostHistoryFavoriteReactionContent } from "../lib/postHistoryDialogPresentation";
     import { formatPostHistoryReactionActorLabel, type PostHistoryReactionReadModel } from "../lib/postHistoryReactionReadModel";
+    import { useReactionActorProfileContext } from "../lib/hooks/useReactionActorProfileContext.svelte";
     import type { PostContentEmojiImageMeta, PostContentEmojiLoadState } from "../lib/postContentPreview";
     import ProfileAvatar from "./ProfileAvatar.svelte";
 
@@ -14,6 +16,31 @@
         showSingleActorName?: boolean;
     }
     let { readModel, emojiLoadStateByUrl = {}, emojiImageMetaByUrl = {}, showCount = true, showSingleCount = false, onSelectActor, showSingleActorName = false }: Props = $props();
+
+    const requestActorProfile = useReactionActorProfileContext();
+    const pubkeyByActorNode = new WeakMap<Element, string>();
+    const actorObserver = requestActorProfile && typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver((entries, observer) => {
+            for (const { isIntersecting, target } of entries) {
+                if (!isIntersecting) continue;
+                observer.unobserve(target);
+                const pubkey = pubkeyByActorNode.get(target);
+                if (pubkey) requestActorProfile(pubkey);
+            }
+        }, { rootMargin: "200px 0px" })
+        : null;
+    onDestroy(() => actorObserver?.disconnect());
+
+    /** A long list looks up only the reactors that are scrolled to. */
+    function requestProfileWhenShown(node: Element, pubkey: string) {
+        if (!actorObserver) {
+            requestActorProfile?.(pubkey);
+            return;
+        }
+        pubkeyByActorNode.set(node, pubkey);
+        actorObserver.observe(node);
+        return { destroy: () => actorObserver.unobserve(node) };
+    }
 
     function slotStyle(url: string): string {
         const ratio = emojiImageMetaByUrl[url]?.aspectRatio;
@@ -56,7 +83,7 @@
                 <div class="post-preview-reaction-actors">
                     {#each reactionGroup.reactors as actor (actor.eventId)}
                         {@const actorLabel = formatPostHistoryReactionActorLabel(actor)}
-                        <svelte:element this={onSelectActor && !single ? 'button' : 'span'}
+                        <svelte:element this={onSelectActor && !single ? 'button' : 'span'} use:requestProfileWhenShown={actor.pubkey}
                             type={onSelectActor && !single ? 'button' : undefined} role={onSelectActor && !single ? 'button' : undefined}
                             data-notification-event={actor.eventId} class="post-preview-reaction-actor" class:actor-selectable={!!onSelectActor && !single}
                             title={actorLabel} aria-label={actorLabel}
@@ -125,6 +152,7 @@
     :global(.post-preview-reaction-count) {
         font-size: 1rem;
         line-height: 1;
+        white-space: nowrap;
         color: var(--text-muted);
     }
 
@@ -169,6 +197,8 @@
 
     :global(.post-preview-reaction-actors) {
         display: inline-flex;
+        /* The avatars give way first, down to one column, so the emoji and its count stay side by side. */
+        flex-shrink: 99999;
         flex-wrap: wrap;
         gap: 2px;
         align-items: center;

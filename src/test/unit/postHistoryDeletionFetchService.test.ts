@@ -97,4 +97,35 @@ describe("PostHistoryDeletionFetchService", () => {
         ]);
         expect(rxReqMock.over).toHaveBeenCalled();
     });
+
+    it("50人を超えるとまとめて問い合わせ、他人のイベントへの kind:5 は採用しない", async () => {
+        const service = new PostHistoryDeletionFetchService({
+            setTimeoutFn: (() => 1) as any,
+            clearTimeoutFn: vi.fn(),
+        });
+        const hex = (index: number) => (index + 1).toString(16).padStart(64, "0");
+        const targets = Array.from({ length: 1327 }, (_, index) => ({
+            event: createEvent({ id: hex(index + 5000), pubkey: hex(index), kind: 7 }),
+        }));
+        const own = createEvent({ id: "8".repeat(64), pubkey: hex(3), kind: 5, tags: [["e", hex(5003)]] });
+        const foreign = createEvent({ id: "9".repeat(64), pubkey: hex(3), kind: 5, tags: [["e", hex(5004)]] });
+        rxNostrMock.use.mockReturnValue({
+            subscribe: ({ next, complete }: Record<string, any>) => {
+                next({ event: own, from: "wss://relay.example.com" });
+                next({ event: foreign, from: "wss://relay.example.com" });
+                queueMicrotask(complete);
+                return { unsubscribe: vi.fn() };
+            },
+        });
+
+        const result = await service.fetchDeletionRequests(rxNostrMock as any, {
+            targets, relayHints: ["wss://hint.example.com"], relayConfig: null,
+        }).promise;
+
+        expect(result.events.map(({ event }) => event.id)).toEqual([own.id]);
+        expect(rxNostrMock.emittedFilters).toHaveLength(27);
+        expect(rxNostrMock.emittedFilters.flatMap((filter) => filter.authors)).toEqual(targets.map(({ event }) => event.pubkey));
+        expect(rxNostrMock.emittedFilters.flatMap((filter) => filter["#e"])).toEqual(targets.map(({ event }) => event.id));
+        expect(Math.max(...rxNostrMock.emittedFilters.map((filter) => filter.authors.length))).toBe(50);
+    });
 });

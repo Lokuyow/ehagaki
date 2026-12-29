@@ -157,23 +157,23 @@
 
     :global(.post-preview-action-buttons-group) {
         display: grid;
-        grid-template-columns: minmax(64px, 1fr) repeat(2, minmax(36px, 1fr));
+        grid-template-columns: minmax(var(--post-preview-reply-column, 64px), 1fr) minmax(36px, 1fr) minmax(var(--post-preview-reaction-column, 36px), 1fr);
         align-items: stretch;
         width: 100%;
         min-width: 0;
     }
 
     :global(.post-preview-action-buttons-group:has(.reaction-compose-button)) {
-        grid-template-columns: minmax(64px, 1fr) minmax(36px, 1fr) minmax(64px, 1fr);
+        grid-template-columns: minmax(var(--post-preview-reply-column, 64px), 1fr) minmax(36px, 1fr) minmax(var(--post-preview-reaction-column, 64px), 1fr);
     }
 
     /* The Zap cell is a fourth column. It is rendered, possibly empty, on every card of a signed-in view so columns line up. */
     :global(.post-preview-action-buttons-group:has(> .post-preview-zap-action-cell)) {
-        grid-template-columns: minmax(64px, 1fr) repeat(3, minmax(36px, 1fr));
+        grid-template-columns: minmax(var(--post-preview-reply-column, 64px), 1fr) minmax(36px, 1fr) minmax(var(--post-preview-reaction-column, 36px), 1fr) minmax(36px, 1fr);
     }
 
     :global(.post-preview-action-buttons-group:has(.reaction-compose-button):has(> .post-preview-zap-action-cell)) {
-        grid-template-columns: minmax(64px, 1fr) minmax(36px, 1fr) minmax(64px, 1fr) minmax(36px, 1fr);
+        grid-template-columns: minmax(var(--post-preview-reply-column, 64px), 1fr) minmax(36px, 1fr) minmax(var(--post-preview-reaction-column, 64px), 1fr) minmax(36px, 1fr);
     }
 
     :global(.post-preview-action-cell) {
@@ -186,7 +186,7 @@
     :global(.post-preview-reply-action-cell),
     :global(.post-preview-reaction-action-cell:has(.reaction-compose-button)) {
         display: grid;
-        grid-template-columns: 36px 28px;
+        grid-template-columns: 36px var(--post-preview-count-column, 28px);
         justify-content: center;
     }
 
@@ -208,6 +208,33 @@
         flex: 0 0 28px;
         min-width: 28px;
         max-width: 100%;
+    }
+
+    /* A count of four or more digits takes its own width. Shorter ones keep the fixed columns. */
+    :global(.post-preview-action-buttons-group:has(> .post-preview-reply-action-cell .has-long-count)) {
+        --post-preview-reply-column: max-content;
+    }
+
+    :global(.post-preview-action-buttons-group:has(> .post-preview-reaction-action-cell .has-long-count)) {
+        --post-preview-reaction-column: max-content;
+    }
+
+    /* The empty place of a reply count gives way before the date is cut. */
+    :global(.post-preview-action-buttons-group:has(> .post-preview-reaction-action-cell .has-long-count):not(:has(> .post-preview-reply-action-cell .post-preview-replies-badge-button))) {
+        --post-preview-reply-column: 36px;
+    }
+
+    :global(.post-preview-action-buttons-group:has(> .post-preview-reaction-action-cell .has-long-count) > .post-preview-reply-action-cell:not(:has(.post-preview-replies-badge-button))) {
+        --post-preview-count-column: minmax(0, 28px);
+    }
+
+    :global(.post-preview-action-cell:has(.has-long-count)) {
+        --post-preview-count-column: max-content;
+    }
+
+    :global(.post-preview-footer-replies-slot:has(> .has-long-count)),
+    :global(.post-preview-footer-reaction-slot:has(> .has-long-count)) {
+        flex-basis: auto;
     }
 
     :global(.post-history-action-button),
@@ -257,10 +284,10 @@
         .post-preview-footer:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-right { grid-column: 2; }
         .post-preview-footer.has-leading:not(.has-wide-leading):has(> .post-preview-footer-actions:not(:empty)) { grid-template-columns: minmax(0, 1fr) 36px; }
         .post-preview-footer.has-leading:not(.has-wide-leading):has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-left { padding-inline-start: 4px; }
-        .post-preview-footer :global(.post-preview-action-buttons-group) { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); }
+        .post-preview-footer :global(.post-preview-action-buttons-group) { grid-template-columns: minmax(var(--post-preview-reply-column, 0px), 1fr) 36px minmax(var(--post-preview-reaction-column, 0px), 1fr); }
         .post-preview-footer :global(.post-preview-reply-action-cell),
-        .post-preview-footer :global(.post-preview-reaction-action-cell:has(.reaction-compose-button)) { grid-template-columns: 36px minmax(0, 28px); }
-        .post-preview-footer :global(.post-preview-action-buttons-group:has(> .post-preview-zap-action-cell)) { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr) 36px; }
+        .post-preview-footer :global(.post-preview-reaction-action-cell:has(.reaction-compose-button)) { grid-template-columns: 36px var(--post-preview-count-column, minmax(0, 28px)); }
+        .post-preview-footer :global(.post-preview-action-buttons-group:has(> .post-preview-zap-action-cell)) { grid-template-columns: minmax(var(--post-preview-reply-column, 0px), 1fr) 36px minmax(var(--post-preview-reaction-column, 0px), 1fr) 36px; }
     }
 
     @container post-footer (width < 440px) {
@@ -273,9 +300,9 @@
         .post-preview-footer.has-wide-leading:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-left { grid-column: 1 / -1; padding-inline-start: 6px; }
         .post-preview-footer.has-wide-leading:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-actions { grid-column: 1; min-width: 0; }
         .post-preview-footer.has-wide-leading:has(> .post-preview-footer-actions:not(:empty)) .post-preview-footer-right { grid-column: 2; }
-        .post-preview-footer.has-wide-leading :global(.post-preview-action-buttons-group) { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr); }
+        .post-preview-footer.has-wide-leading :global(.post-preview-action-buttons-group) { grid-template-columns: minmax(var(--post-preview-reply-column, 0px), 1fr) 36px minmax(var(--post-preview-reaction-column, 0px), 1fr); }
         .post-preview-footer.has-wide-leading :global(.post-preview-reply-action-cell),
-        .post-preview-footer.has-wide-leading :global(.post-preview-reaction-action-cell:has(.reaction-compose-button)) { grid-template-columns: 36px minmax(0, 28px); }
-        .post-preview-footer.has-wide-leading :global(.post-preview-action-buttons-group:has(> .post-preview-zap-action-cell)) { grid-template-columns: minmax(0, 1fr) 36px minmax(0, 1fr) 36px; }
+        .post-preview-footer.has-wide-leading :global(.post-preview-reaction-action-cell:has(.reaction-compose-button)) { grid-template-columns: 36px var(--post-preview-count-column, minmax(0, 28px)); }
+        .post-preview-footer.has-wide-leading :global(.post-preview-action-buttons-group:has(> .post-preview-zap-action-cell)) { grid-template-columns: minmax(var(--post-preview-reply-column, 0px), 1fr) 36px minmax(var(--post-preview-reaction-column, 0px), 1fr) 36px; }
     }
 </style>

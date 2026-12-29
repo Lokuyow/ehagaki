@@ -73,6 +73,7 @@
         setRelatedPreviewCollapseContext,
     } from "../lib/hooks/useRelatedPreviewCollapseContext.svelte";
     import { usePostHistoryThreadGraph } from "../lib/hooks/usePostHistoryThreadGraph.svelte";
+    import { setReactionActorProfileContext } from "../lib/hooks/useReactionActorProfileContext.svelte";
     import { usePostHistoryRelatedReactions, type PostHistoryRelatedReactionCardTarget } from "../lib/hooks/usePostHistoryRelatedReactions.svelte";
     import { usePostHistoryInboundInteractionsSync } from "../lib/hooks/usePostHistoryInboundInteractionsSync.svelte";
     import type { PostHistoryThreadGraphNodeState } from "../lib/hooks/usePostHistoryThreadGraph.svelte";
@@ -526,6 +527,7 @@
         getTargets: () => relatedReactionTargets,
         profileSync: profileSyncCoordinator,
     });
+    setReactionActorProfileContext(relatedReactions.requestReactorProfile);
     const inboundSync = usePostHistoryInboundInteractionsSync({
         getShow: () => !destroyed && show,
         getPubkeyHex: () => destroyed ? null : pubkeyHex,

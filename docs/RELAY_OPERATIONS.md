@@ -28,6 +28,16 @@ and supplies every requested, verified event. Unavailable negotiation, AUTH
 requests and incomplete ID retrieval switch that relay to the existing time-window
 scan, which continues to handle NIP-42 authentication.
 
+The target dialog counts reactions beyond a relay's result limit. The first request is
+the ordinary one (limit 250). Only when a relay fills that limit, or a smaller one it is
+already known to advertise, does the dialog read older pages with an inclusive `until`,
+relay by relay, until a page brings nothing new. Older pages ask for reactions alone and
+continue from the oldest reaction, never from an older zap receipt: a relay may apply the
+limit to each kind. A page that fails or times out is asked again up to twice. Reading stops
+after 20 pages per relay or 30 seconds, and the count then covers what was read. Relays read to their end are not
+paged again while the dialog stays open. History lists keep the single bounded request.
+Deletion checks for more than 50 authors share requests of up to 50 authors.
+
 Exact-event lookups still return as soon as the requested verified event is found.
 Existing bootstrap first-valid-result paths also retain their early successful return.
 Deletion checks, coverage repair and full scans keep their stricter evidence and

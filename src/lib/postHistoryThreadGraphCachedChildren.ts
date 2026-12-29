@@ -4,6 +4,7 @@ import {
 } from "./postHistoryDirectReplyRelationUtils";
 import {
     buildPostHistoryReactionReadModel,
+    POST_HISTORY_REACTION_EAGER_PROFILE_LIMIT,
     type PostHistoryReactionReadModel,
 } from "./postHistoryReactionReadModel";
 import {
@@ -154,7 +155,9 @@ export function partitionCachedChildInteractionRecords(input: {
                 reactionRecords.push(record);
                 if (record.authorPubkey) {
                     reactionAuthorPubkeys.add(record.authorPubkey);
-                    rememberProfileRelayUrls(record.authorPubkey, anchorNode.relayUrls);
+                    if (reactionRecords.length <= POST_HISTORY_REACTION_EAGER_PROFILE_LIMIT) {
+                        rememberProfileRelayUrls(record.authorPubkey, anchorNode.relayUrls);
+                    }
                 }
             } else if ([1, 42, 1111].includes(record.kind)) {
                 if (!isValidPostHistoryCachedDirectReply({
