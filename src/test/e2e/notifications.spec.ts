@@ -1067,6 +1067,8 @@ for (const width of [360, 280]) test(`notifications new since the last opening s
     // Everything saved before the first opening is one group without times.
     await expect(interactions).toHaveCount(1);
     await expect(interactions.locator('time')).toHaveCount(0);
+    const marked = dialog.locator('.notification-new');
+    await expect(marked).toHaveCount(0);
     await read();
     // The page kept in memory follows the read state a moment later.
     await expect.poll(() => page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').previewKnowsReadHistory())).toBe(true);
@@ -1074,7 +1076,7 @@ for (const width of [360, 280]) test(`notifications new since the last opening s
     await expect(dialog).toHaveCount(0);
     await page.evaluate(async () => {
         const api = Reflect.get(window, '__NOTIFICATIONS__');
-        await api.addRepost(); await api.addReaction(); await api.addZaps(true);
+        await api.addRepost(); await api.addReaction(); await api.addZaps(true); await api.addReply();
     });
     await button.click();
     await expect(interactions).toHaveCount(2);
@@ -1085,6 +1087,12 @@ for (const width of [360, 280]) test(`notifications new since the last opening s
     const stamps = await rows.locator('time').evaluateAll(nodes => nodes.map(node => node.getAttribute('datetime')!));
     expect(stamps).toEqual([...stamps].sort().reverse());
     await expect(interactions.last().locator('time')).toHaveCount(0);
+    // A new reply is marked like a new reaction; what was seen before is not.
+    await expect(marked).toHaveCount(2);
+    await expect(marked.filter({ hasText: 'Reply notification text' })).toHaveCount(1);
+    await expect(marked.getByText('新着', { exact: true })).toHaveCount(2);
+    const background = (entry: Locator) => entry.locator('.post-preview-reaction-chip').first().evaluate(node => getComputedStyle(node).backgroundColor);
+    expect(await background(interactions.first())).not.toBe(await background(interactions.last()));
     await expect(interactions.first().getByText('Original notification target', { exact: true })).toHaveCount(1);
     // Marking them read does not regroup them while the list stays open.
     await read();
@@ -1105,6 +1113,7 @@ for (const width of [360, 280]) test(`notifications new since the last opening s
     await expect(interactions).toHaveCount(1);
     await expect(interactions.locator('time')).toHaveCount(0);
     await expect(interactions.locator('.notification-reposter')).toHaveCount(2);
+    await expect(marked).toHaveCount(0);
 });
 
 for (const kind of [6, 7]) for (const multiple of [false, true]) test(`actor selection opens target input for kind ${kind}, multiple=${multiple}`, async ({ page }, info) => {

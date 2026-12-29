@@ -64,7 +64,7 @@ export function shareNotificationGroups(previous: readonly NotificationGroup[], 
     let changed = previous.length !== next.length;
     const result = next.map((group, index) => {
         const old = byId.get(group.id);
-        const reused = old && old.record === group.record && old.targetId === group.targetId
+        const reused = old && old.record === group.record && old.isNew === group.isNew && old.targetId === group.targetId
             && sameRecords(old.recent, group.recent) && sameRecords(old.reactions, group.reactions) && sameRecords(old.reposts, group.reposts)
             && sameRecords(old.zaps, group.zaps) ? old : group;
         changed ||= reused !== previous[index];
@@ -97,6 +97,8 @@ export const NOTIFICATION_RECENT_ROWS = 5;
 export interface NotificationGroup {
     id: string;
     record: NotificationRecord;
+    /** Received since the list was last opened; a card never mixes new and seen events. */
+    isNew: boolean;
     /** New events drawn one by one with their time, newest first. */
     recent: NotificationRecord[];
     reactions: NotificationRecord[];
@@ -156,8 +158,8 @@ export function groupNotifications(records: NotificationRecord[], getTarget: (id
             eventId: target.id, targetAuthorPubkey: target.pubkey, targetKind: target.kind,
         }) || (reference.authorHints?.length && !reference.authorHints.includes(target.pubkey))
             || reference.excludedKinds?.includes(target.kind));
-        const single = [6, 7, 16, ZAP_RECEIPT_KIND].includes(record.event.kind) && isNew(record);
-        const standalone: NotificationGroup = { id: record.id, record, recent: single ? [record] : [], reactions: [], reposts: [], zaps: [] };
+        const fresh = isNew(record), single = fresh && [6, 7, 16, ZAP_RECEIPT_KIND].includes(record.event.kind);
+        const standalone: NotificationGroup = { id: record.id, record, isNew: fresh, recent: single ? [record] : [], reactions: [], reposts: [], zaps: [] };
         if (!single) addToGroup(standalone, record);
         if (!reference || incompatible) {
             groups.push(standalone);

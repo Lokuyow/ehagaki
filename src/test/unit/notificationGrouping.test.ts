@@ -107,6 +107,7 @@ describe('new notifications', () => {
         expect(groups.map(group => [group.id, ids(group.recent), ids(group.reactions)])).toEqual([
             ['new-1', ['new-1'], []], ['new-mention', [], []], ['new-2', ['new-2'], []], ['seen-1', [], ['seen-1', 'seen-2']]]);
         expect(groups.map(group => group.targetId)).toEqual([targetId, undefined, targetId, targetId]);
+        expect(groups.map(group => group.isNew)).toEqual([true, true, true, false]);
     });
     it('of one post share a card only while nothing else came between them', () => {
         const groups = groupNotifications([record('new-1'), record('new-2', 6), record('new-other', 7, otherTags), record('new-3')], () => null, isNew);
@@ -133,6 +134,11 @@ describe('new notifications', () => {
         const after = shareNotificationGroups(before, groupNotifications([record('new-2'), first], () => target, isNew));
         expect(ids(after[0]!.recent)).toEqual(['new-2', 'new-1']);
         expect(shareNotificationGroups(after, groupNotifications([after[0]!.recent[0]!, first], () => target, isNew))).toBe(after);
+    });
+    it('replace the kept card of a mention that turns out to be new', () => {
+        const before = groupNotifications([record('new-mention', 1)], () => null);
+        const after = shareNotificationGroups(before, groupNotifications([before[0]!.record], () => null, isNew));
+        expect(after[0]!.isNew).toBe(true);
     });
     it('are drawn one by one, like a seen event on its own but unlike a seen group', () => {
         const [alone] = groupNotifications([record('seen')], () => target);

@@ -513,7 +513,8 @@
             {@const group = card.group}
             {@const record = group.record}
             {@const type = recordType(record)}
-            <article class="notification-entry" data-notification-id={group.id} data-notification-target={group.targetId} data-notification-events={sourceIdsJson(group)}>
+            <article class="notification-entry" class:notification-new={group.isNew} data-notification-id={group.id} data-notification-target={group.targetId} data-notification-events={sourceIdsJson(group)}>
+                {#if group.isNew}<span class="visually-hidden">{$_('notifications.new')}</span>{/if}
                 {#if type === 'reaction' || type === 'repost' || type === 'zap'}
                     {@const parts = notificationCardParts(group)}
                     {#each parts.recent as item (item.eventId)}
@@ -659,5 +660,11 @@
     .notification-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; min-width: 0; }
     /* Level with the chip's first line, also when a zap comment makes the chip taller. */
     .notification-time { line-height: 34px; white-space: nowrap; font-size: 0.875rem; color: var(--text-muted); }
+    /* New since the list was last opened: a straight accent line, tinted chips and an accented time. */
+    .notification-new { position: relative; }
+    .notification-new::before { content: ''; position: absolute; inset-block: 8px; inset-inline-start: -10px; width: 3px; background: var(--theme); }
+    /* Unscoped, so that the button hover color in app.css still wins. */
+    :global(.notification-new .post-preview-reaction-chip) { background: color-mix(in srgb, var(--theme) 16%, var(--dialog-bg)); }
+    .notification-new .notification-time { color: color-mix(in srgb, var(--theme) 70%, var(--text)); }
     .notification-zaps { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 </style>
