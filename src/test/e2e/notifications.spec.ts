@@ -1091,8 +1091,15 @@ for (const width of [360, 280]) test(`notifications new since the last opening s
     await expect(marked).toHaveCount(2);
     await expect(marked.filter({ hasText: 'Reply notification text' })).toHaveCount(1);
     await expect(marked.getByText('新着', { exact: true })).toHaveCount(2);
-    const background = (entry: Locator) => entry.locator('.post-preview-reaction-chip').first().evaluate(node => getComputedStyle(node).backgroundColor);
-    expect(await background(interactions.first())).not.toBe(await background(interactions.last()));
+    // The whole entry is tinted, with its cards and buttons; times and chips look the same as in seen ones.
+    const background = (locator: Locator) => locator.evaluate(node => getComputedStyle(node).backgroundColor);
+    const tinted = await background(interactions.first());
+    expect(await background(interactions.last())).toBe('rgba(0, 0, 0, 0)');
+    expect(await background(marked.last())).toBe(tinted);
+    expect(await background(interactions.first().locator('.post-history-action-button').first())).toBe(tinted);
+    expect(await background(interactions.last().locator('.post-history-action-button').first())).not.toBe(tinted);
+    expect(await background(interactions.first().locator('.post-preview-reaction-chip').first()))
+        .toBe(await background(interactions.last().locator('.post-preview-reaction-chip').first()));
     await expect(interactions.first().getByText('Original notification target', { exact: true })).toHaveCount(1);
     // Marking them read does not regroup them while the list stays open.
     await read();

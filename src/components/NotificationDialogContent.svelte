@@ -660,11 +660,15 @@
     .notification-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; min-width: 0; }
     /* Level with the chip's first line, also when a zap comment makes the chip taller. */
     .notification-time { line-height: 34px; white-space: nowrap; font-size: 0.875rem; color: var(--text-muted); }
-    /* New since the list was last opened: a straight accent line, tinted chips and an accented time. */
-    .notification-new { position: relative; }
-    .notification-new::before { content: ''; position: absolute; inset-block: 8px; inset-inline-start: -10px; width: 3px; background: var(--theme); }
-    /* Unscoped, so that the button hover color in app.css still wins. */
-    :global(.notification-new .post-preview-reaction-chip) { background: color-mix(in srgb, var(--theme) 16%, var(--dialog-bg)); }
-    .notification-new .notification-time { color: color-mix(in srgb, var(--theme) 70%, var(--text)); }
+    /*
+     * New since the list was last opened: the whole entry is tinted, out to the panel's edges.
+     * Cards and buttons inside paint --dialog-bg themselves, so the tint replaces it for them too.
+     */
+    .notification-list { --notification-list-bg: var(--dialog-bg); }
+    .notification-new {
+        --dialog-bg: color-mix(in srgb, var(--theme) 8%, var(--notification-list-bg));
+        background: var(--dialog-bg);
+        box-shadow: -16px 0 var(--dialog-bg), 16px 0 var(--dialog-bg);
+    }
     .notification-zaps { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 </style>
