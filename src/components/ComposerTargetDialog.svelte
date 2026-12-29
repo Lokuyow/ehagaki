@@ -248,7 +248,6 @@
     let phase = $state<DialogPhase>("empty");
     let errorReason = $state<ErrorReason | null>(null);
     let target = $state<ComposerResolvedTarget | null>(null);
-    let targetOverflowRelayHints = $state.raw<string[]>([]);
     let partialEvent = $state<ComposerResolvedTarget["event"] | null>(null);
     let partialAuthorProfile =
         $state<ComposerResolvedTarget["authorProfile"]>(null);
@@ -446,10 +445,10 @@
     });
     let reactionTargets = $derived.by(() => {
         const targets = target && isReactionTargetKind(target.event.kind)
-            ? [{ eventId: target.event.id, relayHints: [...target.relayHints], overflowRelayHints: targetOverflowRelayHints,
+            ? [{ eventId: target.event.id, relayHints: [...target.relayHints],
                 targetAuthorPubkey: target.event.pubkey, targetKind: target.event.kind }] : [];
         if (relatedPreview?.status === 'resolved' && relatedPreview.event && isReactionTargetKind(relatedPreview.event.kind)) {
-            targets.push({ eventId: relatedPreview.event.id, relayHints: [...relatedPreview.relayHints], overflowRelayHints: [],
+            targets.push({ eventId: relatedPreview.event.id, relayHints: [...relatedPreview.relayHints],
                 targetAuthorPubkey: relatedPreview.event.pubkey, targetKind: relatedPreview.event.kind });
         }
         return targets;
@@ -733,7 +732,6 @@
         activeTask = null;
 
         if (result.status === "resolved") {
-            targetOverflowRelayHints = pointer.overflowRelayHints ?? [];
             target = result.target;
             // The event may be an old version of the profile: also look for the latest one.
             if (result.target.event.kind === 0) {
@@ -1091,7 +1089,6 @@
         clearAsyncWork();
         resetTargetActionUiState();
         target = null;
-        targetOverflowRelayHints = [];
         profileTarget = null;
         partialEvent = null;
         partialAuthorProfile = null;

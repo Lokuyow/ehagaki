@@ -150,7 +150,6 @@ export function usePostHistoryRelatedReactions(params: {
                     ...(current?.relayHints ?? []),
                     ...target.relayHints,
                 ])).sort(),
-                overflowRelayHints: target.overflowRelayHints ?? current?.overflowRelayHints,
             });
         }
         const uniqueTargets = Array.from(targetsByEventId.values());

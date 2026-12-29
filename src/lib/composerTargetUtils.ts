@@ -15,15 +15,10 @@ export interface ComposerTargetCollapsedContent {
     exceedsRenderLimit: boolean;
 }
 
-/** Hints read from a pasted pointer, including the ones beyond the usual limit. */
-const COMPOSER_TARGET_RELAY_HINT_MAX = 8;
-
 export interface ComposerTargetPointer {
     format: "note" | "nevent";
     eventId: string;
     relayHints: string[];
-    /** Valid hints beyond the usual limit, kept only for posts whose reactions need more relays. */
-    overflowRelayHints?: string[];
     authorHint: string | null;
     kindHint: number | null;
 }
@@ -79,18 +74,15 @@ export function parseComposerTargetInput(rawInput: string): ComposerTargetParseR
             const profileOwner = pointer.kind === 0 && pointer.author
                 ? parseProfilePointer(nip19.nprofileEncode({ pubkey: pointer.author, relays: pointer.relays ?? [] })) : null;
             if (profileOwner) return { status: "profile", profile: profileOwner };
-            const relayHints = RelayConfigUtils.sanitizeExternalRelayUrls(
-                pointer.relays,
-                { limit: COMPOSER_TARGET_RELAY_HINT_MAX },
-            );
-            const overflowRelayHints = relayHints.splice(RelayConfigUtils.EXTERNAL_INPUT_RELAY_LIMIT);
             return {
                 status: "supported",
                 pointer: {
                     format: "nevent",
                     eventId: pointer.id,
-                    relayHints,
-                    ...(overflowRelayHints.length > 0 ? { overflowRelayHints } : {}),
+                    relayHints: RelayConfigUtils.sanitizeExternalRelayUrls(
+                        pointer.relays,
+                        { limit: RelayConfigUtils.EXTERNAL_INPUT_RELAY_LIMIT },
+                    ),
                     authorHint: pointer.author ?? null,
                     kindHint: typeof pointer.kind === "number"
                         ? pointer.kind

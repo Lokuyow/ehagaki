@@ -31,10 +31,10 @@ scan, which continues to handle NIP-42 authentication.
 The target dialog counts reactions beyond a relay's result limit. The first request is
 the ordinary one (limit 250). Only when a relay fills that limit, or a smaller one it is
 already known to advertise, does the dialog read older pages with an inclusive `until`,
-relay by relay, until a page brings nothing new. It then also asks up to ten more relays:
-the pasted pointer's hints beyond the usual three, the author's NIP-65 read relays and the
-app's default relays. A page that fails or times out is asked again up to twice. Reading
-stops after 20 pages per relay or 30 seconds, and the count then covers what was read. Relays read to their end are not
+relay by relay, until a page brings nothing new. Older pages ask for reactions alone and
+continue from the oldest reaction, never from an older zap receipt: a relay may apply the
+limit to each kind. A page that fails or times out is asked again up to twice. Reading stops
+after 20 pages per relay or 30 seconds, and the count then covers what was read. Relays read to their end are not
 paged again while the dialog stays open. History lists keep the single bounded request.
 Deletion checks for more than 50 authors share requests of up to 50 authors.
 

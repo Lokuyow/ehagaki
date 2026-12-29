@@ -14,6 +14,8 @@ type Relay = {
     /** Result limit below the requested one. */
     cap?: number;
     ignoresUntil?: boolean;
+    /** Applies the limit to each requested kind instead of to the whole answer. */
+    limitsEachKind?: boolean;
     /** Sends CLOSED instead of an answer to requests for older pages. */
     refusesOlderPages?: boolean;
     /** Sends this many requests CLOSED before it answers. */
@@ -23,8 +25,6 @@ type Relay = {
 const TARGET = "a".repeat(64);
 const RELAY_A = "wss://a.example/";
 const RELAY_B = "wss://b.example/";
-const RELAY_C = "wss://c.example/";
-const RELAY_D = "wss://d.example/";
 const AUTHOR = "b".repeat(64);
 const relays = new Map<string, Relay>();
 const requests: Array<{ relayUrl: string; filter: Filter }> = [];
@@ -63,7 +63,9 @@ class RelaySocket {
                     && event.tags.some((tag) => tag[0] === "e" && filter["#e"].includes(tag[1]))
                     && (relay.ignoresUntil || filter.until === undefined || event.created_at <= filter.until))
                 .sort((left, right) => right.created_at - left.created_at || left.id.localeCompare(right.id))
-                .slice(0, Math.min(filter.limit, relay.cap ?? Infinity))
+                .filter((event, index, events) => (relay.limitsEachKind
+                    ? events.slice(0, index).filter(({ kind }) => kind === event.kind).length
+                    : index) < Math.min(filter.limit, relay.cap ?? Infinity))
                 .forEach((event) => this.receive(["EVENT", subId, event]));
             this.receive(["EOSE", subId]);
         });
@@ -86,8 +88,7 @@ function createReactions(count: number, createdAt: (index: number) => number = (
     });
 }
 
-function createHarness(options: { olderPages?: boolean; hints?: string[]; overflowHints?: string[];
-    lookUpReactionRelays?: (rxNostr: RxNostr, authors: string[]) => Promise<string[]>; getKnownRelayMaxLimit?: (url: string) => number | undefined } = {}) {
+function createHarness(options: { olderPages?: boolean; hints?: string[]; getKnownRelayMaxLimit?: (url: string) => number | undefined } = {}) {
     const rxNostr = createRxNostr({
         verifier: async () => true, skipFetchNip11: true, retry: { strategy: "off" }, websocketCtor: RelaySocket as never,
     });
@@ -104,15 +105,13 @@ function createHarness(options: { olderPages?: boolean; hints?: string[]; overfl
     const service = new PostHistoryVisibleRangeChildInteractionRepairService({
         childInteractionsRepository: { upsertChildInteractions } as never,
         getKnownRelayMaxLimit: options.getKnownRelayMaxLimit ?? (() => undefined),
-        lookUpReactionRelays: options.lookUpReactionRelays ?? (async () => []),
         // Only the pause before a retry is shortened.
         setTimeoutFn: (fn, ms) => setTimeout(fn, ms === 500 ? 0 : ms),
     });
     const completedKeys = new Set<string>();
     const onSaved = vi.fn();
     const start = () => service.repairRelatedCardReactions(rxNostr, {
-        targets: [{ eventId: TARGET, targetAuthorPubkey: AUTHOR, relayHints: options.hints ?? [],
-            overflowRelayHints: options.overflowHints }],
+        targets: [{ eventId: TARGET, targetAuthorPubkey: AUTHOR, relayHints: options.hints ?? [] }],
         relayConfig: { [RELAY_A]: { read: true, write: true } },
         ...(options.olderPages === false ? {} : { olderPages: { completedKeys, onSaved } }),
     });
@@ -130,19 +129,17 @@ afterEach(() => {
 describe("related reactions cut at a relay's result limit", () => {
     it("sends an ordinary post the same single request with and without older pages", async () => {
         relays.set(RELAY_A, { events: createReactions(249) });
-        const lookUpReactionRelays = vi.fn(async () => [RELAY_D]);
         const plain = createHarness({ olderPages: false });
         await expect(plain.start().promise).resolves.toMatchObject({ status: "success" });
         const plainRequests = requests.splice(0);
 
-        const paged = createHarness({ overflowHints: [RELAY_C], lookUpReactionRelays });
+        const paged = createHarness();
         await expect(paged.start().promise).resolves.toMatchObject({ status: "success" });
 
         expect(plainRequests).toEqual([{ relayUrl: RELAY_A, filter: { kinds: [7, 9735], "#e": [TARGET], limit: 250 } }]);
         expect(requests).toEqual(plainRequests);
         expect(paged.saved.size).toBe(249);
         expect(paged.onSaved).not.toHaveBeenCalled();
-        expect(lookUpReactionRelays).not.toHaveBeenCalled();
     });
 
     it("counts every reaction across relays that hold different ones", async () => {
@@ -163,41 +160,22 @@ describe("related reactions cut at a relay's result limit", () => {
             buildPostHistoryOlderReactionsKey(TARGET, url))));
     });
 
-    it("reads the relays the first request left out once a post exceeds the limit", async () => {
-        const reactions = createReactions(1327);
-        relays.set(RELAY_A, { events: reactions.slice(0, 700) });
-        relays.set(RELAY_C, { events: reactions.slice(600, 1300) });
-        relays.set(RELAY_D, { events: reactions.slice(1290) });
-        const lookUpReactionRelays = vi.fn(async () => [RELAY_A, RELAY_D]);
-        const harness = createHarness({ overflowHints: [RELAY_C], lookUpReactionRelays });
+    it.each([true, false])("loses no reactions between the first page and an old zap receipt (limit for each kind: %s)", async (limitsEachKind) => {
+        const [zap] = createReactions(1, () => 1_000_200);
+        relays.set(RELAY_A, { events: [...createReactions(1327), { ...zap, id: "9".repeat(64), kind: 9735 }], limitsEachKind });
+        const harness = createHarness();
 
         await expect(harness.start().promise).resolves.toMatchObject({ status: "success" });
 
         expect(harness.saved.size).toBe(1327);
-        expect(lookUpReactionRelays.mock.calls).toEqual([[expect.anything(), [AUTHOR]]]);
-        // D answered with fewer reactions than any limit, so one request is enough.
-        expect(requests.filter(({ relayUrl }) => relayUrl === RELAY_D)).toHaveLength(1);
-        expect(requests.filter(({ relayUrl, filter }) => relayUrl === RELAY_A && filter.until === undefined)).toHaveLength(1);
-
-        requests.length = 0;
-        await harness.start().promise;
-        expect(requests.map(({ relayUrl }) => relayUrl)).toEqual([RELAY_A]);
+        expect(requests.slice(1).every(({ filter }) => filter.kinds.join() === "7")).toBe(true);
     });
 
-    it("limits how many relays are added", async () => {
-        relays.set(RELAY_A, { events: createReactions(300) });
-        const harness = createHarness({
-            lookUpReactionRelays: async () => Array.from({ length: 30 }, (_, index) => `wss://extra-${index}.example/`),
-        });
-
-        await harness.start().promise;
-
-        expect(new Set(requests.map(({ relayUrl }) => relayUrl)).size).toBe(1 + 10);
-    });
-
-    it("still counts the known relays when the lookup of more relays fails", async () => {
-        relays.set(RELAY_A, { events: createReactions(600) });
-        const harness = createHarness({ lookUpReactionRelays: async () => { throw new Error("offline"); } });
+    it("reads the reactions behind a first page of zap receipts", async () => {
+        const zaps = createReactions(250, (index) => 2_000_000 + index)
+            .map((event) => ({ ...event, id: event.id.replace(/^./, "g"), kind: 9735 }));
+        relays.set(RELAY_A, { events: [...createReactions(600), ...zaps] });
+        const harness = createHarness();
 
         await expect(harness.start().promise).resolves.toMatchObject({ status: "success" });
 

@@ -11,10 +11,8 @@ import {
     type RxNostr,
 } from "rx-nostr";
 import { FALLBACK_RELAYS } from "./relayLists";
-import { getNip65RelayDirectory } from "./nip65RelayDirectory";
 import {
     getHostReadRelayDefaults,
-    isHostRelayConfigActive,
     mergeHostReadDefaultsWithHints,
 } from "./hostRelayRuntime";
 import {
@@ -63,12 +61,9 @@ export const POST_HISTORY_RELATED_REACTION_OLDER_PAGE_LIMIT = 20;
 export const POST_HISTORY_RELATED_REACTION_OLDER_PAGES_TIME_LIMIT_MS = 30_000;
 /** A smaller first page is taken as the relay's complete answer: result limits this low are not expected. */
 export const POST_HISTORY_RELATED_REACTION_OLDER_PAGE_MIN_COUNT = 50;
-/** Relays read in addition to the ones the first request asked. */
-export const POST_HISTORY_RELATED_REACTION_EXTRA_RELAY_LIMIT = 10;
 /** Times one relay may fail or time out before the rest of its pages is given up. */
 const POST_HISTORY_RELATED_REACTION_OLDER_PAGE_RETRIES = 2;
 const POST_HISTORY_RELATED_REACTION_OLDER_PAGE_RETRY_DELAY_MS = 500;
-const POST_HISTORY_RELATED_REACTION_AUTHOR_LOOKUP_TIMEOUT_MS = 3_000;
 const DEFAULT_VISIBLE_RANGE_RELATION_KINDS: PostHistoryRelationKind[] =
     POST_HISTORY_RELATION_REPAIR_KINDS;
 
@@ -129,8 +124,6 @@ export interface PostHistoryVisibleRangeChildInteractionRepairServiceDeps {
     now?: () => number;
     /** Largest result limit the relay is already known to advertise (NIP-11). Must not fetch. */
     getKnownRelayMaxLimit?: (relayUrl: string) => number | undefined;
-    /** Relays likely to hold more reactions to these authors' posts. */
-    lookUpReactionRelays?: (rxNostr: RxNostr, authorPubkeys: string[]) => Promise<string[]>;
 }
 
 type CandidateFetchStatus = "success" | "partial" | "error" | "cancelled";
@@ -144,7 +137,6 @@ type CandidateTarget = {
     eventId: string;
     kind: number;
     relayHints?: string[];
-    overflowRelayHints?: string[];
     acceptedRelays?: string[];
     fetchedRelays?: string[];
     reactionTarget?: ReactionReferenceTarget;
@@ -152,8 +144,6 @@ type CandidateTarget = {
 
 export interface PostHistoryRelatedReactionTarget extends ReactionReferenceTarget {
     relayHints: string[];
-    /** Hints beyond the usual limit. Asked only when older pages are read. */
-    overflowRelayHints?: string[];
 }
 
 export interface PostHistoryRelatedReactionOlderPages {
@@ -185,12 +175,17 @@ export interface PostHistoryRelatedReactionRepairTask {
     cancel: () => void;
 }
 
-/** Raw events one relay sent for one request. */
+/**
+ * What one relay sent for one request. The times and ids cover reactions only: a
+ * relay may apply the limit to each kind, and an old zap receipt in the same answer
+ * would then hide that the reactions between it and the last one were cut.
+ */
 type RelayPage = {
+    /** Events of any kind, to compare with the result limit. */
     count: number;
-    newestCreatedAt: number;
-    oldestCreatedAt: number;
-    eventIds: Set<string>;
+    newestReactionAt: number;
+    oldestReactionAt: number;
+    reactionIds: Set<string>;
 };
 
 type CandidateFetchResult = {
@@ -240,7 +235,7 @@ type VisibleRangeRepairInclusionOptions = {
     includeDirectReplies: boolean;
     includeReactions: boolean;
     trackRelayPages?: boolean;
-    /** Read only this relay, up to and including `until`, or from its newest event. */
+    /** Read only this relay's reactions, up to and including `until`, or from the newest one. */
     olderPage?: { relayUrl: string; until?: number };
 };
 
@@ -263,17 +258,6 @@ function buildVisibleRangeRelationRepairRxReqId(): string {
 
 export function buildPostHistoryOlderReactionsKey(targetEventId: string, relayUrl: string): string {
     return `${targetEventId}:${relayUrl}`;
-}
-
-/** The authors' read relays, where NIP-65 clients send reactions, and the app's defaults. */
-async function lookUpReactionRelays(rxNostr: RxNostr, authorPubkeys: string[]): Promise<string[]> {
-    const deadlineAt = Date.now() + POST_HISTORY_RELATED_REACTION_AUTHOR_LOOKUP_TIMEOUT_MS;
-    const directory = getNip65RelayDirectory(rxNostr);
-    const entries = await Promise.all(authorPubkeys.map((pubkey) => directory.lookup(pubkey, { deadlineAt })));
-    return [
-        ...entries.flatMap((entry) => entry.readRelays),
-        ...(isHostRelayConfigActive() ? [] : FALLBACK_RELAYS),
-    ];
 }
 
 function toUniqueDirectReplyOwnerPosts(
@@ -345,7 +329,6 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
     private clearTimeoutFn: (id: ReturnType<typeof setTimeout>) => void;
     private now: () => number;
     private getKnownRelayMaxLimit: (relayUrl: string) => number | undefined;
-    private lookUpReactionRelays: (rxNostr: RxNostr, authorPubkeys: string[]) => Promise<string[]>;
 
     constructor(deps: PostHistoryVisibleRangeChildInteractionRepairServiceDeps = {}) {
         this.directReplySaveService =
@@ -361,7 +344,6 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
         this.now = deps.now ?? Date.now;
         this.getKnownRelayMaxLimit = deps.getKnownRelayMaxLimit
             ?? ((relayUrl) => Nip11Registry.get(relayUrl)?.limitation?.max_limit);
-        this.lookUpReactionRelays = deps.lookUpReactionRelays ?? lookUpReactionRelays;
     }
 
     repairVisibleRangeChildInteractions(
@@ -397,10 +379,6 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                     ...(current?.relayHints ?? []),
                     ...target.relayHints,
                 ]),
-                overflowRelayHints: [
-                    ...(current?.overflowRelayHints ?? []),
-                    ...(target.overflowRelayHints ?? []),
-                ],
             });
         }
         const targets = Array.from(targetsById.values()).slice(
@@ -421,7 +399,6 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                         eventId: target.eventId,
                         kind: 1,
                         relayHints: target.relayHints,
-                        overflowRelayHints: target.overflowRelayHints,
                         reactionTarget: { eventId: target.eventId,
                             targetAuthorPubkey: target.targetAuthorPubkey, targetKind: target.targetKind },
                     })));
@@ -473,11 +450,6 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                         chunk,
                         firstResult: result,
                         coverageRelayUrls: this.resolveRelayPlan(chunk, params.relayConfig).coverageRelayUrls,
-                        extraRelayUrls: [
-                            chunk.flatMap((target) => target.overflowRelayHints ?? []),
-                            this.lookUpReactionRelays(rxNostr, Array.from(new Set(chunk.flatMap((target) =>
-                                target.reactionTarget?.targetAuthorPubkey ?? [])))),
-                        ],
                         olderPages: params.olderPages,
                         isActive,
                         fetchPage: (olderPage) => fetchChunk(chunk, olderPage),
@@ -535,8 +507,7 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
      * side, one request at a time each. Once one relay cut its answer, the others may
      * have done so at a limit of their own that they do not advertise, so every relay
      * with a sizeable first page is continued, and one that did not finish its first
-     * answer is read from the start. Reactions of such a post are also spread over
-     * more relays than the first request asks, so `extraRelayUrls` are read as well.
+     * answer is read from the start.
      *
      * Returns false when a coverage relay failed and is worth asking again.
      */
@@ -544,8 +515,6 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
         chunk: CandidateTarget[];
         firstResult: CandidateFetchResult;
         coverageRelayUrls: string[];
-        /** Each list is read as soon as it is known. */
-        extraRelayUrls: Array<string[] | Promise<string[]>>;
         olderPages: PostHistoryRelatedReactionOlderPages;
         isActive: () => boolean;
         fetchPage: (olderPage: { relayUrl: string; until?: number }) => Promise<CandidateFetchResult>;
@@ -560,10 +529,10 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                 buildPostHistoryOlderReactionsKey(target.eventId, relayUrl));
             if (completedKeys.every((key) => olderPages.completedKeys.has(key))) return;
 
-            const seenEventIds = new Set(firstPage?.eventIds);
+            const seenEventIds = new Set(firstPage?.reactionIds);
             const itemsById = new Map<string, CandidateFetchResult["items"][number]>();
-            let largestPageCount = firstPage?.count ?? 0;
-            let until = firstPage?.oldestCreatedAt;
+            let largestPageCount = seenEventIds.size;
+            let until = firstPage?.reactionIds.size ? firstPage.oldestReactionAt : undefined;
             let hasAnswered = firstPage !== null;
             let retriesLeft = POST_HISTORY_RELATED_REACTION_OLDER_PAGE_RETRIES;
             let failed = false;
@@ -597,17 +566,17 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                 hasAnswered = true;
 
                 // Nothing older is left, or the relay ignores `until`.
-                if (!page || (until !== undefined && page.newestCreatedAt > until)) break;
+                if (!page?.reactionIds.size || (until !== undefined && page.newestReactionAt > until)) break;
                 if (until === undefined && page.count < POST_HISTORY_RELATED_REACTION_OLDER_PAGE_MIN_COUNT) break;
 
                 const knownCount = seenEventIds.size;
-                page.eventIds.forEach((eventId) => seenEventIds.add(eventId));
+                page.reactionIds.forEach((eventId) => seenEventIds.add(eventId));
                 if (seenEventIds.size > knownCount) {
                     // `until` is inclusive: events of the same second can be split across pages.
-                    until = page.oldestCreatedAt;
+                    until = page.oldestReactionAt;
                 } else if (page.count >= largestPageCount) {
                     // A full page of known events: this one second fills it. Step over it.
-                    until = page.oldestCreatedAt - 1;
+                    until = page.oldestReactionAt - 1;
                 } else {
                     break;
                 }
@@ -628,30 +597,13 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
             if (saved) olderPages.onSaved?.();
         };
 
-        const startedRelayUrls = new Set(firstResult.relayUrls);
-        const extraRelayLimit = startedRelayUrls.size + POST_HISTORY_RELATED_REACTION_EXTRA_RELAY_LIMIT;
-        const readExtraRelays = async (extraRelayUrls: string[] | Promise<string[]>): Promise<void> => {
-            const relayUrls = RelayConfigUtils.sanitizeExternalRelayUrls(
-                await Promise.resolve(extraRelayUrls).catch(() => []),
-            ).filter((relayUrl) => {
-                if (startedRelayUrls.has(relayUrl) || startedRelayUrls.size >= extraRelayLimit) return false;
-                startedRelayUrls.add(relayUrl);
-                return true;
-            });
-            if (!isActive()) return;
-            await Promise.all(relayUrls.map((relayUrl) => readRelay(relayUrl, null)));
-        };
-
-        await Promise.all([
-            ...firstResult.relayUrls.map(async (relayUrl) => {
-                if (!firstResult.eoseRelayUrls.includes(relayUrl)) return readRelay(relayUrl, null);
-                const firstPage = firstResult.relayPages.get(relayUrl);
-                if (firstPage && firstPage.count >= POST_HISTORY_RELATED_REACTION_OLDER_PAGE_MIN_COUNT) {
-                    return readRelay(relayUrl, firstPage);
-                }
-            }),
-            ...params.extraRelayUrls.map(readExtraRelays),
-        ]);
+        await Promise.all(firstResult.relayUrls.map(async (relayUrl) => {
+            if (!firstResult.eoseRelayUrls.includes(relayUrl)) return readRelay(relayUrl, null);
+            const firstPage = firstResult.relayPages.get(relayUrl);
+            if (firstPage && firstPage.count >= POST_HISTORY_RELATED_REACTION_OLDER_PAGE_MIN_COUNT) {
+                return readRelay(relayUrl, firstPage);
+            }
+        }));
         return complete;
     }
 
@@ -1184,7 +1136,7 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
                 const kinds = Array.from(new Set([
                     ...replyKinds,
                     ...(options.includeReactions ? [7] : []),
-                    ...(options.includeReactions && posts.some((post) => isZapTargetKind(post.kind))
+                    ...(options.includeReactions && !options.olderPage && posts.some((post) => isZapTargetKind(post.kind))
                         ? [ZAP_RECEIPT_KIND]
                         : []),
                 ])).sort((left, right) => left - right);
@@ -1298,21 +1250,18 @@ export class PostHistoryVisibleRangeChildInteractionRepairService {
     private addToRelayPage(
         relayPages: Map<string, RelayPage>,
         relayUrl: string,
-        event: { id?: string; created_at?: number } | undefined,
+        event: { id?: string; kind?: number; created_at?: number } | undefined,
     ): void {
         if (!event?.id || !Number.isSafeInteger(event.created_at)) return;
         const createdAt = event.created_at as number;
-        const page = relayPages.get(relayUrl);
-        if (!page) {
-            relayPages.set(relayUrl, {
-                count: 1, newestCreatedAt: createdAt, oldestCreatedAt: createdAt, eventIds: new Set([event.id]),
-            });
-            return;
-        }
+        const page = relayPages.get(relayUrl)
+            ?? { count: 0, newestReactionAt: -Infinity, oldestReactionAt: Infinity, reactionIds: new Set<string>() };
+        relayPages.set(relayUrl, page);
         page.count += 1;
-        page.newestCreatedAt = Math.max(page.newestCreatedAt, createdAt);
-        page.oldestCreatedAt = Math.min(page.oldestCreatedAt, createdAt);
-        page.eventIds.add(event.id);
+        if (event.kind !== 7) return;
+        page.newestReactionAt = Math.max(page.newestReactionAt, createdAt);
+        page.oldestReactionAt = Math.min(page.oldestReactionAt, createdAt);
+        page.reactionIds.add(event.id);
     }
 
     private sanitizeCandidateRelayUrl(
