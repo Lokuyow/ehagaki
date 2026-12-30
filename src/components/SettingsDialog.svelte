@@ -6,7 +6,8 @@
     import DialogWrapper from "./DialogWrapper.svelte";
     import PanelPageHeader from "./PanelPageHeader.svelte";
     import InfoPopoverButton from "./InfoPopoverButton.svelte";
-    import { authState } from "../stores/authStore.svelte";
+    import { authState, secretKeyStore } from "../stores/authStore.svelte";
+    import { createAnyzapSigner } from "../lib/anyzapSigner";
     import {
         swVersionStore,
         fetchSwVersion,
@@ -66,6 +67,15 @@
             ? authState.value.pubkey || null
             : null,
     );
+
+    let anyzapSigner = $derived.by(() => {
+        const auth = authState.value;
+        if (auth.type === "nsec") {
+            // Track in-memory unlock/lock changes for encrypted nsec accounts.
+            void secretKeyStore.value;
+        }
+        return createAnyzapSigner(auth);
+    });
 
     type SettingsCategory = "display" | "post" | "media" | "nostr" | "about";
 
@@ -1029,6 +1039,8 @@
                         show="row"
                         heading="Thanks for the Support!"
                         lang={$locale === "ja" ? "ja" : "en"}
+                        signer={anyzapSigner}
+                        login={false}
                     ></any-zap>
                 </div>
             </div>

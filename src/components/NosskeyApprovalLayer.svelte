@@ -1,49 +1,21 @@
 <script lang="ts">
-    import { Dialog } from "bits-ui";
     import { _ } from "svelte-i18n";
     import { readDialogOpener } from "../lib/dialogCloseFocus";
     import { nosskey, nosskeyApprovalState } from "../lib/appNosskeyService.svelte";
 
     let container: HTMLDivElement | undefined = $state();
-    let layer: HTMLElement | null = $state(null);
+    let layer: HTMLDialogElement | null = $state(null);
     let previousFocus: HTMLElement | null = null;
+    let wasOpen = false;
 
     $effect(() => {
         if (container) return nosskey.attach(container);
     });
 
-    $effect(() => {
-        const root = layer;
-        if (!nosskeyApprovalState.visible || !root) return;
-        const doc = root.ownerDocument;
-        const blocked = new Set<HTMLElement>();
-
-        function blockBackground() {
-            for (const child of doc.body.children) {
-                if (!(child instanceof HTMLElement) || child.contains(root ?? null) || child.inert) continue;
-                child.inert = true;
-                blocked.add(child);
-            }
-        }
-
-        blockBackground();
-        const observer = new MutationObserver(blockBackground);
-        observer.observe(doc.body, { childList: true });
-        return () => {
-            observer.disconnect();
-            for (const child of blocked) child.inert = false;
-        };
-    });
-
-    function restoreFocus(event: Event): void {
-        event.preventDefault();
-        const root = layer;
+    function restoreFocus(root: HTMLDialogElement): void {
         const prior = previousFocus;
         previousFocus = null;
-        if (!root) return;
 
-        // Bits UI calls this before unregistering the scope. Wait until it
-        // releases focus and the background is interactive again.
         requestAnimationFrame(() => {
             if (nosskeyApprovalState.visible || !root.isConnected) return;
             const doc = root.ownerDocument;
@@ -61,55 +33,93 @@
                 if (!target?.isConnected || root.contains(target)
                     || target.closest("[inert], [hidden]") || target.matches(":disabled")) continue;
                 target.focus({ preventScroll: true });
-                if (doc.activeElement === target) break;
+                const targetRoot = target.getRootNode();
+                const active = targetRoot instanceof ShadowRoot
+                    ? targetRoot.activeElement
+                    : doc.activeElement;
+                if (active === target) break;
             }
         });
     }
+
+    $effect(() => {
+        const dialog = layer;
+        const visible = nosskeyApprovalState.visible;
+        if (!dialog) return;
+
+        if (visible) {
+            if (!wasOpen) {
+                previousFocus = readDialogOpener(dialog.ownerDocument);
+                wasOpen = true;
+            }
+            if (!dialog.open) dialog.showModal();
+        } else if (wasOpen) {
+            wasOpen = false;
+            if (dialog.open) dialog.close();
+            restoreFocus(dialog);
+        }
+    });
+
+    function handleCancel(event: Event): void {
+        if (!event.cancelable) return;
+        event.preventDefault();
+        nosskey.dismissApproval();
+    }
+
+    function handleClose(): void {
+        if (nosskeyApprovalState.visible) {
+            nosskey.dismissApproval();
+        }
+    }
 </script>
 
-<Dialog.Root open={nosskeyApprovalState.visible}>
-    <Dialog.Portal to={document.body}>
-        <Dialog.Content
-            forceMount
-            bind:ref={layer}
-            class="nosskey-approval-layer"
-            hidden={!nosskeyApprovalState.visible}
-            onEscapeKeydown={(event) => {
-                event.preventDefault();
-                nosskey.dismissApproval();
-            }}
-            interactOutsideBehavior="ignore"
-            onOpenAutoFocus={() => { previousFocus = readDialogOpener(layer?.ownerDocument); }}
-            onCloseAutoFocus={restoreFocus}
-            preventScroll={false}
-        >
-            <Dialog.Title class="visually-hidden">Nosskey</Dialog.Title>
-            <button type="button" class="nosskey-close" onclick={nosskey.dismissApproval}>
-                <span class="nosskey-close-icon" aria-hidden="true"></span>
-                <span>{$_("nosskey.close_approval")}</span>
-            </button>
-            <div bind:this={container} class="nosskey-approval-frame" class:dark={nosskeyApprovalState.theme === "neutral-dark"}></div>
-            {#if nosskeyApprovalState.notice === "timeout"}
-                <p class="nosskey-approval-status" role="status">{$_("nosskey.close_previous")}</p>
-            {:else if nosskeyApprovalState.pending > 1}
-                <p class="nosskey-approval-status" role="status">{$_("nosskey.waiting")}</p>
-            {/if}
-        </Dialog.Content>
-    </Dialog.Portal>
-</Dialog.Root>
+<!-- Native modal <dialog> places the approval iframe in the Top Layer above any open <dialog> (e.g. anyzap). -->
+<dialog
+    bind:this={layer}
+    class="nosskey-approval-layer"
+    aria-label="Nosskey"
+    onpointerdown={(event) => event.stopPropagation()}
+    onkeydown={(event) => {
+        if (event.key === "Escape") event.stopPropagation();
+    }}
+    oncancel={handleCancel}
+    onclose={handleClose}
+>
+    <button type="button" class="nosskey-close" onclick={nosskey.dismissApproval}>
+        <span class="nosskey-close-icon" aria-hidden="true"></span>
+        <span>{$_("nosskey.close_approval")}</span>
+    </button>
+    <div bind:this={container} class="nosskey-approval-frame" class:dark={nosskeyApprovalState.theme === "neutral-dark"}></div>
+    {#if nosskeyApprovalState.notice === "timeout"}
+        <p class="nosskey-approval-status" role="status">{$_("nosskey.close_previous")}</p>
+    {:else if nosskeyApprovalState.pending > 1}
+        <p class="nosskey-approval-status" role="status">{$_("nosskey.waiting")}</p>
+    {/if}
+</dialog>
 
 <style>
-    :global(.nosskey-approval-layer) {
+    .nosskey-approval-layer:not([open]) {
+        display: none;
+    }
+    .nosskey-approval-layer[open] {
         position: fixed;
         inset: 0;
-        z-index: 20000;
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        max-height: none;
+        margin: 0;
+        padding: 12px;
+        border: 0;
         display: grid;
         place-content: center;
         justify-items: center;
-        padding: 12px;
         background: rgb(0 0 0 / 55%);
+        color: inherit;
     }
-    :global(.nosskey-approval-layer[hidden]) { display: none; }
+    .nosskey-approval-layer::backdrop {
+        background: transparent;
+    }
     .nosskey-approval-frame { --frame-background: #fff; }
     .nosskey-approval-frame.dark { --frame-background: #141414; }
     .nosskey-approval-frame :global(iframe) {

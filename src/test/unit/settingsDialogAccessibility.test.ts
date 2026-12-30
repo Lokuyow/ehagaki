@@ -1,7 +1,56 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
+import { createSubscriber } from 'svelte/reactivity';
 import { locale, waitLocale } from 'svelte-i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AnyZapElement } from 'anyzap';
+import type { AuthState } from '../../lib/types';
+
+const authMockState = vi.hoisted(() => {
+    const initial: AuthState = {
+        type: 'none',
+        isAuthenticated: false,
+        pubkey: '',
+        npub: '',
+        nprofile: '',
+        isValid: false,
+        isInitialized: true,
+        isExtensionLogin: false,
+    };
+    let value: AuthState = { ...initial };
+    let update: (() => void) | undefined;
+    let subscribeFn: (() => void) | undefined;
+    return {
+        bindSubscriber(sub: () => void, trigger: () => void) {
+            subscribeFn = sub;
+            update = trigger;
+        },
+        get value() {
+            subscribeFn?.();
+            return value;
+        },
+        set(next: AuthState) {
+            value = next;
+            update?.();
+        },
+        reset() {
+            value = { ...initial };
+            update?.();
+        },
+    };
+});
+
+vi.mock('../../stores/authStore.svelte', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../stores/authStore.svelte')>();
+    return {
+        ...actual,
+        authState: {
+            get value() {
+                return authMockState.value;
+            },
+        },
+    };
+});
 
 const swStoreState = vi.hoisted(() => {
     const createStore = <T>(initialValue: T) => {
@@ -160,6 +209,7 @@ describe('SettingsDialog accessibility', () => {
         swUpdateStatus.set('idle');
         swNeedRefresh.set(false);
         dbUpgradeBlocked.set(false);
+        authMockState.reset();
         locale.set('ja');
         await waitLocale('ja');
     });
@@ -595,6 +645,12 @@ describe('SettingsDialog accessibility', () => {
             takeRecords() { return []; }
         }
         vi.stubGlobal('IntersectionObserver', NoopIntersectionObserver);
+        class NoopResizeObserver {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        }
+        vi.stubGlobal('ResizeObserver', NoopResizeObserver);
         try {
             render(SettingsDialog, {
                 props: {
@@ -794,6 +850,12 @@ describe('SettingsDialog accessibility', () => {
             takeRecords() { return []; }
         }
         vi.stubGlobal('IntersectionObserver', NoopIntersectionObserver);
+        class NoopResizeObserver {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        }
+        vi.stubGlobal('ResizeObserver', NoopResizeObserver);
         try {
             render(SettingsDialog, {
                 props: {
@@ -835,6 +897,12 @@ describe('SettingsDialog accessibility', () => {
             takeRecords() { return []; }
         }
         vi.stubGlobal('IntersectionObserver', NoopIntersectionObserver);
+        class NoopResizeObserver {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        }
+        vi.stubGlobal('ResizeObserver', NoopResizeObserver);
         try {
             settingsStore.locale = 'ja';
             locale.set('ja');
@@ -853,7 +921,7 @@ describe('SettingsDialog accessibility', () => {
             expect(screen.queryByRole('button', { name: 'Support' })).toBeNull();
             expect(screen.queryByRole('button', { name: 'View' })).toBeNull();
 
-            const anyZap = document.body.querySelector('any-zap');
+            const anyZap = document.body.querySelector('any-zap') as AnyZapElement | null;
             expect(anyZap).toBeTruthy();
             expect(anyZap?.getAttribute('target')).toBe(
                 'naddr1qqxnzde4xsunzwpnxymrgwpsqgswcsk8v4qck0deepdtluag3a9rh0jh2d0wh0w9g53qg8a9x2xqvqqrqsqqql8kt67m30',
@@ -865,6 +933,9 @@ describe('SettingsDialog accessibility', () => {
             expect(anyZap?.getAttribute('heading')).toBe('Thanks for the Support!');
             expect(anyZap?.getAttribute('lang')).toBe('ja');
             expect(anyZap?.hasAttribute('relays')).toBe(false);
+            expect(anyZap?.login).toBe(false);
+            expect(anyZap?.getAttribute('login')).toBe('false');
+            expect(anyZap?.signer).toBeUndefined();
 
             settingsStore.locale = 'en';
             locale.set('en');
@@ -873,6 +944,70 @@ describe('SettingsDialog accessibility', () => {
 
             expect(anyZap?.getAttribute('lang')).toBe('en');
         } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('ログイン中アカウントがany-zapのsignerプロパティへ反映され、ログアウトで解除される', async () => {
+        class NoopIntersectionObserver {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+            takeRecords() { return []; }
+        }
+        vi.stubGlobal('IntersectionObserver', NoopIntersectionObserver);
+        class NoopResizeObserver {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        }
+        vi.stubGlobal('ResizeObserver', NoopResizeObserver);
+        let notifyAuth = () => {};
+        const subscribeAuth = createSubscriber((update) => {
+            notifyAuth = update;
+            return () => {
+                notifyAuth = () => {};
+            };
+        });
+        authMockState.bindSubscriber(subscribeAuth, () => notifyAuth());
+        const pubkey = 'a'.repeat(64);
+        authMockState.set({
+            type: 'nip07',
+            isAuthenticated: true,
+            isValid: true,
+            isInitialized: true,
+            isExtensionLogin: true,
+            pubkey,
+            npub: '',
+            nprofile: '',
+        });
+        try {
+            settingsStore.locale = 'ja';
+            locale.set('ja');
+            await waitLocale('ja');
+
+            render(SettingsDialog, {
+                props: {
+                    show: true,
+                    onClose: () => {},
+                },
+            });
+
+            await tick();
+            await openSettingsCategory('情報');
+
+            const anyZap = document.body.querySelector('any-zap') as AnyZapElement | null;
+            expect(anyZap).toBeTruthy();
+            expect(anyZap?.login).toBe(false);
+            expect(anyZap?.signer?.pubkey).toBe(pubkey);
+
+            authMockState.reset();
+            await tick();
+
+            expect(anyZap?.signer).toBeUndefined();
+            await Promise.resolve();
+        } finally {
+            authMockState.reset();
             vi.unstubAllGlobals();
         }
     });
