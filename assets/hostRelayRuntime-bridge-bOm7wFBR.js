@@ -1,0 +1,1 @@
+import{n}from"./relayConfigUtils-bridge-DyziZv2W.js";var t=null;function e(n){t=n}function r(){t=null}function i(){return t!==null}function a(){return t?n.sanitizeExternalRelayUrls(n.extractReadRelays(t)):[]}function o(t,e){if(!i())return null;let r=n.sanitizeExternalRelayUrls(t,{limit:e});return n.sanitizeExternalRelayUrls([...a(),...r])}export{o as a,i,r as n,a as r,e as t};

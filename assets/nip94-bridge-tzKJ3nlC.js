@@ -1,1 +1,0 @@
-export{J as generateEventTemplate}from"./vendor-nostr-bridge-DR-ijz47.js";

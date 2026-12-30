@@ -1,0 +1,1 @@
+export{t as encode}from"./encode-bridge-DbstK3J3.js";

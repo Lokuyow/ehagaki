@@ -1,0 +1,1 @@
+export{Z as generateEventTemplate}from"./vendor-nostr-bridge-Smetfao7.js";

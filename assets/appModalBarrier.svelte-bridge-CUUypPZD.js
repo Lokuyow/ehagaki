@@ -1,0 +1,1 @@
+import{St as e}from"./vendor-svelte-bridge-CbM1uXsG.js";var t=e({active:!1});export{t};

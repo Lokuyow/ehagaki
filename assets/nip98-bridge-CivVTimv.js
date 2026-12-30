@@ -1,0 +1,1 @@
+export{q as getToken}from"./vendor-nostr-bridge-Smetfao7.js";

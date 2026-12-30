@@ -1,0 +1,1 @@
+import{Ct as e,St as t,ct as n,wt as r}from"./vendor-svelte-bridge-CbM1uXsG.js";var i=r(t({name:``,displayName:``,picture:``,npub:``,nprofile:``})),a=r(!1),o=r(!1),s={get value(){return n(i)},set:t=>{e(i,t,!0)}},c={get value(){return n(a)},set:t=>{e(a,t,!0)}},l={get value(){return n(o)},set:t=>{e(o,t,!0)}};export{s as n,c as r,l as t};

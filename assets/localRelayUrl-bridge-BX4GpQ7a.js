@@ -1,0 +1,1 @@
+import{n}from"./relayConfigUtils-bridge-DyziZv2W.js";function t(t){let e=t.trim();if(!/^wss?:\/\//i.test(e))return null;try{let t=new URL(e);return t.hash||t.username||t.password?null:n.normalizeExternalRelayUrl(e)}catch{return null}}export{t};

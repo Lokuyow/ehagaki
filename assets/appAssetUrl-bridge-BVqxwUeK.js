@@ -1,0 +1,1 @@
+import{n}from"./appRuntimeEnvironment-bridge-_VlD6crk.js";var t=`https://lokuyow.github.io/ehagaki/`;function e(){let{runtimeKind:e,assetBase:r}=n();return e===`web-component`||!r?t:r.href}function r(t){let e=n().assetBase;return e?new URL(t,e).href:`./${t}`}export{r as n,e as r,t};

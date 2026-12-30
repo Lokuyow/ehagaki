@@ -1,0 +1,1 @@
+function e(){if(typeof DOMException<`u`)return new DOMException(`The operation was aborted.`,`AbortError`);let e=Error(`The operation was aborted.`);return e.name=`AbortError`,e}export{e as t};

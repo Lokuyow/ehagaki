@@ -1,0 +1,1 @@
+import{g as e}from"./vendor-video-bridge-X1yFjg0p.js";export default e();
