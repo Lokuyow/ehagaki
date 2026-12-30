@@ -238,7 +238,7 @@ export async function requestZapInvoiceWithVerify(
     const body = await fetchLnurlJson(url, params, "invoice_failed");
     if (typeof body.pr !== "string") throw new ZapError("invoice_failed");
     const invoice = body.pr.trim().toLowerCase();
-    if (!/^lnbc[0-9a-z]+$/.test(invoice)) throw new ZapError("invoice_failed");
+    if (!/^lnbc[0-9][0-9a-z]+$/.test(invoice)) throw new ZapError("invoice_failed");
     if (getBolt11AmountMsat(invoice) !== params.amountMsat) throw new ZapError("invoice_mismatch");
     const verify = typeof body.verify === "string" ? toSafeHttpsUrl(body.verify.trim()) : null;
     return { invoice, verifyUrl: verify ? verify.toString() : null };

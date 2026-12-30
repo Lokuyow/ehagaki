@@ -187,6 +187,7 @@ describe("requestZapInvoice", () => {
     it.each([
         ["no pr", {}],
         ["a testnet invoice", { pr: `lntb2100n1${"p".repeat(60)}` }],
+        ["a regtest invoice", { pr: `lnbcrt2100n1${"p".repeat(60)}` }],
         ["a non-invoice", { pr: "javascript:alert(1)" }],
     ])("rejects a response with %s", async (_label, body) => {
         const fetch: FetchLike = async () => jsonResponse(body);

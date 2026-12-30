@@ -71,6 +71,7 @@ describe("parseZapReceipt", () => {
         ["an amount that differs from the invoice", () => receipt({ request: zapRequest({ amount: "1000" }) })],
         ["a broken bolt11", () => receipt({ bolt11: "not-an-invoice" })],
         ["a bolt11 without an amount", () => receipt({ bolt11: `lnbc1${"p".repeat(60)}` })],
+        ["a regtest bolt11", () => receipt({ bolt11: `lnbcrt210n1${"p".repeat(60)}` })],
     ])("rejects %s", (_label, build) => {
         expect(parseZapReceipt(build())).toBeNull();
     });
