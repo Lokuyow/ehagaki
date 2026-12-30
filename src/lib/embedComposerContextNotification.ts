@@ -1,4 +1,5 @@
 import { nip19 } from 'nostr-tools';
+import { toEncodableRelayHints } from './utils/nostrUtils';
 import type { ChannelContextState, ReplyQuoteComposerState, ReplyQuoteState } from './types';
 import type { EmbedChannelContextPayload, EmbedComposerContextUpdatedPayload } from './embedProtocol';
 import type { ChannelContextProvenance } from './channelContextRuntime';
@@ -9,7 +10,7 @@ export function encodeComposerContextReference(
     if (reference.relayHints.length > 0 || reference.authorPubkey) {
         return nip19.neventEncode({
             id: reference.eventId,
-            relays: reference.relayHints,
+            relays: toEncodableRelayHints(reference.relayHints),
             ...(reference.authorPubkey ? { author: reference.authorPubkey } : {}),
         });
     }

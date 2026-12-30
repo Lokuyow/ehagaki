@@ -6,12 +6,14 @@
 
 - Node.jsは[`.node-version`](../.node-version)、npmは[`package.json`](../package.json)の`packageManager`を正とします。GitHub Actionsもこの指定を参照します。
 - Node.js 24系に合わせ、`@types/node`も24系を使用します。
-- TypeScriptは6系を使用します。現在の`svelte-check` 4.7.7のpeer dependencyはTypeScript 5/6で、7系は対応範囲外です。
+- TypeScriptは6系を使用します。`svelte-check` 4.8.2のpeer dependencyは7.1以降も含みますが、7系への移行は通常の依存更新とは分けて確認します。
+- `jsdom`は30系を使用します。31.3.0ではVitest 5.1.2がjsdomの`Blob`を読めず、Service Workerのアップロードのテストが失敗します。
 - `rx-nostr` 3.7.8と`patch-package` 8.0.1は、[ACK分離パッチと検証器](RX_NOSTR_PATCH.md)の契約として固定しています。
 - `gh-pages`は6.3.0に固定し、[削除コマンドの分割パッチ](../patches/gh-pages+6.3.0.patch)を適用します。大量の公開済みファイルを更新するとき、Windowsのコマンド長制限による`spawn ENAMETOOLONG`を防ぐためです。
 - Playwrightは[Windows ChromiumのTCPパッチ](PLAYWRIGHT_WINDOWS_TCP_PATCH.md)に合わせて1.59.1に固定しています。1.64.1ではWindows WebKitのJSONL復元後の履歴テストが失敗しました。更新前のコード・アプリ依存でもPlaywrightだけを1.64.1にすると同じ失敗が再現し、1.59.1では成功したため、今回は更新を見送ります。
-- `mediabunny`と`@mediabunny/aac-encoder`は同じ1.62.1に固定し、一緒に更新します。
-- `prosemirror-view`はoverrideで1.42.6に一時固定しています。1.42.7/1.42.8では、未確定の日本語を削除して入力を続けると文字が重複し、Tiptap 3.32.0と標準StarterKitだけの構成でもChromiumのIME APIで再現しました。1.42.6はTiptapの依存範囲内で、この手順では重複しません。上流修正後に[日本語IMEの削除・再入力テスト](../src/test/e2e/postEditorSending.spec.ts)を通して固定を解除します。その際はSafariの選択処理やウィジェット表示など、1.42.7/1.42.8の修正も改めて確認します。
+- `mediabunny`と`@mediabunny/aac-encoder`は同じ1.66.8に固定し、一緒に更新します。
+- `prosemirror-view`のoverride固定は解除しました。1.42.7/1.42.8にあった未確定の日本語が重複する不具合は、1.46.0では[日本語IMEの削除・再入力テスト](../src/test/e2e/postEditorSending.spec.ts)で再現しません（同じテストは1.42.8で失敗します）。`prosemirror-view`を更新するときはこのテストを実行します。
+- `bits-ui`は2.24.3に固定しています。2.24.4では、タッチ操作でキーボードバーの「その他」メニューのボタンをもう一度タップしても閉じません。更新するときは[その他メニューのテスト](../src/test/e2e/keyboardButtonBarMoreMenu.spec.ts)を実行します。
 
 ## インストールスクリプトとoverride
 
@@ -49,7 +51,16 @@ GitHub Actions の Test reliability は PR では Ubuntu の Vitest・型チェ�
 
 通常E2Eの`videoCompression.spec.ts`は一時ディレクトリへ本番ビルドし、生成した短い動画で、圧縮・映像/音声のデコード・進捗・AAC fallback・キャンセル・エンコード未対応時の原本保持を検証します。実機のキーボード、PWA UI、各OS固有の動作はエミュレーションとは区別して報告します。
 
-## 今回の検証結果
+## 2026-12-30の更新
+
+`nostr-tools`を2.27.0にするほか、固定しているものを除く依存を更新しました。Node.jsは24.24.0、npmは12.2.3です。
+
+`nostr-tools` 2.26以降の`nip19`は、255バイトを超えるTLVの値で例外を投げます（以前は壊れた識別子を作っていました）。リレーヒントは`toEncodableRelayHints`で長すぎるものを除いてから渡します。NIP-46の応答待ちの上限（2.25.3以降の既定は30秒）は、keytten-coreが無効にしています。
+
+Linuxで`npm run check`、`npm test`、`npm run build`と、Chromiumの3構成のPlaywrightを実行しました。Windows、WebKit、Firefox、実端末は未確認です。Svelte 5.63は`class:`・`{@const}`・`use:`を非推奨の警告にしますが、動作は変わりません。書き換えは別の作業です。
+
+## 2026-10-23の検証結果
+
 
 2026-10-23、Windowsの最終構成で確認しています。ブラウザーの実行は`EHAGAKI_E2E_ALL_BROWSERS=1`、再試行0回で、既存の条件付きスキップは追加・変更していません。
 

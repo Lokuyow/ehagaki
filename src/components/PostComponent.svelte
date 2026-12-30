@@ -53,7 +53,10 @@
   import { generateMediaItemId } from "../lib/utils/appUtils";
   import type { CustomEmojiAttrs } from "../lib/editor";
   import type { CustomEmojiSelection } from "../lib/customEmojiUsage";
-  import { containsSecretKey } from "../lib/utils/nostrUtils";
+  import {
+    containsSecretKey,
+    toEncodableRelayHints,
+  } from "../lib/utils/nostrUtils";
   import { updateHashtagData } from "../lib/tags/hashtagManager";
   import {
     collectFullscreenMediaItems,
@@ -1162,7 +1165,7 @@
     if (!result.success || !result.event) return result;
     const nevent = nip19.neventEncode({
       id: result.event.id,
-      relays: (result.acceptedRelays ?? []).slice(0, 3),
+      relays: toEncodableRelayHints(result.acceptedRelays ?? []).slice(0, 3),
       author: result.event.pubkey,
       kind: result.event.kind,
     });
