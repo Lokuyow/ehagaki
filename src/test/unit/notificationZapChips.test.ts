@@ -33,7 +33,7 @@ describe("NotificationZapChips", () => {
         const head = chip.querySelector(".notification-zap-head")!;
         // Bolt first, then the amount, the sender's avatar and name.
         expect([...head.children].map(node => node.className.split(" ")[0])).toEqual([
-            "notification-zap-bolt", "notification-zap-amount", "post-preview-reaction-actor", "notification-zap-name"]);
+            "notification-zap-bolt", "notification-zap-amount", "post-preview-reaction-actors", "notification-zap-name"]);
         expect(head.textContent).toContain("50 sats");
         expect(chip.querySelector(".notification-zap-name")!.textContent).toBe("チーズ");
         expect(chip.textContent).toContain("今夜はこの辺で。");

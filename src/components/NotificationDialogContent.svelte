@@ -660,15 +660,25 @@
     .notification-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; min-width: 0; }
     /* Level with the chip's first line, also when a zap comment makes the chip taller. */
     .notification-time { line-height: 34px; white-space: nowrap; font-size: 0.875rem; color: var(--text-muted); }
-    /*
-     * New since the list was last opened: the whole entry is tinted, out to the panel's edges.
-     * Cards and buttons inside paint --dialog-bg themselves, so the tint replaces it for them too.
-     */
-    .notification-list { --notification-list-bg: var(--dialog-bg); }
-    .notification-new {
-        --dialog-bg: color-mix(in srgb, var(--theme) 8%, var(--notification-list-bg));
-        background: var(--dialog-bg);
-        box-shadow: -16px 0 var(--dialog-bg), 16px 0 var(--dialog-bg);
+    /* New since the list was last opened: one dot on the corner of the first avatar, with an edge in the color behind it. */
+    .notification-new > .notification-row:first-of-type :global(.post-preview-reaction-actors),
+    .notification-new:not(:has(> .notification-row)) > :global(.notification-post > .post-history-related-card > .post-history-related-card-body > .post-history-related-author) { position: relative; }
+    .notification-new > .notification-row:first-of-type :global(.post-preview-reaction-actors::after),
+    .notification-new:not(:has(> .notification-row)) > :global(.notification-post > .post-history-related-card > .post-history-related-card-body > .post-history-related-author::after) {
+        content: '';
+        position: absolute;
+        inset-block-start: -4px;
+        inset-inline-start: -4px;
+        width: 8px;
+        height: 8px;
+        border: 2px solid var(--dialog-bg);
+        border-radius: 50%;
+        background: var(--theme);
+        box-sizing: content-box;
     }
+    /* The chip's own background, which lets the panel show through. */
+    .notification-new > .notification-row:first-of-type :global(.post-preview-reaction-actors::after) { border-color: color-mix(in srgb, var(--btn-bg) 60%, var(--dialog-bg)); }
+    /* The avatar is 24px high and centered on the name's line. */
+    .notification-new:not(:has(> .notification-row)) > :global(.notification-post > .post-history-related-card > .post-history-related-card-body > .post-history-related-author::after) { inset-block-start: calc(50% - 16px); }
     .notification-zaps { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 </style>
