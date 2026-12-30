@@ -46,7 +46,7 @@
         <span class="notification-zap-head">
             <span class="notification-zap-bolt svg-icon" role="img" aria-label={$_("zap.receipt.label")}></span>
             <span class="notification-zap-amount">{amountText(single.sats)}</span>
-            <span class="post-preview-reaction-actor">{@render avatar(single, "post-preview-reaction-avatar")}</span>
+            <span class="post-preview-reaction-actors"><span class="post-preview-reaction-actor">{@render avatar(single, "post-preview-reaction-avatar")}</span></span>
             <span class="notification-zap-name">{single.name}</span>
         </span>
         {#if single.comment}<span class="notification-zap-comment">{single.comment}</span>{/if}
@@ -101,6 +101,7 @@
 
     .notification-zap-head { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
     .notification-zap-head > .post-preview-reaction-actors { min-width: 0; }
+    button.notification-zap-chip .post-preview-reaction-actors { flex-shrink: 0; }
 
     .notification-zap-bolt {
         --icon-size: 20px;

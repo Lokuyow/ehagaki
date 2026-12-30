@@ -1091,15 +1091,22 @@ for (const width of [360, 280]) test(`notifications new since the last opening s
     await expect(marked).toHaveCount(2);
     await expect(marked.filter({ hasText: 'Reply notification text' })).toHaveCount(1);
     await expect(marked.getByText('新着', { exact: true })).toHaveCount(2);
-    // The whole entry is tinted, with its cards and buttons; times and chips look the same as in seen ones.
-    const background = (locator: Locator) => locator.evaluate(node => getComputedStyle(node).backgroundColor);
-    const tinted = await background(interactions.first());
-    expect(await background(interactions.last())).toBe('rgba(0, 0, 0, 0)');
-    expect(await background(marked.last())).toBe(tinted);
-    expect(await background(interactions.first().locator('.post-history-action-button').first())).toBe(tinted);
-    expect(await background(interactions.last().locator('.post-history-action-button').first())).not.toBe(tinted);
-    expect(await background(interactions.first().locator('.post-preview-reaction-chip').first()))
-        .toBe(await background(interactions.last().locator('.post-preview-reaction-chip').first()));
+    // One dot on the first avatar of each new entry, clear of the reaction before it; the background stays the same.
+    const dots = await dialog.locator('.notification-entry').evaluateAll(entries => entries.map(entry => ({
+        isNew: entry.classList.contains('notification-new'),
+        background: getComputedStyle(entry).backgroundColor,
+        gaps: [...entry.querySelectorAll('.post-preview-reaction-actors, .post-history-related-author')].flatMap((node, index) => {
+            const dot = getComputedStyle(node, '::after');
+            if (dot.content === 'none') return [];
+            const before = node.previousElementSibling?.getBoundingClientRect().right ?? -Infinity;
+            return [{ index, clear: node.getBoundingClientRect().left + parseFloat(dot.left) >= before }];
+        }),
+    })));
+    expect(dots.filter(entry => entry.isNew)).toHaveLength(2);
+    for (const { isNew, background, gaps } of dots) {
+        expect(background).toBe('rgba(0, 0, 0, 0)');
+        expect(gaps).toEqual(isNew ? [{ index: 0, clear: true }] : []);
+    }
     await expect(interactions.first().getByText('Original notification target', { exact: true })).toHaveCount(1);
     // Marking them read does not regroup them while the list stays open.
     await read();
