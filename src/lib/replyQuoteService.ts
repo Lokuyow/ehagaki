@@ -9,6 +9,7 @@ import { isHostRelayConfigActive } from "./hostRelayRuntime";
 import { parsePostHistoryThreadReferences } from "./postHistoryNip10Utils";
 import { parseProfileNaddr, profileAddress, profileQuoteUri } from "./profileReference";
 import { decodeEventPointerValue } from "./eventPointerUtils";
+import { toEncodableRelayHints } from "./utils/nostrUtils";
 
 /** `q` tag value of a quote: the event ID, or the address of a profile (kind 0). */
 export function getQuoteTagValue(quote: Pick<ReplyQuoteState, "eventId" | "referencedEvent">): string {
@@ -254,7 +255,7 @@ export class ReplyQuoteService {
     generateNostrUri(eventId: string, relayHints: string[], authorPubkey?: string | null): string {
         const nevent = nip19.neventEncode({
             id: eventId,
-            relays: relayHints.length > 0 ? relayHints.slice(0, 3) : undefined,
+            relays: toEncodableRelayHints(relayHints).slice(0, 3),
             author: authorPubkey || undefined,
         });
         return `nostr:${nevent}`;

@@ -3,13 +3,13 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "packageManager": "npm@12.2.1",
+  "packageManager": "npm@12.2.3",
   "workspaces": [
     "packages/*"
   ],
   "engines": {
-    "node": ">=24.22.1 <25",
-    "npm": ">=12.2.1 <13"
+    "node": ">=24.24.0 <25",
+    "npm": ">=12.2.3 <13"
   },
   "allowScripts": {
     "es5-ext": false,
@@ -46,62 +46,61 @@
   },
   "devDependencies": {
     "@playwright/test": "1.59.1",
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@testing-library/svelte": "^5.4.2",
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.5",
     "@types/qrcode": "^1.5.6",
     "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
-    "fake-indexeddb": "^6.2.6",
+    "fake-indexeddb": "^6.2.9",
     "gh-pages": "6.3.0",
     "happy-dom": "^21.0.4",
     "jsdom": "^30.1.3",
     "patch-package": "8.0.1",
-    "svelte": "^5.57.2",
-    "svelte-check": "^4.7.7",
+    "svelte": "^5.63.1",
+    "svelte-check": "^4.8.2",
     "typescript": "~6.0.3",
-    "vite": "^8.3.5",
+    "vite": "^8.4.6",
     "vite-plugin-pwa": "^2.0.0",
     "vite-plugin-static-copy": "^4.1.1",
-    "vitest": "^5.0.5",
-    "ws": "^8.22.0"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
   },
   "dependencies": {
     "@jsquash/webp": "^1.5.0",
-    "@mediabunny/aac-encoder": "1.62.1",
+    "@mediabunny/aac-encoder": "1.66.8",
     "@rx-nostr/crypto": "^3.1.6",
-    "@scure/base": "^2.2.0",
-    "@tiptap/core": "^3.32.0",
-    "@tiptap/extension-image": "^3.32.0",
-    "@tiptap/extensions": "^3.32.0",
-    "@tiptap/starter-kit": "^3.32.0",
-    "@tiptap/suggestion": "^3.32.0",
+    "@scure/base": "^2.5.1",
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-image": "^3.35.3",
+    "@tiptap/extensions": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "@tiptap/suggestion": "^3.35.3",
     "anyzap": "^1.3.1",
-    "applesauce-relay": "7.0.0",
-    "bits-ui": "^2.20.2",
+    "applesauce-relay": "7.3.1",
+    "bits-ui": "2.24.3",
     "blurhash": "^2.0.5",
-    "dexie": "^4.4.6",
-    "dompurify": "^3.4.17",
+    "dexie": "^4.4.7",
+    "dompurify": "^3.5.2",
     "ipaddr.js": "^2.5.0",
     "keytten-core": "*",
-    "mediabunny": "1.62.1",
+    "mediabunny": "1.66.8",
     "nosskey-iframe": "0.2.1",
-    "nostr-tools": "^2.25.2",
+    "nostr-tools": "^2.27.0",
     "photoswipe": "^5.4.4",
     "qrcode": "^1.5.4",
     "rx-nostr": "3.7.8",
     "svelte-i18n": "^4.0.1",
-    "svelte-tiptap": "^3.0.2",
+    "svelte-tiptap": "^3.0.3",
     "unicode-segmenter": "0.17.3"
   },
   "overrides": {
-    "prosemirror-view": "1.42.6",
     "serialize-javascript": "^7.1.3",
     "svelte-i18n": {
       "esbuild": "$esbuild"
     },
     "applesauce-relay": {
-      "applesauce-core": "7.0.0"
+      "applesauce-core": "7.3.0"
     }
   }
 }

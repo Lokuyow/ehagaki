@@ -12,7 +12,7 @@ export const ZAP_REQUEST_KIND = 9734;
 export const ZAP_REQUEST_CACHE_MAX_ENTRIES = 500;
 
 const HEX64 = /^[0-9a-f]{64}$/;
-const BOLT11 = /^lnbc[0-9a-z]+$/;
+const BOLT11 = /^lnbc[0-9][0-9a-z]+$/;
 
 export interface ParsedZapReceipt {
     /** Pubkey of the person who paid (the zap request author), never the receipt signer. */

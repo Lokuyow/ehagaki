@@ -112,7 +112,7 @@ it("preserves both mention-only paragraphs when pasting an image into one", () =
         const event = Object.assign(new Event("paste", { cancelable: true }), {
             clipboardData: { getData: () => imageUrl, files: [], items: [] },
         }) as unknown as ClipboardEvent;
-        expect(editor.view.someProp("handlePaste", handle => handle(editor.view, event, Slice.empty))).toBe(true);
+        expect(editor.view.someProp("handlePaste", handle => handle(editor.view, event, Slice.empty, false))).toBe(true);
         const saved = editor.getHTML();
         for (const uri of mentionUris) expect(saved).toContain(`data-nostr-mention="${uri}"`);
         expect(saved).toContain(`src="${imageUrl}"`);

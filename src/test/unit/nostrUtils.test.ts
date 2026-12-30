@@ -172,6 +172,21 @@ describe('toNevent', () => {
     });
 });
 
+describe('toNevent の長すぎるリレーヒント', () => {
+    it('255バイトを超えるURLだけを除いて生成する', () => {
+        const nevent = toNevent({
+            eventId: 'a'.repeat(64),
+            authorPubkey: 'b'.repeat(64),
+            kind: 1,
+            acceptedRelays: [`wss://relay.example.com/${'x'.repeat(256)}`, 'wss://relay.example.com/'],
+        });
+
+        const decoded = nip19.decode(nevent);
+        expect(decoded.type).toBe('nevent');
+        expect((decoded.data as { relays?: string[] }).relays).toEqual(['wss://relay.example.com/']);
+    });
+});
+
 describe('formatShortNpub', () => {
     it('shortens a valid pubkey to its npub head and tail', async () => {
         const { formatShortNpub } = await import('../../lib/utils/nostrUtils');

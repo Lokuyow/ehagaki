@@ -53,13 +53,23 @@ function appendUniqueRelays(target: string[], source: string[], limit: number): 
     }
 }
 
+/**
+ * Drops relay URLs that do not fit a NIP-19 TLV value (one length byte).
+ * nostr-tools throws on them since 2.26, and a long relay hint from a relay list
+ * or another client must not fail the whole identifier.
+ */
+export function toEncodableRelayHints(relays: string[]): string[] {
+    const encoder = new TextEncoder();
+    return relays.filter(relay => encoder.encode(relay).length <= 255);
+}
+
 export function selectRelayHints(
     relayGroups: string[][],
     limit: number = 3,
 ): string[] {
     const relays: string[] = [];
     for (const group of relayGroups) {
-        appendUniqueRelays(relays, group, limit);
+        appendUniqueRelays(relays, toEncodableRelayHints(group), limit);
         if (relays.length >= limit) break;
     }
     return relays;
