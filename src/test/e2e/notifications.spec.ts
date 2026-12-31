@@ -1057,6 +1057,25 @@ test('new reactions get their own card without moving the grouped one being read
     await expect.poll(() => page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').unread())).toBe(false);
 });
 
+/** `counts` holds the dots of each new entry, from the top; every reaction, repost and zap chip there has one, clear of what is before the avatar. */
+async function expectNewDots(dialog: Locator, counts: number[]) {
+    const entries = await dialog.locator('.notification-entry').evaluateAll(nodes => nodes.map(entry => ({
+        isNew: entry.classList.contains('notification-new'),
+        background: getComputedStyle(entry).backgroundColor,
+        dots: [...entry.querySelectorAll('.post-preview-reaction-actors, .post-history-related-author')].flatMap((node, index) => {
+            const dot = getComputedStyle(node, '::after');
+            if (dot.content === 'none') return [];
+            const before = node.previousElementSibling?.getBoundingClientRect().right ?? -Infinity;
+            return [{ index, clear: node.getBoundingClientRect().left + parseFloat(dot.left) >= before }];
+        }),
+    })));
+    expect(entries.filter(entry => entry.isNew).map(entry => entry.dots))
+        .toEqual(counts.map(count => Array.from({ length: count }, (_, index) => ({ index, clear: true }))));
+    expect(entries.filter(entry => !entry.isNew).flatMap(entry => entry.dots)).toEqual([]);
+    // The dot is the only mark.
+    expect(new Set(entries.map(entry => entry.background))).toEqual(new Set(['rgba(0, 0, 0, 0)']));
+}
+
 for (const width of [360, 280]) test(`notifications new since the last opening show one by one with their time and are grouped at the next opening at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('post-history-dialog-playwright.html?notifications=1&container=1');
@@ -1091,22 +1110,8 @@ for (const width of [360, 280]) test(`notifications new since the last opening s
     await expect(marked).toHaveCount(2);
     await expect(marked.filter({ hasText: 'Reply notification text' })).toHaveCount(1);
     await expect(marked.getByText('新着', { exact: true })).toHaveCount(2);
-    // One dot on the first avatar of each new entry, clear of the reaction before it; the background stays the same.
-    const dots = await dialog.locator('.notification-entry').evaluateAll(entries => entries.map(entry => ({
-        isNew: entry.classList.contains('notification-new'),
-        background: getComputedStyle(entry).backgroundColor,
-        gaps: [...entry.querySelectorAll('.post-preview-reaction-actors, .post-history-related-author')].flatMap((node, index) => {
-            const dot = getComputedStyle(node, '::after');
-            if (dot.content === 'none') return [];
-            const before = node.previousElementSibling?.getBoundingClientRect().right ?? -Infinity;
-            return [{ index, clear: node.getBoundingClientRect().left + parseFloat(dot.left) >= before }];
-        }),
-    })));
-    expect(dots.filter(entry => entry.isNew)).toHaveLength(2);
-    for (const { isNew, background, gaps } of dots) {
-        expect(background).toBe('rgba(0, 0, 0, 0)');
-        expect(gaps).toEqual(isNew ? [{ index: 0, clear: true }] : []);
-    }
+    // A dot on the avatar of every new row and of the new reply, none on the post below or on what was seen.
+    await expectNewDots(dialog, [4, 1]);
     await expect(interactions.first().getByText('Original notification target', { exact: true })).toHaveCount(1);
     // Marking them read does not regroup them while the list stays open.
     await read();
@@ -1128,6 +1133,28 @@ for (const width of [360, 280]) test(`notifications new since the last opening s
     await expect(interactions.locator('time')).toHaveCount(0);
     await expect(interactions.locator('.notification-reposter')).toHaveCount(2);
     await expect(marked).toHaveCount(0);
+});
+
+test('the grouped rest of a burst of new notifications is marked like the rows above it', async ({ page }, info) => {
+    await page.setViewportSize({ width: 360, height: 844 });
+    await page.goto('post-history-dialog-playwright.html?notifications=1&container=1');
+    const button = page.locator('.notification-btn'), dialog = page.getByRole('dialog');
+    await button.click();
+    await expect(dialog.locator('.notification-entry').first()).toBeVisible();
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').previewKnowsReadHistory())).toBe(true);
+    await button.click();
+    await expect(dialog).toHaveCount(0);
+    // Four reactions and four reposts of one post: five rows, then one chip of each kind.
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addManyActors(4));
+    await button.click();
+    const card = dialog.locator('.notification-new');
+    await expect(card).toHaveCount(1);
+    await expect(card.locator('.notification-row')).toHaveCount(5);
+    await expect(card.locator(':scope > .notification-actor')).toHaveCount(1);
+    await expect(card.locator(':scope > .notification-reaction')).toHaveCount(1);
+    await expectNewDots(dialog, [7]);
+    await openingSettled(dialog);
+    await page.screenshot({ path: info.outputPath('new-burst.png') });
 });
 
 for (const kind of [6, 7]) for (const multiple of [false, true]) test(`actor selection opens target input for kind ${kind}, multiple=${multiple}`, async ({ page }, info) => {
