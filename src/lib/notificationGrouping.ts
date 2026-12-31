@@ -91,16 +91,14 @@ export function notificationGroupSourceIds(group: NotificationGroup): string[] {
     return ids;
 }
 
-/** How many new events of one post are drawn one by one before the rest of a burst is grouped. */
-export const NOTIFICATION_RECENT_ROWS = 5;
-
 export interface NotificationGroup {
     id: string;
     record: NotificationRecord;
     /** Received since the list was last opened; a card never mixes new and seen events. */
     isNew: boolean;
-    /** New events drawn one by one with their time, newest first. */
+    /** New events, all drawn one by one with their time, newest first. */
     recent: NotificationRecord[];
+    /** Seen events, drawn together by kind. */
     reactions: NotificationRecord[];
     reposts: NotificationRecord[];
     zaps: NotificationRecord[];
@@ -187,11 +185,6 @@ export function groupNotifications(records: NotificationRecord[], getTarget: (id
         if (current.targetKindHint != null && reference.targetKindHint == null
             || current.targetKindHint == null && reference.targetKindHint == null
                 && current.excludedKinds?.length && !reference.excludedKinds?.length) group.record = record;
-    }
-    for (const group of groups) {
-        // A group of one would only hide that event's time.
-        if (group.recent.length <= NOTIFICATION_RECENT_ROWS + 1) continue;
-        for (const record of group.recent.splice(NOTIFICATION_RECENT_ROWS)) addToGroup(group, record);
     }
     return groups;
 }

@@ -39,6 +39,23 @@ it('uses the next visible source if the first anchor disappears', async () => {
     api.preserve(); nodes[0].remove(); positions.b += 90;
     await tick(); expect(root.scrollTop).toBe(190);
 });
+it('holds the visible row when a new one is added at the top of its card', async () => {
+    const { api, root, positions, nodes } = fixture();
+    const row = (id: string, offset: () => number) => {
+        const node = document.createElement('div'); node.className = 'notification-row'; node.dataset.notificationEvents = JSON.stringify([id]);
+        node.getBoundingClientRect = () => ({ top: positions.a + offset() - root.scrollTop, bottom: positions.a + offset() + 20 - root.scrollTop } as DOMRect);
+        return node;
+    };
+    let added = 0;
+    nodes[0].dataset.notificationEvents = '["first", "second"]';
+    nodes[0].append(row('first', () => added), row('second', () => added + 20));
+    api.preserve(); added = 40; positions.b += 40;
+    nodes[0].dataset.notificationEvents = '["newest", "first", "second"]'; nodes[0].prepend(row('newest', () => 0));
+    await tick(); expect(root.scrollTop).toBe(140);
+    // Rows that became one grouped chip leave the card itself.
+    api.reset(); api.preserve(); nodes[0].replaceChildren(); positions.a += 30;
+    await tick(); expect(root.scrollTop).toBe(170);
+});
 it('keeps the head at zero and abandons compensation after a real user gesture', async () => {
     const { api, root, positions } = fixture();
     root.scrollTop = 0; api.preserve(); root.scrollTop = 50;
