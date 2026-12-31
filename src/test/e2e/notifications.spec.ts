@@ -1057,7 +1057,7 @@ test('new reactions get their own card without moving the grouped one being read
     await expect.poll(() => page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').unread())).toBe(false);
 });
 
-/** `counts` holds the dots of each new entry, from the top; every reaction, repost and zap chip there has one, clear of what is before the avatar. */
+/** `counts` holds the dots of each new entry: they are on its first avatars, one per row, and clear of what is before the avatar. */
 async function expectNewDots(dialog: Locator, counts: number[]) {
     const entries = await dialog.locator('.notification-entry').evaluateAll(nodes => nodes.map(entry => ({
         isNew: entry.classList.contains('notification-new'),
@@ -1135,7 +1135,7 @@ for (const width of [360, 280]) test(`notifications new since the last opening s
     await expect(marked).toHaveCount(0);
 });
 
-test('the grouped rest of a burst of new notifications is marked like the rows above it', async ({ page }, info) => {
+test('a burst of new notifications shows one by one, keeps the row being read and is grouped at the next opening', async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 844 });
     await page.goto('post-history-dialog-playwright.html?notifications=1&container=1');
     const button = page.locator('.notification-btn'), dialog = page.getByRole('dialog');
@@ -1144,17 +1144,38 @@ test('the grouped rest of a burst of new notifications is marked like the rows a
     await expect.poll(() => page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').previewKnowsReadHistory())).toBe(true);
     await button.click();
     await expect(dialog).toHaveCount(0);
-    // Four reactions and four reposts of one post: five rows, then one chip of each kind.
-    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addManyActors(4));
+    // Twelve reactions and twelve reposts of one post, more than fit on the screen.
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addManyActors(12));
     await button.click();
     const card = dialog.locator('.notification-new');
     await expect(card).toHaveCount(1);
-    await expect(card.locator('.notification-row')).toHaveCount(5);
-    await expect(card.locator(':scope > .notification-actor')).toHaveCount(1);
-    await expect(card.locator(':scope > .notification-reaction')).toHaveCount(1);
-    await expectNewDots(dialog, [7]);
+    const rows = card.locator('.notification-row');
+    await expect(rows).toHaveCount(24);
+    await expect(rows.locator('time')).toHaveCount(24);
+    await expect(card.locator('.post-preview-reaction-chip')).toHaveCount(24);
+    await expect(card.getByText('Original notification target', { exact: true })).toHaveCount(1);
+    await expectNewDots(dialog, [24]);
     await openingSettled(dialog);
     await page.screenshot({ path: info.outputPath('new-burst.png') });
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').unread())).toBe(false);
+    // One more joins the card at its top while a row further down is being read.
+    const reading = rows.nth(8);
+    await reading.evaluate(node => {
+        node.dataset.reading = 'yes';
+        const root = node.closest('.dialog-content')!;
+        root.scrollTop += node.getBoundingClientRect().top - root.getBoundingClientRect().top;
+    });
+    const top = (await card.locator('[data-reading]').boundingBox())!.y;
+    await page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').addLive(1, true));
+    await expect(rows).toHaveCount(25);
+    await expect.poll(async () => Math.abs((await card.locator('[data-reading]').boundingBox())!.y - top)).toBeLessThanOrEqual(1);
+    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__NOTIFICATIONS__').unread())).toBe(false);
+    await button.click();
+    await expect(dialog).toHaveCount(0);
+    await button.click();
+    await expect(dialog.locator('.notification-entry:has(.notification-actor):has(.notification-reaction)')).toHaveCount(1);
+    await expect(dialog.locator('.notification-row')).toHaveCount(0);
+    await expectNewDots(dialog, []);
 });
 
 for (const kind of [6, 7]) for (const multiple of [false, true]) test(`actor selection opens target input for kind ${kind}, multiple=${multiple}`, async ({ page }, info) => {
