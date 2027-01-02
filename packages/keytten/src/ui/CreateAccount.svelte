@@ -8,11 +8,13 @@
         messages: Messages;
         /** The key just made. While it is shown, which is also so after it could not be copied, it stays so behind the question whether to leave. */
         nsec: string;
+        /** The key was shown or copied, so the user may have it. */
+        onTake: () => void;
         /** The user says that they have a copy. */
         onNext: () => void;
     }
 
-    let { messages, nsec, onNext }: Props = $props();
+    let { messages, nsec, onTake, onNext }: Props = $props();
 
     let noted = $state(false);
 </script>
@@ -20,7 +22,7 @@
 <p>{messages.newKeyNotice}</p>
 
 <div data-new-key>
-    <KeyText {messages} value={nsec} showLabel={messages.showNewKey} copyLabel={messages.copyNewKey} />
+    <KeyText {messages} value={nsec} showLabel={messages.showNewKey} copyLabel={messages.copyNewKey} {onTake} />
 </div>
 
 <label class="noted">
