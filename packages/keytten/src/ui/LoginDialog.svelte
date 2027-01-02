@@ -22,7 +22,7 @@
     import Version from "./Version.svelte";
 
     let {
-        methods, messages, locale, allowPlainStorage,
+        methods, messages, locale, allowPlainStorage, createsAccount,
         ready, core, multipleAccounts, hasSavedKey, savedKeyMode, loadProfile, nip07, nosskeySupported, nostrConnectRelays, passkeySupported: passkeyCheck,
         setKeyQuestion, onRemove, onCreated, publish, onBackToAccount, onFinish,
     }: DialogProps = $props();
@@ -44,6 +44,8 @@
     let replacing = $state<string | null>(null);
     let answerQuestion: ((mayRemove: boolean) => void) | null = null;
 
+    /** A new account is a secret key. */
+    let canCreate = $derived(methods.includes("nsec"));
     /** A key made here. It is nowhere else until its login, so it is not left without a question. */
     let newKey = $state<string | null>(null);
     /** What asked to leave the new key. */
@@ -94,6 +96,8 @@
             locked = waiting;
             savedKeyAtRisk = !multipleAccounts && hasSavedKey();
             view = waiting ? "unlock" : "methods";
+            // The list says what happens to a saved key, so that one is not skipped.
+            if (createsAccount && canCreate && !waiting && !savedKeyAtRisk) create();
         });
         return () => {
             mounted = false;
@@ -280,7 +284,7 @@
             {/if}
             <MethodList {methods} {messages} {nip07Available} {nosskeySupported} {running} onSelect={select} />
             <p class="error" role="alert">{#if error}<ErrorText message={errorMessage(messages, error.code, error.method)} />{/if}</p>
-            {#if methods.includes("nsec")}
+            {#if canCreate}
                 <div class="links">
                     <button class="link" type="button" data-create disabled={running !== null} onclick={create}>{messages.createAccount}</button>
                 </div>

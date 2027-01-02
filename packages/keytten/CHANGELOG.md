@@ -12,6 +12,10 @@ What changed in `keytten` and [`keytten-core`](../keytten-core/README.md) for th
 
 Not on npm yet.
 
+### Added
+
+- `open({ startWith: "createAccount" })` starts at making a new account. Going back from there leads to the login. `open()` without it works as before.
+
 ### Changed
 
 - Where an error message about Nosskey names `nosskey.app`, that is now a link that opens the site in a new tab.

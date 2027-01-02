@@ -185,6 +185,18 @@ export interface KeyttenAccounts {
     subscribe(listener: (accounts: readonly KeyttenAccount[]) => void): () => void;
 }
 
+/** What `open` is to show. */
+export interface KeyttenOpenOptions {
+    /**
+     * `"createAccount"` starts at making a new account, for a page that
+     * newcomers come to. Going back from there leads to the login. It shows
+     * what `open()` does instead while a saved key waits for its unlock, when
+     * the new account would remove a saved key (`multipleAccounts: false`),
+     * and without `"nsec"` in `methods`.
+     */
+    startWith?: "createAccount";
+}
+
 export interface Keytten {
     /** The current session. */
     readonly session: KeyttenSessionState;
@@ -198,6 +210,8 @@ export interface Keytten {
      * open, further calls give the same promise.
      */
     open(): Promise<LoginResult>;
+    // Apart from the one above, so that `open` itself can still be an event listener.
+    open(options: KeyttenOpenOptions): Promise<LoginResult>;
     /**
      * Shows the account: who is signed in, a logout, and the other accounts
      * to switch to or a login with another one. When signed out or locked it
@@ -510,8 +524,9 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         return result;
     }
 
-    function open(): Promise<LoginResult> {
-        return openDialog(null);
+    /** A page may pass `open` as a listener, so what comes in can also be an event. */
+    function open(options?: KeyttenOpenOptions): Promise<LoginResult> {
+        return openDialog(null, null, options?.startWith === "createAccount");
     }
 
     /** The next screen is there, or none comes. */
@@ -524,9 +539,10 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     /**
      * Shows the login dialog, or the unlock screen of the account to switch to.
      * With `from`, which must be the current `account`, the user can go back to
-     * its screen; `from.returned` then says so.
+     * its screen; `from.returned` then says so. `createsAccount` starts at a new
+     * account where that is possible and no saved key is in question.
      */
-    function openDialog(switching: LockedAccount | null, from: AccountCall | null = null): Promise<LoginResult> {
+    function openDialog(switching: LockedAccount | null, from: AccountCall | null = null, createsAccount = false): Promise<LoginResult> {
         if (destroyed) return Promise.reject(createDestroyedError());
         if (opened) return opened.promise;
         // One dialog at a time.
@@ -593,6 +609,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
                 messages,
                 locale,
                 allowPlainStorage: options.allowPlainStorage ?? false,
+                createsAccount,
                 ready,
                 core,
                 multipleAccounts,
