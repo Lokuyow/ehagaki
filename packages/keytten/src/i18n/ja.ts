@@ -55,6 +55,8 @@ export const ja = {
     copyNewKey: "秘密鍵をコピー",
     newKeyNoted: "秘密鍵を控えました",
     next: "次へ",
+    /** The last button: it saves the key and logs in with it. */
+    createSubmit: "アカウントを作る",
     discardKeyTitle: "作った秘密鍵を捨てますか",
     discardKeyNotice: "元には戻せません",
     discardKey: "秘密鍵を捨てる",

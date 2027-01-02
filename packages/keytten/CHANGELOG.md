@@ -20,6 +20,7 @@ Not on npm yet.
 
 - Where an error message about Nosskey names `nosskey.app`, that is now a link that opens the site in a new tab.
 - Going back from a new account no longer asks first while its key was neither shown nor copied.
+- A new account goes on only once its key was shown or copied, and its last button is "Create account" in place of "Log in".
 
 ## 0.6.0 (2026-12-28)
 

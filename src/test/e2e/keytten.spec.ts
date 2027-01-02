@@ -598,6 +598,7 @@ test("a new account is made, saved with a password and unlocks after a reload @a
         return heights;
     };
     const hiddenHeights = await keyHeights();
+    await expect(dialog.locator("input[name=noted]")).toBeDisabled();
     await dialog.locator("[data-show-key]").click();
     const nsec = (await dialog.locator("[data-new-key] code").textContent()) ?? "";
     // Showing the key moves nothing.
@@ -610,7 +611,7 @@ test("a new account is made, saved with a password and unlocks after a reload @a
     await dialog.locator("input[value=encrypted]").check();
     await setValue(dialog.locator("input[name=new-password]"), PASSWORD);
     await setValue(dialog.locator("input[name=confirm-password]"), PASSWORD);
-    await dialog.locator("button.primary").click();
+    await dialog.getByRole("button", { name: "アカウントを作る" }).click();
     // Pressing "Publish" would reach real relays.
     await expect(dialog.locator("[data-publish]")).toBeVisible();
     await dialog.locator("[data-skip-publish]").click();
