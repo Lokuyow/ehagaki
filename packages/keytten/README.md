@@ -86,6 +86,7 @@ Always name an exact version, since this script handles secret keys. You can als
 | `removeAccount(pubkey)` | Logs one of `accounts` out and removes its saved key, without asking |
 | `close()` | Closes the dialog and gives up a login in progress |
 | `getPublicKey()`, `signEvent(event)` | Wait for the last login to come back, then answer. They reject with `not_logged_in` when nobody is logged in. For a [view-only login](#view-only-logins-npub), `signEvent` rejects with `read_only` |
+| `signEvent(event, { signal })` | Takes an `AbortSignal` to give the signature up. It then rejects with an `AbortError`, and the approval that Nosskey or a remote signer shows in the page goes away. What an extension or a signer app shows itself stays |
 | `nip44.encrypt(pubkey, text)`, `nip44.decrypt(pubkey, payload)` | Encrypt and decrypt with NIP-44 ([encryption](#encryption)) |
 | `logout()` | Logs the current account out and removes its key saved on this device. No other account takes its place |
 | `destroy()` | Closes the dialog and stops using the page. The saved login stays |

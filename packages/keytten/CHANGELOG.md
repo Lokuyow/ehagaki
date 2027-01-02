@@ -14,6 +14,7 @@ Not on npm yet.
 
 ### Added
 
+- `signEvent(event, { signal })` takes an `AbortSignal` to give a signature up. The approval that Nosskey or a remote signer shows in the page goes away too. `signEvent(event)` works as before.
 - `open({ startWith: "createAccount" })` starts at making a new account. Going back from there leads to the login. `open()` without it works as before.
 
 ### Changed

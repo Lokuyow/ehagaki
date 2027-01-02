@@ -150,6 +150,24 @@ describe("resolveSessionSigner", () => {
             .resolves.toEqual({ ok: false, error: "parent_client_signer_not_available" });
     });
 
+    it("uses a Nosskey signer that can end its request, where the operation may be given up", async () => {
+        const { signal } = new AbortController();
+        const [plain, ending] = [vi.fn(), vi.fn()];
+        const withSignal = vi.fn(() => ({ signEvent: ending }));
+        const resolved = async (nosskey: object, options: object) => {
+            const resolution = await resolveSessionSigner(params("nosskey", { nosskey: () => nosskey }, options));
+            if (!resolution.ok) throw new Error(resolution.error);
+            return resolution.signer.signEvent({ kind: 1, content: "", tags: [], created_at: 1 });
+        };
+        await resolved({ signEvent: plain, withSignal }, { signal });
+        expect(withSignal).toHaveBeenCalledExactlyOnceWith(signal);
+        expect([plain.mock.calls.length, ending.mock.calls.length]).toEqual([0, 1]);
+        // Nobody can give it up, or the signer cannot end it.
+        await resolved({ signEvent: plain, withSignal }, {});
+        await resolved({ signEvent: plain }, { signal });
+        expect([plain.mock.calls.length, ending.mock.calls.length]).toEqual([2, 1]);
+    });
+
     it("passes the auth snapshot and a liveness check to the Nosskey provider", async () => {
         let active = true;
         const nosskey = vi.fn((_auth: SessionAuthSnapshot, _isActive: () => boolean) => ({ signEvent: vi.fn() }));

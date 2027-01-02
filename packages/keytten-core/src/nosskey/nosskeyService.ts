@@ -211,6 +211,8 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
     let queue = Promise.resolve();
     let notifyHidden: (() => void) | undefined;
     let frameGeneration = 0;
+    /** Goes up with each `dismissApproval`, which also cancels the requests that wait for their turn. */
+    let dismissals = 0;
     const attachWaiters = new Set<() => void>();
 
     function setVisible(visible: boolean): void {
@@ -224,6 +226,12 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
     }
 
     function dismissApproval(): void {
+        dismissals++;
+        discardFrame();
+    }
+
+    /** The next request starts a new one. */
+    function discardFrame(): void {
         // The SDK cannot cancel a single RPC. An explicit exit discards the
         // entire approval so a stuck host cannot keep the page inert.
         frameGeneration++;
@@ -328,25 +336,47 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
         return normalized;
     }
 
-    function request<T>(method: NosskeyMethod, isCurrent: IsCurrent, run: (instance: NosskeyClient) => Promise<T>): Promise<T> {
+    /** `signal` ends this request alone. The ones that wait behind it go on. */
+    function request<T>(
+        method: NosskeyMethod,
+        isCurrent: IsCurrent,
+        run: (instance: NosskeyClient) => Promise<T>,
+        signal?: AbortSignal,
+    ): Promise<T> {
+        if (signal?.aborted) return Promise.reject(new NosskeyError("cancelled"));
         update({ pending: state.pending + 1 });
-        const generation = frameGeneration;
-        const current = () => generation === frameGeneration && isCurrent();
+        const dismissal = dismissals;
+        const current = () => dismissal === dismissals && !signal?.aborted && isCurrent();
         const assertCurrent = () => {
             if (!current()) throw new NosskeyError("cancelled");
         };
+        /** The host has the request, so it may show an approval for it. */
+        let asked = false;
+        let ended = false;
+        const end = () => {
+            if (ended) return;
+            ended = true;
+            signal?.removeEventListener("abort", onAbort);
+            update({ pending: state.pending - 1 });
+        };
+        const onAbort = () => {
+            end();
+            if (asked) discardFrame();
+        };
+        signal?.addEventListener("abort", onAbort);
         const result = queue.then(async () => {
             assertCurrent();
             setNotice(null);
             const instance = await getClient();
             assertCurrent();
+            asked = true;
             const value = await run(instance);
             assertCurrent();
             return value;
         }).catch((error: unknown) => {
             if (!current()) throw new NosskeyError("cancelled");
             throw report(error, method);
-        }).finally(() => { update({ pending: state.pending - 1 }); });
+        }).finally(end);
         const waitForHidden = () => {
             if (client?.iframe.style.display === "none" || !client) return;
             return new Promise<void>((resolve) => {
@@ -373,15 +403,20 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
         return instance.nip44;
     }
 
-    function signer(pubkey: string, isCurrent: IsCurrent) {
+    /**
+     * Once `signal` is aborted, the signer's requests end with `cancelled`, one
+     * that still waits for its turn when that comes, and the approval of the
+     * one that is open goes away. Other requests go on.
+     */
+    function signer(pubkey: string, isCurrent: IsCurrent, signal?: AbortSignal) {
         // Nosskey does not say which account encrypted. With another one
         // chosen there, decrypting fails, and so does signing the event that
         // would carry the encrypted text (`identity_mismatch`).
         const nip44: Nip44Cipher = {
             encrypt: (peer, plaintext) =>
-                request("nip44Encrypt", isCurrent, (instance) => cipherOf(instance).encrypt(peer, plaintext)),
+                request("nip44Encrypt", isCurrent, (instance) => cipherOf(instance).encrypt(peer, plaintext), signal),
             decrypt: (peer, payload) =>
-                request("nip44Decrypt", isCurrent, (instance) => cipherOf(instance).decrypt(peer, payload)),
+                request("nip44Decrypt", isCurrent, (instance) => cipherOf(instance).decrypt(peer, payload), signal),
         };
         return {
             getPublicKey: async () => pubkey,
@@ -402,7 +437,7 @@ export function createNosskeyService(options: NosskeyServiceOptions = {}) {
                 }
                 if (validated.pubkey !== pubkey) throw new NosskeyError("identity_mismatch");
                 return validated;
-            }),
+            }, signal),
             nip44,
         };
     }

@@ -45,7 +45,7 @@ export interface SessionSignerCandidate {
     getPublicKey?: () => Promise<string>;
     signEvent?: (template: EventTemplate) => Promise<unknown>;
     nip44?: Nip44Cipher;
-    /** The same signer, whose open requests end once the signal is aborted. Only used for NIP-46. */
+    /** The same signer, whose open requests end once the signal is aborted. Only used for NIP-46 and Nosskey. */
     withSignal?: (signal: AbortSignal) => SessionSignerCandidate;
 }
 
@@ -105,7 +105,7 @@ export interface ResolveSessionSignerParams {
     getCurrentAuth: () => Pick<SessionAuthSnapshot, "isAuthenticated" | "type" | "pubkey" | "nosskeySessionGeneration">;
     /** Extra liveness condition handed to signers that check it per request. */
     isActive?: () => boolean;
-    /** Ends the requests to a remote signer (NIP-46) that are open when it is aborted. */
+    /** Ends the requests to a remote signer (NIP-46) or Nosskey that are open when it is aborted. */
     signal?: AbortSignal;
     providers: SessionSignerProviders;
 }
@@ -133,6 +133,11 @@ function bindSigner(
     };
 }
 
+/** The candidate for an operation that may be given up, where the login's signer can end a request. */
+function forSignal(candidate: MaybeSigner, signal: AbortSignal | undefined): MaybeSigner {
+    return (signal && candidate?.withSignal?.(signal)) ?? candidate;
+}
+
 function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLike<T> {
     return typeof (value as { then?: unknown } | null | undefined)?.then === "function";
 }
@@ -155,8 +160,7 @@ export function resolveSessionSigner(
                 if (!current.isAuthenticated || current.type !== "nip46" || current.pubkey !== pubkey) {
                     return { ok: false, error: "nip46_signer_not_available" };
                 }
-                const candidate = params.signal ? signer?.withSignal?.(params.signal) ?? signer : signer;
-                return bindSigner(candidate, "nip46", pubkey, "nip46_signer_not_available");
+                return bindSigner(forSignal(signer, params.signal), "nip46", pubkey, "nip46_signer_not_available");
             };
             const signer = providers.nip46?.(pubkey);
             return isPromiseLike(signer) ? Promise.resolve(signer).then(recheck) : recheck(signer);
@@ -188,7 +192,7 @@ export function resolveSessionSigner(
                         || current.nosskeySessionGeneration === auth.nosskeySessionGeneration);
             };
             return bindSigner(
-                providers.nosskey?.(auth, () => isSameSession() && isActive()),
+                forSignal(providers.nosskey?.(auth, () => isSameSession() && isActive()), params.signal),
                 "nosskey",
                 pubkey,
                 "nosskey_signer_not_available",
