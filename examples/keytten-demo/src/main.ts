@@ -196,7 +196,7 @@ function onPress(id: string, act: (mine: Keytten) => Promise<string | void>): vo
 }
 
 onPress("open", async (mine) => {
-    const outcome = await mine.open();
+    const outcome = await mine.open({ startWith: "createAccount" });
     if (!outcome.ok) return text().cancelled;
     // The button that had the focus is hidden now.
     element("sign").focus();
