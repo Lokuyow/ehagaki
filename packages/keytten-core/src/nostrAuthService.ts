@@ -51,7 +51,6 @@ function throwIfAborted(signal?: AbortSignal): void {
 
 /** Stops waiting for an external Promise on abort without cancelling its owner. */
 export function awaitUnlessAborted<T>(operation: PromiseLike<T>, signal?: AbortSignal): Promise<T> {
-    throwIfAborted(signal);
     if (!signal) return Promise.resolve(operation);
 
     return new Promise<T>((resolve, reject) => {
@@ -75,11 +74,9 @@ export function awaitUnlessAborted<T>(operation: PromiseLike<T>, signal?: AbortS
         };
 
         signal.addEventListener("abort", onAbort, { once: true });
-        if (signal.aborted) {
-            onAbort();
-            return;
-        }
+        if (signal.aborted) onAbort();
 
+        // Also after an abort: a failure that nobody waits for is not an unhandled one.
         Promise.resolve(operation).then(
             (value) => finish(() => resolve(value)),
             (error: unknown) => finish(() => reject(error)),

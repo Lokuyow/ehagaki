@@ -354,6 +354,8 @@ describe("createKeytten", () => {
         const looking = expect(keytten.signEvent(NOTE, { signal: early.signal })).rejects.toMatchObject(aborted);
         early.abort();
         await looking;
+        // Given up before it began, and signed out as well: the second reason must not go unhandled.
+        await expect(keytten.signEvent(NOTE, { signal: early.signal })).rejects.toMatchObject(aborted);
 
         await keytten.core.loginWithNip07();
         const stop = new AbortController();
