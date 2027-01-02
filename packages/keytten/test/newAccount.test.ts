@@ -42,7 +42,8 @@ async function makeAccount(keytten: Keytten) {
     const before = keytten.session.value.pubkey;
     const opened = keytten.open();
     (await find("[data-create]")).click();
-    (await find("input[name=noted]")).click();
+    (await find("[data-show-key]")).click();
+    (await find("input[name=noted]:not(:disabled)")).click();
     (await find("[data-next]:not(:disabled)")).click();
     (await find("input[value=none]")).click();
     (await find("button.primary[type=submit]")).click();

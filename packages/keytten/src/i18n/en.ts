@@ -53,6 +53,7 @@ export const en: Messages = {
     copyNewKey: "Copy the secret key",
     newKeyNoted: "I have a copy of the secret key",
     next: "Next",
+    createSubmit: "Create account",
     discardKeyTitle: "Discard the new secret key?",
     discardKeyNotice: "It cannot be brought back",
     discardKey: "Discard the key",

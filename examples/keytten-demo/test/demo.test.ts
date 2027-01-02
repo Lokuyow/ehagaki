@@ -138,7 +138,8 @@ describe("keytten demo", () => {
         accountButton()!.click();
         (await find("[data-switch]")).click();
         (await find("[data-create]")).click();
-        (await find("input[name=noted]")).click();
+        (await find("[data-show-key]")).click();
+        (await find("input[name=noted]:not(:disabled)")).click();
         (await find("[data-next]:not(:disabled)")).click();
         (await find("input[value=none]")).click();
         (await find("button.primary[type=submit]")).click();

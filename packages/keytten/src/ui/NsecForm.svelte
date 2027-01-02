@@ -247,6 +247,6 @@
     <p class="error" id="error" role="alert">{error ? errorMessage(messages, error) : ""}</p>
 
     <button class="primary" type="submit" disabled={busy} aria-busy={busy}>
-        {busy ? messages.working : messages.submit}
+        {busy ? messages.working : newKey === undefined ? messages.submit : messages.createSubmit}
     </button>
 </form>

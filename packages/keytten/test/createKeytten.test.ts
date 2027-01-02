@@ -1771,6 +1771,7 @@ describe("a new account", () => {
         const keytten = create({ onAccountCreated });
         const opened = keytten.open();
         (await find("[data-create]")).click();
+        await shownKey();
         (await find("input[name=noted]")).click();
         (await find("[data-next]:not(:disabled)")).click();
         (await find("input[value=encrypted]")).click();
@@ -1841,6 +1842,48 @@ describe("a new account", () => {
         keytten.close();
     });
 
+    it("goes on only once the key was shown or copied, and says what its last button does", async () => {
+        const noted = () => find<HTMLInputElement>("input[name=noted]");
+        const next = () => find<HTMLButtonElement>("[data-next]");
+        const writeTexts = [
+            async () => {},
+            async () => { throw new Error("denied"); },
+            // The browser may ask the user first.
+            () => new Promise<void>(() => {}),
+        ];
+        for (const writeText of [null, ...writeTexts]) {
+            const keytten = create({ locale: "en" });
+            void keytten.open({ startWith: "createAccount" });
+            expect((await noted()).disabled).toBe(true);
+            (await noted()).click();
+            expect((await next()).disabled).toBe(true);
+            expect((await noted()).checked).toBe(false);
+
+            if (writeText) stubClipboard(writeText);
+            (await find(writeText ? "[data-copy-key]" : "[data-show-key]")).click();
+            (await find("input[name=noted]:not(:disabled)")).click();
+            (await find("[data-next]:not(:disabled)")).click();
+            expect((await find("button.primary[type=submit]")).textContent!.trim()).toBe("Create account");
+
+            // Back at the same key, which the user has by now.
+            (await find("header button")).click();
+            expect((await noted()).disabled).toBe(false);
+            expect((await next()).disabled).toBe(true);
+            // Another key starts anew.
+            (await find("header button")).click();
+            (await find("[data-discard]")).click();
+            (await find("[data-create]")).click();
+            expect((await noted()).disabled).toBe(true);
+            keytten.close();
+
+            // A login with a key from before keeps its button.
+            void keytten.open();
+            (await find("[data-method=nsec]")).click();
+            expect((await find("button.primary[type=submit]")).textContent!.trim()).toBe("Log in");
+            keytten.destroy();
+        }
+    });
+
     it("is offered only with the secret key method", async () => {
         const keytten = create({ methods: ["nip46"] });
         void keytten.open();
@@ -1880,12 +1923,6 @@ describe("a new account", () => {
         void keytten.open(options);
         if (!("startWith" in options)) (await find("[data-create]")).click();
         const back = async () => (await find("header button")).click();
-        await find("[data-new-key]");
-        // Also after the step where to save it, and back.
-        (await find("input[name=noted]")).click();
-        (await find("[data-next]:not(:disabled)")).click();
-        await find("input[value=none]");
-        await back();
         await find("[data-new-key]");
         await back();
         await find("[data-method=nsec]");
@@ -2003,6 +2040,7 @@ describe("a new account", () => {
 
         opened = keytten.open();
         (await find("[data-create]")).click();
+        await shownKey();
         (await find("input[name=noted]")).click();
         (await find("[data-next]:not(:disabled)")).click();
         (await find("input[value=none]")).click();
