@@ -74,6 +74,15 @@ async function start(): Promise<void> {
         signerRelays,
     });
     keytten = mine;
+    // Only on this preview: `?later=12,en,dark` changes both after that many seconds, and `?create` opens a new account.
+    const [seconds, nextLocale, nextTheme] = query.get("later")?.split(",") ?? [];
+    if (seconds) {
+        setTimeout(() => {
+            mine.setLocale(nextLocale as "ja");
+            mine.setTheme(nextTheme as "dark");
+        }, Number(seconds) * 1000);
+    }
+    if (query.has("create")) void mine.open({ startWith: "createAccount" });
     const restored = await mine.restore();
     if (keytten !== mine) return;
     checking = false;
