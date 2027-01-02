@@ -17,15 +17,23 @@
         copyLabel: string;
         /** Whether the focus starts on the button that shows the key. */
         takesFocus?: boolean;
+        /** The user asks to see or copy the key, and may have it from then on, also when that fails. */
+        onTake?: () => void;
     }
 
-    let { messages, value, showLabel, copyLabel, takesFocus = true }: Props = $props();
+    let { messages, value, showLabel, copyLabel, takesFocus = true, onTake }: Props = $props();
 
     let shown = $state(false);
     let copied = $state(false);
     let copyFailed = $state(false);
 
+    function toggle(): void {
+        onTake?.();
+        shown = !shown;
+    }
+
     async function copy(): Promise<void> {
+        onTake?.();
         copied = await copyText(value);
         copyFailed = !copied;
         // To be copied by hand.
@@ -45,7 +53,7 @@
 
     <ul class="options">
         <li>
-            <button type="button" data-show-key aria-pressed={shown} onclick={() => { shown = !shown; }} {@attach takesFocus && focusFirst}>
+            <button type="button" data-show-key aria-pressed={shown} onclick={toggle} {@attach takesFocus && focusFirst}>
                 <Icon name={shown ? "eyeOff" : "eye"} />
                 <span>{showLabel}</span>
             </button>

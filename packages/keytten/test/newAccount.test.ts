@@ -257,7 +257,6 @@ describe("an account from before", () => {
         (await find("[data-create]")).click();
         await find("[data-new-key]");
         (await find("header button")).click();
-        (await find("[data-discard]")).click();
         (await find("[data-method=nip07]:not(:disabled)")).click();
         await expect(other).resolves.toMatchObject({ ok: true, pubkey });
 

@@ -1873,6 +1873,57 @@ describe("a new account", () => {
         keytten.close();
     });
 
+    it.each([{}, { startWith: "createAccount" }] as const)("goes back without a question while the key was neither shown nor copied (%o)", async (options) => {
+        const writeText = vi.fn(() => new Promise<void>(() => {}));
+        stubClipboard(writeText);
+        const keytten = create();
+        void keytten.open(options);
+        if (!("startWith" in options)) (await find("[data-create]")).click();
+        const back = async () => (await find("header button")).click();
+        await find("[data-new-key]");
+        // Also after the step where to save it, and back.
+        (await find("input[name=noted]")).click();
+        (await find("[data-next]:not(:disabled)")).click();
+        await find("input[value=none]");
+        await back();
+        await find("[data-new-key]");
+        await back();
+        await find("[data-method=nsec]");
+        expect(root().querySelector("[data-discard]")).toBeNull();
+        expect(localStorage).toHaveLength(0);
+
+        // Seen once, and hidden again.
+        (await find("[data-create]")).click();
+        const first = await shownKey();
+        (await find("[data-show-key]")).click();
+        await vi.waitFor(() => expect(root().querySelector("[data-new-key] code")).toBeNull());
+        await back();
+        (await find("[data-discard]")).click();
+
+        // The next key starts anew. Copied, also before the clipboard has answered.
+        (await find("[data-create]")).click();
+        (await find("[data-copy-key]")).click();
+        expect(writeText.mock.calls).not.toContainEqual([first]);
+        (await find("input[name=noted]")).click();
+        (await find("[data-next]:not(:disabled)")).click();
+        await find("input[value=none]");
+        await back();
+        await find("[data-new-key]");
+        await back();
+        (await find("[data-discard]")).click();
+        (await find("[data-create]")).click();
+        await find("[data-new-key]");
+        await back();
+        await find("[data-method=nsec]");
+
+        // Closing still asks.
+        (await find("[data-create]")).click();
+        await find("[data-new-key]");
+        ([...root().querySelectorAll<HTMLElement>("header button")].at(-1)!).click();
+        await find("[data-discard]");
+        keytten.close();
+    });
+
     it("logs in the account that the dialog started at, and keeps the one signed in before", async () => {
         const user = account();
         const keytten = create({ publishNewAccount: false });

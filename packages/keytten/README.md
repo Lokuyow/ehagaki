@@ -155,7 +155,7 @@ if (!result.ok && result.error === "identity_mismatch") {
 When `methods` includes `"nsec"`, the login dialog shows "Create a new account" below the methods. It makes a secret key, has the user keep a copy, and then asks how to save it and logs in.
 
 - The key is hidden until the user asks to see it, and can be copied. A copied key may stay in the clipboard history.
-- The key is saved nowhere until the user has chosen how and logs in. Closing the dialog before that asks first, because the key is lost; `close()`, `switchAccount()` and `destroy()` do not ask.
+- The key is saved nowhere until the user has chosen how and logs in. Closing the dialog before that asks first, because the key is lost; going back asks only when the key was shown or copied; `close()`, `switchAccount()` and `destroy()` do not ask.
 - After login, it asks for a name (optional) and publishes the name and a list of relays only when the user presses "Publish" ([see below](#publishing-a-new-account)).
 
 A site for newcomers can start right there. "Back" on that screen leads to the login.
