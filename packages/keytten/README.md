@@ -88,6 +88,7 @@ Always name an exact version, since this script handles secret keys. You can als
 | `getPublicKey()`, `signEvent(event)` | Wait for the last login to come back, then answer. They reject with `not_logged_in` when nobody is logged in. For a [view-only login](#view-only-logins-npub), `signEvent` rejects with `read_only` |
 | `nip44.encrypt(pubkey, text)`, `nip44.decrypt(pubkey, payload)` | Encrypt and decrypt with NIP-44 ([encryption](#encryption)) |
 | `logout()` | Logs the current account out and removes its key saved on this device. No other account takes its place |
+| `setLocale(locale)`, `setTheme(theme)` | Change the language (`"ja"`, `"en"`) and the theme (`"auto"`, `"light"`, `"dark"`) of the screens later. What is open and the account button change at once, and everything typed stays |
 | `destroy()` | Closes the dialog and stops using the page. The saved login stays |
 | `session` | Who is logged in (`value` and `subscribe`), as `{ isAuthenticated, pubkey, method, canSign }`. While nobody is, `pubkey` is empty and `method` is `null` |
 | `core` | The session layer of `keytten-core` |

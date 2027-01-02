@@ -21,8 +21,9 @@ import type { SessionAuthSnapshot } from "keytten-core/session";
 import { isSameLogin } from "keytten-core/sessionLiveness";
 import { cleanAccountName } from "./accountName";
 import { readAccountButton, type AccountButtonPlace, type KeyttenAccountButton, type KeyttenButtonPosition } from "./accountButton";
-import { detectLocale, getMessages, type KeyttenLocale } from "./i18n";
+import { detectLocale, LOCALES, type KeyttenLocale } from "./i18n";
 import { createDestroyedError, KeyttenError, toKeyttenError } from "./keyttenError";
+import { createLive } from "./live";
 import { createKeyttenNames } from "./names";
 import { createKeyttenNosskey, isNosskeySupported } from "./nosskey";
 import { loadProfile, type GetKeyttenProfile, type KeyttenProfile } from "./profile";
@@ -95,9 +96,9 @@ export interface KeyttenOptions {
      * the page can then sign without asking. Default: false.
      */
     windowNostr?: boolean;
-    /** Default: the browser's language. */
+    /** Default: the browser's language. `setLocale` changes it later. */
     locale?: KeyttenLocale;
-    /** Default: `"auto"`, the system's setting. */
+    /** Default: `"auto"`, the system's setting. `setTheme` changes it later. */
     theme?: KeyttenTheme;
     /**
      * The background and the accent color (buttons and links) of the screens
@@ -246,6 +247,13 @@ export interface Keytten {
     readonly nip44: Nip44Cipher;
     /** Signs out and removes what this device keeps for the account. Another one does not take its place. */
     logout(): void;
+    /**
+     * Changes the language of the screens and the button, also of what is
+     * shown now, where everything typed stays.
+     */
+    setLocale(locale: KeyttenLocale): void;
+    /** Changes the theme, as `setLocale` does the language. */
+    setTheme(theme: KeyttenTheme): void;
     /** Closes the dialog and stops using the page. The saved login stays. */
     destroy(): void;
     /** The session layer of `keytten-core`, for what this object does not cover. */
@@ -291,6 +299,10 @@ function toKeyttenSession({ isAuthenticated, pubkey, type }: SessionAuthSnapshot
     };
 }
 
+function checkTheme(theme: KeyttenTheme): void {
+    if (!THEMES.includes(theme)) throw new TypeError(`theme must be one of ${THEMES.join(", ")}`);
+}
+
 /** Creates the login for a page. Call it in the browser, once per page. */
 export function createKeytten(options: KeyttenOptions): Keytten {
     const appName = options.appName?.trim();
@@ -304,7 +316,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     if (options.onAccountCreated !== undefined && typeof options.onAccountCreated !== "function") {
         throw new TypeError("createKeytten needs a function in onAccountCreated");
     }
-    if (!THEMES.includes(options.theme ?? "auto")) throw new TypeError(`theme must be one of ${THEMES.join(", ")}`);
+    checkTheme(options.theme ?? "auto");
     const buttonPlace = readAccountButton(options.accountButton);
     const { publishNewAccount = options.onAccountCreated === undefined } = options;
     if (typeof publishNewAccount !== "boolean" && !Array.isArray(publishNewAccount)) {
@@ -329,12 +341,11 @@ export function createKeytten(options: KeyttenOptions): Keytten {
 
     const logger = options.logger ?? globalThis.console;
     const names = createKeyttenNames(options.storagePrefix);
-    const locale = options.locale ?? detectLocale(navigator.language);
-    const messages = getMessages(locale);
+    const locale = createLive(options.locale ?? detectLocale(navigator.language));
     const multipleAccounts = options.multipleAccounts ?? true;
 
-    const nosskey = methods.includes("nosskey") ? createKeyttenNosskey({ messages, locale, look, logger }) : null;
-    const signerApprovals = methods.includes("nip46") ? createSignerApprovals({ messages, locale, look, logger }) : null;
+    const nosskey = methods.includes("nosskey") ? createKeyttenNosskey({ locale, look, logger }) : null;
+    const signerApprovals = methods.includes("nip46") ? createSignerApprovals({ locale, look, logger }) : null;
     const nip46 = signerApprovals
         ? new Nip46Service({
             clientMetadata: { name: appName, url: location.origin },
@@ -604,10 +615,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             if (opened !== current) return;
             // In one go, so that the browser draws nothing in between.
             removeOutgoing();
-            handle = mountDialog(look, {
+            handle = mountDialog(look, locale, {
                 methods,
-                messages,
-                locale,
                 allowPlainStorage: options.allowPlainStorage ?? false,
                 createsAccount,
                 ready,
@@ -734,9 +743,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         });
         return new Promise((resolve) => {
             removeOutgoing();
-            const handle = mountAccount(look, {
-                messages,
-                locale,
+            const handle = mountAccount(look, locale, {
                 core,
                 multipleAccounts,
                 method: session.type as KeyttenMethod,
@@ -841,9 +848,7 @@ export function createKeytten(options: KeyttenOptions): Keytten {
             await new Promise((resolve) => { document.addEventListener("DOMContentLoaded", resolve, { once: true }); });
         }
         if (destroyed) return;
-        button = mountAccountButton(look, target, {
-            messages,
-            locale,
+        button = mountAccountButton(look, locale, target, {
             position,
             showName,
             loadProfile: findProfile,
@@ -965,6 +970,16 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         restore().catch((error: unknown) => { logger.error("the last login could not be restored", error); });
     }
 
+    function setLocale(next: KeyttenLocale): void {
+        if (!LOCALES.includes(next)) throw new TypeError(`locale must be one of ${LOCALES.join(", ")}`);
+        locale.set(next);
+    }
+
+    function setTheme(next: KeyttenTheme): void {
+        checkTheme(next);
+        look.theme.set(next);
+    }
+
     return {
         session,
         accounts,
@@ -978,6 +993,8 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         signEvent,
         nip44,
         logout,
+        setLocale,
+        setTheme,
         destroy() {
             if (destroyed) return;
             close();

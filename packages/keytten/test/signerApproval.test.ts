@@ -1,6 +1,6 @@
 import type { Nip46Approval } from "keytten-core/nip46/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getMessages } from "../src/i18n";
+import { createLive } from "../src/live";
 import { createSignerApprovals, type SignerApprovals } from "../src/signerApproval";
 import { createLook } from "../src/ui/theme";
 
@@ -24,7 +24,7 @@ describe("the screen for an approval on a signer app's page", () => {
     beforeEach(() => {
         vi.stubGlobal("open", open = vi.fn(() => null));
         HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.open = true; };
-        approvals = createSignerApprovals({ messages: getMessages("en"), locale: "en", look: createLook("auto"), logger });
+        approvals = createSignerApprovals({ locale: createLive("en" as const), look: createLook("auto"), logger });
     });
 
     afterEach(() => {

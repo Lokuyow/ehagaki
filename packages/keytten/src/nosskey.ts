@@ -1,13 +1,13 @@
 import type { LoginLogger } from "keytten-core/logger";
 import type { NosskeyPort } from "keytten-core/loginSession";
 import { createNosskeyService } from "keytten-core/nosskey/nosskeyService";
-import type { KeyttenLocale, Messages } from "./i18n";
+import type { KeyttenLocale } from "./i18n";
+import type { Live } from "./live";
 import type { ApprovalHandle } from "./ui/mountApproval";
 import type { Look } from "./ui/theme";
 
 export interface KeyttenNosskeyOptions {
-    messages: Messages;
-    locale: KeyttenLocale;
+    locale: Live<KeyttenLocale>;
     look: Look;
     logger: LoginLogger;
 }
@@ -28,23 +28,42 @@ export function isNosskeySupported(): boolean {
  * first request, apart from the login dialog, because signing asks for an
  * approval too and moving the iframe would load it again.
  */
-export function createKeyttenNosskey({ messages, locale, look, logger }: KeyttenNosskeyOptions): KeyttenNosskey {
+export function createKeyttenNosskey({ locale, look, logger }: KeyttenNosskeyOptions): KeyttenNosskey {
     let destroyed = false;
     let approval: ApprovalHandle | null = null;
     let mounting: Promise<void> | null = null;
 
     const service = createNosskeyService({
         logger,
-        theme: () => (look.isDark() ? "neutral-dark" : "neutral-light"),
-        onStateChange: (state) => approval?.update(state),
+        theme: readTheme,
+        onStateChange: (state) => {
+            approval?.update(state);
+            renewFrame();
+        },
     });
+
+    function readTheme() {
+        return look.isDark() ? "neutral-dark" : "neutral-light";
+    }
+
+    /** The frame takes the theme only while it loads, so the next request loads it again. */
+    let hasNewTheme = false;
+    const unsubscribe = look.theme.subscribe(() => {
+        hasNewTheme = true;
+        renewFrame();
+    });
+
+    /** Not while anyone waits for an approval, which would be lost with the frame. */
+    function renewFrame(): void {
+        if (!hasNewTheme || service.state.pending > 0 || service.state.visible) return;
+        hasNewTheme = false;
+        if (service.state.theme !== readTheme()) service.dismissApproval();
+    }
 
     function showable(): Promise<void> {
         mounting ??= import("./ui/mountApproval").then(({ mountApproval }) => {
             if (destroyed) throw new Error("keytten was destroyed");
-            approval = mountApproval(look, {
-                messages,
-                locale,
+            approval = mountApproval(look, locale, {
                 attachFrame: service.attach,
                 onDismiss: service.dismissApproval,
             });
@@ -86,6 +105,7 @@ export function createKeyttenNosskey({ messages, locale, look, logger }: Keytten
         },
         destroy() {
             destroyed = true;
+            unsubscribe();
             // Taking the frame off the page also ends a request that waits in it.
             approval?.destroy();
             approval = null;
