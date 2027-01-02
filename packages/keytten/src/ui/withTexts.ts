@@ -9,7 +9,7 @@ interface Texts {
 }
 
 /** The props of a screen without its texts, which `withTexts` adds. */
-export type WithoutTexts<Props extends Texts> = Omit<Props, keyof Texts>;
+export type WithoutTexts<Props> = Omit<Props, keyof Texts>;
 
 /** Adds the texts, which follow the language while the screen is shown. Nothing else on it changes. */
 export function withTexts<Props extends object>(locale: Live<KeyttenLocale>, props: Props): Props & Texts {
