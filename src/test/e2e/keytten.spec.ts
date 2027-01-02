@@ -582,6 +582,9 @@ test("a new account is made, saved with a password and unlocks after a reload @a
     await openPage(page);
     const dialog = await openDialog(page);
     await dialog.locator("[data-create]").click();
+    // Nobody has seen or copied the key yet, so going back does not ask.
+    await dialog.locator("header button").first().click();
+    await dialog.locator("[data-create]").click();
     // Closing asks first, because the key is nowhere else yet.
     await page.keyboard.press("Escape");
     await expect(dialog.locator("[data-discard]")).toBeVisible();

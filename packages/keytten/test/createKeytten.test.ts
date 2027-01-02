@@ -1849,6 +1849,146 @@ describe("a new account", () => {
         keytten.close();
     });
 
+    it("is what the dialog starts at when the page asks for it, with a way back to the login", async () => {
+        const keytten = create();
+        const opened = keytten.open({ startWith: "createAccount" });
+        const nsec = await shownKey();
+        expect(root().querySelector("h1")!.textContent).toBe("Create a new account");
+        expect(root().querySelector("[data-method]")).toBeNull();
+        expect(localStorage).toHaveLength(0);
+
+        (await find("header button")).click();
+        (await find("[data-discard]")).click();
+        await find("[data-method=nsec]");
+        expect(root().innerHTML).not.toContain(nsec);
+        // From the login there is nothing to go back to.
+        expect(root().querySelectorAll("header button")).toHaveLength(1);
+        keytten.close();
+        await expect(opened).resolves.toEqual(CANCELLED);
+
+        // The next call starts at the login again.
+        void keytten.open();
+        await find("[data-method=nsec]");
+        expect(root().querySelector("[data-new-key]")).toBeNull();
+        keytten.close();
+    });
+
+    it.each([{}, { startWith: "createAccount" }] as const)("goes back without a question while the key was neither shown nor copied (%o)", async (options) => {
+        const writeText = vi.fn(() => new Promise<void>(() => {}));
+        stubClipboard(writeText);
+        const keytten = create();
+        void keytten.open(options);
+        if (!("startWith" in options)) (await find("[data-create]")).click();
+        const back = async () => (await find("header button")).click();
+        await find("[data-new-key]");
+        // Also after the step where to save it, and back.
+        (await find("input[name=noted]")).click();
+        (await find("[data-next]:not(:disabled)")).click();
+        await find("input[value=none]");
+        await back();
+        await find("[data-new-key]");
+        await back();
+        await find("[data-method=nsec]");
+        expect(root().querySelector("[data-discard]")).toBeNull();
+        expect(localStorage).toHaveLength(0);
+
+        // Seen once, and hidden again.
+        (await find("[data-create]")).click();
+        const first = await shownKey();
+        (await find("[data-show-key]")).click();
+        await vi.waitFor(() => expect(root().querySelector("[data-new-key] code")).toBeNull());
+        await back();
+        (await find("[data-discard]")).click();
+
+        // The next key starts anew. Copied, also before the clipboard has answered.
+        (await find("[data-create]")).click();
+        (await find("[data-copy-key]")).click();
+        expect(writeText.mock.calls).not.toContainEqual([first]);
+        (await find("input[name=noted]")).click();
+        (await find("[data-next]:not(:disabled)")).click();
+        await find("input[value=none]");
+        await back();
+        await find("[data-new-key]");
+        await back();
+        (await find("[data-discard]")).click();
+        (await find("[data-create]")).click();
+        await find("[data-new-key]");
+        await back();
+        await find("[data-method=nsec]");
+
+        // Closing still asks.
+        (await find("[data-create]")).click();
+        await find("[data-new-key]");
+        ([...root().querySelectorAll<HTMLElement>("header button")].at(-1)!).click();
+        await find("[data-discard]");
+        keytten.close();
+    });
+
+    it("logs in the account that the dialog started at, and keeps the one signed in before", async () => {
+        const user = account();
+        const keytten = create({ publishNewAccount: false });
+        await keytten.core.loginWithNsec(user.nsec, "encrypted", PASSWORD);
+        const opened = keytten.open({ startWith: "createAccount" });
+        const { hex: pubkey } = derivePublicKeyFromNsec(await shownKey());
+        (await find("input[name=noted]")).click();
+        (await find("[data-next]:not(:disabled)")).click();
+        (await find("input[value=none]")).click();
+        (await find("button.primary[type=submit]")).click();
+        await expect(opened).resolves.toEqual({ ok: true, pubkey });
+        expect(keytten.accounts.value).toContainEqual({ pubkey: user.pubkey, method: "nsec", current: false, kept: true });
+    });
+
+    it("does not go before a saved key that waits or would be removed", async () => {
+        const user = account();
+        for (const multipleAccounts of [true, false]) {
+            localStorage.clear();
+            sessionStorage.clear();
+            const first = create({ multipleAccounts });
+            await first.core.loginWithNsec(user.nsec, "encrypted", PASSWORD);
+            const saved = JSON.stringify({ ...localStorage });
+            if (!multipleAccounts) {
+                void first.open({ startWith: "createAccount" });
+                await find(".notice");
+                expect(root().querySelector("[data-new-key]")).toBeNull();
+                first.close();
+            }
+            first.destroy();
+
+            // As after a reload, also when it is called before the last login was looked up.
+            const keytten = create({ multipleAccounts });
+            void keytten.open({ startWith: "createAccount" });
+            await find("input[type=password]");
+            expect(root().querySelector("[data-new-key]")).toBeNull();
+            keytten.close();
+            expect(JSON.stringify({ ...localStorage })).toBe(saved);
+            keytten.destroy();
+        }
+    });
+
+    it("gives the last login when it comes back, and makes no key for it", async () => {
+        const user = account();
+        await create({ allowPlainStorage: true }).core.loginWithNsec(user.nsec, "plain");
+        const keytten = create({ allowPlainStorage: true });
+        await expect(keytten.open({ startWith: "createAccount" })).resolves.toEqual({ ok: true, pubkey: user.pubkey });
+        expect(hosts()).toHaveLength(0);
+    });
+
+    it("starts at the login without the secret key method, and when open is an event listener", async () => {
+        const keytten = create({ methods: ["nip46"] });
+        void keytten.open({ startWith: "createAccount" });
+        await find("[data-method=nip46]");
+        expect(root().querySelector("[data-new-key]")).toBeNull();
+        keytten.close();
+
+        const button = document.createElement("button");
+        const listening = create();
+        button.addEventListener("click", listening.open);
+        button.click();
+        await find("[data-method=nsec]");
+        expect(root().querySelector("[data-new-key]")).toBeNull();
+        listening.close();
+    });
+
     it("is logged in also when the page's own code fails, and is not reported for other logins", async () => {
         const logger = { debug: vi.fn(), log: vi.fn(), warn: vi.fn(), error: vi.fn() } as unknown as NonNullable<KeyttenOptions["logger"]>;
         const onAccountCreated = vi.fn(() => { throw new Error("page"); });

@@ -22,7 +22,7 @@
     import Version from "./Version.svelte";
 
     let {
-        methods, messages, locale, allowPlainStorage,
+        methods, messages, locale, allowPlainStorage, createsAccount,
         ready, core, multipleAccounts, hasSavedKey, savedKeyMode, loadProfile, nip07, nosskeySupported, nostrConnectRelays, passkeySupported: passkeyCheck,
         setKeyQuestion, onRemove, onCreated, publish, onBackToAccount, onFinish,
     }: DialogProps = $props();
@@ -44,8 +44,12 @@
     let replacing = $state<string | null>(null);
     let answerQuestion: ((mayRemove: boolean) => void) | null = null;
 
+    /** A new account is a secret key. */
+    let canCreate = $derived(methods.includes("nsec"));
     /** A key made here. It is nowhere else until its login, so it is not left without a question. */
     let newKey = $state<string | null>(null);
+    /** Whether that key was ever shown or copied. Until then nobody has it, and going back loses nothing. */
+    let keyTaken = false;
     /** What asked to leave the new key. */
     let leaving = $state<"back" | "close" | null>(null);
 
@@ -94,6 +98,8 @@
             locked = waiting;
             savedKeyAtRisk = !multipleAccounts && hasSavedKey();
             view = waiting ? "unlock" : "methods";
+            // The list says what happens to a saved key, so that one is not skipped.
+            if (createsAccount && canCreate && !waiting && !savedKeyAtRisk) create();
         });
         return () => {
             mounted = false;
@@ -126,6 +132,7 @@
     function create(): void {
         error = null;
         newKey = generateNsec();
+        keyTaken = false;
         view = "create";
     }
 
@@ -150,7 +157,8 @@
             return;
         }
         if (view === "create") {
-            leaving = "back";
+            if (keyTaken) leaving = "back";
+            else discardNewKey();
             return;
         }
         goBack();
@@ -280,14 +288,14 @@
             {/if}
             <MethodList {methods} {messages} {nip07Available} {nosskeySupported} {running} onSelect={select} />
             <p class="error" role="alert">{#if error}<ErrorText message={errorMessage(messages, error.code, error.method)} />{/if}</p>
-            {#if methods.includes("nsec")}
+            {#if canCreate}
                 <div class="links">
                     <button class="link" type="button" data-create disabled={running !== null} onclick={create}>{messages.createAccount}</button>
                 </div>
             {/if}
             <Version />
         {:else if view === "create" && newKey}
-            <CreateAccount {messages} nsec={newKey} onNext={() => { view = "save"; }} />
+            <CreateAccount {messages} nsec={newKey} onTake={() => { keyTaken = true; }} onNext={() => { view = "save"; }} />
         {:else if view === "save" && newKey}
             <NsecForm {core} {messages} {passkeySupported} {allowPlainStorage} {newKey} held={leaving !== null} onFinish={finishCreating} />
         {:else if view === "publish" && publish}

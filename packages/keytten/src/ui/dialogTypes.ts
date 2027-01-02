@@ -26,6 +26,8 @@ export interface DialogProps {
     messages: Messages;
     locale: KeyttenLocale;
     allowPlainStorage: boolean;
+    /** Whether to start at a new account, unless a saved key has to be dealt with first. */
+    createsAccount: boolean;
     /** Resolves once the last login was checked, with the saved key to unlock, if any. */
     ready: Promise<LockedAccount | null>;
     core: LoginSession;

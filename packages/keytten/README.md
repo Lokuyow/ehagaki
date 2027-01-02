@@ -79,6 +79,7 @@ Always name an exact version, since this script handles secret keys. You can als
 | --- | --- |
 | `restore()` | Brings back the last login. Later calls give the first result. `{ status: "locked" }` means a saved key waits to be unlocked; `open()` then shows the unlock screen |
 | `open()` | Shows the login or unlock screen and gives the result. Closing it gives `{ ok: false, error: "cancelled" }`. While it is open, further calls give the same promise |
+| `open({ startWith: "createAccount" })` | Starts at making a new account ([new accounts](#new-accounts)) |
 | `openAccount()` | Shows the account screen: who is logged in, logout, and [other accounts](#several-accounts) to switch to or add. When logged out or locked, it shows the same screen as `open()`. Resolves when the screen closes |
 | `accounts` | The accounts on this device, as `value` and `subscribe` ([several accounts](#several-accounts)) |
 | `switchAccount(pubkey)` | Switches to one of `accounts` and gives a result like that of `open()`. Shows the unlock screen when the key is locked |
@@ -154,8 +155,20 @@ if (!result.ok && result.error === "identity_mismatch") {
 When `methods` includes `"nsec"`, the login dialog shows "Create a new account" below the methods. It makes a secret key, has the user keep a copy, and then asks how to save it and logs in.
 
 - The key is hidden until the user asks to see it, and can be copied. A copied key may stay in the clipboard history.
-- The key is saved nowhere until the user has chosen how and logs in. Closing the dialog before that asks first, because the key is lost; `close()`, `switchAccount()` and `destroy()` do not ask.
+- The key is saved nowhere until the user has chosen how and logs in. Closing the dialog before that asks first, because the key is lost; going back asks only when the key was shown or copied; `close()`, `switchAccount()` and `destroy()` do not ask.
 - After login, it asks for a name (optional) and publishes the name and a list of relays only when the user presses "Publish" ([see below](#publishing-a-new-account)).
+
+A site for newcomers can start right there. "Back" on that screen leads to the login.
+
+```ts
+startButton.onclick = () => keytten.open({ startWith: "createAccount" });
+```
+
+It starts where `open()` does when:
+
+- a saved key waits to be unlocked
+- with `multipleAccounts: false`, a key saved on this device would be removed by the new account
+- `methods` does not include `"nsec"`
 
 #### Publishing a new account
 

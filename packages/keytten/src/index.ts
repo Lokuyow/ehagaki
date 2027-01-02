@@ -10,6 +10,7 @@ export type {
     KeyttenColors,
     KeyttenLocale,
     KeyttenMethod,
+    KeyttenOpenOptions,
     KeyttenOptions,
     KeyttenSession,
     KeyttenSessionState,
