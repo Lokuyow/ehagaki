@@ -32,7 +32,8 @@ export interface NostrAuthOperation {
     /**
      * Stops the operation with an `AbortError`. A remote signer (NIP-46) is not
      * waited for any more, and any approval page it asked for is taken back.
-     * Other signers are not cancelled.
+     * So is the approval of a Nosskey signer that has `withSignal`. Other
+     * signers are not cancelled: an extension's own window stays.
      */
     signal?: AbortSignal;
     /** Fails the operation once the session leaves this account. */
@@ -49,8 +50,7 @@ function throwIfAborted(signal?: AbortSignal): void {
 }
 
 /** Stops waiting for an external Promise on abort without cancelling its owner. */
-function awaitUnlessAborted<T>(operation: PromiseLike<T>, signal?: AbortSignal): Promise<T> {
-    throwIfAborted(signal);
+export function awaitUnlessAborted<T>(operation: PromiseLike<T>, signal?: AbortSignal): Promise<T> {
     if (!signal) return Promise.resolve(operation);
 
     return new Promise<T>((resolve, reject) => {
@@ -74,11 +74,9 @@ function awaitUnlessAborted<T>(operation: PromiseLike<T>, signal?: AbortSignal):
         };
 
         signal.addEventListener("abort", onAbort, { once: true });
-        if (signal.aborted) {
-            onAbort();
-            return;
-        }
+        if (signal.aborted) onAbort();
 
+        // Also after an abort: a failure that nobody waits for is not an unhandled one.
         Promise.resolve(operation).then(
             (value) => finish(() => resolve(value)),
             (error: unknown) => finish(() => reject(error)),

@@ -14,6 +14,7 @@ export type {
     KeyttenOptions,
     KeyttenSession,
     KeyttenSessionState,
+    KeyttenSignOptions,
     KeyttenTheme,
 } from "./createKeytten";
 export type { KeyttenErrorCode } from "./keyttenError";

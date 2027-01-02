@@ -158,6 +158,8 @@ export interface NosskeyPort {
         getPublicKey(): Promise<string>;
         signEvent(event: EventTemplate): Promise<Event>;
         nip44?: Nip44Cipher;
+        /** The same signer, whose open approval goes away once the signal is aborted. Without it, only the waiting ends. */
+        withSignal?(signal: AbortSignal): Omit<ReturnType<NosskeyPort["signer"]>, "withSignal">;
     };
     dismissApproval(): void;
 }

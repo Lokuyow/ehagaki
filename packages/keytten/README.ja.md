@@ -81,6 +81,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 | `removeAccount(pubkey)` | 一覧のアカウントを 1 つだけログアウトし、保存した鍵も消す。確認はしない |
 | `close()` | 画面を閉じ、進行中のログインもやめる |
 | `getPublicKey()`、`signEvent(event)` | 前回のログインが戻るのを待ってから答える。未ログインなら `not_logged_in` で失敗する。[見るだけのログイン](#見るだけのログインnpub)では `signEvent` が `read_only` で失敗する |
+| `signEvent(event, { signal })` | `AbortSignal` で署名を途中でやめられる。やめると `AbortError` で失敗し、ページに出ている Nosskey とリモートサイナーの承認画面も閉じる。拡張機能や署名アプリが自分で出した画面は閉じない |
 | `nip44.encrypt(pubkey, text)`、`nip44.decrypt(pubkey, payload)` | NIP-44 で暗号化・復号する（[暗号化と復号](#暗号化と復号)） |
 | `logout()` | 今のアカウントをログアウトし、この端末に保存した鍵も消す。ほかのアカウントには自動で切り替わらない |
 | `destroy()` | 画面を閉じ、使うのをやめる。保存したログインは残る |

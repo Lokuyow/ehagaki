@@ -157,6 +157,96 @@ describe("Nosskey requests", () => {
         dispose();
     });
 
+    /** The host shows an approval and waits, until the client is destroyed. */
+    function askAndWait({ client }: Pick<ReturnType<typeof setup>, "client">) {
+        client.signEvent.mockImplementationOnce(() => {
+            client.iframe.style.display = "block";
+            return new Promise((_, reject) => {
+                client.destroy.mockImplementationOnce(() => {
+                    // The next client has an iframe of its own.
+                    client.iframe.style.display = "none";
+                    reject(new Error("destroyed"));
+                });
+            });
+        });
+    }
+
+    it("takes the approval of a request that is given up away, and goes on with the next one", async () => {
+        const fixture = setup();
+        const { service, client, createClient, dispose } = fixture;
+        askAndWait(fixture);
+        const stop = new AbortController();
+        const given = expect(service.signer(owner, () => true, stop.signal).signEvent(template)).rejects.toMatchObject({ code: "cancelled" });
+        await vi.waitFor(() => expect(service.state.visible).toBe(true));
+        const next = service.signer(owner, () => true).signEvent(template);
+        expect(service.state.pending).toBe(2);
+
+        stop.abort();
+        expect(service.state).toMatchObject({ visible: false, pending: 1, notice: null });
+        expect(client.destroy).toHaveBeenCalledOnce();
+        await given;
+        await expect(next).resolves.toMatchObject({ pubkey: owner });
+        expect(createClient).toHaveBeenCalledTimes(2);
+        expect(service.state).toMatchObject({ visible: false, pending: 0, notice: null });
+        dispose();
+    });
+
+    it("leaves the open approval alone when another request is given up", async () => {
+        const fixture = setup();
+        const { service, client, createClient, dispose } = fixture;
+        let approve!: () => void;
+        client.signEvent.mockImplementationOnce(() => {
+            client.iframe.style.display = "block";
+            return new Promise((resolve) => {
+                approve = () => {
+                    client.iframe.style.display = "none";
+                    resolve(finalizeEvent({ ...template }, ownerKey));
+                };
+            });
+        });
+        const open = service.signer(owner, () => true).signEvent(template);
+        await vi.waitFor(() => expect(service.state.visible).toBe(true));
+        const stop = new AbortController();
+        const signer = service.signer(owner, () => true, stop.signal);
+        const waiting = expect(signer.signEvent(template)).rejects.toMatchObject({ code: "cancelled" });
+        stop.abort();
+        expect(service.state).toMatchObject({ visible: true, pending: 1 });
+        // Given up before it began.
+        await expect(signer.signEvent(template)).rejects.toMatchObject({ code: "cancelled" });
+        expect(service.state.pending).toBe(1);
+
+        approve();
+        await expect(open).resolves.toMatchObject({ pubkey: owner });
+        await waiting;
+        expect(client.signEvent).toHaveBeenCalledOnce();
+        await expect(service.signer(owner, () => true, new AbortController().signal).signEvent(template)).resolves.toMatchObject({ pubkey: owner });
+        expect(client.destroy).not.toHaveBeenCalled();
+        expect(createClient).toHaveBeenCalledOnce();
+        expect(service.state).toMatchObject({ visible: false, pending: 0 });
+        dispose();
+    });
+
+    it("keeps the iframe for the next request when one is given up while it loads, or is answered", async () => {
+        const { service, client, createClient, dispose } = setup();
+        let load!: () => void;
+        client.ready.mockImplementationOnce(() => new Promise((resolve) => { load = resolve; }));
+        const stop = new AbortController();
+        const given = expect(service.signer(owner, () => true, stop.signal).signEvent(template)).rejects.toMatchObject({ code: "cancelled" });
+        await vi.waitFor(() => expect(client.ready).toHaveBeenCalled());
+        stop.abort();
+        load();
+        await given;
+        expect(client.signEvent).not.toHaveBeenCalled();
+
+        const late = new AbortController();
+        await service.signer(owner, () => true, late.signal).signEvent(template);
+        late.abort();
+        expect(client.destroy).not.toHaveBeenCalled();
+        expect(createClient).toHaveBeenCalledOnce();
+        expect(service.state.pending).toBe(0);
+        dispose();
+    });
+
     it("discards stale requests and waits for a timed-out approval to close", async () => {
         const { service, client, dispose } = setup();
         let expire!: (error: Error) => void;

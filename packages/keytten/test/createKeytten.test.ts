@@ -339,6 +339,47 @@ describe("createKeytten", () => {
         }
     });
 
+    it("gives a signature up, and signs the next one", async () => {
+        const user = account();
+        const aborted = { name: "AbortError" };
+        let approve = () => {};
+        const signEvent = vi.fn(async (event: EventTemplate) => {
+            await new Promise<void>((resolve) => { approve = resolve; });
+            return finalizeEvent(event, user.key);
+        });
+        (window as { nostr?: unknown }).nostr = { getPublicKey: async () => user.pubkey, signEvent };
+        const keytten = create({ methods: ["nip07", "nsec"] });
+        // Also while the last login is still looked up.
+        const early = new AbortController();
+        const looking = expect(keytten.signEvent(NOTE, { signal: early.signal })).rejects.toMatchObject(aborted);
+        early.abort();
+        await looking;
+        // Given up before it began, and signed out as well: the second reason must not go unhandled.
+        await expect(keytten.signEvent(NOTE, { signal: early.signal })).rejects.toMatchObject(aborted);
+
+        await keytten.core.loginWithNip07();
+        const stop = new AbortController();
+        const given = expect(keytten.signEvent(NOTE, { signal: stop.signal })).rejects.toMatchObject(aborted);
+        await vi.waitFor(() => expect(signEvent).toHaveBeenCalledOnce());
+        const answerLate = approve;
+        stop.abort();
+        await given;
+        await expect(keytten.signEvent(NOTE, { signal: stop.signal })).rejects.toMatchObject(aborted);
+        expect(signEvent).toHaveBeenCalledOnce();
+        // The extension still asks about the first one, and its answer changes nothing.
+        const next = keytten.signEvent(NOTE, { signal: new AbortController().signal });
+        await vi.waitFor(() => expect(signEvent).toHaveBeenCalledTimes(2));
+        answerLate();
+        approve();
+        await expect(next).resolves.toMatchObject({ pubkey: user.pubkey });
+
+        await keytten.core.loginWithNsec(user.nsec, "none");
+        await expect(keytten.signEvent(NOTE, { signal: stop.signal })).rejects.toMatchObject(aborted);
+        // As a callback it is given a number in place of the options.
+        const events = await Promise.all([NOTE, NOTE].map(keytten.signEvent));
+        expect(events.map(({ pubkey }) => pubkey)).toEqual([user.pubkey, user.pubkey]);
+    });
+
     it("checks what was typed before saving anything", async () => {
         const keytten = create();
         const opened = keytten.open();
