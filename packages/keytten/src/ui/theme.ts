@@ -1,9 +1,10 @@
 import type { KeyttenColorPair, KeyttenColors, KeyttenTheme } from "../createKeytten";
+import { createLive, type Live } from "../live";
 import { createPalette, isDarkBackground, isHexColor } from "./colors";
 
 /** How the screens look: what `createKeytten` was given, checked and worked out. */
 export interface Look {
-    theme: KeyttenTheme;
+    readonly theme: Live<KeyttenTheme>;
     /** The styles for everything in a host, by its `data-theme`. */
     css: string;
     /** Whether the background is dark now. */
@@ -42,8 +43,9 @@ export function createLook(theme: KeyttenTheme, colors: KeyttenColors = {}): Loo
     const darkBackground = dark.background ?? light.background ?? DARK;
     const isColored = [...Object.values(light), ...Object.values(dark)].some((color) => color !== undefined);
     const darkCss = toCss(darkBackground, dark.accent ?? light.accent);
+    const live = createLive(theme);
     return {
-        theme,
+        theme: live,
         // Set on what is inside the shadow root, not on the host, where the page's styles would win.
         css: `
 :host > * {
@@ -61,7 +63,7 @@ export function createLook(theme: KeyttenTheme, colors: KeyttenColors = {}): Loo
 }
 ${isColored ? PLACEHOLDER_CSS : ""}`,
         isDark() {
-            const isDarkTheme = theme === "dark" || (theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+            const isDarkTheme = live.value === "dark" || (live.value === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
             return isDarkBackground(isDarkTheme ? darkBackground : lightBackground);
         },
     };

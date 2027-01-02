@@ -8,7 +8,8 @@ import { en } from "./en";
 import { ja, type Messages } from "./ja";
 
 export type { Messages } from "./ja";
-export type KeyttenLocale = "ja" | "en";
+export const LOCALES = ["ja", "en"] as const;
+export type KeyttenLocale = (typeof LOCALES)[number];
 
 /** The locale for the browser's language: Japanese, or English for any other. */
 export function detectLocale(language: string | undefined): KeyttenLocale {

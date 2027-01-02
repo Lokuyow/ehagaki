@@ -84,6 +84,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 | `signEvent(event, { signal })` | `AbortSignal` で署名を途中でやめられる。やめると `AbortError` で失敗し、ページに出ている Nosskey とリモートサイナーの承認画面も閉じる。拡張機能や署名アプリが自分で出した画面は閉じない |
 | `nip44.encrypt(pubkey, text)`、`nip44.decrypt(pubkey, payload)` | NIP-44 で暗号化・復号する（[暗号化と復号](#暗号化と復号)） |
 | `logout()` | 今のアカウントをログアウトし、この端末に保存した鍵も消す。ほかのアカウントには自動で切り替わらない |
+| `setLocale(locale)`、`setTheme(theme)` | 画面の言語（`"ja"`、`"en"`）と明るさ（`"auto"`、`"light"`、`"dark"`）をあとから変える。開いている画面とアカウントボタンもすぐ変わり、入力中のものは残る |
 | `destroy()` | 画面を閉じ、使うのをやめる。保存したログインは残る |
 | `session` | 今のログイン状態（`value` と `subscribe`）。中身は `{ isAuthenticated, pubkey, method, canSign }`。未ログインなら `pubkey` は空、`method` は `null` |
 | `core` | `keytten-core` のセッション管理 |

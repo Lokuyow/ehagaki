@@ -16,6 +16,7 @@ Not on npm yet.
 
 - `signEvent(event, { signal })` takes an `AbortSignal` to give a signature up. The approval that Nosskey or a remote signer shows in the page goes away too. `signEvent(event)` works as before.
 - `open({ startWith: "createAccount" })` starts at making a new account. Going back from there leads to the login. `open()` without it works as before.
+- `setLocale(locale)` and `setTheme(theme)` change the language and the theme after `createKeytten`. What is open and the account button change at once, and everything typed stays.
 
 ### Changed
 

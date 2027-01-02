@@ -75,7 +75,8 @@
     /** The account is being looked up, for as long as that is worth showing. */
     let looking = $state(true);
     let loading = $derived(looking && !shown.name && !shown.picture);
-    let kind = $state(readKind());
+    let keyMode = $state(readKeyMode());
+    let kind = $derived(accountKind(messages, method, () => keyMode));
     let canExport = $state(readCanExport());
     let copied = $state(false);
     let copyFailed = $state(false);
@@ -106,8 +107,8 @@
     // Closed while a key waited: the switch is given up.
     onDestroy(() => { if (locked && core.session.value.pubkey === pubkey) core.cancelLogin(); });
 
-    function readKind(): string {
-        return accountKind(messages, method, () => savedKeyMode(pubkey));
+    function readKeyMode(): SavedKeyMode {
+        return method === "nsec" ? savedKeyMode(pubkey) : "none";
     }
 
     /**
@@ -120,7 +121,7 @@
 
     /** Another tab may have saved the key in another way, or removed it. */
     function readSavedKey(): void {
-        kind = readKind();
+        keyMode = readKeyMode();
         canExport = readCanExport();
     }
 
