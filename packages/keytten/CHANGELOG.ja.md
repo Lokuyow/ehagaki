@@ -14,6 +14,7 @@
 
 ### 追加
 
+- `signEvent(event, { signal })`: `AbortSignal` で署名を途中でやめられる。ページに出ている Nosskey とリモートサイナーの承認画面も閉じる。引数が 1 つの `signEvent(event)` は前と同じ。
 - `open({ startWith: "createAccount" })`: アカウントを新しく作る画面を直接開く。「戻る」でログイン画面に移れる。引数なしの `open()` は前と同じ。
 
 ### 変更

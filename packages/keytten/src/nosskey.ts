@@ -1,5 +1,7 @@
+import type { EventTemplate } from "nostr-tools";
 import type { LoginLogger } from "keytten-core/logger";
 import type { NosskeyPort } from "keytten-core/loginSession";
+import type { Nip44Cipher } from "keytten-core/nip44";
 import { createNosskeyService } from "keytten-core/nosskey/nosskeyService";
 import type { KeyttenLocale, Messages } from "./i18n";
 import type { ApprovalHandle } from "./ui/mountApproval";
@@ -56,32 +58,38 @@ export function createKeyttenNosskey({ messages, locale, look, logger }: Keytten
         return mounting;
     }
 
+    function signerOf(pubkey: string, isCurrent: () => boolean, signal?: AbortSignal) {
+        const signer = service.signer(pubkey, isCurrent, signal);
+        const nip44: Nip44Cipher = {
+            async encrypt(peer, plaintext) {
+                await showable();
+                return signer.nip44.encrypt(peer, plaintext);
+            },
+            async decrypt(peer, payload) {
+                await showable();
+                return signer.nip44.decrypt(peer, payload);
+            },
+        };
+        return {
+            getPublicKey: signer.getPublicKey,
+            async signEvent(event: EventTemplate) {
+                await showable();
+                return signer.signEvent(event);
+            },
+            nip44,
+        };
+    }
+
     return {
         port: {
             async readPublicKey(isCurrent, expected) {
                 await showable();
                 return service.readPublicKey(isCurrent, expected);
             },
-            signer(pubkey, isCurrent) {
-                const signer = service.signer(pubkey, isCurrent);
-                return {
-                    getPublicKey: signer.getPublicKey,
-                    async signEvent(event) {
-                        await showable();
-                        return signer.signEvent(event);
-                    },
-                    nip44: {
-                        async encrypt(peer, plaintext) {
-                            await showable();
-                            return signer.nip44.encrypt(peer, plaintext);
-                        },
-                        async decrypt(peer, payload) {
-                            await showable();
-                            return signer.nip44.decrypt(peer, payload);
-                        },
-                    },
-                };
-            },
+            signer: (pubkey, isCurrent) => ({
+                ...signerOf(pubkey, isCurrent),
+                withSignal: (signal) => signerOf(pubkey, isCurrent, signal),
+            }),
             dismissApproval: service.dismissApproval,
         },
         destroy() {

@@ -15,7 +15,7 @@ import { NIP46_DEFAULT_NOSTRCONNECT_RELAYS } from "keytten-core/nip46/constants"
 import { sanitizeNip46NostrConnectRelays } from "keytten-core/nip46/relayUrls";
 import { Nip46Service } from "keytten-core/nip46Service";
 import { createInlineNip49Codec } from "keytten-core/nip49";
-import type { SessionBoundSigner } from "keytten-core/nostrAuthService";
+import { awaitUnlessAborted, type SessionBoundSigner } from "keytten-core/nostrAuthService";
 import { createPasskeyUnlock } from "keytten-core/passkeyUnlock";
 import type { SessionAuthSnapshot } from "keytten-core/session";
 import { isSameLogin } from "keytten-core/sessionLiveness";
@@ -197,6 +197,17 @@ export interface KeyttenOpenOptions {
     startWith?: "createAccount";
 }
 
+/** How `signEvent` is to sign. */
+export interface KeyttenSignOptions {
+    /**
+     * Gives the signature up: the call rejects with an `AbortError`, and the
+     * approval that Nosskey or a remote signer shows in the page goes away. What
+     * an extension or a signer app shows itself stays, and its answer is
+     * dropped.
+     */
+    signal?: AbortSignal;
+}
+
 export interface Keytten {
     /** The current session. */
     readonly session: KeyttenSessionState;
@@ -237,6 +248,8 @@ export interface Keytten {
     getPublicKey(): Promise<string>;
     /** Signs with the session's account; rejects with `not_logged_in` when signed out, and with `read_only` for a view-only login. */
     signEvent(event: EventTemplate): Promise<Event>;
+    // Apart from the one above, so that `signEvent` itself can still be a callback, as in `map`.
+    signEvent(event: EventTemplate, options: KeyttenSignOptions): Promise<Event>;
     /**
      * Encrypts and decrypts (NIP-44) with the session's account. The first
      * argument is the other side's public key in hex; it may be the account's
@@ -920,12 +933,12 @@ export function createKeytten(options: KeyttenOptions): Keytten {
     }
 
     /** As `requireSession`, for what needs a key. */
-    async function withSigner<T>(run: (signer: SessionBoundSigner) => Promise<T>): Promise<T> {
-        await requireSession();
+    async function withSigner<T>(run: (signer: SessionBoundSigner) => Promise<T>, signal?: AbortSignal): Promise<T> {
+        await awaitUnlessAborted(requireSession(), signal);
         const started = core.session.value;
         if (started.type === "npub") throw new KeyttenError("read_only");
         try {
-            return await run(await core.createAuthService().getEventSigner());
+            return await run(await core.createAuthService(signal).getEventSigner());
         } catch (error) {
             const current = core.session.value;
             const ended = !current.isAuthenticated ? "not_logged_in" : isSameLogin(current, started) ? null : "session_changed";
@@ -933,8 +946,9 @@ export function createKeytten(options: KeyttenOptions): Keytten {
         }
     }
 
-    function signEvent(event: EventTemplate): Promise<Event> {
-        return withSigner((signer) => signer.signEvent(event));
+    /** As a callback of `map` it is also given a number. */
+    function signEvent(event: EventTemplate, options?: KeyttenSignOptions): Promise<Event> {
+        return withSigner((signer) => signer.signEvent(event), options?.signal);
     }
 
     function cipherOf({ nip44 }: SessionBoundSigner): Nip44Cipher {
