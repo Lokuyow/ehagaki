@@ -1,85 +1,66 @@
-import { finalizeEvent, generateSecretKey, getPublicKey, type EventTemplate } from "nostr-tools";
+import type { EventTemplate } from "nostr-tools";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getMessages } from "../src/i18n";
-import { createKeyttenNosskey, type KeyttenNosskey } from "../src/nosskey";
-import { createLook } from "../src/ui/theme";
+import { createKeytten, type Keytten } from "../src";
+import { clients, nosskeyPubkey } from "./fakeNosskey";
+
+vi.mock("nosskey-iframe", () => import("./fakeNosskey"));
 
 const NOTE: EventTemplate = { kind: 1, content: "hello", tags: [], created_at: 1_700_000_000 };
-const key = generateSecretKey();
-const pubkey = getPublicKey(key);
-
-/** nosskey-iframe's client, whose host asks for an approval of each signature. */
-const clients = vi.hoisted(() => [] as { approve: () => void; iframe: HTMLIFrameElement; options: { theme?: string } }[]);
-vi.mock("nosskey-iframe", () => ({
-    NosskeyIframeClient: class {
-        readonly iframe = document.createElement("iframe");
-        approve = (): void => {};
-        private fail = (_error: Error): void => {};
-
-        constructor(readonly options: { container: HTMLElement; theme?: string }) {
-            this.iframe.style.display = "none";
-            options.container.append(this.iframe);
-            clients.push(this);
-        }
-
-        async ready() {}
-
-        signEvent(event: EventTemplate) {
-            this.iframe.style.display = "block";
-            return new Promise((resolve, reject) => {
-                this.fail = reject;
-                this.approve = () => {
-                    this.iframe.style.display = "none";
-                    resolve(finalizeEvent({ ...event }, key));
-                };
-            });
-        }
-
-        destroy() {
-            this.iframe.remove();
-            this.fail(new Error("destroyed"));
-        }
-    },
-}));
 
 const dialog = () => document.querySelector("[data-keytten]")?.shadowRoot?.querySelector("dialog") ?? null;
-const isShown = (expected: boolean) => vi.waitFor(() => expect(dialog()?.open).toBe(expected), 10_000);
+const isOpen = (expected: boolean) => vi.waitFor(() => expect(dialog()?.open).toBe(expected), 10_000);
 
-describe("Nosskey's approval dialog", () => {
-    let nosskey: KeyttenNosskey;
+describe("signing with Nosskey", () => {
+    let keytten: Keytten;
 
     beforeEach(() => {
+        localStorage.clear();
+        sessionStorage.clear();
         clients.length = 0;
         vi.stubGlobal("isSecureContext", true);
         vi.stubGlobal("PublicKeyCredential", class {});
         Object.defineProperty(navigator, "credentials", { configurable: true, value: {} });
         HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.open = true; };
         HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) { this.open = false; };
-        nosskey = createKeyttenNosskey({ messages: getMessages("en"), locale: "en", look: createLook("light"), logger: console });
+        keytten = createKeytten({ appName: "Test", theme: "light", methods: ["nosskey"], profileRelays: false });
     });
 
     afterEach(() => {
-        nosskey.destroy();
+        keytten.destroy();
         vi.unstubAllGlobals();
         delete (navigator as { credentials?: unknown }).credentials;
-        expect(document.querySelector("[data-keytten]")).toBeNull();
+        expect(dialog()).toBeNull();
     });
 
-    it("goes away with a signature that is given up, and comes back for the next one", async () => {
-        const signer = nosskey.port.signer(pubkey, () => true);
+    it("takes the approval of a signature that is given up away, and asks for the next one", async () => {
+        await expect(keytten.core.loginWithNosskey()).resolves.toEqual({ ok: true, pubkey: nosskeyPubkey });
         const stop = new AbortController();
-        const given = expect(signer.withSignal!(stop.signal).signEvent(NOTE)).rejects.toMatchObject({ code: "cancelled" });
-        await isShown(true);
+        const given = expect(keytten.signEvent(NOTE, { signal: stop.signal })).rejects.toMatchObject({ name: "AbortError" });
+        await isOpen(true);
+        // Another one waits behind it, and a third is given up before its turn.
+        const next = keytten.signEvent(NOTE);
+        const early = new AbortController();
+        const waiting = expect(keytten.signEvent(NOTE, { signal: early.signal })).rejects.toMatchObject({ name: "AbortError" });
+        early.abort();
+        await waiting;
+        expect(dialog()!.open).toBe(true);
+
         stop.abort();
         await given;
-        await isShown(false);
         expect(clients[0]!.iframe.isConnected).toBe(false);
-
-        const next = signer.signEvent(NOTE);
-        await isShown(true);
+        await vi.waitFor(() => expect(clients[1]?.iframe.style.display).toBe("block"));
+        await isOpen(true);
         clients[1]!.approve();
-        await expect(next).resolves.toMatchObject({ pubkey });
-        await isShown(false);
+        await expect(next).resolves.toMatchObject({ pubkey: nosskeyPubkey });
+        await isOpen(false);
         expect(clients).toHaveLength(2);
+
+        // With nobody behind it, the dialog closes.
+        const last = new AbortController();
+        const gone = expect(keytten.signEvent(NOTE, { signal: last.signal })).rejects.toMatchObject({ name: "AbortError" });
+        await isOpen(true);
+        last.abort();
+        await gone;
+        await isOpen(false);
     });
 });
