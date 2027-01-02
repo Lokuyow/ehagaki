@@ -83,6 +83,7 @@ const event = await keytten.signEvent({ kind: 1, content: "hello", tags: [], cre
 | `getPublicKey()`、`signEvent(event)` | 前回のログインが戻るのを待ってから答える。未ログインなら `not_logged_in` で失敗する。[見るだけのログイン](#見るだけのログインnpub)では `signEvent` が `read_only` で失敗する |
 | `nip44.encrypt(pubkey, text)`、`nip44.decrypt(pubkey, payload)` | NIP-44 で暗号化・復号する（[暗号化と復号](#暗号化と復号)） |
 | `logout()` | 今のアカウントをログアウトし、この端末に保存した鍵も消す。ほかのアカウントには自動で切り替わらない |
+| `setLocale(locale)`、`setTheme(theme)` | 画面の言語（`"ja"`、`"en"`）と明るさ（`"auto"`、`"light"`、`"dark"`）をあとから変える。開いている画面とアカウントボタンもすぐ変わり、入力中のものは残る |
 | `destroy()` | 画面を閉じ、使うのをやめる。保存したログインは残る |
 | `session` | 今のログイン状態（`value` と `subscribe`）。中身は `{ isAuthenticated, pubkey, method, canSign }`。未ログインなら `pubkey` は空、`method` は `null` |
 | `core` | `keytten-core` のセッション管理 |

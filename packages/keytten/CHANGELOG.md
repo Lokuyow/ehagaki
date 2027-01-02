@@ -15,6 +15,7 @@ Not on npm yet.
 ### Added
 
 - `open({ startWith: "createAccount" })` starts at making a new account. Going back from there leads to the login. `open()` without it works as before.
+- `setLocale(locale)` and `setTheme(theme)` change the language and the theme after `createKeytten`. What is open and the account button change at once, and everything typed stays.
 
 ### Changed
 

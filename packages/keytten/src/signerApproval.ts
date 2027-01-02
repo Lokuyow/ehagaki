@@ -1,6 +1,7 @@
 import type { LoginLogger } from "keytten-core/logger";
 import type { Nip46Approval } from "keytten-core/nip46/types";
-import type { KeyttenLocale, Messages } from "./i18n";
+import type { KeyttenLocale } from "./i18n";
+import type { Live } from "./live";
 import type { DialogHandle } from "./ui/dialogTypes";
 import type { Look } from "./ui/theme";
 
@@ -16,12 +17,11 @@ export interface SignerApprovals {
  * its place, so what the user reads is what the button opens.
  */
 export function createSignerApprovals(options: {
-    messages: Messages;
-    locale: KeyttenLocale;
+    locale: Live<KeyttenLocale>;
     look: Look;
     logger: Pick<LoginLogger, "error">;
 }): SignerApprovals {
-    const { messages, locale, look, logger } = options;
+    const { locale, look, logger } = options;
     let waiting: Nip46Approval[] = [];
     let shown: Nip46Approval | null = null;
     /** Stays after its answer until the next one takes its place, so that the page behind does not flash up. */
@@ -54,7 +54,7 @@ export function createSignerApprovals(options: {
             // Over before its screen was there.
             if (shown !== approval) return;
             removeScreen();
-            screen = mountSignerApproval(look, { messages, locale, url: approval.url, onCancel: () => giveUp(approval) });
+            screen = mountSignerApproval(look, locale, { url: approval.url, onCancel: () => giveUp(approval) });
         } catch (error) {
             logger.error("the approval screen could not be shown", error);
             // Over by now, and the next one tries for itself.

@@ -15,6 +15,7 @@
 ### 追加
 
 - `open({ startWith: "createAccount" })`: アカウントを新しく作る画面を直接開く。「戻る」でログイン画面に移れる。引数なしの `open()` は前と同じ。
+- `setLocale(locale)` と `setTheme(theme)`: 画面の言語と明るさを `createKeytten` のあとで変えられる。開いている画面とアカウントボタンもすぐ変わり、入力中のものは残る。
 
 ### 変更
 

@@ -1,10 +1,13 @@
 import { flushSync, mount, unmount, type ComponentProps } from "svelte";
+import type { KeyttenLocale } from "../i18n";
+import type { Live } from "../live";
 import type { KeyttenProfile } from "../profile";
 import AccountButton from "./AccountButton.svelte";
 import { createHost } from "./createHost";
 import type { ButtonAccount } from "./dialogTypes";
 import { keepInTarget } from "./keepInTarget";
 import type { Look } from "./theme";
+import { withTexts, type WithoutTexts } from "./withTexts";
 
 export interface AccountButtonHandle {
     show(account: ButtonAccount | null): void;
@@ -21,11 +24,12 @@ export interface AccountButtonHandle {
  */
 export function mountAccountButton(
     look: Look,
+    locale: Live<KeyttenLocale>,
     target: string | Element | null,
-    props: ComponentProps<typeof AccountButton>,
+    props: WithoutTexts<ComponentProps<typeof AccountButton>>,
 ): AccountButtonHandle {
-    const { host, root } = createHost(look, target === null ? document.body : null);
-    const button = mount(AccountButton, { target: root, props });
+    const { host, root, remove } = createHost(look, target === null ? document.body : null);
+    const button = mount(AccountButton, { target: root, props: withTexts(locale, props) });
     flushSync();
     const placed = target === null ? null : keepInTarget(host, target);
     if (placed) {
@@ -52,7 +56,7 @@ export function mountAccountButton(
         destroy() {
             placed?.stop();
             void unmount(button);
-            host.remove();
+            remove();
         },
     };
 }
